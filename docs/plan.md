@@ -118,6 +118,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench and our own tasks in batches on `deepseek-flash`, each approved first. Reuse
   the baseline for targeted reruns of dev tasks; freeze the implementation for the final run and
   report the held-out tasks apart (`office-agent/evals/README.md`, `external_splits.json`).
+  SpreadsheetBench dev: 34 of the first 40 pass
+  (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
     border and text format. The agent found it in one of six runs of dev task 069; it reaches for a
