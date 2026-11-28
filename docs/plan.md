@@ -121,6 +121,9 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - SpreadsheetBench dev tasks 41 to 70: 26 of 30 passed; three of the four failures had stopped
+    mid-task without a word, which the turn-end check now sends back once
+    (`docs/log/2026-11-28-silent-turn-end.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
     border and text format. The agent found it in one of six runs of dev task 069; it reaches for a
     script instead (`docs/log/2026-11-28-pptx-match-format.md`).
