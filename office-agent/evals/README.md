@@ -379,6 +379,7 @@ pass count or mean with the number graded, the coscribe commit, model and effort
 and verifier versions.
 
 `--grader-python` names the Python with each checker's dependencies (openpyxl, python-docx,
-python-pptx), which coscribe's own environment may not have. Run on `deepseek-flash` off-peak:
+python-pptx, and numpy for SpreadsheetBench), which coscribe's own environment may not have. A
+checker that cannot run leaves the task ungraded, never scored 0. Run on `deepseek-flash` off-peak:
 a task costs about one to five cents. Only the deterministic parts are tested
 (`tests/test_evals_external.py`).

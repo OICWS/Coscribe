@@ -105,7 +105,11 @@ the tool came from, decides whether it is gated:
 
 The user picks a permission mode per conversation: Manual, Accept Edits,
 Plan, or Auto, where a reviewer model decides on gated calls and hands the
-unclear ones to the user. Scheduled runs have their own approval tiers.
+unclear ones to the user; Bypass, a fifth mode offered only while Settings allows
+it, approves every gated call. In every mode hooks, the workspace's deny and ask
+rules and the sandbox still hold, and a card can allow similar calls (a command's
+program, another tool's name) for the rest of the conversation (decision 0062).
+Scheduled runs have their own approval tiers.
 Every decision goes to an audit log, and Hooks (`PreToolUse`,
 `PostToolUse`, `SessionStart`/`End`, `UserPromptSubmit`, compaction and
 interrupt events) let a user add their own checks. How each turn went (its model
@@ -157,7 +161,9 @@ from SVG pages are drawn without any office program, and other Word, Excel and
 PowerPoint files are drawn and converted by the Microsoft Office or WPS the
 user has, through COM. LibreOffice is an optional engine, found on the machine
 or installed when the person asks, never bundled; without any of them, previews
-and conversion are skipped with a reason, never the write itself.
+and conversion are skipped with a reason, never the write itself. The app's
+read-only Excel preview needs none of them: the server reads the sheet with
+`openpyxl` (`web/spreadsheet_preview.py`).
 
 ### Repeated work becomes fixed steps; autonomy is chosen per step
 
@@ -249,8 +255,10 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 
 ### Built in where an integration would be worse
 
-- **Web search** (`ddgs`): falls back across free engines; used for
-  grounding, not retrieval.
+- **Web search** (`ddgs`): asks the free engines at once and fails within
+  seconds, saying why; where none answers and the person's model provider has
+  a search API of its own (`runtime/models/web_search.json`), it searches
+  there. Used for grounding, not retrieval.
 - **Images**: DuckDuckGo image search, whose rights the user is told to check,
   and a search of licensed photo libraries for pictures that may be used.
 - **Browser** (desktop only): tabs in an Electron `WebContentsView` driven
