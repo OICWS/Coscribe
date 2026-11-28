@@ -82,6 +82,14 @@ box) instead, call crop_pptx_image(path, slide, shape_index, crop_left, crop_rig
 crop_bottom) -- each a 0.0-1.0 fraction of the image's own width/height to trim from that edge, all
 four given together each call.
 
+## Videos
+
+To put a video on a slide, call add_pptx_video: it embeds the file's own bytes, so never
+re-encode, crop or pad the video first. Give it a frame of the video as poster_path. For videos that
+show and play one after another from one click, add them in order, the first with start="on-click"
+and each later one with start="after-previous"; each then waits for the one before to finish. To
+show a video inside a drawn frame (a phone, a screen), draw the frame first and pass rounded=True.
+
 ## Icons
 
 To add a real icon (not write_pptx's own icon-list glyph-in-a-circle) to a slide -- either one

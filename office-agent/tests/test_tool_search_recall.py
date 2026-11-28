@@ -83,6 +83,7 @@ _FOUND = [
     ("change slide text", "edit_pptx_text"),
     ("make boxes match another shape's format", "match_pptx_shape_format"),
     ("animation", "add_pptx_animation"),
+    ("insert a video into the slide", "add_pptx_video"),
     ("slide transition", "set_pptx_transition"),
     ("icons", "add_pptx_icon"),
     ("workbook formulas", "write_xlsx_cells"),
