@@ -71,6 +71,12 @@ refuses.
     whose axes cross at the two means (`x_cross`, `y_cross`): the x column with `x`, the y
     column as `source`, each point named from its label column with `point_labels`, the axis
     ends set close around the data, and no legend or gridlines.
+  - A pie that explains one of its slices in a second pie or bar beside it ("复合饼图", pie of
+    pie) is one chart, `pie_of_pie` or `bar_of_pie`, never two pies. Its source lists the main
+    slices, leaving out the one being explained, then that slice's parts, each part as its
+    share of the whole (a formula: the slice's total times the part's share); `split` is how
+    many parts come last. Excel draws the parts in the second pie and joins them to the main
+    one with lines.
   - Fonts and sizes the request names for the chart's text go in `font`, such as
     `{"size": 9, "latin": "Times New Roman", "east_asian": "宋体"}`.
   - Many charts go in the same single `modify_xlsx` call.

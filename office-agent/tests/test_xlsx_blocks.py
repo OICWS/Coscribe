@@ -768,3 +768,41 @@ def test_a_table_laid_out_across_is_charted_by_rows_with_its_blank_cells_left_as
         assert "'Heights'!A2<" in chart.replace("$", "")
     assert '<majorUnit val="50"/>' in scatter
     assert load_workbook(path)["Heights"]["C2"].value is None
+
+
+def test_a_pie_of_pie_is_one_chart_whose_last_rows_make_the_second_pie(tmp_path: Path):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Costs"
+    for row in (
+        ["Item", "Share"],
+        ["Pay", 0.45],
+        ["Materials", 0.25],
+        ["Travel", 0.15],
+        ["Hotel", 0.1],
+        ["Meals", 0.05],
+    ):
+        sheet.append(row)
+    path = tmp_path / "c.xlsx"
+    book.save(path)
+
+    modify_workbook(
+        path,
+        [
+            {
+                "op": "chart",
+                "sheet": "Costs",
+                "kind": "pie_of_pie",
+                "source": "A1:B6",
+                "at": "D2",
+                "split": 3,
+                "labels": True,
+            }
+        ],
+    )
+
+    (chart,) = (zipfile.ZipFile(path).read(n).decode() for n in _charts(path))
+    assert chart.count("<ofPieChart>") == 1 and "<pieChart>" not in chart
+    assert '<ofPieType val="pie"/>' in chart
+    assert '<splitType val="pos"/>' in chart and '<splitPos val="3"/>' in chart
+    assert "<serLines" in chart and "<valAx>" not in chart

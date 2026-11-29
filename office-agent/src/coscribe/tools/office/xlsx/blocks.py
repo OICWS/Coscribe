@@ -234,6 +234,7 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "by_rows",
                 "x_step",
                 "y_step",
+                "split",
             }
         ),
     ),
@@ -249,7 +250,9 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     ),
     "name": (frozenset({"name", "ref"}), frozenset()),
 }
-CHART_KINDS = frozenset({"column", "bar", "line", "pie", "area", "scatter"})
+CHART_KINDS = frozenset(
+    {"column", "bar", "line", "pie", "pie_of_pie", "bar_of_pie", "area", "scatter"}
+)
 CONDITIONAL_RULES = frozenset({"color_scale", "data_bar", "cell", "formula", "top"})
 
 
