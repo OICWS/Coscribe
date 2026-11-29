@@ -123,6 +123,10 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
+    "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
+    rest of the points are exact sizes, colours and icons, which a picture-measuring tool would
+    give (`docs/log/2026-11-29-pptx-preset-polygons.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,

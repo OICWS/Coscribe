@@ -238,3 +238,34 @@ def test_only_a_build_without_findings_says_no_reviewer_is_needed(tmp_path: Path
     result = _tool(tmp_path)("deck-pages", "deck.pptx", sources=["notes.md"])
 
     assert result["ok"] and "next" not in result, result
+
+
+def test_a_polygon_that_is_a_diamond_triangle_or_box_becomes_that_shape(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine.presets import preset_of
+
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <polygon id="decision" points="640,200 760,300 640,400 520,300" fill="#E0F2F1"
+    stroke="#0F9F9A" stroke-width="3"/>
+  <polygon id="up" points="100,500 160,600 40,600" fill="#F2A541"/>
+  <polygon id="box" points="900,500 1100,500 1100,600 900,600" fill="#1A73E8"/>
+  <polygon id="free" points="900,100 1100,120 1080,300 920,260" fill="#5B6B7B"/>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    shapes = {s.name: s for s in Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes}
+    prst = {name: s._element.xpath(".//a:prstGeom/@prst") for name, s in shapes.items()}
+    assert (prst["decision"], prst["up"], prst["box"]) == (["diamond"], ["triangle"], ["rect"])
+    assert prst["free"] == [] and shapes["free"]._element.xpath(".//a:custGeom")
+    diamond = shapes["decision"]
+    assert (diamond.left, diamond.top, diamond.width, diamond.height) == (
+        520 * 9525,
+        200 * 9525,
+        240 * 9525,
+        200 * 9525,
+    )
+    assert preset_of([(0, 0), (10, 5), (0, 10), (-10, 5)]) == "diamond"
+    assert preset_of([(0, 0), (10, 3), (0, 10), (-10, 3)]) is None  # a kite stays a freeform
