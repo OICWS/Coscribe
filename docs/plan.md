@@ -123,6 +123,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - Excel pie of pie: `modify_xlsx` draws one (086 had two separate pies)
+    (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`).

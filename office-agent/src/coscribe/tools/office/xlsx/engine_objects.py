@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
 
 
+# Charts without axes: one series of slices.
+PIE_KINDS = frozenset({"pie", "pie_of_pie", "bar_of_pie"})
 _PALETTE = ["1F4E79", "ED7D31", "70AD47", "FFC000", "5B9BD5", "A5A5A5", "7030A0", "C00000"]
 
 
@@ -95,8 +97,15 @@ def _merge(workbook: Workbook, op: dict[str, Any]) -> None:
         sheet.merge_cells(op["range"])
 
 
-def _chart_object(kind: str, stacked: bool, labels: bool) -> Any:
-    from openpyxl.chart import AreaChart, BarChart, LineChart, PieChart, ScatterChart
+def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any:
+    from openpyxl.chart import (
+        AreaChart,
+        BarChart,
+        LineChart,
+        PieChart,
+        ProjectedPieChart,
+        ScatterChart,
+    )
     from openpyxl.chart.label import DataLabelList
 
     # Flags left unset read as shown in LibreOffice: series, category and value pile up.
@@ -116,6 +125,15 @@ def _chart_object(kind: str, stacked: bool, labels: bool) -> Any:
             barDir="col" if kind == "column" else "bar",
             grouping="stacked" if stacked else "clustered",
             overlap=100 if stacked else None,
+            dLbls=shown,
+        )
+    if kind in ("pie_of_pie", "bar_of_pie"):
+        # Excel's own pie of pie: the last `split` slices leave the main pie for a second pie (or
+        # bar) joined to it by lines, in one chart; two pies side by side are two charts.
+        return ProjectedPieChart(
+            ofPieType="pie" if kind == "pie_of_pie" else "bar",
+            splitType="pos",
+            splitPos=split,
             dLbls=shown,
         )
     kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart, "scatter": ScatterChart}
@@ -303,7 +321,7 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
     from openpyxl.chart.shapes import GraphicalProperties
     from openpyxl.drawing.line import LineProperties
 
-    if kind == "pie":
+    if kind in PIE_KINDS:
         if given and chart.series:
             chart.series[0].dPt.extend(
                 DataPoint(idx=i, spPr=GraphicalProperties(solidFill=color))
@@ -433,7 +451,9 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
 def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
     source_name, ref = _split_ref(op["source"], op["sheet"])
-    chart = _chart_object(op["kind"], bool(op.get("stacked")), bool(op.get("labels")))
+    chart = _chart_object(
+        op["kind"], bool(op.get("stacked")), bool(op.get("labels")), int(op.get("split", 3))
+    )
     x_sheet, x_ref = _split_ref(op["x"], op["sheet"]) if op.get("x") else (None, "")
     _chart_series(
         chart,
@@ -449,7 +469,7 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         chart.legend = None
     font = op.get("font")
     chart.title = _title(op.get("title"), font, bold=True)
-    if op["kind"] != "pie":
+    if op["kind"] not in PIE_KINDS:
         for axis, key in ((chart.x_axis, "x_title"), (chart.y_axis, "y_title")):
             axis.title = _title(op.get(key), font)
             if font:
