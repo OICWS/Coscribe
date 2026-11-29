@@ -1,0 +1,5 @@
+send_to_conversation
+found through search_tools
+WRITE_LOCAL | conversations
+parameters: conversation_id:string, text:string
+description: 344 chars, sha256 fffdb99c2e

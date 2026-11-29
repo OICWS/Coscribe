@@ -1,0 +1,5 @@
+duplicate_pptx_slide
+found through search_tools
+WRITE_LOCAL | documents
+parameters: insert_at?:integer|null, path:string, slide:integer
+description: 206 chars, sha256 ede3ae0640

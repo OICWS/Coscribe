@@ -1,0 +1,5 @@
+delete_pptx_slide
+found through search_tools
+WRITE_LOCAL | documents
+parameters: path:string, slide:integer
+description: 110 chars, sha256 576e07dfa9

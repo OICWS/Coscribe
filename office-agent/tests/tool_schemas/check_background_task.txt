@@ -1,0 +1,5 @@
+check_background_task
+found through search_tools
+READ | background_tasks
+parameters: tail_bytes?:integer, task_id:string
+description: 270 chars, sha256 1dfa7b1960

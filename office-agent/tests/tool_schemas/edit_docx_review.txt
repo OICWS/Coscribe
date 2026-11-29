@@ -1,0 +1,5 @@
+edit_docx_review
+found through search_tools
+WRITE_LOCAL | documents
+parameters: author?:string, operations:array, path:string
+description: 708 chars, sha256 05c2455ef6

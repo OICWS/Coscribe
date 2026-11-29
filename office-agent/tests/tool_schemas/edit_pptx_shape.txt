@@ -1,0 +1,5 @@
+edit_pptx_shape
+found through search_tools
+WRITE_LOCAL | documents
+parameters: fill_color?:string, fill_color_2?:string, gradient_angle?:number|null, height_in?:number|null, left_in?:number|null, path:string, rotation?:number|null, shape_index:string, slide:integer, text_color?:string, top_in?:number|null, width_in?:number|null
+description: 609 chars, sha256 d7dc66b696

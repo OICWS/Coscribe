@@ -1,0 +1,5 @@
+look_at_image
+found through search_tools
+READ | documents
+parameters: path:string
+description: 431 chars, sha256 7383123e97

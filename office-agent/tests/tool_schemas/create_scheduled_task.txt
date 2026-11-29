@@ -1,0 +1,5 @@
+create_scheduled_task
+found through search_tools
+WRITE_LOCAL | scheduled_tasks
+parameters: approval_mode?:string, at:string, day_of_month?:integer|null, kind:string, model?:string|null, name:string, prompt:string, start_date?:string|null, weekday?:integer|null
+description: 427 chars, sha256 cc7745e488

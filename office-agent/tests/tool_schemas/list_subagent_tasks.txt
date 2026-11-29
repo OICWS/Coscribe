@@ -1,0 +1,5 @@
+list_subagent_tasks
+found through search_tools
+READ | subagent_tasks
+parameters: -
+description: 57 chars, sha256 21efb81849

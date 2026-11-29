@@ -1,0 +1,5 @@
+get_file_info
+bound to the model
+READ | filesystem
+parameters: path:string
+description: 402 chars, sha256 8a780b03a2

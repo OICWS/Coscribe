@@ -1,0 +1,5 @@
+reorder_pptx_slide
+found through search_tools
+WRITE_LOCAL | documents
+parameters: new_position:integer, path:string, slide:integer
+description: 151 chars, sha256 3529565f4d

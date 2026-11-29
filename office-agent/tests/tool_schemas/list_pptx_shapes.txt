@@ -1,0 +1,5 @@
+list_pptx_shapes
+found through search_tools
+READ | documents
+parameters: path:string, slide:integer
+description: 1046 chars, sha256 470b18a481

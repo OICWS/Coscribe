@@ -1,0 +1,5 @@
+modify_xlsx
+found through search_tools
+WRITE_LOCAL | documents
+parameters: ops:array, path:string
+description: 1729 chars, sha256 d5dcc69ce1

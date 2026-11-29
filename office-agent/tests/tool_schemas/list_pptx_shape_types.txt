@@ -1,0 +1,5 @@
+list_pptx_shape_types
+found through search_tools
+READ | documents
+parameters: -
+description: 241 chars, sha256 4ed552beeb

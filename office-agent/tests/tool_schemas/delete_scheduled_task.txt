@@ -1,0 +1,5 @@
+delete_scheduled_task
+found through search_tools
+WRITE_LOCAL | scheduled_tasks
+parameters: trigger_id:string
+description: 36 chars, sha256 a0c002e459

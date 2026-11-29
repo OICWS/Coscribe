@@ -1,0 +1,5 @@
+read_web_page
+bound to the model
+READ | web
+parameters: max_chars?:integer, start?:integer, url:string
+description: 433 chars, sha256 6c76763cf7

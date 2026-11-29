@@ -1,0 +1,5 @@
+add_pptx_video
+found through search_tools
+WRITE_LOCAL | documents
+parameters: height_in:number, left_in:number, path:string, poster_path?:string, rounded?:boolean, slide:integer, start?:string, top_in:number, video_path:string, width_in:number
+description: 971 chars, sha256 411a7847a0

@@ -1,0 +1,5 @@
+list_pptx_transition_types
+found through search_tools
+READ | documents
+parameters: -
+description: 208 chars, sha256 41967900e0

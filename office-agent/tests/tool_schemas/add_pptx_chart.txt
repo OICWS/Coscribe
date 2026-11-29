@@ -1,0 +1,5 @@
+add_pptx_chart
+found through search_tools
+WRITE_LOCAL | documents
+parameters: chart_type:string, data:string, path:string, slide:integer, title?:string
+description: 661 chars, sha256 439d37863b

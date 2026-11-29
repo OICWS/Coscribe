@@ -1,0 +1,5 @@
+delete_pptx_shape
+found through search_tools
+WRITE_LOCAL | documents
+parameters: path:string, shape_index:string, slide:integer
+description: 584 chars, sha256 0878db543c

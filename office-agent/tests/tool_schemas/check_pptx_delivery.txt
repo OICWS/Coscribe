@@ -1,0 +1,5 @@
+check_pptx_delivery
+found through search_tools
+READ | documents
+parameters: path:string
+description: 1626 chars, sha256 a52eddb3b5

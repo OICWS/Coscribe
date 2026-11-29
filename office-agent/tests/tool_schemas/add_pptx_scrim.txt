@@ -1,0 +1,5 @@
+add_pptx_scrim
+found through search_tools
+WRITE_LOCAL | documents
+parameters: color?:string, opacity?:number, path:string, slide:integer
+description: 876 chars, sha256 f9c9889ed2

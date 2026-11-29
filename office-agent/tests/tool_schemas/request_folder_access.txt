@@ -1,0 +1,5 @@
+request_folder_access
+found through search_tools
+READ | interaction
+parameters: access:string, folder:string, reason:string
+description: 416 chars, sha256 806b75496e

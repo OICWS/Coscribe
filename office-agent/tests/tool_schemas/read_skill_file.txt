@@ -1,0 +1,5 @@
+read_skill_file
+found through search_tools
+READ | skills
+parameters: name:string, path:string
+description: 127 chars, sha256 641b92cec5

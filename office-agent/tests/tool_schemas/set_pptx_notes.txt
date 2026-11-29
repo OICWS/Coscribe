@@ -1,0 +1,5 @@
+set_pptx_notes
+found through search_tools
+WRITE_LOCAL | documents
+parameters: notes:string, path:string, slide:integer
+description: 119 chars, sha256 fca90d132f

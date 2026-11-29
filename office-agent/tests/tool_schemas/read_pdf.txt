@@ -1,0 +1,5 @@
+read_pdf
+bound to the model
+READ | documents
+parameters: end_page?:integer, path:string, start_page?:integer
+description: 378 chars, sha256 697b649a63

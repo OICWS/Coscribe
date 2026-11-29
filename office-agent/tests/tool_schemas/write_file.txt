@@ -1,0 +1,5 @@
+write_file
+bound to the model
+WRITE_LOCAL | filesystem
+parameters: content:string, overwrite?:boolean, path:string
+description: 453 chars, sha256 aeffcdc340

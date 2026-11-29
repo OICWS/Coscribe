@@ -1,0 +1,5 @@
+use_tool
+bound to the model
+built into the agent
+parameters: arguments:object, name:string
+description: 257 chars, sha256 a91d32ae56

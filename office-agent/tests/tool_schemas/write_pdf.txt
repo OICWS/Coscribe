@@ -1,0 +1,5 @@
+write_pdf
+found through search_tools
+WRITE_LOCAL | documents
+parameters: content:string, overwrite?:boolean, path:string
+description: 358 chars, sha256 468c6374f7

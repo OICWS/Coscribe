@@ -1,0 +1,5 @@
+edit_pptx_text
+found through search_tools
+WRITE_LOCAL | documents
+parameters: content?:string|null, find?:string, path:string, placeholder_index?:integer, remove?:boolean, replace?:string, slide:integer, title?:string|null
+description: 486 chars, sha256 ec9d2d32f1

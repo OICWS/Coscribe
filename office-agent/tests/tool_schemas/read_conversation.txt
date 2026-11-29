@@ -1,0 +1,5 @@
+read_conversation
+found through search_tools
+READ | conversations
+parameters: conversation_id:string, last_messages?:integer
+description: 207 chars, sha256 c9b3e6f4e0

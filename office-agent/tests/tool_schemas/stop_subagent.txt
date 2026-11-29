@@ -1,0 +1,5 @@
+stop_subagent
+found through search_tools
+READ | subagent_tasks
+parameters: task_id:string
+description: 92 chars, sha256 29c04637a3

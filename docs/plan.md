@@ -403,7 +403,7 @@ Desktop verification for messages added while working (#1101) covers copying one
   pill and slider, the evaluation on the same scale). Left: a look in the dark theme.
 - The context panel: show the deferred system and MCP tools as their own rows (not counted in
   the window), and find why system tools read 38.2k at the start of a conversation while the
-  bound tools measure about 4.9k tokens (`tests/tool_schemas.txt`).
+  bound tools measure about 4.9k tokens (`pytest -s tests/test_tool_schema_snapshot.py` prints the totals).
 
 - Require every review thread to be resolved before a pull request can merge (a ruleset
   setting): not needed at today's size; the maintainer decided on 2026-10-11 to wait.

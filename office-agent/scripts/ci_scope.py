@@ -71,6 +71,7 @@ FULL = (
 NAMED_BY_FOLDER = {
     ".github/": ".github",
     "office-agent/frontend/": "frontend",
+    "office-agent/tests/tool_schemas/": "tool_schemas",
     "office-agent-desktop/": "office-agent-desktop",
 }
 

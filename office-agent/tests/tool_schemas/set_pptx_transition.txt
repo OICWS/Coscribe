@@ -1,0 +1,5 @@
+set_pptx_transition
+found through search_tools
+WRITE_LOCAL | documents
+parameters: duration?:number, path:string, slide:integer, transition:string
+description: 665 chars, sha256 c02028878b

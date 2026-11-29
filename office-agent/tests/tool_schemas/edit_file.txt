@@ -1,0 +1,5 @@
+edit_file
+bound to the model
+WRITE_LOCAL | filesystem
+parameters: new_text:string, old_text:string, path:string, replace_all?:boolean
+description: 1170 chars, sha256 3a8fc208c6

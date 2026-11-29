@@ -1,0 +1,5 @@
+exit_plan_mode
+bound to the model
+READ | interaction
+parameters: plan:string
+description: 769 chars, sha256 0bec5fb72d

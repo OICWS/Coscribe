@@ -1,0 +1,5 @@
+fill_pptx_template
+found through search_tools
+WRITE_LOCAL | documents
+parameters: content:string, overwrite?:boolean, path:string, template_id:string
+description: 1283 chars, sha256 645155af29

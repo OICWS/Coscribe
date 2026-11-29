@@ -1,0 +1,5 @@
+read_pptx_xml
+found through search_tools
+READ | documents
+parameters: part?:string, path:string, shape_index:string, slide:integer
+description: 632 chars, sha256 001495249e

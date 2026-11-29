@@ -1,0 +1,5 @@
+search_files
+bound to the model
+READ | filesystem
+parameters: path?:string, pattern?:string, query:string, regex?:boolean
+description: 1618 chars, sha256 e703cdf164

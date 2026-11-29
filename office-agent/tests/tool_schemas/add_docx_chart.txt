@@ -1,0 +1,5 @@
+add_docx_chart
+found through search_tools
+WRITE_LOCAL | documents
+parameters: after_text?:string, caption?:string, chart_type:string, data:string, height?:number, path:string, title?:string, width?:number
+description: 655 chars, sha256 a20460f4a8

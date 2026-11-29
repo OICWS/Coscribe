@@ -1,0 +1,5 @@
+edit_file_batch
+found through search_tools
+WRITE_LOCAL | filesystem
+parameters: edits:string, path:string
+description: 1459 chars, sha256 31b92256f0

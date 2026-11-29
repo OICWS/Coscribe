@@ -6,7 +6,7 @@
 # `added_or_removed` paths count only when a file under them is added, removed or renamed.
 # A Python module's card (AGENTS.md beside its __init__.py) is found by the script: a module that
 # gains, loses or renames a file, or changes __init__.py, asks for it. A tool's parameters live in
-# its docstring, kept by tests/tool_schemas.txt.
+# its docstring, kept by tests/tool_schemas/ (one file per tool).
 
 [[doc]]
 path = "SECURITY.md"

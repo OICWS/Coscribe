@@ -1,0 +1,5 @@
+install_package
+found through search_tools
+READ | interaction
+parameters: package:string, reason:string, runtime:string
+description: 484 chars, sha256 17111e78c8

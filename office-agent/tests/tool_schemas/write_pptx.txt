@@ -1,0 +1,5 @@
+write_pptx
+found through search_tools
+WRITE_LOCAL | documents
+parameters: content:string, overwrite?:boolean, path:string, template_path?:string, theme?:string
+description: 3388 chars, sha256 b53c3c22c9

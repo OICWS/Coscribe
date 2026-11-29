@@ -1,0 +1,5 @@
+search_tools
+bound to the model
+built into the agent
+parameters: query:string
+description: 656 chars, sha256 6d7de206de

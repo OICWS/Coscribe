@@ -1,0 +1,5 @@
+run_node_script
+found through search_tools
+EXEC | scripts
+parameters: description:string, script:string, timeout?:number
+description: 1896 chars, sha256 4132b6ac25

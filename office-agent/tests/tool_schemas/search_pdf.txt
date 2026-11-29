@@ -1,0 +1,5 @@
+search_pdf
+found through search_tools
+READ | documents
+parameters: path?:string, pattern?:string, query:string, regex?:boolean
+description: 221 chars, sha256 c8830261fb

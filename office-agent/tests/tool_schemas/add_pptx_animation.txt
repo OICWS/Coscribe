@@ -1,0 +1,5 @@
+add_pptx_animation
+found through search_tools
+WRITE_LOCAL | documents
+parameters: animation:string, by_paragraph?:boolean, delay?:number, duration?:number, path:string, shape_index:string, slide:integer, trigger?:string
+description: 3415 chars, sha256 2f544cc469

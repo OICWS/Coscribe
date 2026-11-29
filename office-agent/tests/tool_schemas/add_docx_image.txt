@@ -1,0 +1,5 @@
+add_docx_image
+found through search_tools
+WRITE_LOCAL | documents
+parameters: after_text?:string, caption?:string, image_path:string, path:string, width?:number
+description: 305 chars, sha256 51c929e9ea
