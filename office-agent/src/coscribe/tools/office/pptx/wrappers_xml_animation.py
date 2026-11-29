@@ -351,6 +351,68 @@ def _xml_animation_tools_5(toolkit: PresentationToolkit) -> dict[str, Callable[.
     }
 
 
+def _xml_animation_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
+    def add_pptx_video(
+        path: str,
+        slide: int,
+        video_path: str,
+        left_in: float,
+        top_in: float,
+        width_in: float,
+        height_in: float,
+        poster_path: str = "",
+        start: str = "",
+        rounded: bool = False,
+    ) -> dict[str, object]:
+        """Embed a video (mp4/m4v/mov/wmv/avi) on a slide as a real
+        PowerPoint video: the file's own bytes, never re-encoded, so
+        do not convert, crop or pad it first.
+
+        `start` sets how it appears and plays in the slideshow:
+        - `""` (default): visible from the start; plays when clicked.
+        - `"on-click"`: hidden until the next click, then appears and
+          plays at once.
+        - `"after-previous"`: appears and plays when the step before it
+          ends; after another video that is when that video has finished.
+        - `"with-previous"`: appears and plays together with the step
+          before it.
+        Videos that play one after another from one click: the first
+        `"on-click"`, each later one `"after-previous"`, added in order.
+
+        `poster_path` is the picture shown before it plays, normally a
+        frame of the video (a script can grab one); without it a generic
+        placeholder shows. `rounded=True` gives the video round corners,
+        for example to fit a drawn phone screen; draw that frame first
+        so the video sits on top of it.
+
+        Args:
+            path: file to modify, relative to the workspace root
+            slide: 1-based slide number
+            video_path: the video file, relative to the workspace root
+            left_in: left edge, in inches
+            top_in: top edge, in inches
+            width_in: width, in inches (keep the video's aspect ratio)
+            height_in: height, in inches
+            poster_path: image shown before playback, or ""
+            start: "", "on-click", "after-previous" or "with-previous"
+            rounded: round the video's corners
+        """
+        return toolkit.add_pptx_video(
+            path=path,
+            slide=slide,
+            video_path=video_path,
+            left_in=left_in,
+            top_in=top_in,
+            width_in=width_in,
+            height_in=height_in,
+            poster_path=poster_path,
+            start=start,
+            rounded=rounded,
+        )
+
+    return {"add_pptx_video": add_pptx_video}
+
+
 def build_xml_animation_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     return {
         **_xml_animation_tools_1(toolkit),
@@ -358,4 +420,5 @@ def build_xml_animation_tools(toolkit: PresentationToolkit) -> dict[str, Callabl
         **_xml_animation_tools_3(toolkit),
         **_xml_animation_tools_4(toolkit),
         **_xml_animation_tools_5(toolkit),
+        **_xml_animation_tools_6(toolkit),
     }
