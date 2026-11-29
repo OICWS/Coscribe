@@ -123,6 +123,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
+    edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
     045 the phone frames around the videos are still not drawn, and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
