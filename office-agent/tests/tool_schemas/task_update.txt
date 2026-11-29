@@ -1,0 +1,6 @@
+task_update
+bound to the model
+READ | tasks
+parameters: status:string, task_id:string
+parameter schema: 130 chars, sha256 32f4941a50
+description: 252 chars, sha256 ff34773e15

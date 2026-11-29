@@ -1,0 +1,6 @@
+spawn_agent
+found through search_tools
+READ | subagents
+parameters: description:string, instructions?:string, kind?:string, model?:string, prompt:string, tool_names?:string
+parameter schema: 1240 chars, sha256 aaf9af4a95
+description: 266 chars, sha256 1f412d7531

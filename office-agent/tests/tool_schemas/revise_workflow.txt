@@ -1,0 +1,6 @@
+revise_workflow
+bound to the model
+READ | -
+parameters: draft_id?:string, request:string, task_id?:string
+parameter schema: 183 chars, sha256 b2bb1ceee1
+description: 632 chars, sha256 bb65f01516

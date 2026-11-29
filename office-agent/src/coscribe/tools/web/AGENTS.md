@@ -27,7 +27,7 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
   and blanks it in the output (`docs/decisions/0003-secrets-promise.md`).
 - Browser commands go to the desktop app's own browser through the internal route; there is no
   remote-debugging port.
-- Tool schemas are fixed and snapshotted (`tests/tool_schemas.txt`).
+- Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
 - A search or page read that can't connect fails within seconds and says why (no proxy, a proxy
   that reaches nothing, a site the network blocks); a search that reached no engine is not
   retried, and its verdict is reused for 30 s per proxy (`_search.py`).

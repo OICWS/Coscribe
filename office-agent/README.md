@@ -601,8 +601,8 @@ conversation's folder.
 ## Files, documents and artifacts
 
 Each tool's parameters and contract live in its own docstring, which is also what the model reads:
-`tests/tool_schemas.txt` lists every tool, its risk tier and whether it is bound or found through
-`search_tools` (decision 0001). How coscribe should go about a kind of work lives in the built-in
+`tests/tool_schemas/` holds one file per tool with its risk tier and whether it is bound or found
+through `search_tools` (decision 0001). How coscribe should go about a kind of work lives in the built-in
 skills (`src/coscribe/builtin_skills/<name>/SKILL.md`). This section only says what exists and
 where to read more.
 

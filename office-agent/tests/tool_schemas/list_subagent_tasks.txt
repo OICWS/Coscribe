@@ -1,0 +1,6 @@
+list_subagent_tasks
+found through search_tools
+READ | subagent_tasks
+parameters: -
+parameter schema: 36 chars, sha256 9e2fcd061b
+description: 57 chars, sha256 21efb81849

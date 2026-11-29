@@ -41,7 +41,7 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
   `file_in` then refuses a resolved path outside the folder (the check code scanning follows).
 - `scheduled_tasks` validates a workflow against `coscribe.workflow_spec`, a package below `tools`,
   so nothing in `tools` imports `workflows`; a fixed workflow run never reaches an agent.
-- Tool schemas are fixed and snapshotted (`tests/tool_schemas.txt`).
+- Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
 
 ## Tests
 `tests/test_task_tools.py`, `tests/test_scheduled_tasks_tool.py`, `tests/test_scheduled_runs_lg.py`,

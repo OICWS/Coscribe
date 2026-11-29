@@ -1,0 +1,6 @@
+read_file
+bound to the model
+READ | filesystem
+parameters: head?:integer|null, path:string, start_line?:integer, tail?:integer|null
+parameter schema: 287 chars, sha256 273b50deae
+description: 889 chars, sha256 ac740674d3

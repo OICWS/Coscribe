@@ -1,0 +1,6 @@
+web_search
+bound to the model
+READ | web
+parameters: max_results?:integer, query:string
+parameter schema: 136 chars, sha256 351221f764
+description: 382 chars, sha256 6914ec56fa

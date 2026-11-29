@@ -1,0 +1,6 @@
+search_images
+found through search_tools
+READ | web
+parameters: max_results?:integer, query:string
+parameter schema: 266 chars, sha256 8c463e72f4
+description: 336 chars, sha256 4a88b5659a

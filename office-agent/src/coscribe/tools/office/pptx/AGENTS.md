@@ -24,7 +24,7 @@ a deck.
 - Office files are compiled from whole-page sources
   (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`); every design
   decision is numbered in `office-agent/PPTX_DESIGN.md`, read it before changing a tool.
-- Tool schemas are fixed and snapshotted (`tests/tool_schemas.txt`); a wrapper change must not
+- Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool); a wrapper change must not
   change them.
 - Every write is validated against the OOXML schemas before the file is touched.
 
