@@ -126,6 +126,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`).
+  - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
+    edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
     045 the phone frames around the videos are still not drawn, and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
