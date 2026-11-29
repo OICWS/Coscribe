@@ -123,24 +123,24 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - SpreadsheetBench dev tasks 41 to 70: 26 of 30 passed; three of the four failures had stopped
+    mid-task without a word, which the turn-end check now sends back once
+    (`docs/log/2026-11-28-silent-turn-end.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
     border and text format. The agent found it in one of six runs of dev task 069; it reaches for a
     script instead (`docs/log/2026-11-28-pptx-match-format.md`).
   - Pictures redrawn as editable slides: the skill's redraw section lifted six dev tasks from
     0.33 to 0.58 on average. Fine geometry (exact cm positions, small icons) still loses points
     (`docs/log/2026-11-27-redraw-picture-slides.md`).
-  - Asked only to "draw" a chart of workbook data, the agent draws a picture into a Word document
-    or a deck instead of a chart in the workbook (098). `modify_xlsx` can now make the quadrant
-    chart it asks for (45 of 45 when called), so what is left is the choice of deliverable
-    (`docs/log/2026-11-28-xlsx-quadrant-chart.md`).
+  - A chart of workbook data now lands in the workbook (098: 0 to 0.87 in two runs,
+    `docs/log/2026-11-28-xlsx-chart-in-workbook.md`).
   - A file embedded in Word as an icon that opens it ships with `embed_docx_file` (059,
     `docs/log/2026-11-28-docx-embed-file.md`). The same in a slide or a sheet is still open.
 - **Search through every provider that can** (`docs/log/2026-11-26-web-search-fail-fast.md`):
   DeepSeek's search API is the fallback when the free engines fail. Still open: Anthropic, OpenAI
   and Gemini, whose search runs only inside a model call, as a second kind in
-  `runtime/models/web_search.json`; and web search shown as a capability in Settings > Providers
-  and the model picker (a frontend PR). Free engines stay first for every provider (Collins,
-  2026-11-26).
+  `runtime/models/web_search.json`; on hold until there are keys to test them with (Collins,
+  2026-11-28). Free engines stay first for every provider (Collins, 2026-11-26).
 
 - **Growth to 1M lines** (#1051, decision 0009): test selection, the gate on loosening a limit,
   the checks on what tests prove, the frontend features and the weekly numbers
