@@ -8,7 +8,6 @@ from typing import Any, Optional
 from ..._output_truncation import cap_read_output
 from .toolkit import PresentationToolkit
 
-
 # Asked to fix one thing in a deck (a picture's fit, one slide's layout), the model fixed it and
 # then restyled the slide's other text and boxes, and the person got a deck they did not ask
 # for; at the moment it has the deck in hand it hears where the edit stops.
