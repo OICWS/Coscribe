@@ -687,3 +687,84 @@ def test_delete_chart_removes_one_chart_or_every_chart_on_a_sheet(tmp_path: Path
 
     modify_workbook(path, [{"op": "delete_chart", "sheet": "Data"}])
     assert _charts(path) == []
+
+
+def _report(path: Path) -> Path:
+    """Periods down column A and four measures beside them, one sheet; charts go on another."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["Period", "Gross", "Net", "ROE", "Debt"])
+    for year, values in [
+        ("2021", (30, 8, 12, 41)),
+        ("2022", (32, 9, 13, 40)),
+        ("2023", (35, 10, 15, 38)),
+    ]:
+        sheet.append([year, *values])
+    book.create_sheet("Charts")
+    book.save(path)
+    return path
+
+
+def test_a_chart_on_another_sheet_charts_chosen_columns_of_the_table_itself(tmp_path: Path):
+    path = _report(tmp_path / "r.xlsx")
+
+    modify_workbook(
+        path,
+        [
+            {
+                "op": "chart",
+                "sheet": "Charts",
+                "kind": "line",
+                "source": "Data!A1:E4",
+                "at": "A1",
+                "columns": ["D"],
+            },
+            {
+                "op": "chart",
+                "sheet": "Charts",
+                "kind": "column",
+                "source": "Data!A1:E4",
+                "at": "A20",
+                "columns": ["B", "C"],
+            },
+        ],
+    )
+
+    with zipfile.ZipFile(path) as archive:
+        first, second = (archive.read(n).decode() for n in _charts(path))
+    assert "'Data'!$D$2:$D$4" in first and "'Data'!$A$2:$A$4" in first and "$B$" not in first
+    assert "'Data'!$B$2:$B$4" in second and "'Data'!$C$2:$C$4" in second and "$D$" not in second
+    assert load_workbook(path)["Charts"].max_row == 1
+
+
+def test_columns_outside_the_source_or_on_its_category_column_are_refused(tmp_path: Path):
+    path = _report(tmp_path / "r.xlsx")
+    op = {"op": "chart", "sheet": "Charts", "kind": "line", "source": "Data!A1:C4", "at": "A1"}
+    for columns in (["D"], ["A"]):
+        with pytest.raises(ValueError, match="not series columns"):
+            modify_workbook(path, [{**op, "columns": columns}])
+
+
+def test_a_table_laid_out_across_is_charted_by_rows_with_its_blank_cells_left_as_gaps(
+    tmp_path: Path,
+):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Heights"
+    sheet.append(["Age", 11, 12, 13])
+    sheet.append(["Height", 138, None, 152])
+    path = tmp_path / "h.xlsx"
+    book.save(path)
+    op = {"op": "chart", "sheet": "Heights", "source": "A1:D2", "at": "A4", "by_rows": True}
+
+    modify_workbook(path, [{**op, "kind": "scatter", "y_min": 0, "y_max": 200, "y_step": 50}])
+    modify_workbook(path, [{**op, "kind": "column", "at": "A30"}])
+
+    with zipfile.ZipFile(path) as archive:
+        scatter, column = (archive.read(n).decode() for n in _charts(path))
+    for chart in (scatter, column):
+        assert "'Heights'!$B$1:$D$1" in chart and "'Heights'!$B$2:$D$2" in chart
+        assert "'Heights'!A2<" in chart.replace("$", "")
+    assert '<majorUnit val="50"/>' in scatter
+    assert load_workbook(path)["Heights"]["C2"].value is None
