@@ -136,18 +136,16 @@ def build_spreadsheet_tools(
         - {"op": "freeze", "sheet", "at": "A2"} (no "at" unfreezes), {"op": "merge", "sheet",
           "range": "A1:D1", "undo"?}
         - {"op": "chart", "sheet", "kind": column|bar|line|pie|pie_of_pie|bar_of_pie|area|scatter,
-          "source": "A1:C13"
-          or "Data!A1:C13", "at": "E2", "title"?, "x_title"?, "y_title"?, "colors"?: [hex per
-          series], "stacked"?, "labels"?, "size"?: [width_cm, height_cm], "legend"?: false,
-          "gridlines"?: false, "font"?: {"size", "latin", "east_asian"}, "x_min"?, "x_max"?,
-          "y_min"?, "y_max"?, "x_cross"?/"y_cross"? (where each axis crosses the other), "x"?: a
+          "source": "A1:C13" or "Data!A1:C13", "at": "E2", "title"?, "x_title"?, "y_title"?,
+          "colors"?: [hex per series], "stacked"?, "labels"?, "size"?: [width_cm, height_cm],
+          "legend"?: false, "gridlines"?: false, "font"?: {"size", "latin", "east_asian"}, "x_min"?,
+          "x_max"?, "y_min"?, "y_max"?, "x_cross"?/"y_cross"? (where the axes cross), "x"?: a
           scatter's x column (each source column a y series), "point_labels"?: names per point,
-          "columns"?: ["D"] (chart only these columns of the source, e.g. "A3:L12" with ["B",
-          "C"]: no copy of the data is needed), "by_rows"?: true (a table laid out across: row 1
-          the categories, each row under it a series), "x_step"?/"y_step"? (the gap between
-          gridlines), "split"? (pie_of_pie/bar_of_pie: how many of the last rows make the second
-          pie, 3 by default)}. Row 1 names the series, column 1 the categories. Empty source cells
-          are gaps, so chart the input cells themselves. Place it beside its table, not over.
+          "columns"?: ["D"] (only these source columns, e.g. "A3:L12" with ["B", "C"]: no copy is
+          needed), "by_rows"?: true (a table laid across: row 1 the categories, each row under it a
+          series), "x_step"?/"y_step"? (gridline gap), "split"? (an of-pie chart: how many last rows
+          form the second pie, default 3)}. Row 1 names the series, column 1 the categories. Empty
+          source cells are gaps, so chart the input cells. Place it beside its table.
         - {"op": "conditional", "sheet", "range", "rule": color_scale|data_bar|cell|formula|top,
           "colors"?, "operator"? (greaterThan, lessThan, between, equal...), "values"?,
           "formula"?, "fill"?, "color"?, "rank"?}
