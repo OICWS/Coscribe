@@ -12,6 +12,8 @@ every save, so the agent typed "□" into the labels instead and scored 0.17.
 - Check boxes stay through later saves: before openpyxl saves a workbook, a sheet's check
   boxes are read from the file and written back after, so a later `write_xlsx_cells` no longer
   saves a copy for them. A sheet with any other form control still goes to the guard's copy.
+- Reading a workbook now ends by saying boxes to tick are real check boxes (the same note
+  that points charts to the chart op); without it the agent never looked for the op.
 - The Excel skill says when to use them and how to list what is ticked with plain formulas.
 
 ## Checked
@@ -20,6 +22,9 @@ every save, so the agent typed "□" into the labels instead and scored 0.17.
 - 082's checker on the task's own workbook with the op alone: 126 boxes, all in their cells,
   126 distinct link cells, 16 of its 40 points before any summary formula is written.
 - LibreOffice 24.2 opens the file and draws the boxes.
+- Live 082 runs (OpenCode deepseek flash, one each): with the op alone the agent did not find
+  it and built a dropdown (0.375); with the read note it used the op for all 126 labels and
+  scored 0.675 (before: 0.42 and 0.17).
 
 ## Not verified
 - Excel on Windows: the parts follow what Excel writes, but no file was opened there. A
