@@ -212,6 +212,7 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"sheet", "kind", "source", "at"}),
         frozenset(
             {
+                "columns",
                 "title",
                 "x_title",
                 "y_title",

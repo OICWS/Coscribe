@@ -123,6 +123,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
+    edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - SpreadsheetBench dev tasks 41 to 70: 26 of 30 passed; three of the four failures had stopped
     mid-task without a word, which the turn-end check now sends back once
     (`docs/log/2026-11-28-silent-turn-end.md`).

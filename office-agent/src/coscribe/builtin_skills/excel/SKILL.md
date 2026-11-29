@@ -57,6 +57,9 @@ refuses.
   - A chart of the person's workbook goes into that workbook, beside their table, charting
     their cells as they are. Never copy the data into a new workbook to chart it there, and
     never split, rename or retype their columns for the chart.
+  - A chart on another sheet, or of columns that are not side by side, still charts their
+    cells: `source` is their table (`'Data'!A3:L12`) and `columns` names the series (`["D"]`).
+    Don't copy or rescale values into a helper range for it.
   - A reference line (a mean, a target) across a line or column chart is one more series of
     two points.
   - A quadrant chart (importance against satisfaction, impact against effort) is a scatter
