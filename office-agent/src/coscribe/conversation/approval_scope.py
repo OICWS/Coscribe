@@ -20,7 +20,7 @@ from ..runtime_lg import (
     review_action,
     strip_mode_note,
 )
-from ..tools import sandbox_codex, sandbox_mode
+from ..tools import ScheduledTriggerStore, parse_run_thread_id, sandbox_codex, sandbox_mode
 from ..workflows import AgentCall
 from .wire import AskReason
 
@@ -113,19 +113,25 @@ def step_reviewer(host: Any) -> Callable[[AgentCall, str], Awaitable[Verdict | N
     return review
 
 
+def _saved_task(host: Any) -> str | None:
+    """A scheduled run's request is its task as saved: the prompt a run is sent also holds the
+    notes earlier runs wrote, which are the agent's words, not the person's (decision 0062)."""
+    parsed = parse_run_thread_id(host.thread_id)
+    if parsed is None or host._effective_run_approval_mode() is None:
+        return None
+    trigger = ScheduledTriggerStore(host.settings.state_dir).load(parsed[0])
+    return None if trigger is None else trigger.prompt
+
+
 async def review_call(
     host: Any, name: str, args: dict[str, Any], delegated_task: str, where: str
 ) -> Verdict | None:
     """Auto mode's reviewer on one call, with what the person has said in this conversation."""
-    state = await host.lg_agent.aget_state(host.config)
-    messages = list(state.values.get("messages", [])) if state.values else []
-    return await review_action(
-        host._assembly.side_model(),
-        tool_name=name,
-        arguments=args,
-        risk=host._gated_tool_risks.get(name, "WRITE_LOCAL"),
-        folders=_folders(host),
-        user_requests=recent_user_requests(
+    requests = _saved_task(host)
+    if requests is None:
+        state = await host.lg_agent.aget_state(host.config)
+        messages = list(state.values.get("messages", [])) if state.values else []
+        requests = recent_user_requests(
             [
                 HumanMessage(strip_mode_note(extract_text(m.content)))
                 for m in messages
@@ -133,7 +139,14 @@ async def review_call(
                 # human message but is not what the user said.
                 if m.type == "human" and not m.additional_kwargs.get("notice")
             ]
-        ),
+        )
+    return await review_action(
+        host._assembly.side_model(),
+        tool_name=name,
+        arguments=args,
+        risk=host._gated_tool_risks.get(name, "WRITE_LOCAL"),
+        folders=_folders(host),
+        user_requests=requests,
         delegated_task=delegated_task,
         where=where,
     )

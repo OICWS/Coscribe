@@ -34,6 +34,7 @@ from ..tools import (
     PLAN_CHOICE_REVISE,
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
+    ScheduledTrigger,
     ScheduledTriggerStore,
     TaskToolkit,
     WorkspaceScope,
@@ -733,22 +734,19 @@ class ApprovalDecider:
         return None
 
     def _effective_run_approval_mode(self) -> str | None:
-        """The scheduled-run approval tier in force here: the executing
-        run's, or -- while a person finishes a run that parked on an
-        approval -- that run's task's, so the rest of the run keeps the
-        rules it started under. None for an ordinary conversation."""
-        if self._host.run_approval_mode is not None:
-            return self._host.run_approval_mode
+        """The scheduled-run approval tier in force here: the executing run's, or -- while a
+        person finishes a run that parked on an approval -- that run's task's, so the rest of the
+        run keeps its task's rules. The Bypass setting is read for every call, so turning it off
+        holds a run already going (decision 0062). None for an ordinary conversation."""
+        mode = self._host.run_approval_mode
         parsed = parse_run_thread_id(self._host.thread_id)
-        if parsed is None:
-            return None
-        trigger = ScheduledTriggerStore(self._host.settings.state_dir).load(parsed[0])
-        if trigger is None:
-            return None
-        run = trigger.find_run(parsed[1])
-        if run is None or run.status != "needs_approval":
-            return None
-        return trigger.tier(trigger.approval_mode, self._host.settings.allow_bypass_mode)
+        if mode is None and parsed is not None:
+            trigger = ScheduledTriggerStore(self._host.settings.state_dir).load(parsed[0])
+            run = None if trigger is None else trigger.find_run(parsed[1])
+            if trigger is not None and run is not None and run.status == "needs_approval":
+                mode = trigger.approval_mode
+        allowed = self._host.settings.allow_bypass_mode
+        return None if mode is None else ScheduledTrigger.tier(mode, allowed)
 
     def _code_allows(self, name: str, websocket: Any) -> bool:
         """Whether the user has allowed this kind of code-module action: on
@@ -767,8 +765,8 @@ class ApprovalDecider:
 
     def _auto_review_active(self) -> bool:
         """The reviewer decides in the conversation's Auto mode, or in a run whose task approves
-        "auto": the run's prompt is the person's request in its thread (decision 0062). A run
-        keeps its task's tier, whatever the conversation's mode."""
+        "auto", against the task as saved (decision 0062). A run keeps its task's tier, whatever
+        the conversation's mode."""
         if self._host._auto_paused:
             return False
         mode = self._effective_run_approval_mode()

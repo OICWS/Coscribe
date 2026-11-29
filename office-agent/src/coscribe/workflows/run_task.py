@@ -20,7 +20,6 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 
-from ..tools import ScheduledTrigger
 from ..workflow_spec import (
     MAX_TASK_DEPTH,
     RunTaskStep,
@@ -169,8 +168,7 @@ class TaskSteps:
             await self.builder.emit(replace(record, step_id=f"{step.id}/{record.step_id}",
                                             iteration=[*it, *record.iteration]))  # fmt: skip
 
-        tier = ScheduledTrigger.tier(task.approval_mode, ctx.allow_bypass)
-        inner = replace(ctx, approval_mode=tier, adds_steps=False,
+        inner = replace(ctx, approval_mode=task.approval_mode, adds_steps=False,
                         tasks=ctx.tasks.below(step.id, task.task_id))  # fmt: skip
         run = self.make_run(task.workflow, inner, self.builder.checkpointer, thread, on_step)
         outcome = await _alone(run.settled())

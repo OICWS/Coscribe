@@ -46,8 +46,8 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
 8. A scheduled run's approval mode (decision 0062): `skip` approves every tier, as Bypass mode
    does, only while Settings allows Bypass mode, and runs as `auto` otherwise; `auto` approves
    local writes and hands scripts, connectors and commands to Auto mode's reviewer, weighed
-   against the run's prompt or a high or full agent step's goal as saved (never a value an
-   earlier step brought in); an unattended run that would ask refuses instead of waiting.
+   against the task as saved: its prompt without the notes runs wrote, or a high or full agent
+   step's goal (never a value an earlier step brought in); the Bypass setting is read per call; an unattended run that would ask refuses instead of waiting.
 9. Anything else asks the person, and refuses when nobody can answer.
 
 Every decision is written to the audit log (`runtime_lg/audit.py`, `tests/test_audit_log.py`) with

@@ -381,6 +381,8 @@ async def test_the_decision_for_one_situation(
     session.plan_mode = row.plan
     session.accept_edits = row.accept_edits
     session.run_approval_mode = row.run_mode
+    # A run's "skip" holds only while Settings allows Bypass mode (decision 0062).
+    session.settings.allow_bypass_mode = row.run_mode == "skip"
     session.preapproved_tools = frozenset({row.tool}) if row.preapproved else frozenset()
     _write_exec_rule(session, row.exec_rule)
     _write_folder_rule(session, row)
@@ -694,6 +696,8 @@ async def test_the_decision_under_auto_mode(
     session.plan_mode = row.plan
     session.accept_edits = row.accept_edits
     session.run_approval_mode = row.run_mode
+    # A run's "skip" holds only while Settings allows Bypass mode (decision 0062).
+    session.settings.allow_bypass_mode = row.run_mode == "skip"
     session.preapproved_tools = frozenset({row.tool}) if row.preapproved else frozenset()
     session._auto_paused = row.paused
     session._auto_blocks_in_row = row.in_row
@@ -891,6 +895,8 @@ async def test_the_decision_for_a_code_module_call(
     session = _session(tmp_path, monkeypatch)
     session.plan_mode = row.plan
     session.run_approval_mode = row.run_mode
+    # A run's "skip" holds only while Settings allows Bypass mode (decision 0062).
+    session.settings.allow_bypass_mode = row.run_mode == "skip"
     session.preapproved_tools = frozenset({row.tool}) if row.preapproved else frozenset()
     if row.task_allows is not None:
         session._code_task_allowances.add(row.task_allows)

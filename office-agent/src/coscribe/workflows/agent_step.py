@@ -19,6 +19,7 @@ from typing import Any, Literal, Protocol
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from ..tools import ScheduledTrigger
 from ..workflow_spec import AGENT_REPORT_FIELD, AgentStep, OutputField, render_text
 from .model_step import ask_model, field_problems, json_object
 from .permissions import outside_declared
@@ -154,7 +155,8 @@ def _review_as(step: AgentStep, approval_mode: str, guard: CallGuard) -> str | N
     """The step's own words as saved, not as rendered: a value an earlier step brought in may
     hold outside text, which the reviewer must not take for the person's request. A bounded
     step's limits and a guard that wants a person are consent no reviewer gives."""
-    if approval_mode != "auto" or step.autonomy == "bounded" or guard.confirm:
+    # "skip" too: it runs as "auto" from the call after the Bypass setting is turned off.
+    if approval_mode not in ("auto", "skip") or step.autonomy == "bounded" or guard.confirm:
         return None
     return f"{step.title}: {step.goal}"
 
@@ -332,6 +334,7 @@ async def run_agent_step(
     guard: CallGuard | None = None,
     max_tokens: int | None = None,
     more_tokens: MoreTokens | None = None,
+    allow_bypass: Callable[[], bool] = lambda: False,
 ) -> tuple[dict[str, Any], AgentReply]:
     """The step's result and the agent's last reply. `ask` puts a call to
     a person and returns their answer ({"approved", "note", "call_id"}); it pauses
@@ -343,7 +346,8 @@ async def run_agent_step(
     def decide_call(call: AgentCall) -> Decision:
         if guard.confirm and not is_read_only(call.risk):
             return "ask"
-        return decide(step, approval_mode, workspace, call)
+        # The Bypass setting is read for each call, so turning it off holds a running step.
+        return decide(step, ScheduledTrigger.tier(approval_mode, allow_bypass()), workspace, call)
 
     request = AgentRequest(
         key=key,

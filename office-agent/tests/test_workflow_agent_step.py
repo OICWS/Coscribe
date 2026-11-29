@@ -232,6 +232,7 @@ async def test_a_high_agent_step_runs_under_the_tasks_approval_mode(
     runner = ScriptedRunner([("call", "send", risk), ("done", "ok")])
     h = Harness(tmp_path, runner)
     h.ctx.approval_mode = mode
+    h.ctx.allow_bypass = lambda: True  # "skip" holds only under the setting (decision 0062)
 
     outcome = await h.run([_agent(autonomy="full")]).start({})
 

@@ -635,8 +635,9 @@ async def test_approval_mode_auto_approves_edits_and_hands_code_to_the_reviewer(
         ("write_file", "approve", "approval_mode_auto"),
         ("run_python_script", "reject", "auto_review_block"),
     ]
-    # The run's prompt is the person's request the reviewer weighs the script against.
-    assert len(reviewed) == 1 and "Do it" in reviewed[0]
+    # The task as saved is the request, not the run's prompt with its header and any notes
+    # earlier runs wrote, which are the agent's words.
+    assert reviewed == ["Do it"]
 
 
 async def test_approval_mode_skip_runs_code_without_asking(

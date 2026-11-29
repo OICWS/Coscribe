@@ -12,7 +12,9 @@ Collins; decision 0062).
   through it.
 - `conversation/approvals.py`: in a run whose tier is "auto", a call the tier doesn't approve on
   its own (code, a connector, a command 0022 keeps from the person) goes to Auto mode's
-  reviewer, with the run's prompt as the person's request. A run's "skip" approves where Bypass
+  reviewer, with the task's saved prompt as the person's request (not the notes earlier runs
+  wrote, which the agent can change). The Bypass setting is read for each call, so turning it off
+  holds a run already going. A run's "skip" approves where Bypass
   mode does, under the same floor (hooks, forbidden exec rules, workspace deny and ask rules, a
   switched-off capability).
 - `workflows/agent_step.py` `AgentRequest.review_as` and `runtime_lg/workflow_agent.py`: a high

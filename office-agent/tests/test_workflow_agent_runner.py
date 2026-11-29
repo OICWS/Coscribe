@@ -92,6 +92,7 @@ class Env:
         self.checkpointer = InMemorySaver()
         self.records: list[StepRecord] = []
         self.review: Any = None
+        self.bypass = False
 
         def read_file(path: str) -> str:
             """Read a file."""
@@ -147,6 +148,7 @@ class Env:
             run_agent=self.runner(),
             approval_mode=mode,
             outside_tools=frozenset({"browser_snapshot", "send_mail"}),
+            allow_bypass=lambda: self.bypass,
         )
         parsed = parse_workflow({"version": 2, "steps": steps, **workflow})
         return WorkflowRun(parsed, ctx, self.checkpointer, "run-1", self.records.append)
@@ -617,3 +619,41 @@ async def test_the_reviewer_stays_out_of_a_manual_task_and_a_bounded_step(
 
     assert outcome.status == "waiting"
     assert asked == []
+
+
+async def test_a_never_ask_step_goes_to_the_reviewer_once_bypass_is_turned_off(
+    tmp_path: Path,
+) -> None:
+    """The Bypass setting is read for each call (decision 0062): a "skip" task's step approves
+    the first mail while it is on and hands the second to the reviewer after it is turned off."""
+    env = Env(
+        tmp_path,
+        [
+            _calls(("send_mail", {"to": "a"})),
+            _calls(("send_mail", {"to": "b"})),
+            _says("Done."),
+        ],
+    )
+    env.bypass = True
+    asked: list[str] = []
+
+    async def review(call: AgentCall, saved: str) -> Verdict | None:
+        asked.append(call.args["to"])
+        return Verdict(False, "not asked for")
+
+    env.review = review
+
+    def send_mail(to: str) -> str:
+        """Send a mail."""
+        env.ran.append(f"mail {to}")
+        env.bypass = False
+        return "sent"
+
+    env.tools[2] = tool_metadata(send_mail, risk_category="EXTERNAL", category="mcp:mail")
+
+    outcome = await env.run([_agent(autonomy="high")], "skip").start({})
+
+    assert outcome.status == "completed"
+    assert env.ran == ["mail a"]
+    assert asked == ["b"]
+    assert [e["reason"] for e in env.audit()] == ["workflow_step", "auto_review_block"]

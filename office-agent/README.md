@@ -382,7 +382,7 @@ tier (see `ARCHITECTURE.md`'s risk taxonomy):
 | Never ask (`"skip"`) | approved | approved |
 
 "The reviewer decides" is Auto mode's reviewer (decision 0062), weighing the call against the
-task: the run's prompt, or a high or full agent step's title and goal as saved. What it blocks
+task as saved: its prompt (not the notes runs wrote), or a high or full agent step's title and goal. What it blocks
 is refused to the agent; a call it gives no answer on asks. "Never ask" holds only while
 Settings › General's "Allow bypass permissions mode" is on; otherwise the task runs as
 "Automatically approve".

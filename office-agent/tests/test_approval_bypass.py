@@ -281,53 +281,22 @@ def test_a_tasks_never_ask_tier_holds_only_while_settings_allow_bypass(
     assert _Trigger.tier(saved, allowed) == TIERS[saved, allowed]
 
 
-class _RunSession:
-    """What a prompt run needs of its conversation, keeping the tier the turn ran under."""
-
-    def __init__(self, allowed: bool) -> None:
-        self.settings = type("S", (), {"allow_bypass_mode": allowed})()
-        self.config: dict[str, Any] = {}
-        self.ran_under: str | None = None
-        self.active_run_prompt: str | None = None
-        self.run_approval_mode: str | None = None
-        state = type("State", (), {"tasks": []})()
-
-        async def aget_state(config: Any) -> Any:
-            return state
-
-        self.lg_agent = type("Agent", (), {"aget_state": staticmethod(aget_state)})()
-
-    async def handle_user_message(self, prompt: str, socket: Any) -> None:
-        self.ran_under = self.run_approval_mode
-
-
-@pytest.mark.parametrize("allowed", [False, True])
-async def test_a_prompt_run_takes_its_tier_through_the_setting(
-    allowed: bool, tmp_path: Path
+async def test_turning_bypass_off_holds_a_never_ask_run_already_going(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from datetime import datetime
+    """The setting is read for each call: a "skip" run started under it goes to the reviewer
+    from the call after it is turned off (decision 0062)."""
+    session = _session(tmp_path, monkeypatch)
+    _sandbox(monkeypatch, sandboxed=False)
+    reviewer = _use_reviewer(session, _verdict("block"))
+    session.auto_mode = False
+    session.run_approval_mode = "skip"
+    session.settings.allow_bypass_mode = True
 
-    from coscribe.runtime_lg import scheduled_tasks
-    from coscribe.tools import ScheduledRun, ScheduledTrigger
-    from coscribe.tools.bookkeeping.scheduled_tasks import ScheduleRule
+    first = await _decide(session, COMMAND, _Socket(False), args={"command": "git push"})
+    session.settings.allow_bypass_mode = False
+    second = await _decide(session, COMMAND, _Socket(False), args={"command": "git push"})
 
-    trigger = ScheduledTrigger(
-        trigger_id="t",
-        name="Task",
-        schedule=ScheduleRule(kind="manual", at=""),
-        enabled=True,
-        created_at=datetime.now().isoformat(),
-        next_run_at=None,
-        prompt="Do it",
-        approval_mode="skip",
-    )
-    run = ScheduledRun(
-        run_id="r", thread_id="th", started_at=datetime.now().isoformat(), source="manual"
-    )
-    session = _RunSession(allowed)
-
-    status = await scheduled_tasks._run_in_session(trigger, run, "", session)
-
-    assert status == ("completed", None)
-    assert session.ran_under == ("skip" if allowed else "auto")
-    assert session.run_approval_mode is None
+    assert (first["type"], second["type"]) == ("approve", "reject")
+    assert _reasons(session) == ["approval_mode_skip", "auto_review_block"]
+    assert len(reviewer.asked) == 1
