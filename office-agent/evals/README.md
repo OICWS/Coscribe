@@ -19,6 +19,14 @@ python -m evals.run --kind xlsx --out evals/runs/excel          # the Excel task
 python -m evals.run --kind docx --out evals/runs/word           # the Word tasks
 ```
 
+The same DeepSeek model also runs through an OpenCode Go subscription, billed against its monthly
+allowance instead of per token: set `OPENCODE_GO_API_KEY` and pass
+`--model opencode:deepseek-v4.1-flash` (any runner, `evals.external` too). It goes to
+`https://opencode.ai/inference/go/v1` with the product's DeepSeek model class and one
+`x-opencode-session` per run; its `cost` is left empty. On OfficeVal dev tasks 089, 096 and 060
+it scored 1.0, 0.98 and 0.68 with the prompt cache hitting as directly (about 95% of input).
+The allowance resets in 5-hour and weekly windows, so a full pass may need splitting.
+
 Long runs go off-peak on DeepSeek (weekdays 9:00-12:00 and 14:00-18:00 Beijing time cost double;
 see `CLAUDE.md`). The default reasoning effort is `low` (`--effort none` leaves the model's own).
 `evals/runs/` is gitignored.

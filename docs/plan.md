@@ -135,6 +135,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
     045 the phone frames around the videos are still not drawn, and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
+  - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
+    same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
