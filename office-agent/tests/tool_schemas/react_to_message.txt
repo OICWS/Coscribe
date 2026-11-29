@@ -1,0 +1,6 @@
+react_to_message
+bound to the model
+READ | interaction
+parameters: emoji:string
+parameter schema: 86 chars, sha256 e3791965ce
+description: 381 chars, sha256 0b957a13fc

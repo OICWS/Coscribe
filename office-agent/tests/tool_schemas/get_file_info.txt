@@ -1,0 +1,6 @@
+get_file_info
+bound to the model
+READ | filesystem
+parameters: path:string
+parameter schema: 84 chars, sha256 04a1004bc9
+description: 402 chars, sha256 8a780b03a2

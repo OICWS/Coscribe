@@ -126,6 +126,10 @@ Desktop verification for messages added while working (#1101) covers copying one
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`).
+  - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
+    "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
+    rest of the points are exact sizes, colours and icons, which a picture-measuring tool would
+    give (`docs/log/2026-11-29-pptx-preset-polygons.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
@@ -408,7 +412,7 @@ Desktop verification for messages added while working (#1101) covers copying one
   pill and slider, the evaluation on the same scale). Left: a look in the dark theme.
 - The context panel: show the deferred system and MCP tools as their own rows (not counted in
   the window), and find why system tools read 38.2k at the start of a conversation while the
-  bound tools measure about 4.9k tokens (`tests/tool_schemas.txt`).
+  bound tools measure about 4.9k tokens (`pytest -s tests/test_tool_schema_snapshot.py` prints the totals).
 
 - Require every review thread to be resolved before a pull request can merge (a ruleset
   setting): not needed at today's size; the maintainer decided on 2026-10-11 to wait.

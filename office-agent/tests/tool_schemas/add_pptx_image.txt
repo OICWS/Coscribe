@@ -1,0 +1,6 @@
+add_pptx_image
+found through search_tools
+WRITE_LOCAL | documents
+parameters: height?:number|null, image_path:string, left?:number, path:string, slide:integer, top?:number, width?:number|null
+parameter schema: 907 chars, sha256 a51c0ee164
+description: 392 chars, sha256 258e8f5c57

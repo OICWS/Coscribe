@@ -302,8 +302,7 @@ def test_the_skill_names_only_tools_that_exist_for_changing_a_template() -> None
         Path(__file__).parents[1] / "src/coscribe/builtin_skills/pptx-pages/SKILL.md"
     ).read_text(encoding="utf-8")
     section = skill.split("### Changing the template's own slides", 1)[1].split("\n## ", 1)[0]
-    snapshot = (Path(__file__).parent / "tool_schemas.txt").read_text(encoding="utf-8")
-    tools = {line.split("|")[0].strip() for line in snapshot.splitlines() if "|" in line}
+    tools = {path.stem for path in (Path(__file__).parent / "tool_schemas").glob("*.txt")}
     named = set(re.findall(r"\b(?:copy_file|[a-z]+_pptx(?:_[a-z]+)*)\b", section))
     assert {"copy_file", "edit_pptx_table_cell", "duplicate_pptx_slide"} <= named
     assert named <= tools, named - tools

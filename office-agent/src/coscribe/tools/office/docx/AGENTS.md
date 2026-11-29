@@ -6,7 +6,7 @@ shared markdown subset, structure edits (headings, tables, styles, TOC; `_struct
 `_style.py`), tracked-change edits and the review tools (`_review.py`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
-implementation in `toolkit.py`; a changed signature also changes `tests/tool_schemas.txt`. Does not own PDF, Excel or PowerPoint, the shared markdown blocks and table
+implementation in `toolkit.py`; a changed signature also changes the tool's file in `tests/tool_schemas/`. Does not own PDF, Excel or PowerPoint, the shared markdown blocks and table
 layout (`tools/office/`), or an editor for a Word file: the app has none (decision 0027).
 
 ## Public interface

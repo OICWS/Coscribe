@@ -1,0 +1,6 @@
+save_connector_file
+found through search_tools
+WRITE_LOCAL | filesystem
+parameters: file_ref:string
+parameter schema: 92 chars, sha256 9ef71bc6b9
+description: 153 chars, sha256 e24921c496

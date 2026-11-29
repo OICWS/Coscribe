@@ -1,0 +1,6 @@
+task_create
+bound to the model
+READ | tasks
+parameters: content:string
+parameter schema: 90 chars, sha256 f77fb2b85f
+description: 133 chars, sha256 ee34d18a4c

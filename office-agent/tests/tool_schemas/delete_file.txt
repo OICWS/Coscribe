@@ -1,0 +1,6 @@
+delete_file
+found through search_tools
+WRITE_LOCAL | filesystem
+parameters: path:string
+parameter schema: 188 chars, sha256 c5d4ef93a6
+description: 192 chars, sha256 d37d397af0

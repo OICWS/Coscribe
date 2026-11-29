@@ -1,0 +1,6 @@
+reject_docx_tracked_changes
+found through search_tools
+WRITE_LOCAL | documents
+parameters: author?:string, path:string
+parameter schema: 277 chars, sha256 ff0adddde7
+description: 279 chars, sha256 625975143d

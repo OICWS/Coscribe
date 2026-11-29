@@ -1,0 +1,6 @@
+add_pptx_shape
+found through search_tools
+WRITE_LOCAL | documents
+parameters: fill_color?:string, height_in:number, left_in:number, line_color?:string, path:string, shape_type:string, slide:integer, text?:string, top_in:number, width_in:number
+parameter schema: 1321 chars, sha256 3913e27abf
+description: 439 chars, sha256 f788d8b7e2

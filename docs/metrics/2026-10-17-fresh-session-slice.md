@@ -26,7 +26,7 @@ output, far under 150k.
   This works for a small change; a larger UI change would be where it hurts.
 - The docx card did not say which of `tools.py` (wrapper and docstring the model sees) and
   `toolkit.py` (implementation) to change, nor that a signature change touches
-  `tests/tool_schemas.txt`. Fixed in the card.
+  the tool schema snapshot (then one file, now `tests/tool_schemas/`). Fixed in the card.
 - In a git worktree the venv imports the main checkout's `src` and `web/static/` is missing, so both
   the docx and web sessions first ran the wrong code or failed on the missing directory. Added to
   `office-agent/CLAUDE.md`.

@@ -1,0 +1,6 @@
+look_at_image
+found through search_tools
+READ | documents
+parameters: path:string
+parameter schema: 197 chars, sha256 19939474ae
+description: 431 chars, sha256 7383123e97

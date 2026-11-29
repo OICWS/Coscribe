@@ -30,7 +30,9 @@ See [`README.md`](README.md). Then check your setup works:
    test that fails without it; the `PR tests` check runs your changed tests against the base's
    code, and the `test` job asks for 80% of the changed lines covered. A line in the
    description waives either when it can't apply: `Fails before: <why>`,
-   `Changed-line coverage: <why>`.
+   `Changed-line coverage: <why>`. The `Mutation of the changes` check only reports: for each
+   mutant of a changed function the tests did not notice, add a check or say in the
+   description why it can't matter.
 4. **Run the checks:** `cd office-agent && bash scripts/check.sh --fast` before
    pushing; CI runs `bash scripts/check.sh` (frontend `tsc -b` and build, oxlint,
    ruff, mypy, pytest), on a pull request with only the tests its change can reach

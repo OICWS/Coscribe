@@ -30,7 +30,7 @@ from ...._native_svg.svg_to_pptx.drawingml import elements, paths, text_properti
 from ...._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from ...._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_element_opacity
 from ..theme import apply_cjk_font_fix
-from . import native
+from . import native, presets
 from .icons import expand_icons
 from .template import Example, canvas, layout, open_template, renumber, start_from
 
@@ -50,7 +50,7 @@ _CONVERTERS: dict[str, Callable[[ET.Element, ConvertContext], ShapeResult | None
     "ellipse": elements.convert_ellipse,
     "line": elements.convert_line,
     "path": elements.convert_path,
-    "polygon": elements.convert_polygon,
+    "polygon": presets.convert_polygon,
     "polyline": elements.convert_polyline,
     "text": elements.convert_text,
     "image": elements.convert_image,

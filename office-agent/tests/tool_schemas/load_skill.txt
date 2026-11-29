@@ -1,0 +1,6 @@
+load_skill
+found through search_tools
+READ | skills
+parameters: name:string
+parameter schema: 148 chars, sha256 3216a56cec
+description: 55 chars, sha256 7b0c5ee61e

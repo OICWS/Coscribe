@@ -68,11 +68,15 @@ plan and the design spec and copy it:
    Every box, line and label then sits at the same fraction of the slide as in the picture, with
    the same margins, never shrunk into a corner or centred with bands beside it. Where the
    picture is not 16:9, keep circles, icons and text unstretched at the smaller of the two
-   scales, centred on their mapped spot. One picture is one slide, unless the user asks
-   otherwise.
+   scales, centred on their mapped spot. When the user asks to keep its proportions ("不改变横纵
+   比", "等比"), scale both axes by that smaller scale and centre the result: the picture's frame
+   then touches two opposite edges of the slide, with no margin of your own added. One picture
+   is one slide, unless the user asks otherwise.
 2. **Copy every element.** Each box, circle, diamond, label and icon in the picture gets its own
    shape, with the same text word for word, the same fill and outline colours, and font sizes
-   in the same ratio to each other. Count them against the picture before building.
+   in the same ratio to each other. Count them against the picture before building. A
+   diamond, an upright triangle or a box drawn as a `<polygon>` of its corners becomes that
+   PowerPoint shape.
 3. **An arrow is one element with an arrowhead.** Draw it as one `<line>`, `<polyline>` or
    `<path>` with `marker-end="url(#arrow)"` (a `<marker>` in `<defs>`). The build makes it a
    native PowerPoint line with an arrowhead. An elbow or a loop back is one polyline, not

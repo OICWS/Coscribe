@@ -1,0 +1,6 @@
+read_pptx_theme_colors
+found through search_tools
+READ | documents
+parameters: path:string
+parameter schema: 147 chars, sha256 30a45558a2
+description: 690 chars, sha256 b3ee322f96

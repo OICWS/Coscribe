@@ -49,7 +49,7 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
   (`sandboxed_command`); otherwise `require_capability` refuses it until the person also allowed
   commands without the sandbox, and approvals then ask the person for each one (decision 0022).
 - Both script tools carry the `EXEC` risk tier; approvals read it.
-- Tool schemas are fixed and snapshotted (`tests/tool_schemas.txt`).
+- Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
 - `RunningCommand` keeps one interface whether or not it runs in the container: the
   background hand-over and Stop use it.
 - A folder's grant is recorded in `folder-grants.json` before `icacls` writes it, so an ACE is

@@ -1,0 +1,6 @@
+read_pdf
+bound to the model
+READ | documents
+parameters: end_page?:integer, path:string, start_page?:integer
+parameter schema: 180 chars, sha256 fc2ed55010
+description: 378 chars, sha256 697b649a63
