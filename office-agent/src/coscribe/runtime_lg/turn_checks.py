@@ -21,7 +21,7 @@ from langchain_core.tools import BaseTool
 
 from ..runtime import get_tool_metadata
 from .delivery_check import broken_office_files
-from .messages import is_plan_check, plan_check_message, starts_a_turn
+from .messages import extract_text, is_plan_check, plan_check_message, starts_a_turn
 from .tool_deferral import unwrap_use_tool_call
 
 PLAN_CHECK = (
@@ -32,6 +32,10 @@ PLAN_CHECK = (
 DELIVERY_CHECK = (
     "These Office files you wrote this turn don't open, so the user can't use them:\n{files}\n\n"
     "Before you end your turn, fix or rebuild them, or tell the user what went wrong."
+)
+EMPTY_END = (
+    "You ended your turn without a word to the user. If the work isn't finished, continue it "
+    "now; if it is, tell the user what you did."
 )
 _PLAN_TOOLS = frozenset({"task_create", "task_update"})
 _ASK_TOOL = "ask_user_question"
@@ -75,6 +79,14 @@ def _end_notes(
     if any(is_plan_check(m) for m in turn):
         return []
     notes = []
+    # A model that stops in silence after working (often right after a tool error) has
+    # usually lost its place, not finished; the user would see no reply at all.
+    if (
+        turn
+        and not extract_text(turn[-1].content).strip()
+        and any(isinstance(m, ToolMessage) for m in turn)
+    ):
+        notes.append(EMPTY_END)
     # After a question the model may stop on purpose: what's left waits on the answer
     # (decision 0060).
     if open_tasks is not None and not asked and _worked_on_plan(turn):
@@ -93,8 +105,9 @@ def _turn_end(
     writers: set[str],
     resolve_file: Callable[[str], Path] | None,
 ) -> AgentMiddleware:
-    """When the model ends a turn that worked on its plan with tasks still open, or that wrote
-    an Office file which doesn't open, send that back to it once in that turn."""
+    """When the model ends a turn that worked on its plan with tasks still open, that wrote an
+    Office file which doesn't open, or that worked and then stopped without a word, send that
+    back to it once in that turn."""
 
     @after_model(can_jump_to=["model"])
     def turn_end_check(state: Any, runtime: Any) -> dict[str, Any] | None:
