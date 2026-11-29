@@ -294,6 +294,23 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             direction=direction,
         )
 
+    return {
+        "replace_pptx_image": replace_pptx_image,
+        "crop_pptx_image": crop_pptx_image,
+        "list_pptx_icons": list_pptx_icons,
+        "add_pptx_icon": add_pptx_icon,
+        "recolor_pptx_icon": recolor_pptx_icon,
+        "add_pptx_image": add_pptx_image,
+        "set_pptx_background_image": set_pptx_background_image,
+        "add_pptx_scrim": add_pptx_scrim,
+        "add_pptx_shape_effect": add_pptx_shape_effect,
+        "measure_picture": _measure_tool(toolkit),
+    }
+
+
+def _measure_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
+    """Kept out of `build_images_tools`, which already holds every other picture tool."""
+
     def measure_picture(image_path: str, page_width: float = 1280, page_height: float = 720) -> str:
         """Measure a picture you are to redraw as an editable slide: its boxes (position,
         size, fill, border colour and width, corner radius), diamonds, ellipses, lines,
@@ -311,15 +328,4 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """
         return _measure(toolkit._check_readable(image_path), page_width, page_height)
 
-    return {
-        "replace_pptx_image": replace_pptx_image,
-        "crop_pptx_image": crop_pptx_image,
-        "list_pptx_icons": list_pptx_icons,
-        "add_pptx_icon": add_pptx_icon,
-        "recolor_pptx_icon": recolor_pptx_icon,
-        "add_pptx_image": add_pptx_image,
-        "set_pptx_background_image": set_pptx_background_image,
-        "add_pptx_scrim": add_pptx_scrim,
-        "add_pptx_shape_effect": add_pptx_shape_effect,
-        "measure_picture": measure_picture,
-    }
+    return measure_picture
