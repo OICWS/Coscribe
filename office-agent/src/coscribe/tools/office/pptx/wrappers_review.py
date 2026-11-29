@@ -8,6 +8,15 @@ from typing import Any, Optional
 from ..._output_truncation import cap_read_output
 from .toolkit import PresentationToolkit
 
+# Asked to fix one thing in a deck (a picture's fit, one slide's layout), the model fixed it and
+# then restyled the slide's other text and boxes, and the person got a deck they did not ask
+# for; at the moment it has the deck in hand it hears where the edit stops.
+_SCOPE_NOTE = (
+    "\n\nChange only what the person asked for in this deck. Every other shape keeps its "
+    "text, font, size, colour and position, even where you would lay it out differently; "
+    'the "PPTX Editing" skill lists the tool for each edit.'
+)
+
 
 def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     # `Optional[int]`, not `int | None`: aisuite's Tools.__infer_from_signature
@@ -28,9 +37,9 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             path: file to read, relative to the workspace root
             slide: 1-based slide number to read; omit to read every slide
         """
-        return cap_read_output(
-            toolkit.read_pptx(path=path, slide=slide),
-            "read one slide at a time with the slide argument",
+        deck = toolkit.read_pptx(path=path, slide=slide)
+        return (
+            cap_read_output(deck, "read one slide at a time with the slide argument") + _SCOPE_NOTE
         )
 
     def render_pptx_preview(path: str, max_slides: int = 8) -> dict[str, object]:

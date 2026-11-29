@@ -173,7 +173,9 @@ def test_read_pptx_reads_text_inside_groups(tmp_path: Path) -> None:
 
     text = tools["read_pptx"](path="grouped.pptx", slide=1)
 
-    assert text.splitlines() == ["- 净收入 2,345.79 万元", "- 达成率 96.34%", "- 顶层文字"]
+    deck, note = text.split("\n\n", 1)
+    assert deck.splitlines() == ["- 净收入 2,345.79 万元", "- 达成率 96.34%", "- 顶层文字"]
+    assert note.startswith("Change only what the person asked for")
 
 
 def test_write_pptx_skips_qa_gracefully_when_soffice_missing(
