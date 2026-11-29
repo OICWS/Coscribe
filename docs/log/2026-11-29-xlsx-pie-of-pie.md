@@ -13,5 +13,5 @@ a single chart that holds both plots.
   being explained, then its parts, each as its share of the whole.
 
 ## Not verified
-- Excel's rendering: LibreOffice 7.x, used here, draws an `ofPieChart` as a plain pie.
+- Excel's rendering: LibreOffice 24.2, used here, draws an `ofPieChart` as a plain pie.
 - A live run of 086.
