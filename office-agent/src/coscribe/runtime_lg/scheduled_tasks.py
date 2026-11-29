@@ -219,6 +219,7 @@ async def _run_workflow(
     # A run may stop for an answer; a test in a conversation just fails.
     ctx.ask_permission = True
     ctx.approval_mode = trigger.approval_mode
+    ctx.allow_bypass = lambda: session.settings.allow_bypass_mode
     ctx.tasks = _task_source(store, trigger, run)
     ctx.budget = _budget(store, trigger, run)
     workflow_run = WorkflowRun(
