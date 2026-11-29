@@ -37,12 +37,9 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             path: file to read, relative to the workspace root
             slide: 1-based slide number to read; omit to read every slide
         """
+        deck = toolkit.read_pptx(path=path, slide=slide)
         return (
-            cap_read_output(
-                toolkit.read_pptx(path=path, slide=slide),
-                "read one slide at a time with the slide argument",
-            )
-            + _SCOPE_NOTE
+            cap_read_output(deck, "read one slide at a time with the slide argument") + _SCOPE_NOTE
         )
 
     def render_pptx_preview(path: str, max_slides: int = 8) -> dict[str, object]:
