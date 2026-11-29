@@ -123,6 +123,9 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
+    0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
+    (`docs/log/2026-11-29-pptx-edit-scope.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
