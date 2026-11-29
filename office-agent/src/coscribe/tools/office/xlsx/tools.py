@@ -37,11 +37,8 @@ def build_spreadsheet_tools(
         root, state_dir=state_dir, extra_readable=extra_readable, extra_writable=extra_writable
     )
 
-    # `Optional[str]`, not `str | None`: aisuite's Tools.__infer_from_signature
-    # only unwraps typing.Optional (checks `get_origin(t) is Union`), and PEP
-    # 604 `X | None` has origin `types.UnionType` instead -- it slips through
-    # unwrapped and gets serialized as the literal string "str | None" for
-    # the "type" field, which Gemini's strict OpenAPI-subset schema rejects.
+    # `Optional[str]`, not `str | None`: aisuite unwraps only typing.Optional and writes a PEP 604
+    # union as the type "str | None", which Gemini's strict OpenAPI-subset schema rejects.
     def read_xlsx(path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
         """Read an Excel (.xlsx) file under the workspace as markdown tables.
 
@@ -153,6 +150,9 @@ def build_spreadsheet_tools(
           "source": "=Lists!A1:A5", "message"?}
         - {"op": "print", "sheet", "landscape"?, "fit_width"?: 1, "repeat_rows"?: "1:1", "area"?}
         - {"op": "name", "name", "ref": "Sheet1!$B$2:$B$9"}, {"op": "delete_chart", "sheet", "at"?}
+        - {"op": "checkboxes", "sheet", "range": "B5:C68", "link": "H5" or "Help!A2", "checked"?,
+          "empty_cells"?}: a clickable check box in each cell with text (row by row, left to
+          right), each linked to the next cell down from `link`, which holds TRUE or FALSE.
 
         Returns `recalc` and `findings`, and keeps a user's workbook as write_xlsx_cells does.
 

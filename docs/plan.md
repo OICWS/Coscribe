@@ -125,6 +125,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   Open from the dev tasks:
   - Excel pie of pie: `modify_xlsx` draws one (086 had two separate pies)
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
+  - Excel check boxes: `modify_xlsx` adds real ones linked to cells (082 had none)
+    (`docs/log/2026-11-29-xlsx-checkboxes.md`).
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`).

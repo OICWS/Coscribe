@@ -806,3 +806,70 @@ def test_a_pie_of_pie_is_one_chart_whose_last_rows_make_the_second_pie(tmp_path:
     assert '<ofPieType val="pie"/>' in chart
     assert '<splitType val="pos"/>' in chart and '<splitPos val="3"/>' in chart
     assert "<serLines" in chart and "<valAx>" not in chart
+
+
+def _checkboxes(path: Path) -> dict[str, str]:
+    """Each checkbox's cell (from its anchor) and linked cell, read from the saved parts."""
+    import re
+
+    with zipfile.ZipFile(path) as package:
+        sheet = package.read("xl/worksheets/sheet1.xml").decode()
+        rels = package.read("xl/worksheets/_rels/sheet1.xml.rels").decode()
+        props = {n: package.read(n).decode() for n in package.namelist() if "ctrlProps/" in n}
+        types = package.read("[Content_Types].xml").decode()
+    assert "<legacyDrawing" in sheet and 'Extension="vml"' in types
+    targets = dict(re.findall(r'Id="(rId\d+)"[^>]*Target="\.\./(ctrlProps/[^"]+)"', rels))
+    found = {}
+    for rid, col, row in re.findall(
+        r'<control [^>]*r:id="(rId\d+)".*?<from><xdr:col>(\d+)</xdr:col>'
+        r".*?<xdr:row>(\d+)</xdr:row>",
+        sheet,
+    ):
+        prop = props[f"xl/{targets[rid]}"]
+        assert 'objectType="CheckBox"' in prop
+        link = re.search(r'fmlaLink="([^"]+)"', prop)
+        assert link is not None
+        found[f"{chr(65 + int(col))}{int(row) + 1}"] = link.group(1)
+    return found
+
+
+def test_checkboxes_go_in_the_cells_with_text_and_stay_through_later_writes(tmp_path: Path):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Tags"
+    sheet.append(["Kind", "Tag one", "Tag two"])
+    sheet.append(["Basic", "New user", "Online"])
+    sheet.append(["Basic", "Old user", None])
+    path = tmp_path / "tags.xlsx"
+    book.save(path)
+
+    report = modify_workbook(
+        path, [{"op": "checkboxes", "sheet": "Tags", "range": "B2:C3", "link": "H2"}]
+    )
+
+    assert not report["saved_as_copy"]
+    assert _checkboxes(path) == {"B2": "$H$2", "C2": "$H$3", "B3": "$H$4"}
+    saved = load_workbook(path)["Tags"]
+    assert [saved[f"H{r}"].value for r in (2, 3, 4)] == [False, False, False]
+    assert saved["B2"].alignment.indent == 2  # the text clears its box
+
+    report = write_cells(path, [{"sheet": "Tags", "at": "E2", "rows": [["=COUNTIF(H2:H4,TRUE)"]]}])
+
+    assert not report["saved_as_copy"] and not report["lost_if_saved_over_original"]
+    assert report["formula_results"] == {"Tags!E2": 0}
+    assert _checkboxes(path) == {"B2": "$H$2", "C2": "$H$3", "B3": "$H$4"}
+
+
+def test_checkboxes_need_text_to_sit_beside_and_a_link_of_their_own(tmp_path: Path):
+    book = Workbook()
+    book.active.title = "Tags"
+    book.active["A1"] = "One"
+    path = tmp_path / "tags.xlsx"
+    book.save(path)
+
+    with pytest.raises(ValueError, match="no cell with text"):
+        modify_workbook(
+            path, [{"op": "checkboxes", "sheet": "Tags", "range": "B1:B4", "link": "H1"}]
+        )
+    with pytest.raises(ValueError, match="another cell"):
+        modify_workbook(path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1", "link": "A1"}])
