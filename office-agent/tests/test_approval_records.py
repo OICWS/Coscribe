@@ -356,6 +356,8 @@ async def test_the_audit_record_for_one_decision(
     session.plan_mode = case.plan
     session.accept_edits = case.accept_edits
     session.run_approval_mode = case.run_mode
+    # A run's "skip" holds only while Settings allows Bypass mode (decision 0062).
+    session.settings.allow_bypass_mode = case.run_mode == "skip"
     session.preapproved_tools = frozenset({case.tool}) if case.preapproved else frozenset()
     session.auto_mode = case.verdict is not None
 

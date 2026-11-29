@@ -16,6 +16,7 @@ import pytest
 from coscribe.conversation import approval_scope
 from coscribe.conversation.approval_scope import SimilarCall, similar_call
 from coscribe.runtime_lg.audit import AuditLog
+from coscribe.tools import ScheduledTrigger as _Trigger
 from coscribe.tools.exec import commands as commands_module
 from tests.test_approval_decisions import (
     COMMAND,
@@ -262,3 +263,40 @@ def test_bypass_mode_comes_on_only_while_settings_allow_it(
     session._toggle_mode("bypass")
 
     assert (refused, on, session.permission_mode) == ("manual", "bypass", "manual")
+
+
+TIERS = {
+    ("manual", False): "manual",
+    ("auto", False): "auto",
+    ("skip", False): "auto",
+    ("skip", True): "skip",
+    ("auto", True): "auto",
+}
+
+
+@pytest.mark.parametrize(("saved", "allowed"), sorted(TIERS))
+def test_a_tasks_never_ask_tier_holds_only_while_settings_allow_bypass(
+    saved: str, allowed: bool
+) -> None:
+    assert _Trigger.tier(saved, allowed) == TIERS[saved, allowed]
+
+
+async def test_turning_bypass_off_holds_a_never_ask_run_already_going(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting is read for each call: a "skip" run started under it goes to the reviewer
+    from the call after it is turned off (decision 0062)."""
+    session = _session(tmp_path, monkeypatch)
+    _sandbox(monkeypatch, sandboxed=False)
+    reviewer = _use_reviewer(session, _verdict("block"))
+    session.auto_mode = False
+    session.run_approval_mode = "skip"
+    session.settings.allow_bypass_mode = True
+
+    first = await _decide(session, COMMAND, _Socket(False), args={"command": "git push"})
+    session.settings.allow_bypass_mode = False
+    second = await _decide(session, COMMAND, _Socket(False), args={"command": "git push"})
+
+    assert (first["type"], second["type"]) == ("approve", "reject")
+    assert _reasons(session) == ["approval_mode_skip", "auto_review_block"]
+    assert len(reviewer.asked) == 1
