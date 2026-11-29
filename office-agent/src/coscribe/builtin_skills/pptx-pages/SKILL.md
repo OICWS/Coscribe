@@ -82,10 +82,11 @@ plan and the design spec and copy it:
    in the same ratio to each other. Count them against the picture before building. A
    diamond, an upright triangle or a box drawn as a `<polygon>` of its corners becomes that
    PowerPoint shape.
-3. **An arrow is one element with an arrowhead.** Draw it as one `<line>`, `<polyline>` or
-   `<path>` with `marker-end="url(#arrow)"` (a `<marker>` in `<defs>`). The build makes it a
-   native PowerPoint line with an arrowhead. An elbow or a loop back is one polyline, not
-   several lines. Never draw a line and a separate triangle: PowerPoint then has no arrow, only
+3. **An arrow is one element with an arrowhead.** Draw it as one `<line>` or `<path>` with
+   `marker-end="url(#arrow)"` (a `<marker>` in `<defs>` filled in the line's colour); a
+   `<polyline>` takes no arrowhead. The build makes it a native PowerPoint line with an
+   arrowhead. An elbow is one path of straight legs (`M x y H x V y`, up to two bends), which
+   becomes PowerPoint's elbow connector; a loop back is one path too, never several lines. Never draw a line and a separate triangle: PowerPoint then has no arrow, only
    two shapes.
 4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines.
 5. **Every icon in the picture is drawn.** Use the nearest `data-icon` from icons.md. Where none

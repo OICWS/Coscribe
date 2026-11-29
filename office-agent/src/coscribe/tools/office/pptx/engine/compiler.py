@@ -49,9 +49,9 @@ _CONVERTERS: dict[str, Callable[[ET.Element, ConvertContext], ShapeResult | None
     "circle": elements.convert_circle,
     "ellipse": elements.convert_ellipse,
     "line": elements.convert_line,
-    "path": elements.convert_path,
+    "path": presets.convert_path,
     "polygon": presets.convert_polygon,
-    "polyline": elements.convert_polyline,
+    "polyline": presets.convert_polyline,
     "text": elements.convert_text,
     "image": elements.convert_image,
 }
@@ -303,7 +303,7 @@ def _line_attributes(element: ET.Element) -> dict[str, str]:
 def _next_line(above: ET.Element, below: ET.Element) -> bool:
     if below.get("id") or len(below) or not (below.text or "").strip():
         return False
-    if any(child.tag != _SVG_TSPAN or len(child) for child in above):
+    if any(not _plain_line(child) for child in above):
         return False
     if "transform" in above.attrib or _line_attributes(above) != _line_attributes(below):
         return False
@@ -314,6 +314,18 @@ def _next_line(above: ET.Element, below: ET.Element) -> bool:
     except ValueError:
         return False
     return 1.0 * size <= step <= 1.7 * size
+
+
+def _plain_line(tspan: ET.Element) -> bool:
+    """A tspan whose baseline is a plain step down: the next line's step is counted from it.
+    One set by `y`, or by a `dy` with a unit, is left alone and the lines stay apart."""
+    if tspan.tag != _SVG_TSPAN or len(tspan) or "y" in tspan.attrib:
+        return False
+    try:
+        float(tspan.get("dy", "0"))
+    except ValueError:
+        return False
+    return True
 
 
 def _append_line(above: ET.Element, below: ET.Element) -> None:

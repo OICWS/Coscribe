@@ -90,7 +90,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     read_docx/read_pdf/search_pdf/read_xlsx/read_pptx/render_pptx_preview/
     list_pptx_shapes/list_pptx_shape_types/list_pptx_transition_types/
     list_pptx_animation_types/list_pptx_icons/read_pptx_design/read_pptx_theme_colors/
-    read_pptx_xml/check_pptx_delivery today. This is the contract that
+    read_pptx_xml/check_pptx_delivery/measure_picture today. This is the contract that
     filter depends on: if a future "documents" tool is added without
     requires_approval=True, it would silently become reviewer-callable
     too (fine if read-only, a real bug if not) -- and if one of these
@@ -120,6 +120,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "list_pptx_shape_types",
         "list_pptx_shapes",
         "list_pptx_transition_types",
+        "measure_picture",
         "read_docx",
         "read_docx_review",
         "read_file",
