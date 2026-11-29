@@ -53,6 +53,7 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("add_pptx_animation", "WRITE_LOCAL"),
     ("list_pptx_animation_types", "READ"),
     ("add_pptx_audio", "WRITE_LOCAL"),
+    ("add_pptx_video", "WRITE_LOCAL"),
     ("add_pptx_hyperlink", "WRITE_LOCAL"),
     ("check_pptx_delivery", "READ"),
     ("read_pptx_theme_colors", "READ"),
