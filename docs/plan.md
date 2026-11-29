@@ -123,6 +123,10 @@ Desktop verification for messages added while working (#1101) covers copying one
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
   Open from the dev tasks:
+  - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
+    "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
+    rest of the points are exact sizes, colours and icons, which a picture-measuring tool would
+    give (`docs/log/2026-11-29-pptx-preset-polygons.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
