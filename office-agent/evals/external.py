@@ -55,7 +55,8 @@ _SPREADSHEET_BRIEF = (
     "### Instruction\n{instruction}\n\n"
     "### Where the answer goes\n"
     "{kind}: {position}. Only change cells inside that range; the rest of the workbook stays "
-    "as it is.\n\n"
+    "as it is. The cells are what is checked: where the instruction asks for a macro, VBA or a "
+    "formula's effect, the workbook must show the result it would produce.\n\n"
     "Save the finished workbook as `output.xlsx` in the workspace, and keep `{name}` unchanged."
 )
 

@@ -126,9 +126,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
     045 the phone frames around the videos are still not drawn, and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
-  - SpreadsheetBench dev tasks 41 to 70: 26 of 30 passed; three of the four failures had stopped
-    mid-task without a word, which the turn-end check now sends back once
-    (`docs/log/2026-11-28-silent-turn-end.md`).
+  - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
+    cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
     border and text format. The agent found it in one of six runs of dev task 069; it reaches for a
     script instead (`docs/log/2026-11-28-pptx-match-format.md`).
