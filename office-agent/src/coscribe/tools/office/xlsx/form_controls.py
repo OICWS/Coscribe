@@ -118,12 +118,13 @@ def plan(workbook: Any, op: dict[str, Any]) -> SheetControls:
     if len(cells) > 1000:
         raise ValueError(f"{len(cells)} checkboxes; at most 1000 on one sheet")
     links = _link_cells(str(op["link"]), len(cells), sheet.title)
+    if links[0][0] not in workbook.sheetnames:
+        raise ValueError(f"no sheet named {links[0][0]!r} for the link cells")
+    labels = {(sheet.title, cell.coordinate) for cell in cells}
+    if labels & set(links):
+        raise ValueError("the link cells run over the checkboxes' own cells; put them elsewhere")
     controls = SheetControls()
     for cell, (link_sheet, link_cell) in zip(cells, links, strict=True):
-        if link_sheet not in workbook.sheetnames:
-            raise ValueError(f"no sheet named {link_sheet!r} for the link cells")
-        if (link_sheet, link_cell) == (sheet.title, cell.coordinate):
-            raise ValueError("a checkbox's link cell must be another cell than its own")
         workbook[link_sheet][link_cell].value = bool(op.get("checked", False))
         old = cell.alignment
         cell.alignment = Alignment(
@@ -176,76 +177,98 @@ def _resolve(part: str, target: str) -> str:
     return "/".join(folder)
 
 
-def _vml_places(vml: bytes) -> dict[str, tuple[float, float]]:
-    """Each VML shape's place in pixels by its spid number, from its `margin-left/top` in pt."""
-    places = {}
-    text = vml.decode("utf-8", "ignore")
-    for shape in re.finditer(r"<v:shape\b[^>]*>", text):
-        tag = shape.group(0)
+def _vml_shapes(vml: bytes) -> dict[str, tuple[float, float, str]]:
+    """Each VML shape's place in pixels (from its `margin-left/top` in pt) and its caption, by
+    its spid number."""
+    shapes = {}
+    for shape in re.finditer(
+        r"<v:shape\b([^>]*)>(.*?)</v:shape>", vml.decode("utf-8", "ignore"), re.S
+    ):
+        tag, body = shape.groups()
         sid = re.search(r'\bid="_x0000_s(\d+)"', tag)
         left = re.search(r"margin-left:\s*([\d.]+)pt", tag)
         top = re.search(r"margin-top:\s*([\d.]+)pt", tag)
-        if sid and left and top:
-            places[sid.group(1)] = (float(left.group(1)) * 4 / 3, float(top.group(1)) * 4 / 3)
-    return places
+        textbox = re.search(r"<v:textbox\b.*?</v:textbox>", body, re.S)
+        caption = re.sub(r"<[^>]+>", "", textbox.group(0)).strip() if textbox else ""
+        if sid:
+            shapes[sid.group(1)] = (
+                float(left.group(1)) * 4 / 3 if left else 0.0,
+                float(top.group(1)) * 4 / 3 if top else 0.0,
+                caption,
+            )
+    return shapes
 
 
-def carry(entries: dict[str, bytes]) -> dict[str, SheetControls]:
-    """Each sheet's checkboxes, by sheet name, where every form control on it is a checkbox
-    (any other control is left to the guard, which keeps the user's file)."""
+def _number(at: Any, tag: str) -> int:
+    return int(float(at.findtext(_q(_XDR, tag)) or 0))
+
+
+def _sheet_boxes(entries: dict[str, bytes], part: str) -> list[Box] | None:
+    """The sheet's checkboxes, or None where a control on it is one this module would not write
+    back as it was: another kind, a caption, a missing link."""
+    rels_part = _rels_path(part)
+    if rels_part not in entries:
+        return None
+    rels = {
+        rel.get("Id"): (rel.get("Type"), _resolve(part, rel.get("Target", "")))
+        for rel in etree.fromstring(entries[rels_part]).iter(_q(_PKG, "Relationship"))
+    }
+    root = etree.fromstring(entries[part])
+    shapes: dict[str, tuple[float, float, str]] = {}
+    for drawing in root.iter(_q(_MAIN, "legacyDrawing")):
+        kind, target = rels.get(drawing.get(_q(_REL, "id")), ("", ""))
+        if kind == _VML_REL and target in entries:
+            shapes.update(_vml_shapes(entries[target]))
+    boxes = []
+    for control in root.iter(_q(_MAIN, "control")):
+        kind, target = rels.get(control.get(_q(_REL, "id")), ("", ""))
+        if kind != _PROP_REL or target not in entries:
+            return None
+        prop = etree.fromstring(entries[target])
+        anchor = control.find(f".//{_q(_MAIN, 'from')}")
+        to = control.find(f".//{_q(_MAIN, 'to')}")
+        left, top, caption = shapes.get(control.get("shapeId", ""), (0.0, 0.0, ""))
+        if (
+            (prop.get("objectType") or "CheckBox").lower() != "checkbox"
+            or anchor is None
+            or to is None
+            or not prop.get("fmlaLink")
+            or caption
+        ):
+            return None
+        same_row = _number(to, "row") == _number(anchor, "row")
+        boxes.append(
+            Box(
+                col=_number(anchor, "col"),
+                row=_number(anchor, "row"),
+                col_off=_number(anchor, "colOff") // _EMU,
+                row_off=_number(anchor, "rowOff") // _EMU,
+                left=left,
+                top=top,
+                size=max(8, (_number(to, "rowOff") - _number(anchor, "rowOff")) // _EMU)
+                if same_row
+                else _BOX,
+                link=prop.get("fmlaLink", ""),
+                checked=prop.get("checked") == "Checked",
+            )
+        )
+    return boxes
+
+
+def carry(entries: dict[str, bytes]) -> tuple[dict[str, SheetControls], list[str]]:
+    """Each sheet's checkboxes by sheet name, and the sheets whose form controls cannot be
+    written back as they were (those are left to the guard, which keeps the user's file)."""
     found: dict[str, SheetControls] = {}
+    refused: list[str] = []
     for name, part in sheet_parts(entries).items():
         if part not in entries or b"<controls" not in entries[part]:
             continue
-        rels_part = _rels_path(part)
-        if rels_part not in entries:
-            continue
-        rels = {
-            rel.get("Id"): (rel.get("Type"), _resolve(part, rel.get("Target", "")))
-            for rel in etree.fromstring(entries[rels_part]).iter(_q(_PKG, "Relationship"))
-        }
-        root = etree.fromstring(entries[part])
-        places: dict[str, tuple[float, float]] = {}
-        for drawing in root.iter(_q(_MAIN, "legacyDrawing")):
-            kind, target = rels.get(drawing.get(_q(_REL, "id")), ("", ""))
-            if kind == _VML_REL and target in entries:
-                places.update(_vml_places(entries[target]))
-        boxes = []
-        for control in root.iter(_q(_MAIN, "control")):
-            kind, target = rels.get(control.get(_q(_REL, "id")), ("", ""))
-            if kind != _PROP_REL or target not in entries:
-                return {}
-            prop = etree.fromstring(entries[target])
-            if (prop.get("objectType") or "CheckBox").lower() != "checkbox":
-                return {}
-            anchor = control.find(f".//{_q(_MAIN, 'from')}")
-            to = control.find(f".//{_q(_MAIN, 'to')}")
-            if anchor is None or to is None or not prop.get("fmlaLink"):
-                return {}
-
-            def number(at: Any, tag: str) -> int:
-                return int(float(at.findtext(_q(_XDR, tag)) or 0))
-
-            col_off = number(anchor, "colOff") // _EMU
-            row_off = number(anchor, "rowOff") // _EMU
-            left, top = places.get(control.get("shapeId", ""), (0.0, 0.0))
-            size = max(8, (number(to, "rowOff") - number(anchor, "rowOff")) // _EMU)
-            boxes.append(
-                Box(
-                    col=number(anchor, "col"),
-                    row=number(anchor, "row"),
-                    col_off=col_off,
-                    row_off=row_off,
-                    left=left,
-                    top=top,
-                    size=size if number(to, "row") == number(anchor, "row") else _BOX,
-                    link=prop.get("fmlaLink", ""),
-                    checked=prop.get("checked") == "Checked",
-                )
-            )
-        if boxes:
+        boxes = _sheet_boxes(entries, part)
+        if boxes is None:
+            refused.append(name)
+        elif boxes:
             found[name] = SheetControls(boxes)
-    return found
+    return found, refused
 
 
 # ---- writing them ---------------------------------------------------------------------------

@@ -871,5 +871,37 @@ def test_checkboxes_need_text_to_sit_beside_and_a_link_of_their_own(tmp_path: Pa
         modify_workbook(
             path, [{"op": "checkboxes", "sheet": "Tags", "range": "B1:B4", "link": "H1"}]
         )
-    with pytest.raises(ValueError, match="another cell"):
+    with pytest.raises(ValueError, match="run over"):
         modify_workbook(path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1", "link": "A1"}])
+    book.active["A2"] = "Two"
+    book.save(path)
+    with pytest.raises(ValueError, match="run over"):  # A2's link would be A2 itself
+        modify_workbook(
+            path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1:A2", "link": "A2"}]
+        )
+
+
+def test_checkboxes_with_a_caption_keep_the_original_even_when_others_are_added(
+    tmp_path: Path,
+):
+    book = Workbook()
+    book.active.title = "Tags"
+    book.active["A1"] = "One"
+    book.create_sheet("More")["A1"] = "Two"
+    path = tmp_path / "tags.xlsx"
+    book.save(path)
+    modify_workbook(path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1", "link": "H1"}])
+    with zipfile.ZipFile(path) as package:
+        entries = {n: package.read(n) for n in package.namelist()}
+    (vml,) = (n for n in entries if n.endswith(".vml"))
+    entries[vml] = entries[vml].replace(b'left"></div>', b'left">Done</div>')
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in entries.items():
+            package.writestr(name, data)
+
+    report = modify_workbook(
+        path, [{"op": "checkboxes", "sheet": "More", "range": "A1", "link": "H1"}]
+    )
+
+    assert report["saved_as_copy"]
+    assert any("form controls" in item for item in report["lost_if_saved_over_original"])

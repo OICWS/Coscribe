@@ -55,9 +55,9 @@ def _save(workbook: Any, path: Path) -> Path:
     return temporary
 
 
-def _controls(path: Path) -> dict[str, SheetControls]:
+def _controls(path: Path) -> tuple[dict[str, SheetControls], list[str]]:
     if not path.exists():
-        return {}
+        return {}, []
     with zipfile.ZipFile(path) as archive:
         return carry({name: archive.read(name) for name in archive.namelist()})
 
@@ -125,7 +125,7 @@ def _finish(
     written: Written,
     deleted: bool,
     removed: Counter[str] | None = None,
-    controls: dict[str, SheetControls] | None = None,
+    controls: tuple[dict[str, SheetControls], list[str]] | None = None,
 ) -> dict[str, Any]:
     from openpyxl import load_workbook
 
@@ -133,12 +133,17 @@ def _finish(
     before = inventory(path) if existed else None
     temporary = _save(workbook, path)
     try:
-        _put_controls(temporary, workbook, controls if controls is not None else _controls(path))
+        carried, refused = controls if controls is not None else _controls(path)
+        _put_controls(temporary, workbook, carried)
         lost = (
             []
             if before is None
             else losses(before, inventory(temporary), dropped, deleted, removed)
         )
+        # Checkboxes added to another sheet would hide, in the part count, the controls this
+        # file could not carry; those are named here so the original is still kept.
+        if refused and not any("form controls" in item for item in lost):
+            lost.append(f"form controls on {', '.join(refused)}")
         target = _place(temporary, path, existed, lost)
     finally:
         temporary.unlink(missing_ok=True)
@@ -193,7 +198,7 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
     workbook, dropped, written = _open(path)
     drawn = _drawn(workbook)
     apply_ops(workbook, [op for op in parsed if op["op"] != "checkboxes"])
-    controls = _controls(path)
+    controls, refused = _controls(path)
     for index, op in enumerate(parsed):
         if op["op"] == "checkboxes":
             try:
@@ -210,7 +215,7 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
             written.cells.setdefault(op["sheet"], [])
     deleted = any(op["op"] == "delete_sheet" for op in parsed)
     removed = _undrawn(drawn, workbook)
-    return _finish(path, workbook, dropped, written, deleted, removed, controls)
+    return _finish(path, workbook, dropped, written, deleted, removed, (controls, refused))
 
 
 def _drawn(workbook: Any) -> dict[str, tuple[int, int]]:
