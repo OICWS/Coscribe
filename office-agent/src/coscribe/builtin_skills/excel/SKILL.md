@@ -59,7 +59,12 @@ refuses.
     never split, rename or retype their columns for the chart.
   - A chart on another sheet, or of columns that are not side by side, still charts their
     cells: `source` is their table (`'Data'!A3:L12`) and `columns` names the series (`["D"]`).
-    Don't copy or rescale values into a helper range for it.
+    Don't copy or rescale values into a helper range for it. A table laid out across (ages
+    in row 3, heights in row 4) is charted with `by_rows`.
+  - A chart that should fill in as the person types charts the input cells themselves: an
+    empty cell is a gap, not a zero. Never feed it through `NA()` or other formulas that show
+    error values; a delivered workbook with `#N/A` cells reads as broken. Gridline steps are
+    `x_step`/`y_step`, not an edit of the chart's XML.
   - A reference line (a mean, a target) across a line or column chart is one more series of
     two points.
   - A quadrant chart (importance against satisfaction, impact against effort) is a scatter

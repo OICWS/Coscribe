@@ -146,10 +146,14 @@ def _chart_series(
     x: Worksheet | None = None,
     x_ref: str = "",
     columns: list[str] | None = None,
+    by_rows: bool = False,
 ) -> None:
     from openpyxl.chart import Reference, Series
 
     min_col, min_row, max_col, max_row = _bounds(ref)
+    if by_rows:
+        _row_series(chart, source, (min_col, min_row, max_col, max_row), kind)
+        return
     if columns:
         categories = Reference(source, min_col=min_col, min_row=min_row + 1, max_row=max_row)
         for col in _series_columns(ref, columns):
@@ -184,6 +188,28 @@ def _chart_series(
         return
     data = Reference(source, min_col=min_col + 1, min_row=min_row, max_col=max_col, max_row=max_row)
     chart.add_data(data, titles_from_data=True)
+    chart.set_categories(categories)
+
+
+def _row_series(chart: Any, source: Worksheet, box: tuple[int, int, int, int], kind: str) -> None:
+    """A table laid out across: its first row holds the categories (a scatter's x values) and
+    each row under it is a series named by its first cell. Charting it in place means a cell
+    left empty is a gap in the chart, where a helper copy with NA() would show error cells."""
+    from openpyxl.chart import Reference, Series
+
+    min_col, min_row, max_col, max_row = box
+    if max_col <= min_col or max_row <= min_row:
+        raise ValueError(
+            "A chart by rows needs a category row and a series row, each named in its first cell"
+        )
+    categories = Reference(source, min_col=min_col + 1, max_col=max_col, min_row=min_row)
+    if kind == "scatter":
+        for row in range(min_row + 1, max_row + 1):
+            values = Reference(source, min_col=min_col, max_col=max_col, min_row=row)
+            chart.series.append(Series(values, categories, title_from_data=True))
+        return
+    data = Reference(source, min_col=min_col, max_col=max_col, min_row=min_row + 1, max_row=max_row)
+    chart.add_data(data, from_rows=True, titles_from_data=True)
     chart.set_categories(categories)
 
 
@@ -389,14 +415,16 @@ def _set(target: Any, **fields: Any) -> None:
 
 
 def _axes(chart: Any, op: dict[str, Any]) -> None:
-    """Fixed axis ends, and where each axis crosses the other: a quadrant chart crosses them at
-    the two means, which draws its dividing lines. Tick labels then stay at the plot's edge
-    rather than following the axis into the middle."""
+    """Fixed axis ends and steps, and where each axis crosses the other: a quadrant chart
+    crosses them at the two means, which draws its dividing lines. Tick labels then stay at
+    the plot's edge rather than following the axis into the middle."""
     for axis, name in ((chart.x_axis, "x"), (chart.y_axis, "y")):
         if f"{name}_min" in op:
             axis.scaling.min = float(op[f"{name}_min"])
         if f"{name}_max" in op:
             axis.scaling.max = float(op[f"{name}_max"])
+        if f"{name}_step" in op:
+            _set(axis, majorUnit=float(op[f"{name}_step"]))
     for axis, key in ((chart.y_axis, "x_cross"), (chart.x_axis, "y_cross")):
         if key in op:
             _set(axis, crossesAt=float(op[key]), crosses=None, tickLblPos="low")
@@ -415,6 +443,7 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         _sheet(workbook, x_sheet) if x_sheet else None,
         x_ref,
         op.get("columns"),
+        bool(op.get("by_rows")),
     )
     if op.get("legend") is False:
         chart.legend = None

@@ -744,3 +744,27 @@ def test_columns_outside_the_source_or_on_its_category_column_are_refused(tmp_pa
     for columns in (["D"], ["A"]):
         with pytest.raises(ValueError, match="not series columns"):
             modify_workbook(path, [{**op, "columns": columns}])
+
+
+def test_a_table_laid_out_across_is_charted_by_rows_with_its_blank_cells_left_as_gaps(
+    tmp_path: Path,
+):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Heights"
+    sheet.append(["Age", 11, 12, 13])
+    sheet.append(["Height", 138, None, 152])
+    path = tmp_path / "h.xlsx"
+    book.save(path)
+    op = {"op": "chart", "sheet": "Heights", "source": "A1:D2", "at": "A4", "by_rows": True}
+
+    modify_workbook(path, [{**op, "kind": "scatter", "y_min": 0, "y_max": 200, "y_step": 50}])
+    modify_workbook(path, [{**op, "kind": "column", "at": "A30"}])
+
+    with zipfile.ZipFile(path) as archive:
+        scatter, column = (archive.read(n).decode() for n in _charts(path))
+    for chart in (scatter, column):
+        assert "'Heights'!$B$1:$D$1" in chart and "'Heights'!$B$2:$D$2" in chart
+        assert "'Heights'!A2<" in chart.replace("$", "")
+    assert '<majorUnit val="50"/>' in scatter
+    assert load_workbook(path)["Heights"]["C2"].value is None

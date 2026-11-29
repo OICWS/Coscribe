@@ -231,6 +231,9 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "y_max",
                 "x_cross",
                 "y_cross",
+                "by_rows",
+                "x_step",
+                "y_step",
             }
         ),
     ),

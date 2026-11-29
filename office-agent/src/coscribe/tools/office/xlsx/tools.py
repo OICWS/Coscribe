@@ -142,8 +142,10 @@ def build_spreadsheet_tools(
           "y_min"?, "y_max"?, "x_cross"?/"y_cross"? (where each axis crosses the other), "x"?: a
           scatter's x column (each source column a y series), "point_labels"?: names per point,
           "columns"?: ["D"] (chart only these columns of the source, e.g. "A3:L12" with ["B",
-          "C"]: no copy of the data is needed)}. Row 1 names the series, column 1 the
-          categories. Place it beside its table, not over.
+          "C"]: no copy of the data is needed), "by_rows"?: true (a table laid out across: row 1
+          the categories, each row under it a series), "x_step"?/"y_step"? (the gap between
+          gridlines)}. Row 1 names the series, column 1 the categories. Empty source cells
+          are gaps, so chart the input cells themselves. Place it beside its table, not over.
         - {"op": "conditional", "sheet", "range", "rule": color_scale|data_bar|cell|formula|top,
           "colors"?, "operator"? (greaterThan, lessThan, between, equal...), "values"?,
           "formula"?, "fill"?, "color"?, "rank"?}
