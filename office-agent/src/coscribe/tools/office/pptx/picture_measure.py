@@ -1,0 +1,562 @@
+"""Measure a picture that is to be redrawn as an editable slide.
+
+Asked to rebuild a flowchart or a diagram from a picture, the model judged sizes, colours and
+font sizes by eye and was off by enough that checks on position, size and colour failed while
+the page looked right (OfficeVal dev tasks 051 to 057). Published picture-to-slide work
+(SlideCoder, EMNLP 2025) and screenshot-to-code work (DCGen, FSE 2025) both cut the picture into
+measured regions before writing any code. This does that with Pillow alone, in page coordinates,
+so the numbers go straight into the page source.
+
+Two passes. Regions: pixels that differ little from their neighbours, joined into areas; an
+area whose outline (holes for its text and icons filled) is nearly its bounding box is a box,
+round enough an ellipse, thin a line, and the colour just outside its edge is its border. Ink:
+pixels far from the colour around them (a coarse median of the picture), joined into marks and
+grouped into lines of text by height and spacing.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageChops, ImageFilter
+
+# A picture is measured at no more than this on its long side: enough for a 2 px border.
+_WORK_SIDE = 1600
+# Inside one region, neighbours differ by at most this per channel (after a 3 px median,
+# which takes out the noise of a compressed picture).
+_STEP = 16
+# Ink differs from the colour around it by more than this.
+_INK = 70
+# Colours further apart than this (largest channel difference) are different colours.
+_DIFFERENT = 40
+_LISTED = 90
+_RUNS = re.compile(rb"\xff+")
+
+Run = tuple[int, int, int]  # (y, first x, last x)
+
+
+@dataclass
+class _Area:
+    left: int
+    top: int
+    right: int
+    bottom: int
+    filled: int  # pixels, holes in each row filled
+    runs: list[Run]
+    pixels: int = 0  # pixels, holes left out
+
+    @property
+    def width(self) -> int:
+        return self.right - self.left
+
+    @property
+    def height(self) -> int:
+        return self.bottom - self.top
+
+
+@dataclass
+class _Placement:
+    """Where the picture lands on the page: proportions kept, centred."""
+
+    scale: float
+    x: float
+    y: float
+
+    def point(self, x: float, y: float) -> tuple[int, int]:
+        return round(self.x + x * self.scale), round(self.y + y * self.scale)
+
+    def length(self, value: float) -> float:
+        return value * self.scale
+
+
+def measure_picture(path: Path, page_width: float = 1280, page_height: float = 720) -> str:
+    """The picture's boxes, ellipses, lines and text lines, in the page's coordinates."""
+    with Image.open(path) as opened:
+        picture = _flatten(opened)
+    width, height = picture.size
+    shrink = min(1.0, _WORK_SIDE / max(width, height))
+    if shrink < 1.0:
+        picture = picture.resize(
+            (round(width * shrink), round(height * shrink)), Image.Resampling.LANCZOS
+        )
+    scale = min(page_width / width, page_height / height) / shrink
+    work_w, work_h = picture.size
+    place = _Placement(scale, (page_width - work_w * scale) / 2, (page_height - work_h * scale) / 2)
+    pixels = picture.load()
+
+    areas = sorted(
+        _areas(_even(picture.filter(ImageFilter.MedianFilter(3)))), key=lambda a: -a.filled
+    )
+    background = _colour(pixels, areas[0].runs) if areas else (255, 255, 255)
+    boxes, ellipses, diamonds, lines = _shapes(areas[1:], pixels, background, picture.size)
+    shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
+    texts, strokes = _text_lines(picture, pixels, shapes)
+    strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
+
+    x, y = place.point(0, 0)
+    out = [
+        f"Picture {width}x{height} px, drawn at x={x} y={y} "
+        f"size {place.length(work_w):.0f}x{place.length(work_h):.0f} on a "
+        f"{page_width:g}x{page_height:g} page (proportions kept, centred). "
+        "All numbers below are page coordinates.",
+        f"Background {_hex(background)}",
+    ]
+    out += _listing(
+        "Boxes (x y width height fill border; a border straddles the edge, as an SVG stroke does)",
+        (_box_line(place, *b) for b in boxes),
+    )
+    out += _listing(
+        "Ellipses (centre, radii, fill, border)", (_ellipse_line(place, *e) for e in ellipses)
+    )
+    out += _listing(
+        "Diamonds (centre, width, height, fill, border)",
+        (_diamond_line(place, *d) for d in diamonds),
+    )
+    out += _listing("Lines (from, to, colour, width)", (_line_line(place, *line) for line in lines))
+    out += _listing(
+        "Thin strokes: arrows, connectors and outlines (x y width height colour width; "
+        "'arrow at' names the end that widens)",
+        (_stroke_line(place, *t) for t in strokes),
+    )
+    out += _listing(
+        "Text lines and small marks (x y width height colour, then the font size that height "
+        "gives; a line of only small letters reads small)",
+        (_text_line(place, *t) for t in texts),
+    )
+    return "\n".join(out)
+
+
+def _flatten(picture: Image.Image) -> Image.Image:
+    """Transparency onto white, as a page shows it."""
+    if picture.mode in ("RGBA", "LA", "P"):
+        rgba = picture.convert("RGBA")
+        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return Image.alpha_composite(white, rgba).convert("RGB")
+    return picture.convert("RGB")
+
+
+def _largest_difference(a: Image.Image, b: Image.Image) -> Image.Image:
+    red, green, blue = ImageChops.difference(a, b).split()
+    return ImageChops.lighter(ImageChops.lighter(red, green), blue)
+
+
+def _even(picture: Image.Image) -> Image.Image:
+    """255 where a pixel is close to all four neighbours."""
+    right = _largest_difference(picture, ImageChops.offset(picture, -1, 0))
+    down = _largest_difference(picture, ImageChops.offset(picture, 0, -1))
+    step = ImageChops.lighter(right, down)
+    step = ImageChops.lighter(step, ImageChops.offset(right, 1, 0))
+    step = ImageChops.lighter(step, ImageChops.offset(down, 0, 1))
+    return step.point(lambda v: 255 if v <= _STEP else 0)
+
+
+def _components(mask: Image.Image) -> list[list[Run]]:
+    """Runs of white pixels joined into 4-connected components, row by row (union-find)."""
+    width, height = mask.size
+    raw = mask.tobytes()
+    parent: list[int] = []
+    runs: list[Run] = []
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    above: list[int] = []
+    for y in range(height):
+        row: list[int] = []
+        start = 0
+        offset = y * width
+        for match in _RUNS.finditer(raw, offset, offset + width):
+            first, last = match.start() - offset, match.end() - 1 - offset
+            index = len(runs)
+            runs.append((y, first, last))
+            parent.append(index)
+            row.append(index)
+            while start < len(above) and runs[above[start]][2] < first:
+                start += 1
+            k = start
+            while k < len(above) and runs[above[k]][1] <= last:
+                a, b = root(index), root(above[k])
+                if a != b:
+                    parent[a] = b
+                k += 1
+        above = row
+    groups: dict[int, list[Run]] = {}
+    for i, run in enumerate(runs):
+        groups.setdefault(root(i), []).append(run)
+    return list(groups.values())
+
+
+def _areas(mask: Image.Image) -> list[_Area]:
+    areas = []
+    for runs in _components(mask):
+        spans: dict[int, list[int]] = {}
+        for y, first, last in runs:
+            span = spans.setdefault(y, [first, last])
+            span[0] = min(span[0], first)
+            span[1] = max(span[1], last)
+        filled = sum(last - first + 1 for first, last in spans.values())
+        if filled < 12:
+            continue
+        areas.append(
+            _Area(
+                min(first for first, _ in spans.values()),
+                min(spans),
+                max(last for _, last in spans.values()) + 1,
+                max(spans) + 1,
+                filled,
+                runs,
+                sum(last - first + 1 for _, first, last in runs),
+            )
+        )
+    return areas
+
+
+Colour = tuple[int, int, int]
+Border = tuple[Colour, int]  # colour, thickness in pixels
+Box = tuple[float, "_Area", Colour, Border | None, float]  # share, area, fill, border, corner
+Round = tuple[float, "_Area", Colour, Border | None]  # an ellipse or a diamond
+Line = tuple["_Area", Colour, int]
+
+
+def _colour(pixels: Any, runs: list[Run]) -> Colour:
+    sample = [pixels[(first + last) // 2, y] for y, first, last in runs[:: max(1, len(runs) // 40)]]
+    red, green, blue = (sorted(c[i] for c in sample)[len(sample) // 2] for i in range(3))
+    return red, green, blue
+
+
+def _apart(a: Colour, b: Colour) -> int:
+    return max(abs(a[i] - b[i]) for i in range(3))
+
+
+def _border(
+    pixels: Any, area: _Area, fill: Colour, background: Colour, size: tuple[int, int]
+) -> tuple[Colour, int] | None:
+    """The colour just outside the area's four sides and how many pixels it is thick."""
+    width, height = size
+    middle_x, middle_y = (area.left + area.right) // 2, (area.top + area.bottom) // 2
+    rays = (
+        ((middle_x, area.top - 1), (0, -1)),
+        ((middle_x, area.bottom), (0, 1)),
+        ((area.left - 1, middle_y), (-1, 0)),
+        ((area.right, middle_y), (1, 0)),
+    )
+    found: list[tuple[Colour, int]] = []
+    for (x, y), (dx, dy) in rays:
+        stroke: list[Colour] = []
+        for _ in range(14):
+            if not (0 <= x < width and 0 <= y < height):
+                break
+            pixel = pixels[x, y]
+            if _apart(pixel, fill) > _DIFFERENT and _apart(pixel, background) > _DIFFERENT:
+                stroke.append(pixel)
+            elif stroke:
+                break
+            x, y = x + dx, y + dy
+        if stroke:
+            strongest = max(stroke, key=lambda c: _apart(c, background))
+            # Anti-aliased pixels on either side count for half each.
+            core = sum(
+                1 for c in stroke if _apart(c, background) >= 0.6 * _apart(strongest, background)
+            )
+            found.append((strongest, max(1, core + (len(stroke) - core) // 2)))
+    if len(found) < 3:
+        return None
+    red, green, blue = (sorted(c[i] for c, _ in found)[len(found) // 2] for i in range(3))
+    thickness = sorted(n for _, n in found)[len(found) // 2]
+    return (red, green, blue), thickness
+
+
+def _shapes(
+    areas: list[_Area], pixels: Any, background: Colour, size: tuple[int, int]
+) -> tuple[list[Box], list[Round], list[Round], list[Line]]:
+    boxes: list[Box] = []
+    ellipses: list[Round] = []
+    diamonds: list[Round] = []
+    lines: list[Line] = []
+    for area in areas:
+        thin = min(area.width, area.height)
+        long = max(area.width, area.height)
+        fill_share = area.filled / (area.width * area.height)
+        fill = _colour(pixels, area.runs)
+        if thin <= 6 and long >= 36 and long >= 4 * thin:  # shorter is a letter's stroke
+            lines.append((area, fill, thin))
+            continue
+        if area.width < 14 or area.height < 12:
+            continue
+        if area.pixels < 0.35 * area.filled:
+            continue  # a ring: the border of the region inside it, which reports it
+        border = _border(pixels, area, fill, background, size)
+        round_enough = 0.70 <= fill_share < 0.86 and 0.8 < area.width / area.height < 1.25
+        if fill_share >= 0.86 and not round_enough:
+            missing = max(0.0, area.width * area.height - area.filled) / 4
+            corner = math.sqrt(missing / (1 - math.pi / 4))
+            boxes.append((fill_share, area, fill, border, corner))
+        elif 0.70 <= fill_share < 0.86:
+            ellipses.append((fill_share, area, fill, border))
+        elif 0.42 <= fill_share < 0.62 and _pointed(area):
+            diamonds.append((fill_share, area, fill, border))
+    boxes.sort(key=lambda b: (b[1].top // 8, b[1].left))
+    ellipses.sort(key=lambda e: (e[1].top // 8, e[1].left))
+    diamonds.sort(key=lambda d: (d[1].top // 8, d[1].left))
+    lines.sort(key=lambda line: (line[0].top // 8, line[0].left))
+    return boxes, ellipses, diamonds, lines
+
+
+def _pointed(area: _Area) -> bool:
+    """Widest across the middle row and narrow at a quarter and three quarters: a diamond."""
+    spans: dict[int, list[int]] = {}
+    for y, first, last in area.runs:
+        span = spans.setdefault(y, [first, last])
+        span[0] = min(span[0], first)
+        span[1] = max(span[1], last)
+
+    def across(share: float) -> int:
+        y = area.top + round(share * (area.height - 1))
+        span = spans.get(y)
+        return span[1] - span[0] + 1 if span else 0
+
+    middle = across(0.5)
+    return middle >= 0.85 * area.width and abs(across(0.25) - middle / 2) <= 0.2 * middle
+
+
+@dataclass
+class _Mark:
+    left: int
+    top: int
+    right: int
+    bottom: int
+    runs: list[Run]
+
+
+def _text_lines(
+    picture: Image.Image, pixels: Any, containers: list[_Area]
+) -> tuple[list[tuple[_Mark, Colour, int]], list[tuple[_Mark, Colour, float, str]]]:
+    width, height = picture.size
+    # The colour around each pixel: a median taken on a quarter-size copy, so it stays fast.
+    small = picture.resize((max(1, width // 4), max(1, height // 4)), Image.Resampling.BILINEAR)
+    around = small.filter(ImageFilter.MedianFilter(5)).resize(
+        (width, height), Image.Resampling.BILINEAR
+    )
+    ink = _largest_difference(picture, around).point(lambda v: 255 if v > _INK else 0)
+    marks = []
+    strokes = []
+    for runs in _components(ink):
+        mark = _Mark(
+            min(r[1] for r in runs),
+            min(r[0] for r in runs),
+            max(r[2] for r in runs) + 1,
+            max(r[0] for r in runs) + 1,
+            runs,
+        )
+        size = sum(r[2] - r[1] + 1 for r in runs)
+        if size < 5:
+            continue
+        stroke = _stroke(mark, size)
+        if stroke is not None:
+            sample = [pixels[(r[1] + r[2]) // 2, r[0]] for r in runs[:: max(1, len(runs) // 30)]]
+            sample.sort(key=sum)
+            strokes.append((mark, sample[len(sample) // 3], *stroke))
+        elif mark.bottom - mark.top <= 80 and mark.right - mark.left <= 120:
+            marks.append(mark)
+
+    def home(mark: _Mark) -> int:
+        cx, cy = (mark.left + mark.right) / 2, (mark.top + mark.bottom) / 2
+        inside = [
+            i for i, c in enumerate(containers) if c.left <= cx < c.right and c.top <= cy < c.bottom
+        ]
+        return min(inside, key=lambda i: containers[i].filled) if inside else -1
+
+    groups: list[list[_Mark]] = []
+    homes: list[int] = []
+    for mark in sorted(marks, key=lambda m: m.left):
+        where = home(mark)
+        mark_height = mark.bottom - mark.top
+        for group, group_home in zip(groups, homes, strict=True):
+            top = min(m.top for m in group)
+            bottom = max(m.bottom for m in group)
+            line_height = bottom - top
+            overlap = min(bottom, mark.bottom) - max(top, mark.top)
+            gap = mark.left - max(m.right for m in group)
+            if (
+                group_home == where
+                and overlap >= 0.5 * min(line_height, mark_height)
+                and gap <= max(4, 0.8 * max(line_height, mark_height))
+                and max(line_height, mark_height) <= 1.8 * max(1, min(line_height, mark_height)) + 4
+            ):
+                group.append(mark)
+                break
+        else:
+            groups.append([mark])
+            homes.append(where)
+    lines = []
+    for group in groups:
+        line = _Mark(
+            min(m.left for m in group),
+            min(m.top for m in group),
+            max(m.right for m in group),
+            max(m.bottom for m in group),
+            [],
+        )
+        ink_pixels = sum(r[2] - r[1] + 1 for m in group for r in m.runs)
+        if len(group) < 2 and ink_pixels < 40:
+            continue
+        sample = [pixels[(r[1] + r[2]) // 2, r[0]] for m in group for r in m.runs[::2]]
+        sample.sort(key=sum)
+        lines.append((line, sample[len(sample) // 3], len(group)))
+    lines.sort(key=lambda t: (t[0].top // 6, t[0].left))
+    strokes.sort(key=lambda t: (t[0].top // 6, t[0].left))
+    return lines, strokes
+
+
+def _stroke(mark: _Mark, size: int) -> tuple[float, str] | None:
+    """How wide a long thin mark is, and which end widens into an arrowhead."""
+    width, height = mark.right - mark.left, mark.bottom - mark.top
+    if max(width, height) < 30:
+        return None
+    across: dict[int, int] = {}  # pixels across the stroke at each step along it
+    reach_of: dict[int, list[int]] = {}  # first and last pixel across it: an open arrowhead
+    for y, first, last in mark.runs:
+        if width >= height:
+            for x in range(first, last + 1):
+                across[x] = across.get(x, 0) + 1
+                span = reach_of.setdefault(x, [y, y])
+                span[0], span[1] = min(span[0], y), max(span[1], y)
+        else:
+            across[y] = across.get(y, 0) + last - first + 1
+            span = reach_of.setdefault(y, [first, last])
+            span[0], span[1] = min(span[0], first), max(span[1], last)
+    counts = sorted(across.values())
+    thickness = counts[len(counts) // 2]
+    # An outline drawn thin (a dashed frame, an elbow) also passes: its length is the pixel count.
+    if thickness > 6 or size > 8 * max(width, height) * max(1, thickness):
+        return None
+    straight = min(width, height) <= 3 * thickness + 12
+    elbow = max(width, height) >= 80 and min(width, height) >= 30
+    if not (straight or elbow):
+        return None  # an icon drawn in outline, not a connector
+    if elbow and size >= 1.6 * (width + height) * thickness:
+        return float(thickness), "frame"  # all four sides: an outline, perhaps dashed
+    steps = sorted(across)
+    reach = max(3, len(steps) // 5)
+    start = max(reach_of[k][1] - reach_of[k][0] + 1 for k in steps[:reach])
+    end = max(reach_of[k][1] - reach_of[k][0] + 1 for k in steps[-reach:])
+    widens = ""
+    if max(start, end) < 2.5 * thickness and max(width, height) < 45:
+        return None  # short and plain: a letter's stroke, not a connector
+    if max(start, end) >= 2.5 * thickness and max(start, end) >= 6:
+        if width >= height:
+            widens = "arrow at right" if end > start else "arrow at left"
+        else:
+            widens = "arrow at bottom" if end > start else "arrow at top"
+    return float(thickness), widens
+
+
+def _hex(colour: Iterable[int]) -> str:
+    return "#" + "".join(f"{v:02X}" for v in colour)
+
+
+def _listing(title: str, rows: Iterable[str]) -> list[str]:
+    rows = list(rows)
+    if not rows:
+        return []
+    shown = rows[:_LISTED]
+    more = [f"  ... {len(rows) - _LISTED} more"] if len(rows) > _LISTED else []
+    return [f"{title}:"] + [f"  {row}" for row in shown] + more
+
+
+def _box_line(
+    place: _Placement,
+    _share: float,
+    area: _Area,
+    fill: Colour,
+    border: tuple[Colour, int] | None,
+    corner: float,
+) -> str:
+    stroke = border[1] if border else 0
+    x, y = place.point(area.left - stroke / 2, area.top - stroke / 2)
+    width, height = place.length(area.width + stroke), place.length(area.height + stroke)
+    text = f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill)}"
+    if border:
+        text += f" border {_hex(border[0])} {place.length(stroke):.1f}"
+    if place.length(corner) >= 3:
+        text += f" corner radius {place.length(corner):.0f}"
+    return text
+
+
+def _ellipse_line(
+    place: _Placement, _share: float, area: _Area, fill: Colour, border: tuple[Colour, int] | None
+) -> str:
+    stroke = border[1] if border else 0
+    cx, cy = place.point((area.left + area.right) / 2, (area.top + area.bottom) / 2)
+    text = (
+        f"centre {cx},{cy} radii {place.length(area.width + stroke) / 2:.0f},"
+        f"{place.length(area.height + stroke) / 2:.0f} fill {_hex(fill)}"
+    )
+    if border:
+        text += f" border {_hex(border[0])} {place.length(stroke):.1f}"
+    return text
+
+
+def _line_line(place: _Placement, area: _Area, colour: Colour, thickness: int) -> str:
+    if area.width >= area.height:
+        middle = (area.top + area.bottom) / 2
+        start, end = place.point(area.left, middle), place.point(area.right, middle)
+    else:
+        middle = (area.left + area.right) / 2
+        start, end = place.point(middle, area.top), place.point(middle, area.bottom)
+    return (
+        f"{start[0]},{start[1]} to {end[0]},{end[1]} {_hex(colour)} {place.length(thickness):.1f}"
+    )
+
+
+def _text_line(place: _Placement, mark: _Mark, colour: Colour, parts: int) -> str:
+    x, y = place.point(mark.left, mark.top)
+    ink = place.length(mark.bottom - mark.top)
+    # Chinese ink fills about 0.85 of the em; a Latin line with capitals or tall letters too.
+    return (
+        f"{x} {y} {place.length(mark.right - mark.left):.0f} {ink:.0f} {_hex(colour)} "
+        f"font-size about {ink / 0.85:.0f}{' (one mark)' if parts == 1 else ''}"
+    )
+
+
+def _diamond_line(
+    place: _Placement, _share: float, area: _Area, fill: Colour, border: Border | None
+) -> str:
+    cx, cy = place.point((area.left + area.right) / 2, (area.top + area.bottom) / 2)
+    stroke = border[1] if border else 0
+    text = (
+        f"centre {cx},{cy} size {place.length(area.width + 1.4 * stroke):.0f}x"
+        f"{place.length(area.height + 1.4 * stroke):.0f} fill {_hex(fill)}"
+    )
+    if border:
+        text += f" border {_hex(border[0])} {place.length(stroke):.1f}"
+    return text
+
+
+def _stroke_line(
+    place: _Placement, mark: _Mark, colour: Colour, thickness: float, widens: str
+) -> str:
+    x, y = place.point(mark.left, mark.top)
+    text = (
+        f"{x} {y} {place.length(mark.right - mark.left):.0f} "
+        f"{place.length(mark.bottom - mark.top):.0f} {_hex(colour)} {place.length(thickness):.1f}"
+    )
+    return f"{text} {widens}" if widens else text
+
+
+def _outlines(mark: _Mark, area: _Area) -> bool:
+    """The mark runs round the area's edge: it is that shape's border, listed with it."""
+    return (
+        abs(mark.left - area.left) <= 8
+        and abs(mark.right - area.right) <= 8
+        and abs(mark.top - area.top) <= 8
+        and abs(mark.bottom - area.bottom) <= 8
+    )

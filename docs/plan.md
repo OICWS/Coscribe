@@ -130,6 +130,9 @@ Desktop verification for messages added while working (#1101) covers copying one
     "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
     rest of the points are exact sizes, colours and icons, which a picture-measuring tool would
     give (`docs/log/2026-11-29-pptx-preset-polygons.md`).
+    `measure_picture` now gives them, and a label written one `<text>` per line is one text box
+    (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
+    (`docs/log/2026-11-29-pptx-measure-picture.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task

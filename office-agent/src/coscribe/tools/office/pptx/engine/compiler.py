@@ -228,6 +228,7 @@ def _compile_page(
         report.errors.extend(
             elements.project_image_errors(root, svg_dir, resource_root=resource_root)
         )
+    _join_stacked_lines(root)
     tree = ET.ElementTree(root)
     tspan_flattener.flatten_positional_tspans(
         tree, merge_paragraphs=True, preserve_line_breaks=True
@@ -256,6 +257,7 @@ def _compile_page(
     sp_tree = slide.shapes._spTree
     for xml in shapes:
         for element in etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>"):
+            _drop_layout_whitespace(element)
             sp_tree.append(element)
             report.shapes += 1
     if background is not None:
@@ -267,6 +269,78 @@ def _compile_page(
     notes = _notes(root)
     if notes:
         slide.notes_slide.notes_text_frame.text = "\n".join(notes)
+
+
+_SVG_TEXT = "{http://www.w3.org/2000/svg}text"
+_SVG_TSPAN = "{http://www.w3.org/2000/svg}tspan"
+
+
+def _join_stacked_lines(parent: ET.Element) -> None:
+    """A label written as one `<text>` per line becomes one text with a line per `<tspan>`.
+
+    A two-line label in a box ("是否重大" over "问题？") came out as two text boxes: in
+    PowerPoint it cannot be edited as one, and a reader looking for "是否重大问题？" finds two
+    halves. Lines join when they follow each other, share every attribute but `y` (the second
+    has no `id`), and the second sits one line lower: 1 to 1.7 times the font size."""
+    children = list(parent)
+    previous: ET.Element | None = None
+    for child in children:
+        if child.tag != _SVG_TEXT:
+            _join_stacked_lines(child)
+            previous = None
+            continue
+        if previous is not None and _next_line(previous, child):
+            _append_line(previous, child)
+            parent.remove(child)
+            continue
+        previous = child
+
+
+def _line_attributes(element: ET.Element) -> dict[str, str]:
+    return {k: v for k, v in element.attrib.items() if k not in ("y", "id")}
+
+
+def _next_line(above: ET.Element, below: ET.Element) -> bool:
+    if below.get("id") or len(below) or not (below.text or "").strip():
+        return False
+    if any(child.tag != _SVG_TSPAN or len(child) for child in above):
+        return False
+    if "transform" in above.attrib or _line_attributes(above) != _line_attributes(below):
+        return False
+    try:
+        size = float(above.get("font-size", ""))
+        step = float(below.get("y", "")) - float(above.get("y", ""))
+        float(above.get("x", ""))
+    except ValueError:
+        return False
+    return 1.0 * size <= step <= 1.7 * size
+
+
+def _append_line(above: ET.Element, below: ET.Element) -> None:
+    x = above.get("x", "0")
+    if not len(above):
+        first = ET.SubElement(above, _SVG_TSPAN, {"x": x})
+        first.text, above.text = above.text, None
+    step = float(below.get("y", "0")) - float(above.get("y", "0"))
+    step -= sum(float(t.get("dy", "0")) for t in above)
+    # Each line its own paragraph: readers that split a box's text by paragraph find both lines,
+    # and those that join paragraphs find the label whole.
+    line = ET.SubElement(
+        above, _SVG_TSPAN, {"x": x, "dy": f"{step:g}", "data-paragraph-soft-break": "0"}
+    )
+    line.text = below.text
+
+
+def _drop_layout_whitespace(element: Any) -> None:
+    """The emitter's templates indent their XML. A reader that joins a run's text nodes (as
+    `itertext` does) then finds line breaks in "客户投诉闭环处理流程" and counts one title as
+    twelve lines. Whitespace between elements means nothing in DrawingML; text inside an
+    element without children (an `a:t`) is kept, spaces and all."""
+    for node in element.iter():
+        if len(node) and node.text is not None and not node.text.strip():
+            node.text = None
+        if node.tail is not None and not node.tail.strip():
+            node.tail = None
 
 
 def _notes(root: ET.Element) -> list[str]:

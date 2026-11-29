@@ -6,10 +6,12 @@ allows must compile without an error; the rest pins the tool's path rules and it
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+from lxml import etree
 from PIL import Image
 from pptx import Presentation
 
@@ -269,3 +271,45 @@ def test_a_polygon_that_is_a_diamond_triangle_or_box_becomes_that_shape(tmp_path
     )
     assert preset_of([(0, 0), (10, 5), (0, 10), (-10, 5)]) == "diamond"
     assert preset_of([(0, 0), (10, 3), (0, 10), (-10, 3)]) is None  # a kite stays a freeform
+
+
+def test_a_run_holds_only_its_text_and_a_space_in_it_stays(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <text id="title" x="640" y="90" font-size="40" text-anchor="middle">客户投诉闭环处理流程</text>
+  <text id="gap" x="64" y="300" font-size="20">A <tspan font-weight="bold">B</tspan></text>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    with zipfile.ZipFile(tmp_path / "deck.pptx") as package:
+        slide = etree.fromstring(package.read("ppt/slides/slide1.xml"))
+    # Read as a plain XML reader would: python-pptx's run class answers `itertext` itself.
+    runs = [
+        "".join(run.itertext())
+        for run in slide.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}r")
+    ]
+    assert runs == ["客户投诉闭环处理流程", "A ", "B"]
+
+
+def test_a_label_written_one_text_per_line_becomes_one_text_box(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <polygon points="640,200 760,300 640,400 520,300" fill="#E0F2F1"/>
+  <text id="ask" x="640" y="292" font-size="20" text-anchor="middle">是否重大</text>
+  <text x="640" y="318" font-size="20" text-anchor="middle">问题？</text>
+  <text x="640" y="360" font-size="14" text-anchor="middle">另一段</text>
+  <text x="100" y="600" font-size="20">左</text>
+  <text x="900" y="626" font-size="20">右</text>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    shapes = Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes
+    texts = {s.name: s.text_frame.text for s in shapes if s.has_text_frame and s.text_frame.text}
+    assert texts["ask"] == "是否重大\n问题？"  # one box, a paragraph a line
+    assert sorted(texts.values()) == sorted(["是否重大\n问题？", "另一段", "左", "右"])
