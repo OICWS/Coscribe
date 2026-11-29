@@ -126,6 +126,8 @@ Desktop verification for messages added while working (#1101) covers copying one
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`).
+  - Edits outside the ask in a Word document: `read_docx` says the same; 011 had removed section
+    breaks and evened margins (`docs/log/2026-11-29-docx-edit-scope.md`).
   - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
     "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
     rest of the points are exact sizes, colours and icons, which a picture-measuring tool would

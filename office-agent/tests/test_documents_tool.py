@@ -53,6 +53,7 @@ def test_write_docx_then_read_docx_round_trips_structure(tmp_path: Path) -> None
     assert "- second point" in text
     assert "| Alice | 9 |" in text
     assert "| Bob | 7 |" in text
+    assert text.rsplit("\n\n", 1)[1].startswith("When you change this document, change only what")
 
 
 def test_parse_inline_runs_leaves_file_names_and_identifiers_alone() -> None:

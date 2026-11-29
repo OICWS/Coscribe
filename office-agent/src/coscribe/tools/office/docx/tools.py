@@ -7,6 +7,15 @@ from ....runtime import tool_metadata
 from ..._output_truncation import cap_read_output
 from .toolkit import DocxToolkit
 
+# Asked to fix one thing in a document (a table split across pages), the model fixed it and then
+# removed section breaks and blank paragraphs, recentred cells and evened out the margins, and the
+# person got a document they did not ask for; reading it is when it hears where the edit stops.
+_SCOPE_NOTE = (
+    "\n\nWhen you change this document, change only what the person asked for. Margins, "
+    "sections, page and section breaks, blank paragraphs, tables, cell alignment, spacing and "
+    "fonts stay as they are, even where you would lay them out differently."
+)
+
 
 # The tools are grouped into builders under 100 lines; `build_docx_tools` concatenates them in the
 # original order, which is the tool-list order the schema snapshot pins.
@@ -565,9 +574,12 @@ def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
             path: file to read, relative to the workspace root
             view: "text" (markdown) or "structure"
         """
-        return cap_read_output(
-            toolkit.read_docx(path=path, view=view),
-            "search_files or a script (python-docx) reaches the rest without reading it all",
+        return (
+            cap_read_output(
+                toolkit.read_docx(path=path, view=view),
+                "search_files or a script (python-docx) reaches the rest without reading it all",
+            )
+            + _SCOPE_NOTE
         )
 
     return tool_metadata(read_docx, risk_category="READ", category="documents")
