@@ -125,6 +125,9 @@ Desktop verification for messages added while working (#1101) covers copying one
   Open from the dev tasks:
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
+  - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
+    045 the phone frames around the videos are still not drawn, and the task's byte check expects
+    files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
