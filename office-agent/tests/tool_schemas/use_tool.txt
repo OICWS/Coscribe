@@ -2,4 +2,5 @@ use_tool
 bound to the model
 built into the agent
 parameters: arguments:object, name:string
+parameter schema: 160 chars, sha256 e2e194286f
 description: 257 chars, sha256 a91d32ae56

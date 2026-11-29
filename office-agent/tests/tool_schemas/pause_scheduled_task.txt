@@ -2,4 +2,5 @@ pause_scheduled_task
 found through search_tools
 WRITE_LOCAL | scheduled_tasks
 parameters: trigger_id:string
+parameter schema: 192 chars, sha256 e524325995
 description: 60 chars, sha256 53a449b0cb

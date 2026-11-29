@@ -2,4 +2,5 @@ kill_background_task
 found through search_tools
 WRITE_LOCAL | background_tasks
 parameters: task_id:string
+parameter schema: 146 chars, sha256 336d69cc05
 description: 215 chars, sha256 7491d2828c

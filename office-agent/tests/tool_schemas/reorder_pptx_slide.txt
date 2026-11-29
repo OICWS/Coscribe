@@ -2,4 +2,5 @@ reorder_pptx_slide
 found through search_tools
 WRITE_LOCAL | documents
 parameters: new_position:integer, path:string, slide:integer
+parameter schema: 340 chars, sha256 19b2f6e830
 description: 151 chars, sha256 3529565f4d

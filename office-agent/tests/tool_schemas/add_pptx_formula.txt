@@ -2,4 +2,5 @@ add_pptx_formula
 found through search_tools
 WRITE_LOCAL | documents
 parameters: display?:boolean, height_in:number, latex:string, left_in:number, path:string, slide:integer, top_in:number, width_in:number
+parameter schema: 965 chars, sha256 86d658365f
 description: 704 chars, sha256 721cfdd379

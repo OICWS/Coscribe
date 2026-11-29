@@ -2,4 +2,5 @@ edit_file_batch
 found through search_tools
 WRITE_LOCAL | filesystem
 parameters: edits:string, path:string
+parameter schema: 122 chars, sha256 14ea41c802
 description: 1459 chars, sha256 31b92256f0

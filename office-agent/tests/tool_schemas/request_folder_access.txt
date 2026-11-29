@@ -2,4 +2,5 @@ request_folder_access
 found through search_tools
 READ | interaction
 parameters: access:string, folder:string, reason:string
+parameter schema: 481 chars, sha256 43f777967e
 description: 416 chars, sha256 806b75496e

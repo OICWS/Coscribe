@@ -2,4 +2,5 @@ extract_pptx_template
 found through search_tools
 WRITE_LOCAL | documents
 parameters: description:string, name:string, overwrite?:boolean, source_path:string, template_id:string
+parameter schema: 716 chars, sha256 3f3a5ebd51
 description: 1218 chars, sha256 4462e72289

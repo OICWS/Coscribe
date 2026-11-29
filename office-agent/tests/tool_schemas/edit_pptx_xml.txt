@@ -2,4 +2,5 @@ edit_pptx_xml
 found through search_tools
 WRITE_LOCAL | documents
 parameters: new_text?:string|null, part?:string, path:string, set_attributes?:string|null, shape_index:string, slide:integer, xpath:string
+parameter schema: 424 chars, sha256 16dd4c9576
 description: 3089 chars, sha256 18520bcfdc

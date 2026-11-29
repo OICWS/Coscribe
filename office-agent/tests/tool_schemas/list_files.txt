@@ -2,4 +2,5 @@ list_files
 bound to the model
 READ | filesystem
 parameters: path?:string, pattern?:string, recursive?:boolean
+parameter schema: 176 chars, sha256 324a69f7fd
 description: 774 chars, sha256 ce1c2b76c3

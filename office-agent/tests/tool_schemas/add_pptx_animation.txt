@@ -2,4 +2,5 @@ add_pptx_animation
 found through search_tools
 WRITE_LOCAL | documents
 parameters: animation:string, by_paragraph?:boolean, delay?:number, duration?:number, path:string, shape_index:string, slide:integer, trigger?:string
+parameter schema: 1165 chars, sha256 5fd0ec2c0c
 description: 3415 chars, sha256 2f544cc469

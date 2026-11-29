@@ -2,4 +2,5 @@ wake_on_event
 found through search_tools
 WRITE_LOCAL | selfwake
 parameters: event_key:string, reason:string
+parameter schema: 316 chars, sha256 2cdc30e4e6
 description: 494 chars, sha256 49123abfdf

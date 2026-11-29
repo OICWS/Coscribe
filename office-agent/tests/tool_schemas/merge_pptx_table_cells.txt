@@ -2,4 +2,5 @@ merge_pptx_table_cells
 found through search_tools
 WRITE_LOCAL | documents
 parameters: end_col:integer, end_row:integer, path:string, shape_index:string, slide:integer, start_col:integer, start_row:integer
+parameter schema: 797 chars, sha256 06aa22c56f
 description: 545 chars, sha256 2ab446f2a5

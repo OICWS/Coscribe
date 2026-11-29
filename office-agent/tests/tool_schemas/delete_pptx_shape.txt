@@ -2,4 +2,5 @@ delete_pptx_shape
 found through search_tools
 WRITE_LOCAL | documents
 parameters: path:string, shape_index:string, slide:integer
+parameter schema: 364 chars, sha256 1f286bb942
 description: 584 chars, sha256 0878db543c

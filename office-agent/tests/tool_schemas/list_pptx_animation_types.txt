@@ -2,4 +2,5 @@ list_pptx_animation_types
 found through search_tools
 READ | documents
 parameters: -
+parameter schema: 36 chars, sha256 9e2fcd061b
 description: 259 chars, sha256 f73581da45

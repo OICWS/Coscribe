@@ -2,4 +2,5 @@ crop_pptx_image
 found through search_tools
 WRITE_LOCAL | documents
 parameters: crop_bottom?:number, crop_left?:number, crop_right?:number, crop_top?:number, path:string, shape_index:string, slide:integer
+parameter schema: 1039 chars, sha256 5b868cefb1
 description: 309 chars, sha256 45b8d754c3

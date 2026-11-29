@@ -2,4 +2,5 @@ build_pptx_from_pages
 found through search_tools
 WRITE_LOCAL | documents
 parameters: pages_dir:string, path:string, replace_changes?:boolean, sources?:array|null, template?:string
+parameter schema: 880 chars, sha256 f1ae1362a7
 description: 2781 chars, sha256 9c239d3393

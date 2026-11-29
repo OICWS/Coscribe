@@ -2,4 +2,5 @@ add_pptx_icon
 found through search_tools
 WRITE_LOCAL | documents
 parameters: color?:string, icon_name:string, left_in?:number, path:string, size_in?:number, slide:integer, top_in?:number
+parameter schema: 884 chars, sha256 08c2615eca
 description: 459 chars, sha256 9f55dc2da2

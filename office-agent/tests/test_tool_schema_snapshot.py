@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import os
 import re
 from pathlib import Path
@@ -42,6 +43,7 @@ from .test_prompt_cache import _RecordingModel, _session, _Socket
 SNAPSHOT = Path(__file__).with_name("tool_schemas")
 PROMPT_FILE = "_system_prompt.txt"
 INDEX_MARKER = "\n\nHidden tools you can find with this, by group:"
+INDEX_LINE = re.compile(r"- (.+?) \((\d+) tools?\), e\.g\. ([a-z0-9_]+(?:, [a-z0-9_]+)*)")
 
 
 class _BindingModel(_RecordingModel):
@@ -82,13 +84,29 @@ def _description(function: dict[str, Any]) -> str:
     return inspect.cleandoc(description)
 
 
+def _normalized(schema: Any) -> Any:
+    """The schema with each description's whitespace collapsed, for the reason above."""
+    if isinstance(schema, dict):
+        return {
+            key: " ".join(value.split())
+            if key == "description" and isinstance(value, str)
+            else _normalized(value)
+            for key, value in schema.items()
+        }
+    if isinstance(schema, list):
+        return [_normalized(item) for item in schema]
+    return schema
+
+
 def _tool_file(function: dict[str, Any], where: str, kind: str) -> str:
     description = _description(function)
+    schema = json.dumps(_normalized(function.get("parameters", {})), sort_keys=True)
     return (
         f"{function['name']}\n"
         f"{where}\n"
         f"{kind}\n"
         f"parameters: {_parameters(function) or '-'}\n"
+        f"parameter schema: {len(schema)} chars, sha256 {_hash(schema)}\n"
         f"description: {len(description)} chars, sha256 {_hash(description)}\n"
     )
 
@@ -148,16 +166,24 @@ async def _describe(
 
 
 def _check_the_index(search_tools: dict[str, Any], files: dict[str, str]) -> None:
-    index = str(search_tools["description"]).split(INDEX_MARKER, 1)[1]
-    listed = dict(re.findall(r"^- (.+?) \((\d+) tools?\), e\.g\. ", index, re.MULTILINE))
-    hidden: dict[str, int] = {}
-    for text in files.values():
+    """Every line of the index is a group of hidden tools, its exact count and names from it:
+    nothing else may be in the text the snapshot leaves out."""
+    hidden: dict[str, set[str]] = {}
+    for name, text in files.items():
         lines = text.splitlines()
         if len(lines) > 2 and lines[1] == "found through search_tools":
             group = lines[2].split(" | ", 1)[1]
             label = "other" if group == "-" else group.replace("mcp:", "connector ", 1)
-            hidden[label] = hidden.get(label, 0) + 1
-    assert {label: int(count) for label, count in listed.items()} == hidden
+            hidden.setdefault(label, set()).add(name.removesuffix(".txt"))
+    index = str(search_tools["description"]).split(INDEX_MARKER, 1)[1]
+    listed: dict[str, int] = {}
+    for line in index.strip("\n").splitlines():
+        entry = re.fullmatch(INDEX_LINE, line)
+        assert entry, f"search_tools' index has a line that is not a group: {line!r}"
+        label, count, examples = entry.groups()
+        assert set(examples.split(", ")) <= hidden.get(label, set()), line
+        listed[label] = int(count)
+    assert listed == {label: len(names) for label, names in hidden.items()}
 
 
 def _read_snapshot() -> dict[str, str]:

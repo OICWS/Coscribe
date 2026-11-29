@@ -2,4 +2,5 @@ edit_docx_structure
 found through search_tools
 WRITE_LOCAL | documents
 parameters: author?:string, operations:array, output_path?:string, path:string, track_changes?:boolean
+parameter schema: 721 chars, sha256 a5ddf28570
 description: 1600 chars, sha256 ebb9b51540

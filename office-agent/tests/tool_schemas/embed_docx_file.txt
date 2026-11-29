@@ -2,4 +2,5 @@ embed_docx_file
 found through search_tools
 WRITE_LOCAL | documents
 parameters: after_text?:string, file_path:string, in_cell_beside?:string, path:string
+parameter schema: 682 chars, sha256 6f4d37ca80
 description: 553 chars, sha256 c5db69e9d8

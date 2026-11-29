@@ -2,4 +2,5 @@ insert_docx_text
 found through search_tools
 WRITE_LOCAL | documents
 parameters: author?:string, context_after?:string, context_before:string, ignore_case?:boolean, path:string, text:string, track_changes?:boolean
+parameter schema: 1077 chars, sha256 20987d2660
 description: 822 chars, sha256 8af341a5aa

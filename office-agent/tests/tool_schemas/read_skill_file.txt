@@ -2,4 +2,5 @@ read_skill_file
 found through search_tools
 READ | skills
 parameters: name:string, path:string
+parameter schema: 215 chars, sha256 4d5d8b1b44
 description: 127 chars, sha256 641b92cec5
