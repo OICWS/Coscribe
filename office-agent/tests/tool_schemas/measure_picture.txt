@@ -1,0 +1,6 @@
+measure_picture
+found through search_tools
+READ | documents
+parameters: image_path:string, page_height?:number, page_width?:number
+parameter schema: 414 chars, sha256 6670df6d6b
+description: 583 chars, sha256 89a4e5e27a

@@ -59,6 +59,7 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("read_pptx_theme_colors", "READ"),
     ("edit_pptx_theme_colors", "WRITE_LOCAL"),
     ("read_pptx_design", "READ"),
+    ("measure_picture", "READ"),
 )
 
 

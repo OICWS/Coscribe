@@ -63,7 +63,12 @@ When the user gives a picture (a flowchart, a process diagram, an infographic, a
 to turn into an editable slide ("做成可编辑的 PPT", "不要图片"), the picture is the spec. Skip the
 plan and the design spec and copy it:
 
-1. **Measure it.** Open it with look_at_image, which reports its real size. Map the picture's
+1. **Measure it.** Open it with look_at_image to read it, then run measure_picture on it: it
+   lists each box, diamond, ellipse, line, arrow and line of text with its position, size, fill,
+   border and colour in the page's coordinates, fitted in proportion and centred. Take those
+   numbers into the page source rather than judging by eye, the font size it gives for each
+   line of text included: text set smaller than the picture's fails a check on size even when
+   it looks close. Where you do not keep proportions, map the picture's
    frame onto the whole canvas, each axis on its own: x × 1280 / width and y × 720 / height.
    Every box, line and label then sits at the same fraction of the slide as in the picture, with
    the same margins, never shrunk into a corner or centred with bands beside it. Where the
@@ -77,10 +82,11 @@ plan and the design spec and copy it:
    in the same ratio to each other. Count them against the picture before building. A
    diamond, an upright triangle or a box drawn as a `<polygon>` of its corners becomes that
    PowerPoint shape.
-3. **An arrow is one element with an arrowhead.** Draw it as one `<line>`, `<polyline>` or
-   `<path>` with `marker-end="url(#arrow)"` (a `<marker>` in `<defs>`). The build makes it a
-   native PowerPoint line with an arrowhead. An elbow or a loop back is one polyline, not
-   several lines. Never draw a line and a separate triangle: PowerPoint then has no arrow, only
+3. **An arrow is one element with an arrowhead.** Draw it as one `<line>` or `<path>` with
+   `marker-end="url(#arrow)"` (a `<marker>` in `<defs>` filled in the line's colour); a
+   `<polyline>` takes no arrowhead. The build makes it a native PowerPoint line with an
+   arrowhead. An elbow is one path of straight legs (`M x y H x V y`, up to two bends), which
+   becomes PowerPoint's elbow connector; a loop back is one path too, never several lines. Never draw a line and a separate triangle: PowerPoint then has no arrow, only
    two shapes.
 4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines.
 5. **Every icon in the picture is drawn.** Use the nearest `data-icon` from icons.md. Where none
