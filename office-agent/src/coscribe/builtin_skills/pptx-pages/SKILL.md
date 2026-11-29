@@ -66,8 +66,9 @@ plan and the design spec and copy it:
 1. **Measure it.** Open it with look_at_image to read it, then run measure_picture on it: it
    lists each box, diamond, ellipse, line, arrow and line of text with its position, size, fill,
    border and colour in the page's coordinates, fitted in proportion and centred. Take those
-   numbers into the page source rather than judging by eye; a text line's ink height gives its
-   font size. Where you do not keep proportions, map the picture's
+   numbers into the page source rather than judging by eye, the font size it gives for each
+   line of text included: text set smaller than the picture's fails a check on size even when
+   it looks close. Where you do not keep proportions, map the picture's
    frame onto the whole canvas, each axis on its own: x × 1280 / width and y × 720 / height.
    Every box, line and label then sits at the same fraction of the slide as in the picture, with
    the same margins, never shrunk into a corner or centred with bands beside it. Where the
