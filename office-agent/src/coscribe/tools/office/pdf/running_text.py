@@ -317,7 +317,7 @@ def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found |
         if match.groups():
             digits = [(local[r], c) for r, c in where[match.start(1) : match.end(1)]]
         edge = abs(runs[used[0]].y - height / 2)
-        if edge < _MARGIN * height:
+        if any(abs(runs[i].y - height / 2) < _MARGIN * height for i in used):
             continue
         first_run, first_char = where[match.start()]
         last_run, last_char = where[match.end() - 1]
@@ -422,10 +422,12 @@ def _renumber(
     width = (new_width - old_width) * target.size + added * target.spacing
     delta = width * target.hscale * target.scale
     net = _recentre(ops, found, target, delta) if found.owns_start else 0.0
-    expand = _rewritten(ops, found, target, pieces, fonts)
     last = found.runs[-1]
     end = net + (delta if target.mover == last.mover else 0.0)
-    _hold_following_text(ops, found, net, end, expand)
+    room = target.size * target.hscale * target.scale
+    pull = end / room * 1000 if room else 0.0
+    expand, pulled = _rewritten(ops, found, target, pieces, fonts, pull)
+    _hold_following_text(ops, found, net, 0.0 if pulled else end, expand)
     for index in sorted(expand, reverse=True):
         ops[index : index + 1] = expand[index]
     return ""
@@ -437,11 +439,15 @@ def _rewritten(
     target: _Run,
     pieces: list[tuple[str, bytes]],
     fonts: dict[str, _Font],
-) -> dict[int, list[Any]]:
+    pull: float,
+) -> tuple[dict[int, list[Any]], bool]:
     """The ops that replace each of the label's runs: the old digits out, the new ones in the
-    target run, switching fonts where a digit comes from another subset."""
+    target run, switching fonts where a digit comes from another subset. Text the target run
+    shows after the number is first pulled back by `pull` (thousandths of the font size) to
+    where it was; returns whether that happened."""
     from pypdf.generic import ArrayObject, ByteStringObject, FloatObject, NameObject
 
+    pulled = False
     dropped: dict[int, list[int]] = {}
     for r, c in found.digits:
         dropped.setdefault(r, []).append(c)
@@ -467,9 +473,10 @@ def _rewritten(
         if current != run.font:
             parts.append(([NameObject(run.font), size], b"Tf"))
         if after:
-            parts.append(([ArrayObject(after)], b"TJ"))
+            pulled = pulled or (bool(pull) and any(isinstance(i, bytes) for i in after))
+            parts.append(([ArrayObject([FloatObject(pull), *after] if pull else after)], b"TJ"))
         expand[run.op] = parts
-    return expand
+    return expand, pulled
 
 
 def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> float:
@@ -596,9 +603,14 @@ def _block(ops: list[Any], found: _Found, ctms: list[list[float]]) -> list[Any] 
         operands, name = ops[index]
         if name in _SHOW and index not in mine:
             return None
-        if name in (b"q", b"Q", b"cm") or name in _MARKS:
-            if name == b"cm" or ctms[index] != ctm:
-                return None
+        if name == b"cm" or ctms[index] != ctm:
+            return None
+        if name in (b"q", b"Q"):
+            # The state in force after it is set again, so a setting a Q undoes in the source is
+            # undone in the copy too, without a Q that would close the copy's own scope.
+            body.extend(_state_before(ops, index + 1))
+            continue
+        if name in _MARKS:
             continue
         if name in _SHOW or name in _MOVE or name in _STATE or name in (b"BT", b"ET"):
             body.append((operands, name))

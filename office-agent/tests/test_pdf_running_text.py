@@ -452,3 +452,42 @@ def test_a_ligature_in_the_body_does_not_throw_the_label_off(tmp_path: Path):
     )
 
     assert [t for t, _, y in _lines(tmp_path / "raw.pdf")[0] if y < 100] == ["Page 7"]
+
+
+def test_text_after_the_number_in_the_same_op_keeps_its_place(tmp_path: Path):
+    pages = _renumber(tmp_path, [b"BT /F1 9 Tf 100 30 Td (Page 9 | Confidential) Tj ET"], first=10)
+
+    reader = PdfReader(str(tmp_path / "raw.pdf"))
+    ops = ContentStream(reader.pages[0].get_contents(), reader).operations
+    assert "".join(t for t, _, _ in pages[0]).replace(" ", "") == "Page10|Confidential"
+    [suffix] = [operands[0] for operands, name in ops if name == b"TJ"]
+    assert abs(float(suffix[0]) - 556 / 2) < 0.5 and str(suffix[1]) == " | Confidential"
+
+
+def test_a_label_whose_pieces_are_not_all_in_the_margin_is_not_taken(tmp_path: Path):
+    split = b"BT /F1 9 Tf 280 30 Td (Page ) Tj ET BT /F1 9 Tf 60 500 Td (9) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [split])
+
+    report = _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 4}]
+    )
+
+    assert report["running_text"][0]["not_changed"] == {"all": "no page draws this text"}
+
+
+def test_a_copied_label_undoes_a_state_set_inside_a_saved_scope_as_its_source_does(
+    tmp_path: Path,
+):
+    scoped = b"BT /F1 9 Tf q /F1 20 Tf Q 280 30 Td (Page 1) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [scoped, b""])
+
+    report = _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}]
+    )
+
+    assert report["running_text"][0]["copied_to"] == [2]
+    reader = PdfReader(str(tmp_path / "raw.pdf"))
+    ops = ContentStream(reader.pages[1].get_contents(), reader).operations
+    shown = next(i for i, (_, name) in enumerate(ops) if name == b"Tj")
+    [size] = [float(o[1]) for o, name in ops[:shown] if name == b"Tf"][-1:]
+    assert size == 9
