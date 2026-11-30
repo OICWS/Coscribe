@@ -1,5 +1,6 @@
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
@@ -275,3 +276,36 @@ def test_overlay_env_replaces_a_name_that_differs_only_in_case_on_windows(
     assert on_windows == {"PATH": "/mine", "HOME": "/h", "NEW": "1"}
     assert elsewhere == {"PATH": "/bin", "HOME": "/h", "Path": "/mine"}
     assert env_allowlist.overlay_env(base, None) == base and base["PATH"] == "/bin"
+
+
+def test_an_environment_made_before_a_new_baseline_package_gets_it_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Packages added to the baseline reach an environment seeded before them; a failed install
+    leaves it working and is not retried on every script."""
+    venv_dir = tmp_path / "script-env"
+    venv_dir.mkdir()
+    (venv_dir / "coscribe-baseline.txt").write_text("openpyxl\npandas", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def pip(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "offline")
+
+    monkeypatch.setattr(script_env.subprocess, "run", pip)
+    monkeypatch.setattr(script_env, "_TOPPED_UP", set())
+
+    script_env._top_up(venv_dir)
+    script_env._top_up(venv_dir)
+
+    assert len(calls) == 1 and "pypdf" in calls[0] and "pandas" not in calls[0]
+    assert (venv_dir / "coscribe-baseline.txt").read_text(encoding="utf-8") == "openpyxl\npandas"
+
+    monkeypatch.setattr(script_env, "_TOPPED_UP", set())
+    monkeypatch.setattr(
+        script_env.subprocess, "run", lambda c, **_: subprocess.CompletedProcess(c, 0, "", "")
+    )
+    script_env._top_up(venv_dir)
+
+    seeded = (venv_dir / "coscribe-baseline.txt").read_text(encoding="utf-8").split()
+    assert {"pypdf", "reportlab"} <= set(seeded)

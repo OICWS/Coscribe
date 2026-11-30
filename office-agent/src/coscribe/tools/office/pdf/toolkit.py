@@ -35,7 +35,8 @@ class PdfToolkit(WorkspaceToolkit):
         import os
         import tempfile
 
-        source = self._check_editable(path)
+        # A copy needs only to read the source, which may be in a folder shared read-only.
+        source = self._check_readable(path) if save_as else self._check_editable(path)
         target = self._check_writable(save_as, overwrite=True) if save_as else source
         if not isinstance(ops, list) or not all(isinstance(op, dict) for op in ops):
             raise ValueError("ops must be a list of objects, each with an op")

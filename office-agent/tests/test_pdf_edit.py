@@ -111,3 +111,24 @@ def test_only_the_characters_side_of_a_cmap_changes():
     assert b"<0003> <0020>" in fixed
     assert b"<2F00> <2F01> [<76EE> <77DB>]" in fixed  # a run of radicals, spelled out
     assert b"<0010> <0011> [<91D1> <0041>]" in fixed
+
+
+def test_a_copy_of_a_pdf_in_a_read_only_folder_needs_no_write_access_there(tmp_path: Path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    _pdf(shared / "book.pdf", ["p1", "p2"])
+    tools = {
+        tool.__name__: tool  # type: ignore[attr-defined]
+        for tool in build_document_tools(work, extra_readable=[shared])
+    }
+
+    tools["modify_pdf"](
+        path=str(shared / "book.pdf"), ops=[{"op": "delete", "pages": "2"}], save_as="copy.pdf"
+    )
+
+    assert _texts(work / "copy.pdf") == ["p1"]
+    assert _texts(shared / "book.pdf") == ["p1", "p2"]
+    with pytest.raises(PermissionError):
+        tools["modify_pdf"](path=str(shared / "book.pdf"), ops=[])
