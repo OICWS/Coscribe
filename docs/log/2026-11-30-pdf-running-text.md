@@ -14,6 +14,9 @@ place: the numbers are single glyph codes of font subsets, and one subset has on
   encoding; a TJ array's spacing survives the new number; a rotated label moves along its own
   baseline; text placed after the label from its line start stays where it was; and every copy
   is made before any page is renumbered, so a copy reads its source as it was.
+- The font, leading, horizontal scale and character spacing a `q` saves come back at its `Q`; a
+  label's width change counts its horizontal scale and character spacing; and a relative line
+  start inside a label moves only by what its earlier one has not moved it already.
 - After pages go in, out or move, `modify_pdf`'s report names the label the pages draw and the
   op that renumbers it.
 - The tool's docstring says a contents page goes after the cover and lists the numbers the pages

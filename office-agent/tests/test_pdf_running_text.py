@@ -307,3 +307,48 @@ def test_a_copy_reads_its_source_before_the_source_is_renumbered(tmp_path: Path)
         ["Page 10"],
         ["Page 11"],
     ]
+
+
+def test_a_font_set_inside_q_is_gone_after_q_and_the_label_is_read_in_its_own(tmp_path: Path):
+    stream = b"BT /F1 9 Tf ET q BT /F2 9 Tf ET Q BT 280 30 Td (Page 9) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [stream])
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "raw.pdf")))
+    letters = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Courier"),
+            NameObject("/Encoding"): DictionaryObject(
+                {
+                    NameObject("/Differences"): ArrayObject(
+                        [NumberObject(48), *(NameObject(f"/{c}") for c in "ABCDEFGHIJ")]
+                    )
+                }
+            ),
+        }
+    )
+    writer.pages[0]["/Resources"]["/Font"][NameObject("/F2")] = writer._add_object(letters)
+    with (tmp_path / "raw.pdf").open("wb") as handle:
+        writer.write(handle)
+
+    _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 10}]
+    )
+
+    assert [t for t, _, _ in _lines(tmp_path / "raw.pdf")[0]] == ["Page 10"]
+
+
+def test_a_label_in_relative_pieces_moves_as_one(tmp_path: Path):
+    pages = _renumber(tmp_path, [b"BT /F1 9 Tf 100 30 Td (Page ) Tj 25 0 Td (9) Tj ET"], first=10)
+
+    assert [(t, x) for t, x, _ in pages[0]] == [("Page 10", round(100 - 0.556 * 9 / 2, 1))]
+    content = PdfReader(str(tmp_path / "raw.pdf")).pages[0].get_contents()
+    assert content is not None and b"25 0 Td" in content.get_data()  # it follows its prefix
+
+
+def test_a_horizontally_squeezed_label_moves_by_its_squeezed_width(tmp_path: Path):
+    pages = _renumber(tmp_path, [b"BT /F1 9 Tf 50 Tz 100 30 Td (Page 9) Tj ET"], first=10)
+
+    [(text, x, _)] = pages[0]
+    assert text == "Page 10"
+    assert abs((100 - x) - 0.556 * 9 * 0.5 / 2) < 0.05

@@ -5,7 +5,7 @@ nearest page that has it onto one that lacks it (a page put in from another PDF)
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 _SHOW = {b"Tj", b"TJ", b"'", b'"'}
@@ -151,6 +151,29 @@ class _Run:
     begin: int
     codes: list[bytes] = field(default_factory=list)
     chars: list[str] = field(default_factory=list)
+    hscale: float = 1.0
+    spacing: float = 0.0
+
+
+@dataclass
+class _Text:
+    """The text state a `q` saves and a `Q` restores along with the transformation."""
+
+    font: str = ""
+    size: float = 0.0
+    leading: float = 0.0
+    hscale: float = 1.0
+    spacing: float = 0.0
+
+    def set(self, name: bytes, operands: list[Any]) -> None:
+        if name == b"Tf":
+            self.font, self.size = str(operands[0]), float(operands[1])
+        elif name == b"TL":
+            self.leading = float(operands[0])
+        elif name == b"Tz":
+            self.hscale = float(operands[0]) / 100
+        elif name == b"Tc":
+            self.spacing = float(operands[0])
 
 
 def _raw(value: Any) -> bytes:
@@ -179,10 +202,9 @@ _IDENTITY = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[list[float]]]:
     """Every text-showing op of a page, and the transformation in force at each op."""
     runs: list[_Run] = []
-    ctm, stack = list(_IDENTITY), []
+    ctm, text = list(_IDENTITY), _Text()
+    stack: list[tuple[list[float], _Text]] = []
     line = list(_IDENTITY)
-    leading = 0.0
-    font, size = "", 0.0
     mover: int | None = None
     shown_since_move = False
     begin = 0
@@ -190,38 +212,39 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
     for index, (operands, name) in enumerate(ops):
         ctms.append(ctm)
         if name == b"q":
-            stack.append(ctm)
+            stack.append((ctm, replace(text)))
         elif name == b"Q" and stack:
-            ctm = stack.pop()
+            ctm, text = stack.pop()
         elif name == b"cm":
             ctm = _multiply([float(v) for v in operands], ctm)
         elif name == b"BT":
             line, mover, begin = list(_IDENTITY), None, index
-        elif name == b"Tf":
-            font, size = str(operands[0]), float(operands[1])
-        elif name == b"TL":
-            leading = float(operands[0])
+        elif name in (b"Tf", b"TL", b"Tz", b"Tc"):
+            text.set(name, operands)
         elif name in _MOVE:
-            line, leading = _moved(name, operands, line, leading)
+            line, text.leading = _moved(name, operands, line, text.leading)
             mover, shown_since_move = index, False
         elif name in _SHOW:
             if name in (b"'", b'"'):
-                line = _multiply([1, 0, 0, 1, 0, -leading], line)
+                line = _multiply([1, 0, 0, 1, 0, -text.leading], line)
                 mover, shown_since_move = index, False
             placed = _multiply(line, ctm)
             run = _Run(
                 op=index,
-                font=font,
-                size=size,
+                font=text.font,
+                size=text.size,
                 mover=mover,
                 first_in_mover=not shown_since_move,
                 scale=(placed[0] ** 2 + placed[1] ** 2) ** 0.5 or 1.0,
                 ctm_scale=(ctm[0] ** 2 + ctm[1] ** 2) ** 0.5 or 1.0,
                 y=placed[5],
                 begin=begin,
+                hscale=text.hscale,
+                spacing=text.spacing,
             )
             shown_since_move = True
-            _decode(run, operands[-1] if name == b"TJ" else [operands[-1]], fonts.get(font))
+            strings = operands[-1] if name == b"TJ" else [operands[-1]]
+            _decode(run, strings, fonts.get(text.font))
             runs.append(run)
     return runs, ctms
 
@@ -377,7 +400,9 @@ def _renumber(
         return None
     old_width = fonts[target.font].measure(old_codes)
     new_width = sum(fonts[name].measure([code]) for name, code in pieces)
-    delta = (new_width - old_width) * target.size * target.scale
+    added = len(pieces) - len(old_codes)
+    width = (new_width - old_width) * target.size + added * target.spacing
+    delta = width * target.hscale * target.scale
     net = _recentre(ops, found, target, delta)
     expand = _rewritten(ops, found, target, pieces, fonts)
     _hold_line_start(ops, found, net, expand)
@@ -432,7 +457,7 @@ def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> floa
     label keeps its centre; returns how far the line start in force after the label moved."""
     from pypdf.generic import FloatObject
 
-    net = 0.0
+    net = 0.0  # how far the line start in force has moved already
     seen_target = False
     for run in found.runs:
         seen_target = seen_target or run is target
@@ -441,9 +466,10 @@ def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> floa
             continue
         operands, name = ops[run.mover]
         if name in (b"Td", b"TD"):
-            moved = FloatObject(float(operands[0]) + shift / run.scale)
+            # A relative move starts from a line start that already moved by `net`.
+            moved = FloatObject(float(operands[0]) + (shift - net) / run.scale)
             ops[run.mover] = ([moved, operands[1]], name)
-            net += shift
+            net = shift
         elif name == b"Tm":
             values = list(operands)
             a, b = float(values[0]), float(values[1])
