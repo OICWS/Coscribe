@@ -62,7 +62,7 @@ def test_the_styles_reach_the_picture_in_the_deck(tmp_path: Path) -> None:
 
 def test_a_dashed_border_is_a_dashed_outline(tmp_path: Path) -> None:
     xml = _slide_xml(tmp_path, "border:4px dashed #112233")
-    assert "<a:custDash>" in xml
+    assert '<a:prstDash val="dash"/>' in xml
 
 
 def test_the_panels_picture_draws_the_border_over_the_rounded_picture() -> None:

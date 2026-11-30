@@ -31,6 +31,7 @@ from ...._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeR
 from ...._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_element_opacity
 from ..theme import apply_cjk_font_fix
 from . import native, presets
+from .dashes import preset_dashes
 from .icons import expand_icons
 from .template import Example, canvas, layout, open_template, renumber, start_from
 
@@ -258,6 +259,7 @@ def _compile_page(
     for xml in shapes:
         for element in etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>"):
             _drop_layout_whitespace(element)
+            preset_dashes(element)
             sp_tree.append(element)
             report.shapes += 1
     if background is not None:
