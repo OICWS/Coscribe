@@ -97,7 +97,9 @@ class _Font:
         if named in ("", "/StandardEncoding", "/WinAnsiEncoding", "/MacRomanEncoding"):
             for code in range(0x20, 0x7F):
                 self.text[bytes([code])] = chr(code)
-        differences = encoding.get("/Differences", []) if hasattr(encoding, "get") else []
+        differences = (
+            _resolved(encoding.get("/Differences", [])) if hasattr(encoding, "get") else []
+        )
         code = 0
         for item in differences:
             if isinstance(item, int):
@@ -582,17 +584,19 @@ _RESOURCE_OF = {b"Tf": "/Font", b"gs": "/ExtGState", b"cs": "/ColorSpace", b"CS"
 
 def _state_before(ops: list[Any], end: int) -> list[Any]:
     """The text and colour settings in force at op `end`, as ops that set them again."""
-    state: dict[bytes, Any] = {}
-    stack: list[dict[bytes, Any]] = []
+    state: dict[Any, Any] = {}
+    stack: list[dict[Any, Any]] = []
     for operands, name in ops[:end]:
         if name == b"q":
             stack.append(dict(state))
         elif name == b"Q" and stack:
             state = stack.pop()
         elif name in _STATE:
-            # Set again in the order last set: a later g after an rg is what is in force.
-            state.pop(name, None)
-            state[name] = (operands, name)
+            # Set again in the order last set: a later g after an rg is what is in force. Each
+            # graphics state dictionary sets only its own entries, so every one is kept.
+            key = (name, str(operands[0])) if name == b"gs" and operands else name
+            state.pop(key, None)
+            state[key] = (operands, name)
     return list(state.values())
 
 

@@ -506,3 +506,24 @@ def test_words_after_the_number_that_belong_to_the_label_move_with_it(tmp_path: 
     assert text == "Page 10 of 20" and x == round(100 - 0.556 * 9 / 2, 1)
     [suffix] = [operands[0] for operands, name in ops if name == b"TJ"]
     assert [str(item) for item in suffix] == [" of 20"]  # no pull inside the label
+
+
+def test_a_copied_label_keeps_every_graphics_state_set_before_it(tmp_path: Path):
+    footer = b"/A1 gs /B1 gs BT /F1 9 Tf 280 30 Td (Page 1) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [footer, b""])
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "raw.pdf")))
+    states = DictionaryObject(
+        {
+            NameObject("/A1"): DictionaryObject({NameObject("/ca"): NumberObject(0)}),
+            NameObject("/B1"): DictionaryObject({NameObject("/BM"): NameObject("/Multiply")}),
+        }
+    )
+    writer.pages[0]["/Resources"][NameObject("/ExtGState")] = states
+    with (tmp_path / "raw.pdf").open("wb") as handle:
+        writer.write(handle)
+
+    _tools(tmp_path)["modify_pdf"](path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}])
+
+    reader = PdfReader(str(tmp_path / "raw.pdf"))
+    ops = ContentStream(reader.pages[1].get_contents(), reader).operations
+    assert [str(o[0]) for o, name in ops if name == b"gs"] == ["/A1", "/B1"]
