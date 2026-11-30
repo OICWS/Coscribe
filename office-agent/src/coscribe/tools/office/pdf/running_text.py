@@ -296,6 +296,8 @@ class _Found:
     owns_start: bool = True
     # False when its ops also show other text, before or after it.
     alone: bool = True
+    # Where the match ends in its last run's characters; what follows is not the label's.
+    end_char: int = 0
 
 
 def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found | None:
@@ -324,7 +326,8 @@ def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found |
         owns = not "".join(runs[first_run].chars[:first_char]).strip()
         alone = owns and not "".join(runs[last_run].chars[last_char + 1 :]).strip()
         if best is None or edge > best[0]:
-            best = (edge, _Found([runs[i] for i in used], digits, owns, alone))
+            found = _Found([runs[i] for i in used], digits, owns, alone, last_char + 1)
+            best = (edge, found)
     return best[1] if best else None
 
 
@@ -443,7 +446,7 @@ def _rewritten(
 ) -> tuple[dict[int, list[Any]], bool]:
     """The ops that replace each of the label's runs: the old digits out, the new ones in the
     target run, switching fonts where a digit comes from another subset. Text the target run
-    shows after the number is first pulled back by `pull` (thousandths of the font size) to
+    shows after the label is first pulled back by `pull` (thousandths of the font size) to
     where it was; returns whether that happened."""
     from pypdf.generic import ArrayObject, ByteStringObject, FloatObject, NameObject
 
@@ -472,9 +475,15 @@ def _rewritten(
             parts.append(([ByteStringObject(code)], b"Tj"))
         if current != run.font:
             parts.append(([NameObject(run.font), size], b"Tf"))
-        if after:
-            pulled = pulled or (bool(pull) and any(isinstance(i, bytes) for i in after))
-            parts.append(([ArrayObject([FloatObject(pull), *after] if pull else after)], b"TJ"))
+        rest: list[Any] = []
+        if run is found.runs[-1]:
+            after = _items(strings, decoder, chars[-1] + 1, found.end_char)
+            rest = _items(strings, decoder, found.end_char, len(run.codes), edge=False)
+        if pull and any(isinstance(i, bytes) for i in rest):
+            pulled = True
+            rest = [FloatObject(pull), *rest]
+        if after or rest:
+            parts.append(([ArrayObject(after + rest)], b"TJ"))
         expand[run.op] = parts
     return expand, pulled
 
@@ -536,16 +545,17 @@ def _hold_following_text(
             return
 
 
-def _items(strings: list[Any], decoder: _Font, low: int, high: int) -> list[Any]:
+def _items(strings: list[Any], decoder: _Font, low: int, high: int, edge: bool = True) -> list[Any]:
     """The codes `low` to `high` of what a text-showing op shows, with the spacing numbers of a
-    TJ array that stand among or at either end of them."""
+    TJ array that stand among them or at their end, and at their start unless `edge` is off
+    (the slice before took those)."""
     from pypdf.generic import ByteStringObject
 
     out: list[Any] = []
     position = 0
     for item in strings:
         if isinstance(item, (int, float)):
-            if low <= position <= high:
+            if low < position <= high or (edge and position == low):
                 out.append(item)
             continue
         codes = decoder.split(_raw(item))

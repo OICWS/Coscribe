@@ -491,3 +491,18 @@ def test_a_copied_label_undoes_a_state_set_inside_a_saved_scope_as_its_source_do
     shown = next(i for i, (_, name) in enumerate(ops) if name == b"Tj")
     [size] = [float(o[1]) for o, name in ops[:shown] if name == b"Tf"][-1:]
     assert size == 9
+
+
+def test_words_after_the_number_that_belong_to_the_label_move_with_it(tmp_path: Path):
+    _raw_pages(tmp_path / "raw.pdf", [b"BT /F1 9 Tf 100 30 Td (Page 9 of 20) Tj ET"])
+
+    _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n} of 20", "first": 10}]
+    )
+
+    reader = PdfReader(str(tmp_path / "raw.pdf"))
+    ops = ContentStream(reader.pages[0].get_contents(), reader).operations
+    [(text, x, _)] = _lines(tmp_path / "raw.pdf")[0]
+    assert text == "Page 10 of 20" and x == round(100 - 0.556 * 9 / 2, 1)
+    [suffix] = [operands[0] for operands, name in ops if name == b"TJ"]
+    assert [str(item) for item in suffix] == [" of 20"]  # no pull inside the label
