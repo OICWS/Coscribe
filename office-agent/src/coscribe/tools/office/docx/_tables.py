@@ -40,14 +40,22 @@ def is_blank(element: Any) -> bool:
 
 def _own_rows(table: Any) -> list[Any]:
     """The table's rows, wrapped or not, leaving out the rows of tables nested in its cells."""
-    rows = []
-    for row in table.iter(_w("tr")):
-        holder = row.getparent()
-        while holder is not None and holder.tag != _w("tbl"):
-            holder = holder.getparent()
-        if holder is table:
-            rows.append(row)
-    return rows
+    return [row for row in table.iter(_w("tr")) if _holder(row) is table]
+
+
+def _holder(element: Any) -> Any:
+    holder = element.getparent()
+    while holder is not None and holder.tag != _w("tbl"):
+        holder = holder.getparent()
+    return holder
+
+
+def _wrapped(table: Any) -> bool:
+    rows = _own_rows(table)
+    cells = [cell for row in rows for cell in row.iter(_w("tc")) if _holder(cell) is table]
+    return any(row.getparent() is not table for row in rows) or any(
+        cell.getparent().tag != _w("tr") for cell in cells
+    )
 
 
 def tables_in_two_pieces(document: Any) -> list[str]:
@@ -68,7 +76,7 @@ def _grid(table: Any) -> list[int]:
     grid = table.find(_w("tblGrid"))
     if grid is None:
         return []
-    return [int(col.get(_w("w"), "0")) for col in grid.iter(_w("gridCol"))]
+    return [int(col.get(_w("w"), "0")) for col in grid.iterchildren(_w("gridCol"))]
 
 
 def _edges(widths: list[int]) -> list[int]:
@@ -174,10 +182,10 @@ def join_tables(document: Any, text: str, what: str) -> str:
             "paragraphs may stand between them)"
         )
     for table in (first, second):
-        if any(row.getparent() is not table for row in _own_rows(table)):
+        if _wrapped(table):
             raise ValueError(
-                f"{what}: a table has rows inside a content control or other wrapper, which "
-                "join_tables does not move; nothing was changed"
+                f"{what}: a table has rows or cells inside a content control or other wrapper, "
+                "which join_tables does not move; nothing was changed"
             )
     first_edges, second_edges = _edges(_grid(first)), _edges(_grid(second))
     union = sorted({*first_edges, *(_snapped(e, first_edges) for e in second_edges)})

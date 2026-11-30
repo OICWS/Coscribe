@@ -210,3 +210,36 @@ def test_rows_inside_a_content_control_are_refused_not_dropped(tmp_path: Path):
             path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
         )
     assert (tmp_path / "t.docx").read_bytes() == before
+
+
+def test_cells_inside_a_content_control_are_refused_too(tmp_path: Path):
+    document = Document()
+    _, second = _two_tables(document)
+    cell = second._tbl.findall(f"{_W}tr")[0].findall(f"{_W}tc")[0]
+    content = etree.SubElement(etree.Element(f"{_W}sdt"), f"{_W}sdtContent")
+    cell.addprevious(content.getparent())
+    content.append(cell)
+    document.save(str(tmp_path / "t.docx"))
+
+    with pytest.raises(ValueError, match="content control"):
+        _tools(tmp_path)["edit_docx_structure"](
+            path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
+        )
+
+
+def test_a_tracked_grid_change_is_not_read_as_more_columns(tmp_path: Path):
+    document = Document()
+    first, _ = _two_tables(document)
+    grid = first._tbl.find(f"{_W}tblGrid")
+    change = etree.SubElement(grid, f"{_W}tblGridChange", {f"{_W}id": "1"})
+    old = etree.SubElement(change, f"{_W}tblGrid")
+    for width in (1500, 1500):
+        etree.SubElement(old, f"{_W}gridCol", {f"{_W}w": str(width)})
+    document.save(str(tmp_path / "t.docx"))
+
+    _tools(tmp_path)["edit_docx_structure"](
+        path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
+    )
+
+    table = Document(str(tmp_path / "t.docx")).tables[0]._tbl
+    assert [int(c.get(f"{_W}w")) for c in table.find(f"{_W}tblGrid")] == [1000, 2000]
