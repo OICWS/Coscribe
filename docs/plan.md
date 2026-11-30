@@ -146,6 +146,8 @@ Desktop verification for messages added while working (#1101) covers copying one
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
   - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
     same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
+  - A `use_tool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
+    before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,

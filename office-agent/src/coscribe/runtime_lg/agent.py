@@ -31,6 +31,7 @@ from langgraph.errors import GraphBubbleUp
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
 from .context_editing import clear_old_tool_results_middleware
+from .dsml_calls import DsmlCallRepairMiddleware
 from .edit_guard import EditGuardMiddleware
 from .messages import pictures_as_user_message, starts_a_turn, steer_message
 from .token_limit import TokenLimitMiddleware
@@ -581,6 +582,7 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
+    middleware.append(DsmlCallRepairMiddleware())
 
     return create_agent(
         model,
