@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -92,8 +92,12 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     areas = sorted(
         _areas(_even(picture.filter(ImageFilter.MedianFilter(3)))), key=lambda a: -a.filled
     )
-    background = _colour(pixels, areas[0].runs) if areas else (255, 255, 255)
-    boxes, ellipses, diamonds, lines = _shapes(areas[1:], pixels, background, picture.size)
+    # The background is the area with the most pixels of its own: a frame drawn round the page
+    # encloses everything, so the area enclosing the most is not it.
+    ground = max(areas, key=lambda a: a.pixels, default=None)
+    background = _colour(pixels, ground.runs) if ground else (255, 255, 255)
+    others = [a for a in areas if a is not ground]
+    boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
     texts, strokes = _text_lines(picture, pixels, shapes)
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
@@ -107,7 +111,8 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         f"Background {_hex(background)}",
     ]
     out += _listing(
-        "Boxes (x y width height fill border; a border straddles the edge, as an SVG stroke does)",
+        "Boxes (x y width height fill border; a border straddles the edge, as an SVG stroke does; "
+        "fill none is an outline over the background)",
         (_box_line(place, *b) for b in boxes),
     )
     out += _listing(
@@ -221,7 +226,8 @@ def _areas(mask: Image.Image) -> list[_Area]:
 
 Colour = tuple[int, int, int]
 Border = tuple[Colour, int]  # colour, thickness in pixels
-Box = tuple[float, "_Area", Colour, Border | None, float]  # share, area, fill, border, corner
+# share, area, fill (None: an outline only), border, corner
+Box = tuple[float, "_Area", Colour | None, Border | None, float]
 Round = tuple[float, "_Area", Colour, Border | None]  # an ellipse or a diamond
 Line = tuple["_Area", Colour, int]
 
@@ -275,7 +281,11 @@ def _border(
 
 
 def _shapes(
-    areas: list[_Area], pixels: Any, background: Colour, size: tuple[int, int]
+    areas: list[_Area],
+    pixels: Any,
+    background: Colour,
+    size: tuple[int, int],
+    ground: _Area | None = None,
 ) -> tuple[list[Box], list[Round], list[Round], list[Line]]:
     boxes: list[Box] = []
     ellipses: list[Round] = []
@@ -292,6 +302,13 @@ def _shapes(
         if area.width < 14 or area.height < 12:
             continue
         if area.pixels < 0.35 * area.filled:
+            if (
+                fill_share >= 0.86
+                and ground is not None
+                and _encloses(area, ground)
+                and _apart(fill, background) > _DIFFERENT
+            ):
+                boxes.append((fill_share, *_frame(area, fill, pixels, background)))
             continue  # a ring: the border of the region inside it, which reports it
         border = _border(pixels, area, fill, background, size)
         round_enough = 0.70 <= fill_share < 0.86 and 0.8 < area.width / area.height < 1.25
@@ -308,6 +325,37 @@ def _shapes(
     diamonds.sort(key=lambda d: (d[1].top // 8, d[1].left))
     lines.sort(key=lambda line: (line[0].top // 8, line[0].left))
     return boxes, ellipses, diamonds, lines
+
+
+def _encloses(outer: _Area, inner: _Area) -> bool:
+    return (
+        outer.left <= inner.left
+        and outer.top <= inner.top
+        and outer.right >= inner.right
+        and outer.bottom >= inner.bottom
+    )
+
+
+def _frame(
+    ring: _Area, colour: Colour, pixels: Any, background: Colour
+) -> tuple[_Area, None, Border, float]:
+    """A ring round the background: an unfilled box, its border centred on the ring."""
+    # Counted on the picture across the top side: the smoothed area is thinner than the line.
+    middle = (ring.left + ring.right) // 2
+    column = [pixels[middle, y] for y in range(max(0, ring.top - 3), ring.top + 14)]
+    strongest = max(_apart(c, background) for c in column)
+    core = sum(1 for c in column if _apart(c, background) >= 0.6 * strongest)
+    edge = sum(1 for c in column if _DIFFERENT < _apart(c, background) < 0.6 * strongest)
+    thickness = max(1, core + edge // 2)
+    half = thickness // 2
+    inside = replace(
+        ring,
+        left=ring.left + half,
+        top=ring.top + half,
+        right=ring.right - half,
+        bottom=ring.bottom - half,
+    )
+    return inside, None, (colour, thickness), 0.0
 
 
 def _pointed(area: _Area) -> bool:
@@ -476,14 +524,14 @@ def _box_line(
     place: _Placement,
     _share: float,
     area: _Area,
-    fill: Colour,
+    fill: Colour | None,
     border: tuple[Colour, int] | None,
     corner: float,
 ) -> str:
     stroke = border[1] if border else 0
     x, y = place.point(area.left - stroke / 2, area.top - stroke / 2)
     width, height = place.length(area.width + stroke), place.length(area.height + stroke)
-    text = f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill)}"
+    text = f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill) if fill else 'none'}"
     if border:
         text += f" border {_hex(border[0])} {place.length(stroke):.1f}"
     if place.length(corner) >= 3:

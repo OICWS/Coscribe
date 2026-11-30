@@ -51,3 +51,23 @@ def test_a_flowchart_comes_back_measured_in_page_coordinates(tmp_path: Path) -> 
     x, y, width, height = _numbers(text)[:4]
     assert abs(x - 120) <= 4 and abs(y - 488) <= 8 and 120 <= width <= 190 and 18 <= height <= 30
     assert "#212121" in text
+
+
+def test_a_frame_round_the_page_is_an_unfilled_box_on_the_background(tmp_path: Path) -> None:
+    # A blue frame a few pixels in from the edge encloses everything, so the area it encloses is
+    # the largest; the background is still the white inside it.
+    picture = Image.new("RGB", (1600, 900), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((8, 8, 1591, 891), outline="#275FAC", width=4)
+    draw.rectangle((300, 300, 600, 450), fill="#167AD7", outline="#142D4D", width=4)
+    picture.save(tmp_path / "framed.png")
+
+    report = measure_picture(tmp_path / "framed.png").splitlines()
+
+    assert report[1] == "Background #FFFFFF"
+    frame = next(line for line in report if "fill none border" in line)
+    x, y, width, height = _numbers(frame)[:4]
+    assert abs(x - 8) <= 3 and abs(y - 8) <= 3 and abs(width - 1266) <= 6 and abs(height - 706) <= 6
+    assert re.search(r"border #275FAC 3\.\d$", frame)  # 4 pixels at 0.8
+    box = next(line for line in report if "fill #167AD7" in line)
+    assert "border #142D4D" in box
