@@ -59,8 +59,10 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
 
     def modify_pdf(path: str, ops: list[dict[str, Any]], save_as: str = "") -> dict[str, object]:
         """Change a PDF that already exists: put in pages from another PDF, delete or move pages,
-        set its document properties. Its other pages, properties and bookmarks stay as they
-        were. Build a new page (a table of contents, a cover) as its own PDF first, then insert it.
+        set its document properties, renumber its page labels. Its other pages, properties and
+        bookmarks stay as they were. Build a new page (a table of contents, a cover) as its own
+        PDF first, then insert it; a contents page goes after the cover, and its entries give
+        the page numbers the pages will have once it is in.
 
         Ops, applied in order; page numbers are 1-based and count the pages as they are at
         that op:
@@ -69,6 +71,11 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
           {"op": "delete", "pages": "3,5-7"}
           {"op": "move", "pages": "5", "to": 2}
           {"op": "properties", "title": "...", "author": "...", "subject": "...", "keywords": "..."}
+          {"op": "running_text", "text": "Page {n}", "first": 1, "pages": ""}  -- a line every
+              page draws, such as a header or the page-number label as the file spells it
+              ("第 {n} 页"): a page without it (one put in) gets the nearest page's copy, same
+              place, font and colour, and {n} becomes each page's number (page 1 shows
+              "first"). Runs after the page changes; use it whenever pages went in or out.
 
         Saving also repairs Chinese text that a PDF maker mapped to radicals (⽬ for 目), so the
         text copies and searches as it reads.

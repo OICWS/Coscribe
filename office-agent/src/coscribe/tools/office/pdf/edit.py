@@ -8,6 +8,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from .running_text import apply_running_text
+
 _PROPERTIES = {
     "title": "/Title",
     "author": "/Author",
@@ -144,6 +146,8 @@ def apply_edits(
 
     writer = PdfWriter(clone_from=PdfReader(str(source)))
     order: list[Any] = list(writer.pages)
+    # Running text is found on the pages as they end up, so it waits for the page changes.
+    running: list[tuple[int, dict[str, Any]]] = []
     for index, op in enumerate(ops):
         kind = op.get("op")
         try:
@@ -174,8 +178,12 @@ def apply_edits(
                 if unknown:
                     raise ValueError(f"unknown fields {sorted(unknown)}; use {sorted(_PROPERTIES)}")
                 writer.add_metadata({_PROPERTIES[k]: str(v) for k, v in op.items() if k != "op"})
+            elif kind == "running_text":
+                if not str(op["text"]).strip():
+                    raise ValueError("text is empty")
+                running.append((index, op))
             else:
-                raise ValueError("op must be insert, delete, move or properties")
+                raise ValueError("op must be insert, delete, move, properties or running_text")
         except KeyError as exc:
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
@@ -184,6 +192,15 @@ def apply_edits(
         writer.remove_page(i)
     for page in order:
         writer.add_page(page)
+    texts = []
+    for index, op in running:
+        try:
+            pages = page_numbers(op.get("pages", ""), len(order))
+            texts.append(
+                apply_running_text(writer, pages, str(op["text"]), int(op.get("first", 1)))
+            )
+        except ValueError as exc:
+            raise ValueError(f"ops[{index}] (running_text): {exc}") from None
     repaired = repair_text(writer)
     with target.open("wb") as handle:
         writer.write(handle)
@@ -192,4 +209,5 @@ def apply_edits(
         "pages": len(order),
         "properties": {k: str(info[v]) for k, v in _PROPERTIES.items() if info.get(v)},
         "fonts_whose_text_was_repaired": repaired,
+        **({"running_text": texts} if texts else {}),
     }
