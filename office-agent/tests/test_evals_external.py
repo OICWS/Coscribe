@@ -214,3 +214,41 @@ def test_the_frozen_splits_do_not_overlap():
         assert dev and held
         assert not set(dev) & set(held)
     assert external.split_tasks("officeval", "003, 033") == ["003", "033"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in interpreter is a shell script")
+def test_each_task_runs_in_a_process_of_its_own_and_one_that_dies_loses_only_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A child prints its row as its last line; one killed (for memory, say) is an error row and
+    the other tasks still run."""
+    import argparse
+    import asyncio
+
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import json, sys\n"
+        "task = sys.argv[sys.argv.index('--tasks') + 1]\n"
+        "if task == 'bad':\n"
+        "    sys.exit(137)\n"
+        "print('noise')\n"
+        "print(json.dumps({'task': task, 'status': 'ok', 'score_fraction': 0.5, 'cost': None,"
+        " 'wall_seconds': 1, 'model_calls': 1, 'argv': sys.argv[1:]}))\n",
+        encoding="utf-8",
+    )
+    wrapper = tmp_path / "python"
+    wrapper.write_text(f'#!/bin/sh\nshift 2\nexec {sys.executable} {child} "$@"\n', "utf-8")
+    wrapper.chmod(0o755)
+    monkeypatch.setattr(external.sys, "executable", str(wrapper))
+    task = external.ExternalTask(name="t", brief="", inputs=[], grade=lambda w, o: {})
+    argv = external._without_tasks(["--bench", "officeval", "--tasks", "good,bad", "--jobs", "2"])
+
+    rows = asyncio.run(
+        external.run_all([("good", task), ("bad", task)], argparse.Namespace(jobs=2), argv)
+    )
+
+    assert argv == ["--bench", "officeval", "--jobs", "2"]
+    assert rows[0]["score_fraction"] == 0.5
+    assert rows[0]["argv"] == [*argv, "--tasks", "good", "--child"]
+    assert rows[1]["status"] == "error" and "137" in rows[1]["error"]
+    assert rows[1]["score_fraction"] is None
