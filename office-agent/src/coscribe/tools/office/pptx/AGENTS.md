@@ -2,8 +2,9 @@
 
 ## Purpose
 Owns the PowerPoint tools: the deck engine that compiles whole-page sources into a deck
-(`engine/`), the object tools (shapes, text, images, notes, layouts, themes, animation and
-transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`).
+(`engine/`), the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
+transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
+and measuring a picture that is to be redrawn as a slide (`picture_measure.py`).
 `presentations.py` and `pptx_templates.py` in `tools/`, and `_pptx_*`, `_svg_*`, `_native_*`
 there, belong here too until they move. Does not own Word, Excel or PDF, or how the viewer draws
 a deck.
@@ -24,7 +25,7 @@ a deck.
 - Office files are compiled from whole-page sources
   (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`); every design
   decision is numbered in `office-agent/PPTX_DESIGN.md`, read it before changing a tool.
-- Tool schemas are fixed and snapshotted (`tests/tool_schemas.txt`); a wrapper change must not
+- Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool); a wrapper change must not
   change them.
 - Every write is validated against the OOXML schemas before the file is touched.
 

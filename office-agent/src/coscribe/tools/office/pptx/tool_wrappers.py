@@ -28,6 +28,7 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("reorder_pptx_slide", "WRITE_LOCAL"),
     ("list_pptx_shapes", "READ"),
     ("edit_pptx_shape", "WRITE_LOCAL"),
+    ("match_pptx_shape_format", "WRITE_LOCAL"),
     ("delete_pptx_shape", "WRITE_LOCAL"),
     ("list_pptx_shape_types", "READ"),
     ("add_pptx_shape", "WRITE_LOCAL"),
@@ -52,11 +53,13 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("add_pptx_animation", "WRITE_LOCAL"),
     ("list_pptx_animation_types", "READ"),
     ("add_pptx_audio", "WRITE_LOCAL"),
+    ("add_pptx_video", "WRITE_LOCAL"),
     ("add_pptx_hyperlink", "WRITE_LOCAL"),
     ("check_pptx_delivery", "READ"),
     ("read_pptx_theme_colors", "READ"),
     ("edit_pptx_theme_colors", "WRITE_LOCAL"),
     ("read_pptx_design", "READ"),
+    ("measure_picture", "READ"),
 )
 
 

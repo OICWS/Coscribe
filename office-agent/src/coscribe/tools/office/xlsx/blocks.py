@@ -210,8 +210,35 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "merge": (frozenset({"sheet", "range"}), frozenset({"undo"})),
     "chart": (
         frozenset({"sheet", "kind", "source", "at"}),
-        frozenset({"title", "x_title", "y_title", "colors", "stacked", "labels", "size"}),
+        frozenset(
+            {
+                "columns",
+                "title",
+                "x_title",
+                "y_title",
+                "colors",
+                "stacked",
+                "labels",
+                "size",
+                "point_labels",
+                "font",
+                "x",
+                "legend",
+                "gridlines",
+                "x_min",
+                "x_max",
+                "y_min",
+                "y_max",
+                "x_cross",
+                "y_cross",
+                "by_rows",
+                "x_step",
+                "y_step",
+                "split",
+            }
+        ),
     ),
+    "delete_chart": (frozenset({"sheet"}), frozenset({"at"})),
     "conditional": (
         frozenset({"sheet", "range", "rule"}),
         frozenset({"colors", "operator", "values", "formula", "fill", "color", "rank"}),
@@ -222,8 +249,11 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"landscape", "fit_width", "repeat_rows", "area"}),
     ),
     "name": (frozenset({"name", "ref"}), frozenset()),
+    "checkboxes": (frozenset({"sheet", "range", "link"}), frozenset({"checked", "empty_cells"})),
 }
-CHART_KINDS = frozenset({"column", "bar", "line", "pie", "area", "scatter"})
+CHART_KINDS = frozenset(
+    {"column", "bar", "line", "pie", "pie_of_pie", "bar_of_pie", "area", "scatter"}
+)
 CONDITIONAL_RULES = frozenset({"color_scale", "data_bar", "cell", "formula", "top"})
 
 

@@ -1,0 +1,6 @@
+list_pptx_icons
+found through search_tools
+READ | documents
+parameters: -
+parameter schema: 36 chars, sha256 9e2fcd061b
+description: 199 chars, sha256 9675fb6e78

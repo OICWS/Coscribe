@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from .format_match import FormatMatchMixin
 from .image_tools import ImageToolsMixin
 from .review_tools import ReviewToolsMixin
 from .shape_tools import ShapeToolsMixin
 from .template_tools import TemplateToolsMixin
 from .toolkit_base import ToolkitBase
+from .video import VideoMixin
 from .xml_animation import XmlAnimationMixin
 
 
@@ -14,7 +16,9 @@ class PresentationToolkit(
     ReviewToolsMixin,
     TemplateToolsMixin,
     ShapeToolsMixin,
+    FormatMatchMixin,
     XmlAnimationMixin,
+    VideoMixin,
     ImageToolsMixin,
     ToolkitBase,
 ):

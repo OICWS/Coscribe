@@ -34,7 +34,8 @@ To build it yourself, see [`office-agent-desktop/`](office-agent-desktop/).
   native charts, formulas computed and written in, tracked changes and comments.
   Every file is rendered and the pages are checked, so the model sees what it made
   rather than guessing. Microsoft Office or WPS on your machine draws the previews;
-  LibreOffice is optional.
+  LibreOffice is optional. Word pages, Excel sheets and slides open read-only beside
+  the conversation.
 - **Artifacts beside the chat.** Docs, slide decks, designs (a canvas of boards you
   present or export as PNG) and data dashboards open in a panel next to the
   conversation, where you edit them, and are all listed on the Artifacts page.
@@ -52,7 +53,9 @@ To build it yourself, see [`office-agent-desktop/`](office-agent-desktop/).
   task can also watch a page and tell you when a price or status changes. Every run
   ends with a report.
 - **You stay in control.** Four permission modes (Manual, Accept Edits, Plan, and Auto,
-  where a reviewer model approves on your behalf). Plans can be reviewed and edited
+  where a reviewer model approves on your behalf), and a fifth, Bypass, that asks for
+  nothing once Settings allows it. An approval card can allow similar calls for the rest
+  of the conversation. Plans can be reviewed and edited
   before work starts, and any sent message can be rewound or edited. A workspace can
   add its own allow, ask and deny rules in `.coscribe/settings.json`. On Windows,
   scripts run in an isolated sandbox that reaches only the folders you allowed.
@@ -61,8 +64,9 @@ To build it yourself, see [`office-agent-desktop/`](office-agent-desktop/).
   documents against what the scripts actually returned, so a figure nothing produced
   stands out. Larger jobs are split across sub-agents.
 - **Your models.** Anthropic, OpenAI and Gemini directly, and any OpenAI-compatible
-  API, with presets for DeepSeek, Kimi, GLM, Qwen, Doubao, OpenRouter, Mistral, Groq,
-  local runners (Ollama, LM Studio) and more. Prompt caching is tuned per provider,
+  API (Chat Completions or Responses) or Azure OpenAI deployment, with presets for DeepSeek, Kimi, GLM, Qwen, Doubao, OpenRouter, Mistral, Groq,
+  local runners (Ollama, LM Studio) and more. Settings › Providers tests a model in one click:
+  whether it can call a tool and use the result. Prompt caching is tuned per provider,
   and the tokens each turn used are shown.
 - **Connectors, plugins and memory.** Hosted services you sign in to once in your own
   browser (no app to register), and files a connector hands back saved whole into the

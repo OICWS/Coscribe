@@ -15,8 +15,10 @@ preview while Microsoft Excel has the workbook open.
 Unified Files previews and live Doc drafts (#1082) are in review. Desktop verification covers
 Office conversion engines and reading during writes.
 
-The Simple conversation activity robot (#1085) is in review. Desktop verification covers
-the indicator at normal Windows display scaling.
+Desktop verification for the Simple conversation activity robot (#1085) covers the
+indicator at normal Windows display scaling.
+
+Desktop verification for messages added while working (#1101) covers copying one after reload.
 
 ## Next, in order
 
@@ -100,12 +102,67 @@ the indicator at normal Windows display scaling.
 
 ## Open, smaller
 
+- **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
+  goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says
+  which rule asked and the side panel counts them; in Auto mode a file or document edit in the
+  workspace skips the reviewer, and a reviewer with no answer is tried again, then the
+  conversation's model, before a person is asked; Auto mode's reviewer decides command lines, a
+  card offers "allow similar in this chat", and "Allow bypass permissions mode" unlocks Bypass
+  mode (decision 0062, `docs/log/2026-11-27-approval-ask-reasons.md`); a task's "Automatically
+  approve" hands code and connectors to the same reviewer, weighed against the task, and "Never
+  ask" is Bypass's equal behind the same setting (`docs/log/2026-11-28-workflow-approvals.md`).
+  Open: a prompt run can't yet park a call its reviewer gave no answer on (it is refused and
+  recorded), and the six-task measurement has not been run again on scheduled tasks.
+
+- **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal
+  and SpreadsheetBench Verified (`docs/log/2026-11-25-external-benchmarks.md`). OfficeVal: 93
+  tasks, mean 0.48 (PowerPoint 0.39 the lowest); seeing pictures (#1088) is the first fix. Next:
+  SpreadsheetBench and our own tasks in batches on `deepseek-flash`, each approved first. Reuse
+  the baseline for targeted reruns of dev tasks; freeze the implementation for the final run and
+  report the held-out tasks apart (`office-agent/evals/README.md`, `external_splits.json`).
+  SpreadsheetBench dev: 34 of the first 40 pass
+  (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
+  Open from the dev tasks:
+  - Excel pie of pie: `modify_xlsx` draws one (086 had two separate pies)
+    (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
+  - Excel check boxes: `modify_xlsx` adds real ones linked to cells (082 had none)
+    (`docs/log/2026-11-29-xlsx-checkboxes.md`).
+  - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
+    0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
+    (`docs/log/2026-11-29-pptx-edit-scope.md`).
+  - Edits outside the ask in a Word document: `read_docx` says the same; 011 had removed section
+    breaks and evened margins (`docs/log/2026-11-29-docx-edit-scope.md`).
+  - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
+    "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
+    rest of the points are exact sizes, colours and icons, which a picture-measuring tool would
+    give (`docs/log/2026-11-29-pptx-preset-polygons.md`).
+    `measure_picture` now gives them, and a label written one `<text>` per line is one text box
+    (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
+    (`docs/log/2026-11-29-pptx-measure-picture.md`).
+  - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
+    edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
+  - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
+    045 the phone frames around the videos are still not drawn, and the task's byte check expects
+    files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
+  - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
+    same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
+  - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
+    cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
+  - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
+    border and text format. The agent found it in one of six runs of dev task 069; it reaches for a
+    script instead (`docs/log/2026-11-28-pptx-match-format.md`).
+  - Pictures redrawn as editable slides: the skill's redraw section lifted six dev tasks from
+    0.33 to 0.58 on average. Fine geometry (exact cm positions, small icons) still loses points
+    (`docs/log/2026-11-27-redraw-picture-slides.md`).
+  - A chart of workbook data now lands in the workbook (098: 0 to 0.87 in two runs,
+    `docs/log/2026-11-28-xlsx-chart-in-workbook.md`).
+  - A file embedded in Word as an icon that opens it ships with `embed_docx_file` (059,
+    `docs/log/2026-11-28-docx-embed-file.md`). The same in a slide or a sheet is still open.
 - **Search through every provider that can** (`docs/log/2026-11-26-web-search-fail-fast.md`):
   DeepSeek's search API is the fallback when the free engines fail. Still open: Anthropic, OpenAI
   and Gemini, whose search runs only inside a model call, as a second kind in
-  `runtime/models/web_search.json`; and web search shown as a capability in Settings > Providers
-  and the model picker (a frontend PR). Free engines stay first for every provider (Collins,
-  2026-11-26).
+  `runtime/models/web_search.json`; on hold until there are keys to test them with (Collins,
+  2026-11-28). Free engines stay first for every provider (Collins, 2026-11-26).
 
 - **Growth to 1M lines** (#1051, decision 0009): test selection, the gate on loosening a limit,
   the checks on what tests prove, the frontend features and the weekly numbers
@@ -200,7 +257,7 @@ the indicator at normal Windows display scaling.
   newer tools and the sign-in handover, `docs/log/2026-11-17-browser-sign-in-handover.md`; part
   4b, acting from a picture and watching a page, `docs/log/2026-11-17-browser-look-and-watch.md`.
   Open: which configured models take images (a text-only one refuses browser_screenshot's
-  picture, as it does look_at_page's).
+  picture, as it does look_at_page's and look_at_image's).
 
 - **Docs:** a Doc still writes plans the brief did not give (a proposal's migration phases;
   `docs/log/2026-10-29-doc-writing-rules.md`). Version history for documents is wanted, not in v1.
@@ -250,8 +307,9 @@ the indicator at normal Windows display scaling.
   The catalog and its update job shipped (`docs/log/2026-11-21-model-catalog.md`), then the
   provider page's Models section and the grouped model picker
   (`docs/log/2026-11-21-provider-models.md`), then each model's own effort levels from the
-  catalog (`docs/log/2026-11-21-model-effort-levels.md`). Open: the protocols; pasting a vendor's
-  Codex or Claude Code setup.
+  catalog (`docs/log/2026-11-21-model-effort-levels.md`). Responses, versioned Azure OpenAI,
+  manual model entry and model tests are implemented (`docs/log/2026-11-27-custom-provider-protocols.md`).
+  Open items include custom Anthropic Messages and pasting a vendor's Codex or Claude Code setup.
 
 - **Audit of 2026-11-10** (`docs/log/2026-11-10-audit-small-fixes.md` fixed five defects). Open:
   a first-run page that takes a compatible provider and checks the key; steps and time per task in the agentic evaluation.
@@ -365,7 +423,7 @@ the indicator at normal Windows display scaling.
   pill and slider, the evaluation on the same scale). Left: a look in the dark theme.
 - The context panel: show the deferred system and MCP tools as their own rows (not counted in
   the window), and find why system tools read 38.2k at the start of a conversation while the
-  bound tools measure about 4.9k tokens (`tests/tool_schemas.txt`).
+  bound tools measure about 4.9k tokens (`pytest -s tests/test_tool_schema_snapshot.py` prints the totals).
 
 - Require every review thread to be resolved before a pull request can merge (a ruleset
   setting): not needed at today's size; the maintainer decided on 2026-10-11 to wait.

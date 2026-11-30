@@ -6,10 +6,12 @@ allows must compile without an error; the rest pins the tool's path rules and it
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+from lxml import etree
 from PIL import Image
 from pptx import Presentation
 
@@ -238,3 +240,137 @@ def test_only_a_build_without_findings_says_no_reviewer_is_needed(tmp_path: Path
     result = _tool(tmp_path)("deck-pages", "deck.pptx", sources=["notes.md"])
 
     assert result["ok"] and "next" not in result, result
+
+
+def test_a_polygon_that_is_a_diamond_triangle_or_box_becomes_that_shape(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine.presets import preset_of
+
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <polygon id="decision" points="640,200 760,300 640,400 520,300" fill="#E0F2F1"
+    stroke="#0F9F9A" stroke-width="3"/>
+  <polygon id="up" points="100,500 160,600 40,600" fill="#F2A541"/>
+  <polygon id="box" points="900,500 1100,500 1100,600 900,600" fill="#1A73E8"/>
+  <polygon id="free" points="900,100 1100,120 1080,300 920,260" fill="#5B6B7B"/>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    shapes = {s.name: s for s in Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes}
+    prst = {name: s._element.xpath(".//a:prstGeom/@prst") for name, s in shapes.items()}
+    assert (prst["decision"], prst["up"], prst["box"]) == (["diamond"], ["triangle"], ["rect"])
+    assert prst["free"] == [] and shapes["free"]._element.xpath(".//a:custGeom")
+    diamond = shapes["decision"]
+    assert (diamond.left, diamond.top, diamond.width, diamond.height) == (
+        520 * 9525,
+        200 * 9525,
+        240 * 9525,
+        200 * 9525,
+    )
+    assert preset_of([(0, 0), (10, 5), (0, 10), (-10, 5)]) == "diamond"
+    assert preset_of([(0, 0), (10, 3), (0, 10), (-10, 3)]) is None  # a kite stays a freeform
+
+
+def test_a_run_holds_only_its_text_and_a_space_in_it_stays(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <text id="title" x="640" y="90" font-size="40" text-anchor="middle">客户投诉闭环处理流程</text>
+  <text id="gap" x="64" y="300" font-size="20">A <tspan font-weight="bold">B</tspan></text>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    with zipfile.ZipFile(tmp_path / "deck.pptx") as package:
+        slide = etree.fromstring(package.read("ppt/slides/slide1.xml"))
+    # Read as a plain XML reader would: python-pptx's run class answers `itertext` itself.
+    runs = [
+        "".join(run.itertext())
+        for run in slide.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}r")
+    ]
+    assert runs == ["客户投诉闭环处理流程", "A ", "B"]
+
+
+def test_a_label_written_one_text_per_line_becomes_one_text_box(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <polygon points="640,200 760,300 640,400 520,300" fill="#E0F2F1"/>
+  <text id="ask" x="640" y="292" font-size="20" text-anchor="middle">是否重大</text>
+  <text x="640" y="318" font-size="20" text-anchor="middle">问题？</text>
+  <text x="640" y="360" font-size="14" text-anchor="middle">另一段</text>
+  <text x="100" y="600" font-size="20">左</text>
+  <text x="900" y="626" font-size="20">右</text>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    shapes = Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes
+    texts = {s.name: s.text_frame.text for s in shapes if s.has_text_frame and s.text_frame.text}
+    assert texts["ask"] == "是否重大\n问题？"  # one box, a paragraph a line
+    assert sorted(texts.values()) == sorted(["是否重大\n问题？", "另一段", "左", "右"])
+
+
+def test_an_elbow_drawn_as_one_path_or_polyline_becomes_an_elbow_connector(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <defs><marker id="head" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
+    <path d="M0,0 L10,5 L0,10 Z" fill="#333333"/></marker></defs>
+  <path id="down" d="M100 100 H300 V250" fill="none" stroke="#333333" stroke-width="3"
+    marker-end="url(#head)"/>
+  <path id="back" d="M900,600 L900,400 L600,400 L600,200" fill="none" stroke="#333333"
+    stroke-width="3" marker-end="url(#head)"/>
+  <polyline id="step" points="700,650 1000,650 1000,700" fill="none" stroke="#333333"/>
+  <polyline id="zigzag" points="100,500 200,450 300,520" fill="none" stroke="#333333"/>
+</svg>""",
+    )
+    result = _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    assert result["ok"], result
+    with zipfile.ZipFile(tmp_path / "deck.pptx") as package:
+        slide = etree.fromstring(package.read("ppt/slides/slide1.xml"))
+    a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    found = {}
+    for shape in slide.iter():
+        props = shape.find(".//{*}cNvPr")
+        if props is None or shape.tag.split("}")[1] not in ("sp", "cxnSp"):
+            continue
+        geom = shape.find(f".//{a}prstGeom")
+        xfrm = shape.find(f".//{a}xfrm")
+        found[props.get("name")] = (
+            shape.tag.split("}")[1],
+            None if geom is None else geom.get("prst"),
+            dict(xfrm.attrib),
+            shape.find(f".//{a}tailEnd") is not None,
+        )
+    assert found["down"] == ("cxnSp", "bentConnector2", {}, True)
+    tag, prst, xfrm, arrow = found["back"]
+    assert (tag, prst, arrow) == ("cxnSp", "bentConnector3", True)
+    assert xfrm.get("rot") in ("5400000", "16200000")
+    assert found["step"][:3] == ("cxnSp", "bentConnector2", {})
+    assert found["zigzag"][:2] == ("sp", None)  # slanted: stays a freeform
+
+
+def test_lines_after_a_tspan_set_by_y_or_px_keep_their_place(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <text x="100" y="100" font-size="20"><tspan x="100" y="110">First</tspan></text>
+  <text x="100" y="126" font-size="20">Second</text>
+  <text x="500" y="100" font-size="20"><tspan x="500" dy="0px">Third</tspan></text>
+  <text x="500" y="126" font-size="20">Fourth</text>
+</svg>""",
+    )
+    result = _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    assert result["ok"] is not None
+    shapes = Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes
+    texts = sorted(s.text_frame.text for s in shapes if s.has_text_frame and s.text_frame.text)
+    assert texts == ["First", "Fourth", "Second", "Third"]

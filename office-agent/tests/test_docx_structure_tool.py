@@ -200,7 +200,8 @@ def test_the_structure_view_shows_what_the_markdown_leaves_out(tmp_path: Path) -
         operations=[{"op": "insert", "after": "This handbook", "content": "# Contents\n\n[TOC]"}],
     )
 
-    lines = tools["read_docx"](path="h.docx", view="structure").splitlines()
+    view, _note = tools["read_docx"](path="h.docx", view="structure").rsplit("\n\n", 1)
+    lines = view.splitlines()
 
     assert lines[:4] == [
         "[Normal] Staff handbook",

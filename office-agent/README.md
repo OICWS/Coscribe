@@ -11,8 +11,8 @@ for the full design and `runtime_lg/README.md` for why/how that changed.
 A single Coordinator agent with built-in file, document/spreadsheet/
 presentation, task-tracking, Skill, and subagent-delegation tools, plus
 optional MCP server tools and Hooks -- runnable from the CLI (`coscribe`)
-or a full web UI (`coscribe-web`), with Claude Code's four permission
-modes -- Manual, Accept Edits, Plan and Auto -- switchable mid-session.
+or a full web UI (`coscribe-web`), with Claude Code's permission
+modes -- Manual, Accept Edits, Plan, Auto and, once Settings allows it, Bypass -- switchable mid-session.
 
 ## Setup
 
@@ -158,7 +158,18 @@ task's run follows the task's own approval setting instead.
   is asked instead, with a note saying why; approving resumes Auto. With
   nobody watching (a self-wake turn), the reviewer still decides, and what
   would have been asked is refused instead. Hooks and exec-policy rules
-  still come first, as in every mode.
+  still come first, as in every mode. A file or document edit in the
+  conversation's folders skips the reviewer, as in Accept Edits; a command
+  line without the elevated sandbox, or with network, goes to the reviewer,
+  told where it runs (decision 0062).
+- `/bypass` -- Bypass: every gated call runs without asking anyone, audited
+  as `bypass`. Offered only while Settings › General's "Allow bypass
+  permissions mode" is on (`COSCRIBE_ALLOW_BYPASS_MODE`, off by default);
+  hooks, exec policy's forbidden rules, the workspace's deny and ask rules,
+  a switched-off capability and the sandbox still hold. A card's "Allow
+  similar in this chat" button is the narrower choice: it lets the same
+  tool, or a command line with the same program, run without asking for the
+  rest of the conversation.
 - `/compact` -- summarize the current thread's message history down to a
   single note, freeing up context for the rest of a long-running session.
   Does nothing if there's not much yet to compact. This also happens
@@ -367,8 +378,14 @@ tier (see `ARCHITECTURE.md`'s risk taxonomy):
 | Permissions | `WRITE_LOCAL` (create/edit local files) | `EXEC` (run scripts) / `EXTERNAL` (MCP connectors, downloads) |
 |---|---|---|
 | Ask before every action (`"manual"`, default) | asks | asks |
-| Automatically approve (`"auto"`) | approved | asks |
+| Automatically approve (`"auto"`) | approved | the reviewer decides |
 | Never ask (`"skip"`) | approved | approved |
+
+"The reviewer decides" is Auto mode's reviewer (decision 0062), weighing the call against the
+task as saved: its prompt (not the notes runs wrote), or a high or full agent step's title and goal. What it blocks
+is refused to the agent; a call it gives no answer on asks. "Never ask" holds only while
+Settings › General's "Allow bypass permissions mode" is on; otherwise the task runs as
+"Automatically approve".
 
 "Asks" never blocks a run: the call parks durably in the run's
 conversation, the run ends as `needs_approval`, and the approval is
@@ -377,7 +394,7 @@ already watching it). Resolving it finishes the run under the same
 permissions and updates its record. Under every tier, your own blocking
 rules still win: a PreToolUse hook veto or an exec-policy `forbidden`
 rule rejects the call. Every automatic approval is recorded in the audit
-log (`approval_mode_auto` / `approval_mode_skip`). If Coscribe exits
+log (`approval_mode_auto` / `approval_mode_skip`, `auto_review` / `auto_review_block`). If Coscribe exits
 mid-run, that run is marked `failed` on the next start.
 
 ### Workflows -- fixed steps instead of a prompt
@@ -584,8 +601,8 @@ conversation's folder.
 ## Files, documents and artifacts
 
 Each tool's parameters and contract live in its own docstring, which is also what the model reads:
-`tests/tool_schemas.txt` lists every tool, its risk tier and whether it is bound or found through
-`search_tools` (decision 0001). How coscribe should go about a kind of work lives in the built-in
+`tests/tool_schemas/` holds one file per tool with its risk tier and whether it is bound or found
+through `search_tools` (decision 0001). How coscribe should go about a kind of work lives in the built-in
 skills (`src/coscribe/builtin_skills/<name>/SKILL.md`). This section only says what exists and
 where to read more.
 
@@ -640,7 +657,8 @@ under the permission mode.
 - Command lines run in Codex's Windows sandbox once Settings › Capabilities set it up
   (decision 0022): they write only the conversation's read-write folders, are offline unless the
   workspace lets scripts reach the internet (Sites: Any site), and the person's private folders are hidden by default. Without
-  it, a command runs as the user only after the person allowed that, and each one is approved.
+  it, a command runs as the user only after the person allowed that, and each one is approved by
+  the person, by Auto mode's reviewer, or by nobody in Bypass mode (decision 0062).
 - Off Windows, or let out of isolation, code runs as the user; a folder guard then catches
   mistaken writes and is not a security boundary.
 - Python and npm package installs (pip, npm) are not scripts: they start from the server's full
@@ -862,9 +880,8 @@ skills (decision 0058). Settings → Plugins lists them in three groups:
   listing recorded. No one has reviewed such a source, and the page says so. The sources live
   in `<COSCRIBE_STATE_DIR>/plugin_sources.json`; adding one again reads its newest commit.
 - **Created by you**: folders in `COSCRIBE_SKILLS_DIR` (default
-  `./skills`), whether dropped in by hand, uploaded (Add → Upload a
-  skill, `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with
-  coscribe. A folder there may also be a whole Claude or Codex plugin (a
+  `./skills`), whether dropped in by hand, uploaded (Add → Upload a plugin or skill,
+  `.zip`/`.skill`/`.plugin`/`.md`) or written with Add → Create with Coscribe. A folder there may also be a whole Claude or Codex plugin (a
   `plugin.json` in `.claude-plugin/`, `.codex-plugin/` or its root, and a
   `skills/` folder): it is one row with its skill count.
 
@@ -1184,9 +1201,10 @@ over on its own schedule, so a hardcoded example goes stale (a real,
 live-hit case: this doc used to say `deepseek-v4-flash`, which was
 already wrong by the time a user tried it -- see
 `runtime_lg/README.md`'s matching note). No provider-specific code is
-needed: `resolve_chat_model` (`runtime_lg/providers.py`) hands the
-`base_url`/`api_key` straight to `langchain_openai.ChatOpenAI`'s
-constructor -- that's all an OpenAI-compatible endpoint needs.
+needed for the existing OpenAI-compatible configuration. To choose a different
+adapter, set `api_format` to `responses` or `azure`. For versioned Azure, set
+`base_url` to the resource endpoint, set `api_version` to the version used
+by your deployment, and use the deployment name as the model ID.
 `models` in the file are the models turned on for that provider and
 `default_model` the one a new conversation starts with; the composer's model
 pill offers exactly the models turned on, so the Providers page requires at
@@ -1205,7 +1223,8 @@ API key rather than base URL) and OpenAI-compatible presets: DeepSeek, Kimi,
 GLM, Qwen, Doubao, MiniMax, SiliconFlow, OpenRouter, Mistral, xAI, Groq,
 Together AI, Fireworks AI, Cerebras, and local Ollama and LM Studio. They are
 conveniences, not a limit: **Add → Add custom provider** takes any other
-OpenAI-compatible API. None pre-fills a guessed default model (see above).
+OpenAI-compatible API, including Responses and versioned Azure deployments.
+None pre-fills a guessed default model (see above).
 Adding or removing a provider is saved immediately, no restart needed, and
 takes effect in already-open conversations too. A provider's page has a
 **Models** section listing the models the provider offers this key
@@ -1215,8 +1234,11 @@ layer. Switch on the ones the model pill should offer; **Make default** picks a
 new conversation's model. Hovering a model shows what the bundled catalog says
 it can do: its native input and output (vision, PDF, audio, video), effort
 levels, context window, no tool calls; or that the catalog doesn't list it
-(decision 0055). Only when a provider can't list its
-models does the page take a typed model ID. The pill shows four models (the
+(decision 0055). You can enter a model ID at any time. For versioned Azure,
+enter the deployment name manually. For a custom provider, **Test** streams a
+tool call and then the model's reply using the tool's result (`POST
+/api/providers/test`), and says which step failed. It uses the current form
+without saving it. The pill shows four models (the
 current one and the most recently picked, in this browser) and the rest under
 **More models**, with the same hover tip.
 
@@ -1314,8 +1336,8 @@ that serves the frontend and a `/ws/<thread-id>` WebSocket per
 conversation; opening `/` generates a thread id and puts it in the URL
 (`?thread=...`), so reloading or revisiting that URL resumes the same
 thread, same as `coscribe --thread <id>`. The mode pill (bottom-left of
-the message box) covers Manual/Accept Edits/Plan/Auto -- it just sends the
-same `/accept-edits`/`/plan`/`/auto` text the CLI understands, no separate
+the message box) covers Manual/Accept Edits/Plan/Auto/Bypass -- it just sends the
+same `/accept-edits`/`/plan`/`/auto`/`/bypass` text the CLI understands, no separate
 protocol.
 
 The server answers only requests whose `Host` is `localhost`, `127.0.0.1` or `::1` and, when a

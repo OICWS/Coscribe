@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Optional
 
+from .picture_measure import measure_picture as _measure
 from .toolkit import PresentationToolkit
 
 
@@ -121,9 +122,7 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             color=color,
         )
 
-    def recolor_pptx_icon(
-        path: str, slide: int, shape_index: str, color: str
-    ) -> dict[str, object]:
+    def recolor_pptx_icon(path: str, slide: int, shape_index: str, color: str) -> dict[str, object]:
         """Change the color of an icon or logo-like picture already on a
         slide, in place -- position, size, and crop are untouched, only
         the pixels change (same relationship-swap mechanism as
@@ -305,4 +304,28 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         "set_pptx_background_image": set_pptx_background_image,
         "add_pptx_scrim": add_pptx_scrim,
         "add_pptx_shape_effect": add_pptx_shape_effect,
+        "measure_picture": _measure_tool(toolkit),
     }
+
+
+def _measure_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
+    """Kept out of `build_images_tools`, which already holds every other picture tool."""
+
+    def measure_picture(image_path: str, page_width: float = 1280, page_height: float = 720) -> str:
+        """Measure a picture you are to redraw as an editable slide: its boxes (position,
+        size, fill, border colour and width, corner radius), diamonds, ellipses, lines,
+        arrows and connectors, and its lines of text (position, colour, ink height), in the
+        page's own coordinates with the picture fitted in proportion and centred. Use the
+        numbers in the page source instead of judging sizes and colours by eye, and look at
+        the picture as well: the text's words, icons and what joins to what are for you to
+        read. A measurement is of pixels; a box broken by an overlapping shape can come out
+        as two.
+
+        Args:
+            image_path: the picture, relative to the workspace root (PNG, JPEG, ...)
+            page_width: the page's width in its own units; the deck pages' 1280 by default
+            page_height: the page's height; 720 by default
+        """
+        return _measure(toolkit._check_readable(image_path), page_width, page_height)
+
+    return measure_picture

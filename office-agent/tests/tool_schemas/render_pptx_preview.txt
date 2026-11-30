@@ -1,0 +1,6 @@
+render_pptx_preview
+found through search_tools
+READ | documents
+parameters: max_slides?:integer, path:string
+parameter schema: 350 chars, sha256 9da98a2844
+description: 2534 chars, sha256 ae8d4ec268

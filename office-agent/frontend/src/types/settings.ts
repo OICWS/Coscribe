@@ -40,6 +40,7 @@ export interface ConfigResponse {
   COSCRIBE_SIDE_MODEL: string | null;
   COSCRIBE_CODE_MODULE_ENABLED: string | null;
   COSCRIBE_PROMPT_SUGGESTIONS: string | null;
+  COSCRIBE_ALLOW_BYPASS_MODE: string | null;
   COSCRIBE_BACKGROUND_AGENTS: string | null;
   COSCRIBE_ARCHIVE_INACTIVE_DAYS: string | null;
   COSCRIBE_WEBHOOK_PORT: string | null;
@@ -313,7 +314,11 @@ export interface ModelRow {
   kind: string;
   /** False when neither the catalog nor the overrides list it. */
   known: boolean;
+  /** The provider's, not the model's: web search falls back to it with the person's key. */
+  web_search: boolean;
 }
+
+export type ProviderFormat = "chat_completions" | "responses" | "azure";
 
 export interface ProviderInfo {
   /** The name people know it by: the catalog's title, else the name it was added as. */
@@ -322,25 +327,13 @@ export interface ProviderInfo {
   default_model: string;
   masked_key: string | null;
   builtin: boolean;
+  api_format?: ProviderFormat;
+  api_version?: string;
   /** The models turned on, the default one first. */
   models: ModelRow[];
 }
 
 export type ProvidersResponse = Record<string, ProviderInfo>;
-
-export interface ProviderUpdateResult {
-  restart_required: boolean;
-  rejected: Record<string, string>;
-}
-
-export interface ProviderModelsResult {
-  models: ModelRow[];
-  error: string | null;
-}
-
-export interface ProviderDeleteResult {
-  restart_required: boolean;
-}
 
 // ---------------------------------------------------------------------
 // Environment tab (script-env packages for run_python_script)

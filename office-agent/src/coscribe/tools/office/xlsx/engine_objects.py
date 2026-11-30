@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
 
 
+# Charts without axes: one series of slices.
+PIE_KINDS = frozenset({"pie", "pie_of_pie", "bar_of_pie"})
 _PALETTE = ["1F4E79", "ED7D31", "70AD47", "FFC000", "5B9BD5", "A5A5A5", "7030A0", "C00000"]
 
 
@@ -95,8 +97,15 @@ def _merge(workbook: Workbook, op: dict[str, Any]) -> None:
         sheet.merge_cells(op["range"])
 
 
-def _chart_object(kind: str, stacked: bool, labels: bool) -> Any:
-    from openpyxl.chart import AreaChart, BarChart, LineChart, PieChart, ScatterChart
+def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any:
+    from openpyxl.chart import (
+        AreaChart,
+        BarChart,
+        LineChart,
+        PieChart,
+        ProjectedPieChart,
+        ScatterChart,
+    )
     from openpyxl.chart.label import DataLabelList
 
     # Flags left unset read as shown in LibreOffice: series, category and value pile up.
@@ -118,14 +127,75 @@ def _chart_object(kind: str, stacked: bool, labels: bool) -> Any:
             overlap=100 if stacked else None,
             dLbls=shown,
         )
+    if kind in ("pie_of_pie", "bar_of_pie"):
+        # Excel's own pie of pie: the last `split` slices leave the main pie for a second pie (or
+        # bar) joined to it by lines, in one chart; two pies side by side are two charts.
+        return ProjectedPieChart(
+            ofPieType="pie" if kind == "pie_of_pie" else "bar",
+            splitType="pos",
+            splitPos=split,
+            dLbls=shown,
+        )
     kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart, "scatter": ScatterChart}
     return kinds[kind](dLbls=shown)
 
 
-def _chart_series(chart: Any, source: Worksheet, ref: str, kind: str) -> None:
+def _series_columns(ref: str, columns: list[str]) -> list[int]:
+    """The source columns named in `columns` (letters such as "D"), each inside the source and
+    after its category column, so a chart can take some of a table's columns as they are."""
+    from openpyxl.utils import column_index_from_string
+
+    min_col, _, max_col, _ = _bounds(ref)
+    picked = [column_index_from_string(str(c).strip().upper()) for c in columns]
+    outside = [c for c, i in zip(columns, picked, strict=True) if not min_col < i <= max_col]
+    if outside:
+        raise ValueError(
+            f"`columns` {outside} are not series columns of {ref!r}: name letters after its "
+            "first (category) column"
+        )
+    return picked
+
+
+def _chart_series(
+    chart: Any,
+    source: Worksheet,
+    ref: str,
+    kind: str,
+    x: Worksheet | None = None,
+    x_ref: str = "",
+    columns: list[str] | None = None,
+    by_rows: bool = False,
+) -> None:
     from openpyxl.chart import Reference, Series
 
     min_col, min_row, max_col, max_row = _bounds(ref)
+    if by_rows:
+        _row_series(chart, source, (min_col, min_row, max_col, max_row), kind)
+        return
+    if columns:
+        categories = Reference(source, min_col=min_col, min_row=min_row + 1, max_row=max_row)
+        for col in _series_columns(ref, columns):
+            values = Reference(source, min_col=col, min_row=min_row, max_row=max_row)
+            if kind == "scatter":
+                chart.series.append(Series(values, categories, title_from_data=True))
+            else:
+                chart.add_data(values, titles_from_data=True)
+        if kind != "scatter":
+            chart.set_categories(categories)
+        return
+    if x is not None:
+        # A scatter whose x values are another column than the first: every source column is a
+        # series of y values over them.
+        if kind != "scatter":
+            raise ValueError("`x` names a scatter chart's x values; other charts use `source`")
+        x_col, x_top, x_last_col, x_bottom = _bounds(x_ref)
+        if x_col != x_last_col or x_bottom - x_top != max_row - min_row - 1:
+            raise ValueError(f"`x` {x_ref!r} is one column as long as the source's values")
+        xs = Reference(x, min_col=x_col, min_row=x_top, max_row=x_bottom)
+        for col in range(min_col, max_col + 1):
+            values = Reference(source, min_col=col, min_row=min_row, max_row=max_row)
+            chart.series.append(Series(values, xs, title_from_data=True))
+        return
     if max_col <= min_col or max_row <= min_row:
         raise ValueError(f"A chart's source {ref!r} needs a header row, categories and a series")
     categories = Reference(source, min_col=min_col, min_row=min_row + 1, max_row=max_row)
@@ -139,6 +209,104 @@ def _chart_series(chart: Any, source: Worksheet, ref: str, kind: str) -> None:
     chart.set_categories(categories)
 
 
+def _row_series(chart: Any, source: Worksheet, box: tuple[int, int, int, int], kind: str) -> None:
+    """A table laid out across: its first row holds the categories (a scatter's x values) and
+    each row under it is a series named by its first cell. Charting it in place means a cell
+    left empty is a gap in the chart, where a helper copy with NA() would show error cells."""
+    from openpyxl.chart import Reference, Series
+
+    min_col, min_row, max_col, max_row = box
+    if max_col <= min_col or max_row <= min_row:
+        raise ValueError(
+            "A chart by rows needs a category row and a series row, each named in its first cell"
+        )
+    categories = Reference(source, min_col=min_col + 1, max_col=max_col, min_row=min_row)
+    if kind == "scatter":
+        for row in range(min_row + 1, max_row + 1):
+            values = Reference(source, min_col=min_col, max_col=max_col, min_row=row)
+            chart.series.append(Series(values, categories, title_from_data=True))
+        return
+    data = Reference(source, min_col=min_col, max_col=max_col, min_row=min_row + 1, max_row=max_row)
+    chart.add_data(data, from_rows=True, titles_from_data=True)
+    chart.set_categories(categories)
+
+
+def _cached(workbook: Workbook, formula: str) -> list[Any] | None:
+    """The values a chart reference names, or None when they are not known here: a formula's
+    value waits for recalculation, and a reference may name a sheet that is gone."""
+    from openpyxl.utils.cell import range_to_tuple
+
+    name, (min_col, min_row, max_col, max_row) = range_to_tuple(formula)
+    # The reference writes O'Brien as 'O''Brien'; range_to_tuple drops the outer quotes only.
+    name = name.replace("''", "'")
+    if name not in workbook.sheetnames:
+        return None
+    rows = workbook[name].iter_rows(min_row, max_row, min_col, max_col)
+    values = [cell.value for row in rows for cell in row]
+    if any(isinstance(v, str) and v.startswith("=") for v in values):
+        return None
+    return values
+
+
+def _text_categories(workbook: Workbook, series: Any) -> None:
+    """openpyxl names categories as numbers even when they are labels; Excel writes labels as
+    text, and a reader that takes the reference's kind at its word shows none."""
+    from openpyxl.chart.data_source import AxDataSource, StrRef
+
+    ref = getattr(series.cat, "numRef", None)
+    if ref is None:
+        return
+    values = _cached(workbook, ref.f)
+    if values is not None and any(isinstance(v, str) for v in values):
+        series.cat = AxDataSource(strRef=StrRef(f=ref.f))
+
+
+def _cache_series(workbook: Workbook, chart: Any) -> None:
+    """Write each series' values and labels into the chart itself, as Excel does. A program that
+    shows a chart without recalculating the workbook (a file preview, a web viewer, a checker
+    that reads the chart part) otherwise finds a chart with no data. A cache that can't be known
+    is dropped rather than left showing values the cells no longer hold."""
+    from openpyxl.chart.data_source import NumData, NumVal, StrData, StrVal
+
+    def numbers(ref: Any) -> None:
+        if ref is None:
+            return
+        values = _cached(workbook, ref.f)
+        if values is None or not all(isinstance(v, int | float) or v is None for v in values):
+            ref.numCache = None
+            return
+        points = [NumVal(idx=i, v=v) for i, v in enumerate(values) if v is not None]
+        ref.numCache = NumData(pt=points, ptCount=len(values))
+
+    def labels(ref: Any) -> None:
+        if ref is None:
+            return
+        values = _cached(workbook, ref.f)
+        if values is None:
+            ref.strCache = None
+            return
+        points = [StrVal(idx=i, v=str(v)) for i, v in enumerate(values) if v is not None]
+        ref.strCache = StrData(pt=points, ptCount=len(values))
+
+    for series in chart.series:
+        _text_categories(workbook, series)
+        for source in (series.val, series.yVal, series.xVal, series.cat):
+            if source is None:
+                continue
+            numbers(getattr(source, "numRef", None))
+            labels(getattr(source, "strRef", None))
+        if series.tx is not None:
+            labels(series.tx.strRef)
+
+
+def refresh_chart_caches(workbook: Workbook) -> None:
+    """Bring every chart's cached values in line with its cells, before each save: a cell that a
+    later write changed would otherwise leave its chart showing the old value."""
+    for sheet in workbook.worksheets:
+        for chart in getattr(sheet, "_charts", []):
+            _cache_series(workbook, chart)
+
+
 def _colours(given: list[str], count: int) -> list[str]:
     """The caller's colours, then the palette from where they stop, repeating as needed."""
     rest = _PALETTE[len(given) % len(_PALETTE) :] + _PALETTE[: len(given) % len(_PALETTE)]
@@ -149,10 +317,11 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
     """A series left to the theme's colour depends on the theme the file carries, which a resave
     by another program can replace (a line chart then drew no line), so each gets one: a line or
     scatter series on its line only, a bar or area series as its fill, a pie's slices one by one."""
-    from openpyxl.chart.marker import DataPoint
+    from openpyxl.chart.marker import DataPoint, Marker
     from openpyxl.chart.shapes import GraphicalProperties
+    from openpyxl.drawing.line import LineProperties
 
-    if kind == "pie":
+    if kind in PIE_KINDS:
         if given and chart.series:
             chart.series[0].dPt.extend(
                 DataPoint(idx=i, spPr=GraphicalProperties(solidFill=color))
@@ -160,26 +329,195 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
             )
         return
     for series, color in zip(chart.series, _colours(given, len(chart.series)), strict=True):
-        if kind in ("line", "scatter"):
+        if kind == "scatter":
+            # Excel's own scatter shows points, not a line joining them in table order.
+            dot = GraphicalProperties(solidFill=color, ln=LineProperties(solidFill=color))
+            series.marker = Marker(symbol="circle", size=6, spPr=dot)
+            series.graphicalProperties.line = LineProperties(noFill=True)
+        elif kind == "line":
             series.graphicalProperties.line.solidFill = color
         else:
             series.graphicalProperties.solidFill = color
 
 
+def _rich(text: str | None, font: dict[str, Any] | None, bold: bool = False) -> Any:
+    """A title or label as rich text in the chart's font: a title openpyxl writes from a plain
+    string keeps the theme font, whatever the chart's own text properties say."""
+    from openpyxl.chart.text import RichText, Text
+    from openpyxl.drawing.text import Paragraph, ParagraphProperties, RegularTextRun
+
+    run = RegularTextRun(t=text or "", rPr=_run_font(font, bold))
+    body = RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=_run_font(font, bold)), r=[run])])
+    return Text(rich=body)
+
+
+def _title(text: str | None, font: dict[str, Any] | None, bold: bool = False) -> Any:
+    from openpyxl.chart.title import Title
+
+    if not text:
+        return None
+    return Title(tx=_rich(text, font, bold), overlay=False) if font else text
+
+
+def _run_font(font: dict[str, Any] | None, bold: bool = False) -> Any:
+    from openpyxl.drawing.text import CharacterProperties, Font
+
+    props = CharacterProperties(b=bold)
+    if font:
+        if font.get("size"):
+            props.sz = int(float(font["size"]) * 100)
+        if font.get("latin"):
+            props.latin = Font(typeface=font["latin"])
+        if font.get("east_asian"):
+            props.ea = Font(typeface=font["east_asian"])
+    return props
+
+
+def _text_props(font: dict[str, Any]) -> Any:
+    from openpyxl.chart.text import RichText
+    from openpyxl.drawing.text import Paragraph, ParagraphProperties
+
+    return RichText(
+        p=[Paragraph(pPr=ParagraphProperties(defRPr=_run_font(font)), endParaRPr=_run_font(font))]
+    )
+
+
+def _point_labels(workbook: Workbook, chart: Any, ref: str, sheet: str, font: Any) -> None:
+    """Each point of the first series named by the cell beside it (a quadrant chart's items),
+    written as each label's own text so every reader shows the name, not the value."""
+    from openpyxl.chart.label import DataLabelList
+
+    from .chart_labels import label_class
+
+    DataLabel = label_class()
+
+    if not chart.series:
+        return
+    source_name, cells = _split_ref(ref, sheet)
+    min_col, min_row, max_col, max_row = _bounds(cells)
+    names = [
+        cell.value
+        for row in _sheet(workbook, source_name).iter_rows(min_row, max_row, min_col, max_col)
+        for cell in row
+    ]
+    labels = [
+        DataLabel(
+            idx=i,
+            tx=_rich(str(name), font),
+            dLblPos="r",
+            showVal=False,
+            showSerName=False,
+            showCatName=False,
+            showLegendKey=False,
+            showPercent=False,
+        )
+        for i, name in enumerate(names)
+        if name not in (None, "")
+    ]
+    chart.series[0].labels = DataLabelList(
+        dLbl=labels,
+        txPr=_text_props(font) if font else None,
+        showVal=False,
+        showSerName=False,
+        showCatName=False,
+        showLegendKey=False,
+        showPercent=False,
+    )
+
+
+def _set(target: Any, **fields: Any) -> None:
+    """Fields openpyxl reads only through its own descriptors when it writes the chart XML, set
+    by name so a scan for names nothing reads does not count each one as dead code."""
+    for name, value in fields.items():
+        setattr(target, name, value)
+
+
+def _axes(chart: Any, op: dict[str, Any]) -> None:
+    """Fixed axis ends and steps, and where each axis crosses the other: a quadrant chart
+    crosses them at the two means, which draws its dividing lines. Tick labels then stay at
+    the plot's edge rather than following the axis into the middle."""
+    for axis, name in ((chart.x_axis, "x"), (chart.y_axis, "y")):
+        if f"{name}_min" in op:
+            axis.scaling.min = float(op[f"{name}_min"])
+        if f"{name}_max" in op:
+            axis.scaling.max = float(op[f"{name}_max"])
+        if f"{name}_step" in op:
+            _set(axis, majorUnit=float(op[f"{name}_step"]))
+    for axis, key in ((chart.y_axis, "x_cross"), (chart.x_axis, "y_cross")):
+        if key in op:
+            _set(axis, crossesAt=float(op[key]), crosses=None, tickLblPos="low")
+
+
 def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
     source_name, ref = _split_ref(op["source"], op["sheet"])
-    chart = _chart_object(op["kind"], bool(op.get("stacked")), bool(op.get("labels")))
-    _chart_series(chart, _sheet(workbook, source_name), ref, op["kind"])
-    chart.title = op.get("title") or None
-    if op["kind"] != "pie":
-        chart.x_axis.title = op.get("x_title") or None
-        chart.y_axis.title = op.get("y_title") or None
+    chart = _chart_object(
+        op["kind"], bool(op.get("stacked")), bool(op.get("labels")), int(op.get("split", 3))
+    )
+    x_sheet, x_ref = _split_ref(op["x"], op["sheet"]) if op.get("x") else (None, "")
+    _chart_series(
+        chart,
+        _sheet(workbook, source_name),
+        ref,
+        op["kind"],
+        _sheet(workbook, x_sheet) if x_sheet else None,
+        x_ref,
+        op.get("columns"),
+        bool(op.get("by_rows")),
+    )
+    if op.get("legend") is False:
+        chart.legend = None
+    font = op.get("font")
+    chart.title = _title(op.get("title"), font, bold=True)
+    if op["kind"] not in PIE_KINDS:
+        for axis, key in ((chart.x_axis, "x_title"), (chart.y_axis, "y_title")):
+            axis.title = _title(op.get(key), font)
+            if font:
+                _set(axis, txPr=_text_props(font))
         chart.x_axis.delete = chart.y_axis.delete = False
+        if op["kind"] == "scatter":
+            # openpyxl puts both value axes on the left; a reader that finds the axes by their
+            # side sees no horizontal one.
+            _set(chart.x_axis, axPos="b")
+        if op.get("gridlines") is False:
+            _set(chart.x_axis, majorGridlines=None)
+            _set(chart.y_axis, majorGridlines=None)
+        _axes(chart, op)
     _colour_series(chart, op["kind"], op.get("colors", []))
+    if op.get("point_labels"):
+        _point_labels(workbook, chart, op["point_labels"], source_name, font)
     width, height = op.get("size", [16, 8])
     chart.width, chart.height = float(width), float(height)
+    # A chart already standing at that cell is the one being redone, not a second to stack on it.
+    _remove_charts(sheet, op["at"])
     sheet.add_chart(chart, op["at"])
+
+
+def _anchor_cell(chart: Any) -> str:
+    from openpyxl.utils.cell import get_column_letter
+
+    anchor = chart.anchor
+    if isinstance(anchor, str):
+        return anchor.replace("$", "").upper()
+    start = getattr(anchor, "_from", None)
+    return "" if start is None else f"{get_column_letter(start.col + 1)}{start.row + 1}"
+
+
+def _remove_charts(sheet: Any, at: str) -> int:
+    """Remove the charts whose top-left corner is the cell `at`, or every chart when it is empty."""
+    wanted = at.replace("$", "").upper()
+    kept = [c for c in sheet._charts if wanted and _anchor_cell(c) != wanted]
+    removed = len(sheet._charts) - len(kept)
+    sheet._charts = kept
+    return removed
+
+
+def _delete_chart(workbook: Workbook, op: dict[str, Any]) -> None:
+    sheet: Any = _sheet(workbook, op["sheet"])
+    if not _remove_charts(sheet, str(op.get("at", ""))):
+        where = f" at {op['at']}" if op.get("at") else ""
+        cells = sorted(filter(None, map(_anchor_cell, sheet._charts)))
+        raise ValueError(f"No chart on {op['sheet']!r}{where}; its charts stand at {cells}")
 
 
 def _scale(colors: list[str]) -> Any:
@@ -274,6 +612,7 @@ APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
     "freeze": _freeze,
     "merge": _merge,
     "chart": _chart,
+    "delete_chart": _delete_chart,
     "conditional": _conditional,
     "validation": _validation,
     "print": _print,

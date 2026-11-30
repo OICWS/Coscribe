@@ -49,6 +49,47 @@ refuses.
   sheet in green (`008000`).
 - **Charts**: a chart where a trend or a comparison is the point, with a title, anchored
   beside its table (two columns right of it), never over cells that hold data.
+  - A chart in a workbook is always a native one, from `modify_xlsx`'s `chart` op, so the
+    person can edit it and it follows the data. It is never a picture drawn in a script and
+    inserted, and never a chart a script writes with openpyxl.
+  - Its source is the table the person sees, such as each question's own rows for a chart per
+    question. Use a helper sheet only when the data must be reshaped first.
+  - A chart of the person's workbook goes into that workbook, beside their table, charting
+    their cells as they are. Never copy the data into a new workbook to chart it there, and
+    never split, rename or retype their columns for the chart.
+  - A chart on another sheet, or of columns that are not side by side, still charts their
+    cells: `source` is their table (`'Data'!A3:L12`) and `columns` names the series (`["D"]`).
+    Don't copy or rescale values into a helper range for it. A table laid out across (ages
+    in row 3, heights in row 4) is charted with `by_rows`.
+  - A chart that should fill in as the person types charts the input cells themselves: an
+    empty cell is a gap, not a zero. Never feed it through `NA()` or other formulas that show
+    error values; a delivered workbook with `#N/A` cells reads as broken. Gridline steps are
+    `x_step`/`y_step`, not an edit of the chart's XML.
+  - A reference line (a mean, a target) across a line or column chart is one more series of
+    two points.
+  - A quadrant chart (importance against satisfaction, impact against effort) is a scatter
+    whose axes cross at the two means (`x_cross`, `y_cross`): the x column with `x`, the y
+    column as `source`, each point named from its label column with `point_labels`, the axis
+    ends set close around the data, and no legend or gridlines.
+  - A pie that explains one of its slices in a second pie or bar beside it ("复合饼图", pie of
+    pie) is one chart, `pie_of_pie` or `bar_of_pie`, never two pies. Its source lists the main
+    slices, leaving out the one being explained, then that slice's parts, each part as its
+    share of the whole (a formula: the slice's total times the part's share); `split` is how
+    many parts come last. Excel draws the parts in the second pie and joins them to the main
+    one with lines.
+  - Fonts and sizes the request names for the chart's text go in `font`, such as
+    `{"size": 9, "latin": "Times New Roman", "east_asian": "宋体"}`.
+  - Many charts go in the same single `modify_xlsx` call.
+  - To redo a chart, run the `chart` op again with the same `at`: it replaces the chart there.
+    `delete_chart` removes one (every chart on the sheet without `at`). A script that loads the
+    workbook with openpyxl to move or clear charts loses their labels and fonts.
+- **Ticking items off** ("勾选", a box to click beside each item): `modify_xlsx`'s
+  `checkboxes` op puts a real check box in each cell with text and links each to a cell that
+  holds TRUE or FALSE, so formulas can read what is ticked. Put the link cells in a column out
+  of the way (a column right of the table, which can be hidden), never a "□" typed into the
+  text. A list of what is ticked closes up when a box is cleared with plain formulas: a
+  running count beside the links (`=IF(H5,COUNTIF(H$5:H5,TRUE),"")`) and the list as
+  `=IFERROR(INDEX(B$5:B$68,MATCH(ROWS(E$5:E5),I$5:I$68,0)),"")`, no array formula.
 - **Columns** widen themselves to what they show; set a width only for a long label column.
 - **Print setup**: a report or a sheet with a chart is printed or sent as a PDF, so give it
   `{"op": "print", "sheet": ..., "landscape": true, "fit_width": 1}`, which keeps every column

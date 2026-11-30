@@ -1,0 +1,6 @@
+list_pptx_shape_types
+found through search_tools
+READ | documents
+parameters: -
+parameter schema: 36 chars, sha256 9e2fcd061b
+description: 241 chars, sha256 4ed552beeb

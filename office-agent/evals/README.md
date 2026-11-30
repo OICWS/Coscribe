@@ -19,6 +19,14 @@ python -m evals.run --kind xlsx --out evals/runs/excel          # the Excel task
 python -m evals.run --kind docx --out evals/runs/word           # the Word tasks
 ```
 
+The same DeepSeek model also runs through an OpenCode Go subscription, billed against its monthly
+allowance instead of per token: set `OPENCODE_GO_API_KEY` and pass
+`--model opencode:deepseek-v4.1-flash` (any runner, `evals.external` too). It goes to
+`https://opencode.ai/inference/go/v1` with the product's DeepSeek model class and one
+`x-opencode-session` per run; its `cost` is left empty. On OfficeVal dev tasks 089, 096 and 060
+it scored 1.0, 0.98 and 0.68 with the prompt cache hitting as directly (about 95% of input).
+The allowance resets in 5-hour and weekly windows, so a full pass may need splitting.
+
 Long runs go off-peak on DeepSeek (weekdays 9:00-12:00 and 14:00-18:00 Beijing time cost double;
 see `CLAUDE.md`). The default reasoning effort is `low` (`--effort none` leaves the model's own).
 `evals/runs/` is gitignored.
@@ -347,3 +355,39 @@ python -m evals.agentic.candidate failed-turn-20261118103000.json
 
 prints an `AgenticTask` with the turn's numbers as comments, to paste into `agentic/tasks.py`. Its
 setup and checks are left to write by hand, and its turn too when the person wrote nothing.
+
+## Public benchmarks (`external.py`, #1072)
+
+Our own tasks are written by us; two public sets measure the same agent against tasks and
+checkers someone else wrote. Neither the data nor the checker is copied here: download them and
+point the runner at them.
+
+```bash
+python -m evals.external --bench officeval --data <OfficeVal download> \
+    --grader <OmegaUse-OfficeVal checkout> --tasks 003,033 --out evals/runs/ov
+python -m evals.external --bench spreadsheetbench --data <spreadsheetbench_verified_400> \
+    --grader <SpreadsheetBench checkout> --tasks 45738,41-47 --out evals/runs/sb
+```
+
+- **OmegaUse-OfficeVal**: 100 Word, Excel and PowerPoint tasks. The Office files the agent made
+  or changed go to the benchmark's submission layout and its own verifier scores them; the score
+  is its completion rate (nothing when the structural check fails). Six verifiers need Word
+  through COM and are skipped off Windows.
+- **SpreadsheetBench Verified**: 400 spreadsheet tasks. The agent saves `output.xlsx`;
+  LibreOffice recalculates it as the benchmark does, and its `compare_workbooks` checks the
+  answer range against the golden file (1 or 0).
+
+**Development and held-out tasks** (`external_splits.json`, frozen 2026-11-27): `--tasks dev` or
+`--tasks held`. A fix is developed and checked on dev tasks only, rerunning just the ones it can
+reach, with the same model, effort and verifier as the baseline. A task whose trace, reference
+answer or verifier details informed a change moves to dev, and never back; so does any task from a
+public solution trace (SheetXL's) that was read. The held tasks run once, on a frozen
+implementation, and their score is reported apart from the dev score. A published score names its
+pass count or mean with the number graded, the coscribe commit, model and effort, and the dataset
+and verifier versions.
+
+`--grader-python` names the Python with each checker's dependencies (openpyxl, python-docx,
+python-pptx, and numpy for SpreadsheetBench), which coscribe's own environment may not have. A
+checker that cannot run leaves the task ungraded, never scored 0. Run on `deepseek-flash` off-peak:
+a task costs about one to five cents. Only the deterministic parts are tested
+(`tests/test_evals_external.py`).

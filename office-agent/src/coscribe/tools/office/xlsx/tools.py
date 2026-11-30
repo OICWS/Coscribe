@@ -8,6 +8,23 @@ from ....runtime import tool_metadata
 from ..._output_truncation import cap_read_output
 from .toolkit import SpreadsheetToolkit
 
+_LARGE = (
+    "read one sheet with the sheet argument; to count, filter or total a large sheet, use a "
+    "script with pandas instead of reading it"
+)
+# Asked to "draw" a chart of a workbook's data, the model reached for a plotting script and
+# handed back a picture in a new document; at the moment it has the data in hand it hears that
+# the chart belongs in this workbook, editable and tied to the cells. Asked for boxes to tick,
+# it typed "□" or built a dropdown, not knowing a real check box was one op away.
+_CHART_NOTE = (
+    "\n\nA chart or graph of this data goes into this workbook as a native Excel chart "
+    "(modify_xlsx's chart op: column, bar, line, pie, pie of pie, area, scatter, with axis "
+    'ranges, reference lines, point labels and fonts; the "Excel Spreadsheets" skill shows how), '
+    "not a picture drawn by a script or a copy in another file, unless the person asked for "
+    "one. Boxes to tick go in as real check boxes linked to cells (modify_xlsx's checkboxes "
+    'op), not a "□" typed into the text or a dropdown.'
+)
+
 
 def build_spreadsheet_tools(
     root: str | Path,
@@ -22,11 +39,8 @@ def build_spreadsheet_tools(
         root, state_dir=state_dir, extra_readable=extra_readable, extra_writable=extra_writable
     )
 
-    # `Optional[str]`, not `str | None`: aisuite's Tools.__infer_from_signature
-    # only unwraps typing.Optional (checks `get_origin(t) is Union`), and PEP
-    # 604 `X | None` has origin `types.UnionType` instead -- it slips through
-    # unwrapped and gets serialized as the literal string "str | None" for
-    # the "type" field, which Gemini's strict OpenAPI-subset schema rejects.
+    # `Optional[str]`, not `str | None`: aisuite unwraps only typing.Optional and writes a PEP 604
+    # union as the type "str | None", which Gemini's strict OpenAPI-subset schema rejects.
     def read_xlsx(path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
         """Read an Excel (.xlsx) file under the workspace as markdown tables.
 
@@ -40,11 +54,7 @@ def build_spreadsheet_tools(
             path: file to read, relative to the workspace root
             sheet: sheet name to read; omit to read every sheet
         """
-        return cap_read_output(
-            toolkit.read_xlsx(path=path, sheet=sheet),
-            "read one sheet with the sheet argument; to count, filter or total a large "
-            "sheet, use a script with pandas instead of reading it",
-        )
+        return cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE) + _CHART_NOTE
 
     def recalc_xlsx(path: str) -> dict[str, object]:
         """Recalculate every formula in an existing Excel (.xlsx) file and
@@ -124,22 +134,29 @@ def build_spreadsheet_tools(
           "rows": "1:2", "height"?, "hidden"?}
         - {"op": "freeze", "sheet", "at": "A2"} (no "at" unfreezes), {"op": "merge", "sheet",
           "range": "A1:D1", "undo"?}
-        - {"op": "chart", "sheet", "kind": column|bar|line|pie|area|scatter, "source": "A1:C13"
-          or "Data!A1:C13", "at": "E2", "title"?, "x_title"?, "y_title"?, "colors"?: [hex per
-          series], "stacked"?, "labels"?, "size"?: [width_cm, height_cm]}. The source's first row
-          names the series and its first column holds the categories. Place a chart beside its
-          table, not over it.
+        - {"op": "chart", "sheet", "kind": column|bar|line|pie|pie_of_pie|bar_of_pie|area|scatter,
+          "source": "A1:C13" or "Data!A1:C13", "at": "E2", "title"?, "x_title"?, "y_title"?,
+          "colors"?: [hex per series], "stacked"?, "labels"?, "size"?: [width_cm, height_cm],
+          "legend"?: false, "gridlines"?: false, "font"?: {"size", "latin", "east_asian"}, "x_min"?,
+          "x_max"?, "y_min"?, "y_max"?, "x_cross"?/"y_cross"? (where the axes cross), "x"?: a
+          scatter's x column (each source column a y series), "point_labels"?: names per point,
+          "columns"?: ["D"] (only these source columns, e.g. "A3:L12" with ["B", "C"]: no copy is
+          needed), "by_rows"?: true (a table laid across: row 1 the categories, each row under it a
+          series), "x_step"?/"y_step"? (gridline gap), "split"? (an of-pie chart: how many last rows
+          form the second pie, default 3)}. Row 1 names the series, column 1 the categories. Empty
+          source cells are gaps, so chart the input cells. Place it beside its table.
         - {"op": "conditional", "sheet", "range", "rule": color_scale|data_bar|cell|formula|top,
           "colors"?, "operator"? (greaterThan, lessThan, between, equal...), "values"?,
           "formula"?, "fill"?, "color"?, "rank"?}
         - {"op": "validation", "sheet", "range", "list": ["Open", "Done"] or
           "source": "=Lists!A1:A5", "message"?}
-        - {"op": "print", "sheet", "landscape"?, "fit_width"?: 1, "repeat_rows"?: "1:1",
-          "area"?}
-        - {"op": "name", "name", "ref": "Sheet1!$B$2:$B$9"}
+        - {"op": "print", "sheet", "landscape"?, "fit_width"?: 1, "repeat_rows"?: "1:1", "area"?}
+        - {"op": "name", "name", "ref": "Sheet1!$B$2:$B$9"}, {"op": "delete_chart", "sheet", "at"?}
+        - {"op": "checkboxes", "sheet", "range": "B5:C68", "link": "H5" or "Help!A2", "checked"?,
+          "empty_cells"?}: a clickable check box in each cell with text (row by row, left to
+          right), each linked to the next cell down from `link`, which holds TRUE or FALSE.
 
-        Returns the same `recalc` and `findings` as write_xlsx_cells, with the same rule for a
-        user's workbook that would lose something.
+        Returns `recalc` and `findings`, and keeps a user's workbook as write_xlsx_cells does.
 
         Args:
             path: the .xlsx file, relative to the workspace root

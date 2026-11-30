@@ -317,7 +317,9 @@ class _SteerMiddleware(AgentMiddleware):
     just before the model's next step, so it reads them without waiting
     for the reply to finish."""
 
-    def __init__(self, take_steers: Callable[[], Awaitable[list[tuple[str, list[str]]]]]) -> None:
+    def __init__(
+        self, take_steers: Callable[[], Awaitable[list[tuple[str, list[str], str]]]]
+    ) -> None:
         super().__init__()
         self.take_steers = take_steers
 
@@ -325,7 +327,11 @@ class _SteerMiddleware(AgentMiddleware):
         notes = await self.take_steers()
         if not notes:
             return None
-        return {"messages": [steer_message(text, images) for text, images in notes]}
+        return {
+            "messages": [
+                steer_message(text, images, sent_at=sent_at) for text, images, sent_at in notes
+            ]
+        }
 
 
 _AUTO_COMPACT_PROMPT = COMPACT_INSTRUCTIONS + "\n<messages>\n{messages}\n</messages>"
@@ -388,12 +394,20 @@ class _CompactMiddleware(SummarizationMiddleware):
         return self._with_tasks(await super().abefore_model(state, runtime), state)
 
 
-def _writer_names(tools: Sequence[Callable[..., Any] | BaseTool]) -> set[str]:
+def _writer_names(
+    tools: Sequence[Callable[..., Any] | BaseTool], risk: str = "WRITE_LOCAL"
+) -> set[str]:
     return {
         tool_name(t)
         for t in tools
-        if get_tool_metadata(cast(Callable[..., Any], t)).risk_category == "WRITE_LOCAL"
+        if get_tool_metadata(cast(Callable[..., Any], t)).risk_category == risk
     }
+
+
+def _edit_guard(
+    resolve_file: Callable[[str], Path], tools: Sequence[Callable[..., Any] | BaseTool]
+) -> EditGuardMiddleware:
+    return EditGuardMiddleware(resolve_file, _writer_names(tools), _writer_names(tools, "EXEC"))
 
 
 def build_langgraph_agent(
@@ -409,7 +423,7 @@ def build_langgraph_agent(
     auto_compact_tokens: int | None = None,
     defer_tools: bool = False,
     core_tool_names: Iterable[str] = (),
-    take_steers: Callable[[], Awaitable[list[tuple[str, list[str]]]]] | None = None,
+    take_steers: Callable[[], Awaitable[list[tuple[str, list[str], str]]]] | None = None,
     redact: Callable[[str], str] | None = None,
     resolve_file: Callable[[str], Path] | None = None,
     open_tasks: Callable[[], str] | None = None,
@@ -516,7 +530,7 @@ def build_langgraph_agent(
     middleware: list[Any] = [_CatchToolErrorsMiddleware(after=repeat_note(tools))]
     middleware.append(CallOrderMiddleware())
     if resolve_file is not None:
-        middleware.append(EditGuardMiddleware(resolve_file, _writer_names(tools)))
+        middleware.append(_edit_guard(resolve_file, tools))
     if redact is not None:
         middleware.insert(0, _RedactToolResultsMiddleware(redact))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the

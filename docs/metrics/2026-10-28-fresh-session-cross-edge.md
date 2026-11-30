@@ -15,7 +15,7 @@ figure. The changes were thrown away.
 
 All four stayed far inside the budget (15 files, 150k tokens). Each ran its checks; three finished the change and
 passed them (the Profile setting: 38 pytest, build and vitest; the state field: build, 380 vitest, wire check; web search: 12
-pytest). The Word sample passed 93 pytest but could not regenerate `tests/tool_schemas.txt`.
+pytest). The Word sample passed 93 pytest but could not regenerate the tool schema snapshot (then one file, now `tests/tool_schemas/`).
 
 ## Findings
 - **No wrong turn, even on the sample built to cause one.** The root layout table says "Built-in tools" for
@@ -25,7 +25,7 @@ pytest). The Word sample passed 93 pytest but could not regenerate `tests/tool_s
   state-field sample the cards said how to regenerate the wire types but not the chain after it (reducer,
   `App.tsx`, composer) nor that `tests/web/test_chat_modes.py` holds the whole state payload: a failing test showed it.
 - **The tool-schema snapshot cost two sessions.** Its test is skipped on Python 3.13, which is what the sandbox
-  has, so the Word session changed a signature, could not regenerate `tests/tool_schemas.txt` and left it stale; the
+  has, so the Word session changed a signature, could not regenerate the tool schema snapshot (then one file, now `tests/tool_schemas/`) and left it stale; the
   web-search session lost time finding out. Only a decorator in the test says why.
 - **The docx card sent no one wrong, but stops at the tool.** It had no pointer to the read path of the Word panel,
   which the session found by grep (it was already complete there). The Word editor was removed afterwards (#693), so
@@ -40,7 +40,7 @@ pytest). The Word sample passed 93 pytest but could not regenerate `tests/tool_s
 - `frontend/AGENTS.md`: the chain a new state field goes through, the settings chain (allowlist, type, `CONFIG_KEYS`)
   and that `gen_wire_ts.py` writes on every run.
 - `conversation/AGENTS.md`, `web/AGENTS.md`: the state payload test and the settings allowlists.
-- `office-agent/CLAUDE.md`: a signature change edits `tests/tool_schemas.txt`, the test is skipped on Python 3.13, how to
+- `office-agent/CLAUDE.md`: a signature change edits the tool schema snapshot (then one file, now `tests/tool_schemas/`), the test is skipped on Python 3.13, how to
   regenerate it on 3.11.
 
 ## Not verified

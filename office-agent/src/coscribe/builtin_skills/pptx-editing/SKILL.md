@@ -27,6 +27,9 @@ the tool for "make this title a different color", not edit_pptx_theme_colors, se
 guess shape_index without calling list_pptx_shapes first on a slide you haven't already inspected.
 To remove a shape entirely (any type -- a plain shape, a picture, a table, or real SmartArt), call
 delete_pptx_shape(path, slide, shape_index) with that same shape_index; this can't be undone.
+To make shapes look like another one ("match the format of", "same style as"), call
+match_pptx_shape_format with the model shape and the targets, never a script: it copies only the
+named parts and keeps each target's text and position.
 list_pptx_shapes also flags real SmartArt (is_smartart: true) and lists each of its nodes' own text
 (smartart_text). Neither this tool nor python-pptx can generate a *new* SmartArt diagram or change
 its layout (the layout algorithm lives in PowerPoint itself, not the file format) -- if the user
@@ -78,6 +81,14 @@ then call replace_pptx_image(path, slide, shape_index, image_path). To crop an e
 box) instead, call crop_pptx_image(path, slide, shape_index, crop_left, crop_right, crop_top,
 crop_bottom) -- each a 0.0-1.0 fraction of the image's own width/height to trim from that edge, all
 four given together each call.
+
+## Videos
+
+To put a video on a slide, call add_pptx_video: it embeds the file's own bytes, so never
+re-encode, crop or pad the video first. Give it a frame of the video as poster_path. For videos that
+show and play one after another from one click, add them in order, the first with start="on-click"
+and each later one with start="after-previous"; each then waits for the one before to finish. To
+show a video inside a drawn frame (a phone, a screen), draw the frame first and pass rounded=True.
 
 ## Icons
 

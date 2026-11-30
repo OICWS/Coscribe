@@ -417,6 +417,7 @@ class _GraphBuilder:
             key=f"workflow-agent-{info.task_id}",
             read_only=step.id in self.read_only,
             approval_mode=self.ctx.approval_mode,
+            allow_bypass=self.ctx.allow_bypass,
             workspace=str(self.ctx.workspace_root),
             make_model=self.ctx.make_model,
             ask=ask,

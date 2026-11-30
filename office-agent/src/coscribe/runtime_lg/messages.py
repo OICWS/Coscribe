@@ -39,6 +39,18 @@ AUTO_MODE_NOTE = (
     "or ask the user to allow that specific action] "
 )
 NORMAL_MODE_NOTE = "[normal mode: risky tool calls ask for approval as usual] "
+BYPASS_MODE_NOTE = (
+    "[bypass mode is ON: tool calls run without asking anyone, so take care with what "
+    "cannot be undone; a workspace rule or a hook can still refuse one] "
+)
+# By the mode pill's name for each mode.
+MODE_NOTES = {
+    "plan": PLAN_MODE_NOTE,
+    "accept-edits": ACCEPT_EDITS_MODE_NOTE,
+    "auto": AUTO_MODE_NOTE,
+    "bypass": BYPASS_MODE_NOTE,
+    "manual": NORMAL_MODE_NOTE,
+}
 # Earlier wordings, still at the front of checkpointed messages.
 _OLD_MODE_NOTES = (
     "[plan mode is ON: only read-only/task-tracking tools will run, everything else is blocked] ",
@@ -49,6 +61,7 @@ _MODE_NOTES = (
     ACCEPT_EDITS_MODE_NOTE,
     AUTO_MODE_NOTE,
     NORMAL_MODE_NOTE,
+    BYPASS_MODE_NOTE,
     *_OLD_MODE_NOTES,
 )
 
@@ -309,14 +322,19 @@ STEER_NOTE = (
 _STEER_MARK = "coscribe_steer"
 
 
-def steer_message(text: str, images: Sequence[str] = ()) -> HumanMessage:
+def steer_message(
+    text: str, images: Sequence[str] = (), *, sent_at: str | None = None
+) -> HumanMessage:
     """A note the user sent mid-turn, read before the model's next step, with the pictures
     attached to it. Marked so the per-turn counts don't take it for a new request."""
     content: str | list[str | dict[str, Any]] = STEER_NOTE + text
     if images:
         content = [{"type": "text", "text": STEER_NOTE + text}]
         content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
-    return HumanMessage(content=content, additional_kwargs={_STEER_MARK: True})
+    marks: dict[str, Any] = {_STEER_MARK: True}
+    if sent_at is not None:
+        marks["sent_at"] = sent_at
+    return HumanMessage(content=content, additional_kwargs=marks)
 
 
 def is_steer(message: Any) -> bool:
@@ -481,7 +499,7 @@ def _user_history_entry(message: Any, text: str) -> dict[str, Any] | None:
     if files:
         entry["files"] = files
     sent_at = (getattr(message, "additional_kwargs", None) or {}).get("sent_at")
-    if kind == "user" and isinstance(sent_at, str):
+    if isinstance(sent_at, str):
         entry["sent_at"] = sent_at
     return entry
 

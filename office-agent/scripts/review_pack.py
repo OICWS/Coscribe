@@ -24,7 +24,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = "office-agent/quality/baseline.json"
 SNAPSHOTS = (
-    "office-agent/tests/tool_schemas.txt",
+    "office-agent/tests/tool_schemas/",
     "office-agent/tests/web_routes.txt",
     "office-agent/tests/openapi.json",
     "office-agent/tests/wire_events.txt",
@@ -221,7 +221,7 @@ def gather(number: int, repo: str | None) -> str:
         files,
         components,
         touched_invariants(files, [*invariant_patterns(codeowners), *LISTENER_PATHS]),
-        [f for f in files if f in SNAPSHOTS],
+        [f for f in files if f.startswith(SNAPSHOTS)],
         ratchet_moves(baseline(base), baseline(head)),
         log_texts,
     )

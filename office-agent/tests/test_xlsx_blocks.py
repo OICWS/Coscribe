@@ -395,6 +395,62 @@ def test_every_series_of_a_chart_gets_a_colour_so_none_is_drawn_invisibly(tmp_pa
     assert "1F4E79" in chart
 
 
+def test_a_chart_carries_its_values_for_a_reader_that_does_not_recalculate(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+
+    modify_workbook(
+        path, [{"op": "chart", "sheet": "Data", "kind": "pie", "source": "A1:B4", "at": "E2"}]
+    )
+
+    with zipfile.ZipFile(path) as archive:
+        pie = archive.read("xl/charts/chart1.xml").decode()
+    assert "<numCache>" in pie and "<v>1500</v>" in pie and "<v>80</v>" in pie
+    assert "<strCache>" in pie and "<v>Rent</v>" in pie and "<v>Amount</v>" in pie
+
+
+def test_a_series_of_formulas_carries_no_values_it_cannot_know(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    write_cells(path, [{"sheet": "Data", "at": "C1", "rows": [["Twice"]]}])
+    write_cells(path, [{"sheet": "Data", "at": "C2", "rows": [["=B2*2"]], "fill_down_to": 4}])
+
+    modify_workbook(
+        path, [{"op": "chart", "sheet": "Data", "kind": "column", "source": "A1:C4", "at": "E2"}]
+    )
+
+    with zipfile.ZipFile(path) as archive:
+        chart = archive.read("xl/charts/chart1.xml").decode()
+    assert chart.count("<numCache>") == 1 and "<v>1500</v>" in chart
+    assert "<v>3000</v>" not in chart
+
+
+def test_a_chart_follows_its_cells_when_they_change_later(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    modify_workbook(
+        path, [{"op": "chart", "sheet": "Data", "kind": "pie", "source": "A1:B4", "at": "E2"}]
+    )
+
+    write_cells(path, [{"sheet": "Data", "at": "B2", "rows": [[1600]]}], overwrite=True)
+    write_cells(path, [{"sheet": "Data", "at": "B3", "rows": [["=B2/5"]]}], overwrite=True)
+
+    with zipfile.ZipFile(path) as archive:
+        pie = archive.read("xl/charts/chart1.xml").decode()
+    assert "<v>1500</v>" not in pie and "<numCache>" not in pie
+
+
+def test_a_chart_on_a_sheet_with_an_apostrophe_in_its_name_is_made(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    book = load_workbook(path)
+    book["Data"].title = "O'Brien"
+    book.save(path)
+
+    modify_workbook(
+        path, [{"op": "chart", "sheet": "O'Brien", "kind": "pie", "source": "A1:B4", "at": "E2"}]
+    )
+
+    with zipfile.ZipFile(path) as archive:
+        assert "<v>1500</v>" in archive.read("xl/charts/chart1.xml").decode()
+
+
 def test_reading_a_workbook_shows_its_layout(tmp_path: Path) -> None:
     from coscribe.tools.office.xlsx.toolkit import SpreadsheetToolkit
 
@@ -521,3 +577,331 @@ def test_the_layout_of_a_sheet_without_values_or_with_a_theme_fill_reads(tmp_pat
     text = SpreadsheetToolkit(tmp_path).read_xlsx("x.xlsx")
 
     assert "fill theme colour 4" in text
+
+
+def _survey(path: Path) -> Path:
+    """Items scored twice, the x values in the later column, as a quadrant chart's data."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["Item", "Importance", "Satisfaction"])
+    for row in [("Cleaning", 4.2, 3.7), ("Repairs", 4.0, 3.5), ("Signs", 3.7, 3.8)]:
+        sheet.append(list(row))
+    book.calculation = None
+    book.save(path)
+    return path
+
+
+_QUADRANT = {
+    "op": "chart",
+    "sheet": "Data",
+    "kind": "scatter",
+    "source": "B1:B4",
+    "x": "C2:C4",
+    "at": "E2",
+    "x_title": "Satisfaction",
+    "y_title": "Importance",
+    "point_labels": "A2:A4",
+    "legend": False,
+    "gridlines": False,
+    "font": {"size": 9, "latin": "Times New Roman", "east_asian": "SimSun"},
+    "x_min": 3.4,
+    "x_max": 3.9,
+    "y_min": 3.6,
+    "y_max": 4.3,
+    "x_cross": 3.6,
+    "y_cross": 3.95,
+}
+
+
+def test_a_quadrant_chart_names_its_points_and_crosses_its_axes_at_the_means(tmp_path: Path):
+    path = _survey(tmp_path / "s.xlsx")
+
+    modify_workbook(path, [_QUADRANT])
+
+    with zipfile.ZipFile(path) as archive:
+        chart = archive.read("xl/charts/chart1.xml").decode()
+    assert "<xVal><numRef><f>'Data'!$C$2:$C$4</f>" in chart
+    assert "<yVal><numRef><f>'Data'!$B$2:$B$4</f>" in chart
+    assert all(f"<a:t>{name}</a:t>" in chart for name in ("Cleaning", "Repairs", "Signs"))
+    assert '<crossesAt val="3.6"' in chart and '<crossesAt val="3.95"' in chart
+    assert '<axPos val="b"' in chart and "<legend>" not in chart and "majorGridlines" not in chart
+    assert 'typeface="Times New Roman"' in chart and 'sz="900"' in chart
+    assert '<symbol val="circle"' in chart
+
+
+def test_point_names_survive_a_later_change_to_the_workbook(tmp_path: Path):
+    path = _survey(tmp_path / "s.xlsx")
+    modify_workbook(path, [_QUADRANT])
+
+    write_cells(path, [{"sheet": "Data", "at": "A6", "rows": [["note"]]}])
+
+    with zipfile.ZipFile(path) as archive:
+        chart = archive.read("xl/charts/chart1.xml").decode()
+    assert "<a:t>Cleaning</a:t>" in chart and "<a:t>Signs</a:t>" in chart
+
+
+def test_x_values_are_only_for_a_scatter_chart_and_must_match_its_length(tmp_path: Path):
+    path = _survey(tmp_path / "s.xlsx")
+    with pytest.raises(ValueError, match="scatter"):
+        modify_workbook(path, [{**_QUADRANT, "kind": "line"}])
+    with pytest.raises(ValueError, match="as long as"):
+        modify_workbook(path, [{**_QUADRANT, "x": "C2:C3"}])
+
+
+def test_a_workbook_saved_without_calculation_settings_can_be_changed(tmp_path: Path):
+    path = _survey(tmp_path / "s.xlsx")
+    assert load_workbook(path).calculation is None
+
+    modify_workbook(path, [{"op": "freeze", "sheet": "Data", "at": "A2"}])
+
+    assert load_workbook(path).active.freeze_panes == "A2"
+
+
+def _charts(path: Path) -> list[str]:
+    with zipfile.ZipFile(path) as archive:
+        return sorted(n for n in archive.namelist() if n.startswith("xl/charts/chart"))
+
+
+def test_a_chart_redone_at_the_same_cell_replaces_the_one_there(tmp_path: Path):
+    path = _survey(tmp_path / "s.xlsx")
+    modify_workbook(path, [_QUADRANT])
+
+    modify_workbook(path, [{**_QUADRANT, "x_title": "Satisfaction (points)"}])
+    modify_workbook(path, [{**_QUADRANT, "at": "E20"}])
+
+    assert len(_charts(path)) == 2
+    with zipfile.ZipFile(path) as archive:
+        texts = "".join(archive.read(n).decode() for n in _charts(path))
+    assert "Satisfaction (points)" in texts and texts.count("<a:t>Satisfaction</a:t>") == 1
+
+
+def test_delete_chart_removes_one_chart_or_every_chart_on_a_sheet(tmp_path: Path):
+    path = _survey(tmp_path / "s.xlsx")
+    modify_workbook(path, [_QUADRANT, {**_QUADRANT, "at": "E20"}])
+
+    modify_workbook(path, [{"op": "delete_chart", "sheet": "Data", "at": "$E$20"}])
+    assert len(_charts(path)) == 1
+    with pytest.raises(ValueError, match=r"No chart on 'Data' at H1; its charts stand at \['E2'\]"):
+        modify_workbook(path, [{"op": "delete_chart", "sheet": "Data", "at": "H1"}])
+
+    modify_workbook(path, [{"op": "delete_chart", "sheet": "Data"}])
+    assert _charts(path) == []
+
+
+def _report(path: Path) -> Path:
+    """Periods down column A and four measures beside them, one sheet; charts go on another."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["Period", "Gross", "Net", "ROE", "Debt"])
+    for year, values in [
+        ("2021", (30, 8, 12, 41)),
+        ("2022", (32, 9, 13, 40)),
+        ("2023", (35, 10, 15, 38)),
+    ]:
+        sheet.append([year, *values])
+    book.create_sheet("Charts")
+    book.save(path)
+    return path
+
+
+def test_a_chart_on_another_sheet_charts_chosen_columns_of_the_table_itself(tmp_path: Path):
+    path = _report(tmp_path / "r.xlsx")
+
+    modify_workbook(
+        path,
+        [
+            {
+                "op": "chart",
+                "sheet": "Charts",
+                "kind": "line",
+                "source": "Data!A1:E4",
+                "at": "A1",
+                "columns": ["D"],
+            },
+            {
+                "op": "chart",
+                "sheet": "Charts",
+                "kind": "column",
+                "source": "Data!A1:E4",
+                "at": "A20",
+                "columns": ["B", "C"],
+            },
+        ],
+    )
+
+    with zipfile.ZipFile(path) as archive:
+        first, second = (archive.read(n).decode() for n in _charts(path))
+    assert "'Data'!$D$2:$D$4" in first and "'Data'!$A$2:$A$4" in first and "$B$" not in first
+    assert "'Data'!$B$2:$B$4" in second and "'Data'!$C$2:$C$4" in second and "$D$" not in second
+    assert load_workbook(path)["Charts"].max_row == 1
+
+
+def test_columns_outside_the_source_or_on_its_category_column_are_refused(tmp_path: Path):
+    path = _report(tmp_path / "r.xlsx")
+    op = {"op": "chart", "sheet": "Charts", "kind": "line", "source": "Data!A1:C4", "at": "A1"}
+    for columns in (["D"], ["A"]):
+        with pytest.raises(ValueError, match="not series columns"):
+            modify_workbook(path, [{**op, "columns": columns}])
+
+
+def test_a_table_laid_out_across_is_charted_by_rows_with_its_blank_cells_left_as_gaps(
+    tmp_path: Path,
+):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Heights"
+    sheet.append(["Age", 11, 12, 13])
+    sheet.append(["Height", 138, None, 152])
+    path = tmp_path / "h.xlsx"
+    book.save(path)
+    op = {"op": "chart", "sheet": "Heights", "source": "A1:D2", "at": "A4", "by_rows": True}
+
+    modify_workbook(path, [{**op, "kind": "scatter", "y_min": 0, "y_max": 200, "y_step": 50}])
+    modify_workbook(path, [{**op, "kind": "column", "at": "A30"}])
+
+    with zipfile.ZipFile(path) as archive:
+        scatter, column = (archive.read(n).decode() for n in _charts(path))
+    for chart in (scatter, column):
+        assert "'Heights'!$B$1:$D$1" in chart and "'Heights'!$B$2:$D$2" in chart
+        assert "'Heights'!A2<" in chart.replace("$", "")
+    assert '<majorUnit val="50"/>' in scatter
+    assert load_workbook(path)["Heights"]["C2"].value is None
+
+
+def test_a_pie_of_pie_is_one_chart_whose_last_rows_make_the_second_pie(tmp_path: Path):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Costs"
+    for row in (
+        ["Item", "Share"],
+        ["Pay", 0.45],
+        ["Materials", 0.25],
+        ["Travel", 0.15],
+        ["Hotel", 0.1],
+        ["Meals", 0.05],
+    ):
+        sheet.append(row)
+    path = tmp_path / "c.xlsx"
+    book.save(path)
+
+    modify_workbook(
+        path,
+        [
+            {
+                "op": "chart",
+                "sheet": "Costs",
+                "kind": "pie_of_pie",
+                "source": "A1:B6",
+                "at": "D2",
+                "split": 3,
+                "labels": True,
+            }
+        ],
+    )
+
+    (chart,) = (zipfile.ZipFile(path).read(n).decode() for n in _charts(path))
+    assert chart.count("<ofPieChart>") == 1 and "<pieChart>" not in chart
+    assert '<ofPieType val="pie"/>' in chart
+    assert '<splitType val="pos"/>' in chart and '<splitPos val="3"/>' in chart
+    assert "<serLines" in chart and "<valAx>" not in chart
+
+
+def _checkboxes(path: Path) -> dict[str, str]:
+    """Each checkbox's cell (from its anchor) and linked cell, read from the saved parts."""
+    import re
+
+    with zipfile.ZipFile(path) as package:
+        sheet = package.read("xl/worksheets/sheet1.xml").decode()
+        rels = package.read("xl/worksheets/_rels/sheet1.xml.rels").decode()
+        props = {n: package.read(n).decode() for n in package.namelist() if "ctrlProps/" in n}
+        types = package.read("[Content_Types].xml").decode()
+    assert "<legacyDrawing" in sheet and 'Extension="vml"' in types
+    targets = dict(re.findall(r'Id="(rId\d+)"[^>]*Target="\.\./(ctrlProps/[^"]+)"', rels))
+    found = {}
+    for rid, col, row in re.findall(
+        r'<control [^>]*r:id="(rId\d+)".*?<from><xdr:col>(\d+)</xdr:col>'
+        r".*?<xdr:row>(\d+)</xdr:row>",
+        sheet,
+    ):
+        prop = props[f"xl/{targets[rid]}"]
+        assert 'objectType="CheckBox"' in prop
+        link = re.search(r'fmlaLink="([^"]+)"', prop)
+        assert link is not None
+        found[f"{chr(65 + int(col))}{int(row) + 1}"] = link.group(1)
+    return found
+
+
+def test_checkboxes_go_in_the_cells_with_text_and_stay_through_later_writes(tmp_path: Path):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Tags"
+    sheet.append(["Kind", "Tag one", "Tag two"])
+    sheet.append(["Basic", "New user", "Online"])
+    sheet.append(["Basic", "Old user", None])
+    path = tmp_path / "tags.xlsx"
+    book.save(path)
+
+    report = modify_workbook(
+        path, [{"op": "checkboxes", "sheet": "Tags", "range": "B2:C3", "link": "H2"}]
+    )
+
+    assert not report["saved_as_copy"]
+    assert _checkboxes(path) == {"B2": "$H$2", "C2": "$H$3", "B3": "$H$4"}
+    saved = load_workbook(path)["Tags"]
+    assert [saved[f"H{r}"].value for r in (2, 3, 4)] == [False, False, False]
+    assert saved["B2"].alignment.indent == 2  # the text clears its box
+
+    report = write_cells(path, [{"sheet": "Tags", "at": "E2", "rows": [["=COUNTIF(H2:H4,TRUE)"]]}])
+
+    assert not report["saved_as_copy"] and not report["lost_if_saved_over_original"]
+    assert report["formula_results"] == {"Tags!E2": 0}
+    assert _checkboxes(path) == {"B2": "$H$2", "C2": "$H$3", "B3": "$H$4"}
+
+
+def test_checkboxes_need_text_to_sit_beside_and_a_link_of_their_own(tmp_path: Path):
+    book = Workbook()
+    book.active.title = "Tags"
+    book.active["A1"] = "One"
+    path = tmp_path / "tags.xlsx"
+    book.save(path)
+
+    with pytest.raises(ValueError, match="no cell with text"):
+        modify_workbook(
+            path, [{"op": "checkboxes", "sheet": "Tags", "range": "B1:B4", "link": "H1"}]
+        )
+    with pytest.raises(ValueError, match="run over"):
+        modify_workbook(path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1", "link": "A1"}])
+    book.active["A2"] = "Two"
+    book.save(path)
+    with pytest.raises(ValueError, match="run over"):  # A2's link would be A2 itself
+        modify_workbook(
+            path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1:A2", "link": "A2"}]
+        )
+
+
+def test_checkboxes_with_a_caption_keep_the_original_even_when_others_are_added(
+    tmp_path: Path,
+):
+    book = Workbook()
+    book.active.title = "Tags"
+    book.active["A1"] = "One"
+    book.create_sheet("More")["A1"] = "Two"
+    path = tmp_path / "tags.xlsx"
+    book.save(path)
+    modify_workbook(path, [{"op": "checkboxes", "sheet": "Tags", "range": "A1", "link": "H1"}])
+    with zipfile.ZipFile(path) as package:
+        entries = {n: package.read(n) for n in package.namelist()}
+    (vml,) = (n for n in entries if n.endswith(".vml"))
+    entries[vml] = entries[vml].replace(b'left"></div>', b'left">Done</div>')
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in entries.items():
+            package.writestr(name, data)
+
+    report = modify_workbook(
+        path, [{"op": "checkboxes", "sheet": "More", "range": "A1", "link": "H1"}]
+    )
+
+    assert report["saved_as_copy"]
+    assert any("form controls" in item for item in report["lost_if_saved_over_original"])

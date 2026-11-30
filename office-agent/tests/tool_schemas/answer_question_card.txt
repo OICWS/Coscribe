@@ -1,0 +1,6 @@
+answer_question_card
+bound to the model
+READ | interaction
+parameters: answers:array
+parameter schema: 118 chars, sha256 515b7aebbf
+description: 864 chars, sha256 59e1ea9d84
