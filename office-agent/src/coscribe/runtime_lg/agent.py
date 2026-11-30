@@ -573,12 +573,10 @@ def build_langgraph_agent(
     if defer_tools:
         core_names = set(core_tool_names)
         deferred = [t for t in tools if tool_name(t) not in core_names]
-        # Appended to the *full* tools list passed to create_agent below
-        # (not a separate, restricted one) -- ToolNode must recognize a
-        # deferred tool when the model runs it; only DeferredToolMiddleware's
-        # wrap_model_call, added last so it sits innermost, narrows what a
-        # request advertises and rewrites use_tool calls before the approval
-        # middleware reads them.
+        # Appended to the *full* tools list passed to create_agent (ToolNode must recognize a
+        # deferred tool when the model runs it); DeferredToolMiddleware's wrap_model_call, inside
+        # every middleware but the DSML repair, narrows what a request advertises and rewrites
+        # use_tool calls before the approval middleware reads them.
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))

@@ -55,6 +55,8 @@
   "coscribe/runtime_lg/audit.py::method read_all": 1,
   "coscribe/runtime_lg/call_order.py::method awrap_tool_call": 1,
   "coscribe/runtime_lg/call_order.py::method wrap_tool_call": 1,
+  "coscribe/runtime_lg/dsml_calls.py::method awrap_model_call": 1,
+  "coscribe/runtime_lg/dsml_calls.py::method wrap_model_call": 1,
   "coscribe/runtime_lg/edit_guard.py::method awrap_tool_call": 1,
   "coscribe/runtime_lg/edit_guard.py::method wrap_tool_call": 1,
   "coscribe/runtime_lg/effort.py::variable DEFAULT_LEVEL": 1,
