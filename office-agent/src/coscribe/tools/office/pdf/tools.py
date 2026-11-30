@@ -61,8 +61,8 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         """Change a PDF that already exists: put in pages from another PDF, delete or move pages,
         set its document properties, renumber its page labels. Its other pages, properties and
         bookmarks stay as they were. Build a new page (a table of contents, a cover) as its own
-        PDF first, then insert it; a contents page goes after the cover, and its entries give
-        the page numbers the pages will have once it is in.
+        PDF first, then insert it; a contents page goes after the cover ("at": 2), and its entries
+        give the page numbers the pages will have once it is in.
 
         Ops, applied in order; page numbers are 1-based and count the pages as they are at
         that op:

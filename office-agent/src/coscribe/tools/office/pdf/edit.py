@@ -211,9 +211,11 @@ def apply_edits(
     if label and [id(page) for page in order] != before[: len(order)]:
         note = (
             f'Pages draw their numbers as "{label}", and pages went in, out or moved, so those '
-            f'numbers no longer match where the pages are: add {{"op": "running_text", "text": '
-            f'"{label}"}} to renumber them (a page put in gets the label too), and count a '
-            "contents page's numbers the same way. Leave them only if the person asked to."
+            "numbers no longer match where the pages are. Add "
+            f'{{"op": "running_text", "text": "{label}"}} to renumber them; a page put in gets '
+            "the label too. A contents page lists the numbers the pages show after that, "
+            "whatever numbers a sample picture of its style shows. Leave the numbers as they "
+            "are only if the person asked for that."
         )
     repaired = repair_text(writer)
     with target.open("wb") as handle:
