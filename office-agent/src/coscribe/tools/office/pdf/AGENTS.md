@@ -30,4 +30,4 @@ reaches them through `coscribe.tools.office.document_tools`.
 A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
-2026-10-17 (first card).
+2026-11-30 (modify_pdf added).
