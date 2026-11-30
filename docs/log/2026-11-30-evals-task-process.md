@@ -13,7 +13,7 @@ every full pass had to be cut into batches by hand.
 ## Checked
 - Test: a child's row is read from its last line, its arguments are the run's own with one
   task, and a child that exits 137 is an error row while the other task still scores.
-- Live: 32 tasks over five models in one sequence, no process over 0.3 GB in the parent, no
+- Live: 32 tasks over five models in one sequence, the parent at 0.23 GB when looked at, no
   task lost to memory (before: killed after 15).
 
 ## Not verified
