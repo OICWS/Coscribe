@@ -408,6 +408,40 @@ def test_a_chart_carries_its_values_for_a_reader_that_does_not_recalculate(tmp_p
     assert "<strCache>" in pie and "<v>Rent</v>" in pie and "<v>Amount</v>" in pie
 
 
+def test_a_pies_labels_name_each_slice_and_give_its_percent(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+
+    modify_workbook(
+        path,
+        [
+            {
+                "op": "chart",
+                "sheet": "Data",
+                "kind": "pie_of_pie",
+                "source": "A1:B4",
+                "at": "E2",
+                "labels": True,
+                "split": 2,
+            },
+            {
+                "op": "chart",
+                "sheet": "Data",
+                "kind": "column",
+                "source": "A1:B4",
+                "at": "E20",
+                "labels": True,
+            },
+        ],
+    )
+
+    with zipfile.ZipFile(path) as archive:
+        pie = archive.read("xl/charts/chart1.xml").decode()
+        column = archive.read("xl/charts/chart2.xml").decode()
+    assert '<showCatName val="1"/>' in pie and '<showPercent val="1"/>' in pie
+    assert '<showVal val="0"/>' in pie
+    assert '<showVal val="1"/>' in column and '<showPercent val="0"/>' in column
+
+
 def test_a_series_of_formulas_carries_no_values_it_cannot_know(tmp_path: Path) -> None:
     path = _table(tmp_path / "t.xlsx")
     write_cells(path, [{"sheet": "Data", "at": "C1", "rows": [["Twice"]]}])
