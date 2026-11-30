@@ -7,7 +7,7 @@ writing (`fonts.py`) and `write_pdf`, which renders the shared markdown subset w
 `pypdf`, keeps the file's properties and repairs ToUnicode maps that send CJK text to radicals,
 and its `running_text` op (`running_text.py`), which finds a header or page-number label in each
 page's content stream, rewrites its number in the page's own font codes and copies it onto a page
-that lacks it. Does not own the page-image conversion (`tools/pdf_pages.py`), Word, Excel or
+that lacks it, reading the page's fonts through `running_fonts.py`. Does not own the page-image conversion (`tools/pdf_pages.py`), Word, Excel or
 PowerPoint.
 
 ## Public interface
