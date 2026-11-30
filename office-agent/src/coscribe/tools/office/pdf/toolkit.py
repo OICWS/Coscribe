@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
@@ -9,6 +10,7 @@ from ...files import DEFAULT_IGNORES
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
+from .edit import apply_edits, readable
 from .fonts import _pdf_cjk_font
 from .text import _pdf_page_texts
 
@@ -17,9 +19,35 @@ class PdfToolkit(WorkspaceToolkit):
     def read_pdf(self, path: str, start_page: int = 1, end_page: int = 0) -> str:
         file_path = self._check_readable(path)
         pages = []
+        radicals = []
         for index, text in _pdf_page_texts(file_path, start_page, end_page):
             pages.append(f"--- Page {index} ---\n{text.strip()}")
+            if any(readable(c) != c for c in text):
+                radicals.append(index)
+        if radicals:
+            pages.append(
+                f"(Pages {radicals}: Chinese text here comes out as radicals such as ⽬ for 目, "
+                "so copying or searching it fails. modify_pdf repairs that when it saves.)"
+            )
         return "\n\n".join(pages)
+
+    def modify_pdf(self, path: str, ops: list[dict[str, Any]], save_as: str = "") -> dict[str, Any]:
+        import os
+        import tempfile
+
+        # A copy needs only to read the source, which may be in a folder shared read-only.
+        source = self._check_readable(path) if save_as else self._check_editable(path)
+        target = self._check_writable(save_as, overwrite=True) if save_as else source
+        if not isinstance(ops, list) or not all(isinstance(op, dict) for op in ops):
+            raise ValueError("ops must be a list of objects, each with an op")
+        handle, name = tempfile.mkstemp(suffix=".pdf", dir=target.parent)
+        os.close(handle)
+        try:
+            report = apply_edits(source, Path(name), ops, self._check_readable)
+            Path(name).replace(target)
+        finally:
+            Path(name).unlink(missing_ok=True)
+        return {"path": self._scope.relative(target), **report}
 
     def search_pdf(
         self, query: str, path: str = ".", pattern: str = "*.pdf", regex: bool = False

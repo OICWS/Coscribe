@@ -1,0 +1,195 @@
+"""Changing a PDF the person gave: pages put in, taken out or moved, its document properties, and
+CJK text that reads back as the characters on the page."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+_PROPERTIES = {
+    "title": "/Title",
+    "author": "/Author",
+    "subject": "/Subject",
+    "keywords": "/Keywords",
+}
+_HEX = rb"<([0-9A-Fa-f]*)>"
+
+
+def page_numbers(spec: Any, count: int) -> list[int]:
+    """ "2", "3-5", "1,4-6" or "" (every page), 1-based, as 0-based indexes in the order given."""
+    text = str(spec).strip()
+    if not text:
+        return list(range(count))
+    found: list[int] = []
+    for part in text.split(","):
+        first, _, last = part.strip().partition("-")
+        try:
+            low, high = int(first), int(last or first)
+        except ValueError:
+            raise ValueError(f"pages {spec!r}: write numbers and ranges like 2 or 3-5") from None
+        if not 1 <= low <= high <= count:
+            raise ValueError(f"pages {spec!r}: the file has pages 1 to {count}")
+        found.extend(range(low - 1, high))
+    return found
+
+
+def readable(character: str) -> str:
+    """The ideograph a radical or compatibility code point stands for. Chrome's PDF output maps a
+    Noto Sans CJK glyph it shares with a Kangxi radical to the radical (U+2F6C for 目), so the
+    page shows 目录 while copying or searching it yields ⽬录."""
+    code = ord(character)
+    if 0x2E80 <= code <= 0x2FDF or 0xF900 <= code <= 0xFAFF:
+        normal = unicodedata.normalize("NFKC", character)
+        if len(normal) == 1:
+            return normal
+    return character
+
+
+def _fixed_hex(value: bytes) -> bytes:
+    if len(value) % 4:
+        return value
+    try:
+        text = bytes.fromhex(value.decode()).decode("utf-16-be")
+    except (UnicodeDecodeError, ValueError):
+        return value
+    fixed = "".join(readable(c) for c in text)
+    return value if fixed == text else fixed.encode("utf-16-be").hex().upper().encode()
+
+
+def _fixed_ranges(block: bytes) -> bytes:
+    def one(match: re.Match[bytes]) -> bytes:
+        low, high, target = match.group(1), match.group(2), match.group(3)
+        if target.startswith(b"["):
+            return (
+                low
+                + b" "
+                + high
+                + b" "
+                + re.sub(_HEX, lambda m: b"<" + _fixed_hex(m.group(1)) + b">", target)
+            )
+        start = int(low[1:-1], 16)
+        end = int(high[1:-1], 16)
+        first = target[1:-1]
+        try:
+            base = bytes.fromhex(first.decode()).decode("utf-16-be")
+        except (UnicodeDecodeError, ValueError):
+            return match.group(0)
+        if len(base) != 1 or end - start > 0xFF:
+            return match.group(0)
+        mapped = [chr(ord(base) + i) for i in range(end - start + 1)]
+        if all(readable(c) == c for c in mapped):
+            return match.group(0)
+        # A run of radicals is no longer a run once each becomes its ideograph: spelled out.
+        items = b" ".join(
+            b"<" + readable(c).encode("utf-16-be").hex().upper().encode() + b">" for c in mapped
+        )
+        return low + b" " + high + b" [" + items + b"]"
+
+    return re.sub(rb"(<[0-9A-Fa-f]+>)\s*(<[0-9A-Fa-f]+>)\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])", one, block)
+
+
+def repaired_cmap(data: bytes) -> bytes:
+    """A ToUnicode CMap whose targets are the ideographs, not the radicals; the codes the page
+    uses (the source side) stay as they are."""
+
+    def chars(block: re.Match[bytes]) -> bytes:
+        body = re.sub(
+            rb"(<[0-9A-Fa-f]+>)\s*" + _HEX,
+            lambda m: m.group(1) + b" <" + _fixed_hex(m.group(2)) + b">",
+            block.group(2),
+        )
+        return block.group(1) + body + block.group(3)
+
+    data = re.sub(rb"(beginbfchar)(.*?)(endbfchar)", chars, data, flags=re.S)
+    return re.sub(
+        rb"(beginbfrange)(.*?)(endbfrange)",
+        lambda b: b.group(1) + _fixed_ranges(b.group(2)) + b.group(3),
+        data,
+        flags=re.S,
+    )
+
+
+def repair_text(writer: Any) -> int:
+    """Rewrites each font's ToUnicode map that sends CJK text to radicals; how many it changed."""
+    seen: set[int] = set()
+    changed = 0
+    for page in writer.pages:
+        resources = page.get("/Resources")
+        fonts = resources.get_object().get("/Font") if resources is not None else None
+        for ref in fonts.get_object().values() if fonts is not None else []:
+            font = ref.get_object()
+            for item in [font, *[d.get_object() for d in font.get("/DescendantFonts", [])]]:
+                to_unicode = item.get("/ToUnicode")
+                if to_unicode is None:
+                    continue
+                stream = to_unicode.get_object()
+                if id(stream) in seen:
+                    continue
+                seen.add(id(stream))
+                data = stream.get_data()
+                fixed = repaired_cmap(data)
+                if fixed != data:
+                    stream.set_data(fixed)
+                    changed += 1
+    return changed
+
+
+def apply_edits(
+    source: Path, target: Path, ops: list[dict[str, Any]], resolve: Any
+) -> dict[str, Any]:
+    """`ops` in order on `source`, saved to `target` with the source's own document properties."""
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter(clone_from=PdfReader(str(source)))
+    order: list[Any] = list(writer.pages)
+    for index, op in enumerate(ops):
+        kind = op.get("op")
+        try:
+            if kind == "insert":
+                other = PdfReader(str(resolve(str(op["from"]))))
+                chosen = [
+                    other.pages[i] for i in page_numbers(op.get("pages", ""), len(other.pages))
+                ]
+                at = int(op.get("at", len(order) + 1))
+                if not 1 <= at <= len(order) + 1:
+                    raise ValueError(f"at {at}: use 1 to {len(order) + 1}")
+                order[at - 1 : at - 1] = chosen
+            elif kind == "delete":
+                gone = set(page_numbers(op["pages"], len(order)))
+                if len(gone) == len(order):
+                    raise ValueError("that would delete every page")
+                order = [p for i, p in enumerate(order) if i not in gone]
+            elif kind == "move":
+                picked = page_numbers(op["pages"], len(order))
+                moving = [order[i] for i in picked]
+                rest = [p for i, p in enumerate(order) if i not in set(picked)]
+                to = int(op["to"])
+                if not 1 <= to <= len(rest) + 1:
+                    raise ValueError(f"to {to}: use 1 to {len(rest) + 1}")
+                order = rest[: to - 1] + moving + rest[to - 1 :]
+            elif kind == "properties":
+                unknown = set(op) - {"op", *_PROPERTIES}
+                if unknown:
+                    raise ValueError(f"unknown fields {sorted(unknown)}; use {sorted(_PROPERTIES)}")
+                writer.add_metadata({_PROPERTIES[k]: str(v) for k, v in op.items() if k != "op"})
+            else:
+                raise ValueError("op must be insert, delete, move or properties")
+        except KeyError as exc:
+            raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
+        except ValueError as exc:
+            raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    for i in range(len(writer.pages) - 1, -1, -1):
+        writer.remove_page(i)
+    for page in order:
+        writer.add_page(page)
+    repaired = repair_text(writer)
+    with target.open("wb") as handle:
+        writer.write(handle)
+    info: dict[str, Any] = dict(writer.metadata or {})
+    return {
+        "pages": len(order),
+        "properties": {k: str(info[v]) for k, v in _PROPERTIES.items() if info.get(v)},
+        "fonts_whose_text_was_repaired": repaired,
+    }

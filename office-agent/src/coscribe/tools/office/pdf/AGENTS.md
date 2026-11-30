@@ -1,9 +1,10 @@
-# tools.office.pdf: PDF read, search and write tools
+# tools.office.pdf: PDF read, search, write and modify tools
 
 ## Purpose
 Owns reading and searching a PDF's text with `pypdfium2` (`text.py`), the page fonts used when
 writing (`fonts.py`) and `write_pdf`, which renders the shared markdown subset with
-`reportlab`. Does not own the page-image conversion (`tools/pdf_pages.py`), Word, Excel or
+`reportlab`, and `modify_pdf` (`edit.py`), which puts pages in, takes them out or moves them with
+`pypdf`, keeps the file's properties and repairs ToUnicode maps that send CJK text to radicals. Does not own the page-image conversion (`tools/pdf_pages.py`), Word, Excel or
 PowerPoint.
 
 ## Public interface
@@ -18,13 +19,15 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Invariants
 - `pypdfium2` is not thread-safe: every call goes through the lock in `text.py`, which
   `tools/pdf_pages.py` and `pptx` share.
-- `reportlab` is imported inside the method that needs it (startup time).
+- `reportlab` and `pypdf` are imported inside the method that needs them (startup time).
+- `modify_pdf` writes to a temporary file next to the target and replaces it only when every op
+  succeeded, so a refused op leaves the file as it was.
 
 ## Tests
-`tests/test_documents_tool.py` (the PDF cases).
+`tests/test_documents_tool.py` (the PDF cases), `tests/test_pdf_edit.py`.
 
 ## Verify by hand
 A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
-2026-10-17 (first card).
+2026-11-30 (modify_pdf added).

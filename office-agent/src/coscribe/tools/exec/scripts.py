@@ -188,7 +188,7 @@ def build_script_tools(
 
         Runs against a dedicated Python environment (not the one
         coscribe itself runs on) that already has openpyxl, python-docx,
-        python-pptx, pandas, and pdfplumber available -- the same libraries
+        python-pptx, pandas, pdfplumber, pypdf and reportlab available -- the same libraries
         this package's own document/spreadsheet/presentation tools use, so
         a script can read/write .xlsx/.docx/.pptx files the same way they
         do, just with arbitrary Python logic (loops, pandas, multi-step

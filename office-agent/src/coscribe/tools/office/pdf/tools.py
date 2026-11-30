@@ -7,6 +7,16 @@ from ....runtime import tool_metadata
 from ..._output_truncation import cap_read_output
 from .toolkit import PdfToolkit
 
+# Asked to re-lay out a contract given as a PDF, the model rebuilt it in Word and handed back
+# only the .docx, offering a PDF "if you want"; the person gave a PDF and checks the PDF.
+# Reading the file is when it hears which format the result must be.
+_FORMAT_NOTE = (
+    "\n\nWhen the person asks you to change this PDF, what they get back is a PDF: if you "
+    "rebuild it in Word or another format, export that to PDF and give them the PDF. "
+    "modify_pdf puts pages in (a new page made as its own PDF), takes them out or moves them, "
+    "and keeps the file's properties."
+)
+
 
 def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
     """The PDF tools, bound to `toolkit`."""
@@ -22,9 +32,12 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
             start_page: first page to read (1-based)
             end_page: last page to read, inclusive; 0 means through the last page
         """
-        return cap_read_output(
-            toolkit.read_pdf(path=path, start_page=start_page, end_page=end_page),
-            "read fewer pages at a time with start_page and end_page, or use search_pdf",
+        return (
+            cap_read_output(
+                toolkit.read_pdf(path=path, start_page=start_page, end_page=end_page),
+                "read fewer pages at a time with start_page and end_page, or use search_pdf",
+            )
+            + _FORMAT_NOTE
         )
 
     def write_pdf(path: str, content: str, overwrite: bool = True) -> dict[str, object]:
@@ -43,6 +56,29 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
             overwrite: whether to replace the file if it already exists
         """
         return toolkit.write_pdf(path=path, content=content, overwrite=overwrite)
+
+    def modify_pdf(path: str, ops: list[dict[str, Any]], save_as: str = "") -> dict[str, object]:
+        """Change a PDF that already exists: put in pages from another PDF, delete or move pages,
+        set its document properties. Its other pages, properties and bookmarks stay as they
+        were. Build a new page (a table of contents, a cover) as its own PDF first, then insert it.
+
+        Ops, applied in order; page numbers are 1-based and count the pages as they are at
+        that op:
+          {"op": "insert", "from": "toc.pdf", "pages": "1", "at": 2}  -- "pages" of "from"
+              ("" for all) so the first of them becomes page "at"
+          {"op": "delete", "pages": "3,5-7"}
+          {"op": "move", "pages": "5", "to": 2}
+          {"op": "properties", "title": "...", "author": "...", "subject": "...", "keywords": "..."}
+
+        Saving also repairs Chinese text that a PDF maker mapped to radicals (⽬ for 目), so the
+        text copies and searches as it reads.
+
+        Args:
+            path: the PDF to change, relative to the workspace root
+            ops: the changes, in order
+            save_as: another file to save to; empty saves over `path`
+        """
+        return toolkit.modify_pdf(path=path, ops=ops, save_as=save_as)
 
     def search_pdf(
         query: str, path: str = ".", pattern: str = "*.pdf", regex: bool = False
@@ -64,5 +100,6 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
     return [
         tool_metadata(read_pdf, risk_category="READ", category="documents"),
         tool_metadata(write_pdf, risk_category="WRITE_LOCAL", category="documents"),
+        tool_metadata(modify_pdf, risk_category="WRITE_LOCAL", category="documents"),
         tool_metadata(search_pdf, risk_category="READ", category="documents"),
     ]

@@ -168,6 +168,9 @@ def test_write_pdf_then_read_pdf_recovers_text_content(tmp_path: Path) -> None:
     assert "first point" in text
     assert "second point" in text
     assert "Alice" in text
+    # A PDF the person asks to change goes back as a PDF, not only as the Word file it was
+    # rebuilt in.
+    assert "export that to PDF and give them the PDF." in text
     assert "Bob" in text
 
 
@@ -1096,7 +1099,7 @@ def test_read_pdf_reads_only_the_requested_page_range(tmp_path: Path) -> None:
 
     text = tools["read_pdf"](path="report.pdf", start_page=2, end_page=2)
 
-    assert text == "--- Page 2 ---\nsecond page text"
+    assert text.split("\n\n")[0] == "--- Page 2 ---\nsecond page text"
 
 
 def test_search_pdf_path_cannot_escape_workspace_root(tmp_path: Path) -> None:

@@ -108,6 +108,7 @@ for pkg in (
     # Ships PDFium itself as a native library in pypdfium2_raw.
     "pypdfium2",
     "pypdfium2_raw",
+    "pypdf",
     "docx",
     "markdownify",
     "reportlab",

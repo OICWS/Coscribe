@@ -63,6 +63,8 @@ dependencies = [
     # _pdf_page_texts) -- already pulled in by pdfplumber, pinned here
     # because it's now imported directly.
     "pypdfium2>=4.18.0",
+    # modify_pdf: pages in, out and moved, properties, ToUnicode maps; pure Python, BSD.
+    "pypdf>=5.0.0",
     "openpyxl>=3.1.0",
     # Formula values without Excel or LibreOffice (decision 0012); a native
     # extension, so pinned to the version measured against LibreOffice.

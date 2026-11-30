@@ -40,11 +40,14 @@ _SETUP_TIMEOUT = 300.0
 
 # Pre-seeded on first use so a script can read/write the same file formats
 # coscribe's own built-in tools do (openpyxl/python-docx/python-pptx/
-# pdfplumber) plus pandas for bulk tabular work, without the user having to
-# know to add these themselves first -- tools/exec/scripts.py's own docstring
+# pdfplumber, and pypdf/reportlab to change or draw a PDF page) plus pandas
+# for bulk tabular work, without the user having to know to add these
+# themselves first -- tools/exec/scripts.py's own docstring
 # promises this. Anything else the user wants is on them to add from the
 # Capabilities settings tab.
-_BASELINE_PACKAGES = ("openpyxl", "python-docx", "python-pptx", "pandas", "pdfplumber")
+_BASELINE_PACKAGES = (
+    "openpyxl", "python-docx", "python-pptx", "pandas", "pdfplumber", "pypdf", "reportlab",
+)  # fmt: skip
 
 # A plain text file (not JSON -- one value, no reason for the ceremony)
 # holding the user's manually-chosen interpreter path, when they've set
@@ -232,6 +235,11 @@ def venv_python(venv_dir: Path) -> Path:
 # create the venv in one directory, and the second would use it while the first is
 # still installing the baseline packages into it.
 _ENV_LOCK = threading.Lock()
+# What the environment was seeded with, so packages added to _BASELINE_PACKAGES later reach an
+# environment made before them instead of only new ones.
+_SEEDED_FILE = "coscribe-baseline.txt"
+# One attempt per run: offline, pip takes its retries' time on every call to fail again.
+_TOPPED_UP: set[Path] = set()
 
 
 def ensure_script_env(state_dir: Path) -> Path:
@@ -258,6 +266,7 @@ def _ensure_script_env(state_dir: Path) -> Path:
         if venv_dir.exists():
             shutil.rmtree(venv_dir)
     elif venv_python(venv_dir).is_file():
+        _top_up(venv_dir)
         return venv_dir
     venv_dir.parent.mkdir(parents=True, exist_ok=True)
     initializing.touch()
@@ -301,8 +310,34 @@ def _ensure_script_env(state_dir: Path) -> Path:
         raise RuntimeError(
             f"Could not install the default script packages: {seed_result.stderr.strip()}"
         )
+    (venv_dir / _SEEDED_FILE).write_text("\n".join(_BASELINE_PACKAGES), encoding="utf-8")
     initializing.unlink()
     return venv_dir
+
+
+def _top_up(venv_dir: Path) -> None:
+    """Installs the baseline packages an existing environment was not seeded with. A failure
+    (offline, say) leaves the environment as it was: it still runs scripts, and the next start
+    tries again."""
+    seeded_file = venv_dir / _SEEDED_FILE
+    seeded = seeded_file.read_text(encoding="utf-8").split() if seeded_file.is_file() else []
+    missing = [name for name in _BASELINE_PACKAGES if name not in seeded]
+    if not missing or venv_dir in _TOPPED_UP:
+        return
+    _TOPPED_UP.add(venv_dir)
+    try:
+        result = subprocess.run(
+            [str(venv_python(venv_dir)), "-m", "pip", "install", *missing],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_SETUP_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if result.returncode == 0:
+        seeded_file.write_text("\n".join(_BASELINE_PACKAGES), encoding="utf-8")
 
 
 def list_packages(state_dir: Path) -> list[dict[str, str]]:
