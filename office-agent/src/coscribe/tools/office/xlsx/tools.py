@@ -34,6 +34,8 @@ _ROWS_NOTE = (
     "own sheet or below the data."
 )
 
+_NOTES = _CHART_NOTE + _ROWS_NOTE
+
 
 def build_spreadsheet_tools(
     root: str | Path,
@@ -63,11 +65,7 @@ def build_spreadsheet_tools(
             path: file to read, relative to the workspace root
             sheet: sheet name to read; omit to read every sheet
         """
-        return (
-            cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE)
-            + _CHART_NOTE
-            + _ROWS_NOTE
-        )
+        return cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE) + _NOTES
 
     def recalc_xlsx(path: str) -> dict[str, object]:
         """Recalculate every formula in an existing Excel (.xlsx) file and
