@@ -20,12 +20,34 @@ def _text(element: Any) -> str:
     return "".join(t.text or "" for t in element.iter(_w("t")))
 
 
+def _empty_part(element: Any) -> bool:
+    """Formatting, bookmarks and blank text only: an equation, symbol, footnote mark, picture or
+    section break is content that deleting the paragraph would lose."""
+    tag = element.tag
+    if tag == _w("t"):
+        return not (element.text or "").strip()
+    if tag == _w("pPr"):
+        return element.find(_w("sectPr")) is None
+    if tag == _w("r"):
+        return all(_empty_part(child) for child in element)
+    return tag in (_w("rPr"), _w("bookmarkStart"), _w("bookmarkEnd"), _w("proofErr"))
+
+
 def is_blank(element: Any) -> bool:
-    """An empty paragraph between two tables: no text, no picture, no section break."""
-    if element.tag != _w("p") or _text(element).strip():
-        return False
-    marks = element.iter(_w("drawing"), _w("pict"), _w("object"), _w("sectPr"))
-    return next(marks, None) is None
+    """An empty paragraph between two tables: nothing in it but formatting and bookmarks."""
+    return element.tag == _w("p") and all(_empty_part(child) for child in element)
+
+
+def _own_rows(table: Any) -> list[Any]:
+    """The table's rows, wrapped or not, leaving out the rows of tables nested in its cells."""
+    rows = []
+    for row in table.iter(_w("tr")):
+        holder = row.getparent()
+        while holder is not None and holder.tag != _w("tbl"):
+            holder = holder.getparent()
+        if holder is table:
+            rows.append(row)
+    return rows
 
 
 def tables_in_two_pieces(document: Any) -> list[str]:
@@ -151,6 +173,12 @@ def join_tables(document: Any, text: str, what: str) -> str:
             f"{what}: the table holding {text!r} is not followed by another table (only empty "
             "paragraphs may stand between them)"
         )
+    for table in (first, second):
+        if any(row.getparent() is not table for row in _own_rows(table)):
+            raise ValueError(
+                f"{what}: a table has rows inside a content control or other wrapper, which "
+                "join_tables does not move; nothing was changed"
+            )
     first_edges, second_edges = _edges(_grid(first)), _edges(_grid(second))
     union = sorted({*first_edges, *(_snapped(e, first_edges) for e in second_edges)})
     rows = [(row, first_edges) for row in first.iterchildren(_w("tr"))] + [

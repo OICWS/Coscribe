@@ -164,3 +164,49 @@ def test_the_text_view_says_where_a_table_follows_another(tmp_path: Path):
 
     assert 'the one starting "Focus Plans Hard Maps"' in split and "join_tables" in split
     assert "join_tables" not in joined
+
+
+_M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+
+
+def _two_tables(document: Any) -> tuple[Any, Any]:
+    first = _table(document, [1000, 2000], [[("Name", 1), ("Notes", 1)]])
+    second = _table(document, [1000, 2000], [[("Week", 1), ("Mon", 1)]])
+    return first, second
+
+
+def test_an_equation_between_the_tables_is_content_and_the_join_is_refused(tmp_path: Path):
+    """Equation text sits in m:t, not w:t: a paragraph holding only an equation looked empty and
+    was deleted along with the blank ones."""
+    document = Document()
+    first, _ = _two_tables(document)
+    equation = document.add_paragraph()._p
+    first._tbl.addnext(equation)
+    math = etree.SubElement(etree.SubElement(equation, f"{_M}oMath"), f"{_M}r")
+    etree.SubElement(math, f"{_M}t").text = "x"
+    first._tbl.addnext(document.add_paragraph(" ")._p)  # a run of blank text stays empty
+    document.save(str(tmp_path / "t.docx"))
+    before = (tmp_path / "t.docx").read_bytes()
+
+    with pytest.raises(ValueError, match="not followed by another table"):
+        _tools(tmp_path)["edit_docx_structure"](
+            path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
+        )
+    assert (tmp_path / "t.docx").read_bytes() == before
+
+
+def test_rows_inside_a_content_control_are_refused_not_dropped(tmp_path: Path):
+    document = Document()
+    _, second = _two_tables(document)
+    row = second._tbl.findall(f"{_W}tr")[0]
+    content = etree.SubElement(etree.Element(f"{_W}sdt"), f"{_W}sdtContent")
+    row.addprevious(content.getparent())
+    content.append(row)
+    document.save(str(tmp_path / "t.docx"))
+    before = (tmp_path / "t.docx").read_bytes()
+
+    with pytest.raises(ValueError, match="content control"):
+        _tools(tmp_path)["edit_docx_structure"](
+            path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
+        )
+    assert (tmp_path / "t.docx").read_bytes() == before
