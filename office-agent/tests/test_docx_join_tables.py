@@ -243,3 +243,34 @@ def test_a_tracked_grid_change_is_not_read_as_more_columns(tmp_path: Path):
 
     table = Document(str(tmp_path / "t.docx")).tables[0]._tbl
     assert [int(c.get(f"{_W}w")) for c in table.find(f"{_W}tblGrid")] == [1000, 2000]
+
+
+def test_a_sliver_column_that_would_leave_a_cell_no_width_is_refused(tmp_path: Path):
+    document = Document()
+    _table(document, [1000, 2000], [[("Name", 1), ("Notes", 1)]])
+    _table(document, [970, 60, 1970], [[("Week", 1), ("x", 1), ("Mon", 1)]])
+    document.save(str(tmp_path / "t.docx"))
+    before = (tmp_path / "t.docx").read_bytes()
+
+    with pytest.raises(ValueError, match="no width"):
+        _tools(tmp_path)["edit_docx_structure"](
+            path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
+        )
+    assert (tmp_path / "t.docx").read_bytes() == before
+
+
+def test_bookmarks_between_the_second_tables_rows_move_with_them(tmp_path: Path):
+    document = Document()
+    _, second = _two_tables(document)
+    row = second._tbl.findall(f"{_W}tr")[0]
+    row.addprevious(etree.Element(f"{_W}bookmarkStart", {f"{_W}id": "7", f"{_W}name": "week"}))
+    row.addnext(etree.Element(f"{_W}bookmarkEnd", {f"{_W}id": "7"}))
+    document.save(str(tmp_path / "t.docx"))
+
+    _tools(tmp_path)["edit_docx_structure"](
+        path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
+    )
+
+    table = Document(str(tmp_path / "t.docx")).tables[0]._tbl
+    tags = [child.tag.split("}")[1] for child in table][2:]
+    assert tags == ["tr", "bookmarkStart", "tr", "bookmarkEnd"]

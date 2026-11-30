@@ -156,6 +156,14 @@ def _regrid(row: Any, spans: list[tuple[int, int]], start: int, union: list[int]
         _set_val(properties, "gridAfter", len(union) - 1 - last, after)
 
 
+def _move_rows(source: Any, target: Any) -> int:
+    """Moves the rows and what sits between them (bookmark and comment marks) in their order;
+    the table's own properties and grid stay behind."""
+    moved = [c for c in source if c.tag not in (_w("tblPr"), _w("tblGrid"))]
+    target.extend(moved)
+    return sum(1 for child in moved if child.tag == _w("tr"))
+
+
 def join_tables(document: Any, text: str, what: str) -> str:
     """Joins the one table holding `text` with the table right after it (empty paragraphs
     between are dropped); the joined table keeps the first one's properties, and every row's
@@ -193,6 +201,15 @@ def join_tables(document: Any, text: str, what: str) -> str:
         (row, second_edges) for row in second.iterchildren(_w("tr"))
     ]
     placed = [(row, *_row_spans(row, edges)) for row, edges in rows]
+    if any(
+        _snapped(left, union) == _snapped(right, union)
+        for _, spans, _, _ in placed
+        for left, right in spans
+    ):
+        raise ValueError(
+            f"{what}: a column of one table is narrower than {_SNAP} twips beside an edge of the "
+            "other, so lining them up would leave a cell no width; nothing was changed"
+        )
     for row, spans, start, _ in placed:
         _regrid(row, spans, start, union)
     grid = first.find(_w("tblGrid"))
@@ -200,10 +217,7 @@ def join_tables(document: Any, text: str, what: str) -> str:
         grid.remove(column)
     for left, right in zip(union, union[1:], strict=False):
         etree.SubElement(grid, _w("gridCol")).set(_w("w"), str(right - left))
-    added = 0
-    for row in list(second.iterchildren(_w("tr"))):
-        first.append(row)
-        added += 1
+    added = _move_rows(second, first)
     for element in [*between, second]:
         body.remove(element)
     total = len(list(first.iterchildren(_w("tr"))))
