@@ -416,3 +416,39 @@ def test_a_copied_label_keeps_the_colour_last_set_before_it(tmp_path: Path):
     ops = ContentStream(reader.pages[1].get_contents(), reader).operations
     colours = [name for _, name in ops if name in (b"g", b"rg")]
     assert colours[-1] == b"g"  # the gray set last is in force, not the red before it
+
+
+def test_text_shown_straight_on_from_the_label_keeps_its_place(tmp_path: Path):
+    stream = b"BT /F1 9 Tf 100 30 Td (Page 9) Tj ( | Confidential) Tj ET"
+    pages = _renumber(tmp_path, [stream], first=10)
+
+    reader = PdfReader(str(tmp_path / "raw.pdf"))
+    ops = ContentStream(reader.pages[0].get_contents(), reader).operations
+    assert "".join(t for t, _, _ in pages[0]).replace(" ", "") == "Page10|Confidential"
+    # The pull back after the number is the width it gained less the half the label moved left.
+    [pull] = [operands[0][0] for operands, name in ops if name == b"TJ" and len(operands[0]) == 1]
+    assert abs(float(pull) - 556 / 2) < 0.5
+
+
+def test_a_ligature_in_the_body_does_not_throw_the_label_off(tmp_path: Path):
+    body = b"BT /F1 9 Tf 60 500 Td (\x01nd) Tj ET BT /F1 9 Tf 280 30 Td (Page 1) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [body])
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "raw.pdf")))
+    cmap = StreamObject()
+    cmap.set_data(
+        b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+        b"1 begincodespacerange <00> <FF> endcodespacerange\n"
+        b"1 beginbfchar\n<01> <00660069>\nendbfchar\n"
+        b"1 beginbfrange\n<20> <7E> <0020>\nendbfrange\n"
+        b"endcmap CMapName currentdict /CMap defineresource pop end end\n"
+    )
+    font = writer.pages[0]["/Resources"]["/Font"]["/F1"].get_object()
+    font[NameObject("/ToUnicode")] = writer._add_object(cmap)
+    with (tmp_path / "raw.pdf").open("wb") as handle:
+        writer.write(handle)
+
+    _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 7}]
+    )
+
+    assert [t for t, _, y in _lines(tmp_path / "raw.pdf")[0] if y < 100] == ["Page 7"]

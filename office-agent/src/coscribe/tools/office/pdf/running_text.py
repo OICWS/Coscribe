@@ -305,7 +305,8 @@ def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found |
     for r_index, run in enumerate(runs):
         for c_index, char in enumerate(run.chars):
             joined += char
-            where.append((r_index, c_index))
+            # One glyph can read as several characters (a ligature): each points back to it.
+            where.extend([(r_index, c_index)] * len(char))
     best: tuple[float, _Found] | None = None
     for match in pattern.finditer(joined):
         if not match.group(0).strip():
@@ -422,7 +423,9 @@ def _renumber(
     delta = width * target.hscale * target.scale
     net = _recentre(ops, found, target, delta) if found.owns_start else 0.0
     expand = _rewritten(ops, found, target, pieces, fonts)
-    _hold_line_start(ops, found, net, expand)
+    last = found.runs[-1]
+    end = net + (delta if target.mover == last.mover else 0.0)
+    _hold_following_text(ops, found, net, end, expand)
     for index in sorted(expand, reverse=True):
         ops[index : index + 1] = expand[index]
     return ""
@@ -499,16 +502,23 @@ def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> floa
     return net
 
 
-def _hold_line_start(
-    ops: list[Any], found: _Found, net: float, expand: dict[int, list[Any]]
+def _hold_following_text(
+    ops: list[Any], found: _Found, net: float, end: float, expand: dict[int, list[Any]]
 ) -> None:
-    """Text after the label in the same text object that is placed relative to the line start
-    would move with the label's shifted line start; a move back just before it keeps it put."""
-    from pypdf.generic import FloatObject
+    """Text after the label in the same text object stays where it was: text shown straight on
+    from the label is pulled back by how far the label's end moved (`end`), and text placed from
+    the line start is moved back by how far the line start moved (`net`)."""
+    from pypdf.generic import ArrayObject, FloatObject
 
+    last = found.runs[-1]
+    following = (name for _, name in ops[last.op + 1 :])
+    nearest = next((n for n in following if n in _SHOW or n in _MOVE or n == b"ET"), b"ET")
+    room = last.size * last.hscale * last.scale
+    if end and room and nearest in (b"Tj", b"TJ"):
+        pull = ([ArrayObject([FloatObject(end / room * 1000)])], b"TJ")
+        expand.setdefault(last.op, [ops[last.op]]).append(pull)
     if not net:
         return
-    last = found.runs[-1]
     for index in range(last.op + 1, len(ops)):
         name = ops[index][1]
         if name in (b"ET", b"Tm"):
