@@ -294,6 +294,8 @@ class _Found:
     digits: list[tuple[int, int]]  # (index into runs, char index) of each digit of the number
     # False when the label's first op shows other text before it, whose place its line start sets.
     owns_start: bool = True
+    # False when its ops also show other text, before or after it.
+    alone: bool = True
 
 
 def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found | None:
@@ -317,9 +319,11 @@ def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found |
         if edge < _MARGIN * height:
             continue
         first_run, first_char = where[match.start()]
+        last_run, last_char = where[match.end() - 1]
         owns = not "".join(runs[first_run].chars[:first_char]).strip()
+        alone = owns and not "".join(runs[last_run].chars[last_char + 1 :]).strip()
         if best is None or edge > best[0]:
-            best = (edge, _Found([runs[i] for i in used], digits, owns))
+            best = (edge, _Found([runs[i] for i in used], digits, owns, alone))
     return best[1] if best else None
 
 
@@ -559,9 +563,10 @@ def _state_before(ops: list[Any], end: int) -> list[Any]:
         elif name == b"Q" and stack:
             state = stack.pop()
         elif name in _STATE:
+            # Set again in the order last set: a later g after an rg is what is in force.
+            state.pop(name, None)
             state[name] = (operands, name)
-    spaces = [state.pop(n) for n in (b"cs", b"CS") if n in state]
-    return spaces + list(state.values())
+    return list(state.values())
 
 
 def _block(ops: list[Any], found: _Found, ctms: list[list[float]]) -> list[Any] | None:
@@ -666,6 +671,8 @@ class _Pages:
 
         s_found, s_ctms, _ = self.found[source]
         assert s_found is not None
+        if not s_found.alone:
+            return False, f"page {source + 1} draws it in one piece with other text"
         block = _block(self.streams[source].operations, s_found, s_ctms)
         if block is None:
             return False, f"page {source + 1} draws it in pieces"

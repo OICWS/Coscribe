@@ -9,6 +9,7 @@ from typing import Any
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    ContentStream,
     DictionaryObject,
     NameObject,
     NumberObject,
@@ -388,3 +389,30 @@ def test_a_page_that_names_the_label_only_in_its_body_gets_the_footer(tmp_path: 
 
     assert report["running_text"][0]["copied_to"] == [2]
     assert sorted(t for t, _, _ in _lines(tmp_path / "raw.pdf")[1]) == ["Page 2", "See Page 1"]
+
+
+def test_a_label_drawn_with_other_text_is_not_copied_with_it(tmp_path: Path):
+    shared = b"BT /F1 9 Tf 100 30 Td [(Confidential) -2000 (Page 1)] TJ ET"
+    _raw_pages(tmp_path / "raw.pdf", [shared, b""])
+
+    report = _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}]
+    )
+
+    assert report["running_text"][0]["copied_to"] == []
+    assert report["running_text"][0]["not_changed"] == {
+        2: "page 1 draws it in one piece with other text"
+    }
+    assert _lines(tmp_path / "raw.pdf")[1] == []
+
+
+def test_a_copied_label_keeps_the_colour_last_set_before_it(tmp_path: Path):
+    footer = b"0 g 1 0 0 rg 0.4 g BT /F1 9 Tf 280 30 Td (Page 1) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [footer, b""])
+
+    _tools(tmp_path)["modify_pdf"](path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}])
+
+    reader = PdfReader(str(tmp_path / "raw.pdf"))
+    ops = ContentStream(reader.pages[1].get_contents(), reader).operations
+    colours = [name for _, name in ops if name in (b"g", b"rg")]
+    assert colours[-1] == b"g"  # the gray set last is in force, not the red before it
