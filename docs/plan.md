@@ -139,6 +139,10 @@ Desktop verification for messages added while working (#1101) covers copying one
     `measure_picture` now gives them, and a label written one `<text>` per line is one text box
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
+  - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
+    0.55. 086 stays near 0.45: the request names categories (人员薪酬, 交通...) that the workbook
+    does not have, the agent charts those, and the checker wants the workbook's own
+    (`docs/log/2026-11-30-xlsx-pie-labels.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
