@@ -729,6 +729,7 @@ def apply_running_text(writer: Any, chosen: list[int], text: str, first: int) ->
         raise ValueError("text is empty")
     if text.count(_NUMBER) > 1:
         raise ValueError("text holds {n} more than once")
+    chosen = sorted(set(chosen))  # overlapping ranges name a page once
     state = _Pages(writer, _pattern(text))
     holders = [i for i, (found, _, _) in enumerate(state.found) if found is not None]
     report: dict[str, Any] = {"text": text, "changed": [], "copied_to": [], "not_changed": {}}

@@ -527,3 +527,9 @@ def test_a_copied_label_keeps_every_graphics_state_set_before_it(tmp_path: Path)
     reader = PdfReader(str(tmp_path / "raw.pdf"))
     ops = ContentStream(reader.pages[1].get_contents(), reader).operations
     assert [str(o[0]) for o, name in ops if name == b"gs"] == ["/A1", "/B1"]
+
+
+def test_a_page_named_twice_is_renumbered_once(tmp_path: Path):
+    pages = _renumber(tmp_path, [b"BT /F1 9 Tf 280 30 Td (Page 9) Tj ET"], first=10, pages="1,1")
+
+    assert [t for t, _, _ in pages[0]] == ["Page 10"]
