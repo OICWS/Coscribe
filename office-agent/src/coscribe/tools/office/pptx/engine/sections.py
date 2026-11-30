@@ -43,6 +43,7 @@ from .compiler import (
     make_title_placeholder,
 )
 from .icons import expand_icons
+from .lines import native_lines
 from .section_format import (
     BUILD_INS,
     CANVAS,
@@ -163,6 +164,7 @@ def _compile(
     animated: list[tuple[Any, str]] = []
     for xml, build in zip(attach_relationships(slide, ctx, shapes, report), builds, strict=True):
         for i, element in enumerate(etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>")):
+            native_lines(element)
             sp_tree.append(element)
             report.shapes += 1
             if build and i == 0:

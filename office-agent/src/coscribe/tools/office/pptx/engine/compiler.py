@@ -32,6 +32,7 @@ from ...._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_e
 from ..theme import apply_cjk_font_fix
 from . import native, presets
 from .icons import expand_icons
+from .lines import native_lines
 from .template import Example, canvas, layout, open_template, renumber, start_from
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -258,6 +259,7 @@ def _compile_page(
     for xml in shapes:
         for element in etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>"):
             _drop_layout_whitespace(element)
+            native_lines(element)
             sp_tree.append(element)
             report.shapes += 1
     if background is not None:
