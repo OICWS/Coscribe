@@ -24,6 +24,16 @@ _CHART_NOTE = (
     "one. Boxes to tick go in as real check boxes linked to cells (modify_xlsx's checkboxes "
     'op), not a "□" typed into the text or a dropdown.'
 )
+# Told to add a delivery for a customer the sheet already listed, the model appended a new row
+# with a script's insert_rows, which moves cells without moving the formulas that point at them,
+# so every total below read the wrong rows.
+_ROWS_NOTE = (
+    "\n\nNew figures for something this sheet already lists (a customer, an item, a date) go "
+    "into that existing row and column, added to what is there, not into a new row. Inserting "
+    "rows with a script (openpyxl's insert_rows) leaves every formula pointing at the old rows: "
+    "keep the existing rows, formulas and totals where they are, and put a new summary on its "
+    "own sheet or below the data."
+)
 
 
 def build_spreadsheet_tools(
@@ -54,7 +64,11 @@ def build_spreadsheet_tools(
             path: file to read, relative to the workspace root
             sheet: sheet name to read; omit to read every sheet
         """
-        return cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE) + _CHART_NOTE
+        return (
+            cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE)
+            + _CHART_NOTE
+            + _ROWS_NOTE
+        )
 
     def recalc_xlsx(path: str) -> dict[str, object]:
         """Recalculate every formula in an existing Excel (.xlsx) file and

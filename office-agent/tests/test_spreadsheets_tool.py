@@ -158,3 +158,14 @@ def test_cells_only_become_numbers_when_they_are_plain_numbers(text: str, expect
 
     assert _coerce_cell(text) == expected
     assert type(_coerce_cell(text)) is type(expected)
+
+
+def test_reading_a_workbook_says_new_figures_join_the_row_already_there(tmp_path: Path) -> None:
+    """Asked to add a delivery for a customer the sheet listed, the agent inserted a new row
+    with openpyxl's insert_rows, and every total below it summed the wrong rows."""
+    tools = _tools(tmp_path)
+    _scores(tools, "report.xlsx")
+
+    text = tools["read_xlsx"](path="report.xlsx")  # type: ignore[operator]
+
+    assert "existing row" in text and "insert_rows" in text
