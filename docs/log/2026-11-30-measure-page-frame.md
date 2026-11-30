@@ -16,3 +16,5 @@ the frame itself was dropped as a ring.
 - The listings for the other picture-to-slide dev pictures (046, 051, 052, 055, 056, 057) are
   unchanged; 053's background is now white and its frame `36 1 1208 718 fill none border
   #275FAC 3.0`.
+- Live, DeepSeek Flash, 053: 0.42 and 0.30 (0.40 and 0.21 in the last two runs before). One
+  run drew the frame as an unfilled blue box; within run-to-run noise on the total.
