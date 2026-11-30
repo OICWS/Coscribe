@@ -61,6 +61,17 @@ def test_a_closing_tag_and_several_parameters_are_read_in_order() -> None:
     }
 
 
+def test_every_closing_tag_after_the_last_value_is_dropped() -> None:
+    value = (
+        f'run_python_script">\n<{_DSML} parameter name="arguments" string="false">'
+        f'{{"script": "print(1)"}}</{_DSML}parameter>\n</{_DSML}invoke>\n</{_DSML}function_calls>'
+    )
+
+    fixed = repaired_call("use_tool", {"name": value})
+
+    assert fixed == {"name": "run_python_script", "arguments": {"script": "print(1)"}}
+
+
 def test_plain_parameter_tags_without_dsml_are_read_too() -> None:
     name = 'run_python_script">\n<interface name="run_python_script">\n<parameter name="arguments">'
     name += '{"script": "print(1)"}'

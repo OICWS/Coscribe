@@ -28,7 +28,9 @@ _PARAMETER = re.compile(
     rf'(?:">)?\s*(?:{_TAG}(?:interface|invoke)\s+name="[^"]*"\s*>\s*)?'
     rf'{_TAG}parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?\s*>'
 )
-_CLOSING = re.compile(r"\s*</\s*(?:[|｜]\s*DSML\s*[|｜]\s*)?(?:parameter|invoke|interface)\s*>\s*$")
+_CLOSING = re.compile(
+    r"(?:\s*</\s*(?:[|｜]\s*DSML\s*[|｜]\s*)?(?:parameter|invoke|interface|function_calls)\s*>)+\s*$"
+)
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]+")
 
 
