@@ -18,3 +18,8 @@ checker wants 2 to 3.2 cm, and every icon check failed in every run.
   its box; a column of large letters is not.
 - On the dev pictures: 055 lists its five icons and 056 its eleven, and nothing else. 046, 051,
   052, 053 and 057 list three to ten marks each, mostly real icons, plus a few stray ones.
+- Live, DeepSeek Flash, without the dash change of #1157:
+  - 055 scored 0.49 and 0.43, against 0.41 and 0.40 before.
+  - 055's icons came out 1.3 to 2.4 cm wide instead of 0.9 to 1.4 cm, and 3 and 4 of its ten
+    icon checks passed instead of 0 or 1.
+  - 056 scored 0.55, against 0.59 in one run before.
