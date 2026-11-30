@@ -16,6 +16,18 @@ _STATE = {
     b"cs", b"CS", b"sc", b"SC", b"scn", b"SCN", b"gs",
 }  # fmt: skip
 _NUMBER = "{n}"
+_DIGIT_NAMES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+_GLYPHS = {name: str(i) for i, name in enumerate(_DIGIT_NAMES)} | {"space": " "}
+
+
+def _standard_width(base: str) -> float:
+    """A digit's width in one of the standard fonts, which a PDF may name without widths; every
+    digit of each is equally wide, so only how many there are changes a label's width."""
+    if "Courier" in base:
+        return 600.0
+    if "Times" in base:
+        return 500.0
+    return 556.0
 
 
 class _Font:
@@ -35,9 +47,13 @@ class _Font:
             self.default_width = float(descendant.get("/DW", 1000))
             self._read_cid_widths(descendant.get("/W", []))
         else:
+            if to_unicode is None:
+                self._read_encoding(font.get("/Encoding"))
             first = int(font.get("/FirstChar", 0))
             for offset, width in enumerate(font.get("/Widths", [])):
                 self.width[bytes([first + offset])] = float(width)
+            if "/Widths" not in font:
+                self.default_width = _standard_width(str(font.get("/BaseFont", "")))
         self.code = {text: code for code, text in self.text.items() if len(text) == 1}
 
     def _read_cmap(self, data: bytes) -> None:
@@ -62,6 +78,32 @@ class _Font:
                     code = (start + offset).to_bytes(size, "big")
                     self.text[code] = chr(ord(base) + offset)
                     self.code_length = size
+
+    def _read_encoding(self, encoding: Any) -> None:
+        """A simple font read through its encoding: the standard and WinAnsi encodings agree on
+        printable ASCII, and `/Differences` renames codes by glyph name."""
+        encoding = encoding.get_object() if hasattr(encoding, "get_object") else encoding
+        named = (
+            str(encoding)
+            if not hasattr(encoding, "get")
+            else str(encoding.get("/BaseEncoding", ""))
+        )
+        if named in ("", "/StandardEncoding", "/WinAnsiEncoding", "/MacRomanEncoding"):
+            for code in range(0x20, 0x7F):
+                self.text[bytes([code])] = chr(code)
+        differences = encoding.get("/Differences", []) if hasattr(encoding, "get") else []
+        code = 0
+        for item in differences:
+            if isinstance(item, int):
+                code = int(item)
+                continue
+            name = str(item).lstrip("/")
+            char = _GLYPHS.get(name) or (name if len(name) == 1 else None)
+            if char is None:
+                self.text.pop(bytes([code]), None)
+            else:
+                self.text[bytes([code])] = char
+            code += 1
 
     def _map(self, code: bytes, target: bytes) -> None:
         try:
@@ -160,13 +202,7 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
         elif name == b"TL":
             leading = float(operands[0])
         elif name in _MOVE:
-            if name == b"Tm":
-                line = [float(v) for v in operands]
-            else:
-                tx, ty = (0.0, -leading) if name == b"T*" else (float(v) for v in operands)
-                if name == b"TD":
-                    leading = -ty
-                line = _multiply([1, 0, 0, 1, tx, ty], line)
+            line, leading = _moved(name, operands, line, leading)
             mover, shown_since_move = index, False
         elif name in _SHOW:
             if name in (b"'", b'"'):
@@ -185,16 +221,30 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
                 begin=begin,
             )
             shown_since_move = True
-            decoder = fonts.get(font)
-            strings = operands[-1] if name == b"TJ" else [operands[-1]]
-            for item in strings:
-                if isinstance(item, (int, float)) or decoder is None:
-                    continue
-                for code in decoder.split(_raw(item)):
-                    run.codes.append(code)
-                    run.chars.append(decoder.text.get(code, "�"))
+            _decode(run, operands[-1] if name == b"TJ" else [operands[-1]], fonts.get(font))
             runs.append(run)
     return runs, ctms
+
+
+def _moved(
+    name: bytes, operands: list[Any], line: list[float], leading: float
+) -> tuple[list[float], float]:
+    """The line matrix and leading after a line-moving op."""
+    if name == b"Tm":
+        return [float(v) for v in operands], leading
+    tx, ty = (0.0, -leading) if name == b"T*" else (float(v) for v in operands)
+    if name == b"TD":
+        leading = -ty
+    return _multiply([1, 0, 0, 1, tx, ty], line), leading
+
+
+def _decode(run: _Run, strings: list[Any], decoder: _Font | None) -> None:
+    for item in strings:
+        if isinstance(item, (int, float)) or decoder is None:
+            continue
+        for code in decoder.split(_raw(item)):
+            run.codes.append(code)
+            run.chars.append(decoder.text.get(code, "\ufffd"))
 
 
 def _pattern(text: str) -> re.Pattern[str]:
@@ -311,16 +361,13 @@ def _renumber(
     """The label's number set to `number` in the font it is drawn in (or another subset of that
     font with the digits it lacks), kept centred where it was. Returns why it could not, "" once
     changed, None when it already showed that number."""
-    from pypdf.generic import ByteStringObject, FloatObject, NameObject
-
     if not found.digits:
         return None
     target = found.runs[found.digits[0][0]]
     if target.font not in fonts:
         return "its font could not be read"
-    wanted = str(number)
     pieces: list[tuple[str, bytes]] = []
-    for char in wanted:
+    for char in str(number):
         name = pool.pick(page, fonts, target.font, char)
         if name is None:
             return f"no subset of its font draws the digit {char}"
@@ -331,6 +378,25 @@ def _renumber(
     old_width = fonts[target.font].measure(old_codes)
     new_width = sum(fonts[name].measure([code]) for name, code in pieces)
     delta = (new_width - old_width) * target.size * target.scale
+    net = _recentre(ops, found, target, delta)
+    expand = _rewritten(ops, found, target, pieces, fonts)
+    _hold_line_start(ops, found, net, expand)
+    for index in sorted(expand, reverse=True):
+        ops[index : index + 1] = expand[index]
+    return ""
+
+
+def _rewritten(
+    ops: list[Any],
+    found: _Found,
+    target: _Run,
+    pieces: list[tuple[str, bytes]],
+    fonts: dict[str, _Font],
+) -> dict[int, list[Any]]:
+    """The ops that replace each of the label's runs: the old digits out, the new ones in the
+    target run, switching fonts where a digit comes from another subset."""
+    from pypdf.generic import ArrayObject, ByteStringObject, FloatObject, NameObject
+
     dropped: dict[int, list[int]] = {}
     for r, c in found.digits:
         dropped.setdefault(r, []).append(c)
@@ -338,14 +404,15 @@ def _renumber(
     for r, chars in dropped.items():
         run = found.runs[r]
         operands, name = ops[run.op]
+        strings = operands[-1] if name == b"TJ" else [operands[-1]]
+        decoder = fonts[run.font]
+        before = _items(strings, decoder, 0, chars[0])
+        after = _items(strings, decoder, chars[-1] + 1, len(run.codes))
         if run is not target:
-            codes = [code for i, code in enumerate(run.codes) if i not in chars]
-            data = ByteStringObject(b"".join(codes))
-            ops[run.op] = _shown(operands, name, data)
+            expand[run.op] = [_shown(operands, name, before + after)]
             continue
-        before, after = run.codes[: chars[0]], run.codes[chars[-1] + 1 :]
         size = FloatObject(run.size)
-        parts: list[Any] = [_shown(operands, name, ByteStringObject(b"".join(before)))]
+        parts: list[Any] = [_shown(operands, name, before)]
         current = run.font
         for font_name, code in pieces:
             if font_name != current:
@@ -355,9 +422,17 @@ def _renumber(
         if current != run.font:
             parts.append(([NameObject(run.font), size], b"Tf"))
         if after:
-            parts.append(([ByteStringObject(b"".join(after))], b"Tj"))
+            parts.append(([ArrayObject(after)], b"TJ"))
         expand[run.op] = parts
-    # Each line start the label owns moves by half the change, so the label keeps its centre.
+    return expand
+
+
+def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> float:
+    """Moves each line start the label owns by half the width change, along its baseline, so the
+    label keeps its centre; returns how far the line start in force after the label moved."""
+    from pypdf.generic import FloatObject
+
+    net = 0.0
     seen_target = False
     for run in found.runs:
         seen_target = seen_target or run is target
@@ -368,22 +443,67 @@ def _renumber(
         if name in (b"Td", b"TD"):
             moved = FloatObject(float(operands[0]) + shift / run.scale)
             ops[run.mover] = ([moved, operands[1]], name)
+            net += shift
         elif name == b"Tm":
             values = list(operands)
-            values[4] = FloatObject(float(values[4]) + shift / run.ctm_scale)
+            a, b = float(values[0]), float(values[1])
+            length = (a * a + b * b) ** 0.5 or 1.0
+            along = shift / run.ctm_scale / length
+            values[4] = FloatObject(float(values[4]) + along * a)
+            values[5] = FloatObject(float(values[5]) + along * b)
             ops[run.mover] = (values, name)
-    for index in sorted(expand, reverse=True):
-        ops[index : index + 1] = expand[index]
-    return ""
+            net = shift
+    return net
 
 
-def _shown(operands: list[Any], name: bytes, data: Any) -> tuple[list[Any], bytes]:
-    """The text-showing op `name` with `data` as all it shows."""
-    from pypdf.generic import ArrayObject
+def _hold_line_start(
+    ops: list[Any], found: _Found, net: float, expand: dict[int, list[Any]]
+) -> None:
+    """Text after the label in the same text object that is placed relative to the line start
+    would move with the label's shifted line start; a move back just before it keeps it put."""
+    from pypdf.generic import FloatObject
+
+    if not net:
+        return
+    last = found.runs[-1]
+    for index in range(last.op + 1, len(ops)):
+        name = ops[index][1]
+        if name in (b"ET", b"Tm"):
+            return
+        if name in (b"Td", b"TD", b"T*", b"'", b'"'):
+            back = ([FloatObject(-net / last.scale), FloatObject(0)], b"Td")
+            expand[index] = [back, ops[index]]
+            return
+
+
+def _items(strings: list[Any], decoder: _Font, low: int, high: int) -> list[Any]:
+    """The codes `low` to `high` of what a text-showing op shows, with the spacing numbers of a
+    TJ array that stand among or at either end of them."""
+    from pypdf.generic import ByteStringObject
+
+    out: list[Any] = []
+    position = 0
+    for item in strings:
+        if isinstance(item, (int, float)):
+            if low <= position <= high:
+                out.append(item)
+            continue
+        codes = decoder.split(_raw(item))
+        kept = [code for i, code in enumerate(codes, start=position) if low <= i < high]
+        position += len(codes)
+        if kept:
+            out.append(ByteStringObject(b"".join(kept)))
+    return out
+
+
+def _shown(operands: list[Any], name: bytes, items: list[Any]) -> tuple[list[Any], bytes]:
+    """The text-showing op `name` with `items` as all it shows."""
+    from pypdf.generic import ArrayObject, ByteStringObject
 
     if name == b"TJ":
-        return [ArrayObject([data])], name
-    return [*operands[:-1], data], name
+        return [ArrayObject(items)], name
+    data = b"".join(bytes(i) for i in items if not isinstance(i, (int, float)))
+    return [*operands[:-1], ByteStringObject(data)], name
 
 
 _MARKS = {b"BMC", b"BDC", b"EMC", b"MP", b"DP"}
@@ -442,12 +562,16 @@ def _copy_resources(block: list[Any], source: Any, target: Any) -> list[Any]:
     renamed: dict[tuple[str, str], str] = {}
     for operands, name in block:
         kind = _RESOURCE_OF.get(name)
-        if kind is None or not operands or str(operands[0]) not in have.get(kind, {}):
+        source_bucket = have.get(kind) if kind is not None else None
+        if kind is None or source_bucket is None or not operands:
+            continue
+        source_bucket = source_bucket.get_object()
+        if str(operands[0]) not in source_bucket:
             continue
         key = str(operands[0])
         if (kind, key) in renamed:
             continue
-        value = have[kind].raw_get(key)
+        value = source_bucket.raw_get(key)
         bucket = into.get(kind)
         if bucket is None:
             bucket = DictionaryObject()
@@ -474,73 +598,84 @@ def _height(page: Any) -> float:
     return float(box.top) + float(box.bottom)
 
 
+class _Pages:
+    """Each page's content stream and where the label is on it, read again after a change."""
+
+    def __init__(self, writer: Any, pattern: re.Pattern[str]) -> None:
+        from pypdf.generic import ContentStream
+
+        self.writer, self.pattern = writer, pattern
+        self.pages = list(writer.pages)
+        self.streams: list[Any] = []
+        for page in self.pages:
+            contents = page.get_contents()
+            self.streams.append(ContentStream(contents, writer) if contents is not None else None)
+        self.found = [self.find(i) for i in range(len(self.pages))]
+
+    def find(self, index: int) -> tuple[_Found | None, list[list[float]], dict[str, _Font]]:
+        stream = self.streams[index]
+        if stream is None:
+            return None, [], {}
+        fonts = _fonts_of(self.pages[index])
+        runs, ctms = _runs(stream.operations, fonts)
+        return _find(runs, self.pattern, _height(self.pages[index])), ctms, fonts
+
+    def copy(self, source: int, index: int) -> tuple[bool, str]:
+        """The label copied from page `source` onto page `index`: whether it was, and why it
+        can't be found there after, or why it wasn't."""
+        from pypdf.generic import ContentStream
+
+        s_found, s_ctms, _ = self.found[source]
+        assert s_found is not None
+        block = _block(self.streams[source].operations, s_found, s_ctms)
+        if block is None:
+            return False, f"page {source + 1} draws it in pieces"
+        block = _copy_resources(block, self.pages[source], self.pages[index])
+        if self.streams[index] is None:
+            self.streams[index] = ContentStream(None, self.writer)
+        stream = self.streams[index]
+        stream.operations = [([], b"q"), *stream.operations, ([], b"Q"), *block]
+        self.pages[index].replace_contents(stream)
+        self.found[index] = self.find(index)
+        return True, "" if self.found[index][0] is not None else "the copy could not be read back"
+
+
 def apply_running_text(writer: Any, chosen: list[int], text: str, first: int) -> dict[str, Any]:
     """`text` on each chosen page (0-based) found and, where it holds `{n}`, set to that page's
     number (`first` for page 1); a chosen page that lacks it gets the nearest page's copy."""
-    from pypdf.generic import ContentStream
-
     if not text.strip():
         raise ValueError("text is empty")
     if text.count(_NUMBER) > 1:
         raise ValueError("text holds {n} more than once")
-    pattern = _pattern(text)
-    pages = list(writer.pages)
-    streams: list[Any] = []
-    for page in pages:
-        contents = page.get_contents()
-        streams.append(ContentStream(contents, writer) if contents is not None else None)
-
-    def find(index: int) -> tuple[_Found | None, list[list[float]], dict[str, _Font]]:
-        stream = streams[index]
-        if stream is None:
-            return None, [], {}
-        fonts = _fonts_of(pages[index])
-        runs, ctms = _runs(stream.operations, fonts)
-        return _find(runs, pattern, _height(pages[index])), ctms, fonts
-
-    pool = _FontPool(pages)
-    found_on = {i: find(i) for i in range(len(pages))}
-    holders = [i for i, (found, _, _) in found_on.items() if found is not None]
+    state = _Pages(writer, _pattern(text))
+    holders = [i for i, (found, _, _) in enumerate(state.found) if found is not None]
     report: dict[str, Any] = {"text": text, "changed": [], "copied_to": [], "not_changed": {}}
     if not holders:
         report["not_changed"] = {"all": "no page draws this text"}
         return report
-    for index in chosen:
-        found, _, _ = found_on[index]
-        if found is None:
-            source = min(holders, key=lambda h: (abs(h - index), h < index))
-            s_found, s_ctms, _ = found_on[source]
-            assert s_found is not None
-            block = _block(streams[source].operations, s_found, s_ctms)
-            if block is None:
-                report["not_changed"][index + 1] = f"page {source + 1} draws it in pieces"
-                continue
-            block = _copy_resources(block, pages[source], pages[index])
-            stream = streams[index]
-            if stream is None:
-                stream = ContentStream(None, writer)
-                streams[index] = stream
-            stream.operations = [([], b"q"), *stream.operations, ([], b"Q"), *block]
-            found_on[index] = find(index)
+    # Every copy is made before any page is renumbered, so a copy reads its source as it was.
+    for index in [i for i in chosen if state.found[i][0] is None]:
+        source = min(holders, key=lambda h: (abs(h - index), h < index))
+        copied, missing = state.copy(source, index)
+        if copied:
             report["copied_to"].append(index + 1)
-            found = found_on[index][0]
-            if found is None:
-                report["not_changed"][index + 1] = "the copy could not be read back"
-                continue
-        if _NUMBER not in text:
+        if missing:
+            report["not_changed"][index + 1] = missing
+    if _NUMBER not in text:
+        return report
+    pool = _FontPool(state.pages)
+    for index in chosen:
+        found, _, fonts = state.found[index]
+        if found is None:
             continue
-        operations = streams[index].operations
-        why = _renumber(operations, found, pages[index], found_on[index][2], pool, index + first)
-        if why is None:
-            continue
+        operations = state.streams[index].operations
+        why = _renumber(operations, found, state.pages[index], fonts, pool, index + first)
         if why:
             report["not_changed"][index + 1] = why
-            continue
-        streams[index].operations = operations
-        pages[index].replace_contents(streams[index])
-        report["changed"].append(index + 1)
-    for index in report["copied_to"]:
-        pages[index - 1].replace_contents(streams[index - 1])
+        elif why == "":
+            state.streams[index].operations = operations
+            state.pages[index].replace_contents(state.streams[index])
+            report["changed"].append(index + 1)
     return report
 
 

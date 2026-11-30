@@ -221,3 +221,89 @@ def test_an_insert_that_leaves_the_labels_out_of_order_says_how_to_renumber(tmp_
 
     assert '{"op": "running_text", "text": "Page {n}"}' in told["note"]
     assert "note" not in renumbered and "note" not in unmoved
+
+
+def _raw_pages(path: Path, streams: list[bytes], indirect_fonts: bool = False) -> None:
+    """Pages drawn by the given content streams in the standard Helvetica, named /F1 with no
+    ToUnicode map and no widths, as a plain PDF maker writes it."""
+    writer = PdfWriter()
+    font = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+                NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+            }
+        )
+    )
+    for data in streams:
+        page = writer.add_blank_page(595, 842)
+        fonts: Any = DictionaryObject({NameObject("/F1"): font})
+        if indirect_fonts:
+            fonts = writer._add_object(fonts)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+        stream = StreamObject()
+        stream.set_data(data)
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    with path.open("wb") as handle:
+        writer.write(handle)
+
+
+def _renumber(tmp_path: Path, streams: list[bytes], **op: Any) -> list[Any]:
+    _raw_pages(tmp_path / "raw.pdf", streams)
+    _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", **op}]
+    )
+    return _lines(tmp_path / "raw.pdf")
+
+
+def test_a_plain_standard_font_without_a_unicode_map_is_read_and_renumbered(tmp_path: Path):
+    pages = _renumber(tmp_path, [b"BT /F1 9 Tf 280 30 Td (Page 1) Tj ET"], first=9)
+
+    assert [t for t, _, _ in pages[0]] == ["Page 9"]
+
+
+def test_text_placed_after_the_label_from_its_line_start_stays_put(tmp_path: Path):
+    before = b"BT /F1 9 Tf 100 30 Td (Page 9) Tj 0 100 Td (Body) Tj ET"
+    pages = _renumber(tmp_path, [before], first=10)
+
+    assert [(t, x) for t, x, _ in pages[0]] == [
+        ("Page 10", round(100 - 0.556 * 9 / 2, 1)),
+        ("Body", 100),
+    ]
+
+
+def test_spacing_inside_a_tj_array_survives_the_new_number(tmp_path: Path):
+    pages = _renumber(
+        tmp_path, [b"BT /F1 9 Tf 100 30 Td [(Page) -500 (9) 0 ( end)] TJ ET"], first=7
+    )
+
+    content = PdfReader(str(tmp_path / "raw.pdf")).pages[0].get_contents()
+    assert content is not None and b"-500" in content.get_data()
+    assert "".join(t for t, _, _ in pages[0]).replace(" ", "") == "Page7end"
+
+
+def test_a_rotated_label_stays_centred_along_its_own_baseline(tmp_path: Path):
+    pages = _renumber(tmp_path, [b"BT /F1 9 Tf 0 1 -1 0 100 30 Tm (Page 9) Tj ET"], first=10)
+
+    [(text, x, y)] = pages[0]
+    assert text == "Page 10" and x == 100
+    assert abs((30 - y) - 0.556 * 9 / 2) < 0.05
+
+
+def test_a_copy_reads_its_source_before_the_source_is_renumbered(tmp_path: Path):
+    _raw_pages(
+        tmp_path / "raw.pdf", [b"BT /F1 9 Tf 280 30 Td (Page 1) Tj ET", b""], indirect_fonts=True
+    )
+
+    report = _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 10}]
+    )
+
+    assert report["running_text"][0]["copied_to"] == [2]
+    assert report["running_text"][0]["not_changed"] == {}
+    assert [[t for t, _, _ in page] for page in _lines(tmp_path / "raw.pdf")] == [
+        ["Page 10"],
+        ["Page 11"],
+    ]

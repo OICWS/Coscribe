@@ -10,6 +10,10 @@ place: the numbers are single glyph codes of font subsets, and one subset has on
   draws in each page's content stream, rewrites `{n}` to the page's number in the page's own font
   codes (a digit a subset lacks comes from another subset of the same font), keeps the label
   centred, and copies the line onto a page that lacks it with its transformation, colour and font.
+- A simple font without a ToUnicode map (a standard font such as Helvetica) is read through its
+  encoding; a TJ array's spacing survives the new number; a rotated label moves along its own
+  baseline; text placed after the label from its line start stays where it was; and every copy
+  is made before any page is renumbered, so a copy reads its source as it was.
 - After pages go in, out or move, `modify_pdf`'s report names the label the pages draw and the
   op that renumbers it.
 - The tool's docstring says a contents page goes after the cover and lists the numbers the pages

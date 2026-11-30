@@ -26,7 +26,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `modify_pdf` writes to a temporary file next to the target and replaces it only when every op
   succeeded, so a refused op leaves the file as it was.
 - `running_text` changes only the label's own text-showing ops and the line starts that place
-  them; a digit a font subset lacks comes from another subset of the same font, never from a
+  them, and moves the line start back before text placed after it in the same text object; a digit a font subset lacks comes from another subset of the same font, never from a
   different font, and a page it cannot change is named in the report, not drawn over.
 
 ## Tests
