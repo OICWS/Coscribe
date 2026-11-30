@@ -203,3 +203,21 @@ def test_text_no_page_draws_is_reported_not_invented(tmp_path: Path):
         ["Page 1"],
         ["Page 2"],
     ]
+
+
+def test_an_insert_that_leaves_the_labels_out_of_order_says_how_to_renumber(tmp_path: Path):
+    _book(tmp_path / "book.pdf", 3)
+    _cover(tmp_path / "toc.pdf", "Contents")
+    tools = _tools(tmp_path)
+    insert = {"op": "insert", "from": "toc.pdf", "at": 2}
+
+    told = tools["modify_pdf"](path="book.pdf", ops=[insert], save_as="a.pdf")
+    renumbered = tools["modify_pdf"](
+        path="book.pdf", ops=[insert, {"op": "running_text", "text": "Page {n}"}], save_as="b.pdf"
+    )
+    unmoved = tools["modify_pdf"](
+        path="book.pdf", ops=[{"op": "properties", "title": "Guide"}], save_as="c.pdf"
+    )
+
+    assert '{"op": "running_text", "text": "Page {n}"}' in told["note"]
+    assert "note" not in renumbered and "note" not in unmoved

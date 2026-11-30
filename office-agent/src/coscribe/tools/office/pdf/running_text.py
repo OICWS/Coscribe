@@ -542,3 +542,34 @@ def apply_running_text(writer: Any, chosen: list[int], text: str, first: int) ->
     for index in report["copied_to"]:
         pages[index - 1].replace_contents(streams[index - 1])
     return report
+
+
+def page_label(writer: Any) -> str | None:
+    """How the document labels its page numbers ("第 {n} 页", "Page {n}"), when most pages draw
+    their own number in the same words near the top or bottom edge."""
+    from pypdf.generic import ContentStream
+
+    seen: dict[str, int] = {}
+    pages = list(writer.pages)
+    for index, page in enumerate(pages):
+        contents = page.get_contents()
+        if contents is None:
+            continue
+        runs, _ = _runs(ContentStream(contents, writer).operations, _fonts_of(page))
+        height = _height(page)
+        lines: dict[int, str] = {}
+        for run in runs:
+            if 0.1 * height < run.y < 0.9 * height:
+                continue
+            key = round(run.y)
+            lines[key] = lines.get(key, "") + "".join(run.chars)
+        number = re.compile(rf"(?<!\d){index + 1}(?!\d)")
+        for text in lines.values():
+            words = " ".join(text.split())
+            if len(words) <= 40 and len(number.findall(words)) == 1:
+                label = number.sub(_NUMBER, words)
+                seen[label] = seen.get(label, 0) + 1
+    if not seen:
+        return None
+    label, count = max(seen.items(), key=lambda item: item[1])
+    return label if count >= 2 and count * 2 >= len(pages) else None

@@ -8,7 +8,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from .running_text import apply_running_text
+from .running_text import apply_running_text, page_label
 
 _PROPERTIES = {
     "title": "/Title",
@@ -146,6 +146,12 @@ def apply_edits(
 
     writer = PdfWriter(clone_from=PdfReader(str(source)))
     order: list[Any] = list(writer.pages)
+    before = [id(page) for page in order]
+    moves = any(op.get("op") in ("insert", "delete", "move") for op in ops)
+    renumbered = any(
+        "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
+    )
+    label = page_label(writer) if moves and not renumbered else None
     # Running text is found on the pages as they end up, so it waits for the page changes.
     running: list[tuple[int, dict[str, Any]]] = []
     for index, op in enumerate(ops):
@@ -201,6 +207,14 @@ def apply_edits(
             )
         except ValueError as exc:
             raise ValueError(f"ops[{index}] (running_text): {exc}") from None
+    note = ""
+    if label and [id(page) for page in order] != before[: len(order)]:
+        note = (
+            f'Pages draw their numbers as "{label}", and pages went in, out or moved, so those '
+            f'numbers no longer match where the pages are: add {{"op": "running_text", "text": '
+            f'"{label}"}} to renumber them (a page put in gets the label too), and count a '
+            "contents page's numbers the same way. Leave them only if the person asked to."
+        )
     repaired = repair_text(writer)
     with target.open("wb") as handle:
         writer.write(handle)
@@ -210,4 +224,5 @@ def apply_edits(
         "properties": {k: str(info[v]) for k, v in _PROPERTIES.items() if info.get(v)},
         "fonts_whose_text_was_repaired": repaired,
         **({"running_text": texts} if texts else {}),
+        **({"note": note} if note else {}),
     }
