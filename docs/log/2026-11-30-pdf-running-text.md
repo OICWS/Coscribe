@@ -17,6 +17,9 @@ place: the numbers are single glyph codes of font subsets, and one subset has on
 - The font, leading, horizontal scale and character spacing a `q` saves come back at its `Q`; a
   label's width change counts its horizontal scale and character spacing; and a relative line
   start inside a label moves only by what its earlier one has not moved it already.
+- A label is looked for only in the top or bottom 15% of a page, so a body that names it ("see
+  Page 9") is not taken for it; a label drawn in one op after other text keeps its line start,
+  so that text stays put.
 - After pages go in, out or move, `modify_pdf`'s report names the label the pages draw and the
   op that renumbers it.
 - The tool's docstring says a contents page goes after the cover and lists the numbers the pages

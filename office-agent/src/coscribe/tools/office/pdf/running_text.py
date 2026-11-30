@@ -16,8 +16,14 @@ _STATE = {
     b"cs", b"CS", b"sc", b"SC", b"scn", b"SCN", b"gs",
 }  # fmt: skip
 _NUMBER = "{n}"
+# A running header or footer sits in the top or bottom 15% of the page, outside the body.
+_MARGIN = 0.35
 _DIGIT_NAMES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 _GLYPHS = {name: str(i) for i, name in enumerate(_DIGIT_NAMES)} | {"space": " "}
+
+
+def _resolved(value: Any) -> Any:
+    return value.get_object() if hasattr(value, "get_object") else value
 
 
 def _standard_width(base: str) -> float:
@@ -45,12 +51,12 @@ class _Font:
             self.code_length = 2
             descendant = font["/DescendantFonts"][0].get_object()
             self.default_width = float(descendant.get("/DW", 1000))
-            self._read_cid_widths(descendant.get("/W", []))
+            self._read_cid_widths(_resolved(descendant.get("/W", [])))
         else:
             if to_unicode is None:
                 self._read_encoding(font.get("/Encoding"))
             first = int(font.get("/FirstChar", 0))
-            for offset, width in enumerate(font.get("/Widths", [])):
+            for offset, width in enumerate(_resolved(font.get("/Widths", []))):
                 self.width[bytes([first + offset])] = float(width)
             if "/Widths" not in font:
                 self.default_width = _standard_width(str(font.get("/BaseFont", "")))
@@ -286,10 +292,13 @@ def _pattern(text: str) -> re.Pattern[str]:
 class _Found:
     runs: list[_Run]
     digits: list[tuple[int, int]]  # (index into runs, char index) of each digit of the number
+    # False when the label's first op shows other text before it, whose place its line start sets.
+    owns_start: bool = True
 
 
 def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found | None:
-    """The match nearest the top or bottom edge: a label, not the same words in the body."""
+    """The match nearest the top or bottom edge, within the page's margins: a label, not the
+    same words in the body."""
     joined, where = "", []
     for r_index, run in enumerate(runs):
         for c_index, char in enumerate(run.chars):
@@ -305,8 +314,12 @@ def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found |
         if match.groups():
             digits = [(local[r], c) for r, c in where[match.start(1) : match.end(1)]]
         edge = abs(runs[used[0]].y - height / 2)
+        if edge < _MARGIN * height:
+            continue
+        first_run, first_char = where[match.start()]
+        owns = not "".join(runs[first_run].chars[:first_char]).strip()
         if best is None or edge > best[0]:
-            best = (edge, _Found([runs[i] for i in used], digits))
+            best = (edge, _Found([runs[i] for i in used], digits, owns))
     return best[1] if best else None
 
 
@@ -403,7 +416,7 @@ def _renumber(
     added = len(pieces) - len(old_codes)
     width = (new_width - old_width) * target.size + added * target.spacing
     delta = width * target.hscale * target.scale
-    net = _recentre(ops, found, target, delta)
+    net = _recentre(ops, found, target, delta) if found.owns_start else 0.0
     expand = _rewritten(ops, found, target, pieces, fonts)
     _hold_line_start(ops, found, net, expand)
     for index in sorted(expand, reverse=True):

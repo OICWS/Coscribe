@@ -352,3 +352,39 @@ def test_a_horizontally_squeezed_label_moves_by_its_squeezed_width(tmp_path: Pat
     [(text, x, _)] = pages[0]
     assert text == "Page 10"
     assert abs((100 - x) - 0.556 * 9 * 0.5 / 2) < 0.05
+
+
+def test_text_drawn_in_the_same_op_before_the_label_keeps_its_place(tmp_path: Path):
+    stream = b"BT /F1 9 Tf 100 30 Td [(Confidential) -2000 (Page 9)] TJ ET"
+    pages = _renumber(tmp_path, [stream], first=10)
+
+    assert [(t, x) for t, x, _ in pages[0]] == [("Confidential Page 10", 100)]
+
+
+def test_a_font_whose_widths_are_an_indirect_array_is_read(tmp_path: Path):
+    _raw_pages(tmp_path / "raw.pdf", [b"BT /F1 9 Tf 100 30 Td (Page 1) Tj ET"])
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "raw.pdf")))
+    font = writer.pages[0]["/Resources"]["/Font"]["/F1"].get_object()
+    font[NameObject("/FirstChar")] = NumberObject(0x20)
+    font[NameObject("/Widths")] = writer._add_object(ArrayObject([NumberObject(556)] * 95))
+    with (tmp_path / "raw.pdf").open("wb") as handle:
+        writer.write(handle)
+
+    _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 10}]
+    )
+
+    assert [t for t, _, _ in _lines(tmp_path / "raw.pdf")[0]] == ["Page 10"]
+
+
+def test_a_page_that_names_the_label_only_in_its_body_gets_the_footer(tmp_path: Path):
+    footer = b"BT /F1 9 Tf 280 30 Td (Page 1) Tj ET"
+    body = b"BT /F1 9 Tf 60 500 Td (See Page 1) Tj ET"
+    _raw_pages(tmp_path / "raw.pdf", [footer, body])
+
+    report = _tools(tmp_path)["modify_pdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}]
+    )
+
+    assert report["running_text"][0]["copied_to"] == [2]
+    assert sorted(t for t, _, _ in _lines(tmp_path / "raw.pdf")[1]) == ["Page 2", "See Page 1"]
