@@ -350,13 +350,39 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-async def run_all(tasks: list[ExternalTask], args: argparse.Namespace) -> list[dict[str, Any]]:
+async def _in_child(task: ExternalTask, task_id: str, argv: list[str]) -> dict[str, Any]:
+    """One task in a process of its own. The agent's memory grows by about 1 GB a task and is not
+    given back while the run lasts, so a full pass in one process was killed for memory halfway;
+    a child ends with its task, and one killed loses only that task."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "evals.external", *argv, "--tasks", task_id, "--child",
+        stdout=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    stdout, _ = await process.communicate()
+    lines = stdout.decode("utf-8", "replace").strip().splitlines()
+    if process.returncode == 0 and lines:
+        return dict(json.loads(lines[-1]))
+    return {
+        "task": task.name,
+        "status": "error",
+        "error": f"the task's process exited with {process.returncode}",
+        "score_fraction": None,
+        "cost": None,
+        "wall_seconds": None,
+        "model_calls": None,
+    }
+
+
+async def run_all(
+    tasks: list[tuple[str, ExternalTask]], args: argparse.Namespace, argv: list[str]
+) -> list[dict[str, Any]]:
+    """Each task by its id on the command line, in a child process of its own."""
     gate = asyncio.Semaphore(args.jobs)
 
-    async def one(task: ExternalTask) -> dict[str, Any]:
+    async def one(task_id: str, task: ExternalTask) -> dict[str, Any]:
         async with gate:
             print(f"start {task.name}", flush=True)
-            row = await run_one(task, args.out, args)
+            row = await _in_child(task, task_id, argv)
             print(
                 f"done  {task.name}: {row['status']}, score {row['score_fraction']}, "
                 f"cost {row['cost']}, {row['wall_seconds']} s",
@@ -364,7 +390,21 @@ async def run_all(tasks: list[ExternalTask], args: argparse.Namespace) -> list[d
             )
             return row
 
-    return list(await asyncio.gather(*(one(t) for t in tasks)))
+    return list(await asyncio.gather(*(one(i, t) for i, t in tasks)))
+
+
+def _without_tasks(argv: list[str]) -> list[str]:
+    """The run's own arguments, minus `--tasks`, for a child that is given one task."""
+    kept: list[str] = []
+    skip = False
+    for item in argv:
+        if skip:
+            skip = False
+        elif item == "--tasks":
+            skip = True
+        elif not item.startswith("--tasks="):
+            kept.append(item)
+    return kept
 
 
 SPLITS = Path(__file__).with_name("external_splits.json")
@@ -396,6 +436,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--grader-python", default=sys.executable, help="the interpreter the checker runs in"
     )
+    parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
     wanted = split_tasks(args.bench, args.tasks)
     if args.bench == "officeval":
@@ -407,8 +449,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         tasks = spreadsheet_tasks(args.data, args.grader, wanted, args.grader_python)
     args.out.mkdir(parents=True, exist_ok=True)
-    with base.measured_models():
-        rows = asyncio.run(run_all(tasks, args))
+    if args.child:
+        with base.measured_models():
+            (row,) = (asyncio.run(run_one(task, args.out, args)) for task in tasks)
+        print(json.dumps(row, ensure_ascii=False))
+        return 0
+    rows = asyncio.run(run_all(list(zip(wanted, tasks, strict=True)), args, _without_tasks(argv)))
     summary = summarize(rows)
     (args.out / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), "utf-8"
