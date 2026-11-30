@@ -14,13 +14,15 @@ _LARGE = (
 )
 # Asked to "draw" a chart of a workbook's data, the model reached for a plotting script and
 # handed back a picture in a new document; at the moment it has the data in hand it hears that
-# the chart belongs in this workbook, editable and tied to the cells.
+# the chart belongs in this workbook, editable and tied to the cells. Asked for boxes to tick,
+# it typed "□" or built a dropdown, not knowing a real check box was one op away.
 _CHART_NOTE = (
     "\n\nA chart or graph of this data goes into this workbook as a native Excel chart "
     "(modify_xlsx's chart op: column, bar, line, pie, pie of pie, area, scatter, with axis "
     'ranges, reference lines, point labels and fonts; the "Excel Spreadsheets" skill shows how), '
     "not a picture drawn by a script or a copy in another file, unless the person asked for "
-    "one."
+    "one. Boxes to tick go in as real check boxes linked to cells (modify_xlsx's checkboxes "
+    'op), not a "□" typed into the text or a dropdown.'
 )
 
 
@@ -37,11 +39,8 @@ def build_spreadsheet_tools(
         root, state_dir=state_dir, extra_readable=extra_readable, extra_writable=extra_writable
     )
 
-    # `Optional[str]`, not `str | None`: aisuite's Tools.__infer_from_signature
-    # only unwraps typing.Optional (checks `get_origin(t) is Union`), and PEP
-    # 604 `X | None` has origin `types.UnionType` instead -- it slips through
-    # unwrapped and gets serialized as the literal string "str | None" for
-    # the "type" field, which Gemini's strict OpenAPI-subset schema rejects.
+    # `Optional[str]`, not `str | None`: aisuite unwraps only typing.Optional and writes a PEP 604
+    # union as the type "str | None", which Gemini's strict OpenAPI-subset schema rejects.
     def read_xlsx(path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
         """Read an Excel (.xlsx) file under the workspace as markdown tables.
 
@@ -153,6 +152,9 @@ def build_spreadsheet_tools(
           "source": "=Lists!A1:A5", "message"?}
         - {"op": "print", "sheet", "landscape"?, "fit_width"?: 1, "repeat_rows"?: "1:1", "area"?}
         - {"op": "name", "name", "ref": "Sheet1!$B$2:$B$9"}, {"op": "delete_chart", "sheet", "at"?}
+        - {"op": "checkboxes", "sheet", "range": "B5:C68", "link": "H5" or "Help!A2", "checked"?,
+          "empty_cells"?}: a clickable check box in each cell with text (row by row, left to
+          right), each linked to the next cell down from `link`, which holds TRUE or FALSE.
 
         Returns `recalc` and `findings`, and keeps a user's workbook as write_xlsx_cells does.
 

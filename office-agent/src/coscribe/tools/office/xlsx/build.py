@@ -6,6 +6,7 @@ formula's value into the file, so every viewer shows numbers and the checks read
 
 from __future__ import annotations
 
+import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from .column_layout import explicit_width_starts, widen_after_recalc, widen_for_
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
 from .findings import Written, check
+from .form_controls import SheetControls, carry, plan, put
 from .guard import copy_path, inventory, load_watching, losses
 
 _RESULTS_LISTED = 40
@@ -51,6 +53,30 @@ def _save(workbook: Any, path: Path) -> Path:
     temporary = path.with_name(f".~{path.stem}.coscribe{path.suffix}")
     workbook.save(str(temporary))
     return temporary
+
+
+def _controls(path: Path) -> tuple[dict[str, SheetControls], list[str]]:
+    if not path.exists():
+        return {}, []
+    with zipfile.ZipFile(path) as archive:
+        return carry({name: archive.read(name) for name in archive.namelist()})
+
+
+def _put_controls(temporary: Path, workbook: Any, controls: dict[str, SheetControls]) -> None:
+    """The checkboxes openpyxl did not write, put back into the saved file."""
+    kept = {name: c for name, c in controls.items() if name in workbook.sheetnames and c.boxes}
+    if not kept:
+        return
+    with zipfile.ZipFile(temporary) as archive:
+        infos = archive.infolist()
+        entries = {info.filename: archive.read(info.filename) for info in infos}
+    for name, sheet_controls in kept.items():
+        put(entries, name, sheet_controls)
+    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+        for info in infos:
+            archive.writestr(info, entries.pop(info.filename))
+        for name, data in entries.items():
+            archive.writestr(name, data)
 
 
 def _place(temporary: Path, path: Path, existed: bool, lost: list[str]) -> Path:
@@ -99,6 +125,7 @@ def _finish(
     written: Written,
     deleted: bool,
     removed: Counter[str] | None = None,
+    controls: tuple[dict[str, SheetControls], list[str]] | None = None,
 ) -> dict[str, Any]:
     from openpyxl import load_workbook
 
@@ -106,11 +133,17 @@ def _finish(
     before = inventory(path) if existed else None
     temporary = _save(workbook, path)
     try:
+        carried, refused = controls if controls is not None else _controls(path)
+        _put_controls(temporary, workbook, carried)
         lost = (
             []
             if before is None
             else losses(before, inventory(temporary), dropped, deleted, removed)
         )
+        # Checkboxes added to another sheet would hide, in the part count, the controls this
+        # file could not carry; those are named here so the original is still kept.
+        if refused and not any("form controls" in item for item in lost):
+            lost.append(f"form controls on {', '.join(refused)}")
         target = _place(temporary, path, existed, lost)
     finally:
         temporary.unlink(missing_ok=True)
@@ -164,12 +197,25 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
         raise ValueError(f"{path.name} does not exist; write cells to it first")
     workbook, dropped, written = _open(path)
     drawn = _drawn(workbook)
-    apply_ops(workbook, parsed)
+    apply_ops(workbook, [op for op in parsed if op["op"] != "checkboxes"])
+    controls, refused = _controls(path)
+    for index, op in enumerate(parsed):
+        if op["op"] == "checkboxes":
+            try:
+                planned = plan(workbook, op)
+            except (ValueError, KeyError) as exc:
+                raise ValueError(f"ops[{index}] (checkboxes): {exc}") from None
+            sheet_controls = controls.setdefault(op["sheet"], SheetControls())
+            again = {(b.col, b.row) for b in planned.boxes}
+            sheet_controls.boxes = [
+                b for b in sheet_controls.boxes if (b.col, b.row) not in again
+            ] + planned.boxes
     for op in parsed:
         if op.get("sheet") in workbook.sheetnames:
             written.cells.setdefault(op["sheet"], [])
     deleted = any(op["op"] == "delete_sheet" for op in parsed)
-    return _finish(path, workbook, dropped, written, deleted, _undrawn(drawn, workbook))
+    removed = _undrawn(drawn, workbook)
+    return _finish(path, workbook, dropped, written, deleted, removed, (controls, refused))
 
 
 def _drawn(workbook: Any) -> dict[str, tuple[int, int]]:

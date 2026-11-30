@@ -83,6 +83,13 @@ refuses.
   - To redo a chart, run the `chart` op again with the same `at`: it replaces the chart there.
     `delete_chart` removes one (every chart on the sheet without `at`). A script that loads the
     workbook with openpyxl to move or clear charts loses their labels and fonts.
+- **Ticking items off** ("勾选", a box to click beside each item): `modify_xlsx`'s
+  `checkboxes` op puts a real check box in each cell with text and links each to a cell that
+  holds TRUE or FALSE, so formulas can read what is ticked. Put the link cells in a column out
+  of the way (a column right of the table, which can be hidden), never a "□" typed into the
+  text. A list of what is ticked closes up when a box is cleared with plain formulas: a
+  running count beside the links (`=IF(H5,COUNTIF(H$5:H5,TRUE),"")`) and the list as
+  `=IFERROR(INDEX(B$5:B$68,MATCH(ROWS(E$5:E5),I$5:I$68,0)),"")`, no array formula.
 - **Columns** widen themselves to what they show; set a width only for a long label column.
 - **Print setup**: a report or a sheet with a chart is printed or sent as a PDF, so give it
   `{"op": "print", "sheet": ..., "landscape": true, "fit_width": 1}`, which keeps every column
