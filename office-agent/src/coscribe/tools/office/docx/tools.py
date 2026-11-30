@@ -510,10 +510,11 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
     ) -> dict[str, object]:
         """Restructure an existing Word (.docx) file in one call: add headed
         sections, lists, tables or a contents list, move a section, delete a
-        section. Everything not named is left as it is -- styles, headers,
-        pictures, charts, other tables -- unlike `write_docx`, which rebuilds
-        the whole file. Use this rather than a script for any change to a
-        document's structure; use `replace_docx_text` for wording.
+        section, join a table split in two. Everything not named is left as
+        it is -- styles, headers, pictures, charts, other tables -- unlike
+        `write_docx`, which rebuilds the whole file. Use this rather than a
+        script for any change to a document's structure; use
+        `replace_docx_text` for wording.
 
         `operations` run in order, each a dict with an `op`:
 
@@ -526,6 +527,11 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
           heading and everything under it, up to the next heading of the same
           or a higher level.
         - `{"op": "delete_section", "section": "<heading>"}`.
+        - `{"op": "join_tables", "table": "<text in a cell>"}`: the table
+          holding that text and the table right after it become one table
+          (a table the document shows in two pieces, the second often
+          floating beside a picture). Empty paragraphs between them go; the
+          rows keep their cells' widths on one grid of both tables' columns.
 
         `<place>` is exactly one of `"after": "<paragraph text>"`,
         `"before": "<paragraph text>"` or `"after_section": "<heading>"`

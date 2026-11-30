@@ -130,6 +130,9 @@ Desktop verification for messages added while working (#1101) covers copying one
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`).
+  - A Word table shown in two pieces: `edit_docx_structure`'s `join_tables` joins them and
+    `read_docx` names back-to-back tables; 011 went from 0 to 1.0 in one run
+    (`docs/log/2026-11-30-docx-join-tables.md`).
   - Edits outside the ask in a Word document: `read_docx` says the same; 011 had removed section
     breaks and evened margins (`docs/log/2026-11-29-docx-edit-scope.md`).
   - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and

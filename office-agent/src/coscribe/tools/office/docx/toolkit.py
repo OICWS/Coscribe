@@ -19,6 +19,7 @@ from ._structure import (
     summary,
 )
 from ._style import EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE, apply_house_style, document_language
+from ._tables import tables_in_two_pieces
 from ._xml import (
     _apply_page_setup,
     _build_comments_xml,
@@ -86,7 +87,18 @@ class DocxToolkit(WorkspaceToolkit):
             html = mammoth.convert_to_html(
                 docx_file, style_map="p[style-name='Title'] => h1:fresh"
             ).value
-        return markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()
+        text = markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()
+        from docx import Document
+
+        pieces = tables_in_two_pieces(Document(str(file_path)))
+        if pieces:
+            starts = "; ".join(f'"{start}"' for start in pieces)
+            text += (
+                f"\n\nA table follows the table above it directly (the one starting {starts}): "
+                "if they are one table shown in two pieces, edit_docx_structure's join_tables "
+                "joins them, keeping both tables' columns and what their cells hold."
+            )
+        return text
 
     @locked_by_path
     def write_docx(
