@@ -426,12 +426,14 @@ def _renumber(
     added = len(pieces) - len(old_codes)
     width = (new_width - old_width) * target.size + added * target.spacing
     delta = width * target.hscale * target.scale
-    net = _recentre(ops, found, target, delta) if found.owns_start else 0.0
+    steps: dict[int, list[Any]] = {}
+    net = _recentre(ops, found, target, delta, steps) if found.owns_start else 0.0
     last = found.runs[-1]
     end = net + (delta if target.mover == last.mover else 0.0)
     room = target.size * target.hscale * target.scale
     pull = end / room * 1000 if room else 0.0
     expand, pulled = _rewritten(ops, found, target, pieces, fonts, pull)
+    expand.update(steps)
     _hold_following_text(ops, found, net, 0.0 if pulled else end, expand)
     for index in sorted(expand, reverse=True):
         ops[index : index + 1] = expand[index]
@@ -490,9 +492,12 @@ def _rewritten(
     return expand, pulled
 
 
-def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> float:
+def _recentre(
+    ops: list[Any], found: _Found, target: _Run, delta: float, added: dict[int, list[Any]]
+) -> float:
     """Moves each line start the label owns by half the width change, along its baseline, so the
-    label keeps its centre; returns how far the line start in force after the label moved."""
+    label keeps its centre; returns how far the line start in force after the label moved. A
+    `T*`, which has no operand to change, is followed by a move (put in `added`)."""
     from pypdf.generic import FloatObject
 
     net = 0.0  # how far the line start in force has moved already
@@ -516,6 +521,10 @@ def _recentre(ops: list[Any], found: _Found, target: _Run, delta: float) -> floa
             values[4] = FloatObject(float(values[4]) + along * a)
             values[5] = FloatObject(float(values[5]) + along * b)
             ops[run.mover] = (values, name)
+            net = shift
+        elif name == b"T*":
+            step = ([FloatObject((shift - net) / run.scale), FloatObject(0)], b"Td")
+            added[run.mover] = [ops[run.mover], step]
             net = shift
     return net
 

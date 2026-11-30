@@ -533,3 +533,12 @@ def test_a_page_named_twice_is_renumbered_once(tmp_path: Path):
     pages = _renumber(tmp_path, [b"BT /F1 9 Tf 280 30 Td (Page 9) Tj ET"], first=10, pages="1,1")
 
     assert [t for t, _, _ in pages[0]] == ["Page 10"]
+
+
+def test_a_label_placed_by_a_next_line_move_stays_centred(tmp_path: Path):
+    stream = b"BT /F1 9 Tf 100 50 Td 20 TL T* (Page 9) Tj ET"
+    pages = _renumber(tmp_path, [stream], first=10)
+
+    [(text, x, y)] = pages[0]
+    assert text == "Page 10" and y == 30
+    assert abs((100 - x) - 0.556 * 9 / 2) < 0.05
