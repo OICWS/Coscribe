@@ -40,11 +40,14 @@ _SETUP_TIMEOUT = 300.0
 
 # Pre-seeded on first use so a script can read/write the same file formats
 # coscribe's own built-in tools do (openpyxl/python-docx/python-pptx/
-# pdfplumber) plus pandas for bulk tabular work, without the user having to
-# know to add these themselves first -- tools/exec/scripts.py's own docstring
+# pdfplumber, and pypdf/reportlab to change or draw a PDF page) plus pandas
+# for bulk tabular work, without the user having to know to add these
+# themselves first -- tools/exec/scripts.py's own docstring
 # promises this. Anything else the user wants is on them to add from the
 # Capabilities settings tab.
-_BASELINE_PACKAGES = ("openpyxl", "python-docx", "python-pptx", "pandas", "pdfplumber")
+_BASELINE_PACKAGES = (
+    "openpyxl", "python-docx", "python-pptx", "pandas", "pdfplumber", "pypdf", "reportlab",
+)  # fmt: skip
 
 # A plain text file (not JSON -- one value, no reason for the ceremony)
 # holding the user's manually-chosen interpreter path, when they've set

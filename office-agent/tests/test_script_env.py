@@ -128,7 +128,9 @@ def test_ensure_script_env_seeds_baseline_packages(real_state_dir: Path) -> None
     ensure_script_env(real_state_dir)
 
     names = {pkg["name"].lower() for pkg in list_packages(real_state_dir)}
-    for expected in ("openpyxl", "python-docx", "python-pptx", "pandas", "pdfplumber"):
+    for expected in (
+        "openpyxl", "python-docx", "python-pptx", "pandas", "pdfplumber", "pypdf", "reportlab",
+    ):  # fmt: skip
         assert expected in names
 
 
