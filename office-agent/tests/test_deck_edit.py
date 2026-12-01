@@ -62,6 +62,31 @@ def test_an_svg_page_reads_as_a_section_and_is_left_as_it_is(tmp_path: Path) -> 
     assert not (tmp_path / "pages" / "01.html").exists()
 
 
+def test_editing_an_svg_page_keeps_its_inherited_drawing_fill(tmp_path: Path) -> None:
+    page = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" fill="#1269AC">
+      <path id="ribbon" d="M 100 100 C 200 20 300 250 400 100 L 400 210 L 100 210 Z"/>
+      <text id="title" x="600" y="400" font-size="48">Before</text>
+    </svg>
+    """
+    deck = _deck(tmp_path, ("01.svg", page))
+    read = slide_parts(deck, 0, tmp_path)
+    drawing = next(part for part in read["parts"] if part["kind"] == "drawing")
+    assert 'fill="#1269AC"' in _picture(drawing)
+
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("Before", "After"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    updated = slide_parts(deck, 0, tmp_path)
+    drawing = next(part for part in updated["parts"] if part["kind"] == "drawing")
+    assert 'fill="#1269AC"' in _picture(drawing)
+    assert "After" in updated["source"]
+
+
 def test_a_save_writes_the_section_and_builds_the_deck(tmp_path: Path) -> None:
     deck = _deck(tmp_path, ("01.svg", COVER), ("02.html", SECTION))
     read = slide_parts(deck, 0, tmp_path)

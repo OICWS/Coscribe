@@ -20,6 +20,8 @@ indicator at normal Windows display scaling.
 
 Desktop verification for messages added while working (#1101) covers copying one after reload.
 
+Check the slide card's preview-to-edit transition in the Windows desktop app with a generated SVG deck. See [the slide card log](log/2026-12-01-stable-slide-card.md).
+
 ## Next, in order
 
 1. **A more agentic coscribe, measured** (#819), each step scored by `office-agent/evals/agentic/`.

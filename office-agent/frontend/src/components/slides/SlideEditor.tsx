@@ -79,7 +79,6 @@ export function SlideEditor({
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
   const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
   const { boxes, selected, drag, drop, point, startDrag } = input;
-
   usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), (file) => uploadSlidePicture(threadId, path, file), () => input.select(null), onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
@@ -89,7 +88,7 @@ export function SlideEditor({
     if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
     applied.current = firstPoint;
     startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
-    layerRef.current?.focus();
+    layerRef.current?.focus({ preventScroll: true });
   }, [slide.doc, firstPoint, startDrag]);
 
   useInsert(insert, slide, input.select, text.start, onInserted, focusLayer);
@@ -97,13 +96,15 @@ export function SlideEditor({
   const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
   const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
   const selectedLine = lineAt(slide.doc, selected);
+  // Retain the preview until an edit needs the live canvas.
+  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || hasMoved(drag);
   return (
     <div
       className="absolute inset-0"
       onKeyDown={(e) => (text.onKey(e), table.onKey(e))}
       onPaste={(e) => (text.onPaste(e), table.onPaste(e))}
     >
-      <div className="absolute inset-0 overflow-hidden">
+      <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
         <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ width: 1920, height: 1080, transform: `scale(${zoom})` }} />
       </div>
       <div
@@ -130,6 +131,10 @@ export function SlideEditor({
       )}
     </div>
   );
+}
+
+function hasMoved(drag: Drag | null): boolean {
+  return drag?.box.some((value, index) => Math.abs(value - drag.start[index]) >= DRAG_FROM) ?? false;
 }
 
 /** A press on the stage's own grey, beside the slide, clears the selection as a press on an empty
@@ -394,7 +399,7 @@ function useEditorInput(
       const active = document.activeElement;
       if (!active || active === document.body) layerRef.current?.focus({ preventScroll: true });
     });
-    const moved = drag.box.some((v, i) => Math.abs(v - drag.start[i]) >= DRAG_FROM);
+    const moved = hasMoved(drag);
     if (drag.fixed) {
       const rises = drag.rises;
       // Both ends on one point is no line: it goes back to where it was.
