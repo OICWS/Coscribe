@@ -92,6 +92,16 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect(page.getByLabel("Slide editor")).toBeVisible();
     // The editor loads the page before it can select what was clicked.
     await expect(page.getByLabel("Text style")).toBeVisible();
+    const drawing = page.locator("[data-slide-edit-drawing]");
+    await expect(drawing).toHaveCSS("opacity", "0");
+    expect(sources(name)).toEqual(["01-cover.svg", "02-cards.svg"]);
+
+    await page.getByRole("button", { name: "Slide 2", exact: true }).first().click();
+    await expect(page.getByLabel("Edit the slide")).toBeVisible();
+    await expect(drawing).toHaveCount(0);
+    await page.getByRole("button", { name: "Slide 1", exact: true }).first().click();
+    await page.mouse.click(title.x, title.y);
+    await expect(page.getByLabel("Text style")).toBeVisible();
   });
 
   await test.step("dragging an element saves the page as HTML", async () => {

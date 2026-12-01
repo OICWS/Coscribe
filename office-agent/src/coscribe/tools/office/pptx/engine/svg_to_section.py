@@ -220,7 +220,12 @@ class _Writer:
             f"width:{view[2] * s:g}px;height:{view[3] * s:g}px"
         )
         ident = f' id="{_attr(elem.get("id", ""))}"' if elem.get("id") else ""
-        body = _svg_markup(elem)
+        drawing = copy.deepcopy(elem)
+        # A drawing split from the page loses its inherited fill and stroke.
+        for name, value in self.ctx.inherited_styles.items():
+            if name.startswith(("fill", "stroke")) and drawing.get(name) in (None, "inherit"):
+                drawing.set(name, value)
+        body = _svg_markup(drawing)
         self.parts.append(
             f'<svg xmlns="{SVG_NS}"{ident} viewBox="{" ".join(f"{v:g}" for v in view)}" '
             f'style="{style}">{body}</svg>'

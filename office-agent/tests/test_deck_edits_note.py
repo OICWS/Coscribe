@@ -56,6 +56,7 @@ def test_the_note_names_the_deck_and_the_pages_the_user_changed_once(
     assert note.startswith("[The user changed the slides of deck.pptx in the app")
     assert "added 02-cards.html" in note and "removed 02-cards.svg" in note
     assert "pages in pages/" in note and note.endswith("]\n\n")
+    assert "load the Slides skill" in note and "rebuild the same PPTX" in note
     assert deck_edits_note([], catalog, _scope(tmp_path)) == ""  # said once
 
 

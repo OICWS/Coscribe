@@ -212,7 +212,7 @@ function SlideEditing({
   onSaved: () => void;
   onProblem: (message: string | null) => void;
 }) {
-  if (!ui.editing) {
+  if (ui.editing?.index !== ui.index) {
     return (
       <div
         aria-label="Edit the slide"
@@ -232,7 +232,7 @@ function SlideEditing({
       index={ui.index}
       zoom={zoom}
       refreshKey={refreshKey}
-      firstPoint={ui.editing.index === ui.index ? ui.editing.point : null}
+      firstPoint={ui.editing.point}
       onSaved={onSaved}
       onProblem={onProblem}
       onComment={ui.setCommentAt}
@@ -436,7 +436,7 @@ function SpeakerNotes({ notes, readOnly, onSave }: { notes: string; readOnly: bo
 
 /** Which slide, which view, and what is shown around it; the keys that change them. */
 function useSlidesUi(count: number) {
-  const [current, setCurrent] = useState(0);
+  const [current, setPage] = useState(0);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
   const [notesShown, setNotesShown] = useState(false);
@@ -452,6 +452,10 @@ function useSlidesUi(count: number) {
   const [commentAt, setCommentAt] = useState<CommentStart | null>(null);
   const [selection, setSelection] = useState<EditorSelection | null>(null);
   const index = Math.min(current, Math.max(count - 1, 0));
+  const setCurrent = (next: number) => {
+    if (next !== index) setEditing(null);
+    setPage(next);
+  };
   const go = (delta: number) => setCurrent(Math.max(0, Math.min(count - 1, index + delta)));
   const showView = (next: SlidesView) => {
     setView(next);

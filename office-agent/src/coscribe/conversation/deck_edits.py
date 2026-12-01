@@ -45,10 +45,16 @@ def _line(deck: str, found: dict[str, Any]) -> str:
         )
         if names
     ]
+    section_note = (
+        " For .html slide sections, load the Slides skill, edit the current sections and "
+        "rebuild the same PPTX from the source folder."
+        if any(name.lower().endswith(".html") for name in found["edited"] + found["added"])
+        else ""
+    )
     return (
         f"[The user changed the slides of {deck} in the app since your last turn: "
         f"{'; '.join(parts)} (pages in {_folder(deck, found['folder'])}/). Read those pages "
-        "before you change these slides, and do not rebuild them from older sources.]"
+        f"before you change these slides, and do not rebuild them from older sources.{section_note}]"
     )
 
 

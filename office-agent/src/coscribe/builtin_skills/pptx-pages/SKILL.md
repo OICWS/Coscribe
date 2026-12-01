@@ -41,12 +41,14 @@ every slide's text, tables, chart data and pictures; keep all of it, the picture
 pass the old deck in `sources` so the number check holds the new pages to it, and write the new
 deck under a new name.
 
-To revise a deck built this way, identify its original PPTX and source folder. Edit the existing
-SVG pages and build back to that same PPTX path. Apply colours, fonts and layout changes in the
-source pages whenever they can express them. Finish the source edits and rebuild before making
-any PPTX-only changes. Use the existing slide history for undo. If the user asks for a separate
-version, use a separate output name and a separate copy of the source pages so both decks stay
-editable.
+To revise a deck built this way, identify its original PPTX and list the current source folder.
+A slide the user saved in the app can now have an `.html` section instead of an `.svg` page. Read
+the files that exist now. Edit each slide in its current format (load the **Slides** skill for
+HTML sections, and keep their embedded SVG for drawings). Mixed SVG and HTML slides share
+one source folder. Build back to the same PPTX path and preserve the other source files.
+Finish the source edits and rebuild before making any PPTX-only changes. Use the existing
+slide history for undo. If the user asks for a separate version, use a separate output name
+and copy the source folder so both decks stay editable.
 
 If the builder refuses to replace the original, preserve the current PPTX. Use the
 `edit_pptx_*` tools on that same file if they can make the requested change while keeping its
