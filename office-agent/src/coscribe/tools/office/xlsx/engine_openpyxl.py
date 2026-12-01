@@ -51,46 +51,39 @@ def _check_value(target: Any, value: Any, kind: str, found: list[str]) -> None:
 
 
 def _font(old: Any, style: dict[str, Any]) -> Any:
-    from openpyxl.styles import Font
-
-    underline = old.underline
+    font = copy(old)
+    if "font" in style:
+        font.name = style["font"]
+        font.scheme = None  # An explicit face takes precedence over the workbook theme.
+    for field in ("size", "bold", "italic", "color"):
+        if field in style:
+            setattr(font, field, style[field])
     if "underline" in style:
-        underline = "single" if style["underline"] else None
-    return Font(
-        name=style.get("font", old.name),
-        size=style.get("size", old.size),
-        bold=style.get("bold", old.bold),
-        italic=style.get("italic", old.italic),
-        underline=underline,
-        color=style["color"] if "color" in style else old.color,
-        vertAlign=old.vertAlign,
-        strike=old.strike,
-    )
+        font.underline = "single" if style["underline"] else None
+    return font
 
 
 def _alignment(old: Any, style: dict[str, Any]) -> Any:
-    from openpyxl.styles import Alignment
-
-    return Alignment(
-        horizontal=style.get("align", old.horizontal),
-        vertical=style.get("valign", old.vertical),
-        wrap_text=style.get("wrap", old.wrap_text),
-        indent=style.get("indent", old.indent),
-        text_rotation=old.text_rotation,
-        shrink_to_fit=old.shrink_to_fit,
-    )
+    alignment = copy(old)
+    for key, field in (
+        ("align", "horizontal"),
+        ("valign", "vertical"),
+        ("wrap", "wrap_text"),
+        ("indent", "indent"),
+    ):
+        if key in style:
+            setattr(alignment, field, style[key])
+    return alignment
 
 
 def _border(old: Any, sides: dict[str, str]) -> Any:
-    from openpyxl.styles import Border, Side
+    from openpyxl.styles import Side
 
-    def side(name: str) -> Any:
-        if name not in sides:
-            return getattr(old, name)
-        kind: Any = None if sides[name] == "none" else sides[name]
-        return Side(style=kind, color="808080")
-
-    return Border(left=side("left"), right=side("right"), top=side("top"), bottom=side("bottom"))
+    border = copy(old)
+    for name, kind in sides.items():
+        line_style: Any = None if kind == "none" else kind
+        setattr(border, name, Side(style=line_style, color="808080"))
+    return border
 
 
 def apply_style(target: Any, style: dict[str, Any]) -> None:
@@ -161,9 +154,8 @@ def write_block(workbook: Workbook, block: Block) -> list[tuple[Any, bool]]:
             written.append((target, looked))
     if not block.fill_down_to or not block.cells:
         return written
-    last = block.row + len(block.cells) - 1
-    for col in range(block.col, block.col + len(block.cells[-1])):
-        source = sheet.cell(last, col)
+    last_row_start = len(written) - len(block.cells[-1])
+    for source, _ in written[last_row_start:]:
         for filled, value in _filled_cells(sheet, source, block.fill_down_to):
             filled.value = value
             if source.data_type == "s":

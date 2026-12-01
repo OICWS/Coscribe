@@ -233,6 +233,37 @@ def test_overwrite_checks_the_excel_cell_type(tmp_path: Path, existing: Any, pro
         write_cells(path, [{"sheet": "Data", "at": "C2", "rows": [[proposed]], "fill_down_to": 3}])
 
 
+def test_partial_style_edits_keep_existing_excel_formatting(tmp_path: Path) -> None:
+    from openpyxl.styles import Alignment, Border, Font, Side
+
+    path = _table(tmp_path / "styles.xlsx")
+    book = load_workbook(path)
+    cell = book["Data"]["A2"]
+    cell.font = Font(name="Calibri", scheme="minor", charset=134)
+    cell.alignment = Alignment(readingOrder=2, textRotation=12)
+    cell.border = Border(diagonal=Side(style="thin"), diagonalUp=True)
+    book.save(path)
+
+    write_cells(
+        path,
+        [
+            {
+                "sheet": "Data",
+                "at": "A2",
+                "rows": [["Rent"]],
+                "style": {"bold": True, "wrap": True, "border": {"bottom": "thick"}},
+            }
+        ],
+    )
+    modify_workbook(path, [{"op": "checkboxes", "sheet": "Data", "range": "A2", "link": "D2"}])
+
+    saved = load_workbook(path)["Data"]["A2"]
+    assert saved.font.bold and saved.font.scheme == "minor" and saved.font.charset == 134
+    assert saved.border.bottom.style == "thick" and saved.border.diagonal.style == "thin"
+    assert saved.border.diagonalUp and saved.alignment.wrap_text and saved.alignment.indent == 2
+    assert saved.alignment.readingOrder == 2 and saved.alignment.textRotation == 12
+
+
 def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
     tmp_path: Path,
 ) -> None:
