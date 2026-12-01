@@ -153,6 +153,9 @@ Check the slide card's preview-to-edit transition in the Windows desktop app wit
     0.55. 086 stays near 0.45: the request names categories (人员薪酬, 交通...) that the workbook
     does not have, the agent charts those, and the checker wants the workbook's own
     (`docs/log/2026-11-30-xlsx-pie-labels.md`).
+  - A contents page added to a PDF (017, about 0.15 to 0.35): the agent draws it with reportlab in
+    WenQuanYi, since reportlab cannot use the document's own Noto Sans CJK (CFF), and the grader
+    wants the same font family; matching the document's font needs a PDF library we do not ship.
   - Boxes to tick with the ticked items listed beside them: the `checkboxes` op's `list` writes
     the list from the labels themselves; 082 0.5 to 0.8-0.88 (`docs/log/2026-12-01-xlsx-ticked-list.md`).
   - New figures for a row a sheet already has: `read_xlsx` says they go into that row, not a row a
