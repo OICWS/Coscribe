@@ -35,6 +35,9 @@ _INK = 70
 # Colours further apart than this (largest channel difference) are different colours.
 _DIFFERENT = 40
 _LISTED = 90
+# A single mark this many times as tall as the usual line of text, and about as wide as
+# tall, is an icon.
+_ICON_HEIGHT = 1.8
 _RUNS = re.compile(rb"\xff+")
 
 Run = tuple[int, int, int]  # (y, first x, last x)
@@ -101,6 +104,7 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
     texts, strokes = _text_lines(picture, pixels, shapes)
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
+    icons, texts = _icons(texts, shapes)
 
     x, y = place.point(0, 0)
     out = [
@@ -127,6 +131,11 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         "Thin strokes: arrows, connectors and outlines (x y width height colour width; "
         "'arrow at' names the end that widens)",
         (_stroke_line(place, *t) for t in strokes),
+    )
+    out += _listing(
+        "Icons: single drawn marks much taller than the text (x y width height main colour). "
+        "Draw each as an icon or a few shapes filling this box, not as text and not smaller",
+        (_icon_line(place, mark, colour) for mark, colour, _parts in icons),
     )
     out += _listing(
         "Text lines and small marks (x y width height colour, then the font size that height "
@@ -573,6 +582,69 @@ def _text_line(place: _Placement, mark: _Mark, colour: Colour, parts: int) -> st
         f"{x} {y} {place.length(mark.right - mark.left):.0f} {ink:.0f} {_hex(colour)} "
         f"font-size about {ink / 0.85:.0f}{' (one mark)' if parts == 1 else ''}"
     )
+
+
+def _icons(
+    texts: list[tuple[_Mark, Colour, int]], shapes: list[_Area]
+) -> tuple[list[tuple[_Mark, Colour, int]], list[tuple[_Mark, Colour, int]]]:
+    """Split out the marks that are pictures, not letters: one connected mark at least
+    `_ICON_HEIGHT` times as tall as the picture's usual line of text, and not the outline of a
+    box or ellipse already listed. A model read them as large one-letter text and drew the icon
+    at the text's size, a third of the picture's."""
+    # A line of three marks or more is words; two can be a dot beside a rule.
+    words = sorted(m.bottom - m.top for m, _c, parts in texts if parts >= 3)
+    if not words:
+        return [], texts
+    usual = words[len(words) // 2]
+
+    def big(mark: _Mark) -> bool:
+        height, width = mark.bottom - mark.top, mark.right - mark.left
+        # A bar, a rule or a tall thin letter is not an icon: an icon is about as wide as tall.
+        return height >= _ICON_HEIGHT * usual and width >= max(0.5 * height, usual)
+
+    found = [
+        t[0]
+        for t in texts
+        if t[2] == 1 and big(t[0]) and not any(_same_box(t[0], a) for a in shapes)
+    ]
+    singles = [t[0] for t in texts if t[2] == 1]
+    icons, rest = [], []
+    for entry in texts:
+        mark = entry[0]
+        if any(mark is m for m in found) and not _in_column(mark, singles):
+            icons.append(entry)
+        else:
+            rest.append(entry)
+    return icons, rest
+
+
+def _in_column(mark: _Mark, marks: list[_Mark]) -> bool:
+    """Whether another mark of its size sits right above or below it: a title set one large
+    character per line reads as a column of single marks, and is text."""
+    height = mark.bottom - mark.top
+    for other in marks:
+        if other is mark or abs(other.left - mark.left) > 0.3 * height:
+            continue
+        gap = max(other.top - mark.bottom, mark.top - other.bottom)
+        if gap <= height and abs((other.bottom - other.top) - height) <= 0.3 * height:
+            return True
+    return False
+
+
+def _same_box(mark: _Mark, area: _Area) -> bool:
+    edges = (
+        (mark.left, area.left),
+        (mark.top, area.top),
+        (mark.right, area.right),
+        (mark.bottom, area.bottom),
+    )
+    return all(abs(a - b) <= 4 for a, b in edges)
+
+
+def _icon_line(place: _Placement, mark: _Mark, colour: Colour) -> str:
+    x, y = place.point(mark.left, mark.top)
+    width, height = place.length(mark.right - mark.left), place.length(mark.bottom - mark.top)
+    return f"{x} {y} {width:.0f} {height:.0f} {_hex(colour)}"
 
 
 def _diamond_line(

@@ -127,9 +127,14 @@ Desktop verification for messages added while working (#1101) covers copying one
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `modify_xlsx` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
+  - PDF page labels: `modify_pdf` renumbers them and copies the header onto an inserted page; on
+    017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
+    DSML markup into a `use_tool` name (`docs/log/2026-11-30-pdf-running-text.md`).
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
-    (`docs/log/2026-11-29-pptx-edit-scope.md`).
+    (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
+    fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
+    (`docs/log/2026-11-30-pptx-format-note.md`).
   - Edits outside the ask in a Word document: `read_docx` says the same; 011 had removed section
     breaks and evened margins (`docs/log/2026-11-29-docx-edit-scope.md`).
   - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -71,3 +72,41 @@ def test_a_frame_round_the_page_is_an_unfilled_box_on_the_background(tmp_path: P
     assert re.search(r"border #275FAC 3\.\d$", frame)  # 4 pixels at 0.8
     box = next(line for line in report if "fill #167AD7" in line)
     assert "border #142D4D" in box
+
+
+def _icon_and_words(path: Path) -> None:
+    picture = Image.new("RGB", (1280, 720), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    font = ImageFont.load_default(size=24)
+    draw.text((300, 100), "Server room check", fill="#202020", font=font)
+    draw.text((300, 400), "Restore the site", fill="#202020", font=font)
+    # A star: no box, ellipse or line, and three times as tall as the words.
+    star = [
+        (200 + 34 * math.cos(math.radians(a)), 450 + 34 * math.sin(math.radians(a)))
+        for a in range(-90, 270, 36)
+    ]
+    points = [
+        p if i % 2 == 0 else (200 + (p[0] - 200) * 0.45, 450 + (p[1] - 450) * 0.45)
+        for i, p in enumerate(star)
+    ]
+    draw.polygon(points, fill="#F2551A")
+    # A title set one large letter per line, which is text, not icons.
+    for i, letter in enumerate("KWX"):
+        draw.text(
+            (1100, 150 + 90 * i), letter, fill="#C00000", font=ImageFont.load_default(size=80)
+        )
+    picture.save(path)
+
+
+def test_an_icon_is_listed_with_its_box_and_a_column_of_letters_is_not(tmp_path: Path) -> None:
+    _icon_and_words(tmp_path / "icon.png")
+
+    report = measure_picture(tmp_path / "icon.png").splitlines()
+
+    start = next(i for i, line in enumerate(report) if line.startswith("Icons"))
+    end = next(i for i, line in enumerate(report) if line.startswith("Text lines"))
+    icons = report[start + 1 : end]
+    assert len(icons) == 1, icons
+    x, y, width, height = _numbers(icons[0])[:4]
+    assert abs(x - 167) <= 4 and abs(y - 416) <= 4 and 60 <= width <= 72 and 56 <= height <= 68
+    assert "#F2551A" in icons[0]
