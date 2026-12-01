@@ -6,7 +6,7 @@ import math
 import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from coscribe.tools.office.pptx.picture_measure import measure_picture
 
@@ -110,3 +110,20 @@ def test_an_icon_is_listed_with_its_box_and_a_column_of_letters_is_not(tmp_path:
     x, y, width, height = _numbers(icons[0])[:4]
     assert abs(x - 167) <= 4 and abs(y - 416) <= 4 and 60 <= width <= 72 and 56 <= height <= 68
     assert "#F2551A" in icons[0]
+
+
+def test_a_pale_circle_whose_edge_fades_in_is_still_found(tmp_path: Path) -> None:
+    # Drawn large and shrunk, the edge between the pale tint and white steps in less than the
+    # neighbour test parts, so only its distance from the background sets it apart.
+    big = Image.new("RGB", (3200, 1800), "#FFFFFF")
+    ImageDraw.Draw(big).ellipse((400, 400, 800, 800), fill="#E3EEF3")
+    big.resize((1600, 900), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(1.5)).save(
+        tmp_path / "pale.png"
+    )
+
+    report = measure_picture(tmp_path / "pale.png").splitlines()
+
+    circle = next(line for line in report if line.strip().startswith("centre"))
+    cx, cy, rx, ry = _numbers(circle)[:4]
+    assert abs(cx - 240) <= 3 and abs(cy - 240) <= 3 and abs(rx - 80) <= 4 and abs(ry - 80) <= 4
+    assert "#E3EEF3" in circle or "#E3EEF4" in circle or "#E4EEF3" in circle
