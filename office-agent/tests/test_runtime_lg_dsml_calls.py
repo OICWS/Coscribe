@@ -4,9 +4,10 @@ runs on DeepSeek V4.1 Flash through OpenCode Go (2026-11-30): each one failed fo
 
 from __future__ import annotations
 
-from langchain_core.messages import AIMessage
+from langchain.agents.middleware.types import ModelResponse
+from langchain_core.messages import AIMessage, HumanMessage
 
-from coscribe.runtime_lg.dsml_calls import repair_dsml_calls, repaired_call
+from coscribe.runtime_lg.dsml_calls import repair_dsml_calls, repair_model_response, repaired_call
 
 _DSML = "｜DSML｜"
 
@@ -104,3 +105,20 @@ def test_the_message_carries_the_repaired_call_everywhere_an_adapter_reads_it() 
         "arguments": {"script": "print(1)"},
     }
     assert fixed.tool_calls[0]["name"] == "use_tool"
+
+
+def test_a_model_response_has_its_calls_repaired_and_keeps_its_other_messages() -> None:
+    name = f'read_pdf">\n<{_DSML} parameter name="arguments" string="false">{{"path": "a.pdf"}}'
+    call = AIMessage(
+        content="", tool_calls=[{"name": "use_tool", "args": {"name": name}, "id": "c"}]
+    )
+    note = HumanMessage(content="note")
+
+    fixed = repair_model_response(ModelResponse(result=[call, note]))
+
+    assert fixed.result[0].tool_calls[0]["args"] == {
+        "name": "read_pdf",
+        "arguments": {"path": "a.pdf"},
+    }
+    assert fixed.result[1] is note
+    assert repair_model_response(call).tool_calls[0]["args"]["name"] == "read_pdf"

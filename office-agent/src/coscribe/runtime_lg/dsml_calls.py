@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
-from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage
 
 from .tool_deferral import USE_TOOL_NAME, _retarget_calls
@@ -92,19 +90,11 @@ def repair_dsml_calls(message: AIMessage) -> AIMessage:
     return _retarget_calls(message, targets) if targets else message
 
 
-class DsmlCallRepairMiddleware(AgentMiddleware):
-    """Sits innermost, next to the model, so the deferral middleware and approvals see the
-    repaired call."""
-
-    @staticmethod
-    def _repaired(response: Any) -> Any:
-        if isinstance(response, AIMessage):
-            return repair_dsml_calls(response)
-        result = [repair_dsml_calls(m) if isinstance(m, AIMessage) else m for m in response.result]
-        return replace(response, result=result)
-
-    def wrap_model_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
-        return self._repaired(handler(request))
-
-    async def awrap_model_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
-        return self._repaired(await handler(request))
+def repair_model_response(response: Any) -> Any:
+    """The model's reply, a bare message or a `ModelResponse`, with its calls repaired. Runs
+    innermost, next to the model, so the deferral middleware and approvals see the repaired
+    call."""
+    if isinstance(response, AIMessage):
+        return repair_dsml_calls(response)
+    result = [repair_dsml_calls(m) if isinstance(m, AIMessage) else m for m in response.result]
+    return replace(response, result=result)

@@ -7,7 +7,7 @@ for lack of `arguments`, and the model's step is lost. 13 of the recorded Office
 OpenCode's DeepSeek V4.1 Flash had at least one (011, 017, 022, 034, 045, 069, 086).
 
 ## Shipped
-- `runtime_lg/dsml_calls.py`: `DsmlCallRepairMiddleware`, innermost next to the model, reads the
+- `runtime_lg/dsml_calls.py`: `repair_model_response`, run innermost next to the model, reads the
   tool name and every parameter back out of the leaked markup (DSML tags or plain
   `<parameter>` tags, `string="true"` as text, otherwise JSON), and folds arguments sent beside
   `name` into `arguments`. Approvals, the deferral middleware and the audit log see the repaired
