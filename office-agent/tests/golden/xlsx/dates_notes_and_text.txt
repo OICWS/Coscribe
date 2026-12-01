@@ -79,9 +79,11 @@ C4 '=SUM(C2:C3)' -> 15.5 | fmt='General' font=Calibri,11.0 border=left:thin,righ
     </font>
     <font>
       <name val="Calibri"/>
+      <family val="2"/>
       <b val="1"/>
       <color theme="1"/>
       <sz val="11"/>
+      <scheme val="minor"/>
     </font>
   </fonts>
   <fills count="2">
@@ -107,6 +109,7 @@ C4 '=SUM(C2:C3)' -> 15.5 | fmt='General' font=Calibri,11.0 border=left:thin,righ
       <bottom style="medium">
         <color rgb="00808080"/>
       </bottom>
+      <diagonal/>
     </border>
     <border>
       <left style="thin">
@@ -121,6 +124,7 @@ C4 '=SUM(C2:C3)' -> 15.5 | fmt='General' font=Calibri,11.0 border=left:thin,righ
       <bottom style="thin">
         <color rgb="00808080"/>
       </bottom>
+      <diagonal/>
     </border>
   </borders>
   <cellStyleXfs count="1">

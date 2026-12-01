@@ -97,3 +97,11 @@ def _render_sheet_table(sheet: Worksheet) -> str:
     return "\n".join(lines)
 
 
+def split_sheet_ref(ref: str, default_sheet: str) -> tuple[str, str]:
+    """`'Sales data'!A1:C13` or `A1:C13` -> (sheet, range)."""
+    if "!" not in ref:
+        return default_sheet, ref
+    sheet, cells = ref.rsplit("!", 1)
+    if sheet.startswith("'") and sheet.endswith("'"):
+        sheet = sheet[1:-1].replace("''", "'")
+    return sheet, cells

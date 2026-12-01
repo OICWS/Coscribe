@@ -11,12 +11,14 @@ file before the save and `put` writes them back after it.
 from __future__ import annotations
 
 import re
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any
 
 from lxml import etree
 
 from .calc import sheet_parts
+from .helpers import split_sheet_ref
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -90,17 +92,15 @@ def _link_cells(start: str, count: int, sheet_name: str) -> list[tuple[str, str]
     """`count` cells down a column from `start` (`E5` or `Help!E5`), as (sheet, coordinate)."""
     from openpyxl.utils.cell import coordinate_from_string
 
-    name, _, cell = start.rpartition("!")
-    name = name.strip("'") or sheet_name
+    name, cell = split_sheet_ref(start, sheet_name)
     column, row = coordinate_from_string(cell.replace("$", ""))
-    return [(name, f"{column}{row + i}") for i in range(count)]
+    return [(name, f"{column.upper()}{row + i}") for i in range(count)]
 
 
 def plan(workbook: Any, op: dict[str, Any]) -> SheetControls:
     """The checkboxes `op` asks for, with each link cell set to FALSE and each cell's text
     indented past its box. Cells are taken row by row, left to right, those with text only."""
-    from openpyxl.styles import Alignment
-    from openpyxl.utils.cell import absolute_coordinate, range_boundaries
+    from openpyxl.utils.cell import absolute_coordinate, quote_sheetname, range_boundaries
 
     sheet = workbook[op["sheet"]]
     bounds = range_boundaries(str(op["range"]).replace("$", ""))
@@ -126,17 +126,16 @@ def plan(workbook: Any, op: dict[str, Any]) -> SheetControls:
     controls = SheetControls()
     for cell, (link_sheet, link_cell) in zip(cells, links, strict=True):
         workbook[link_sheet][link_cell].value = bool(op.get("checked", False))
-        old = cell.alignment
-        cell.alignment = Alignment(
-            horizontal=old.horizontal if old.horizontal not in (None, "general") else "left",
-            vertical=old.vertical or "center",
-            wrap_text=old.wrap_text,
-            indent=max(int(old.indent or 0), 2),
-        )
+        alignment = copy(cell.alignment)
+        if alignment.horizontal in (None, "general"):
+            alignment.horizontal = "left"
+        alignment.vertical = alignment.vertical or "center"
+        alignment.indent = max(int(alignment.indent or 0), 2)
+        cell.alignment = alignment
         height = _pixels_of_row(sheet, cell.row - 1)
         size = int(max(8, min(_BOX, height - 2)))
         row_off = int(max(0.0, (height - size) / 2))
-        prefix = "" if link_sheet == sheet.title else f"'{link_sheet}'!"
+        prefix = "" if link_sheet == sheet.title else f"{quote_sheetname(link_sheet)}!"
         controls.boxes.append(
             Box(
                 col=cell.column - 1,

@@ -205,6 +205,78 @@ def test_fill_down_moves_each_formula_with_its_row_and_like_copies_a_cells_look(
     assert sheet["C4"].number_format == '"$"#,##0'
 
 
+def test_fill_down_checks_every_destination_before_saving(tmp_path: Path) -> None:
+    path = _table(tmp_path / "existing.xlsx")
+    book = load_workbook(path)
+    book["Data"]["C3"] = "=B3*2"
+    book["Data"]["C4"] = "keep"
+    book.save(path)
+    before = path.read_bytes()
+    blocks = [{"sheet": "Data", "at": "C2", "rows": [["=B2*2"]], "fill_down_to": 4}]
+
+    with pytest.raises(ValueError, match=r"1 cells already hold.*Data!C4"):
+        write_cells(path, blocks)
+    assert path.read_bytes() == before
+
+    write_cells(path, blocks, overwrite=True)
+    write_cells(path, blocks)
+    assert load_workbook(path)["Data"]["C4"].value == "=B4*2"
+
+
+@pytest.mark.parametrize(("existing", "proposed"), [(1, True), ("=1", {"v": "=1", "text": True})])
+def test_overwrite_checks_the_excel_cell_type(tmp_path: Path, existing: Any, proposed: Any) -> None:
+    path = _table(tmp_path / "types.xlsx")
+    book = load_workbook(path)
+    book["Data"]["C3"] = existing
+    book.save(path)
+    with pytest.raises(ValueError, match=r"Data!C3"):
+        write_cells(path, [{"sheet": "Data", "at": "C2", "rows": [[proposed]], "fill_down_to": 3}])
+
+
+def test_repeating_a_date_fill_accepts_midnight_but_keeps_an_existing_time(tmp_path: Path) -> None:
+    path = tmp_path / "dates.xlsx"
+    blocks = [{"sheet": "Dates", "rows": [["2026-03-04"]], "fill_down_to": 2}]
+    write_cells(path, blocks)
+    write_cells(path, blocks)
+
+    book = load_workbook(path)
+    book["Dates"]["A2"] = dt.datetime(2026, 3, 4, 9, 30)
+    book.save(path)
+    with pytest.raises(ValueError, match=r"1 cells already hold.*Dates!A2"):
+        write_cells(path, blocks)
+
+
+def test_partial_style_edits_keep_existing_excel_formatting(tmp_path: Path) -> None:
+    from openpyxl.styles import Alignment, Border, Font, Side
+
+    path = _table(tmp_path / "styles.xlsx")
+    book = load_workbook(path)
+    cell = book["Data"]["A2"]
+    cell.font = Font(name="Calibri", scheme="minor", charset=134)
+    cell.alignment = Alignment(readingOrder=2, textRotation=12)
+    cell.border = Border(diagonal=Side(style="thin"), diagonalUp=True)
+    book.save(path)
+
+    write_cells(
+        path,
+        [
+            {
+                "sheet": "Data",
+                "at": "A2",
+                "rows": [["Rent"]],
+                "style": {"bold": True, "wrap": True, "border": {"bottom": "thick"}},
+            }
+        ],
+    )
+    modify_workbook(path, [{"op": "checkboxes", "sheet": "Data", "range": "A2", "link": "D2"}])
+
+    saved = load_workbook(path)["Data"]["A2"]
+    assert saved.font.bold and saved.font.scheme == "minor" and saved.font.charset == 134
+    assert saved.border.bottom.style == "thick" and saved.border.diagonal.style == "thin"
+    assert saved.border.diagonalUp and saved.alignment.wrap_text and saved.alignment.indent == 2
+    assert saved.alignment.readingOrder == 2 and saved.alignment.textRotation == 12
+
+
 def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
     tmp_path: Path,
 ) -> None:
@@ -892,6 +964,41 @@ def test_checkboxes_go_in_the_cells_with_text_and_stay_through_later_writes(tmp_
     assert not report["saved_as_copy"] and not report["lost_if_saved_over_original"]
     assert report["formula_results"] == {"Tags!E2": 0}
     assert _checkboxes(path) == {"B2": "$H$2", "C2": "$H$3", "B3": "$H$4"}
+
+
+def test_chart_and_checkbox_resolve_a_quoted_sheet_name(tmp_path: Path) -> None:
+    path = _table(tmp_path / "quoted.xlsx")
+    book = load_workbook(path)
+    book.active.title = "Summary"
+    data = book.create_sheet("O'Brien!")
+    data.append(["Item", "Amount"])
+    data.append(["Rent", 1500])
+    book.save(path)
+    modify_workbook(
+        path,
+        [
+            {
+                "op": "chart",
+                "sheet": "Summary",
+                "source": "'O''Brien!'!A1:B2",
+                "at": "E2",
+                "kind": "column",
+            },
+            {"op": "checkboxes", "sheet": "Summary", "range": "A2", "link": "'O''Brien!'!D2"},
+        ],
+    )
+
+    assert "<v>1500</v>" in _chart_xml(path)
+    assert "'O''Brien!'!$B$2" in _chart_xml(path)
+    assert _checkboxes(path) == {"A2": "'O''Brien!'!$D$2"}
+    assert load_workbook(path)["O'Brien!"]["D2"].value is False
+
+
+def test_a_lowercase_checkbox_link_cannot_overwrite_its_caption(tmp_path: Path) -> None:
+    path = _table(tmp_path / "lowercase.xlsx")
+    with pytest.raises(ValueError, match="run over"):
+        modify_workbook(path, [{"op": "checkboxes", "sheet": "Data", "range": "A2", "link": "a2"}])
+    assert load_workbook(path)["Data"]["A2"].value == "Rent"
 
 
 def test_checkboxes_need_text_to_sit_beside_and_a_link_of_their_own(tmp_path: Path):

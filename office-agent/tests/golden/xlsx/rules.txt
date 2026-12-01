@@ -59,9 +59,11 @@ C4 6 | fmt='General' font=Calibri,11.0
     </font>
     <font>
       <name val="Calibri"/>
+      <family val="2"/>
       <b val="1"/>
       <color theme="1"/>
       <sz val="11"/>
+      <scheme val="minor"/>
     </font>
   </fonts>
   <fills count="2">

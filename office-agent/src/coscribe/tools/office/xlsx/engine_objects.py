@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .helpers import split_sheet_ref
+
 if TYPE_CHECKING:
     from openpyxl import Workbook
     from openpyxl.worksheet.worksheet import Worksheet
@@ -30,14 +32,6 @@ def _bounds(ref: str) -> tuple[int, int, int, int]:
     if min_col is None or min_row is None or max_col is None or max_row is None:
         raise ValueError(f"{ref!r} is not a range like 'A1:C13'")
     return min_col, min_row, max_col, max_row
-
-
-def _split_ref(ref: str, default_sheet: str) -> tuple[str, str]:
-    """`'Sales data'!A1:C13` or `A1:C13` -> (sheet, range)."""
-    if "!" not in ref:
-        return default_sheet, ref
-    sheet, cells = ref.rsplit("!", 1)
-    return sheet.strip("'"), cells
 
 
 def _add_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
@@ -395,7 +389,7 @@ def _point_labels(workbook: Workbook, chart: Any, ref: str, sheet: str, font: An
 
     if not chart.series:
         return
-    source_name, cells = _split_ref(ref, sheet)
+    source_name, cells = split_sheet_ref(ref, sheet)
     min_col, min_row, max_col, max_row = _bounds(cells)
     names = [
         cell.value
@@ -452,11 +446,11 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
 
 def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
-    source_name, ref = _split_ref(op["source"], op["sheet"])
+    source_name, ref = split_sheet_ref(op["source"], op["sheet"])
     chart = _chart_object(
         op["kind"], bool(op.get("stacked")), bool(op.get("labels")), int(op.get("split", 3))
     )
-    x_sheet, x_ref = _split_ref(op["x"], op["sheet"]) if op.get("x") else (None, "")
+    x_sheet, x_ref = split_sheet_ref(op["x"], op["sheet"]) if op.get("x") else (None, "")
     _chart_series(
         chart,
         _sheet(workbook, source_name),
