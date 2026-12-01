@@ -64,21 +64,22 @@ to turn into an editable slide ("做成可编辑的 PPT", "不要图片"), the p
 plan and the design spec and copy it:
 
 1. **Measure it on a page of its own shape.** Open it with look_at_image to read it. Unless the
-   user asks for a 16:9 slide or the slide goes into an existing deck, the page's viewBox is the
-   picture's own size in pixels (scaled in proportion to at most 1920 on its longer side, whole
-   pixels): the slide then has the picture's size and proportions, so every box, line and label
-   sits at the same fraction of the slide as in the picture with nothing stretched, where a
-   16:9 page would shift it or squeeze it. Then run measure_picture on it with that width and
-   height as page_width and page_height: it lists each box, diamond, ellipse, line, arrow and
-   line of text with its position, size, fill, border and colour in the page's coordinates.
-   Take those numbers into the page source rather than judging by eye, the font size it gives
-   for each line of text included: text set smaller than the picture's fails a check on size
-   even when it looks close. When the slide must be 16:9 (or the deck's size), map the
-   picture's frame onto the whole canvas, each axis on its own: x × 1280 / width and
-   y × 720 / height, keeping circles, icons and text unstretched at the smaller of the two
-   scales, centred on their mapped spot; if the user asks to keep its proportions ("不改变横纵
-   比", "等比"), scale both axes by that smaller scale and centre the result. One picture is one
-   slide, unless the user asks otherwise.
+   user names a slide size or shape (16:9, 30×20 cm) or the slide goes into an existing deck, the
+   page's viewBox is the picture's own size in pixels (scaled in proportion to at most 1920 on its
+   longer side, whole pixels): the slide then has the picture's size and proportions, so every box,
+   line and label sits at the same fraction of the slide as in the picture with nothing stretched,
+   where a 16:9 page would shift it or squeeze it. Then run measure_picture on it with that width
+   and height as page_width and page_height: it lists each box, diamond, ellipse, line, arrow and
+   line of text with its position, size, fill, border and colour in the page's coordinates. Take
+   those numbers into the page source rather than judging by eye, the font size it gives for each
+   line of text included: text set smaller than the picture's fails a check on size even when it
+   looks close. When the slide has a set size (16:9, the size the user names or the deck's), map
+   the picture's frame onto the whole canvas of W × H (1280 × 720 for 16:9; a size in cm is
+   96 px to the inch, so 30 × 20 cm is 1134 × 756), each axis on its own: x × W / width and
+   y × H / height, keeping circles, icons and text unstretched at the smaller of the two scales,
+   centred on their mapped spot; if the user asks to keep its proportions ("不改变横纵比", "等比"),
+   scale both axes by that smaller scale and centre the result. One picture is one slide, unless
+   the user asks otherwise.
 2. **Copy every element.** Each box, circle, diamond, label and icon in the picture gets its own
    shape, with the same text word for word, the same fill and outline colours, and font sizes
    in the same ratio to each other. Count them against the picture before building. A
@@ -90,10 +91,12 @@ plan and the design spec and copy it:
    arrowhead. An elbow is one path of straight legs (`M x y H x V y`, up to two bends), which
    becomes PowerPoint's elbow connector; a loop back is one path too, never several lines. Never draw a line and a separate triangle: PowerPoint then has no arrow, only
    two shapes.
-4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines.
+4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines. The
+   build gives it PowerPoint's nearest dash type ("dash" is 4 and 3 line widths).
 5. **Every icon in the picture is drawn.** Use the nearest `data-icon` from icons.md. Where none
    is close, build it from a few simple shapes (a laptop is a rounded screen and a base bar). An
-   icon is never left out or replaced by text.
+   icon is never left out or replaced by text, and it fills the box measure_picture lists for it
+   under Icons: drawn smaller, it fails a check on size.
 6. **Leave only the deck.** A helper file (an empty template, a test build) is deleted before
    the reply, so the folder holds one deck: the answer.
 7. **Compare once.** After the build, look at the preview and the original picture one after
