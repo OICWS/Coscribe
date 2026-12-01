@@ -47,7 +47,8 @@ maintainer makes), and only one fixed font set.
 
 ## 1. First launch and a real chat in the desktop app (20 min)
 1. Install the newest desktop build on a Windows profile that never ran coscribe. Start it.
-   Expected: the setup page asks for a model and a key; after saving it you land in a chat.
+   Expected: the app opens with a card above the message box asking for a model; Add a model
+   opens Settings > Providers, and once one is added a message gets an answer.
 2. Ask: "List the files in my workspace, read the biggest one and summarise it." While it runs
    tools, press Stop. Expected: the turn stops within a few seconds and the composer is usable.
 3. Ask for something that needs approval (for example, write a file). Expected: an approval

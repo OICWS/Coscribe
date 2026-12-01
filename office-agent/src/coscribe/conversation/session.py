@@ -334,6 +334,11 @@ class ChatSessionLG(PermissionModes):
         self.preapproved_tools: frozenset[str] = frozenset()
         self._offer_task: asyncio.Task[None] | None = None
 
+    @property
+    def model_string(self) -> str:
+        """The "provider:model" this conversation uses; empty while no provider is added."""
+        return self._model_string
+
     def _conversation_model(self, model_string: str, effort: str) -> tuple[Any, _EffortFit]:
         """The model at `effort`, and (the level it runs as, the levels it offers)."""
         chat_model = resolve_chat_model(model_string, self._custom_providers)

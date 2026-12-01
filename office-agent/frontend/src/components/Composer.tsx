@@ -115,7 +115,8 @@ interface ComposerProps {
   modelPicker: ReactNode;
   effortPicker: ReactNode;
   usageRing: ReactNode;
-  onSend: (payload: ComposerSendPayload) => void;
+  /** False when it did not send, which keeps the draft in the box. */
+  onSend: (payload: ComposerSendPayload) => void | false;
   /** A card shown above the box, such as /doctor's, while the command menu is closed. */
   card?: ReactNode;
   /** A message sent while a reply is being worked on, attachments included: a note the model
@@ -336,7 +337,7 @@ export function Composer({
     if (turnInFlight && text.trim().toLowerCase() !== "/stop") {
       onSteer({ ...message, displayText: message.displayText.trim(), outgoingText: message.outgoingText.trim() });
     } else {
-      onSend({ ...message, isInstant: INSTANT_COMMANDS.has(commandWord ?? "") });
+      if (onSend({ ...message, isInstant: INSTANT_COMMANDS.has(commandWord ?? "") }) === false) return;
     }
     setValue("");
     setPendingImages([]);

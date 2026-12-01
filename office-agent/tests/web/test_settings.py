@@ -552,7 +552,7 @@ def test_get_providers_falls_back_to_the_global_default_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real bug, live-reported: a fresh install's COSCRIBE_GEMINI_DEFAULT_
-    MODEL was never written (see test_setup_app.py's own fix note), so
+    MODEL was never written by the first-run setup of the time, so
     get_providers used to report an empty default_model for gemini even
     though it's the app's own active default provider -- ModelPicker.tsx
     filters out any entry with a blank default_model, so gemini would
@@ -1290,6 +1290,36 @@ def test_doctor_reports_a_failing_model_with_the_page_that_fixes_it(
     assert model["state"] == "problem"
     assert "401 invalid api key" in model["detail"]
     assert model["page"] == "providers"
+
+
+def test_doctor_with_no_model_points_at_providers(tmp_path: Path) -> None:
+    import asyncio
+
+    from coscribe.config import Settings
+    from coscribe.web.routes.settings import doctor
+
+    settings = Settings(state_dir=tmp_path / "state", workspace_root=tmp_path, default_model="")
+    settings.default_model = ""  # a key in the environment would fill it in
+    model = asyncio.run(doctor.check_model(settings))
+    assert model["state"] == "problem"
+    assert model["detail"] == "No model is set up yet."
+    assert model["page"] == "providers"
+
+
+def test_the_first_custom_provider_added_becomes_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    body = {"base_url": "https://api.example.com/v1", "api_key": "k", "default_model": "m-1"}
+    fake_model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, fake_model, default_model="") as client:
+        client.post("/api/providers", json={"name": "first", **body})
+        client.post("/api/providers", json={"name": "second", **body})
+
+    assert dotenv_values(tmp_path / ".env")["COSCRIBE_DEFAULT_MODEL"] == "first:m-1"
 
 
 def test_a_broken_doctor_check_does_not_hide_the_others(

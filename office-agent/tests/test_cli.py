@@ -117,6 +117,18 @@ def test_simple_conversation_round_trip(tmp_path: Path, monkeypatch: pytest.Monk
     assert "hi there!" in result.output
 
 
+def test_no_model_exits_with_what_to_set(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COSCRIBE_APP_DATA_DIR", str(tmp_path / "data"))
+
+    result = CliRunner().invoke(app, [], input="", env=_env(tmp_path, COSCRIBE_DEFAULT_MODEL=""))
+
+    assert result.exit_code == 1
+    assert "No model is set up" in result.output
+
+
 def test_plan_toggle_blocks_a_gated_tool_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

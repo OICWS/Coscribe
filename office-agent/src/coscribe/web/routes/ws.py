@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -17,6 +18,40 @@ async def _stop(session: ChatSessionLG, websocket: WebSocket) -> None:
         # the person's notes until then: nothing else would end that wait.
         await session.send_state(websocket, with_turn=True)
     await session.run_interrupt_hooks()
+
+
+# The page offers Settings > Providers on its own; this is for a message sent anyway.
+NO_MODEL_MESSAGE = "Add a model to start: open Settings > Providers and add one."
+
+
+async def _model_ready(session: ChatSessionLG, websocket: WebSocket, default_model: str) -> bool:
+    """Whether the conversation has a model to answer with. One opened before any provider was
+    added takes the default as soon as there is one."""
+    if session.model_string:
+        return True
+    if default_model:
+        await session.switch_model(default_model, websocket)
+        return bool(session.model_string)
+    await websocket.send_json({"type": "error", "message": NO_MODEL_MESSAGE})
+    return False
+
+
+async def _start_turn(
+    session: ChatSessionLG, websocket: WebSocket, data: dict[str, Any], state: AppState
+) -> None:
+    if not await _model_ready(session, websocket, state.settings.default_model):
+        return
+    # Awaited: a folder connector the person no longer accepts leaves first.
+    await state.prepare_workspace_connectors(session)
+    asyncio.create_task(
+        session.handle_user_message(
+            data["text"],
+            session.via(websocket),
+            images=data.get("images"),
+            artifact=data.get("artifact"),
+            design_system=data.get("design_system"),
+        )
+    )
 
 
 def router(state: AppState) -> APIRouter:
@@ -131,17 +166,7 @@ def router(state: AppState) -> APIRouter:
                 data = await websocket.receive_json()
                 message_type = data.get("type")
                 if message_type == "user_message":
-                    # Awaited: a folder connector the person no longer accepts leaves first.
-                    await _prepare_workspace(session)
-                    asyncio.create_task(
-                        session.handle_user_message(
-                            data["text"],
-                            session.via(websocket),
-                            images=data.get("images"),
-                            artifact=data.get("artifact"),
-                            design_system=data.get("design_system"),
-                        )
-                    )
+                    await _start_turn(session, websocket, data, state)
                 elif message_type == "edit_message":
                     await _prepare_workspace(session)
                     # Not awaited: the turn it reruns can wait on an approval that only this

@@ -14,6 +14,7 @@ from fastapi import (
     APIRouter,
 )
 
+from ....config import Settings
 from ....runtime import (
     delete_secret,
     env_delete_secret_if_ref,
@@ -321,6 +322,14 @@ def _save_custom_provider(
     return None
 
 
+def _default_to(settings: Settings, model: str) -> None:
+    """Make `model` the default when there is none yet, i.e. for the first provider added."""
+    if settings.default_model:
+        return
+    settings.default_model = model
+    set_key(".env", "COSCRIBE_DEFAULT_MODEL", model)
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     settings = state.settings
@@ -371,11 +380,14 @@ def router(state: AppState) -> APIRouter:
         if builtin is not None:
             if not _save_builtin(builtin, payload.api_key, models):
                 return blank_key
+            _default_to(settings, f"{builtin['key']}:{models[1]}")
             # Nothing caches the key: resolve_chat_model and the context-window lookup
             # both build their client fresh on every call.
             return {"restart_required": False, "rejected": {}}
 
         problem = _save_custom_provider(state, path, raw, name, payload, models)
+        if problem is None:
+            _default_to(settings, f"{name}:{models[1]}")
         return {"restart_required": False, "rejected": {name: problem} if problem else {}}
 
     @router.delete("/api/providers/{name}")

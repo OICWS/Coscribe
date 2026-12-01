@@ -301,7 +301,9 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_default_model(cls, value: str) -> str:
         value = value or default_model_from_keys()
-        if ":" not in value:
+        # Empty means no provider yet: the app still starts, and the first provider added in
+        # Settings > Providers becomes the default.
+        if value and ":" not in value:
             raise ValueError(
                 'default_model must be a "provider:model" string, '
                 f'e.g. "anthropic:claude-sonnet-4-5" (got {value!r})'
