@@ -329,9 +329,8 @@ Check the slide card's preview-to-edit transition in the Windows desktop app wit
 
 - **Audit of 2026-11-10** (`docs/log/2026-11-10-audit-small-fixes.md` fixed five defects). Open:
   steps and time per task in the agentic evaluation. The app now opens with no provider and the
-  first one is added in Settings > Providers (`docs/log/2026-12-01-first-run-in-app.md`); open:
-  a Getting started checklist in the sidebar (add a model, choose a folder, try a first task,
-  connect a connector).
+  first one is added in Settings > Providers, with a Getting started checklist
+  (`docs/log/2026-12-01-first-run-in-app.md`); open: sample files for a first Word or Excel task.
 
 - **Settings, after the simpler page** (`docs/log/2026-11-10-settings-simple.md`,
   `docs/log/2026-11-11-capability-switches-no-step-cap.md`). Open: the port for task events moves

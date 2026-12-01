@@ -1,15 +1,25 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { getProviders } from "../lib/rest";
-import { KeyIcon } from "./icons";
-import { primaryButtonClass } from "./settings";
+import { refreshGettingStarted, useGettingStartedRequests } from "./requests";
+import { getProviders } from "../../lib/rest";
+import { KeyIcon } from "../icons";
+import { primaryButtonClass } from "../settings";
+
+type SettingsPage = "providers" | "workspace" | "connectors";
 
 /** Whether no provider is added yet, and the card above the message box that says so: Coscribe
  * opens without one, and nothing can answer until one is. Asked again each time Settings closes,
- * where one is added. */
-export function useNoModelCard(onAddModel: () => void, settingsOpen: boolean): { missing: boolean; card: ReactNode } {
+ * where one is added; the Getting started checklist looks again then too, and its requests land
+ * here. */
+export function useNoModelCard(
+  showSettings: (page: SettingsPage, start: null) => void,
+  settingsOpen: boolean,
+  setDraft: (draft: { text: string }) => void,
+): { missing: boolean; card: ReactNode } {
   const [missing, setMissing] = useState(false);
+  useGettingStartedRequests((page) => showSettings(page, null), setDraft);
   useEffect(() => {
     if (settingsOpen) return;
+    refreshGettingStarted();
     let current = true;
     getProviders()
       .then((providers) => current && setMissing(Object.keys(providers).length === 0))
@@ -31,7 +41,7 @@ export function useNoModelCard(onAddModel: () => void, settingsOpen: boolean): {
       </div>
       <button
         type="button"
-        onClick={onAddModel}
+        onClick={() => showSettings("providers", null)}
         className={`${primaryButtonClass} shrink-0`}
       >
         Add a model

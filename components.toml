@@ -288,6 +288,12 @@ layer = "ui"
 owner = ["@OICWS"]
 
 [[component]]
+name = "frontend.onboarding"
+path = "office-agent/frontend/src/components/onboarding"
+layer = "ui"
+owner = ["@OICWS"]
+
+[[component]]
 name = "frontend.sessions"
 path = "office-agent/frontend/src/components/sessions"
 layer = "ui"

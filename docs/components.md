@@ -35,6 +35,7 @@ its card, then the interface the card lists, then only that component's implemen
 | `frontend.dock` | `office-agent/frontend/src/components/dock` | ui | @OICWS | none |
 | `frontend.environment` | `office-agent/frontend/src/components/environment` | ui | @OICWS | none |
 | `frontend.files` | `office-agent/frontend/src/components/files` | ui | @OICWS | none |
+| `frontend.onboarding` | `office-agent/frontend/src/components/onboarding` | ui | @OICWS | none |
 | `frontend.sessions` | `office-agent/frontend/src/components/sessions` | ui | @OICWS | none |
 | `frontend.settings` | `office-agent/frontend/src/components/settings` | ui | @OICWS | none |
 | `frontend.slides` | `office-agent/frontend/src/components/slides` | ui | @OICWS | none |

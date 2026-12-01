@@ -16,13 +16,17 @@ Settings > Providers offers nineteen, a key link and the model list.
   and live).
 - A card above the message box ("Add a model to start", `NoModelCard.tsx`) opens Settings >
   Providers; while it shows, Enter keeps the draft instead of sending.
+- A Getting started checklist (`frontend/src/components/onboarding/`, a new feature folder): a
+  pill at the bottom left ("2 of 4") that opens into four steps, each ticking itself from the
+  server: add a model, choose a work folder, try a first task (puts a ready request for a short
+  deck in a new conversation's message box), connect an app (optional). Closing it is remembered
+  in the browser.
 - `/doctor` says "No model is set up yet" and points at Providers; the CLI exits with what to set.
 - Checked live on Linux: no key, the card, DeepSeek added through the Providers page, the open
-  conversation answers on DeepSeek.
+  conversation answers on DeepSeek; the checklist goes from 1 to 3 of 4 as the steps are done.
 
 ## Not verified
 - The desktop app on Windows: the window with no provider, and that it can be clicked and dragged.
 
 ## Follow-ups
-- A Getting started checklist in the sidebar: add a model, choose a folder, try a first task,
-  connect a connector.
+- The first task's request is fixed English text; sample files for a Word or Excel task.

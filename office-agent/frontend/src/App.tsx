@@ -51,7 +51,7 @@ import { useArtifactStart } from "./lib/useArtifactStart";
 import { appCommand, useClearToNewChat, useSlashCommands } from "./lib/useCommandMenu";
 import { forkAndOpen } from "./lib/forkThread";
 import { useDoctor } from "./components/DoctorCard";
-import { useNoModelCard } from "./components/NoModelCard";
+import { useNoModelCard } from "./components/onboarding";
 import { ArtifactsPage } from "./components/artifacts";
 import { SessionsPage } from "./components/sessions";
 import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
@@ -487,7 +487,7 @@ function App() {
   const threadEnvironment = state.environment;
   const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef);
   const doctor = useDoctor((page) => showSettings(page, null));
-  const noModel = useNoModelCard(() => showSettings("providers", null), settingsOpen);
+  const noModel = useNoModelCard(showSettings, settingsOpen, setPendingComposerDraft);
 
   const startWorkflowDraft = (nameHint: string) => {
     setWorkflowDraft({ threadId, threadTitle: sessionLabel, nameHint, environment: threadEnvironment });
