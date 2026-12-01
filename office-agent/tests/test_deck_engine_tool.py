@@ -273,6 +273,44 @@ def test_a_polygon_that_is_a_diamond_triangle_or_box_becomes_that_shape(tmp_path
     assert preset_of([(0, 0), (10, 3), (0, 10), (-10, 3)]) is None  # a kite stays a freeform
 
 
+def _star(cx: float, cy: float, outer: float, inner: float) -> str:
+    import math
+
+    corners = []
+    for i in range(10):
+        radius = outer if i % 2 == 0 else inner
+        angle = math.radians(-90 + 36 * i)
+        corners.append(f"{cx + radius * math.cos(angle):.2f},{cy + radius * math.sin(angle):.2f}")
+    return " ".join(corners)
+
+
+def test_a_drawn_star_or_flat_hexagon_becomes_that_shape_with_its_proportions(
+    tmp_path: Path,
+) -> None:
+    from coscribe.tools.office.pptx.engine.presets import adjusted_preset_of
+
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <polygon id="star" points="{_star(300, 300, 100, 38.2)}" fill="#EBAE46"/>
+  <polygon id="hex" points="500,400 530,348 590,348 620,400 590,452 530,452" fill="#2F7F78"/>
+  <polygon id="pointy" points="800,300 852,330 852,390 800,420 748,390 748,330" fill="#8A7CB8"/>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    shapes = {s.name: s for s in Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes}
+    assert shapes["star"]._element.xpath(".//a:prstGeom/@prst") == ["star5"]
+    # 38.2 / 100 is a regular star's inner radius: PowerPoint's own default proportion.
+    (adj,) = shapes["star"]._element.xpath(".//a:gd[@name='adj']/@fmla")
+    assert abs(int(adj.split()[1]) - 19098) <= 10
+    assert shapes["hex"]._element.xpath(".//a:prstGeom/@prst") == ["hexagon"]
+    assert shapes["hex"]._element.xpath(".//a:gd[@name='adj']/@fmla") == ["val 28846"]  # 30/104
+    assert shapes["pointy"]._element.xpath(".//a:custGeom")  # point up: not this preset
+    assert adjusted_preset_of([(0, 0), (10, 0), (10, 10), (0, 10), (5, 12), (5, -2)]) is None
+
+
 def test_a_run_holds_only_its_text_and_a_space_in_it_stays(tmp_path: Path) -> None:
     _write(
         tmp_path / "deck-pages",
