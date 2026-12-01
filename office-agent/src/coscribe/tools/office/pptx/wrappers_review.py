@@ -10,11 +10,15 @@ from .toolkit import PresentationToolkit
 
 # Asked to fix one thing in a deck (a picture's fit, one slide's layout), the model fixed it and
 # then restyled the slide's other text and boxes, and the person got a deck they did not ask
-# for; at the moment it has the deck in hand it hears where the edit stops.
+# for; at the moment it has the deck in hand it hears where the edit stops. The format tool is
+# named here because the model reaches for a script before it loads the skill that names it, and
+# a script tends to copy a box's size and font but not its fill and border.
 _SCOPE_NOTE = (
     "\n\nChange only what the person asked for in this deck. Every other shape keeps its "
     "text, font, size, colour and position, even where you would lay it out differently; "
-    'the "PPTX Editing" skill lists the tool for each edit.'
+    'the "PPTX Editing" skill lists the tool for each edit. To make boxes look like another '
+    "one, match_pptx_shape_format copies its size, outline, fill, border and text format in "
+    "one call; a box's format includes its fill and border, not only its size and font."
 )
 
 

@@ -53,6 +53,10 @@ block's style, the tables with their styles, the pictures, and the header
 and footer -- what the markdown view leaves out -- without a script. Use `replace_docx_text` and
 friends for wording inside paragraphs.
 
+A table that should read as one but shows as two (one floats beside a picture, or two tables sit
+back to back) is two tables in the file, not a page-break problem: `read_docx` says where one
+follows another, and the `join_tables` operation makes them one table with both tables' columns.
+
 ## Table of contents
 
 A line that is exactly `[TOC]` inserts a real Word TOC field, built from

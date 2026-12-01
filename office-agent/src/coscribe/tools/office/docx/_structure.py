@@ -1,5 +1,5 @@
 """Writing markdown blocks into a python-docx document, and the structural edits of
-`edit_docx_structure`: insert blocks, move a section, delete a section."""
+`edit_docx_structure`: insert blocks, move a section, delete a section, join a split table."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..markdown_blocks import Block, parse_blocks
+from ._tables import join_tables
 from ._xml import (
     _add_inline_runs,
     _add_toc,
@@ -19,7 +20,7 @@ from ._xml import (
     _toc_result_paragraphs,
 )
 
-OPERATIONS = ("insert", "move_section", "delete_section")
+OPERATIONS = ("insert", "move_section", "delete_section", "join_tables")
 _PLACES = ("after", "before", "after_section")
 _HEADING_STYLE = re.compile(r"^heading ([1-9])$", re.IGNORECASE)
 
@@ -322,6 +323,8 @@ def describe(document: Any) -> str:
     markdown view leaves out, for checking a document before and after an edit."""
     from docx.oxml.ns import qn
 
+    from ._tables import is_blank
+
     def cut(text: str, length: int = 70) -> str:
         return text if len(text) <= length else text[: length - 1] + "…"
 
@@ -340,7 +343,18 @@ def describe(document: Any) -> str:
                 "".join(t.text or "" for t in cell.iter(qn("w:t"))).strip()
                 for cell in (rows[0].findall(qn("w:tc")) if rows else [])
             )
-            lines.append(f"table {len(rows)}x{columns} [{name}]: {cut(first)}")
+            line = f"table {len(rows)}x{columns} [{name}]: {cut(first)}"
+            if child.find(f"{qn('w:tblPr')}/{qn('w:tblpPr')}") is not None:
+                line += " (floats beside the text)"
+            before = child.getprevious()
+            while before is not None and is_blank(before):
+                before = before.getprevious()
+            if before is not None and before.tag == qn("w:tbl"):
+                line += (
+                    " (follows the table above directly; if the two are one table shown in two "
+                    "pieces, edit_docx_structure's join_tables joins them)"
+                )
+            lines.append(line)
             continue
         if child.tag != qn("w:p"):
             continue
@@ -406,6 +420,12 @@ def apply_operations(
             _place(document, operation, what, written.elements)
             tocs += written.tocs
             done.append(f"{what}: inserted {len(written.elements)} block(s)")
+        elif op == "join_tables":
+            if change_author is not None:
+                raise ValueError(
+                    f"{what}: joining tables can't be tracked; join without track_changes"
+                )
+            done.append(join_tables(document, operation.get("table", ""), what))
         elif op == "move_section":
             if change_author is not None:
                 raise ValueError(

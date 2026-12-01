@@ -99,6 +99,7 @@ def _strip_mce_ignorable(element: Any) -> Any:
     import copy
 
     working = copy.deepcopy(element)
+    _resolve_alternate_content(working)
 
     # Every prefix->URI binding visible anywhere in the tree, not just at
     # whichever element carries `mc:Ignorable` -- a real OOXML part often
@@ -142,6 +143,22 @@ def _strip_mce_ignorable(element: Any) -> Any:
             if _namespace_of(attr_name) in ignorable_namespaces:
                 del descendant.attrib[attr_name]
     return working
+
+
+def _resolve_alternate_content(working: Any) -> None:
+    """Each `mc:AlternateContent` replaced by its `mc:Fallback`'s children, as MCE has a
+    consumer do when it does not claim a Choice's namespaces; the base schema has no place
+    for the wrapper itself. Word and WPS wrap every drawing shape and text box in one, so
+    without this any edit of such a document was refused as invalid."""
+    tag = f"{{{_MC_NS}}}AlternateContent"
+    for wrapper in reversed(list(working.iter(tag))):
+        parent = wrapper.getparent()
+        if parent is None:
+            continue
+        fallback = wrapper.find(f"{{{_MC_NS}}}Fallback")
+        for child in list(fallback) if fallback is not None else []:
+            wrapper.addprevious(child)
+        parent.remove(wrapper)
 
 
 def ooxml_errors(element: Any, schema_path: Path = _PML_XSD) -> list[str]:
