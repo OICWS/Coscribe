@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 # A picture is measured at no more than this on its long side: enough for a 2 px border.
 _WORK_SIDE = 1600
@@ -34,6 +34,10 @@ _STEP = 16
 _INK = 70
 # Colours further apart than this (largest channel difference) are different colours.
 _DIFFERENT = 40
+# A pale tint this far from the background (largest channel) is a shape even when its edge
+# fades in; one covering this share of the picture is shading of the background itself.
+_FAINT = 10
+_FAINT_LARGEST = 0.25
 _LISTED = 90
 # A single mark this many times as tall as the usual line of text, and about as wide as
 # tall, is an icon.
@@ -92,14 +96,16 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     place = _Placement(scale, (page_width - work_w * scale) / 2, (page_height - work_h * scale) / 2)
     pixels = picture.load()
 
-    areas = sorted(
-        _areas(_even(picture.filter(ImageFilter.MedianFilter(3)))), key=lambda a: -a.filled
-    )
+    smooth = picture.filter(ImageFilter.MedianFilter(3))
+    even = _even(smooth)
+    areas = sorted(_areas(even), key=lambda a: -a.filled)
     # The background is the area with the most pixels of its own: a frame drawn round the page
     # encloses everything, so the area enclosing the most is not it.
     ground = max(areas, key=lambda a: a.pixels, default=None)
     background = _colour(pixels, ground.runs) if ground else (255, 255, 255)
     others = [a for a in areas if a is not ground]
+    if ground is not None:
+        others += _faint(smooth, even, ground, background)
     boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
     texts, strokes = _text_lines(picture, pixels, shapes)
@@ -167,6 +173,23 @@ def _even(picture: Image.Image) -> Image.Image:
     step = ImageChops.lighter(step, ImageChops.offset(right, 1, 0))
     step = ImageChops.lighter(step, ImageChops.offset(down, 0, 1))
     return step.point(lambda v: 255 if v <= _STEP else 0)
+
+
+def _faint(
+    smooth: Image.Image, even: Image.Image, ground: _Area, background: Colour
+) -> list[_Area]:
+    """Pale shapes the background area swallowed: a light tint whose anti-aliased edge steps
+    to the background in steps too small to part them. Split off by their distance from the
+    background colour instead of from their neighbours."""
+    inside = Image.new("L", smooth.size, 0)
+    draw = ImageDraw.Draw(inside)
+    for y, first, last in ground.runs:
+        draw.line((first, y, last, y), fill=255)
+    apart = _largest_difference(smooth, Image.new("RGB", smooth.size, background))
+    tinted = apart.point(lambda v: 255 if v > _FAINT else 0)
+    mask = ImageChops.multiply(ImageChops.multiply(even, tinted), inside)
+    size = smooth.size[0] * smooth.size[1]
+    return [a for a in _areas(mask) if a.filled < _FAINT_LARGEST * size]
 
 
 def _components(mask: Image.Image) -> list[list[Run]]:
