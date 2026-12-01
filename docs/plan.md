@@ -153,6 +153,8 @@ Check the slide card's preview-to-edit transition in the Windows desktop app wit
     0.55. 086 stays near 0.45: the request names categories (人员薪酬, 交通...) that the workbook
     does not have, the agent charts those, and the checker wants the workbook's own
     (`docs/log/2026-11-30-xlsx-pie-labels.md`).
+  - Boxes to tick with the ticked items listed beside them: the `checkboxes` op's `list` writes
+    the list from the labels themselves; 082 0.5 to 0.8-0.88 (`docs/log/2026-12-01-xlsx-ticked-list.md`).
   - New figures for a row a sheet already has: `read_xlsx` says they go into that row, not a row a
     script inserts (091 0 to 0.91) (`docs/log/2026-11-30-xlsx-existing-rows.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
