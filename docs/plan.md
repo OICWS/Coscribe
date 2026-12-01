@@ -135,6 +135,9 @@ Desktop verification for messages added while working (#1101) covers copying one
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
+  - A Word table shown in two pieces: `edit_docx_structure`'s `join_tables` joins them and
+    `read_docx` names back-to-back tables; 011 went from 0 to 1.0 in one run
+    (`docs/log/2026-11-30-docx-join-tables.md`).
   - Edits outside the ask in a Word document: `read_docx` says the same; 011 had removed section
     breaks and evened margins (`docs/log/2026-11-29-docx-edit-scope.md`).
   - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
