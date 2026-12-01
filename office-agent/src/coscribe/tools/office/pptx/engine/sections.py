@@ -42,7 +42,9 @@ from .compiler import (
     convert_element,
     make_title_placeholder,
 )
+from .dashes import preset_dashes
 from .icons import expand_icons
+from .lines import native_lines
 from .section_format import (
     BUILD_INS,
     CANVAS,
@@ -163,6 +165,8 @@ def _compile(
     animated: list[tuple[Any, str]] = []
     for xml, build in zip(attach_relationships(slide, ctx, shapes, report), builds, strict=True):
         for i, element in enumerate(etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>")):
+            native_lines(element)
+            preset_dashes(element)
             sp_tree.append(element)
             report.shapes += 1
             if build and i == 0:
@@ -325,7 +329,8 @@ def _stroke(border: tuple[str, str, str]) -> dict[str, str]:
     width, dash, stroke = border
     attrs = {"stroke": stroke, "stroke-width": width}
     if dash == "dashed":
-        attrs["stroke-dasharray"] = f"{float(width) * 3:g} {float(width) * 2:g}"
+        # PowerPoint's own "dash" (4 and 3 line widths), so the deck gets that dash type.
+        attrs["stroke-dasharray"] = f"{float(width) * 4:g} {float(width) * 3:g}"
     return attrs
 
 

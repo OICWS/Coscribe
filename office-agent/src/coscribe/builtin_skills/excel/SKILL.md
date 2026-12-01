@@ -77,6 +77,10 @@ refuses.
     share of the whole (a formula: the slice's total times the part's share); `split` is how
     many parts come last. Excel draws the parts in the second pie and joins them to the main
     one with lines.
+  - A picture of a chart the person shows is the kind of chart to make. Its names and numbers
+    come from the workbook's cells, never from the picture, and nothing is added to the sheet
+    that the person did not ask for (a total row, a note, a title above the data). A pie's
+    `labels` name each slice and give its percent, so it needs no legend.
   - Fonts and sizes the request names for the chart's text go in `font`, such as
     `{"size": 9, "latin": "Times New Roman", "east_asian": "宋体"}`.
   - Many charts go in the same single `modify_xlsx` call.

@@ -4,7 +4,8 @@
 Owns the PowerPoint tools: the deck engine that compiles whole-page sources into a deck
 (`engine/`), the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
 transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
-and measuring a picture that is to be redrawn as a slide (`picture_measure.py`).
+and measuring a picture that is to be redrawn as a slide (`picture_measure.py`). The engine builds a
+dashed line as PowerPoint's nearest dash type where one is near (`engine/dashes.py`).
 `presentations.py` and `pptx_templates.py` in `tools/`, and `_pptx_*`, `_svg_*`, `_native_*`
 there, belong here too until they move. Does not own Word, Excel or PDF, or how the viewer draws
 a deck.
@@ -39,4 +40,4 @@ A generated and an edited deck opened in the real PowerPoint on Windows: fonts, 
 animation and transitions.
 
 ## Reviewed
-2026-10-17 (first card).
+2026-11-30 (dash types).

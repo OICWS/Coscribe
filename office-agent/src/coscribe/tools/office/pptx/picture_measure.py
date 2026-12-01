@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,9 @@ _INK = 70
 # Colours further apart than this (largest channel difference) are different colours.
 _DIFFERENT = 40
 _LISTED = 90
+# A single mark this many times as tall as the usual line of text, and about as wide as
+# tall, is an icon.
+_ICON_HEIGHT = 1.8
 _RUNS = re.compile(rb"\xff+")
 
 Run = tuple[int, int, int]  # (y, first x, last x)
@@ -92,11 +95,16 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     areas = sorted(
         _areas(_even(picture.filter(ImageFilter.MedianFilter(3)))), key=lambda a: -a.filled
     )
-    background = _colour(pixels, areas[0].runs) if areas else (255, 255, 255)
-    boxes, ellipses, diamonds, lines = _shapes(areas[1:], pixels, background, picture.size)
+    # The background is the area with the most pixels of its own: a frame drawn round the page
+    # encloses everything, so the area enclosing the most is not it.
+    ground = max(areas, key=lambda a: a.pixels, default=None)
+    background = _colour(pixels, ground.runs) if ground else (255, 255, 255)
+    others = [a for a in areas if a is not ground]
+    boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
     texts, strokes = _text_lines(picture, pixels, shapes)
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
+    icons, texts = _icons(texts, shapes)
 
     x, y = place.point(0, 0)
     out = [
@@ -107,7 +115,8 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         f"Background {_hex(background)}",
     ]
     out += _listing(
-        "Boxes (x y width height fill border; a border straddles the edge, as an SVG stroke does)",
+        "Boxes (x y width height fill border; a border straddles the edge, as an SVG stroke does; "
+        "fill none is an outline over the background)",
         (_box_line(place, *b) for b in boxes),
     )
     out += _listing(
@@ -122,6 +131,11 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         "Thin strokes: arrows, connectors and outlines (x y width height colour width; "
         "'arrow at' names the end that widens)",
         (_stroke_line(place, *t) for t in strokes),
+    )
+    out += _listing(
+        "Icons: single drawn marks much taller than the text (x y width height main colour). "
+        "Draw each as an icon or a few shapes filling this box, not as text and not smaller",
+        (_icon_line(place, mark, colour) for mark, colour, _parts in icons),
     )
     out += _listing(
         "Text lines and small marks (x y width height colour, then the font size that height "
@@ -221,7 +235,8 @@ def _areas(mask: Image.Image) -> list[_Area]:
 
 Colour = tuple[int, int, int]
 Border = tuple[Colour, int]  # colour, thickness in pixels
-Box = tuple[float, "_Area", Colour, Border | None, float]  # share, area, fill, border, corner
+# share, area, fill (None: an outline only), border, corner
+Box = tuple[float, "_Area", Colour | None, Border | None, float]
 Round = tuple[float, "_Area", Colour, Border | None]  # an ellipse or a diamond
 Line = tuple["_Area", Colour, int]
 
@@ -275,7 +290,11 @@ def _border(
 
 
 def _shapes(
-    areas: list[_Area], pixels: Any, background: Colour, size: tuple[int, int]
+    areas: list[_Area],
+    pixels: Any,
+    background: Colour,
+    size: tuple[int, int],
+    ground: _Area | None = None,
 ) -> tuple[list[Box], list[Round], list[Round], list[Line]]:
     boxes: list[Box] = []
     ellipses: list[Round] = []
@@ -292,6 +311,13 @@ def _shapes(
         if area.width < 14 or area.height < 12:
             continue
         if area.pixels < 0.35 * area.filled:
+            if (
+                fill_share >= 0.86
+                and ground is not None
+                and _encloses(area, ground)
+                and _apart(fill, background) > _DIFFERENT
+            ):
+                boxes.append((fill_share, *_frame(area, fill, pixels, background)))
             continue  # a ring: the border of the region inside it, which reports it
         border = _border(pixels, area, fill, background, size)
         round_enough = 0.70 <= fill_share < 0.86 and 0.8 < area.width / area.height < 1.25
@@ -308,6 +334,37 @@ def _shapes(
     diamonds.sort(key=lambda d: (d[1].top // 8, d[1].left))
     lines.sort(key=lambda line: (line[0].top // 8, line[0].left))
     return boxes, ellipses, diamonds, lines
+
+
+def _encloses(outer: _Area, inner: _Area) -> bool:
+    return (
+        outer.left <= inner.left
+        and outer.top <= inner.top
+        and outer.right >= inner.right
+        and outer.bottom >= inner.bottom
+    )
+
+
+def _frame(
+    ring: _Area, colour: Colour, pixels: Any, background: Colour
+) -> tuple[_Area, None, Border, float]:
+    """A ring round the background: an unfilled box, its border centred on the ring."""
+    # Counted on the picture across the top side: the smoothed area is thinner than the line.
+    middle = (ring.left + ring.right) // 2
+    column = [pixels[middle, y] for y in range(max(0, ring.top - 3), ring.top + 14)]
+    strongest = max(_apart(c, background) for c in column)
+    core = sum(1 for c in column if _apart(c, background) >= 0.6 * strongest)
+    edge = sum(1 for c in column if _DIFFERENT < _apart(c, background) < 0.6 * strongest)
+    thickness = max(1, core + edge // 2)
+    half = thickness // 2
+    inside = replace(
+        ring,
+        left=ring.left + half,
+        top=ring.top + half,
+        right=ring.right - half,
+        bottom=ring.bottom - half,
+    )
+    return inside, None, (colour, thickness), 0.0
 
 
 def _pointed(area: _Area) -> bool:
@@ -476,14 +533,14 @@ def _box_line(
     place: _Placement,
     _share: float,
     area: _Area,
-    fill: Colour,
+    fill: Colour | None,
     border: tuple[Colour, int] | None,
     corner: float,
 ) -> str:
     stroke = border[1] if border else 0
     x, y = place.point(area.left - stroke / 2, area.top - stroke / 2)
     width, height = place.length(area.width + stroke), place.length(area.height + stroke)
-    text = f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill)}"
+    text = f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill) if fill else 'none'}"
     if border:
         text += f" border {_hex(border[0])} {place.length(stroke):.1f}"
     if place.length(corner) >= 3:
@@ -525,6 +582,69 @@ def _text_line(place: _Placement, mark: _Mark, colour: Colour, parts: int) -> st
         f"{x} {y} {place.length(mark.right - mark.left):.0f} {ink:.0f} {_hex(colour)} "
         f"font-size about {ink / 0.85:.0f}{' (one mark)' if parts == 1 else ''}"
     )
+
+
+def _icons(
+    texts: list[tuple[_Mark, Colour, int]], shapes: list[_Area]
+) -> tuple[list[tuple[_Mark, Colour, int]], list[tuple[_Mark, Colour, int]]]:
+    """Split out the marks that are pictures, not letters: one connected mark at least
+    `_ICON_HEIGHT` times as tall as the picture's usual line of text, and not the outline of a
+    box or ellipse already listed. A model read them as large one-letter text and drew the icon
+    at the text's size, a third of the picture's."""
+    # A line of three marks or more is words; two can be a dot beside a rule.
+    words = sorted(m.bottom - m.top for m, _c, parts in texts if parts >= 3)
+    if not words:
+        return [], texts
+    usual = words[len(words) // 2]
+
+    def big(mark: _Mark) -> bool:
+        height, width = mark.bottom - mark.top, mark.right - mark.left
+        # A bar, a rule or a tall thin letter is not an icon: an icon is about as wide as tall.
+        return height >= _ICON_HEIGHT * usual and width >= max(0.5 * height, usual)
+
+    found = [
+        t[0]
+        for t in texts
+        if t[2] == 1 and big(t[0]) and not any(_same_box(t[0], a) for a in shapes)
+    ]
+    singles = [t[0] for t in texts if t[2] == 1]
+    icons, rest = [], []
+    for entry in texts:
+        mark = entry[0]
+        if any(mark is m for m in found) and not _in_column(mark, singles):
+            icons.append(entry)
+        else:
+            rest.append(entry)
+    return icons, rest
+
+
+def _in_column(mark: _Mark, marks: list[_Mark]) -> bool:
+    """Whether another mark of its size sits right above or below it: a title set one large
+    character per line reads as a column of single marks, and is text."""
+    height = mark.bottom - mark.top
+    for other in marks:
+        if other is mark or abs(other.left - mark.left) > 0.3 * height:
+            continue
+        gap = max(other.top - mark.bottom, mark.top - other.bottom)
+        if gap <= height and abs((other.bottom - other.top) - height) <= 0.3 * height:
+            return True
+    return False
+
+
+def _same_box(mark: _Mark, area: _Area) -> bool:
+    edges = (
+        (mark.left, area.left),
+        (mark.top, area.top),
+        (mark.right, area.right),
+        (mark.bottom, area.bottom),
+    )
+    return all(abs(a - b) <= 4 for a, b in edges)
+
+
+def _icon_line(place: _Placement, mark: _Mark, colour: Colour) -> str:
+    x, y = place.point(mark.left, mark.top)
+    width, height = place.length(mark.right - mark.left), place.length(mark.bottom - mark.top)
+    return f"{x} {y} {width:.0f} {height:.0f} {_hex(colour)}"
 
 
 def _diamond_line(

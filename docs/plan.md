@@ -127,9 +127,17 @@ Desktop verification for messages added while working (#1101) covers copying one
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `modify_xlsx` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
+  - PDF page labels: `modify_pdf` renumbers them and copies the header onto an inserted page; on
+    017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
+    DSML markup into a `use_tool` name (`docs/log/2026-11-30-pdf-running-text.md`).
   - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
-    (`docs/log/2026-11-29-pptx-edit-scope.md`).
+    (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
+    fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
+    (`docs/log/2026-11-30-pptx-format-note.md`).
+  - A Word table shown in two pieces: `edit_docx_structure`'s `join_tables` joins them and
+    `read_docx` names back-to-back tables; 011 went from 0 to 1.0 in one run
+    (`docs/log/2026-11-30-docx-join-tables.md`).
   - Edits outside the ask in a Word document: `read_docx` says the same; 011 had removed section
     breaks and evened margins (`docs/log/2026-11-29-docx-edit-scope.md`).
   - Redrawing a picture as a slide: diamonds and triangles drawn as polygons are native shapes and
@@ -139,6 +147,12 @@ Desktop verification for messages added while working (#1101) covers copying one
     `measure_picture` now gives them, and a label written one `<text>` per line is one text box
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
+  - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
+    0.55. 086 stays near 0.45: the request names categories (人员薪酬, 交通...) that the workbook
+    does not have, the agent charts those, and the checker wants the workbook's own
+    (`docs/log/2026-11-30-xlsx-pie-labels.md`).
+  - New figures for a row a sheet already has: `read_xlsx` says they go into that row, not a row a
+    script inserts (091 0 to 0.91) (`docs/log/2026-11-30-xlsx-existing-rows.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
   - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task

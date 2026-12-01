@@ -257,8 +257,10 @@ def _paints(deck: Path) -> list[list[tuple[str, str, str, str]]]:
                 c.get("val", "") for c in sp_pr.findall(f"{_A}solidFill/{_A}srgbClr")
             ) or ("none" if sp_pr.find(f"{_A}noFill") is not None else "")
             alpha = ",".join(a.get("val", "") for a in sp_pr.iter(f"{_A}alpha"))
-            line = "" if ln is None else f"{ln.get('w')}:" + "".join(
-                c.get("val", "") for c in ln.iter(f"{_A}srgbClr")
+            line = (
+                ""
+                if ln is None
+                else f"{ln.get('w')}:" + "".join(c.get("val", "") for c in ln.iter(f"{_A}srgbClr"))
             )
             found.append((geom.get("prst") if geom is not None else "", fill, line, alpha))
         slides.append(found)
@@ -273,15 +275,24 @@ def test_converted_shapes_keep_their_paint(tmp_path: Path) -> None:
 def test_a_line_rising_to_the_right_keeps_its_direction(tmp_path: Path) -> None:
     page, converted, _kept = _both(tmp_path, SHAPES)
 
-    def paths(deck: Path) -> list[tuple[tuple[str, str], ...]]:
-        """Each line's drawn points, from its geometry: a rising line starts low and ends high."""
+    def ends(deck: Path) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+        """Each line's two ends, from its box and flips: a rising line starts low and ends high."""
         found = []
         for root in _slides(deck):
-            for geom in root.iter(f"{_A}custGeom"):
-                points = tuple((p.get("x", ""), p.get("y", "")) for p in geom.iter(f"{_A}pt"))
-                found.append(points)
+            for geom in root.iter(f"{_A}prstGeom"):
+                if geom.get("prst") != "line":
+                    continue
+                xfrm = geom.getparent().find(f"{_A}xfrm")
+                off, ext = xfrm.find(f"{_A}off"), xfrm.find(f"{_A}ext")
+                x, y = int(off.get("x")), int(off.get("y"))
+                xs, ys = [x, x + int(ext.get("cx"))], [y, y + int(ext.get("cy"))]
+                if xfrm.get("flipH") == "1":
+                    xs.reverse()
+                if xfrm.get("flipV") == "1":
+                    ys.reverse()
+                found.append(((xs[0], ys[0]), (xs[1], ys[1])))
         return sorted(found)
 
-    assert paths(converted) == paths(page)
-    rising = [p for p in paths(page) if len(p) == 2 and int(p[0][1]) > int(p[1][1])]
+    assert ends(converted) == ends(page)
+    rising = [e for e in ends(page) if e[0][0] < e[1][0] and e[0][1] > e[1][1]]
     assert len(rising) == 1
