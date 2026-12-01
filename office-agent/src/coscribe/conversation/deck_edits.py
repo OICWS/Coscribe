@@ -54,7 +54,8 @@ def _line(deck: str, found: dict[str, Any]) -> str:
     return (
         f"[The user changed the slides of {deck} in the app since your last turn: "
         f"{'; '.join(parts)} (pages in {_folder(deck, found['folder'])}/). Read those pages "
-        f"before you change these slides, and do not rebuild them from older sources.{section_note}]"
+        "before you change these slides, and do not rebuild them from older sources."
+        f"{section_note}]"
     )
 
 
