@@ -31,6 +31,7 @@ from langgraph.errors import GraphBubbleUp
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
 from .context_editing import clear_old_tool_results_middleware
+from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
 from .messages import pictures_as_user_message, starts_a_turn, steer_message
 from .token_limit import TokenLimitMiddleware
@@ -255,25 +256,40 @@ class _RedactToolResultsMiddleware(AgentMiddleware):
         return _redacted(await handler(request), self._redact)
 
 
-class _AnswerEveryToolCallMiddleware(AgentMiddleware):
+def _every_call_answered(request: Any) -> Any:
     """Whatever left a tool call without a result (a stop, a killed app, an
     approval that was never answered), the provider sees every call
     answered: one unanswered call fails the whole request with a 400, and
     the conversation can't go on. A picture a tool returned is moved into a
     user message after the step's results, which every provider that reads
-    images accepts. Only the request is patched; the saved history is left
-    as it is."""
+    images accepts."""
+    messages, answered = answer_every_tool_call(list(request.messages))
+    messages, moved = pictures_as_user_message(messages)
+    return request.override(messages=messages) if answered or moved else request
 
-    def _patched(self, request: Any) -> Any:
-        messages, answered = answer_every_tool_call(list(request.messages))
-        messages, moved = pictures_as_user_message(messages)
-        return request.override(messages=messages) if answered or moved else request
+
+class _PatchModelCall(AgentMiddleware):
+    """Patches each request on its way to the model and the reply on its way back; only those
+    are changed, the saved history is left as it is."""
+
+    def __init__(
+        self,
+        request: Callable[[Any], Any] | None = None,
+        response: Callable[[Any], Any] | None = None,
+    ) -> None:
+        self._request, self._response = request or (lambda r: r), response or (lambda r: r)
+        # LangChain refuses two middleware of one name.
+        self._name = (request or response or _PatchModelCall).__name__
+
+    @property
+    def name(self) -> str:
+        return self._name
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        return handler(self._patched(request))
+        return self._response(handler(self._request(request)))
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
-        return await handler(self._patched(request))
+        return self._response(await handler(self._request(request)))
 
 
 def model_calls_this_turn(messages: Sequence[Any]) -> int:
@@ -566,21 +582,21 @@ def build_langgraph_agent(
         middleware.append(_CompactMiddleware(model, auto_compact_tokens, open_tasks))
         middleware.append(clear_old_tool_results_middleware(auto_compact_tokens // 2))
 
-    middleware += [*turn_end(open_tasks, tools, resolve_file), _AnswerEveryToolCallMiddleware()]
+    middleware += turn_end(open_tasks, tools, resolve_file)
+    middleware.append(_PatchModelCall(_every_call_answered))
 
     final_tools = list(tools)
     if defer_tools:
         core_names = set(core_tool_names)
         deferred = [t for t in tools if tool_name(t) not in core_names]
-        # Appended to the *full* tools list passed to create_agent below
-        # (not a separate, restricted one) -- ToolNode must recognize a
-        # deferred tool when the model runs it; only DeferredToolMiddleware's
-        # wrap_model_call, added last so it sits innermost, narrows what a
-        # request advertises and rewrites use_tool calls before the approval
-        # middleware reads them.
+        # Appended to the *full* tools list passed to create_agent (ToolNode must recognize a
+        # deferred tool when the model runs it); DeferredToolMiddleware's wrap_model_call, inside
+        # every middleware but the DSML repair, narrows what a request advertises and rewrites
+        # use_tool calls before the approval middleware reads them.
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
+    middleware.append(_PatchModelCall(response=repair_model_response))
 
     return create_agent(
         model,
