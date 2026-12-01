@@ -79,7 +79,6 @@ export function SlideEditor({
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
   const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
   const { boxes, selected, drag, drop, point, startDrag } = input;
-
   usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), (file) => uploadSlidePicture(threadId, path, file), () => input.select(null), onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
@@ -97,6 +96,7 @@ export function SlideEditor({
   const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
   const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
   const selectedLine = lineAt(slide.doc, selected);
+  // Retain the preview until an edit needs the live canvas.
   const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || hasMoved(drag);
   return (
     <div
@@ -104,7 +104,6 @@ export function SlideEditor({
       onKeyDown={(e) => (text.onKey(e), table.onKey(e))}
       onPaste={(e) => (text.onPaste(e), table.onPaste(e))}
     >
-      {/* Keep the slide's preview while selecting, so text and drawings don't change under the pointer. */}
       <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
         <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ width: 1920, height: 1080, transform: `scale(${zoom})` }} />
       </div>
