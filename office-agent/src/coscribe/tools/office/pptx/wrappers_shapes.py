@@ -486,7 +486,9 @@ def _shapes_tools_7(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
                 group member's path such as "3/1", or a name only one shape has)
             targets: the shapes to change, named the same way
             parts: which of "size", "shape", "fill", "line" and "text" to copy; all when
-                omitted
+                omitted. A request to match a box's size and format means all of them, fill
+                and border included; name parts only when the person limits it ("just the
+                font").
         """
         return toolkit.match_pptx_shape_format(
             path=path, slide=slide, source=source, targets=targets, parts=parts
