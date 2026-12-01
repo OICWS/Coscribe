@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from copy import copy
 from typing import TYPE_CHECKING, Any
 
@@ -9,6 +10,7 @@ from .blocks import Block, Cell
 
 if TYPE_CHECKING:
     from openpyxl import Workbook
+    from openpyxl.cell import Cell as ExcelCell
     from openpyxl.worksheet.worksheet import Worksheet
 
 
@@ -23,17 +25,29 @@ def sheet_for(workbook: Workbook, name: str) -> Worksheet:
 def conflicts(workbook: Workbook, blocks: list[Block]) -> list[str]:
     """Cells a write would change that already hold something else; nothing is written over
     them unless the caller says so."""
-    found = []
+    from openpyxl.cell import Cell as ExcelCell
+
+    found: list[str] = []
     for block in blocks:
         if block.sheet not in workbook.sheetnames:
             continue
         sheet = workbook[block.sheet]
-        for i, row in enumerate(block.cells):
-            for j, cell in enumerate(row):
-                there = sheet.cell(block.row + i, block.col + j)
-                if there.value not in (None, "") and there.value != cell.value:
-                    found.append(f"{block.sheet}!{there.coordinate}={there.value!r}")
+        for i, row in enumerate(block.cells, block.row):
+            for j, cell in enumerate(row, block.col):
+                source = ExcelCell(sheet, row=i, column=j, value=cell.value)
+                if cell.text:
+                    source.data_type = "s"
+                there = sheet.cell(i, j)
+                _check_value(there, source.value, source.data_type, found)
+                if i == block.row + len(block.cells) - 1:
+                    for target, value in _filled_cells(sheet, source, block.fill_down_to):
+                        _check_value(target, value, source.data_type, found)
     return found
+
+
+def _check_value(target: Any, value: Any, kind: str, found: list[str]) -> None:
+    if target.value not in (None, "") and (target.value != value or target.data_type != kind):
+        found.append(f"{target.parent.title}!{target.coordinate}={target.value!r}")
 
 
 def _font(old: Any, style: dict[str, Any]) -> Any:
@@ -119,27 +133,20 @@ def _put(sheet: Worksheet, row: int, col: int, cell: Cell, block: Block) -> Any:
     return target
 
 
-def _fill_down(sheet: Worksheet, block: Block) -> list[Any]:
-    """Repeat the block's last row down to `fill_down_to`, formulas moved with their row."""
+def _filled_cells(
+    sheet: Worksheet, source: ExcelCell, end: int | None
+) -> Iterator[tuple[Any, Any]]:
+    """Use the same translated formula for the overwrite check and the saved cell."""
     from openpyxl.formula.translate import Translator
 
-    last = block.row + len(block.cells) - 1
-    written = []
-    for col in range(block.col, block.col + len(block.cells[-1])):
-        source = sheet.cell(last, col)
-        for row in range(last + 1, (block.fill_down_to or last) + 1):
-            target = sheet.cell(row, col)
-            value = source.value
-            if source.data_type == "f" and isinstance(value, str):
-                value = Translator(value, origin=source.coordinate).translate_formula(
-                    target.coordinate
-                )
-            target.value = value
-            if source.data_type == "s":
-                target.data_type = "s"
-            _copy_look(source, target)
-            written.append(target)
-    return written
+    if end is None or end <= source.row:
+        return
+    formula = (
+        Translator(source.value, origin=source.coordinate) if source.data_type == "f" else None
+    )
+    for row in range(source.row + 1, end + 1):
+        target = sheet.cell(row, source.column)
+        yield target, formula.translate_formula(target.coordinate) if formula else source.value
 
 
 def write_block(workbook: Workbook, block: Block) -> list[tuple[Any, bool]]:
@@ -152,5 +159,15 @@ def write_block(workbook: Workbook, block: Block) -> list[tuple[Any, bool]]:
             target = _put(sheet, block.row + i, block.col + j, cell, block)
             looked = bool(cell.style) or block.like_row is not None or block.like is not None
             written.append((target, looked))
-    written += [(target, True) for target in _fill_down(sheet, block)]
+    if not block.fill_down_to or not block.cells:
+        return written
+    last = block.row + len(block.cells) - 1
+    for col in range(block.col, block.col + len(block.cells[-1])):
+        source = sheet.cell(last, col)
+        for filled, value in _filled_cells(sheet, source, block.fill_down_to):
+            filled.value = value
+            if source.data_type == "s":
+                filled.data_type = "s"
+            _copy_look(source, filled)
+            written.append((filled, True))
     return written
