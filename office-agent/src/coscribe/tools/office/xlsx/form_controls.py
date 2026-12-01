@@ -17,7 +17,6 @@ from typing import Any
 
 from lxml import etree
 
-from . import ticked_list
 from .calc import sheet_parts
 from .helpers import split_sheet_ref
 
@@ -128,6 +127,8 @@ def plan(workbook: Any, op: dict[str, Any]) -> SheetControls:
     for link_sheet, link_cell in links:
         workbook[link_sheet][link_cell].value = bool(op.get("checked", False))
     if op.get("list"):
+        from . import ticked_list  # openpyxl stays off the startup path
+
         ticked_list.write(workbook, sheet, cells, links, op)
     for cell, (link_sheet, link_cell) in zip(cells, links, strict=True):
         alignment = copy(cell.alignment)
