@@ -1,6 +1,6 @@
 ---
 name: PPTX Pages
-description: How to build a new PowerPoint deck as one SVG page per slide with build_pptx_from_pages -- the workflow, the page language, layout and colour choices, a deck on the user's own template, and how to edit a deck built this way. Load before writing any new deck.
+description: How to build a new PowerPoint deck as one SVG page per slide with build_pptx_from_pages -- the workflow, the page language, layout and colour choices, a deck on the user's own template, redrawing a picture as an editable slide, and how to edit a deck built this way. Load before writing any new deck or redrawing a picture as slides.
 ---
 A deck built this way is a folder of SVG pages, one per slide, compiled into a .pptx whose shapes
 and text stay editable in PowerPoint. The pages are the deck's source: to change the deck later,
