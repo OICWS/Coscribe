@@ -58,7 +58,9 @@ def _font(old: Any, style: dict[str, Any]) -> Any:
     font = copy(old)
     if "font" in style:
         font.name = style["font"]
-        font.scheme = None  # An explicit face takes precedence over the workbook theme.
+        # The theme scheme and the font family describe the old face, not the one asked for.
+        font.scheme = None
+        font.family = None
     for field in ("size", "bold", "italic", "color"):
         if field in style:
             setattr(font, field, style[field])
