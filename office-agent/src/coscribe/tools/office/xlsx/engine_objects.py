@@ -108,14 +108,16 @@ def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any
     )
     from openpyxl.chart.label import DataLabelList
 
-    # Flags left unset read as shown in LibreOffice: series, category and value pile up.
+    # Flags left unset read as shown in LibreOffice: series, category and value pile up. A pie's
+    # slices are read as shares, so its labels name the slice and give its percent.
+    pie = kind in ("pie", "pie_of_pie", "bar_of_pie")
     shown = (
         DataLabelList(
-            showVal=True,
+            showVal=not pie,
             showSerName=False,
-            showCatName=False,
+            showCatName=pie,
             showLegendKey=False,
-            showPercent=False,
+            showPercent=pie,
         )
         if labels
         else None
