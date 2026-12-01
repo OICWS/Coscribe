@@ -181,6 +181,7 @@ test("drag: a text box dropped on a container becomes its child, and dragged out
   await test.step("dropped to the right of the two texts it joins them as the third", async () => {
     // parts: the row, first, second, loose.
     await clickSlide(page, 400, 840);
+    await expect(page.locator("[data-selection]")).toBeVisible();
     const row = await boxOf(0);
     await dragOnSlide(page, [400, 840], [row[0] + row[2] - 60, row[1] + row[3] / 2]);
     await expect.poll(stack).toEqual(["first", "second", "loose"]);
