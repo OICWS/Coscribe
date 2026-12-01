@@ -14,15 +14,19 @@ export function useNoModelCard(
   showSettings: (page: SettingsPage, start: null) => void,
   settingsOpen: boolean,
   setDraft: (draft: { text: string }) => void,
+  conversationModel: string,
 ): { missing: boolean; card: ReactNode } {
-  const [missing, setMissing] = useState(false);
+  const [noProviders, setNoProviders] = useState(false);
+  // A key the process environment supplies gives the conversation a model without listing a
+  // provider, so an empty list alone does not mean nothing can answer.
+  const missing = noProviders && !conversationModel;
   useGettingStartedRequests((page) => showSettings(page, null), setDraft);
   useEffect(() => {
     if (settingsOpen) return;
     refreshGettingStarted();
     let current = true;
     getProviders()
-      .then((providers) => current && setMissing(Object.keys(providers).length === 0))
+      .then((providers) => current && setNoProviders(Object.keys(providers).length === 0))
       .catch(() => undefined);
     return () => {
       current = false;

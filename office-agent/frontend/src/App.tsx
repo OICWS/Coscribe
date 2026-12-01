@@ -487,7 +487,7 @@ function App() {
   const threadEnvironment = state.environment;
   const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef);
   const doctor = useDoctor((page) => showSettings(page, null));
-  const noModel = useNoModelCard(showSettings, settingsOpen, setPendingComposerDraft);
+  const noModel = useNoModelCard(showSettings, settingsOpen, setPendingComposerDraft, state.model);
 
   const startWorkflowDraft = (nameHint: string) => {
     setWorkflowDraft({ threadId, threadTitle: sessionLabel, nameHint, environment: threadEnvironment });
