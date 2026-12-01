@@ -95,7 +95,8 @@ plan and the design spec and copy it:
    build gives it PowerPoint's nearest dash type ("dash" is 4 and 3 line widths).
 5. **Every icon in the picture is drawn.** Use the nearest `data-icon` from icons.md. Where none
    is close, build it from a few simple shapes (a laptop is a rounded screen and a base bar). An
-   icon is never left out or replaced by text.
+   icon is never left out or replaced by text, and it fills the box measure_picture lists for it
+   under Icons: drawn smaller, it fails a check on size.
 6. **Leave only the deck.** A helper file (an empty template, a test build) is deleted before
    the reply, so the folder holds one deck: the answer.
 7. **Compare once.** After the build, look at the preview and the original picture one after
