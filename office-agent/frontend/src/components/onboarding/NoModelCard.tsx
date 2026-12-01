@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { refreshGettingStarted, useGettingStartedRequests } from "./requests";
+import { refreshGettingStarted, reportConversationModel, useGettingStartedRequests } from "./requests";
 import { getProviders } from "../../lib/rest";
 import { KeyIcon } from "../icons";
 import { primaryButtonClass } from "../settings";
@@ -21,6 +21,7 @@ export function useNoModelCard(
   // provider, so an empty list alone does not mean nothing can answer.
   const missing = noProviders && !conversationModel;
   useGettingStartedRequests((page) => showSettings(page, null), setDraft);
+  useEffect(() => reportConversationModel(conversationModel), [conversationModel]);
   useEffect(() => {
     if (settingsOpen) return;
     refreshGettingStarted();

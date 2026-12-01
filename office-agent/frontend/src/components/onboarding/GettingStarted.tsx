@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { onGettingStartedRefresh, requestFromApp, type GettingStartedRequest } from "./requests";
-import { SCHEDULED_THREAD_PREFIX, THREAD_CHANGE_EVENT } from "../../lib/nav";
-import { getFirstWorkspace, getMcpServers, getProviders, getThreads } from "../../lib/rest";
+import { hasConversationModel, onGettingStartedRefresh, requestFromApp, type GettingStartedRequest } from "./requests";
+import { doneSteps, type DoneSteps, type StepId } from "./steps";
+import { THREAD_CHANGE_EVENT } from "../../lib/nav";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { CheckIcon, CloseIcon } from "../icons";
-
-type StepId = "model" | "folder" | "task" | "app";
 
 interface Step {
   id: StepId;
@@ -38,23 +36,6 @@ function readClosed(): boolean {
   }
 }
 
-/** Which steps are done, asked of the server; a failed answer leaves a step as it was. */
-async function doneSteps(): Promise<Partial<Record<StepId, boolean>>> {
-  const [providers, folder, threads, servers] = await Promise.allSettled([
-    getProviders(),
-    getFirstWorkspace(),
-    getThreads(),
-    getMcpServers(),
-  ]);
-  const done: Partial<Record<StepId, boolean>> = {};
-  if (providers.status === "fulfilled") done.model = Object.keys(providers.value).length > 0;
-  if (folder.status === "fulfilled") done.folder = !folder.value.needed;
-  if (threads.status === "fulfilled")
-    done.task = threads.value.some((t) => !t.thread_id.startsWith(SCHEDULED_THREAD_PREFIX) && t.message_count > 0);
-  if (servers.status === "fulfilled") done.app = Object.keys(servers.value).length > 0;
-  return done;
-}
-
 /** A ring that fills with the share of steps done. */
 function ProgressRing({ done, total }: { done: number; total: number }) {
   const r = 8;
@@ -83,7 +64,7 @@ function Checklist({
   onClose,
   onRun,
 }: {
-  done: Partial<Record<StepId, boolean>>;
+  done: DoneSteps;
   count: number;
   onClose: () => void;
   onRun: (step: Step) => void;
@@ -150,15 +131,18 @@ function Checklist({
 export function GettingStarted() {
   const [closed, setClosed] = useState(readClosed);
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<Partial<Record<StepId, boolean>>>({});
+  const [done, setDone] = useState<DoneSteps>({});
   const ref = useRef<HTMLDivElement>(null);
   useClickOutside(ref, () => setOpen(false), open);
 
+  const known = useRef<DoneSteps>({});
+  known.current = done;
   const check = useCallback(() => {
-    void doneSteps().then((next) => setDone((prev) => ({ ...prev, ...next })));
+    void doneSteps(known.current, hasConversationModel()).then((next) => setDone((prev) => ({ ...prev, ...next })));
   }, []);
   const count = STEPS.filter((step) => done[step.id]).length;
-  const allDone = count === STEPS.length;
+  // The optional step may never be done; it still ticks on focus and on a refresh.
+  const requiredDone = STEPS.every((step) => step.optional || done[step.id]);
 
   useEffect(() => {
     if (closed) return;
@@ -166,14 +150,14 @@ export function GettingStarted() {
     const stop = onGettingStartedRefresh(check);
     window.addEventListener(THREAD_CHANGE_EVENT, check);
     window.addEventListener("focus", check);
-    const timer = allDone ? undefined : setInterval(check, RECHECK_MS);
+    const timer = requiredDone ? undefined : setInterval(check, RECHECK_MS);
     return () => {
       stop();
       window.removeEventListener(THREAD_CHANGE_EVENT, check);
       window.removeEventListener("focus", check);
       clearInterval(timer);
     };
-  }, [closed, allDone, check]);
+  }, [closed, requiredDone, check]);
 
   if (closed) return null;
   const close = () => {

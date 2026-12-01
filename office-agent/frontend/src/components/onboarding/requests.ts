@@ -19,6 +19,19 @@ export function refreshGettingStarted(): void {
   window.dispatchEvent(new Event(REFRESH_EVENT));
 }
 
+let conversationHasModel = false;
+
+/** Whether the open conversation has a model, which App knows and the checklist does not. */
+export function reportConversationModel(model: string): void {
+  if (conversationHasModel === Boolean(model)) return;
+  conversationHasModel = Boolean(model);
+  refreshGettingStarted();
+}
+
+export function hasConversationModel(): boolean {
+  return conversationHasModel;
+}
+
 export function onGettingStartedRefresh(handler: () => void): () => void {
   window.addEventListener(REFRESH_EVENT, handler);
   return () => window.removeEventListener(REFRESH_EVENT, handler);
