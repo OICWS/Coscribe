@@ -1,6 +1,6 @@
 ---
 name: PPTX Pages
-description: How to build a new PowerPoint deck as one SVG page per slide with build_pptx_from_pages -- the workflow, the page language, layout and colour choices, a deck on the user's own template, and how to edit a deck built this way. Load before writing any new deck.
+description: How to build a new PowerPoint deck as one SVG page per slide with build_pptx_from_pages -- the workflow, the page language, layout and colour choices, a deck on the user's own template, redrawing a picture as an editable slide, and how to edit a deck built this way. Load before writing any new deck or redrawing a picture as slides.
 ---
 A deck built this way is a folder of SVG pages, one per slide, compiled into a .pptx whose shapes
 and text stay editable in PowerPoint. The pages are the deck's source: to change the deck later,
@@ -83,8 +83,8 @@ plan and the design spec and copy it:
 2. **Copy every element.** Each box, circle, diamond, label and icon in the picture gets its own
    shape, with the same text word for word, the same fill and outline colours, and font sizes
    in the same ratio to each other. Count them against the picture before building. A
-   diamond, an upright triangle or a box drawn as a `<polygon>` of its corners becomes that
-   PowerPoint shape.
+   diamond, an upright triangle, a box, a five-pointed star with its point up or a hexagon with
+   a flat top drawn as a `<polygon>` of its corners becomes that PowerPoint shape.
 3. **An arrow is one element with an arrowhead.** Draw it as one `<line>` or `<path>` with
    `marker-end="url(#arrow)"` (a `<marker>` in `<defs>` filled in the line's colour); a
    `<polyline>` takes no arrowhead. The build makes it a native PowerPoint line with an

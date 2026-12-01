@@ -1,5 +1,6 @@
-"""A page's polygon that is a diamond, an upright triangle or an upright rectangle becomes that
-PowerPoint shape, and a polyline that is an elbow becomes an elbow connector, not a freeform.
+"""A page's polygon that is a diamond, an upright triangle, an upright rectangle, an upright
+five-pointed star or a flat-topped hexagon becomes that PowerPoint shape, and a polyline that is
+an elbow becomes an elbow connector, not a freeform.
 
 A flowchart's decision box drawn as `<polygon points="...">` came out as a custom geometry:
 it looks right, but PowerPoint (and anything that reads the deck) sees a freeform rather
@@ -10,6 +11,7 @@ that preset's outline within a pixel.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -58,21 +60,125 @@ def preset_of(points: list[tuple[float, float]]) -> str | None:
     return None
 
 
+def adjusted_preset_of(points: list[tuple[float, float]]) -> tuple[str, dict[str, int]] | None:
+    """A preset with adjustments whose outline the points trace: a five-pointed star with its
+    point up (its inner radius as `adj`) or a hexagon with flat top and bottom (its corner inset
+    as `adj`)."""
+    if (
+        len(points) > 3
+        and _near(points[0][0], points[-1][0])
+        and _near(points[0][1], points[-1][1])
+    ):
+        points = points[:-1]  # closed by repeating the first point
+    if len(points) == 10:
+        adj = _star5(points)
+        if adj is not None:
+            return "star5", {"adj": adj}
+    if len(points) == 6:
+        adj = _hexagon(points)
+        if adj is not None:
+            return "hexagon", {"adj": adj}
+    return None
+
+
+def _matches(
+    points: list[tuple[float, float]], outline: list[tuple[float, float]], slack: float
+) -> bool:
+    return all(any(math.dist(p, q) <= slack for q in outline) for p in points) and all(
+        any(math.dist(p, q) <= slack for p in points) for q in outline
+    )
+
+
+# PowerPoint's star5 draws a regular star in any box with these default stretches (hf, vf), so
+# only the inner radius (adj) is fitted. A page's star is usually computed with sines and rounded.
+_STAR_SLACK = 0.03
+
+
+def _star5(points: list[tuple[float, float]]) -> int | None:
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    left, top, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    if w <= 4 * _TOLERANCE or h <= 4 * _TOLERANCE:
+        return None
+    hc, hd2, wd2 = left + w / 2, h / 2, w / 2
+    swd2, shd2 = wd2 * 1.05146, hd2 * 1.10557
+    svc = top + hd2 * 1.10557
+    slack = max(_TOLERANCE, _STAR_SLACK * max(w, h))
+    # The inner corner between the two lower points: below the centre and nearest the middle.
+    below = [p for p in points if p[1] > svc]
+    if not below:
+        return None
+    inner = min(below, key=lambda p: abs(p[0] - hc))
+    adj = round(50000 * (inner[1] - svc) / shd2)
+    if not 0 < adj < 50000:
+        return None
+    iwd2, ihd2 = swd2 * adj / 50000, shd2 * adj / 50000
+    a18, a54 = math.radians(18), math.radians(54)
+    outline = [
+        (hc, top),
+        (hc - swd2 * math.cos(a18), svc - shd2 * math.sin(a18)),
+        (hc + swd2 * math.cos(a18), svc - shd2 * math.sin(a18)),
+        (hc - swd2 * math.cos(a54), svc + shd2 * math.sin(a54)),
+        (hc + swd2 * math.cos(a54), svc + shd2 * math.sin(a54)),
+        (hc - iwd2 * math.cos(a54), svc - ihd2 * math.sin(a54)),
+        (hc + iwd2 * math.cos(a54), svc - ihd2 * math.sin(a54)),
+        (hc - iwd2 * math.cos(a18), svc + ihd2 * math.sin(a18)),
+        (hc + iwd2 * math.cos(a18), svc + ihd2 * math.sin(a18)),
+        (hc, svc + ihd2),
+    ]
+    return adj if _matches(points, outline, slack) else None
+
+
+def _hexagon(points: list[tuple[float, float]]) -> int | None:
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
+    w, h = right - left, bottom - top
+    if w <= 4 * _TOLERANCE or h <= 4 * _TOLERANCE:
+        return None
+    tops = sorted(x for x, y in points if _near(y, top))
+    if len(tops) != 2:
+        return None
+    inset = ((tops[0] - left) + (right - tops[1])) / 2
+    if inset <= _TOLERANCE:
+        return None
+    mid = (top + bottom) / 2
+    outline = [
+        (left, mid),
+        (left + inset, top),
+        (right - inset, top),
+        (right, mid),
+        (right - inset, bottom),
+        (left + inset, bottom),
+    ]
+    if not _matches(points, outline, _TOLERANCE * 1.5):
+        return None
+    return round(inset / min(w, h) * 100000)
+
+
 def convert_polygon(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     if elem.get("data-pptx-prst") is None and not elem.get("transform"):
         try:
             points = paths.parse_svg_points(elem.get("points", ""), min_points=3)
         except ValueError:
             points = []
-        preset = preset_of([(float(x), float(y)) for x, y in points]) if points else None
+        corners = [(float(x), float(y)) for x, y in points]
+        preset = preset_of(corners) if corners else None
+        adjusted = adjusted_preset_of(corners) if corners and preset is None else None
+        guides = {}
+        if adjusted is not None:
+            preset, guides = (
+                adjusted[0],
+                {f"data-pptx-av-{k}": f"val {v}" for k, v in adjusted[1].items()},
+            )
         if preset is not None:
             # Named on the element itself, which the emitter may look up by identity, and taken
             # off again so the page source stays as the model wrote it.
-            elem.set("data-pptx-prst", preset)
+            marks = {"data-pptx-prst": preset, **guides}
+            elem.attrib.update(marks)
             try:
                 return elements.convert_polygon(elem, ctx)
             finally:
-                del elem.attrib["data-pptx-prst"]
+                for name in marks:
+                    del elem.attrib[name]
     return elements.convert_polygon(elem, ctx)
 
 
