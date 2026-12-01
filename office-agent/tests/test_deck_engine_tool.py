@@ -219,6 +219,16 @@ def test_the_instructions_send_new_decks_to_the_skill_and_the_tool_that_exist() 
     assert build_engine_tools(Path("."))[0].__name__ in NEW_DECK_INSTRUCTIONS
 
 
+def test_a_picture_to_redraw_goes_to_the_pages_skill_and_not_to_a_script() -> None:
+    # A run drew a flowchart picture with a python-pptx script, unmeasured and with no pages.
+    (skill,) = [s for s in load_builtin_skills() if "build_pptx_from_pages" in s.description]
+    route = NEW_DECK_INSTRUCTIONS.split("load_skill")[0]
+
+    assert "picture" in route and "editable slide" in route
+    assert "python-pptx script" in NEW_DECK_INSTRUCTIONS
+    assert "redrawing a picture" in skill.description
+
+
 def test_a_scaled_group_with_text_is_reported_as_the_contract_says(tmp_path: Path) -> None:
     _write(
         tmp_path / "pages",
