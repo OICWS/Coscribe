@@ -60,7 +60,7 @@ def test_a_wrong_page_or_an_empty_result_is_refused_and_the_file_stays(tmp_path:
         tools["modify_pdf"](path="book.pdf", ops=[{"op": "delete", "pages": "3"}])
     with pytest.raises(ValueError, match="every page"):
         tools["modify_pdf"](path="book.pdf", ops=[{"op": "delete", "pages": "1-2"}])
-    with pytest.raises(ValueError, match="insert, delete, move or properties"):
+    with pytest.raises(ValueError, match="insert, delete, move, properties or running_text"):
         tools["modify_pdf"](path="book.pdf", ops=[{"op": "rotate"}])
     assert _texts(tmp_path / "book.pdf") == ["p1", "p2"]
 

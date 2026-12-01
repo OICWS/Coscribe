@@ -8,6 +8,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from .running_text import apply_running_text, page_label
+
 _PROPERTIES = {
     "title": "/Title",
     "author": "/Author",
@@ -136,6 +138,43 @@ def repair_text(writer: Any) -> int:
     return changed
 
 
+def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
+    """The pages after one insert, delete or move."""
+    from pypdf import PdfReader
+
+    kind = op["op"]
+    if kind == "insert":
+        other = PdfReader(str(resolve(str(op["from"]))))
+        chosen = [other.pages[i] for i in page_numbers(op.get("pages", ""), len(other.pages))]
+        at = int(op.get("at", len(order) + 1))
+        if not 1 <= at <= len(order) + 1:
+            raise ValueError(f"at {at}: use 1 to {len(order) + 1}")
+        return order[: at - 1] + chosen + order[at - 1 :]
+    if kind == "delete":
+        gone = set(page_numbers(op["pages"], len(order)))
+        if len(gone) == len(order):
+            raise ValueError("that would delete every page")
+        return [p for i, p in enumerate(order) if i not in gone]
+    picked = page_numbers(op["pages"], len(order))
+    moving = [order[i] for i in picked]
+    rest = [p for i, p in enumerate(order) if i not in set(picked)]
+    to = int(op["to"])
+    if not 1 <= to <= len(rest) + 1:
+        raise ValueError(f"to {to}: use 1 to {len(rest) + 1}")
+    return rest[: to - 1] + moving + rest[to - 1 :]
+
+
+def _renumber_note(label: str) -> str:
+    return (
+        f'Pages draw their numbers as "{label}", and pages went in, out or moved, so those '
+        "numbers no longer match where the pages are. Add "
+        f'{{"op": "running_text", "text": "{label}"}} to renumber them; a page put in gets '
+        "the label too. A contents page lists the numbers the pages show after that, "
+        "whatever numbers a sample picture of its style shows. Leave the numbers as they "
+        "are only if the person asked for that."
+    )
+
+
 def apply_edits(
     source: Path, target: Path, ops: list[dict[str, Any]], resolve: Any
 ) -> dict[str, Any]:
@@ -144,38 +183,30 @@ def apply_edits(
 
     writer = PdfWriter(clone_from=PdfReader(str(source)))
     order: list[Any] = list(writer.pages)
+    before = [id(page) for page in order]
+    moves = any(op.get("op") in ("insert", "delete", "move") for op in ops)
+    renumbered = any(
+        "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
+    )
+    label = page_label(writer) if moves and not renumbered else None
+    # Running text is found on the pages as they end up, so it waits for the page changes.
+    running: list[tuple[int, dict[str, Any]]] = []
     for index, op in enumerate(ops):
         kind = op.get("op")
         try:
-            if kind == "insert":
-                other = PdfReader(str(resolve(str(op["from"]))))
-                chosen = [
-                    other.pages[i] for i in page_numbers(op.get("pages", ""), len(other.pages))
-                ]
-                at = int(op.get("at", len(order) + 1))
-                if not 1 <= at <= len(order) + 1:
-                    raise ValueError(f"at {at}: use 1 to {len(order) + 1}")
-                order[at - 1 : at - 1] = chosen
-            elif kind == "delete":
-                gone = set(page_numbers(op["pages"], len(order)))
-                if len(gone) == len(order):
-                    raise ValueError("that would delete every page")
-                order = [p for i, p in enumerate(order) if i not in gone]
-            elif kind == "move":
-                picked = page_numbers(op["pages"], len(order))
-                moving = [order[i] for i in picked]
-                rest = [p for i, p in enumerate(order) if i not in set(picked)]
-                to = int(op["to"])
-                if not 1 <= to <= len(rest) + 1:
-                    raise ValueError(f"to {to}: use 1 to {len(rest) + 1}")
-                order = rest[: to - 1] + moving + rest[to - 1 :]
+            if kind in ("insert", "delete", "move"):
+                order = _reordered(order, op, resolve)
             elif kind == "properties":
                 unknown = set(op) - {"op", *_PROPERTIES}
                 if unknown:
                     raise ValueError(f"unknown fields {sorted(unknown)}; use {sorted(_PROPERTIES)}")
                 writer.add_metadata({_PROPERTIES[k]: str(v) for k, v in op.items() if k != "op"})
+            elif kind == "running_text":
+                if not str(op["text"]).strip():
+                    raise ValueError("text is empty")
+                running.append((index, op))
             else:
-                raise ValueError("op must be insert, delete, move or properties")
+                raise ValueError("op must be insert, delete, move, properties or running_text")
         except KeyError as exc:
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
@@ -184,6 +215,17 @@ def apply_edits(
         writer.remove_page(i)
     for page in order:
         writer.add_page(page)
+    texts = []
+    for index, op in running:
+        try:
+            pages = page_numbers(op.get("pages", ""), len(order))
+            texts.append(
+                apply_running_text(writer, pages, str(op["text"]), int(op.get("first", 1)))
+            )
+        except ValueError as exc:
+            raise ValueError(f"ops[{index}] (running_text): {exc}") from None
+    moved = label is not None and [id(page) for page in order] != before[: len(order)]
+    note = _renumber_note(label) if moved and label else ""
     repaired = repair_text(writer)
     with target.open("wb") as handle:
         writer.write(handle)
@@ -192,4 +234,6 @@ def apply_edits(
         "pages": len(order),
         "properties": {k: str(info[v]) for k, v in _PROPERTIES.items() if info.get(v)},
         "fonts_whose_text_was_repaired": repaired,
+        **({"running_text": texts} if texts else {}),
+        **({"note": note} if note else {}),
     }
