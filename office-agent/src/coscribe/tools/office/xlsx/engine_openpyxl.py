@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Iterator
 from copy import copy
 from typing import TYPE_CHECKING, Any
@@ -46,6 +47,9 @@ def conflicts(workbook: Workbook, blocks: list[Block]) -> list[str]:
 
 
 def _check_value(target: Any, value: Any, kind: str, found: list[str]) -> None:
+    # openpyxl reads a saved date back as a datetime at midnight.
+    if isinstance(target.value, dt.datetime) and type(value) is dt.date:
+        value = dt.datetime.combine(value, dt.time())
     if target.value not in (None, "") and (target.value != value or target.data_type != kind):
         found.append(f"{target.parent.title}!{target.coordinate}={target.value!r}")
 

@@ -233,6 +233,19 @@ def test_overwrite_checks_the_excel_cell_type(tmp_path: Path, existing: Any, pro
         write_cells(path, [{"sheet": "Data", "at": "C2", "rows": [[proposed]], "fill_down_to": 3}])
 
 
+def test_repeating_a_date_fill_accepts_midnight_but_keeps_an_existing_time(tmp_path: Path) -> None:
+    path = tmp_path / "dates.xlsx"
+    blocks = [{"sheet": "Dates", "rows": [["2026-03-04"]], "fill_down_to": 2}]
+    write_cells(path, blocks)
+    write_cells(path, blocks)
+
+    book = load_workbook(path)
+    book["Dates"]["A2"] = dt.datetime(2026, 3, 4, 9, 30)
+    book.save(path)
+    with pytest.raises(ValueError, match=r"1 cells already hold.*Dates!A2"):
+        write_cells(path, blocks)
+
+
 def test_partial_style_edits_keep_existing_excel_formatting(tmp_path: Path) -> None:
     from openpyxl.styles import Alignment, Border, Font, Side
 
