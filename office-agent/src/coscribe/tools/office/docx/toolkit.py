@@ -84,8 +84,14 @@ class DocxToolkit(WorkspaceToolkit):
             raise ValueError('view is "text" or "structure"')
         with file_path.open("rb") as docx_file:
             # A document's title reads back as `#`, the way write_docx takes it.
+            # A picture becomes a short marker: inline as base64 it can fill most of the read
+            # and push the notes at the end past where the model stops reading.
             html = mammoth.convert_to_html(
-                docx_file, style_map="p[style-name='Title'] => h1:fresh"
+                docx_file,
+                style_map="p[style-name='Title'] => h1:fresh",
+                convert_image=mammoth.images.img_element(
+                    lambda image: {"src": "", "alt": f"picture ({image.content_type})"}
+                ),
             ).value
         text = markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()
         from docx import Document

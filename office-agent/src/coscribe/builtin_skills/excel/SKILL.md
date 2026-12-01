@@ -78,7 +78,9 @@ refuses.
     many parts come last. Excel draws the parts in the second pie and joins them to the main
     one with lines.
   - A picture of a chart the person shows is the kind of chart to make. Its names and numbers
-    come from the workbook's cells, never from the picture, and nothing is added to the sheet
+    come from the workbook's cells, never from the picture or from names the request uses
+    that the cells don't hold (the picture's own labels, retold): a pie of pie explains the
+    slice whose parts the table lists, under the table's names. Nothing is added to the sheet
     that the person did not ask for (a total row, a note, a title above the data). A pie's
     `labels` name each slice and give its percent, so it needs no legend.
   - Fonts and sizes the request names for the chart's text go in `font`, such as
