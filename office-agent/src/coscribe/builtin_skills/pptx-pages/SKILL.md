@@ -91,7 +91,8 @@ plan and the design spec and copy it:
    arrowhead. An elbow is one path of straight legs (`M x y H x V y`, up to two bends), which
    becomes PowerPoint's elbow connector; a loop back is one path too, never several lines. Never draw a line and a separate triangle: PowerPoint then has no arrow, only
    two shapes.
-4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines.
+4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines. The
+   build gives it PowerPoint's nearest dash type ("dash" is 4 and 3 line widths).
 5. **Every icon in the picture is drawn.** Use the nearest `data-icon` from icons.md. Where none
    is close, build it from a few simple shapes (a laptop is a rounded screen and a base bar). An
    icon is never left out or replaced by text.
