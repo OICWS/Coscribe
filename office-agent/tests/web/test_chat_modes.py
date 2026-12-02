@@ -501,3 +501,49 @@ def test_a_conversation_opened_before_any_provider_takes_the_first_one_added(
     assert messages[0]["model"] == "gemini:gemini-x"
     assert any(m["type"] == "agent_message" and m["text"] == "hi" for m in messages)
     assert dotenv_values(tmp_path / ".env")["COSCRIBE_DEFAULT_MODEL"] == "gemini:gemini-x"
+
+
+def test_a_missing_default_provider_does_not_block_chat_or_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    default = "deepseek:deepseek-flash"
+    env_path = tmp_path / ".env"
+    env_path.write_text(f"COSCRIBE_DEFAULT_MODEL={default}\n", encoding="utf-8")
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="Provider restored.")])
+
+    def model_for_test(model: str, custom_providers: dict[str, dict[str, str]] | None = None):
+        if model == default and custom_providers and "deepseek" in custom_providers:
+            return fake_model
+        return resolve_chat_model(model, custom_providers)
+
+    with _client_lg(tmp_path, monkeypatch, fake_model, default_model=default) as client:
+        monkeypatch.setattr(conversation_session, "resolve_chat_model", model_for_test)
+        with client.websocket_connect("/ws/t_missing_deepseek") as ws:
+            state = ws.receive_json()
+            assert state["type"] == "state" and state["model"] == ""
+            assert ws.receive_json()["type"] == "history"
+            assert client.get("/api/providers").json() == {}
+
+            ws.send_json({"type": "user_message", "text": "wait for the provider"})
+            assert ws.receive_json()["type"] == "error"
+            ws.send_json({"type": "edit_message", "index": 0, "text": "wait for the provider"})
+            assert ws.receive_json()["type"] == "error"
+            assert fake_model.i == 0
+
+            added = client.post(
+                "/api/providers",
+                json={
+                    "name": "deepseek",
+                    "base_url": "https://api.deepseek.com/v1",
+                    "api_key": "test-key",
+                    "default_model": "deepseek-flash",
+                },
+            )
+            assert added.json()["rejected"] == {}
+            ws.send_json({"type": "user_message", "text": "hello"})
+            messages = _receive_until(ws, "tasks_changed")
+
+    assert messages[0]["type"] == "state" and messages[0]["model"] == default
+    assert any(m["type"] == "agent_message" and m["text"] == "Provider restored." for m in messages)
+    assert dotenv_values(env_path)["COSCRIBE_DEFAULT_MODEL"] == default

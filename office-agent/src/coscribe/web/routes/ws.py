@@ -54,6 +54,20 @@ async def _start_turn(
     )
 
 
+async def _edit_message(
+    session: ChatSessionLG, websocket: WebSocket, data: dict[str, Any], state: AppState
+) -> None:
+    if not await _model_ready(session, websocket, state.settings.default_model):
+        return
+    await state.prepare_workspace_connectors(session)
+    # The rerun can wait for an approval that only the receive loop can deliver.
+    asyncio.create_task(
+        session.handle_edit_message(
+            data["index"], data["text"], session.via(websocket), data.get("images")
+        )
+    )
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     meta_store = state.meta_store
@@ -168,14 +182,7 @@ def router(state: AppState) -> APIRouter:
                 if message_type == "user_message":
                     await _start_turn(session, websocket, data, state)
                 elif message_type == "edit_message":
-                    await _prepare_workspace(session)
-                    # Not awaited: the turn it reruns can wait on an approval that only this
-                    # loop can deliver.
-                    asyncio.create_task(
-                        session.handle_edit_message(
-                            data["index"], data["text"], session.via(websocket), data.get("images")
-                        )
-                    )
+                    await _edit_message(session, websocket, data, state)
                 elif message_type == "rewind_message":
                     # Only waits for the turn lock; a task like every other change here.
                     asyncio.create_task(session.handle_rewind_message(data["index"], websocket))

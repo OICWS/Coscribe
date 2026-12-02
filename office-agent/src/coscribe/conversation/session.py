@@ -65,6 +65,7 @@ from ..runtime_lg import (
     ExecPolicy,
     SilentSocket,
     SubAgentHost,
+    UnsupportedProviderError,
     Verdict,
     artifact_note,
     context_note,
@@ -299,7 +300,7 @@ class ChatSessionLG(PermissionModes):
         self._instructions = agent.instructions or ""
         self._model_string = settings.default_model
         self._effort: str = settings.default_effort
-        self.model, self._effort_fit = self._conversation_model(self._model_string, self._effort)
+        self.model, self._effort_fit = self._initial_conversation_model()
         lg_tools = self._build_lg_tools(self.model)
         # The *original* requires_approval set, computed independently of
         # what actually ends up in HumanInTheLoopMiddleware's interrupt_on
@@ -338,6 +339,14 @@ class ChatSessionLG(PermissionModes):
     def model_string(self) -> str:
         """The "provider:model" this conversation uses; empty while no provider is added."""
         return self._model_string
+
+    def _initial_conversation_model(self) -> tuple[Any, _EffortFit]:
+        try:
+            return self._conversation_model(self._model_string, self._effort)
+        except UnsupportedProviderError as exc:
+            logger.warning("Opening conversation without its default model: %s", exc)
+            self._model_string = ""
+            return self._conversation_model("", self._effort)
 
     def _conversation_model(self, model_string: str, effort: str) -> tuple[Any, _EffortFit]:
         """The model at `effort`, and (the level it runs as, the levels it offers)."""
@@ -970,7 +979,8 @@ class ChatSessionLG(PermissionModes):
         return await self._approval_resumer.resolve_pending_approvals(websocket)
 
     async def resume_after_reconnect(self, websocket: EventSink) -> None:
-        await self._approval_resumer.resume_after_reconnect(websocket)
+        if self.model_string:
+            await self._approval_resumer.resume_after_reconnect(websocket)
 
     def offer_pending_approval_to_live_tab(self) -> None:
         """A background run that parked on an approval while someone was
@@ -1026,6 +1036,11 @@ class ChatSessionLG(PermissionModes):
         if self.is_workflow_run():
             await websocket.send_json(
                 {"type": "error", "message": "A workflow run doesn't take messages."}
+            )
+            return
+        if not self.model_string:
+            await websocket.send_json(
+                {"type": "error", "message": "Add a model in Settings > Providers first."}
             )
             return
         meta = ThreadMetaStore(self.settings.state_dir)
