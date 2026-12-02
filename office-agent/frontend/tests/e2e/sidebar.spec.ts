@@ -104,3 +104,48 @@ test("a deleted session shows it is being deleted, then leaves; a failed delete 
     for (const id of [first, second]) await request.delete(`/api/threads/${id}`);
   }
 });
+
+test("Sessions opens in the active workspace and can show all workspaces", async ({ page }) => {
+  const first = await startThread(page, "primary");
+  const name = `Reports ${first}`;
+  const title = `Primary ${first}`;
+  const env = await page.evaluate(async ({ first, name, title }) => {
+    const headers = { "Content-Type": "application/json" };
+    const renamed = await fetch(`/api/threads/${first}/rename`, {
+      method: "POST", headers, body: JSON.stringify({ title }),
+    });
+    if (!renamed.ok) throw new Error(await renamed.text());
+    const created = await fetch("/api/environments", {
+      method: "POST", headers, body: JSON.stringify({ name }),
+    });
+    if (!created.ok) throw new Error(await created.text());
+    return created.json() as Promise<{ id: string }>;
+  }, { first, name, title });
+  const path = freshThreadPath("reports");
+  const second = new URL(path, "http://x").searchParams.get("thread") ?? "";
+  try {
+    await page.goto(path);
+    await waitForConnected(page);
+    const picker = page.getByTitle("Choose this conversation's workspace");
+    await picker.click();
+    await page.getByRole("menuitemradio", { name, exact: true }).click();
+    await expect(picker).toHaveText(name);
+    await page.locator("textarea").fill("Summarize the reports.");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+
+    await page.getByTitle("Pin navigation open").click();
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    const rows = page.getByTestId("session-row");
+    await expect(page.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(name);
+    await page.getByRole("button", { name: "All workspaces", exact: true }).click();
+    await expect(rows.filter({ hasText: title })).toBeVisible();
+  } finally {
+    await page.evaluate(async ({ first, second, environment }) => {
+      for (const id of [first, second]) await fetch(`/api/threads/${id}`, { method: "DELETE" });
+      await fetch(`/api/environments/${environment}`, { method: "DELETE" });
+    }, { first, second, environment: env.id });
+  }
+});

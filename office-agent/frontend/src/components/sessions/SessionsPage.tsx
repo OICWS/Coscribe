@@ -16,7 +16,8 @@ const toolButton = "flex h-9 w-9 items-center justify-center rounded-lg text-[va
 
 /** Every session as one list, opened from the sidebar's "View all": its title, the environment it
  * works in and when it last changed. */
-export function SessionsPage({ threads }: { threads: ThreadSummary[] }) {
+export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[]; workspaceId: string | null }) {
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
   const [tab, setTab] = useState<SessionTab>("active");
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -33,7 +34,7 @@ export function SessionsPage({ threads }: { threads: ThreadSummary[] }) {
   }, []);
 
   const environmentName = (id: string) => names[id] ?? (id === DEFAULT_ENVIRONMENT ? "Default" : id);
-  const shown = listSessions(threads, tab, query, environmentName);
+  const shown = listSessions(threads, tab, query, environmentName, allWorkspaces ? null : workspaceId);
   const closeSearch = () => {
     setSearching(false);
     setQuery("");
@@ -91,6 +92,7 @@ export function SessionsPage({ threads }: { threads: ThreadSummary[] }) {
             </button>
           </div>
         </div>
+        {workspaceId && <WorkspaceFilter name={environmentName(workspaceId)} all={allWorkspaces} onChange={setAllWorkspaces} />}
         <div className="mt-6" role="list" aria-label="Sessions">
           {shown.length === 0 && (
             <p className="px-1 py-6 text-sm text-[var(--muted)]">
@@ -102,6 +104,16 @@ export function SessionsPage({ threads }: { threads: ThreadSummary[] }) {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+function WorkspaceFilter({ name, all, onChange }: { name: string; all: boolean; onChange: (all: boolean) => void }) {
+  const button = "rounded-lg px-3 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] aria-pressed:bg-[var(--card-bg)] aria-pressed:text-[var(--fg)]";
+  return (
+    <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Workspace filter">
+      <button type="button" className={button} aria-pressed={!all} onClick={() => onChange(false)}>{name}</button>
+      <button type="button" className={button} aria-pressed={all} onClick={() => onChange(true)}>All workspaces</button>
     </div>
   );
 }

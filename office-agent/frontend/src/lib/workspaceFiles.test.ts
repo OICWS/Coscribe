@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appPath, closeTab, fileKind, hasSource, keepTab, NO_TABS, openTab, splitCsv } from "./workspaceFiles";
+import { appPath, closeTab, fileKind, hasSource, keepTab, NO_TABS, openTab, splitCsv, workspaceFileRef } from "./workspaceFiles";
 
 const a = { root: 0, path: "a.md" };
 const b = { root: 0, path: "src/b.py" };
@@ -54,5 +54,20 @@ describe("appPath", () => {
     const roots = [{ name: "w", path: "C:\\w" }, { name: "x", path: "D:\\x\\" }];
     expect(appPath(roots, b)).toBe("src/b.py");
     expect(appPath(roots, { root: 1, path: "d/e.md" })).toBe("D:\\x\\d\\e.md");
+  });
+});
+
+describe("workspaceFileRef", () => {
+  it("opens the right root when multiple folders contain the same relative path", () => {
+    const roots = [{ name: "work", path: "C:\\work" }, { name: "extra", path: "D:\\extra\\" }];
+    expect(workspaceFileRef(roots, "d:\\Extra\\report.md", 42)).toEqual({ root: 1, path: "report.md", size: 42 });
+    expect(workspaceFileRef(roots, "C:\\workspace-other\\report.md")).toBeNull();
+    expect(workspaceFileRef(roots, "C:\\work\\report.md")).toMatchObject({ root: 0, path: "report.md" });
+  });
+
+  it("keeps POSIX path matching case-sensitive", () => {
+    const roots = [{ name: "work", path: "/home/work" }];
+    expect(workspaceFileRef(roots, "/home/Work/report.md")).toBeNull();
+    expect(workspaceFileRef(roots, "/home/work/report.md")).toMatchObject({ root: 0, path: "report.md" });
   });
 });

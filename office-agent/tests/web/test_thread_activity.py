@@ -82,6 +82,63 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
     assert activity["connectors"] == [] and activity["skills"] == []
 
 
+def test_conversation_files_keep_the_forks_shared_path_and_local_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "workspace"
+    attachment = project / ".coscribe" / "uploads" / "documents" / "brief.txt"
+    attachment.parent.mkdir(parents=True)
+    attachment.write_text("A brief", encoding="utf-8")
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call("c1", "write_file", {"path": "report.md", "content": "# First"}),
+                ],
+            ),
+            AIMessage(content="done"),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call("c2", "write_file", {"path": "report.md", "content": "# Second"}),
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(
+            client,
+            "original",
+            "Make a report\n\n(Attached files, now in the workspace: "
+            ".coscribe/uploads/documents/brief.txt)",
+        )
+        fork = client.post("/api/threads/original/fork", json={"title": "Plan B"})
+        assert fork.status_code == 200
+        fork_url = f"/api/threads/{fork.json()['thread_id']}/activity"
+        inherited = client.get(fork_url).json()
+        assert inherited["attachments"][0]["absolute_path"] == str(attachment.resolve())
+        assert inherited["attachments"][0]["inherited"] is True
+        assert inherited["outputs"][0]["inherited"] is True
+        assert inherited["outputs"][0]["conversation_action"] is None
+
+        _run_turn(client, fork.json()["thread_id"], "Update the report")
+        original = client.get("/api/threads/original/activity").json()["outputs"][0]
+        updated = client.get(fork_url).json()["outputs"][0]
+        assert original["absolute_path"] == updated["absolute_path"] == str(project / "report.md")
+        assert original["action"] == "created"
+        assert updated["inherited"] is True
+        assert updated["conversation_action"] == "edited"
+        assert (project / "report.md").read_text(encoding="utf-8") == "# Second"
+
+        (project / "report.md").unlink()
+        attachment.unlink()
+        after_delete = client.get(fork_url).json()
+        assert after_delete["attachments"] == []
+        assert not any(file["exists"] for file in after_delete["outputs"])
+
+
 def test_activity_marks_only_svg_pages_used_by_the_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -22,6 +22,10 @@ Desktop verification for messages added while working (#1101) covers copying one
 
 Check the slide card's preview-to-edit transition in the Windows desktop app with a generated SVG deck. See [the slide card log](log/2026-12-01-stable-slide-card.md).
 
+Shared workspace sessions and conversation files (#1188) are in review. Next, claim implicit
+output names atomically, detect stale Office edits where an editor can preserve the pending
+change, and offer an independent copy of selected files with their sources and origins.
+
 ## Next, in order
 
 1. **A more agentic coscribe, measured** (#819), each step scored by `office-agent/evals/agentic/`.

@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from langchain_core.messages import HumanMessage, RemoveMessage, SystemMessage
+from langchain_core.messages import HumanMessage, RemoveMessage, SystemMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langgraph.graph import END
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
@@ -23,6 +23,7 @@ from ..runtime_lg import extract_text as _extract_text
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
 from ..tools import TaskToolkit
+from .activity import FORKED_ACTIVITY
 from .events import EventSink
 from .export_text import conversation_markdown
 from .side_chat import answer_side_question
@@ -511,6 +512,14 @@ class ConversationHistory:
             return "There is nothing to fork yet."
         # A call stopped mid-run has no answer; the copy must not start with a broken history.
         copied, _ = answer_every_tool_call(messages)
+        copied = [
+            message.model_copy(
+                update={"response_metadata": {**message.response_metadata, FORKED_ACTIVITY: True}}
+            )
+            if isinstance(message, (HumanMessage, ToolMessage))
+            else message
+            for message in copied
+        ]
         config = {"configurable": {"thread_id": thread_id}}
         await self._host.lg_agent.aupdate_state(config, {"messages": copied}, as_node="tools")
         await self._host.lg_agent.aupdate_state(config, None, as_node=END)

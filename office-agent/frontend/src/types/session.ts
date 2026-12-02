@@ -145,6 +145,10 @@ export interface ContextBreakdown {
 // -- Side panel (GET /api/threads/{id}/activity) ------------------------------
 
 export interface ActivityFile {
+  absolute_path?: string;
+  size?: number | null;
+  inherited?: boolean;
+  conversation_action?: ActivityFile["action"] | null;
   presentation_source?: boolean;
   connector_download?: boolean;
   /** Relative to the workspace (or absolute, for an extra directory). */
@@ -175,6 +179,7 @@ export interface ThreadActivity {
   /** Most recently touched first. */
   outputs: ActivityFile[];
   references: ActivityFile[];
+  attachments?: ActivityFile[];
   tools: ActivityToolUse[];
   connectors: { server: string; tools: ActivityToolUse[] }[];
   skills: string[];

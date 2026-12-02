@@ -39,10 +39,11 @@ export function listSessions<T extends Listed>(
   tab: SessionTab,
   query: string,
   environmentName: (id: string) => string,
+  workspaceId: string | null = null,
 ): T[] {
   const text = query.trim().toLowerCase();
   return threads
-    .filter((t) => t.archived === (tab === "archived"))
+    .filter((t) => t.archived === (tab === "archived") && (workspaceId === null || t.environment === workspaceId))
     .filter(
       (t) =>
         !text ||
