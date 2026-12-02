@@ -70,6 +70,12 @@ async def _edit_message(
     )
 
 
+async def _resume_session(session: ChatSessionLG, websocket: WebSocket, state: AppState) -> None:
+    await state.wait_for_session_start(session.thread_id)
+    session.schedule_inbox_delivery()
+    await session.resume_after_reconnect(websocket)
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     meta_store = state.meta_store
@@ -77,11 +83,6 @@ def router(state: AppState) -> APIRouter:
     _track_background = state.track_background
     _prepare_workspace = state.prepare_workspace_connectors
     _write_workspace_sidecar = state.thread_files.write_workspace_sidecar
-
-    async def resume_session(session: ChatSessionLG, websocket: WebSocket) -> None:
-        await state.wait_for_session_start(session.thread_id)
-        session.schedule_inbox_delivery()
-        await session.resume_after_reconnect(websocket)
 
     @router.websocket("/ws/browser")
     async def browser_panel_ws(websocket: WebSocket) -> None:
@@ -181,7 +182,7 @@ def router(state: AppState) -> APIRouter:
             # below, so awaiting it inline here would deadlock.
             # Tracked, so shutdown stops it before the checkpointer it reads
             # closes.
-            _track_background(asyncio.create_task(resume_session(session, websocket)))
+            _track_background(asyncio.create_task(_resume_session(session, websocket, state)))
             while True:
                 data = await websocket.receive_json()
                 message_type = data.get("type")
