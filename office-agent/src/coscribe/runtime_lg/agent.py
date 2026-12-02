@@ -294,6 +294,12 @@ class _PatchModelCall(AgentMiddleware):
         return self._response(await handler(self._request(request)))
 
 
+def _old_tool_ids() -> _PatchModelCall:
+    """A tool's old id (decision 0063) reaches it whether tools are deferred or not; outside the
+    deferral middleware, which reads the names to choose what to proxy."""
+    return _PatchModelCall(renamed_tools_in_request, renamed_tools_in_reply)
+
+
 def model_calls_this_turn(messages: Sequence[Any]) -> int:
     """The model's replies since the user's last request -- a note added
     mid-turn or an auto-compact summary is a HumanMessage too, not one."""
@@ -585,9 +591,7 @@ def build_langgraph_agent(
         middleware.append(clear_old_tool_results_middleware(auto_compact_tokens // 2))
 
     middleware += turn_end(open_tasks, tools, resolve_file)
-    middleware.append(_PatchModelCall(_every_call_answered))
-    # Old tool ids (decision 0063), with deferral on or off.
-    middleware.append(_PatchModelCall(renamed_tools_in_request, renamed_tools_in_reply))
+    middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]
 
     final_tools = list(tools)
     if defer_tools:
