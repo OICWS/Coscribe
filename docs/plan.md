@@ -20,7 +20,8 @@ indicator at normal Windows display scaling.
 
 Desktop verification for messages added while working (#1101) covers copying one after reload.
 
-Check the slide card's preview-to-edit transition in the Windows desktop app with a generated SVG deck. See [the slide card log](log/2026-12-01-stable-slide-card.md).
+Check the slide card's preview-to-edit transition and double-clicking text near the top of
+a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stable-slide-card.md).
 
 Shared workspace sessions and conversation files (#1188) are in review. Next, claim implicit
 output names atomically, detect stale Office edits where an editor can preserve the pending

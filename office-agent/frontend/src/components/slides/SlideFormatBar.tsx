@@ -60,7 +60,7 @@ export function SlideFormatBar({
   const [barWidth, setBarWidth] = useState(0);
   useLayoutEffect(() => setBarWidth(bar.current?.offsetWidth ?? 0), [text, colours]);
   const above = y - 8 - BAR_HEIGHT >= 0;
-  const top = above ? y - 8 : Math.min(bottom + 8, Math.max(y + 8, 0));
+  const top = above ? y - 8 : Math.max(0, bottom + 8);
   return (
     <div
       ref={bar}
