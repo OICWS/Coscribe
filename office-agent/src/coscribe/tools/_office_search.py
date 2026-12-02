@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -21,7 +21,7 @@ _MAX_PACKAGE_BYTES = 100 * 1024 * 1024
 _MAX_ITEMS = 30_000
 _MAX_PDF_PAGES = 100
 _SKIP_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
-Item = tuple[dict[str, str | int], str]
+Item = tuple[Mapping[str, str | int], str]
 
 
 def _word(path: Path) -> Generator[Item, None, None]:
