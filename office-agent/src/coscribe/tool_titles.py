@@ -9,8 +9,8 @@ on the same engine name a tool alike.
 A title is one PascalCase word in the style of Claude Code's tools: a verb, then the object
 where it tells two tools apart. Where a tool does what one of Claude Code's does, it takes that
 name (Read, Edit, MultiEdit, Glob, Grep, WebSearch, WebFetch, AskUserQuestion, TaskCreate,
-ToolSearch), so a person who knows one agent recognises the other. Word, Excel and PowerPoint files are a
-"Document", a "Spreadsheet" and a "Presentation".
+ToolSearch), so a person who knows one agent recognises the other. Word, Excel and PowerPoint
+files are a "Document", a "Spreadsheet" and a "Presentation".
 """
 
 from __future__ import annotations
