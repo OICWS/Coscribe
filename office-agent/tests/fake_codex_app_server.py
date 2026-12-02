@@ -27,6 +27,7 @@ $FAKE_CODEX_NO_INIT set it never answers initialize.
 
 from __future__ import annotations
 
+import io
 import itertools
 import json
 import os
@@ -338,6 +339,11 @@ def handle(request: dict[str, Any]) -> None:
 
 
 def main() -> None:
+    # The real app server speaks UTF-8 JSON lines; Windows pipes default to the
+    # ANSI code page, which cannot encode a Chinese file name.
+    for stream in (sys.stdin, sys.stdout):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     log_path = os.environ.get("FAKE_CODEX_LOG")
     for line in sys.stdin:
         message_in = json.loads(line)
