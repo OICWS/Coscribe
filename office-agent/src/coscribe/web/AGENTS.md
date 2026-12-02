@@ -1,10 +1,8 @@
 # web: the local FastAPI server, its routes and the shared state behind them
 
 ## Purpose
-Owns the server process: the app factory and the `coscribe-web` entry point (`app.py`),
-the recovery page for unreadable startup configuration or data (`startup_recovery.py`),
-background session-start hooks (`session_start.py`), the objects every route shares
-(`state.py`), one router
+Owns the server process: the app and `coscribe-web` entry point (`app.py`), the startup recovery
+page (`startup_recovery.py`), background session hooks (`session_start.py`), shared state (`state.py`), one router
 module per area under `routes/` (`ws.py` the chat and browser sockets; `threads.py`, `files.py`,
 `skills.py`, `scheduled.py`, `task_reach.py` what a scheduled task can reach and a folder checked against it, `webhooks.py` a webhook task's address and key, `internal.py`, `slides.py` the Slides panel's reads, `workspace.py` the Files panel's read-only listing, name search and raw files of a conversation's folders, `artifacts.py` the Artifacts page's list, thumbnails and opening (`artifact_adoption.py` registers what conversations created); `word_preview.py` converts a scoped copy of a DOCX into a temporary, versioned PDF for read-only preview; `settings/` and `connectors/` one module per
 resource; `settings/config.py` holds the allowlists of `.env` settings the UI may read and write), request bodies (`schemas.py`), the connector catalog and the live connectors
