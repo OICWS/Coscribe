@@ -462,3 +462,29 @@ def test_lines_after_a_tspan_set_by_y_or_px_keep_their_place(tmp_path: Path) -> 
     shapes = Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes
     texts = sorted(s.text_frame.text for s in shapes if s.has_text_frame and s.text_frame.text)
     assert texts == ["First", "Fourth", "Second", "Third"]
+
+
+def test_text_set_much_smaller_than_the_picture_it_redraws_is_called_out(tmp_path: Path) -> None:
+    from PIL import ImageDraw, ImageFont
+
+    picture = Image.new("RGB", (1280, 720), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    font = ImageFont.load_default(size=40)
+    draw.text((200, 300), "Receive and log", fill="#1E2A36", font=font)
+    draw.text((700, 300), "Check the cause", fill="#1E2A36", font=font)
+    picture.save(tmp_path / "chart.png")
+    # The first label at less than half the picture's size, the second at about its size.
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <text x="200" y="336" font-size="16">Receive and log</text>
+  <g transform="translate(700 0)"><text x="0" y="336" font-size="38">Check the cause</text></g>
+</svg>""",
+    )
+
+    result = _tool(tmp_path)("deck-pages", "deck.pptx", sources=["chart.png"])
+
+    warnings = result["pages"][0].get("warnings", [])
+    assert any("'Receive and log' is set at 16 px" in w for w in warnings), warnings
+    assert not any("Check the cause" in w for w in warnings)

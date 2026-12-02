@@ -88,7 +88,8 @@ def build_engine_tools(
 
         Returns per page `errors` (fix the page and build again) and `warnings` (judge them: a
         number no source has may be a sum you computed or an axis tick). `sources` are the files
-        the content comes from, for that number check.
+        the content comes from, for that number check; a picture the pages redraw (one per
+        page, in order) is checked for text set much smaller than in the picture.
 
         Args:
             pages_dir: folder holding the .svg pages, relative to the workspace root

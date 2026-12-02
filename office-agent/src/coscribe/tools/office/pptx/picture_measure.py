@@ -69,7 +69,7 @@ class _Area:
 
 
 @dataclass
-class _Placement:
+class Placement:
     """Where the picture lands on the page: proportions kept, centred."""
 
     scale: float
@@ -83,43 +83,31 @@ class _Placement:
         return value * self.scale
 
 
+@dataclass
+class Measured:
+    """Everything measure_picture lists, in working pixels with where they land on the page."""
+
+    picture_size: tuple[int, int]
+    work_size: tuple[int, int]
+    place: Placement
+    background: Colour
+    boxes: list[Any]
+    ellipses: list[Any]
+    diamonds: list[Any]
+    lines: list[Any]
+    dashed: list[Any]
+    strokes: list[Any]
+    icons: list[Any]
+    texts: list[tuple[Mark, Colour, int]]
+
+
 def measure_picture(path: Path, page_width: float = 1280, page_height: float = 720) -> str:
     """The picture's boxes, ellipses, lines and text lines, in the page's coordinates."""
-    with Image.open(path) as opened:
-        picture = _flatten(opened)
-    width, height = picture.size
-    shrink = min(1.0, _WORK_SIDE / max(width, height))
-    if shrink < 1.0:
-        picture = picture.resize(
-            (round(width * shrink), round(height * shrink)), Image.Resampling.LANCZOS
-        )
-    scale = min(page_width / width, page_height / height) / shrink
-    work_w, work_h = picture.size
-    place = _Placement(scale, (page_width - work_w * scale) / 2, (page_height - work_h * scale) / 2)
-    pixels = picture.load()
-
-    smooth = picture.filter(ImageFilter.MedianFilter(3))
-    even = _even(smooth)
-    areas = sorted(_areas(even), key=lambda a: -a.filled)
-    # The background is the area with the most pixels of its own: a frame drawn round the page
-    # encloses everything, so the area enclosing the most is not it.
-    ground = max(areas, key=lambda a: a.pixels, default=None)
-    background = _colour(pixels, ground.runs) if ground else (255, 255, 255)
-    others = [a for a in areas if a is not ground]
-    if ground is not None:
-        others += _faint(smooth, even, ground, background)
-    boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
-    shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
-    texts, strokes, found = _text_lines(picture, pixels, shapes, background)
-    # A dashed box's pale fill can be found as a box of its own: it is the same box.
-    dashed = []
-    for box, fill, colour, thickness in found:
-        same = [b for b in boxes if _same_box(box, b[1])]
-        corner = max((b[4] for b in same), default=0.0)
-        boxes = [b for b in boxes if not any(b is c for c in same)]
-        dashed.append((box, fill, colour, thickness, corner))
-    strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
-    icons, texts = _icons(texts, shapes)
+    found = measured(path, page_width, page_height)
+    place, (width, height), (work_w, work_h) = found.place, found.picture_size, found.work_size
+    boxes, ellipses, diamonds, lines = found.boxes, found.ellipses, found.diamonds, found.lines
+    dashed, strokes, icons, texts = found.dashed, found.strokes, found.icons, found.texts
+    background = found.background
 
     x, y = place.point(0, 0)
     out = [
@@ -162,6 +150,59 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         (_text_line(place, *t) for t in texts),
     )
     return "\n".join(out)
+
+
+def measured(path: Path, page_width: float, page_height: float) -> Measured:
+    with Image.open(path) as opened:
+        picture = _flatten(opened)
+    width, height = picture.size
+    shrink = min(1.0, _WORK_SIDE / max(width, height))
+    if shrink < 1.0:
+        picture = picture.resize(
+            (round(width * shrink), round(height * shrink)), Image.Resampling.LANCZOS
+        )
+    scale = min(page_width / width, page_height / height) / shrink
+    work_w, work_h = picture.size
+    place = Placement(scale, (page_width - work_w * scale) / 2, (page_height - work_h * scale) / 2)
+    pixels = picture.load()
+
+    smooth = picture.filter(ImageFilter.MedianFilter(3))
+    even = _even(smooth)
+    areas = sorted(_areas(even), key=lambda a: -a.filled)
+    # The background is the area with the most pixels of its own: a frame drawn round the page
+    # encloses everything, so the area enclosing the most is not it.
+    ground = max(areas, key=lambda a: a.pixels, default=None)
+    background = _colour(pixels, ground.runs) if ground else (255, 255, 255)
+    others = [a for a in areas if a is not ground]
+    if ground is not None:
+        others += _faint(smooth, even, ground, background)
+    boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
+    shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
+    texts, strokes, found = _text_lines(picture, pixels, shapes, background)
+    # A dashed box's pale fill can be found as a box of its own: it is the same box.
+    dashed = []
+    for box, fill, colour, thickness in found:
+        same = [b for b in boxes if _same_box(box, b[1])]
+        corner = max((b[4] for b in same), default=0.0)
+        boxes = [b for b in boxes if not any(b is c for c in same)]
+        dashed.append((box, fill, colour, thickness, corner))
+    strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
+    icons, texts = _icons(texts, shapes)
+
+    return Measured(
+        (width, height),
+        (work_w, work_h),
+        place,
+        background,
+        boxes,
+        ellipses,
+        diamonds,
+        lines,
+        dashed,
+        strokes,
+        icons,
+        texts,
+    )
 
 
 def _flatten(picture: Image.Image) -> Image.Image:
@@ -421,7 +462,7 @@ def _pointed(area: _Area) -> bool:
 
 
 @dataclass
-class _Mark:
+class Mark:
     left: int
     top: int
     right: int
@@ -432,9 +473,9 @@ class _Mark:
 def _text_lines(
     picture: Image.Image, pixels: Any, containers: list[_Area], background: Colour
 ) -> tuple[
-    list[tuple[_Mark, Colour, int]],
-    list[tuple[_Mark, Colour, float, str]],
-    list[tuple[_Mark, Colour | None, Colour, int]],
+    list[tuple[Mark, Colour, int]],
+    list[tuple[Mark, Colour, float, str]],
+    list[tuple[Mark, Colour | None, Colour, int]],
 ]:
     width, height = picture.size
     # The colour around each pixel: a median taken on a quarter-size copy, so it stays fast.
@@ -446,7 +487,7 @@ def _text_lines(
     marks = []
     strokes = []
     for runs in _components(ink):
-        mark = _Mark(
+        mark = Mark(
             min(r[1] for r in runs),
             min(r[0] for r in runs),
             max(r[2] for r in runs) + 1,
@@ -465,18 +506,18 @@ def _text_lines(
             marks.append(mark)
     found, marks = dashed_boxes(marks, pixels, background)
     dashed = [
-        (_Mark(box.left, box.top, box.right, box.bottom, []), fill, colour, thickness)
+        (Mark(box.left, box.top, box.right, box.bottom, []), fill, colour, thickness)
         for box, fill, colour, thickness in found
     ]
 
-    def home(mark: _Mark) -> int:
+    def home(mark: Mark) -> int:
         cx, cy = (mark.left + mark.right) / 2, (mark.top + mark.bottom) / 2
         inside = [
             i for i, c in enumerate(containers) if c.left <= cx < c.right and c.top <= cy < c.bottom
         ]
         return min(inside, key=lambda i: containers[i].filled) if inside else -1
 
-    groups: list[list[_Mark]] = []
+    groups: list[list[Mark]] = []
     homes: list[int] = []
     for mark in sorted(marks, key=lambda m: m.left):
         where = home(mark)
@@ -500,7 +541,7 @@ def _text_lines(
             homes.append(where)
     lines = []
     for group in groups:
-        line = _Mark(
+        line = Mark(
             min(m.left for m in group),
             min(m.top for m in group),
             max(m.right for m in group),
@@ -519,8 +560,8 @@ def _text_lines(
 
 
 def _dashed_line(
-    place: _Placement,
-    box: _Mark,
+    place: Placement,
+    box: Mark,
     fill: Colour | None,
     colour: Colour,
     thickness: int,
@@ -537,7 +578,7 @@ def _dashed_line(
     return text
 
 
-def _stroke(mark: _Mark, size: int) -> tuple[float, str] | None:
+def _stroke(mark: Mark, size: int) -> tuple[float, str] | None:
     """How wide a long thin mark is, and which end widens into an arrowhead."""
     width, height = mark.right - mark.left, mark.bottom - mark.top
     if max(width, height) < 30:
@@ -594,7 +635,7 @@ def _listing(title: str, rows: Iterable[str]) -> list[str]:
 
 
 def _box_line(
-    place: _Placement,
+    place: Placement,
     _share: float,
     area: _Area,
     fill: Colour | None,
@@ -613,7 +654,7 @@ def _box_line(
 
 
 def _ellipse_line(
-    place: _Placement, _share: float, area: _Area, fill: Colour, border: tuple[Colour, int] | None
+    place: Placement, _share: float, area: _Area, fill: Colour, border: tuple[Colour, int] | None
 ) -> str:
     stroke = border[1] if border else 0
     cx, cy = place.point((area.left + area.right) / 2, (area.top + area.bottom) / 2)
@@ -626,7 +667,7 @@ def _ellipse_line(
     return text
 
 
-def _line_line(place: _Placement, area: _Area, colour: Colour, thickness: int) -> str:
+def _line_line(place: Placement, area: _Area, colour: Colour, thickness: int) -> str:
     if area.width >= area.height:
         middle = (area.top + area.bottom) / 2
         start, end = place.point(area.left, middle), place.point(area.right, middle)
@@ -638,7 +679,7 @@ def _line_line(place: _Placement, area: _Area, colour: Colour, thickness: int) -
     )
 
 
-def _text_line(place: _Placement, mark: _Mark, colour: Colour, parts: int) -> str:
+def _text_line(place: Placement, mark: Mark, colour: Colour, parts: int) -> str:
     x, y = place.point(mark.left, mark.top)
     ink = place.length(mark.bottom - mark.top)
     # Chinese ink fills about 0.85 of the em; a Latin line with capitals or tall letters too.
@@ -649,8 +690,8 @@ def _text_line(place: _Placement, mark: _Mark, colour: Colour, parts: int) -> st
 
 
 def _icons(
-    texts: list[tuple[_Mark, Colour, int]], shapes: list[_Area]
-) -> tuple[list[tuple[_Mark, Colour, int]], list[tuple[_Mark, Colour, int]]]:
+    texts: list[tuple[Mark, Colour, int]], shapes: list[_Area]
+) -> tuple[list[tuple[Mark, Colour, int]], list[tuple[Mark, Colour, int]]]:
     """Split out the marks that are pictures, not letters: one connected mark at least
     `_ICON_HEIGHT` times as tall as the picture's usual line of text, and not the outline of a
     box or ellipse already listed. A model read them as large one-letter text and drew the icon
@@ -661,7 +702,7 @@ def _icons(
         return [], texts
     usual = words[len(words) // 2]
 
-    def big(mark: _Mark) -> bool:
+    def big(mark: Mark) -> bool:
         height, width = mark.bottom - mark.top, mark.right - mark.left
         # A bar, a rule or a tall thin letter is not an icon: an icon is about as wide as tall.
         return height >= _ICON_HEIGHT * usual and width >= max(0.5 * height, usual)
@@ -682,7 +723,7 @@ def _icons(
     return icons, rest
 
 
-def _in_column(mark: _Mark, marks: list[_Mark]) -> bool:
+def _in_column(mark: Mark, marks: list[Mark]) -> bool:
     """Whether another mark of its size sits right above or below it: a title set one large
     character per line reads as a column of single marks, and is text."""
     height = mark.bottom - mark.top
@@ -695,7 +736,7 @@ def _in_column(mark: _Mark, marks: list[_Mark]) -> bool:
     return False
 
 
-def _same_box(mark: _Mark, area: _Area) -> bool:
+def _same_box(mark: Mark, area: _Area) -> bool:
     edges = (
         (mark.left, area.left),
         (mark.top, area.top),
@@ -705,14 +746,14 @@ def _same_box(mark: _Mark, area: _Area) -> bool:
     return all(abs(a - b) <= 4 for a, b in edges)
 
 
-def _icon_line(place: _Placement, mark: _Mark, colour: Colour) -> str:
+def _icon_line(place: Placement, mark: Mark, colour: Colour) -> str:
     x, y = place.point(mark.left, mark.top)
     width, height = place.length(mark.right - mark.left), place.length(mark.bottom - mark.top)
     return f"{x} {y} {width:.0f} {height:.0f} {_hex(colour)}"
 
 
 def _diamond_line(
-    place: _Placement, _share: float, area: _Area, fill: Colour, border: Border | None
+    place: Placement, _share: float, area: _Area, fill: Colour, border: Border | None
 ) -> str:
     cx, cy = place.point((area.left + area.right) / 2, (area.top + area.bottom) / 2)
     stroke = border[1] if border else 0
@@ -726,7 +767,7 @@ def _diamond_line(
 
 
 def _stroke_line(
-    place: _Placement, mark: _Mark, colour: Colour, thickness: float, widens: str
+    place: Placement, mark: Mark, colour: Colour, thickness: float, widens: str
 ) -> str:
     x, y = place.point(mark.left, mark.top)
     text = (
@@ -736,7 +777,7 @@ def _stroke_line(
     return f"{text} {widens}" if widens else text
 
 
-def _outlines(mark: _Mark, area: _Area) -> bool:
+def _outlines(mark: Mark, area: _Area) -> bool:
     """The mark runs round the area's edge: it is that shape's border, listed with it."""
     return (
         abs(mark.left - area.left) <= 8
