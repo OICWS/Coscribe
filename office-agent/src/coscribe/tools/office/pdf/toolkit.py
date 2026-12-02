@@ -12,7 +12,7 @@ from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
 from .edit import apply_edits, readable
 from .fonts import _pdf_cjk_font
-from .text import pdf_page_texts
+from .text import _pdf_page_texts
 
 
 class PdfToolkit(WorkspaceToolkit):
@@ -20,7 +20,7 @@ class PdfToolkit(WorkspaceToolkit):
         file_path = self._check_readable(path)
         pages = []
         radicals = []
-        for index, text in pdf_page_texts(file_path, start_page, end_page):
+        for index, text in _pdf_page_texts(file_path, start_page, end_page):
             pages.append(f"--- Page {index} ---\n{text.strip()}")
             if any(readable(c) != c for c in text):
                 radicals.append(index)
@@ -76,7 +76,7 @@ class PdfToolkit(WorkspaceToolkit):
             relative_parts = item.relative_to(self._scope.root).parts
             if any(part in DEFAULT_IGNORES for part in relative_parts):
                 continue
-            for page_number, text in pdf_page_texts(item):
+            for page_number, text in _pdf_page_texts(item):
                 for line in text.splitlines():
                     if is_match(line):
                         matches.append(
