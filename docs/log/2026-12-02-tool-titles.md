@@ -9,8 +9,8 @@ the same day).
 
 ## Shipped
 - `office-agent/src/coscribe/tool_titles.py`: `TOOL_TITLES` gives all 162 built-in tools (the browser's included) a
-  title such as `ReadSpreadsheet`, `FindFiles` or `DelegateToCode`; a tool that does what one of
-  Claude Code's does takes its name (`Read`, `Edit`, `MultiEdit`, `WebSearch`, `WebFetch`,
+  title such as `ReadSpreadsheet`, `SearchDocuments` or `DelegateToCode`; a tool that does what one of
+  Claude Code's does takes its name (`Read`, `Edit`, `MultiEdit`, `Glob`, `Grep`, `WebSearch`, `WebFetch`,
   `AskUserQuestion`, `TaskCreate`, `ToolSearch`). `tool_title` spells out any other id (a
   connector's) in words, as the UI already did, so it does not pass for one of ours.
 - A permission rule reads with the title: `write_file(docs/*)` is "Write in docs/".

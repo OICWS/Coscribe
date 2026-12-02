@@ -4,7 +4,7 @@ import { connectorToolLabel, toolLabel } from "./toolLabels";
 describe("toolLabel", () => {
   it("uses a built-in tool's title", () => {
     expect(toolLabel("read_xlsx")).toBe("ReadSpreadsheet");
-    expect(toolLabel("list_files")).toBe("FindFiles");
+    expect(toolLabel("list_files")).toBe("Glob");
   });
 
   it("spells out any other id", () => {

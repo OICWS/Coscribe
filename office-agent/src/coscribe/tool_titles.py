@@ -8,8 +8,8 @@ on the same engine name a tool alike.
 
 A title is one PascalCase word in the style of Claude Code's tools: a verb, then the object
 where it tells two tools apart. Where a tool does what one of Claude Code's does, it takes that
-name (Read, Edit, MultiEdit, WebSearch, WebFetch, AskUserQuestion, TaskCreate, ToolSearch), so a
-person who knows one agent recognises the other. Word, Excel and PowerPoint files are a
+name (Read, Edit, MultiEdit, Glob, Grep, WebSearch, WebFetch, AskUserQuestion, TaskCreate,
+ToolSearch), so a person who knows one agent recognises the other. Word, Excel and PowerPoint files are a
 "Document", a "Spreadsheet" and a "Presentation".
 """
 
@@ -17,8 +17,8 @@ from __future__ import annotations
 
 TOOL_TITLES: dict[str, str] = {
     # Files and folders
-    "list_files": "FindFiles",
-    "search_files": "SearchFiles",
+    "list_files": "Glob",
+    "search_files": "Grep",
     "search_documents": "SearchDocuments",
     "read_file": "Read",
     "write_file": "Write",
