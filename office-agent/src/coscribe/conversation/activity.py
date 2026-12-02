@@ -352,11 +352,11 @@ def recorded_run_files(run: Any, scope: WorkspaceScope | None) -> list[dict[str,
                 "modified_at": None,
             }
             files[path] = {**entry, "action": action}
-        elif entry["action"] != "created" and action != "read":
+        elif entry["action"] == "input" or (entry["action"] != "created" and action != "read"):
             entry["action"] = action
 
     for path in run.file_inputs:
-        add(path, "read")
+        add(path, "input")
     for record in run.steps:
         for observed in record.get("file_activity", []):
             add(observed["path"], observed["action"])

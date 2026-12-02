@@ -1016,8 +1016,7 @@ function App() {
                 />
               ) : (
                 <RunPanel
-                  tasks={scheduledTasks}
-                  workspaceId={threadRun?.workspace_id ?? (current ? threadEnvironment : null)}
+                  tasks={scheduledTasks} workspaceId={threadRun?.workspace_id ?? (current ? threadEnvironment : null)}
                   onScheduledTasksChanged={refreshScheduledTasks}
                   selectedTask={selectedTask}
                   onSelectTask={showScheduledTaskPage}

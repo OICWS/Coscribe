@@ -73,6 +73,20 @@ class ScheduledRun:
     workspace_id: str | None = None
     file_inputs: list[str] | None = None
 
+    def keep_step(self, record: dict[str, Any]) -> None:
+        key = record.get("step_id"), record.get("iteration") or []
+        for index, previous in enumerate(self.steps):
+            if (previous.get("step_id"), previous.get("iteration") or []) != key:
+                continue
+            # A retry changes the step's status without undoing files a prior attempt wrote.
+            files = [*previous.get("file_activity", []), *record.get("file_activity", [])]
+            if files:
+                unique = {(entry["path"], entry["action"]): entry for entry in files}
+                record = {**record, "file_activity": list(unique.values())}
+            self.steps[index] = record
+            return
+        self.steps.append(record)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,

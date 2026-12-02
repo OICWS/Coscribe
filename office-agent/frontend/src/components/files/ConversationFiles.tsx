@@ -38,11 +38,11 @@ function fileRows(activity: ThreadActivity, roots: WorkspaceRoot[]) {
       ref, path: displayPath(ref, roots), tags: [...tags], key: refKey(ref),
     }));
   }
+  const runLabels = { ...labels, input: "Input", edited: "Edited · Current file", written: "Written" };
   return activity.run_files.map((file) => {
     const ref = file.exists && file.absolute_path
       ? workspaceFileRef(roots, file.absolute_path, file.size) : null;
-    const label = file.action === "edited" ? "Edited · Current file" :
-      file.action === "written" ? "Written" : labels[file.action];
+    const label = runLabels[file.action];
     return { ref, path: ref ? displayPath(ref, roots) : file.path,
       tags: ref ? [label] : [label, "Unavailable"], key: file.absolute_path ?? file.path };
   });

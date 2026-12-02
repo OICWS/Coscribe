@@ -98,17 +98,27 @@ def router(state: AppState) -> APIRouter:
 
     def folders(thread_id: str) -> list[Path]:
         session = state.get_session(thread_id)
-        return state.thread_files.run_review_folders(
-            thread_id, Path(session.workspace_root).resolve(),
-            [Path(f).resolve() for f in session.extra_folders],
-        )
+        return [
+            Path(session.workspace_root).resolve(),
+            *(Path(folder).resolve() for folder in session.extra_folders),
+        ]
 
     def root_of(thread_id: str, root: int) -> Path | None:
         roots = folders(thread_id)
-        return roots[root] if 0 <= root < len(roots) else None
+        if not 0 <= root < len(roots):
+            return None
+        allowed = state.thread_files.run_review_folders(thread_id, roots[0], roots[1:])
+        return roots[root] if roots[root] in allowed else None
 
     async def get_roots(thread_id: str) -> dict[str, Any]:
-        return {"roots": [{"name": f.name or str(f), "path": str(f)} for f in folders(thread_id)]}
+        roots = folders(thread_id)
+        allowed = state.thread_files.run_review_folders(thread_id, roots[0], roots[1:])
+        # An open tab keeps its original index even when access to an earlier folder is revoked.
+        return {"roots": [
+            {"name": folder.name or str(folder), "path": str(folder),
+             **({"unavailable": True} if folder not in allowed else {})}
+            for folder in roots
+        ]}
 
     async def get_listing(thread_id: str, root: int, path: str = "") -> Response | dict[str, Any]:
         base = root_of(thread_id, root)

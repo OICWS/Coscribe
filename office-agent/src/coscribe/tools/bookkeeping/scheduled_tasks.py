@@ -355,22 +355,7 @@ class ScheduledTriggerStore:
             run = trigger.find_run(run_id) if trigger is not None else None
             if trigger is None or run is None:
                 return
-            for index, existing in enumerate(run.steps):
-                if existing.get("step_id") == record.get("step_id") and (
-                    existing.get("iteration") or []
-                ) == (record.get("iteration") or []):
-                    files = (existing.get("file_activity") or []) + (
-                        record.get("file_activity") or []
-                    )
-                    if files:
-                        unique = dict.fromkeys((f["path"], f["action"]) for f in files)
-                        record = {**record, "file_activity": [
-                            {"path": path, "action": action} for path, action in unique
-                        ]}
-                    run.steps[index] = record
-                    break
-            else:
-                run.steps.append(record)
+            run.keep_step(record)
             self.save(trigger)
 
     def reopen_run(self, trigger_id: str, run_id: str) -> ScheduledRun:

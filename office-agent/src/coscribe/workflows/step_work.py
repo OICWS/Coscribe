@@ -250,7 +250,7 @@ def _record_tool_files(
     if not isinstance(result, dict):
         return
     _record_script_files(scope, result, activity)
-    if not write or result.get("error"):
+    if not write or result.get("error") or result.get("blocked_write"):
         return
     if target is None:
         target = observed_file(scope, result.get("path"))

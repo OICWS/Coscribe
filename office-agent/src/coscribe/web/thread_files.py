@@ -154,7 +154,9 @@ class ThreadFiles:
         main = own[0] if own else self._settings.workspace_root.resolve()
         if root.resolve() != main and self._settings.allowed_access(root) is None:
             return []
-        grants = allowed_to_run(trigger, store.calls.tasks(trigger.workflow or {}))["folders"]
+        grants = trigger.permissions.get("folders", [])
+        if trigger.workflow is not None:
+            grants = allowed_to_run(trigger, store.calls.tasks(trigger.workflow))["folders"]
         allowed = {*own[1:], *(Path(folder).resolve() for folder in grants)}
         return [root, *(folder for folder in extra if folder.resolve() in allowed)]
 
