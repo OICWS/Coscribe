@@ -26,9 +26,6 @@ Shared workspace sessions and conversation files (#1188) are in review. Next, cl
 output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
 
-Office content search (#1197) is in review. Preview links to a match, structured findings,
-and final deliverable cards remain open.
-
 ## Next, in order
 
 1. **A more agentic coscribe, measured** (#819), each step scored by `office-agent/evals/agentic/`.
@@ -110,6 +107,9 @@ and final deliverable cards remain open.
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
 ## Open, smaller
+
+Office content search (#1197) is in review. Preview links to a match, structured findings,
+and final deliverable cards remain open.
 
 - **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
   goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says
