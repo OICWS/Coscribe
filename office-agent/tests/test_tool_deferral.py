@@ -18,6 +18,7 @@ from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResu
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
+from coscribe import tool_titles
 from coscribe.conversation import session as conversation_session
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.agent import build_langgraph_agent
@@ -32,6 +33,7 @@ from coscribe.runtime_lg.tool_deferral import (
     run_found_tools_directly,
     show_unbound_calls_as_use_tool,
     unwrap_use_tool_call,
+    with_current_tool_names,
 )
 
 from .wire_check import check_event
@@ -261,6 +263,42 @@ def test_use_tool_call_to_a_known_tool_becomes_the_real_call() -> None:
     ]
 
 
+def test_a_call_by_a_tools_old_id_runs_the_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "old_a", "a")
+    message = AIMessage(
+        content="",
+        tool_calls=[
+            ToolCall(name="old_a", args={"x": 1}, id="c1"),
+            ToolCall(name=USE_TOOL_NAME, args={"name": "old_a", "arguments": {"x": 2}}, id="c2"),
+        ],
+    )
+    rewritten = run_found_tools_directly(message, {"a"})
+    assert [(c["name"], c["args"]) for c in rewritten.tool_calls] == [
+        ("a", {"x": 1}),
+        ("a", {"x": 2}),
+    ]
+
+
+def test_history_shows_a_renamed_tool_by_its_current_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "old_a", "a")
+    history: list[BaseMessage] = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                ToolCall(name="old_a", args={}, id="c1"),
+                ToolCall(name="b", args={}, id="c2"),
+            ],
+        ),
+        ToolMessage(content="r1", tool_call_id="c1", name="old_a"),
+        ToolMessage(content="r2", tool_call_id="c2", name="b"),
+    ]
+    shown = with_current_tool_names(history)
+
+    assert [c["name"] for c in shown[0].tool_calls] == ["a", "b"]  # type: ignore[attr-defined]
+    assert [m.name for m in shown[1:]] == ["a", "b"]
+    assert history[0].tool_calls[0]["name"] == "old_a", "the stored history is left alone"  # type: ignore[attr-defined]
+
+
 def test_stored_calls_to_unbound_tools_read_back_as_use_tool() -> None:
     history: list[BaseMessage] = [
         AIMessage(
@@ -402,9 +440,7 @@ async def test_deferred_and_approval_gated_tool_still_pauses_once_discovered() -
         core_tool_names={"read_thing"},
     )
     config = {"configurable": {"thread_id": "t1"}}
-    agent.invoke(
-        {"messages": [{"role": "user", "content": "add a chart"}]}, config=config
-    )
+    agent.invoke({"messages": [{"role": "user", "content": "add a chart"}]}, config=config)
     assert agent.get_state(config).next, "should be paused on approval for the discovered tool"
     pending = agent.get_state(config).tasks[0].interrupts[0].value["action_requests"]
     assert [(r["name"], r["args"]) for r in pending] == [("risky_chart", {"text": "hi"})]
@@ -415,16 +451,12 @@ async def test_deferred_and_approval_gated_tool_still_pauses_once_discovered() -
     interrupt = agent.get_state(config).tasks[0].interrupts[0]
     action_requests = interrupt.value.get("action_requests", [])
     decisions = [{"type": "approve"} for _ in action_requests]
-    resumed = agent.invoke(
-        Command(resume={interrupt.id: {"decisions": decisions}}), config=config
-    )
+    resumed = agent.invoke(Command(resume={interrupt.id: {"decisions": decisions}}), config=config)
     assert resumed["messages"][-1].content == "done"
 
 
 async def test_use_tool_with_an_unknown_name_gets_an_error_back() -> None:
-    wrong = ToolCall(
-        name=USE_TOOL_NAME, args={"name": "no_such_tool", "arguments": {}}, id="c1"
-    )
+    wrong = ToolCall(name=USE_TOOL_NAME, args={"name": "no_such_tool", "arguments": {}}, id="c1")
     model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[wrong]), AIMessage(content="done")]
     )

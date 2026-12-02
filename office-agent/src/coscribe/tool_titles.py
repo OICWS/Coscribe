@@ -11,6 +11,10 @@ where it tells two tools apart. Where a tool does what one of Claude Code's does
 name (Read, Edit, MultiEdit, Glob, Grep, WebSearch, WebFetch, AskUserQuestion, TaskCreate,
 ToolSearch), so a person who knows one agent recognises the other. Word, Excel and PowerPoint
 files are a "Document", a "Spreadsheet" and a "Presentation".
+
+Ids are being moved to these names too (decision 0063). An old id stays in `RENAMED` for good,
+and everything that reads a stored name (a saved workflow, a `settings.json` rule, a
+checkpointed conversation, a recorded eval) asks `current_tool_name` first.
 """
 
 from __future__ import annotations
@@ -194,6 +198,26 @@ TOOL_TITLES: dict[str, str] = {
     "test_workflow": "TestWorkflow",
 }
 
+# Old id -> the id the tool has now. An entry is never removed: a name stored before the rename
+# still has to reach the tool.
+RENAMED: dict[str, str] = {}
+
+
+def current_tool_name(name: str) -> str:
+    """The id `name` stands for now; any id that was never renamed comes back as it is."""
+    seen: set[str] = set()
+    while name in RENAMED and name not in seen:
+        seen.add(name)
+        name = RENAMED[name]
+    return name
+
+
+def former_tool_names(name: str) -> list[str]:
+    """Every id that now stands for `name`, so a pattern written against an old id still
+    matches the tool."""
+    return [old for old in RENAMED if old != name and current_tool_name(old) == name]
+
+
 # The words toolLabels.ts spells out too, so an id without a title reads alike in both.
 _WORDS = {
     "pdf": "PDF",
@@ -212,7 +236,7 @@ _WORDS = {
 def tool_title(name: str) -> str:
     """The title of a built-in tool. Any other id (a connector's, which its server names) is
     spelled out in words instead, so it does not pass for one of ours."""
-    title = TOOL_TITLES.get(name)
+    title = TOOL_TITLES.get(current_tool_name(name))
     if title is not None:
         return title
     words = [_WORDS.get(word, word) for word in name.split("_") if word]

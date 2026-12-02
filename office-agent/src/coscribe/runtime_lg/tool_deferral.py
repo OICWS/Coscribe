@@ -59,6 +59,7 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import BaseTool
 
+from ..tool_titles import current_tool_name
 from .search_words import query_words, tokenize
 
 # Always sent, alongside the caller's core tools: without them nothing
@@ -94,6 +95,7 @@ _SENTENCE_END = re.compile(
 # are left out.
 _MIN_SHARE_OF_BEST = 0.4
 _MIN_SCORE = 2.0
+
 
 def _tool_name(tool: Callable[..., Any] | BaseTool) -> str:
     # Deliberately a local copy of agent.py's identical helper, not an
@@ -362,13 +364,37 @@ def _retarget_calls(
 def run_found_tools_directly(message: AIMessage, known_names: set[str]) -> AIMessage:
     """Turns the model's `use_tool(name, arguments)` calls into `name(arguments)`
     for tools that exist, so everything after the model sees the real call.
-    An unknown name stays a `use_tool` call and gets its error from the tool."""
+    An unknown name stays a `use_tool` call and gets its error from the tool. A tool's old id,
+    called directly or through `use_tool`, runs the tool under its current one (decision 0063):
+    a skill, a recorded eval or the model's own memory can still name it."""
     targets: dict[str, tuple[str, dict[str, Any]]] = {}
     for call in message.tool_calls:
         name, args = unwrap_use_tool_call(call["name"], call["args"])
+        name = current_tool_name(name)
         if name != call["name"] and name in known_names and call["id"]:
             targets[call["id"]] = (name, args)
     return _retarget_calls(message, targets) if targets else message
+
+
+def with_current_tool_names(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
+    """The history with each call to a tool renamed since (decision 0063), and its result,
+    under the tool's current id, so the model is never shown an id its tool list lacks."""
+    shown: list[AnyMessage] = []
+    for message in messages:
+        if isinstance(message, AIMessage) and message.tool_calls:
+            targets = {
+                call["id"]: (current, call["args"])
+                for call in message.tool_calls
+                if call["id"] and (current := current_tool_name(call["name"])) != call["name"]
+            }
+            if targets:
+                message = _retarget_calls(message, targets)
+        elif isinstance(message, ToolMessage) and message.name:
+            current = current_tool_name(message.name)
+            if current != message.name:
+                message = message.model_copy(update={"name": current})
+        shown.append(message)
+    return shown
 
 
 def show_unbound_calls_as_use_tool(
@@ -422,7 +448,9 @@ class DeferredToolMiddleware(AgentMiddleware):
     def _narrowed(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
         return request.override(
             tools=[tool for tool in request.tools if _request_tool_allowed(tool, self._bound)],
-            messages=show_unbound_calls_as_use_tool(request.messages, self._bound),
+            messages=show_unbound_calls_as_use_tool(
+                with_current_tool_names(request.messages), self._bound
+            ),
         )
 
     def _translated(

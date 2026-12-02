@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from coscribe import tool_titles
 from coscribe.workflow_spec.locate import _locate, workflow_error
 from coscribe.workflow_spec.refs import (
     UnresolvedReference,
@@ -738,3 +739,26 @@ def test_a_problem_inside_an_agent_step_is_located_by_its_number() -> None:
         parse_workflow(data)
 
     assert workflow_error(caught.value, data).startswith("step 2: max_steps:")
+
+
+def test_a_workflow_saved_before_a_rename_names_the_current_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "find_in_pdf", "search_pdf")
+    data = _audit()
+    data["steps"][0]["tool"] = "find_in_pdf"
+    data["version"] = 2
+    data["steps"].append(
+        {
+            "id": "look",
+            "kind": "agent",
+            "title": "Look",
+            "goal": "Look",
+            "tools": ["find_in_pdf", "read_pdf"],
+        }
+    )
+
+    workflow = parse_workflow(data)
+
+    assert workflow.steps[0].tool == "search_pdf"  # type: ignore[union-attr]
+    assert workflow.steps[-1].tools == ["search_pdf", "read_pdf"]  # type: ignore[union-attr]

@@ -30,6 +30,7 @@ from pydantic import (
     model_validator,
 )
 
+from ..tool_titles import current_tool_name
 from .inputs import InputType, MemoryType, input_problem, memory_value
 from .refs import (
     conditions_hold,
@@ -211,6 +212,8 @@ class ToolStep(_Recovers):
     irreversible: bool = False
 
     _check_save_as = field_validator("save_as")(lambda v: v if v is None else _identifier(v))
+    # A workflow saved before a tool was renamed (decision 0063) still runs that tool.
+    _current_tool = field_validator("tool")(lambda v: current_tool_name(v))
 
 
 class ScriptStep(_Recovers):
@@ -456,6 +459,7 @@ class AgentStep(_Recovers):
 
     _check_save_as = field_validator("save_as")(lambda v: v if v is None else _identifier(v))
 
+    _current_tools = field_validator("tools")(lambda v: [current_tool_name(t) for t in v])
     _check_tools = model_validator(mode="after")(lambda step: _agent_is_consistent(step))
 
     def result_fields(self) -> set[str]:

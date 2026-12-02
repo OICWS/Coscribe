@@ -2,8 +2,10 @@
 test_web.py's test_reconnect_replays_a_sent_images_data_urls_lg for the
 full WS-round-trip regression test this complements."""
 
-from langchain_core.messages import AIMessage, HumanMessage
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from coscribe import tool_titles
 from coscribe.runtime_lg.messages import (
     MODE_NOTES,
     artifact_note,
@@ -177,3 +179,15 @@ def test_the_note_naming_attached_files_becomes_the_entrys_files_not_its_text() 
         {"kind": "user", "text": "look at these", "files": ["a.xlsx", "notes/b.py"]},
         {"kind": "user", "text": "", "files": ["a.xlsx", "notes/b.py"]},
     ]
+
+
+def test_a_replayed_call_names_a_renamed_tool_by_its_current_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "old_read", "read_file")
+    messages = [
+        AIMessage(content="", tool_calls=[{"name": "old_read", "args": {"path": "a"}, "id": "c1"}]),
+        ToolMessage(content="text", tool_call_id="c1", name="old_read"),
+    ]
+    [entry] = serialize_history_for_ws_lg(messages)
+    assert entry["tool_name"] == "read_file"

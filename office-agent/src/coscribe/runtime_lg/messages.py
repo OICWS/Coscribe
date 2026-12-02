@@ -14,6 +14,8 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
+from ..tool_titles import current_tool_name
+
 # The exact mode_note prefixes session.py's _handle_user_message_locked
 # prepends to every turn's user text before it becomes a checkpointed
 # HumanMessage (for the model's benefit, so it always knows the active
@@ -534,7 +536,8 @@ def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
                 entries.append(
                     {
                         "kind": "tool",
-                        "tool_name": call["name"],
+                        # The UI knows a tool by its current id (decision 0063).
+                        "tool_name": current_tool_name(call["name"]),
                         "arguments": dict(call["args"]),
                         "result": result,
                         "is_error": is_error,
