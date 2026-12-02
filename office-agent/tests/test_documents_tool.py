@@ -157,6 +157,29 @@ def test_read_docx_surfaces_run_level_formatting_not_just_paragraph_text(
     assert "2. second" in text
 
 
+def test_read_docx_names_a_picture_instead_of_inlining_its_bytes(tmp_path: Path) -> None:
+    import io
+
+    from PIL import Image
+
+    picture = io.BytesIO()
+    Image.new("RGB", (400, 400), "red").save(picture, format="PNG")
+    picture.seek(0)
+    document = Document()
+    document.add_paragraph("Before the picture.")
+    document.add_picture(picture)
+    picture.seek(0)
+    described = document.add_picture(picture)
+    described._inline.docPr.set("descr", "Sales by region")
+    document.save(tmp_path / "picture.docx")
+
+    text = DocumentToolkit(tmp_path).read_docx("picture.docx")
+
+    assert "![picture (image/png)]()" in text
+    assert "![Sales by region]()" in text  # a description the document gives is kept
+    assert "base64" not in text and len(text) < 200
+
+
 def test_write_pdf_then_read_pdf_recovers_text_content(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["write_pdf"](path="report.pdf", content=DOCUMENT_CONTENT)

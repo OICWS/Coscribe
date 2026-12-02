@@ -150,9 +150,10 @@ Check the slide card's preview-to-edit transition in the Windows desktop app wit
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
   - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
-    0.55. 086 stays near 0.45: the request names categories (人员薪酬, 交通...) that the workbook
-    does not have, the agent charts those, and the checker wants the workbook's own
-    (`docs/log/2026-11-30-xlsx-pie-labels.md`).
+    0.55 (`docs/log/2026-11-30-xlsx-pie-labels.md`). The Excel skill now says a chart's names
+    come from the cells, not from names the request uses that the cells don't hold: 086 0.90
+    and 0.71 (`docs/log/2026-12-01-docx-read-pictures.md`). Open: the combined slice of a pie of
+    pie reads "Other", and the `chart` op cannot name it after the slice it explains.
   - A contents page added to a PDF (017, about 0.15 to 0.35): the agent draws it with reportlab in
     WenQuanYi, since reportlab cannot use the document's own Noto Sans CJK (CFF), and the grader
     wants the same font family; matching the document's font needs a PDF library we do not ship.
