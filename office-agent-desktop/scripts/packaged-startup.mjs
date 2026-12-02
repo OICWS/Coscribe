@@ -31,6 +31,7 @@ for (const scenario of ["fresh", "upgrade", "damaged database"]) {
     }
     app = await electron.launch({
       executablePath,
+      args: [`--user-data-dir=${join(data, "electron")}`],
       env: { ...process.env, COSCRIBE_APP_DATA_DIR: data, COSCRIBE_SERVER_BIN: "", OPENAI_API_KEY: "", OPENAI_ADMIN_KEY: "" },
       timeout: launchTimeout,
     });
