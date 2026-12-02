@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
@@ -50,4 +50,35 @@ test("the Files panel finds a file by name, draws markdown and pages, and shows 
   await panel.getByRole("tab").first().click();
   await page.keyboard.press("Control+p");
   await expect(panel.getByLabel("Filter files")).toBeFocused();
+});
+
+test("conversation files show sent attachments and use the same preview as the workspace tree", async ({ page }) => {
+  const name = `brief-${Math.random().toString(36).slice(2, 8)}.md`;
+  await page.goto(freshThreadPath("conversation-files"));
+  await waitForConnected(page);
+  await page.locator("input[type=file]").setInputFiles({
+    name,
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Project brief"),
+  });
+  await expect(page.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await page.locator("textarea").fill("Read this brief.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+
+  await page.getByTitle("Files", { exact: true }).click();
+  const panel = page.getByRole("region", { name: "Files", exact: true });
+  const scope = panel.getByLabel("File scope");
+  await expect(scope).toHaveValue("workspace");
+  await scope.selectOption("conversation");
+  const file = panel.getByRole("button", { name: new RegExp(`${name}.*Attached`) });
+  await expect(file).toBeVisible();
+  await file.click();
+  await expect(panel.getByRole("heading", { name: "Project brief" })).toBeVisible();
+
+  unlinkSync(join(workspace, ".coscribe", "uploads", "documents", name));
+  await scope.selectOption("workspace");
+  await scope.selectOption("conversation");
+  await expect(panel.getByText("No files recorded in this conversation yet.")).toBeVisible();
+  await expect(file).toHaveCount(0);
 });

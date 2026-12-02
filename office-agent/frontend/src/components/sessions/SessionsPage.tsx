@@ -92,21 +92,7 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
             </button>
           </div>
         </div>
-        {workspaceId && (
-          <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Workspace filter">
-            {([false, true] as const).map((all) => (
-              <button
-                key={String(all)}
-                type="button"
-                aria-pressed={allWorkspaces === all}
-                className="rounded-lg px-3 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] aria-pressed:bg-[var(--card-bg)] aria-pressed:text-[var(--fg)]"
-                onClick={() => setAllWorkspaces(all)}
-              >
-                {all ? "All workspaces" : environmentName(workspaceId)}
-              </button>
-            ))}
-          </div>
-        )}
+        {workspaceId && <WorkspaceFilter name={environmentName(workspaceId)} all={allWorkspaces} onChange={setAllWorkspaces} />}
         <div className="mt-6" role="list" aria-label="Sessions">
           {shown.length === 0 && (
             <p className="px-1 py-6 text-sm text-[var(--muted)]">
@@ -118,6 +104,16 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+function WorkspaceFilter({ name, all, onChange }: { name: string; all: boolean; onChange: (all: boolean) => void }) {
+  const button = "rounded-lg px-3 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] aria-pressed:bg-[var(--card-bg)] aria-pressed:text-[var(--fg)]";
+  return (
+    <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Workspace filter">
+      <button type="button" className={button} aria-pressed={!all} onClick={() => onChange(false)}>{name}</button>
+      <button type="button" className={button} aria-pressed={all} onClick={() => onChange(true)}>All workspaces</button>
     </div>
   );
 }

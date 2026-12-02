@@ -8,17 +8,21 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from ..runtime import ToolMetadata
+from ..runtime_lg import extract_text, split_attached_files
 from ..tools import WorkspaceScope
 from ..workflow_spec import raw_child_lists
+
+FORKED_ACTIVITY = "coscribe_forked_activity"
 
 _OUTPUT_RISKS = frozenset({"WRITE_LOCAL", "EXTERNAL"})
 # Arguments naming a file the call reads, whichever tool takes them.
@@ -56,7 +60,14 @@ def _succeeded_calls(messages: list[BaseMessage]) -> list[dict[str, Any]]:
             result = results.get(call.get("id") or "")
             if result is None or result.status == "error":
                 continue
-            calls.append({"name": call["name"], "args": call["args"], "result": result.content})
+            calls.append(
+                {
+                    "name": call["name"],
+                    "args": call["args"],
+                    "result": result.content,
+                    "inherited": bool(result.response_metadata.get(FORKED_ACTIVITY)),
+                }
+            )
     return calls
 
 
@@ -81,7 +92,7 @@ def _presentation_sources(call: dict[str, Any], scope: WorkspaceScope) -> set[st
     pages = report.get("pages") if isinstance(report, dict) else None
     return (
         {
-            entry["path"]
+            entry["absolute_path"]
             for page in pages
             if isinstance(page, dict)
             and isinstance(name := page.get("page"), str)
@@ -132,54 +143,80 @@ def _file_entry(scope: WorkspaceScope, path: str) -> dict[str, Any] | None:
         resolved = scope.resolve(path)
     except (PermissionError, OSError, ValueError):
         return None
-    entry: dict[str, Any] = {
+    try:
+        info = resolved.stat()
+    except OSError:
+        info = None
+    if info is not None and not stat.S_ISREG(info.st_mode):
+        return None
+    return {
         "path": scope.relative(resolved),
+        "absolute_path": str(resolved),
         "name": resolved.name,
-        "exists": resolved.is_file(),
+        "exists": info is not None,
         "openable": resolved.suffix.lower() in OPENABLE_EXTENSIONS,
-        "modified_at": None,
+        "modified_at": datetime.fromtimestamp(info.st_mtime).isoformat() if info else None,
+        "size": info.st_size if info else None,
     }
-    if entry["exists"]:
-        entry["modified_at"] = datetime.fromtimestamp(resolved.stat().st_mtime).isoformat()
-    elif resolved.exists():
-        return None  # a directory (list_files(".") and the like)
-    return entry
+
+
+def _next_action(previous: str | None, touch: str) -> str:
+    if touch == "read":
+        return previous or "read"
+    if previous is None and touch == "write":
+        return "created"
+    return "created" if previous == "created" else "edited"
 
 
 def _file_actions(
-    scope: WorkspaceScope, touches: list[tuple[str, str]]
+    scope: WorkspaceScope, touches: list[tuple[str, str, bool]]
 ) -> tuple[dict[str, str], dict[str, str], dict[str, dict[str, Any]], list[str]]:
-    # A file the conversation brought into being is "created" however often
-    # it was changed after; one it changed that already existed (touched
-    # first by a read or an in-place edit) is "edited"; the rest were read.
     actions: dict[str, str] = {}
+    local_actions: dict[str, str] = {}
+    inherited_paths: set[str] = set()
     first_touch: dict[str, str] = {}
     entries: dict[str, dict[str, Any]] = {}
     last_touched: list[str] = []
-    for path, touch in touches:
+    for path, touch, inherited in touches:
         entry = _file_entry(scope, path)
         if entry is None:
             continue
-        key = entry["path"]
+        key = entry["absolute_path"]
         entries[key] = entry
         last_touched.append(key)
         first_touch.setdefault(key, touch)
         previous = actions.get(key)
-        if touch == "read":
-            actions.setdefault(key, "read")
-        elif previous is None:
-            actions[key] = "created" if touch == "write" else "edited"
-        elif previous == "read":
-            actions[key] = "edited"
+        actions[key] = _next_action(previous, touch)
+        if inherited:
+            inherited_paths.add(key)
+        else:
+            local_previous = local_actions.get(key)
+            if local_previous is None and key in inherited_paths:
+                local_previous = "read"
+            local_actions[key] = _next_action(local_previous, touch)
+    for key in inherited_paths:
+        entries[key].update(inherited=True, conversation_action=local_actions.get(key))
     return actions, first_touch, entries, last_touched
+
+
+def _attached_files(messages: list[BaseMessage], scope: WorkspaceScope) -> list[dict[str, Any]]:
+    files: dict[str, dict[str, Any]] = {}
+    for message in messages:
+        if not isinstance(message, HumanMessage):
+            continue
+        _, paths = split_attached_files(extract_text(message.content))
+        for path in paths:
+            entry = _file_entry(scope, path)
+            if entry is not None and entry["exists"]:
+                entry["inherited"] = bool(message.response_metadata.get(FORKED_ACTIVITY))
+                files[entry["absolute_path"]] = entry
+    return list(files.values())
 
 
 def summarize_activity(
     messages: list[BaseMessage], catalog: dict[str, ToolMetadata], scope: WorkspaceScope
 ) -> dict[str, Any]:
-    # (path, action) in call order; action is "write" (produces a whole
-    # file), "edit" (changes one in place) or "read".
-    touches: list[tuple[str, str]] = []
+    touches: list[tuple[str, str, bool]] = []
     # Paths a call wrote whole (a script, or a write_/build_ tool, over what was there): their
     # content is what coscribe made, whether or not the file existed before.
     written_whole: set[str] = set()
@@ -191,7 +228,7 @@ def summarize_activity(
 
     for call in _succeeded_calls(messages):
         presentation_sources.update(_presentation_sources(call, scope))
-        name, args = call["name"], call["args"]
+        name, args, inherited = call["name"], call["args"], call["inherited"]
         metadata = catalog.get(name)
         category = metadata.category if metadata is not None else None
         if name in _SKILL_TOOLS:
@@ -207,25 +244,34 @@ def summarize_activity(
             tool_counts[name] = tool_counts.get(name, 0) + 1
         if name in _FILE_REPORTING_TOOLS:
             paths = _script_files(call["result"])
-            touches.extend((p, "write") for p in paths)
+            touches.extend((p, "write", inherited) for p in paths)
             if name == "save_connector_file":
                 connector_downloads.update(paths)
         written_whole.update(_written_whole(call, metadata))
         path = args.get("path")
         if isinstance(path, str) and path:
             if metadata is None or metadata.risk_category not in _OUTPUT_RISKS:
-                touches.append((path, "read"))
+                touches.append((path, "read", inherited))
             elif name.startswith(("write_", "build_")) and _lines_removed(call["result"]) == 0:
-                touches.append((path, "write"))
+                touches.append((path, "write", inherited))
             else:
-                touches.append((path, "edit"))
+                touches.append((path, "edit", inherited))
         touches.extend(
-            (a, "read") for k in _INPUT_PATH_ARGS if isinstance(a := args.get(k), str) and a
+            (a, "read", inherited)
+            for k in _INPUT_PATH_ARGS
+            if isinstance(a := args.get(k), str) and a
         )
 
     actions, first_touch, entries, last_touched = _file_actions(scope, touches)
     whole_keys = {
-        entry["path"] for p in written_whole if (entry := _file_entry(scope, p)) is not None
+        entry["absolute_path"]
+        for p in written_whole
+        if (entry := _file_entry(scope, p)) is not None
+    }
+    download_keys = {
+        entry["absolute_path"]
+        for p in connector_downloads
+        if (entry := _file_entry(scope, p)) is not None
     }
     # A missing file we didn't first read was an intermediate the assistant cleaned up.
     outputs = [
@@ -234,11 +280,11 @@ def summarize_activity(
             "action": actions[key],
             "rewritten": actions[key] == "created" or key in whole_keys,
             **({"presentation_source": True} if key in presentation_sources else {}),
-            **({"connector_download": True} if key in connector_downloads else {}),
+            **({"connector_download": True} if key in download_keys else {}),
         }
         for key in dict.fromkeys(reversed(last_touched))
         if actions[key] != "read"
-        and not _is_scratch(key)
+        and not _is_scratch(entries[key]["path"])
         and (entries[key]["exists"] or first_touch[key] == "read")
     ]
     references = [
@@ -250,6 +296,7 @@ def summarize_activity(
     return {
         "outputs": outputs,
         "references": references,
+        "attachments": _attached_files(messages, scope),
         "tools": [{"name": n, "count": c} for n, c in tool_counts.items()],
         "connectors": [
             {"server": server, "tools": [{"name": n, "count": c} for n, c in used.items()]}

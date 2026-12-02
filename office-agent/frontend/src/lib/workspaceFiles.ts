@@ -58,6 +58,18 @@ export function appPath(roots: readonly WorkspaceRoot[], ref: FileRef): string {
   return `${folder.replace(/[\\/]+$/, "")}${sep}${ref.path.split("/").join(sep)}`;
 }
 
+export function workspaceFileRef(roots: readonly WorkspaceRoot[], absolutePath: string, size?: number | null): FileRef | null {
+  for (const [root, folder] of roots.entries()) {
+    const windows = /^[a-z]:|^\\\\/i.test(folder.path);
+    const normalize = (value: string) => windows ? value.replaceAll("\\", "/") : value;
+    const prefix = normalize(folder.path).replace(/\/+$/, "") + "/";
+    const full = normalize(absolutePath);
+    const matches = windows ? full.toLowerCase().startsWith(prefix.toLowerCase()) : full.startsWith(prefix);
+    if (matches && full.length > prefix.length) return { root, path: full.slice(prefix.length), size };
+  }
+  return null;
+}
+
 export const sameRef = (a: FileRef | null, b: FileRef | null) => !!a && !!b && a.root === b.root && a.path === b.path;
 export const refKey = (ref: FileRef) => `${ref.root}:${ref.path}`;
 export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);

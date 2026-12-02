@@ -25,6 +25,7 @@ import { CheckIcon, CloseIcon, CodeIcon, EyeIcon, MoreIcon, SearchIcon } from ".
 import { itemClass, menuClass } from "../menuStyle";
 import { PinIcon } from "../dock";
 import { CollapseAllIcon, TreeToggleIcon } from "./fileIcons";
+import { ConversationFiles } from "./ConversationFiles";
 import { FilePreview } from "./FilePreview";
 import { FileTree } from "./FileTree";
 
@@ -70,27 +71,40 @@ type ViewSettings = ReturnType<typeof useViewSettings>;
 const iconButton = (on: boolean) =>
   `flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${on ? "bg-[var(--card-bg)] text-[var(--fg)]" : "text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"}`;
 
-/** The conversation's folders: a tree to the right, the open files as tabs, each shown drawn or
- * as highlighted source. Read only; a file is changed by asking, or in its own program. */
-export function FilesPanel({ threadId, refreshKey, onView }: { threadId: string; refreshKey: string; onView: (path: string) => boolean }) {
-  const dock = useDockPanel();
+function useWorkspaceRoots(threadId: string, refreshKey: string) {
   const [roots, setRoots] = useState<WorkspaceRoot[] | null>(null);
   const [rootsError, setRootsError] = useState<string | null>(null);
-  const [tabs, setTabs] = useState<Tabs>(NO_TABS);
-  const [sourceOf, setSourceOf] = useState<Set<string>>(new Set());
-  const view = useViewSettings();
-  const { treeOpen, showTree } = view;
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-
   useEffect(() => {
     let cancelled = false;
     void getRoots(threadId)
-      .then((r) => !cancelled && setRoots(r))
+      .then((r) => {
+        if (cancelled) return;
+        setRoots(r);
+        setRootsError(null);
+      })
       .catch((e: Error) => !cancelled && setRootsError(e.message));
     return () => {
       cancelled = true;
     };
   }, [threadId, refreshKey]);
+  return { roots, rootsError };
+}
+
+type FilesPanelProps = { threadId: string; refreshKey: string; onView: (path: string) => boolean };
+
+export function FilesPanel(props: FilesPanelProps) {
+  return <ThreadFiles key={props.threadId} {...props} />;
+}
+
+function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
+  const dock = useDockPanel();
+  const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
+  const [tabs, setTabs] = useState<Tabs>(NO_TABS);
+  const [sourceOf, setSourceOf] = useState<Set<string>>(new Set());
+  const view = useViewSettings();
+  const { treeOpen, showTree } = view;
+  const [fileScope, setFileScope] = useState<"workspace" | "conversation">("workspace");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const active = tabs.active;
   const kind = active ? fileKind(active.path) : null;
@@ -131,7 +145,7 @@ export function FilesPanel({ threadId, refreshKey, onView }: { threadId: string;
             {source ? <EyeIcon className="h-[18px] w-[18px]" /> : <CodeIcon className="h-[18px] w-[18px]" />}
           </button>
         )}
-        {treeOpen && (
+        {treeOpen && fileScope === "workspace" && (
           <button type="button" title="Collapse folders" className={iconButton(false)} onClick={() => setExpanded(new Set())}>
             <CollapseAllIcon className="h-[18px] w-[18px]" />
           </button>
@@ -166,14 +180,18 @@ export function FilesPanel({ threadId, refreshKey, onView }: { threadId: string;
           )}
         </div>
         {treeOpen && roots && (
-          <TreePane findKey={view.findKey} threadId={threadId} roots={roots} refreshKey={refreshKey} expanded={expanded} onExpanded={setExpanded} selected={active} onOpen={(ref, keep) => setTabs((t) => openTab(t, ref, keep))} />
+          <TreePane scope={fileScope} onScope={setFileScope} findKey={view.findKey} threadId={threadId} roots={roots} refreshKey={refreshKey} expanded={expanded} onExpanded={setExpanded} selected={active} onOpen={(ref, keep) => setTabs((t) => openTab(t, ref, keep))} />
         )}
       </div>
     </div>
   );
 }
 
-function TreePane({ findKey, ...props }: Omit<Parameters<typeof FileTree>[0], "filter"> & { findKey: number }) {
+function TreePane({ findKey, scope, onScope, ...props }: Omit<Parameters<typeof FileTree>[0], "filter"> & {
+  findKey: number;
+  scope: "workspace" | "conversation";
+  onScope: (scope: "workspace" | "conversation") => void;
+}) {
   const [filter, setFilter] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -181,6 +199,15 @@ function TreePane({ findKey, ...props }: Omit<Parameters<typeof FileTree>[0], "f
   }, [findKey]);
   return (
     <div className="flex w-[42%] min-w-[220px] max-w-[420px] shrink-0 flex-col border-l border-[var(--border)]">
+      <select
+        aria-label="File scope"
+        value={scope}
+        onChange={(e) => onScope(e.target.value === "conversation" ? "conversation" : "workspace")}
+        className="mx-3 mt-3 h-8 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 text-sm"
+      >
+        <option value="workspace">Whole workspace</option>
+        <option value="conversation">This conversation</option>
+      </select>
       <label className="m-3 flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3 focus-within:border-[var(--accent)]">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         <input
@@ -194,7 +221,9 @@ function TreePane({ findKey, ...props }: Omit<Parameters<typeof FileTree>[0], "f
         />
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <FileTree {...props} filter={filter} />
+        {scope === "conversation" ? (
+          <ConversationFiles threadId={props.threadId} roots={props.roots} refreshKey={props.refreshKey} selected={props.selected} onOpen={props.onOpen} filter={filter} />
+        ) : <FileTree {...props} filter={filter} />}
       </div>
     </div>
   );

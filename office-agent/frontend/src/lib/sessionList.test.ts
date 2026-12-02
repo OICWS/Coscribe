@@ -38,6 +38,13 @@ describe("listSessions", () => {
     expect(listSessions(threads, "archived", "", name).map((t) => t.thread_id)).toEqual(["c"]);
   });
 
+  it("combines workspace scope with search and archived status", () => {
+    expect(listSessions(threads, "active", "", name, "work").map((t) => t.thread_id)).toEqual(["b"]);
+    expect(listSessions(threads, "active", "report", name, "work")).toEqual([]);
+    expect(listSessions(threads, "archived", "", name, "work")).toEqual([]);
+    expect(listSessions(threads, "archived", "", name, "default").map((t) => t.thread_id)).toEqual(["c"]);
+  });
+
   it("searches titles and environment names", () => {
     expect(listSessions(threads, "active", "report", name).map((t) => t.thread_id)).toEqual(["a"]);
     expect(listSessions(threads, "active", "laptop", name).map((t) => t.thread_id)).toEqual(["b"]);
