@@ -56,7 +56,8 @@ refuses.
     question. Use a helper sheet only when the data must be reshaped first.
   - A chart of the person's workbook goes into that workbook, beside their table, charting
     their cells as they are. Never copy the data into a new workbook to chart it there, and
-    never split, rename or retype their columns for the chart.
+    never split, rename or retype their columns for the chart. The `chart` op itself turns
+    counts written as text ("82") under the chart into numbers, which Excel would plot as 0.
   - A chart on another sheet, or of columns that are not side by side, still charts their
     cells: `source` is their table (`'Data'!A3:L12`) and `columns` names the series (`["D"]`).
     Don't copy or rescale values into a helper range for it. A table laid out across (ages
