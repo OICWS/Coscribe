@@ -104,7 +104,18 @@ def pointed_copy(tests: Path, copy: Path, workspace: Path) -> None:
 def junit_score(xml: str) -> dict[str, Any]:
     """Pass when every check passed, as the benchmark's reward counts it; the share of checks
     that passed is kept beside it to tell a near miss from nothing done."""
-    cases = ET.fromstring(xml).iter("testcase")
+    cases = list(ET.fromstring(xml).iter("testcase"))
+    unrun = [
+        text
+        for case in cases
+        for problem in case
+        if problem.tag == "error"
+        and (text := problem.get("message") or "").startswith("collection failure")
+    ]
+    if unrun:
+        # The checks could not be imported (a missing grader dependency), so nothing was
+        # judged: counting it as a fail would lower the mean for the grader's fault.
+        return {"grader_error": "; ".join(unrun)[:3000], "score_fraction": None}
     failed: list[str] = []
     total = 0
     for case in cases:

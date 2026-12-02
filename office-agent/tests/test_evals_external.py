@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -307,3 +308,20 @@ def test_a_docops_task_passes_only_when_every_check_passes():
     assert report["failed"] == ["test_style: heading not bold"]
     assert junit_score(all_passed)["score_fraction"] == 1.0
     assert junit_score("<testsuites/>")["score_fraction"] == 0.0
+
+
+def test_a_docops_check_that_cannot_import_is_left_ungraded(tmp_path):
+    from evals.external_docops import junit_score
+
+    checks = tmp_path / "test_outputs.py"
+    checks.write_text("import a_module_the_grader_lacks\n\ndef test_x():\n    pass\n")
+    report = tmp_path / "report.xml"
+    subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+         f"--junitxml={report}", str(checks)],
+        cwd=tmp_path, capture_output=True, check=False,
+    )  # fmt: skip
+
+    result = junit_score(report.read_text(encoding="utf-8"))
+
+    assert result["score_fraction"] is None and "collection failure" in result["grader_error"]
