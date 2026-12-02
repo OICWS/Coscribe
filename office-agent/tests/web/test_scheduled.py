@@ -34,6 +34,7 @@ from .helpers import (
     _run_turn,
     _settings,
     _structured,
+    _stub_script_env,
     _tool_call,
     _wait_for_run_status,
 )
@@ -928,6 +929,132 @@ def test_a_workflow_runs_activity_comes_from_its_steps_lg(
     assert activity["tasks"] == []
 
 
+def test_run_file_history_survives_failure_and_workflow_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_script_env(monkeypatch)
+    project = tmp_path / "procurement"
+    next_project = tmp_path / "other-project"
+    for folder in (project, next_project):
+        folder.mkdir()
+    quote = project / "quote.txt"
+    quote.write_text("120", encoding="utf-8")
+    (project / "shared.md").write_text("before", encoding="utf-8")
+    steps = [
+        {
+            "id": "read",
+            "kind": "tool",
+            "title": "Read quote",
+            "tool": "read_file",
+            "args": {"path": "quote.txt"},
+        },
+        {
+            "id": "write",
+            "kind": "tool",
+            "title": "Update workbook",
+            "tool": "write_file",
+            "args": {"path": "shared.md", "content": "after"},
+        },
+        {
+            "id": "script",
+            "kind": "script",
+            "title": "Write report",
+            "code": "from pathlib import Path\n"
+            "Path('report.md').write_text('report', encoding='utf-8')\n"
+            "raise ValueError('failed after saving')",
+        },
+    ]
+    with _client_lg(
+        tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[]), wake_poll_seconds=1,
+    ) as client:
+        original = client.post(
+            "/api/environments",
+            json={"name": "Procurement", "folders": [str(project)]},
+        ).json()
+        other = client.post(
+            "/api/environments",
+            json={"name": "Other", "folders": [str(next_project)]},
+        ).json()
+        created = client.post(
+            "/api/scheduled-tasks",
+            json={
+                "name": "Procurement report",
+                "kind": "manual",
+                "at": "",
+                "environment": original["id"],
+                "workflow": {"steps": steps},
+            },
+        )
+        assert created.status_code == 200, created.text
+        task = created.json()["trigger_id"]
+        url = f"/api/scheduled-tasks/{task}"
+        run = client.post(f"{url}/run").json()["run"]
+        assert run["workspace_id"] == original["id"]
+        assert _wait_for_run_status(client, task, run["run_id"])["status"] == "failed"
+
+        # The real scheduler starts a second run from the saved workspace.
+        assert client.patch(url, json={"kind": "daily", "at": "23:59"}).status_code == 200
+        store = ScheduledTriggerStore(tmp_path / "state")
+        due = store.load(task)
+        assert due is not None
+        due.next_run_at = "2000-01-01T00:00:00"
+        store.save(due)
+        deadline = time.monotonic() + 10
+        scheduled = None
+        while time.monotonic() < deadline:
+            current = store.load(task)
+            assert current is not None
+            scheduled = next((row for row in current.runs if row.source == "scheduled"), None)
+            if scheduled is not None:
+                break
+            time.sleep(0.05)
+        assert scheduled is not None
+        automatic = _wait_for_run_status(client, task, scheduled.run_id)
+        assert automatic["source"] == "scheduled" and automatic["workspace_id"] == original["id"]
+        assert automatic["steps"][0]["file_activity"] == [{"path": str(quote), "action": "read"}]
+
+
+        changed = client.patch(
+            url,
+            json={
+                "environment": other["id"],
+                "workflow": {"steps": [steps[0]]},
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        thread = f"/api/threads/{run['thread_id']}"
+        activity = client.get(f"{thread}/activity").json()
+        assert {file["name"]: file["action"] for file in activity["run_files"]} == {
+            "quote.txt": "read",
+            "shared.md": "edited",
+            "report.md": "created",
+        }
+        assert client.get(f"{thread}/workspace/0/raw/report.md").text == "report"
+        assert not (next_project / "report.md").exists()
+        (project / "report.md").unlink()
+        archived = client.get(f"{thread}/activity").json()["run_files"]
+        assert not next(file for file in archived if file["name"] == "report.md")["exists"]
+        assert (
+            client.get(f"{thread}/files/download", params={"path": "report.md"}).status_code == 404
+        )
+
+        # Moving the original workspace removes the old root from the run's current access.
+        moved = client.put(
+            f"/api/environments/{original['id']}",
+            json={
+                "folders": [str(next_project)],
+            },
+        )
+        assert moved.status_code == 200, moved.text
+        assert client.get(f"{thread}/workspace/0/raw/quote.txt").status_code == 404
+        assert (
+            client.get(f"{thread}/files/download", params={"path": str(quote)}).status_code == 404
+        )
+        assert not any(
+            file["exists"] for file in client.get(f"{thread}/activity").json()["run_files"]
+        )
+
+
 def test_workflow_draft_distills_the_threads_tool_calls_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -987,8 +1114,14 @@ def test_validate_workflow_normalizes_or_explains_lg(
         ok = client.post("/api/workflows/validate", json={"workflow": {"steps": []}})
         bad = client.post("/api/workflows/validate", json={"workflow": {"steps": [step]}})
 
-    empty = {"version": 1, "inputs": [], "steps": [], "autonomy": None, "after_failure": [],
-             "memory": []}
+    empty = {
+        "version": 1,
+        "inputs": [],
+        "steps": [],
+        "autonomy": None,
+        "after_failure": [],
+        "memory": [],
+    }
     assert ok.json() == {"workflow": empty}
     assert bad.status_code == 400
     assert "step 1" in bad.json()["error"]

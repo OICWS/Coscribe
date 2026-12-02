@@ -95,7 +95,7 @@ from ..tools import (
 )
 from ..workflows import StepContext, WorkflowDraft
 from . import tool_hooks
-from .activity import summarize_activity, summarize_workflow_run
+from .activity import recorded_run_files, summarize_activity, summarize_workflow_run
 from .agent_assembly import AgentAssembly, ConnectorDirectory, RebuiltOnUse, risks_of_gated_tools
 from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
@@ -817,16 +817,20 @@ class ChatSessionLG(PermissionModes):
             for t in [*self._base_tools, *self._extra_tools]
         }
 
-    async def get_activity(self) -> dict[str, Any]:
+    async def get_activity(
+        self, review_scope: Callable[[WorkspaceScope], WorkspaceScope | None] | None = None
+    ) -> dict[str, Any]:
         catalog = self.tool_catalog()
         parsed = parse_run_thread_id(self.thread_id)
         if parsed is not None:
             trigger = ScheduledTriggerStore(self.settings.state_dir).load(parsed[0])
             run = trigger.find_run(parsed[1]) if trigger is not None else None
             if trigger is not None and trigger.workflow is not None and run is not None:
-                return summarize_workflow_run(
-                    trigger.workflow, run, catalog, self.workspace_scope()
-                )
+                scope = self.workspace_scope()
+                activity = summarize_workflow_run(trigger.workflow, run, catalog, scope)
+                if review_scope is not None:
+                    activity["run_files"] = recorded_run_files(run, review_scope(scope))
+                return activity
         state = await self.lg_agent.aget_state(self.config)
         messages = list(state.values.get("messages", [])) if state.values else []
         folders = self._assembly.shown_folders()

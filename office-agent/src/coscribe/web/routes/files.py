@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import (
     APIRouter,
     Form,
+    HTTPException,
     UploadFile,
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -118,15 +120,20 @@ async def _spreadsheet_response(
     return JSONResponse(preview, headers={"Cache-Control": "no-store"})
 
 
+def _file_scope(state: AppState, thread_id: str) -> WorkspaceScope:
+    if not thread_id:
+        return WorkspaceScope(state.settings.workspace_root)
+    current = state.get_session(thread_id).workspace_scope()
+    scope = state.thread_files.review_scope(thread_id, current)
+    if scope is None:
+        raise HTTPException(403, "This run's workspace is unavailable.")
+    return scope
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     settings = state.settings
-    _get_session = state.get_session
-
-    def _scope(thread_id: str) -> WorkspaceScope:
-        if thread_id:
-            return _get_session(thread_id).workspace_scope()
-        return WorkspaceScope(settings.workspace_root)
+    _scope = partial(_file_scope, state)
 
     add_word_preview_routes(router, _scope, settings.state_dir)
 
@@ -153,9 +160,8 @@ def router(state: AppState) -> APIRouter:
         return JSONResponse({"path": scope.relative(path), "bytes_written": len(content)})
 
     def _attachment_pdf(path: str, thread_id: str) -> Path | JSONResponse:
-        scope = _scope(thread_id)
         try:
-            file_path = scope.resolve(path)
+            file_path = _scope(thread_id).resolve(path)
         except PermissionError:
             return JSONResponse({"error": "Path is outside the workspace."}, status_code=400)
         if file_path.suffix.lower() != ".pdf" or not file_path.is_file():

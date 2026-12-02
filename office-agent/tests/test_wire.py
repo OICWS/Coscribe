@@ -43,12 +43,11 @@ def test_question_responses_are_told_apart_by_their_keys() -> None:
         check_client_message({"type": "question_response", "id": "a", "dismissed": False})
 
 
-def test_the_step_record_typeddict_has_the_dataclass_fields() -> None:
-    from dataclasses import fields
-
+def test_serialized_step_record_has_the_wire_fields() -> None:
     from coscribe.workflows.engine import StepRecord
 
-    assert set(wire.WorkflowStepRecord.__annotations__) == {f.name for f in fields(StepRecord)}
+    record = StepRecord("write", "done", file_activity=[{"path": "report.md", "action": "created"}])
+    assert set(wire.WorkflowStepRecord.__annotations__) == set(record.to_dict())
 
 
 def test_an_annotation_the_checker_cannot_read_is_refused_clearly() -> None:

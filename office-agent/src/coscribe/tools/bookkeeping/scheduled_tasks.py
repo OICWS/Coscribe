@@ -62,7 +62,8 @@ _WATCH_FIELDS = tuple(
 
 # What a run records besides its steps and status.
 _EVIDENCE = frozenset(
-    "screenshot page files sites investigation queued quiet versions called token_cap".split()
+    ("screenshot page files sites investigation queued versions called "
+     "token_cap file_inputs quiet").split()
 )
 
 # Older run records are dropped from the trigger, and their conversations deleted with them.
@@ -300,6 +301,7 @@ class ScheduledTriggerStore:
                 source=source,
                 inputs=inputs,
                 event=event,
+                workspace_id=trigger.environment,
             )
             trigger.runs, pruned = retain_runs([*trigger.runs, run], MAX_RUNS_KEPT)
             trigger.last_run_at = run.started_at
@@ -353,14 +355,7 @@ class ScheduledTriggerStore:
             run = trigger.find_run(run_id) if trigger is not None else None
             if trigger is None or run is None:
                 return
-            for index, existing in enumerate(run.steps):
-                if existing.get("step_id") == record.get("step_id") and (
-                    existing.get("iteration") or []
-                ) == (record.get("iteration") or []):
-                    run.steps[index] = record
-                    break
-            else:
-                run.steps.append(record)
+            run.keep_step(record)
             self.save(trigger)
 
     def reopen_run(self, trigger_id: str, run_id: str) -> ScheduledRun:

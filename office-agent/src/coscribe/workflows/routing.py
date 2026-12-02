@@ -11,6 +11,14 @@ from ..workflow_spec import BranchStep, ChoiceStep, LoopStep, Step, choose_arm
 Router = Callable[[Mapping[str, Any]], str]
 
 
+def merge_state(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
+    return {**left, **right}
+
+
+def step_node(step: Step) -> str:
+    # A node can't share a name with a state key ("values").
+    return f"step__{step.id}"
+
 def routed(step: Step, router: Router | None) -> Router:
     def route(state: Mapping[str, Any]) -> str:
         taken = ((state.get("attempts") or {}).get(step.id) or {}).get("route", "ok")

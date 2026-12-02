@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { isViewable } from "../../lib/viewers";
@@ -103,7 +104,8 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
   const [sourceOf, setSourceOf] = useState<Set<string>>(new Set());
   const view = useViewSettings();
   const { treeOpen, showTree } = view;
-  const [fileScope, setFileScope] = useState<"workspace" | "conversation">("workspace");
+  const isRun = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
+  const [fileScope, setFileScope] = useState<"workspace" | "conversation">(isRun ? "conversation" : "workspace");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const active = tabs.active;
@@ -180,15 +182,16 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
           )}
         </div>
         {treeOpen && roots && (
-          <TreePane scope={fileScope} onScope={setFileScope} findKey={view.findKey} threadId={threadId} roots={roots} refreshKey={refreshKey} expanded={expanded} onExpanded={setExpanded} selected={active} onOpen={(ref, keep) => setTabs((t) => openTab(t, ref, keep))} />
+          <TreePane isRun={isRun} scope={fileScope} onScope={setFileScope} findKey={view.findKey} threadId={threadId} roots={roots} refreshKey={refreshKey} expanded={expanded} onExpanded={setExpanded} selected={active} onOpen={(ref, keep) => setTabs((t) => openTab(t, ref, keep))} />
         )}
       </div>
     </div>
   );
 }
 
-function TreePane({ findKey, scope, onScope, ...props }: Omit<Parameters<typeof FileTree>[0], "filter"> & {
+function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<typeof FileTree>[0], "filter"> & {
   findKey: number;
+  isRun: boolean;
   scope: "workspace" | "conversation";
   onScope: (scope: "workspace" | "conversation") => void;
 }) {
@@ -206,7 +209,7 @@ function TreePane({ findKey, scope, onScope, ...props }: Omit<Parameters<typeof 
         className="mx-3 mt-3 h-8 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 text-sm"
       >
         <option value="workspace">Whole workspace</option>
-        <option value="conversation">This conversation</option>
+        <option value="conversation">{isRun ? "This run" : "This conversation"}</option>
       </select>
       <label className="m-3 flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] px-3 focus-within:border-[var(--accent)]">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
@@ -222,7 +225,7 @@ function TreePane({ findKey, scope, onScope, ...props }: Omit<Parameters<typeof 
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {scope === "conversation" ? (
-          <ConversationFiles threadId={props.threadId} roots={props.roots} refreshKey={props.refreshKey} selected={props.selected} onOpen={props.onOpen} filter={filter} />
+          <ConversationFiles isRun={isRun} threadId={props.threadId} roots={props.roots} refreshKey={props.refreshKey} selected={props.selected} onOpen={props.onOpen} filter={filter} />
         ) : <FileTree {...props} filter={filter} />}
       </div>
     </div>

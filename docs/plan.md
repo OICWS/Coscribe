@@ -27,6 +27,9 @@ Shared workspace sessions and conversation files (#1188) are in review. Next, cl
 output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
 
+Scheduled workflow file history and the workspace filter (#1188) are in review. Verify opening
+This run and its file previews in the Windows desktop app.
+
 ## Next, in order
 
 1. **A more agentic coscribe, measured** (#819), each step scored by `office-agent/evals/agentic/`.

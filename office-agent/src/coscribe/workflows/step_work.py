@@ -16,6 +16,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
 from ..needs_permission import NeedsPermission
+from ..runtime import get_tool_metadata
+from ..tools import WorkspaceScope
 from ..workflow_spec import (
     MAX_RETRY_WAIT,
     CheckStep,
@@ -86,8 +88,13 @@ class StepRecord:
     # what for: conversation.wire's WorkflowPause.
     pause: dict[str, Any] | None = None
 
+    # Saved with the run so file history survives changes to the workflow.
+    file_activity: list[dict[str, str]] = field(default_factory=list)
+
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        record = asdict(self)
+        record.pop("file_activity")
+        return record
 
 
 class StepFailed(Exception):
@@ -147,6 +154,7 @@ class StepContext:
     # (decision 0043); no budget: no cap on the run.
     step_tokens: int = STEP_TOKENS
     budget: RunBudget | None = None
+    file_scope: Callable[[], WorkspaceScope] | None = None
 
 
 def preview(value: Any, depth: int = 0) -> Any:
@@ -172,19 +180,85 @@ def preview(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
-async def run_tool(step: ToolStep, values: dict[str, Any], ctx: StepContext) -> Any:
+def observed_file(scope: WorkspaceScope | None, path: object) -> Path | None:
+    if scope is None or not isinstance(path, str) or not path:
+        return None
+    try:
+        return scope.resolve(path)
+    except (OSError, ValueError):
+        return None
+
+
+def _record_script_files(
+    scope: WorkspaceScope | None, result: dict[str, Any], activity: list[dict[str, str]]
+) -> None:
+    written = result.get("files_written")
+    if not isinstance(written, list):
+        return
+    created = result.get("files_created")
+    for value in written:
+        if (path := observed_file(scope, value)) is not None:
+            action = (
+                "written"
+                if not isinstance(created, list)
+                else ("created" if value in created else "edited")
+            )
+            activity.append({"path": str(path), "action": action})
+
+
+async def run_tool(
+    step: ToolStep,
+    values: dict[str, Any],
+    ctx: StepContext,
+    activity: list[dict[str, str]] | None = None,
+) -> Any:
     tool = ctx.tools[step.tool]
     args = render_value(step.args, values)
     if isinstance(tool, BaseTool):
         return _connector_value(await tool.ainvoke(args))
+    scope = ctx.file_scope() if activity is not None and ctx.file_scope else None
+    write = get_tool_metadata(tool).risk_category == "WRITE_LOCAL"
+    target = observed_file(scope, args.get("destination", args.get("path")))
+    existed = target is not None and target.is_file()
     if inspect.iscoroutinefunction(tool):
         result = await tool(**args)
     else:
         result = await asyncio.to_thread(tool, **args)
+    if activity is not None and scope is not None:
+        _record_tool_files(scope, args, result, target, existed, write, activity)
     _refuse_blocked_write(result)
     if step.tool in SCRIPT_TOOLS and isinstance(result, dict):
         _refuse_failed_script(result)
     return result
+
+
+def _record_tool_files(
+    scope: WorkspaceScope,
+    args: dict[str, Any],
+    result: Any,
+    target: Path | None,
+    existed: bool,
+    write: bool,
+    activity: list[dict[str, str]],
+) -> None:
+    for key in ("source", "source_path", "template_path", "image_path", "audio_path"):
+        path = observed_file(scope, args.get(key))
+        if path is not None and path.is_file():
+            activity.append({"path": str(path), "action": "read"})
+    if not write and target is not None and existed:
+        activity.append({"path": str(target), "action": "read"})
+    if not isinstance(result, dict):
+        return
+    _record_script_files(scope, result, activity)
+    if not write or result.get("error") or result.get("blocked_write"):
+        return
+    if target is None:
+        target = observed_file(scope, result.get("path"))
+        action = "written"
+    else:
+        action = "edited" if existed else "created"
+    if target is not None and target.is_file():
+        activity.append({"path": str(target), "action": action})
 
 
 def _refuse_failed_script(result: dict[str, Any]) -> None:
@@ -230,7 +304,12 @@ def _default_run_script(
     return run_python_script(workspace_root, state_dir, script, timeout, extra_writable)
 
 
-async def run_script(step: ScriptStep, values: dict[str, Any], ctx: StepContext) -> Any:
+async def run_script(
+    step: ScriptStep,
+    values: dict[str, Any],
+    ctx: StepContext,
+    activity: list[dict[str, str]] | None = None,
+) -> Any:
     inputs = render_value(step.inputs, values)
     # repr() of the JSON text is a valid Python string literal, so input
     # values can never break out into the script's code.
@@ -240,6 +319,8 @@ async def run_script(step: ScriptStep, values: dict[str, Any], ctx: StepContext)
         result = await asyncio.to_thread(ctx.run_script, *where)
     else:
         result = await asyncio.to_thread(_default_run_script, *where, ctx.extra_writable)
+    if activity is not None and ctx.file_scope is not None:
+        _record_script_files(ctx.file_scope(), result, activity)
     _refuse_blocked_write(result)
     _refuse_failed_script(result)
     lines = [line for line in str(result.get("stdout") or "").splitlines() if line.strip()]
