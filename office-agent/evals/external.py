@@ -15,6 +15,7 @@ benchmark's own checker.
   `--data` is the unpacked `spreadsheetbench_verified_400`, `--grader` a checkout of the
   repository, whose `evaluation/evaluation.py` compares the answer range of the agent's workbook,
   recalculated by LibreOffice as its `open_spreadsheet.py` does, with the golden one.
+- DocOps (`external_docops.py`): `--data` and `--grader` are both a checkout of the repository.
 
 Neither benchmark nor its data is copied into this repository. The agent session, usage and cost
 are the ones `evals.run` records; a task's folder holds `result.json`, `grade.json` and the
@@ -427,7 +428,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    parser.add_argument("--bench", choices=("officeval", "spreadsheetbench"), required=True)
+    parser.add_argument(
+        "--bench", choices=("officeval", "spreadsheetbench", "docops"), required=True
+    )
     parser.add_argument("--data", type=Path, required=True, help="the benchmark's dataset")
     parser.add_argument("--grader", type=Path, required=True, help="the benchmark's repository")
     parser.add_argument(
@@ -451,6 +454,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"skip {', '.join(skipped)}: the checker needs Word on Windows", flush=True)
         wanted = [t for t in wanted if t not in OFFICEVAL_COM or sys.platform == "win32"]
         tasks = officeval_tasks(args.data, args.grader, wanted, args.grader_python)
+    elif args.bench == "docops":
+        from .external_docops import docops_tasks
+
+        tasks = docops_tasks(args.data, wanted, args.grader_python)
     else:
         tasks = spreadsheet_tasks(args.data, args.grader, wanted, args.grader_python)
     args.out.mkdir(parents=True, exist_ok=True)
