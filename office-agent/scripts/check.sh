@@ -43,7 +43,7 @@ echo "== generated wire types =="
 python scripts/gen_wire_ts.py --check
 
 echo "== generated tool titles =="
-python scripts/gen_tool_titles_ts.py --check
+python scripts/gen_tool_titles.py --check
 
 echo "== component map =="
 python scripts/gen_components.py --check

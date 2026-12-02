@@ -11,8 +11,8 @@ built-in tool one title.
   title in sentence case ("Read spreadsheet", "Find files", "Delegate to Code"); `tool_title`
   spells out any other id (a connector's) the way the UI already did.
 - `/api/tools` returns each tool's `title`. The UI's `toolLabel` (workflow editor, task panel,
-  folder rules, step summaries) reads a generated copy, `frontend/src/lib/toolTitles.gen.ts`,
-  written by `scripts/gen_tool_titles_ts.py`; `check.sh` fails when it is stale.
+  folder rules, step summaries) reads a generated copy, `frontend/src/lib/toolTitles.gen.json`,
+  written by `scripts/gen_tool_titles.py`; `check.sh` fails when it is stale.
 - A test fails when a tool the agent registers has no title.
 - `toolLabel` no longer turns an id word such as `toString` into a built-in function's source.
 

@@ -5,11 +5,11 @@ from pathlib import Path
 from coscribe.tool_titles import TOOL_TITLES, tool_title
 
 _PROPER = r"Word|PowerPoint|Excel|PDF|XML|Python|Node|Code"
-_SCRIPT = Path(__file__).parents[1] / "scripts" / "gen_tool_titles_ts.py"
+_SCRIPT = Path(__file__).parents[1] / "scripts" / "gen_tool_titles.py"
 
 
 def _generator():
-    spec = importlib.util.spec_from_file_location("gen_tool_titles_ts", _SCRIPT)
+    spec = importlib.util.spec_from_file_location("gen_tool_titles", _SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

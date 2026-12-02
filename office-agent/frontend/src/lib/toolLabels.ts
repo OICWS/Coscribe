@@ -1,5 +1,6 @@
 import { capitalize, connectorLabel } from "./runLabels";
-import { TOOL_TITLES } from "./toolTitles.gen";
+// Generated from src/coscribe/tool_titles.py by scripts/gen_tool_titles.py.
+import TOOL_TITLES from "./toolTitles.gen.json";
 
 const WORD_LABELS: Record<string, string> = {
   pdf: "PDF",
@@ -17,7 +18,8 @@ const WORD_LABELS: Record<string, string> = {
 /** A built-in tool's title ("read_xlsx" -> "Read spreadsheet"); any other id spelled out
  * ("edit_xlsx_cells" -> "Edit Excel cells"). */
 export function toolLabel(name: string): string {
-  const title = Object.hasOwn(TOOL_TITLES, name) ? TOOL_TITLES[name] : undefined;
+  const titles: Record<string, string> = TOOL_TITLES;
+  const title = Object.hasOwn(titles, name) ? titles[name] : undefined;
   if (title) return title;
   const words = name.split("_").filter(Boolean);
   return capitalize(words.map((w) => (Object.hasOwn(WORD_LABELS, w) ? WORD_LABELS[w] : w)).join(" "));
