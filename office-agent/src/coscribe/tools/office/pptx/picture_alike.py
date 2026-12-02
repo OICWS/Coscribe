@@ -10,7 +10,7 @@ Shapes of one size and fill are given the style most of them share.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 Colour = tuple[int, int, int]
 
@@ -71,5 +71,5 @@ def alike(shapes: list[S]) -> list[S]:
             rest = shapes[i][4:]
             if rest:
                 rest = (sorted(c[4] for c in copies)[len(copies) // 2], *rest[1:])
-            out[i] = (shapes[i][0], shapes[i][1], fill, border, *rest)  # type: ignore[assignment]
+            out[i] = cast(S, (shapes[i][0], shapes[i][1], fill, border, *rest))
     return out
