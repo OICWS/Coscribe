@@ -125,7 +125,9 @@ class ThreadFiles:
         trigger = store.load(parsed[0]) if parsed else None
         if trigger is None:
             return []
-        environment = Environments(self._settings.state_dir).get(trigger.environment)
+        run = trigger.find_run(parsed[1]) if parsed is not None else None
+        workspace = (run.workspace_id if run else None) or trigger.environment
+        environment = Environments(self._settings.state_dir).get(workspace)
         own = list(environment["folders"]) if environment else []
         extra = list(trigger.permissions.get("folders", []))
         if trigger.workflow is not None:
@@ -134,6 +136,35 @@ class ThreadFiles:
         if not extra:
             return own
         return [*(own or [str(self._settings.workspace_root)]), *extra]
+
+    def run_review_folders(self, thread_id: str, root: Path, extra: list[Path]) -> list[Path]:
+        """A historical run retains its location, subject to the live workspace grants."""
+        parsed = parse_run_thread_id(thread_id)
+        if parsed is None:
+            return [root, *extra]
+        store = ScheduledTriggerStore(self._settings.state_dir)
+        trigger = store.load(parsed[0])
+        run = trigger.find_run(parsed[1]) if trigger else None
+        if trigger is None or run is None or run.workspace_id is None:
+            return [root, *extra]
+        workspace = Environments(self._settings.state_dir).get(run.workspace_id)
+        if workspace is None:
+            return []
+        own = [Path(folder).resolve() for folder in workspace["folders"]]
+        main = own[0] if own else self._settings.workspace_root.resolve()
+        if root.resolve() != main and self._settings.allowed_access(root) is None:
+            return []
+        grants = allowed_to_run(trigger, store.calls.tasks(trigger.workflow or {}))["folders"]
+        allowed = {*own[1:], *(Path(folder).resolve() for folder in grants)}
+        return [root, *(folder for folder in extra if folder.resolve() in allowed)]
+
+    def review_scope(self, thread_id: str, scope: WorkspaceScope) -> WorkspaceScope | None:
+        if not thread_id.startswith(SCHEDULED_THREAD_PREFIX):
+            return scope
+        folders = self.run_review_folders(thread_id, scope.root, scope.extra_readable)
+        if not folders:
+            return None
+        return WorkspaceScope(folders[0], extra_readable=folders[1:])
 
     def resolve_folders(self, thread_id: str) -> list[Path]:
         """The folders a session opens in. A scheduled run's come from its task the first time

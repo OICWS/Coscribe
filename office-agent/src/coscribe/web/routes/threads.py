@@ -21,6 +21,7 @@ from ...conversation import (
     failed_turns,
     find_turn,
     open_in_os,
+    recorded_run_files,
 )
 from ...runtime import DEFAULT_ENVIRONMENT, Environments
 from ...runtime_lg import (
@@ -32,12 +33,14 @@ from ...thread_paths import is_thread_id
 from ...tools import (
     SCHEDULED_THREAD_PREFIX,
     BackgroundTaskStore,
+    ScheduledTriggerStore,
     SubAgentTaskStore,
     TaskToolkit,
     WakeStore,
     forget_finished_background_tasks,
     forget_finished_subagents,
     get_subagent_transcript,
+    parse_run_thread_id,
     read_background_log,
     stop_background_task,
     stop_subagent_task,
@@ -94,7 +97,11 @@ def _thread_status(state: AppState, thread_id: str, waiting: set[str], meta: dic
 
 def _thread_file(state: AppState, thread_id: str, path: str) -> Path | None:
     try:
-        resolved = state.get_session(thread_id).workspace_scope().resolve(path)
+        session = state.get_session(thread_id)
+        scope = state.thread_files.review_scope(thread_id, session.workspace_scope())
+        if scope is None:
+            return None
+        resolved = scope.resolve(path)
     except (PermissionError, OSError, ValueError):
         return None
     return resolved if resolved.is_file() else None
@@ -350,6 +357,13 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
     async def get_thread_activity(thread_id: str) -> dict[str, Any]:
         session = _get_session(thread_id)
         activity = await session.get_activity()
+        parsed = parse_run_thread_id(thread_id)
+        if parsed is not None:
+            trigger = ScheduledTriggerStore(settings.state_dir).load(parsed[0])
+            run = trigger.find_run(parsed[1]) if trigger is not None else None
+            if run is not None:
+                scope = state.thread_files.review_scope(thread_id, session.workspace_scope())
+                activity["run_files"] = recorded_run_files(run, scope)
         return {
             "tasks": TaskToolkit(thread_id, settings.state_dir).list_tasks(),
             **activity,

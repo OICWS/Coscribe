@@ -306,17 +306,24 @@ class _GraphBuilder:
             last = policy is None or attempt > policy.retries
             await self.emit(StepRecord(step.id, "running", started_at=started, iteration=it,
                                        attempts=attempt))  # fmt: skip
+            files: list[dict[str, str]] = []
             try:
                 await check_run(self, step, started, it)
                 earlier = (state.get("healed") or {}).get(step.id)
-                output, checks, agent = await self._try(step, values, started, it, earlier, last)
+                output, checks, agent = await self._try(
+                    step, values, started, it, earlier, last, files
+                )
             except GraphBubbleUp:
                 raise
             except Exception as exc:  # noqa: BLE001 -- recorded, then recovered from or raised
+                if files:
+                    await self.emit(StepRecord(step.id, "running", started, iteration=it,
+                                               attempts=attempt, file_activity=files))
                 return await self.recover(step, state, it, started, attempt, exc)
             await self.emit(
                 StepRecord(step.id, "done", started, _now(), output=preview(output),
-                           checks=checks, iteration=it, agent=agent, attempts=attempt)
+                           checks=checks, iteration=it, agent=agent, attempts=attempt,
+                           file_activity=files)
             )  # fmt: skip
             save_as = None if isinstance(step, BranchStep) else step_output(step)
             heal = {"healed": {step.id: agent["healed"]}} if agent and "healed" in agent else {}
@@ -327,7 +334,7 @@ class _GraphBuilder:
 
     async def _try(
         self, step: Step, values: dict[str, Any], started: str, it: list[int], earlier: Any,
-        last: bool = True,
+        last: bool, files: list[dict[str, str]],
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:  # fmt: skip
         """A step's attempt, asking for what it needs; a failed browser step is healed when the
         task's autonomy allows it (decision 0030), and a later pass first tries what healed it.
@@ -339,9 +346,9 @@ class _GraphBuilder:
             while True:
                 try:
                     if again is not None:
-                        output, _, _ = await self._attempt(again, values, started, it)
+                        output, _, _ = await self._attempt(again, values, started, it, files)
                         return output, None, {"healed": {**earlier, "carried": True}}
-                    return await self._attempt(step, values, started, it)
+                    return await self._attempt(step, values, started, it, files)
                 except NeedsPermission as need:
                     if not self.ctx.ask_permission:
                         raise
@@ -364,13 +371,14 @@ class _GraphBuilder:
             return output, None, {**agent, "healed": deviation}
 
     async def _attempt(
-        self, step: Step, values: dict[str, Any], started: str, it: list[int]
+        self, step: Step, values: dict[str, Any], started: str, it: list[int],
+        files: list[dict[str, str]],
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:
         """One try at a step: its output, its checks and its agent's activity."""
         if isinstance(step, ToolStep):
-            return await run_tool(step, values, self.ctx), None, None
+            return await run_tool(step, values, self.ctx, files), None, None
         if isinstance(step, ScriptStep):
-            return await run_script(step, values, self.ctx), None, None
+            return await run_script(step, values, self.ctx, files), None, None
         if isinstance(step, LLMStep):
             output, used = await run_llm(step, values, self.ctx)
             return output, None, used

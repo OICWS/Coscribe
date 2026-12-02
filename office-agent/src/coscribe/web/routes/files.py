@@ -125,7 +125,12 @@ def router(state: AppState) -> APIRouter:
 
     def _scope(thread_id: str) -> WorkspaceScope:
         if thread_id:
-            return _get_session(thread_id).workspace_scope()
+            scope = state.thread_files.review_scope(
+                thread_id, _get_session(thread_id).workspace_scope()
+            )
+            if scope is None:
+                raise PermissionError("This run's workspace is unavailable.")
+            return scope
         return WorkspaceScope(settings.workspace_root)
 
     add_word_preview_routes(router, _scope, settings.state_dir)
@@ -142,9 +147,11 @@ def router(state: AppState) -> APIRouter:
         content = await file.read()
         if len(content) > MAX_UPLOAD_BYTES:
             return JSONResponse({"error": "file too large (max 25MB)"}, status_code=413)
-        scope = _scope(thread_id)
         try:
+            scope = _scope(thread_id)
             path = _save_upload(scope.root, file.filename or "upload", content, pasted=pasted)
+        except PermissionError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
         except OSError:
             return JSONResponse(
                 {"error": f"Couldn't save it in {scope.root}: the folder can't be written."},
@@ -153,9 +160,8 @@ def router(state: AppState) -> APIRouter:
         return JSONResponse({"path": scope.relative(path), "bytes_written": len(content)})
 
     def _attachment_pdf(path: str, thread_id: str) -> Path | JSONResponse:
-        scope = _scope(thread_id)
         try:
-            file_path = scope.resolve(path)
+            file_path = _scope(thread_id).resolve(path)
         except PermissionError:
             return JSONResponse({"error": "Path is outside the workspace."}, status_code=400)
         if file_path.suffix.lower() != ".pdf" or not file_path.is_file():
@@ -174,7 +180,11 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse({"error": "This PDF can't be opened."}, status_code=422)
 
     async def spreadsheet(path: str, thread_id: str = "", sheet: str | None = None) -> JSONResponse:
-        return await _spreadsheet_response(_scope(thread_id), path, sheet)
+        try:
+            scope = _scope(thread_id)
+        except PermissionError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
+        return await _spreadsheet_response(scope, path, sheet)
 
     router.add_api_route("/api/attachment/xlsx", spreadsheet, methods=["POST"])
 
@@ -224,7 +234,10 @@ def router(state: AppState) -> APIRouter:
         # list_pptx_shapes tool calls -- this is a plain, ungated REST
         # read, not a tool call, since it's UI-only (never reaches the
         # model, never touches the audit log a real tool call would).
-        scope = _scope(thread_id)
+        try:
+            scope = _scope(thread_id)
+        except PermissionError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=403)
         toolkit = PresentationToolkit(
             scope.root,
             state_dir=settings.state_dir,

@@ -180,6 +180,7 @@ export interface ThreadActivity {
   outputs: ActivityFile[];
   references: ActivityFile[];
   attachments?: ActivityFile[];
+  run_files?: (Omit<ActivityFile, "action"> & { action: "read" | "created" | "edited" | "written" })[] | null;
   tools: ActivityToolUse[];
   connectors: { server: string; tools: ActivityToolUse[] }[];
   skills: string[];

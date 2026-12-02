@@ -62,7 +62,8 @@ _WATCH_FIELDS = tuple(
 
 # What a run records besides its steps and status.
 _EVIDENCE = frozenset(
-    "screenshot page files sites investigation queued quiet versions called token_cap".split()
+    ("screenshot page files sites investigation queued versions called "
+     "token_cap file_inputs quiet").split()
 )
 
 # Older run records are dropped from the trigger, and their conversations deleted with them.
@@ -300,6 +301,7 @@ class ScheduledTriggerStore:
                 source=source,
                 inputs=inputs,
                 event=event,
+                workspace_id=trigger.environment,
             )
             trigger.runs, pruned = retain_runs([*trigger.runs, run], MAX_RUNS_KEPT)
             trigger.last_run_at = run.started_at
@@ -357,6 +359,14 @@ class ScheduledTriggerStore:
                 if existing.get("step_id") == record.get("step_id") and (
                     existing.get("iteration") or []
                 ) == (record.get("iteration") or []):
+                    files = (existing.get("file_activity") or []) + (
+                        record.get("file_activity") or []
+                    )
+                    if files:
+                        unique = dict.fromkeys((f["path"], f["action"]) for f in files)
+                        record = {**record, "file_activity": [
+                            {"path": path, "action": action} for path, action in unique
+                        ]}
                     run.steps[index] = record
                     break
             else:

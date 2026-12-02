@@ -335,6 +335,34 @@ def _all_steps(steps: list[Any]) -> list[dict[str, Any]]:
     return found
 
 
+def recorded_run_files(run: Any, scope: WorkspaceScope | None) -> list[dict[str, Any]] | None:
+    if run.file_inputs is None:
+        return None
+    files: dict[str, dict[str, Any]] = {}
+
+    def add(path: str, action: str) -> None:
+        entry = files.get(path)
+        if entry is None:
+            entry = (_file_entry(scope, path) if scope is not None else None) or {
+                "path": path,
+                "absolute_path": path,
+                "name": Path(path).name,
+                "exists": False,
+                "openable": False,
+                "modified_at": None,
+            }
+            files[path] = {**entry, "action": action}
+        elif entry["action"] != "created" and action != "read":
+            entry["action"] = action
+
+    for path in run.file_inputs:
+        add(path, "read")
+    for record in run.steps:
+        for observed in record.get("file_activity", []):
+            add(observed["path"], observed["action"])
+    return list(files.values())
+
+
 def summarize_workflow_run(
     workflow: dict[str, Any],
     run: Any,

@@ -98,10 +98,10 @@ def router(state: AppState) -> APIRouter:
 
     def folders(thread_id: str) -> list[Path]:
         session = state.get_session(thread_id)
-        return [
-            Path(session.workspace_root).resolve(),
-            *(Path(f).resolve() for f in session.extra_folders),
-        ]
+        return state.thread_files.run_review_folders(
+            thread_id, Path(session.workspace_root).resolve(),
+            [Path(f).resolve() for f in session.extra_folders],
+        )
 
     def root_of(thread_id: str, root: int) -> Path | None:
         roots = folders(thread_id)
