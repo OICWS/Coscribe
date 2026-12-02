@@ -39,6 +39,11 @@ _DIFFERENT = 40
 _FAINT = 10
 _FAINT_LARGEST = 0.25
 _LISTED = 90
+# A dash of a dashed outline: at most this thick and this long, and this many in a row.
+_DASH_THICK = 5
+_DASH_LONG = 18
+_DASH_COUNT = 5
+_DASH_BREAK = 100
 # A single mark this many times as tall as the usual line of text, and about as wide as
 # tall, is an icon.
 _ICON_HEIGHT = 1.8
@@ -108,7 +113,14 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         others += _faint(smooth, even, ground, background)
     boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
-    texts, strokes = _text_lines(picture, pixels, shapes)
+    texts, strokes, found = _text_lines(picture, pixels, shapes, background)
+    # A dashed box's pale fill can be found as a box of its own: it is the same box.
+    dashed = []
+    for box, fill, colour, thickness in found:
+        same = [b for b in boxes if _same_box(box, b[1])]
+        corner = max((b[4] for b in same), default=0.0)
+        boxes = [b for b in boxes if not any(b is c for c in same)]
+        dashed.append((box, fill, colour, thickness, corner))
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
     icons, texts = _icons(texts, shapes)
 
@@ -131,6 +143,10 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     out += _listing(
         "Diamonds (centre, width, height, fill, border)",
         (_diamond_line(place, *d) for d in diamonds),
+    )
+    out += _listing(
+        "Dashed boxes (x y width height fill border; the border is dashed)",
+        (_dashed_line(place, *d) for d in dashed),
     )
     out += _listing("Lines (from, to, colour, width)", (_line_line(place, *line) for line in lines))
     out += _listing(
@@ -417,8 +433,12 @@ class _Mark:
 
 
 def _text_lines(
-    picture: Image.Image, pixels: Any, containers: list[_Area]
-) -> tuple[list[tuple[_Mark, Colour, int]], list[tuple[_Mark, Colour, float, str]]]:
+    picture: Image.Image, pixels: Any, containers: list[_Area], background: Colour
+) -> tuple[
+    list[tuple[_Mark, Colour, int]],
+    list[tuple[_Mark, Colour, float, str]],
+    list[tuple[_Mark, Colour | None, Colour, int]],
+]:
     width, height = picture.size
     # The colour around each pixel: a median taken on a quarter-size copy, so it stays fast.
     small = picture.resize((max(1, width // 4), max(1, height // 4)), Image.Resampling.BILINEAR)
@@ -446,6 +466,7 @@ def _text_lines(
             strokes.append((mark, sample[len(sample) // 3], *stroke))
         elif mark.bottom - mark.top <= 80 and mark.right - mark.left <= 120:
             marks.append(mark)
+    dashed, marks = _dashed_boxes(marks, pixels, background)
 
     def home(mark: _Mark) -> int:
         cx, cy = (mark.left + mark.right) / 2, (mark.top + mark.bottom) / 2
@@ -493,7 +514,159 @@ def _text_lines(
         lines.append((line, sample[len(sample) // 3], len(group)))
     lines.sort(key=lambda t: (t[0].top // 6, t[0].left))
     strokes.sort(key=lambda t: (t[0].top // 6, t[0].left))
-    return lines, strokes
+    return lines, strokes, dashed
+
+
+def _ink_colour(chain: list[_Mark], pixels: Any) -> Colour:
+    sample = sorted((pixels[(r[1] + r[2]) // 2, r[0]] for m in chain for r in m.runs), key=sum)
+    red, green, blue = sample[len(sample) // 3][:3]
+    return int(red), int(green), int(blue)
+
+
+def _dashes(marks: list[_Mark], across: bool, pixels: Any) -> list[list[_Mark]]:
+    """Runs of short dashes in a row (across) or a column, each a side of a dashed outline."""
+
+    def along(m: _Mark) -> tuple[int, int]:
+        return (m.left, m.right) if across else (m.top, m.bottom)
+
+    def thick(m: _Mark) -> tuple[int, int]:
+        return (m.top, m.bottom) if across else (m.left, m.right)
+
+    short = [
+        m
+        for m in marks
+        if thick(m)[1] - thick(m)[0] <= _DASH_THICK
+        and 3 <= along(m)[1] - along(m)[0] <= _DASH_LONG
+        and along(m)[1] - along(m)[0] >= thick(m)[1] - thick(m)[0]
+    ]
+    chains: list[list[_Mark]] = []
+    for mark in sorted(short, key=lambda m: along(m)[0]):
+        centre = sum(thick(mark)) / 2
+        for chain in chains:
+            last = chain[-1]
+            if (
+                abs(sum(thick(last)) / 2 - centre) <= 1.5
+                and 0 <= along(mark)[0] - along(last)[1] <= _DASH_LONG
+            ):
+                chain.append(mark)
+                break
+        else:
+            chains.append([mark])
+    chains = [c for c in chains if len(c) >= _DASH_COUNT]
+    # A side crossed by an arrow or a label breaks into pieces on one line: join them back.
+    joined: list[list[_Mark]] = []
+    for chain in sorted(chains, key=lambda c: along(c[0])[0]):
+        centre = sum(thick(chain[0])) / 2
+        for side in joined:
+            if (
+                abs(sum(thick(side[0])) / 2 - centre) <= 1.5
+                and 0 <= along(chain[0])[0] - along(side[-1])[1] <= _DASH_BREAK
+                and _apart(_ink_colour(side, pixels), _ink_colour(chain, pixels)) <= 2 * _DIFFERENT
+            ):
+                side.extend(chain)
+                break
+        else:
+            joined.append(list(chain))
+    return joined
+
+
+def _dashed_boxes(
+    marks: list[_Mark], pixels: Any, background: Colour
+) -> tuple[list[tuple[_Mark, Colour | None, Colour, int]], list[_Mark]]:
+    """Outlines drawn in dashes: a row of dashes above one below it of the same reach, with a
+    column of dashes down at least one end. Each dash is a mark of its own, so without this
+    a dashed side is listed as a line of tiny text and the box (and its pale fill) not at all."""
+    rows, columns = _dashes(marks, True, pixels), _dashes(marks, False, pixels)
+
+    def span(chain: list[_Mark]) -> _Mark:
+        return _Mark(
+            min(m.left for m in chain),
+            min(m.top for m in chain),
+            max(m.right for m in chain),
+            max(m.bottom for m in chain),
+            [],
+        )
+
+    rows_at, columns_at = [span(c) for c in rows], [span(c) for c in columns]
+    row_colours = [_ink_colour(c, pixels) for c in rows]
+    column_colours = [_ink_colour(c, pixels) for c in columns]
+    found: list[tuple[_Mark, Colour | None, Colour, int]] = []
+    used_rows: set[int] = set()
+    used_columns: set[int] = set()
+    for i in sorted(range(len(rows)), key=lambda n: rows_at[n].top):
+        top = rows_at[i]
+        below = [
+            j
+            for j, bottom in enumerate(rows_at)
+            if j != i
+            and j not in used_rows
+            and bottom.top - top.bottom >= 20
+            and abs(top.left - bottom.left) <= 12
+            and abs(top.right - bottom.right) <= 12
+            and _apart(row_colours[i], row_colours[j]) <= 2 * _DIFFERENT
+        ]
+        if i in used_rows or not below:
+            continue
+        j = min(below, key=lambda n: rows_at[n].top)
+        bottom = rows_at[j]
+        left, right = min(top.left, bottom.left), max(top.right, bottom.right)
+        sides = [
+            k
+            for k, c in enumerate(columns_at)
+            if min(c.bottom, bottom.top) - max(c.top, top.bottom) >= 0.3 * (bottom.top - top.bottom)
+            and (abs(c.left - left) <= _DASH_LONG or abs(c.right - right) <= _DASH_LONG)
+            and _apart(column_colours[k], row_colours[i]) <= 2 * _DIFFERENT
+        ]
+        if not sides:
+            continue
+        box = _Mark(
+            min([left] + [columns_at[k].left for k in sides]),
+            top.top,
+            max([right] + [columns_at[k].right for k in sides]),
+            bottom.bottom,
+            [],
+        )
+        thickness = max(1, round((top.bottom - top.top + bottom.bottom - bottom.top) / 2) - 1)
+        found.append((box, _tint(pixels, box, background), row_colours[i], thickness))
+        used_rows.update((i, j))
+        used_columns.update(sides)
+    dashes = {id(m) for n in used_rows for m in rows[n]}
+    dashes |= {id(m) for n in used_columns for m in columns[n]}
+    return found, [m for m in marks if id(m) not in dashes]
+
+
+def _tint(pixels: Any, box: _Mark, background: Colour) -> Colour | None:
+    """The fill just inside a dashed box's sides, or None where it is the background's."""
+    inset = 8
+    sample = []
+    for y in (box.top + inset, box.bottom - inset):
+        sample += [pixels[x, y] for x in range(box.left + inset, box.right - inset, 3)]
+    for x in (box.left + inset, box.right - inset):
+        sample += [pixels[x, y] for y in range(box.top + inset, box.bottom - inset, 3)]
+    if not sample:
+        return None
+    middle = [sorted(channel)[len(channel) // 2] for channel in zip(*sample, strict=True)]
+    fill = (middle[0], middle[1], middle[2])
+    return fill if _apart(fill, background) >= 2 else None
+
+
+def _dashed_line(
+    place: _Placement,
+    box: _Mark,
+    fill: Colour | None,
+    colour: Colour,
+    thickness: int,
+    corner: float,
+) -> str:
+    x, y = place.point(box.left, box.top)
+    width, height = place.length(box.right - box.left), place.length(box.bottom - box.top)
+    text = (
+        f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill) if fill else 'none'} "
+        f"border {_hex(colour)} {place.length(thickness):.1f}"
+    )
+    if place.length(corner) >= 3:
+        text += f" corner radius {place.length(corner):.0f}"
+    return text
 
 
 def _stroke(mark: _Mark, size: int) -> tuple[float, str] | None:

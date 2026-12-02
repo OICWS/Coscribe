@@ -3,4 +3,4 @@ found through search_tools
 READ | documents
 parameters: image_path:string, page_height?:number, page_width?:number
 parameter schema: 414 chars, sha256 6670df6d6b
-description: 662 chars, sha256 e7d3378a37
+description: 711 chars, sha256 edad95e98e

@@ -127,3 +127,36 @@ def test_a_pale_circle_whose_edge_fades_in_is_still_found(tmp_path: Path) -> Non
     cx, cy, rx, ry = _numbers(circle)[:4]
     assert abs(cx - 240) <= 3 and abs(cy - 240) <= 3 and abs(rx - 80) <= 4 and abs(ry - 80) <= 4
     assert "#E3EEF3" in circle or "#E3EEF4" in circle or "#E4EEF3" in circle
+
+
+def _dashed_box(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], colour: str) -> None:
+    left, top, right, bottom = box
+    for x in range(left + 10, right - 10, 14):
+        draw.rectangle((x, top, x + 7, top + 1), fill=colour)
+        draw.rectangle((x, bottom - 1, x + 7, bottom), fill=colour)
+    for y in range(top + 10, bottom - 10, 14):
+        draw.rectangle((left, y, left + 1, y + 7), fill=colour)
+        draw.rectangle((right - 1, y, right, y + 7), fill=colour)
+
+
+def test_a_dashed_box_is_listed_with_its_pale_fill_and_not_as_tiny_text(tmp_path: Path) -> None:
+    # Two dashed group frames on one row with a faint tint inside, the way a diagram groups its
+    # steps: each dash is a mark of its own, so each side used to read as a line of 2 pt text.
+    picture = Image.new("RGB", (1280, 720), "#FDFDFD")
+    draw = ImageDraw.Draw(picture)
+    draw.rectangle((100, 100, 500, 400), fill="#FEF6EC")
+    _dashed_box(draw, (100, 100, 500, 400), "#F2873A")
+    _dashed_box(draw, (600, 100, 1000, 400), "#2FAAA5")
+    draw.rounded_rectangle((180, 200, 420, 300), radius=12, fill="#FFFFFF", outline="#F2873A")
+    picture.save(tmp_path / "groups.png")
+
+    report = measure_picture(tmp_path / "groups.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Dashed boxes")))
+    dashed = sorted(_numbers(line)[:4] + [line] for line in report[start + 1 : start + 3])
+    assert all(line.startswith("  ") for *_, line in dashed)
+    (x, y, width, height, orange), (x2, _, width2, _, teal) = dashed
+    assert abs(x - 100) <= 2 and abs(y - 100) <= 2 and abs(width - 400) <= 3
+    assert abs(height - 300) <= 3 and "fill #FEF6EC" in orange and "border #F" in orange
+    assert abs(x2 - 600) <= 2 and abs(width2 - 400) <= 3 and "fill none" in teal
+    assert not any(line.startswith("Text lines") for line in report)  # no side read as text
