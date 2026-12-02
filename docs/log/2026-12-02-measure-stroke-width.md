@@ -19,6 +19,9 @@ lines at 3.4 pt where the task checks 1.5 to 3 pt (and 1.5 to 2.5 pt for the leg
 - A dashed box one line of text tall is found: its ends need only two dashes between the
   rounded corners when a pair of long dashed rows bounds it. 053's three dashed callout boxes
   were not listed at all, and the agent drew them with a white fill where the task checks none.
+- A line of text whose middle is the middle of the box around it is listed as centred in its
+  box (`picture_align.py`). The agent set 055's centred step descriptions left-aligned at the
+  left edge it was given, and the check for centred text failed.
 
 ## Not verified
 

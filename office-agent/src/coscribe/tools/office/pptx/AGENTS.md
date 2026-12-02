@@ -6,7 +6,7 @@ Owns the PowerPoint tools: the deck engine that compiles whole-page sources into
 transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
 and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its dashed boxes in
 `picture_dashes.py`, the width of its drawn lines in `picture_strokes.py`, one style for repeated shapes in
-`picture_alike.py`; the build compares a page's text sizes with the picture it redraws in
+`picture_alike.py`, text centred in its box in `picture_align.py`; the build compares a page's text sizes with the picture it redraws in
 `engine/picture_sizes.py`). The engine builds a
 dashed line as PowerPoint's nearest dash type where one is near (`engine/dashes.py`).
 `presentations.py` and `pptx_templates.py` in `tools/`, and `_pptx_*`, `_svg_*`, `_native_*`

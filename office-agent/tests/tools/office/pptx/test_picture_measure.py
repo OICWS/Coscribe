@@ -223,3 +223,26 @@ def test_a_short_dashed_label_box_is_found_from_two_dashes_at_each_end(tmp_path:
     x, y, width, height = _numbers(report[start + 1])[:4]
     assert abs(x - 400) <= 2 and abs(y - 300) <= 2 and abs(width - 240) <= 3
     assert abs(height - 50) <= 3 and "fill none" in report[start + 1]
+
+
+def test_text_centred_in_its_box_is_said_to_be_and_left_set_text_is_not(tmp_path: Path) -> None:
+    picture = Image.new("RGB", (1280, 720), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    font = ImageFont.load_default(size=22)
+    for left, align in ((100, "center"), (700, "left")):
+        draw.rounded_rectangle(
+            (left, 200, left + 400, 400), radius=10, fill="#F3F6FA", outline="#8BBAD9", width=2
+        )
+        for row, words in enumerate(("Site down at 8:40", "Orders stop", "Team paged")):
+            width = draw.textlength(words, font=font)
+            x = left + (400 - width) / 2 if align == "center" else left + 20
+            draw.text((x, 240 + 40 * row), words, fill="#151B2A", font=font)
+    picture.save(tmp_path / "notes.png")
+
+    report = measure_picture(tmp_path / "notes.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Text lines")))
+    lines = [(_numbers(line)[0], line) for line in report[start + 1 :]]
+    assert all(line.endswith("centred in its box") for x, line in lines if x < 600)
+    assert not any("centred" in line for x, line in lines if x > 600)
+    assert len(lines) == 6

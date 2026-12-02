@@ -25,6 +25,7 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from .picture_align import centred_note
 from .picture_alike import alike
 from .picture_dashes import dashed_boxes
 from .picture_strokes import stroke_width
@@ -110,6 +111,7 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     boxes, ellipses, diamonds, lines = found.boxes, found.ellipses, found.diamonds, found.lines
     dashed, strokes, icons, texts = found.dashed, found.strokes, found.icons, found.texts
     background = found.background
+    frames = [b[1] for b in boxes] + [d[0] for d in dashed]
 
     x, y = place.point(0, 0)
     out = [
@@ -149,7 +151,7 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     out += _listing(
         "Text lines and small marks (x y width height colour, then the font size that height "
         "gives; a line of only small letters reads small)",
-        (_text_line(place, *t) for t in texts),
+        (_text_line(place, *t) + centred_note(t[0], frames) for t in texts),
     )
     return "\n".join(out)
 
