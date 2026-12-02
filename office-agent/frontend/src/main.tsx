@@ -9,7 +9,6 @@ import { PANEL_WINDOW } from './lib/panelWindows.ts'
 import { moveOldAllowedSites } from './lib/oldAllowedSites.ts'
 import { PanelWindow } from './components/dock'
 import { FirstWorkspaceDialog } from './components/FirstWorkspaceDialog.tsx'
-import { GettingStarted } from './components/onboarding'
 
 startAppearance()
 sendTokenWithWrites()
@@ -18,7 +17,7 @@ if (!PANEL_WINDOW) void moveOldAllowedSites().catch(() => undefined)
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      {PANEL_WINDOW ? <PanelWindow panel={PANEL_WINDOW} /> : <><App /><FirstWorkspaceDialog /><GettingStarted /></>}
+      {PANEL_WINDOW ? <PanelWindow panel={PANEL_WINDOW} /> : <><App /><FirstWorkspaceDialog /></>}
     </ErrorBoundary>
   </StrictMode>,
 )
