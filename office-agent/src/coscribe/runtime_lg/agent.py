@@ -40,6 +40,8 @@ from .tool_deferral import (
     DeferredToolMiddleware,
     build_search_tools_tool,
     build_use_tool_tool,
+    renamed_tools_in_reply,
+    renamed_tools_in_request,
 )
 from .turn_checks import repeat_note, turn_end
 
@@ -584,6 +586,8 @@ def build_langgraph_agent(
 
     middleware += turn_end(open_tasks, tools, resolve_file)
     middleware.append(_PatchModelCall(_every_call_answered))
+    # Old tool ids (decision 0063), with deferral on or off.
+    middleware.append(_PatchModelCall(renamed_tools_in_request, renamed_tools_in_reply))
 
     final_tools = list(tools)
     if defer_tools:

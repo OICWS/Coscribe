@@ -376,25 +376,47 @@ def run_found_tools_directly(message: AIMessage, known_names: set[str]) -> AIMes
     return _retarget_calls(message, targets) if targets else message
 
 
+def _with_current_call_names(message: AIMessage) -> AIMessage:
+    targets = {
+        call["id"]: (current, call["args"])
+        for call in message.tool_calls
+        if call["id"] and (current := current_tool_name(call["name"])) != call["name"]
+    }
+    return _retarget_calls(message, targets) if targets else message
+
+
 def with_current_tool_names(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
     """The history with each call to a tool renamed since (decision 0063), and its result,
     under the tool's current id, so the model is never shown an id its tool list lacks."""
     shown: list[AnyMessage] = []
     for message in messages:
         if isinstance(message, AIMessage) and message.tool_calls:
-            targets = {
-                call["id"]: (current, call["args"])
-                for call in message.tool_calls
-                if call["id"] and (current := current_tool_name(call["name"])) != call["name"]
-            }
-            if targets:
-                message = _retarget_calls(message, targets)
+            message = _with_current_call_names(message)
         elif isinstance(message, ToolMessage) and message.name:
             current = current_tool_name(message.name)
             if current != message.name:
                 message = message.model_copy(update={"name": current})
         shown.append(message)
     return shown
+
+
+def renamed_tools_in_request(request: ModelRequest[Any]) -> ModelRequest[Any]:
+    """The request with its history under current tool ids. Installed whether or not tools are
+    deferred, outside the deferral middleware, which reads the names to decide what to proxy."""
+    return request.override(messages=with_current_tool_names(request.messages))
+
+
+def renamed_tools_in_reply(
+    response: ModelResponse[Any] | AIMessage,
+) -> ModelResponse[Any] | AIMessage:
+    """The model's reply with a call by a tool's old id made under its current one, so the
+    approvals and the tool node see a tool they know."""
+    if isinstance(response, AIMessage):
+        return _with_current_call_names(response)
+    result = [
+        _with_current_call_names(m) if isinstance(m, AIMessage) else m for m in response.result
+    ]
+    return replace(response, result=result)
 
 
 def show_unbound_calls_as_use_tool(
@@ -448,9 +470,7 @@ class DeferredToolMiddleware(AgentMiddleware):
     def _narrowed(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
         return request.override(
             tools=[tool for tool in request.tools if _request_tool_allowed(tool, self._bound)],
-            messages=show_unbound_calls_as_use_tool(
-                with_current_tool_names(request.messages), self._bound
-            ),
+            messages=show_unbound_calls_as_use_tool(request.messages, self._bound),
         )
 
     def _translated(

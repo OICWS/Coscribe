@@ -30,7 +30,8 @@ skills and earlier turns. Changing the id without a bridge breaks every one of t
   - the history sent to the model: calls and results under an old id are shown under the
     current one (`with_current_tool_names`), so the model is not shown an id it can't call;
   - the model's call: an old id, direct or through `use_tool`, runs the tool under its current
-    id, which also covers a recorded eval conversation replayed against new code;
+    id, which also covers a recorded eval conversation replayed against new code. Both of these
+    hold whether or not tools are deferred;
   - the history replayed to the UI, and the UI's generated title table, which carries the old
     ids too.
   Approvals, hooks and the audit log see the current id, as they see the real one behind

@@ -412,6 +412,33 @@ async def test_the_tool_list_never_changes_and_a_found_tool_runs_under_its_real_
     }
 
 
+@pytest.mark.parametrize("defer", [True, False])
+async def test_a_tool_called_by_its_old_id_runs_with_deferral_on_or_off(
+    defer: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "old_read", "read_thing")
+    old_call = ToolCall(name="old_read", args={"x": "a"}, id="c1")
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[old_call]), AIMessage(content="done")]
+    )
+    agent = build_langgraph_agent(
+        model,
+        [read_thing],
+        "test",
+        checkpointer=InMemorySaver(),
+        defer_tools=defer,
+        core_tool_names={"read_thing"},
+    )
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "read a"}]},
+        config={"configurable": {"thread_id": "t1"}},
+    )
+
+    assert (result["messages"][2].name, result["messages"][2].content) == ("read_thing", "read: a")
+    shown = [m for m in model.seen_messages[1] if isinstance(m, AIMessage) and m.tool_calls]
+    assert [c["name"] for m in shown for c in m.tool_calls] == ["read_thing"]
+
+
 async def test_deferred_and_approval_gated_tool_still_pauses_once_discovered() -> None:
     def risky_chart(text: str) -> str:
         """Add a chart to a pptx slide."""
