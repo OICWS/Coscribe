@@ -21,6 +21,7 @@ _ENDS = 0.2
 _REACH = 3
 # Ink this close to the colour beside it can't be weighed.
 _FAINT = 30
+_CLEAR = 0.4
 
 
 class Mark(Protocol):
@@ -56,7 +57,9 @@ def stroke_width(mark: Mark, pixels: Any, size: tuple[int, int], ink: Colour) ->
         ground = tuple((a + b) / 2 for a, b in zip(before, after, strict=True))
         channel = max(range(3), key=lambda c: abs(ink[c] - ground[c]))
         full = ink[channel] - ground[channel]
-        if abs(full) < _FAINT:
+        # Ink on either side (a frame cut by the picture's edge, a crossing line) is no ground.
+        sides = (before[channel], after[channel])
+        if abs(full) < _FAINT or any(abs(v - ink[channel]) < _CLEAR * abs(full) for v in sides):
             continue
         share = sum(
             min(1.0, max(0.0, (pixel(k, a)[channel] - ground[channel]) / full))
