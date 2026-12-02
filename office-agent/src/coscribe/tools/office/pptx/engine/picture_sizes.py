@@ -19,9 +19,11 @@ from ..picture_measure import measured
 
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 _SVG = "{http://www.w3.org/2000/svg}"
-# A page's text below this share of the picture's measured size is called out. The measure
-# reads a little large (ink over 0.85 of the em), so a size set by eye a little under it passes.
-_SMALLER = 0.7
+# A page's text below this share of the picture's measured size is called out, and asked for
+# _TARGET of it. The measure reads a little large (ink over 0.85 of the em), so a size set by eye
+# a little under it passes; at 0.7 the model raised its labels just past the line, still small.
+_SMALLER = 0.8
+_TARGET = 0.9
 _TRANSLATE = re.compile(r"translate\(\s*([-\d.eE]+)(?:[\s,]+([-\d.eE]+))?\s*\)")
 
 
@@ -84,10 +86,10 @@ def smaller_than_picture(
         usual = sorted(line.font_size for _, _, line in matched)[len(matched) // 2]
         warnings = [
             f"text {text[:24]!r} is set at {size:g} px, where the picture's text is about "
-            f"{line.font_size:.0f} px (measure_picture): set it at the picture's size and give "
-            "it the room it takes"
+            f"{line.font_size:.0f} px (measure_picture): set it at about "
+            f"{_TARGET * line.font_size:.0f} px and give it the room it takes"
             for text, size, line in matched
-            if size < _SMALLER * line.font_size and line.font_size <= 1.5 * usual
+            if size < _SMALLER * _em_share(text) * line.font_size and line.font_size <= 1.5 * usual
         ]
         if warnings:
             found[name] = warnings
@@ -129,6 +131,13 @@ def _page_texts(
 
     walk(root, 0.0, 0.0, 16.0)
     return out
+
+
+def _em_share(words: str) -> float:
+    """Latin ink from a capital's top to a descender's foot is nearly the whole em, so its line
+    reads larger than the same size in Chinese, whose ink the measure takes as 0.85 of it."""
+    chinese = sum(1 for ch in words if ord(ch) > 0x2E80)
+    return 1.0 if chinese * 2 >= len(words.replace(" ", "")) else 0.85
 
 
 def _ems(words: str) -> float:
