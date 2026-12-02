@@ -112,6 +112,9 @@ This run and its file previews in the Windows desktop app.
 
 ## Open, smaller
 
+Office content search (#1197) is in review. Preview links to a match, structured findings,
+and final deliverable cards remain open.
+
 - **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
   goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says
   which rule asked and the side panel counts them; in Auto mode a file or document edit in the

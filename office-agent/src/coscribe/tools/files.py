@@ -19,6 +19,7 @@ from typing import Any, Optional
 from ..runtime import tool_metadata
 from ._doc_marker import is_doc
 from ._file_locks import locked_by_path, write_atomically
+from ._office_search import build_office_search_tool
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._workspace import WorkspaceScope
@@ -730,4 +731,4 @@ def build_file_tools(
         tool_metadata(delete_file, risk_category="WRITE_LOCAL", category="filesystem"),
         tool_metadata(move_file, risk_category="WRITE_LOCAL", category="filesystem"),
         tool_metadata(copy_file, risk_category="WRITE_LOCAL", category="filesystem"),
-    ]
+    ] + [build_office_search_tool(toolkit._scope)]

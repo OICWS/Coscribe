@@ -7,7 +7,8 @@ lazily like every other heavy library here."""
 from __future__ import annotations
 
 from ..._pdfium import PDFIUM_LOCK
+from .text import _pdf_page_texts as pdf_page_texts
 from .toolkit import PdfToolkit
 from .tools import build_pdf_tools
 
-__all__ = ["PDFIUM_LOCK", "PdfToolkit", "build_pdf_tools"]
+__all__ = ["PDFIUM_LOCK", "PdfToolkit", "build_pdf_tools", "pdf_page_texts"]

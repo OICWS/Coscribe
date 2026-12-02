@@ -11,7 +11,7 @@ that lacks it, reading the page's fonts through `running_fonts.py`. Does not own
 PowerPoint.
 
 ## Public interface
-`PdfToolkit`, `build_pdf_tools`, `PDFIUM_LOCK` (the lock around pdfium, shared with `tools/pdf_pages.py`). Import them from `coscribe.tools.office.pdf`; the coordinator
+`PdfToolkit`, `build_pdf_tools`, `pdf_page_texts`, `PDFIUM_LOCK` (the lock around pdfium, shared with `tools/pdf_pages.py`). Import them from `coscribe.tools.office.pdf`; the coordinator
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
