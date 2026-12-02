@@ -127,7 +127,11 @@ def test_every_builtin_tool_has_a_title_apart_from_its_id(
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         tools = client.get("/api/tools").json()["tools"]
 
-    untitled = sorted(t["name"] for t in tools if t["name"] not in TOOL_TITLES)
+    # The browser's tools are registered only when the desktop app's browser is reachable.
+    from coscribe.tools import build_browser_tools
+
+    names = [t["name"] for t in tools] + [f.__name__ for f in build_browser_tools("probe")]
+    untitled = sorted(n for n in names if n not in TOOL_TITLES)
     assert untitled == [], f"add these tools to coscribe/tool_titles.py: {untitled}"
     titles = {t["name"]: t["title"] for t in tools}
     assert titles["read_xlsx"] == "Read spreadsheet"

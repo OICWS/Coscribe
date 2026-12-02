@@ -7,7 +7,7 @@ ids, which providers cache and saved workflows, approval rules and plugins name,
 built-in tool one title.
 
 ## Shipped
-- `office-agent/src/coscribe/tool_titles.py`: `TOOL_TITLES` gives all 138 built-in tools a short
+- `office-agent/src/coscribe/tool_titles.py`: `TOOL_TITLES` gives all 162 built-in tools (the browser's included) a short
   title in sentence case ("Read spreadsheet", "Find files", "Delegate to Code"); `tool_title`
   spells out any other id (a connector's) the way the UI already did.
 - `/api/tools` returns each tool's `title`. The UI's `toolLabel` (workflow editor, task panel,
