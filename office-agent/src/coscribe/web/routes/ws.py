@@ -41,6 +41,7 @@ async def _start_turn(
 ) -> None:
     if not await _model_ready(session, websocket, state.settings.default_model):
         return
+    await state.wait_for_session_start(session.thread_id)
     # Awaited: a folder connector the person no longer accepts leaves first.
     await state.prepare_workspace_connectors(session)
     asyncio.create_task(
@@ -52,6 +53,27 @@ async def _start_turn(
             design_system=data.get("design_system"),
         )
     )
+
+
+async def _edit_message(
+    session: ChatSessionLG, websocket: WebSocket, data: dict[str, Any], state: AppState
+) -> None:
+    if not await _model_ready(session, websocket, state.settings.default_model):
+        return
+    await state.wait_for_session_start(session.thread_id)
+    await state.prepare_workspace_connectors(session)
+    # The rerun can wait for an approval that only the receive loop can deliver.
+    asyncio.create_task(
+        session.handle_edit_message(
+            data["index"], data["text"], session.via(websocket), data.get("images")
+        )
+    )
+
+
+async def _resume_session(session: ChatSessionLG, websocket: WebSocket, state: AppState) -> None:
+    await state.wait_for_session_start(session.thread_id)
+    session.schedule_inbox_delivery()
+    await session.resume_after_reconnect(websocket)
 
 
 def router(state: AppState) -> APIRouter:
@@ -160,22 +182,14 @@ def router(state: AppState) -> APIRouter:
             # below, so awaiting it inline here would deadlock.
             # Tracked, so shutdown stops it before the checkpointer it reads
             # closes.
-            _track_background(asyncio.create_task(session.resume_after_reconnect(websocket)))
-            session.schedule_inbox_delivery()
+            _track_background(asyncio.create_task(_resume_session(session, websocket, state)))
             while True:
                 data = await websocket.receive_json()
                 message_type = data.get("type")
                 if message_type == "user_message":
                     await _start_turn(session, websocket, data, state)
                 elif message_type == "edit_message":
-                    await _prepare_workspace(session)
-                    # Not awaited: the turn it reruns can wait on an approval that only this
-                    # loop can deliver.
-                    asyncio.create_task(
-                        session.handle_edit_message(
-                            data["index"], data["text"], session.via(websocket), data.get("images")
-                        )
-                    )
+                    await _edit_message(session, websocket, data, state)
                 elif message_type == "rewind_message":
                     # Only waits for the turn lock; a task like every other change here.
                     asyncio.create_task(session.handle_rewind_message(data["index"], websocket))

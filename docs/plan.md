@@ -29,6 +29,7 @@ change, and offer an independent copy of selected files with their sources and o
 
 Scheduled workflow file history and the workspace filter (#1188) are in review. Verify opening
 This run and its file previews in the Windows desktop app.
+Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 
 ## Next, in order
 

@@ -30,7 +30,6 @@ interface ChatLogProps {
   onRewindMessage?: (turnIndex: number, text: string) => void;
   /** True until this thread's history has arrived -- an existing
    * thread shows a spinner then, not the brand-new-thread greeting. */
-  loading: boolean;
   onReviewTaskDraft: (item: TaskDraftItem) => void;
   onDismissTaskDraft: (item: TaskDraftItem) => void;
   onReviewWorkflowDraft?: (entry: WorkflowDraftEntry) => void;
@@ -69,7 +68,6 @@ export function ChatLog({
   onAnswerPlan, onOpenPlan,
   onEditMessage,
   onRewindMessage,
-  loading,
   onReviewTaskDraft,
   onDismissTaskDraft,
   onReviewWorkflowDraft,
@@ -147,19 +145,7 @@ export function ChatLog({
   }, [olderStatus]);
 
   if (items.length === 0) {
-    return (
-      <div data-testid="chat-log" className="flex-1 overflow-y-auto">
-        {loading && (
-          <div className="flex h-full items-center justify-center">
-            <div
-              className="h-6 w-6 animate-spin rounded-full border-[3px] border-[color-mix(in_srgb,var(--fg)_15%,transparent)] border-t-[var(--accent)] motion-reduce:animate-none"
-              role="status"
-              aria-label="Loading conversation"
-            />
-          </div>
-        )}
-      </div>
-    );
+    return <div data-testid="chat-log" className="flex-1 overflow-y-auto" />;
   }
 
   return (

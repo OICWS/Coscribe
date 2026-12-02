@@ -27,7 +27,7 @@ import { RunBreadcrumb, TaskPageBreadcrumb } from "./components/RunBreadcrumb";
 import { RunPanel } from "./components/RunPanel";
 import { ScheduledTaskModal } from "./components/ScheduledTaskModal";
 import { SettingsModal, type SettingsCategory } from "./components/settings";
-import { StartupSplash } from "./components/StartupSplash";
+import { ConversationConnection } from "./components/ConversationConnection";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { BackgroundTasksPanel } from "./components/BackgroundTasksPanel";
 import { SideChatPanel } from "./components/SideChatPanel";
@@ -206,24 +206,24 @@ function App() {
   const [commands, refreshCommands] = useSlashCommands(state.turnTick);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
+  const [threadsUnavailable, setThreadsUnavailable] = useState(false);
+  const threadRequest = useRef(0);
   const refreshThreads = useCallback(() => {
+    const request = ++threadRequest.current;
     getThreads()
-      .then(setThreads)
-      // An empty list rather than null on failure, so a bad fetch can't
-      // leave the startup splash below up forever.
-      .catch(() => setThreads((prev) => prev ?? []));
+      .then((list) => {
+        if (threadRequest.current !== request) return;
+        setThreads(list);
+        setThreadsUnavailable(false);
+      })
+      .catch(() => {
+        if (threadRequest.current === request) setThreadsUnavailable(true);
+      });
   }, []);
   const renameThreadLocally = useCallback((id: string, title: string) => {
     setThreads((prev) => prev?.map((t) => (t.thread_id === id ? { ...t, preview: title } : t)) ?? prev);
   }, []);
-  // Latches true once, so the startup splash below never comes back on a
-  // later thread switch -- that case only swaps the chat area.
-  const [bootstrapped, setBootstrapped] = useState(false);
-  if (!bootstrapped && state.historyReceived && threads !== null) setBootstrapped(true);
-  // Actions queued by runOrQueueSend below while state.historyReceived is
-  // still false -- see its own comment, and historyReceived's in
-  // reducer.ts, for why a locally-echoed user bubble can't be dispatched
-  // before this connection's own "history" event has landed.
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   const pendingLocalSendsRef = useRef<(() => void)[]>([]);
 
   // Global "?" to open the shortcuts help, same "ignore while typing"
@@ -356,7 +356,7 @@ function App() {
     );
     socketRef.current = socket;
     return () => socket.close();
-  }, [threadId, renameThreadLocally]);
+  }, [threadId, renameThreadLocally, connectionAttempt]);
 
   // Flushes pendingLocalSendsRef the moment this connection's history is
   // in -- runs after the render that applied it, so each queued thunk's
@@ -382,10 +382,7 @@ function App() {
     else pendingLocalSendsRef.current.push(run);
   };
 
-  // Refetched whenever a turn finishes (turnTick, same signal
-  // RunPanel's refreshKey uses), not just on mount -- a brand-new thread
-  // has no ThreadSummary/preview yet until its first turn completes, so
-  // the header label below needs this to pick that up once it exists.
+  // A new conversation's summary and title become available after its first turn.
   useEffect(() => {
     refreshThreads();
   }, [state.turnTick, refreshThreads]);
@@ -637,7 +634,7 @@ function App() {
   const sendRaw = (text: string) => { if (state.compaction?.status !== "running") socketRef.current?.send({ type: "user_message", text }); };
 
   const onSend = (payload: ComposerSendPayload) => {
-    if (state.compaction?.status === "running" || noModel.missing) return false;
+    if (!state.historyReceived || state.compaction?.status === "running" || noModel.missing) return false;
     const local = appCommand(payload.displayText, { saveworkflow: startWorkflowDraft, fork: onFork, clear: clearToNewChat, doctor: doctor.run });
     if (local) return local();
     if (payload.displayText.trim().toLowerCase() === "/stop") {
@@ -785,8 +782,6 @@ function App() {
     viewFile,
   });
 
-  if (!bootstrapped) return <StartupSplash />;
-
   const composer = (
     <Composer
       turnInFlight={state.turnInFlight} compaction={state.compaction} turnStartedAt={state.turnStartedAt}
@@ -926,9 +921,11 @@ function App() {
               {!DRAWS_TITLE_BAR && (
                 <PageHeader navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
               )}
-              {connectionStatus === "reconnecting" && (
-                <div className="bg-yellow-500/20 px-4 py-1 text-center text-sm text-yellow-700 dark:text-yellow-300">
-                  Connection lost -- reconnecting...
+              <ConversationConnection key={threadId} ready={state.historyReceived} status={connectionStatus} attempt={connectionAttempt} onRetry={() => setConnectionAttempt((attempt) => attempt + 1)} />
+              {threadsUnavailable && (
+                <div role="status" className="flex items-center justify-center gap-3 bg-[var(--panel-bg)] px-4 py-2 text-sm text-[var(--muted)]">
+                  The conversation list couldn’t be loaded.
+                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>Reload list</button>
                 </div>
               )}
               {pageView === "sessions" ? (
@@ -968,7 +965,6 @@ function App() {
                     onOpenPlan={() => setPanelOpen("plan", true)}
                     onEditMessage={state.turnInFlight ? undefined : onEditMessage}
                     onRewindMessage={state.turnInFlight ? undefined : onRewindMessage}
-                    loading={!state.historyReceived}
                     onReviewTaskDraft={onReviewTaskDraft}
                     onDismissTaskDraft={onDismissTaskDraft}
                     onReviewWorkflowDraft={reviewWorkflowDraft}

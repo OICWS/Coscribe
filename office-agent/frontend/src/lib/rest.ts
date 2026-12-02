@@ -94,8 +94,8 @@ async function checkOk(res: Response): Promise<void> {
   }
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
   await checkOk(res);
   return res.json() as Promise<T>;
 }
@@ -594,7 +594,7 @@ export const saveTaskNotes = (triggerId: string, notes: string) =>
 
 // -- Threads --------------------------------------------------------------
 
-export const getThreads = () => getJson<ThreadsResponse>("/api/threads");
+export const getThreads = () => getJson<ThreadsResponse>("/api/threads", AbortSignal.timeout(5000));
 export const deleteThread = (id: string) => del<ThreadDeleteResult>(`/api/threads/${encodeURIComponent(id)}`);
 export const renameThread = (id: string, title: string) =>
   postJson<ThreadRenameResult>(`/api/threads/${encodeURIComponent(id)}/rename`, { title });

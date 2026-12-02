@@ -86,6 +86,19 @@ jobs:
         working-directory: office-agent-desktop
         run: npm run dist:nsis
 
+      - name: Smoke test the packaged Windows builds
+        shell: pwsh
+        working-directory: office-agent-desktop
+        run: |
+          node scripts/packaged-startup.mjs release/win-unpacked/Coscribe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Get-ChildItem release/*Setup*.exe | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP coscribe-installed
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$installDir" -PassThru -Wait
+          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+          node scripts/packaged-startup.mjs "$installDir/Coscribe.exe"
+          exit $LASTEXITCODE
+
       # retention-days: 3 -- these are throwaway real-hardware test
       # builds (~300MB+ per run), and the 90-day default let accumulated
       # runs blow through the account's 500MB free Actions-storage quota.
