@@ -13,7 +13,10 @@ folder = workspace / f"{name}-pages"
 shutil.rmtree(folder, ignore_errors=True)
 folder.mkdir(parents=True)
 (folder / "01-cover.svg").write_text(COVER, encoding="utf-8")
-(folder / "02-cards.svg").write_text(CARDS, encoding="utf-8")
+# The title needs to be close enough to the top to exercise the toolbar's below-selection layout.
+(folder / "02-cards.svg").write_text(
+    CARDS.replace('x="64" y="90"', 'x="64" y="43"'), encoding="utf-8"
+)
 report = build_deck(folder, workspace / f"{name}.pptx", resource_root=workspace)
 if not report.ok:
     sys.exit(f"the deck did not build: {report}")
