@@ -1,6 +1,7 @@
 """A page's polygon that is a diamond, an upright triangle, an upright rectangle, an upright
-five-pointed star or a flat-topped hexagon becomes that PowerPoint shape, and a polyline that is
-an elbow becomes an elbow connector, not a freeform.
+five-pointed star or a flat-topped hexagon becomes that PowerPoint shape, a path that is a slice of
+a ring or of a pie becomes a block arc or a pie, and a polyline that is an elbow becomes an elbow
+connector, not a freeform.
 
 A flowchart's decision box drawn as `<polygon points="...">` came out as a custom geometry:
 it looks right, but PowerPoint (and anything that reads the deck) sees a freeform rather
@@ -15,6 +16,7 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Any
 from xml.etree import ElementTree as ET
 
 from ...._native_svg.svg_to_pptx.drawingml import elements, paths
@@ -354,5 +356,154 @@ def convert_polyline(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | Non
     return _as_elbow(elem, ctx, corners, elements.convert_polyline)
 
 
+@dataclass(frozen=True)
+class Sector:
+    """A slice of a circle: PowerPoint's block arc (a ring's slice) or pie, drawn clockwise from
+    `start` to `end` (degrees, 0 at three o'clock, y down) in the circle's box."""
+
+    preset: str
+    cx: float
+    cy: float
+    radius: float
+    start: float
+    end: float
+    inner: float = 0.0
+
+    def marks(self) -> dict[str, str]:
+        guides = {"adj1": _angle(self.start), "adj2": _angle(self.end)}
+        if self.preset == "blockArc":
+            guides["adj3"] = round((self.radius - self.inner) / (2 * self.radius) * 100000)
+        left, top, side = self.cx - self.radius, self.cy - self.radius, 2 * self.radius
+        return {
+            "data-pptx-prst": self.preset,
+            "data-pptx-frame": f"{left:g} {top:g} {side:g} {side:g}",
+            **{f"data-pptx-av-{k}": f"val {v}" for k, v in guides.items()},
+        }
+
+
+def _angle(degrees: float) -> int:
+    return round(degrees % 360 * 60000) % 21600000
+
+
+def _centre(
+    a: tuple[float, float], b: tuple[float, float], radius: float, large: bool, sweep: bool
+) -> tuple[float, float] | None:
+    """The centre of the circle an SVG arc of this radius and flags draws from a to b."""
+    hx, hy = (a[0] - b[0]) / 2, (a[1] - b[1]) / 2
+    half = math.hypot(hx, hy)
+    if half < _TOLERANCE or half > radius + _TOLERANCE:
+        return None
+    reach = math.sqrt(max(0.0, radius * radius - half * half)) / half
+    sign = -1 if large == sweep else 1
+    return (a[0] + b[0]) / 2 + sign * reach * hy, (a[1] + b[1]) / 2 - sign * reach * hx
+
+
+def _arc(args: list[float]) -> tuple[float, bool, bool, tuple[float, float]] | None:
+    rx, ry, _rotation, large, sweep, x, y = args
+    if abs(rx - ry) > _TOLERANCE:
+        return None  # an ellipse's slice: no preset draws it
+    return rx, bool(large), bool(sweep), (x, y)
+
+
+def _at(centre: tuple[float, float], point: tuple[float, float]) -> float:
+    return math.degrees(math.atan2(point[1] - centre[1], point[0] - centre[0]))
+
+
+def sector_of(d: str, filled: bool = True) -> Sector | None:
+    """The preset a path's outline is: a ring's slice (outer arc, line in, inner arc back,
+    close) is a block arc, a pie's (centre, line out, arc, close, from either end) a pie, one
+    arc closed by its chord a chord, and one open arc a plain arc when nothing fills it."""
+    try:
+        commands = paths.svg_path_to_absolute(paths.parse_svg_path(d))
+    except ValueError:
+        return None
+    steps = [c.cmd for c in commands]
+    closed = bool(steps) and steps[-1] == "Z"
+    if closed:
+        steps, commands = steps[:-1], commands[:-1]
+    if steps == ["M", "A"] and (closed or not filled):
+        return _single_arc("chord" if closed else "arc", commands)
+    if steps == ["M", "A", "L", "A"]:
+        return _ring_slice(commands)
+    if steps == ["M", "L", "A"]:
+        centre = (commands[0].args[0], commands[0].args[1])
+        return _pie_slice(centre, (commands[1].args[0], commands[1].args[1]), commands[2].args)
+    if steps == ["M", "A", "L"]:
+        arc = commands[1].args
+        start = (commands[0].args[0], commands[0].args[1])
+        return _pie_slice((commands[2].args[0], commands[2].args[1]), start, arc)
+    return None
+
+
+def _ring_slice(commands: list[Any]) -> Sector | None:
+    p1 = (commands[0].args[0], commands[0].args[1])
+    outer, inner = _arc(commands[1].args), _arc(commands[3].args)
+    if outer is None or inner is None or outer[2] == inner[2]:
+        return None
+    radius, large, sweep, p2 = outer
+    small, _, _, p4 = inner
+    p3 = (commands[2].args[0], commands[2].args[1])
+    centre = _centre(p1, p2, radius, large, sweep)
+    if centre is None or not 0 < small < radius:
+        return None
+    for point, size in ((p3, small), (p4, small)):
+        if abs(math.dist(point, centre) - size) > _TOLERANCE:
+            return None
+    # The inner arc comes back along the same angles: p3 beneath p2, p4 beneath p1.
+    if math.dist(p3, _toward(centre, p2, small)) > _TOLERANCE * 1.5:
+        return None
+    if math.dist(p4, _toward(centre, p1, small)) > _TOLERANCE * 1.5:
+        return None
+    first, last = (p1, p2) if sweep else (p2, p1)
+    return Sector("blockArc", *centre, radius, _at(centre, first), _at(centre, last), small)
+
+
+def _single_arc(preset: str, commands: list[Any]) -> Sector | None:
+    parsed = _arc(commands[1].args)
+    if parsed is None:
+        return None
+    radius, large, sweep, end = parsed
+    start = (commands[0].args[0], commands[0].args[1])
+    centre = _centre(start, end, radius, large, sweep)
+    if centre is None:
+        return None
+    first, last = (start, end) if sweep else (end, start)
+    return Sector(preset, *centre, radius, _at(centre, first), _at(centre, last))
+
+
+def _pie_slice(
+    centre: tuple[float, float], rim: tuple[float, float], arc: list[float]
+) -> Sector | None:
+    parsed = _arc(arc)
+    if parsed is None:
+        return None
+    radius, large, sweep, other = parsed
+    found = _centre(rim, other, radius, large, sweep)
+    if found is None or math.dist(found, centre) > _TOLERANCE * 1.5:
+        return None
+    first, last = (rim, other) if sweep else (other, rim)
+    return Sector("pie", *centre, radius, _at(centre, first), _at(centre, last))
+
+
+def _toward(
+    centre: tuple[float, float], point: tuple[float, float], size: float
+) -> tuple[float, float]:
+    length = math.dist(centre, point)
+    return (
+        centre[0] + (point[0] - centre[0]) * size / length,
+        centre[1] + (point[1] - centre[1]) * size / length,
+    )
+
+
 def convert_path(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
+    if elem.get("data-pptx-prst") is None and not elem.get("transform"):
+        sector = sector_of(elem.get("d", ""), filled=elem.get("fill", "black") != "none")
+        if sector is not None:
+            marks = sector.marks()
+            elem.attrib.update(marks)
+            try:
+                return elements.convert_path(elem, ctx)
+            finally:
+                for name in marks:
+                    del elem.attrib[name]
     return _as_elbow(elem, ctx, _path_points(elem.get("d", "")), elements.convert_path)

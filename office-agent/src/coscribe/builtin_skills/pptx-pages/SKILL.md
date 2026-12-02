@@ -86,7 +86,10 @@ plan and the design spec and copy it:
    shape, with the same text word for word, the same fill and outline colours, and font sizes
    in the same ratio to each other. Count them against the picture before building. A
    diamond, an upright triangle, a box, a five-pointed star with its point up or a hexagon with
-   a flat top drawn as a `<polygon>` of its corners becomes that PowerPoint shape.
+   a flat top drawn as a `<polygon>` of its corners becomes that PowerPoint shape. A ring's
+   slice, a pie wedge or a circle cut by a chord drawn as one `<path>` with a circular `A` arc
+   (the ring's slice: outer arc, `L` in, inner arc back, `Z`) becomes a block arc, pie or chord,
+   so draw each slice of a segmented ring as its own path.
 3. **An arrow is one element with an arrowhead.** Draw it as one `<line>` or `<path>` with
    `marker-end="url(#arrow)"` (a `<marker>` in `<defs>` filled in the line's colour); a
    `<polyline>` takes no arrowhead. The build makes it a native PowerPoint line with an
