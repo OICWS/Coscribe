@@ -212,12 +212,17 @@ async def _run_workflow(
         if ctx.budget is not None:
             ctx.budget.count(record)
         data = record.to_dict()
-        store.record_step(trigger.trigger_id, run.run_id, data)
+        saved = {**data, "file_activity": record.file_activity} if record.file_activity else data
+        store.record_step(trigger.trigger_id, run.run_id, saved)
         await socket.send_json({"type": "workflow_step", "run_id": run.run_id, "record": data})
 
     ctx = session.workflow_context(trigger.model)
     # A run may stop for an answer; a test in a conversation just fails.
     ctx.ask_permission = True
+    ctx.file_scope = session.workspace_scope
+    if run.file_inputs is None:
+        file_inputs = _run_input_files(session.workspace_scope(), workflow, run)
+        store.record_evidence(trigger.trigger_id, run.run_id, file_inputs=file_inputs)
     ctx.approval_mode = trigger.approval_mode
     ctx.allow_bypass = lambda: session.settings.allow_bypass_mode
     ctx.tasks = _task_source(store, trigger, run)
@@ -272,6 +277,23 @@ async def _run_workflow(
     # A called task's step fails inside the step that runs it, whose error names the task.
     title = titles.get((outcome.step_id or "").split("/", 1)[0], "A step")
     return "failed", f"{title}: {outcome.error}"
+
+
+def _run_input_files(scope: Any, workflow: Any, run: ScheduledRun) -> list[str]:
+    paths = []
+    for item in workflow.inputs:
+        if item.type != "file":
+            continue
+        value = (run.inputs or {}).get(item.name, item.default)
+        if not isinstance(value, str) or not value:
+            continue
+        try:
+            path = scope.resolve(value)
+        except (OSError, ValueError):
+            continue
+        if path.is_file():
+            paths.append(str(path))
+    return paths
 
 
 def _budget(store: ScheduledTriggerStore, trigger: ScheduledTrigger, run: ScheduledRun) -> Any:

@@ -459,6 +459,7 @@ export type RunStatus = "running" | "completed" | "failed" | "needs_approval" | 
 
 /** One execution of a task, in its own conversation (thread_id). */
 export interface ScheduledRun {
+  workspace_id?: string | null;
   run_id: string;
   thread_id: string;
   started_at: string;

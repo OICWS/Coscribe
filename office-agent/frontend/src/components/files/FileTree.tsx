@@ -91,11 +91,15 @@ export function FileTree({
 
   const rows = { folders, expanded, toggle, selected, onOpen };
 
+  if (roots.every((root) => root.unavailable)) {
+    return <p className="p-3 text-sm text-[var(--muted)]">Workspace files are unavailable.</p>;
+  }
   if (filter.trim()) return <SearchResults threadId={threadId} roots={roots} query={filter.trim()} selected={selected} onOpen={onOpen} />;
   if (roots.length === 1) return <div className="px-2 pb-4">{<FolderRows {...rows} root={0} path="" depth={0} />}</div>;
   return (
     <div className="px-2 pb-4">
       {roots.map((root, index) => {
+        if (root.unavailable) return null;
         const open = expanded.has(folderKey(index, "")) !== (index === 0);
         return (
           <div key={root.path}>

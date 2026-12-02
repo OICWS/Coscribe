@@ -446,20 +446,23 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   write_xlsx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
   write_xlsx_cells: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
   modify_xlsx: (a) => ({ verb: "Changed", object: fileArg(a) ?? "a spreadsheet" }),
-  write_pptx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a deck" }),
+  write_pptx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a presentation" }),
   write_file: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a file" }),
   edit_file: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
   edit_file_batch: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
   read_docx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
   read_pdf: (a) => ({ verb: "Read", object: fileArg(a) ?? "a PDF" }),
   read_xlsx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
-  read_pptx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a deck" }),
+  read_pptx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
   read_file: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
   list_files: (a) => {
     const path = str(a, "path");
+    const pattern = str(a, "pattern");
+    if (pattern && pattern !== "*") return { verb: "Found files matching", object: pattern };
     return path && path !== "." ? { verb: "Listed", object: basename(path) } : { verb: "Listed files", object: null };
   },
-  search_files: (a) => ({ verb: "Searched files", object: str(a, "query") ?? null, glue: ": " }),
+  search_files: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
+  search_documents: (a) => ({ verb: "Searched documents", object: str(a, "query") ?? null, glue: ": " }),
   search_pdf: (a) => ({ verb: "Searched PDF", object: str(a, "query") ?? null, glue: ": " }),
   search_images: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
   web_search: (a) => ({ verb: "Searched the web", object: str(a, "query") ?? null, glue: ": " }),
@@ -481,7 +484,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   ask_user_question: (a) => ({ verb: "Asked", object: firstQuestion(a) ?? "a question", glue: ": " }),
   install_package: (a) => ({ verb: "Asked to install", object: str(a, "package") ?? "a package" }),
   spawn_agent: (a) => ({ verb: "Delegated to a sub-agent", object: str(a, "description") ?? null, glue: ": " }),
-  run_code_task: (a) => ({ verb: "Handed a coding task to the code module", object: str(a, "description") ?? null, glue: ": " }),
+  run_code_task: (a) => ({ verb: "Sent to Code", object: str(a, "description") ?? null, glue: ": " }),
   // Named like the other commands; the script and its output are inside.
   run_code_command: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
   apply_code_change: (a) => {

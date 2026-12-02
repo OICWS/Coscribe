@@ -20,12 +20,15 @@ indicator at normal Windows display scaling.
 
 Desktop verification for messages added while working (#1101) covers copying one after reload.
 
-Check the slide card's preview-to-edit transition in the Windows desktop app with a generated SVG deck. See [the slide card log](log/2026-12-01-stable-slide-card.md).
+Check the slide card's preview-to-edit transition and double-clicking text near the top of
+a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stable-slide-card.md).
 
 Shared workspace sessions and conversation files (#1188) are in review. Next, claim implicit
 output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
 
+Scheduled workflow file history and the workspace filter (#1188) are in review. Verify opening
+This run and its file previews in the Windows desktop app.
 Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
 ordinary subagent retry coverage. The Code command failure limit is in review.
 
@@ -110,6 +113,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
 ## Open, smaller
+
+Office content search (#1197) is in review. Preview links to a match, structured findings,
+and final deliverable cards remain open.
 
 - **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
   goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says

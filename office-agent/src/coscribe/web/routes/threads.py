@@ -94,7 +94,11 @@ def _thread_status(state: AppState, thread_id: str, waiting: set[str], meta: dic
 
 def _thread_file(state: AppState, thread_id: str, path: str) -> Path | None:
     try:
-        resolved = state.get_session(thread_id).workspace_scope().resolve(path)
+        session = state.get_session(thread_id)
+        scope = state.thread_files.review_scope(thread_id, session.workspace_scope())
+        if scope is None:
+            return None
+        resolved = scope.resolve(path)
     except (PermissionError, OSError, ValueError):
         return None
     return resolved if resolved.is_file() else None
@@ -349,7 +353,9 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
     @router.get("/api/threads/{thread_id}/activity")
     async def get_thread_activity(thread_id: str) -> dict[str, Any]:
         session = _get_session(thread_id)
-        activity = await session.get_activity()
+        activity = await session.get_activity(
+            lambda scope: state.thread_files.review_scope(thread_id, scope)
+        )
         return {
             "tasks": TaskToolkit(thread_id, settings.state_dir).list_tasks(),
             **activity,

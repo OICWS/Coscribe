@@ -51,6 +51,29 @@ const tryApi = async (page: Page, path: string) => {
 const deckOf = (page: Page, name: string): Promise<{ slides: Slide[]; changed: boolean }> =>
   api(page, `/slides?path=${name}.pptx`);
 
+test("the format bar leaves text near the top of a slide clickable", async ({ page }) => {
+  const name = `deck-${Math.random().toString(36).slice(2, 8)}`;
+  await openDeck(page, name);
+  await page.getByRole("button", { name: "Slide 2", exact: true }).first().click();
+  const { parts } = await api(page, `/slides/1/parts?path=${name}.pptx`);
+  const [x, y, width, height] = parts.find((part: { kind: string }) => part.kind === "text").box;
+  const layer = page.getByLabel("Edit the slide");
+  await expect(layer).toBeVisible();
+  const canvas = (await layer.boundingBox())!;
+  const zoom = canvas.width / 1920;
+  const point = { x: canvas.x + (x + width * 0.6) * zoom, y: canvas.y + (y + height * 0.75) * zoom };
+  await page.mouse.click(point.x, point.y);
+
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByRole("button", { name: "Text style" })).toBeVisible();
+  const selection = (await page.locator("[data-selection]").boundingBox())!;
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(selection.y + selection.height);
+  await page.mouse.dblclick(point.x, point.y);
+  const editor = page.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText("区域表现");
+});
+
 test("the Slides panel: view, comment, edit, arrange and undo, each checked on the server", async ({ page }) => {
   const name = `deck-${Math.random().toString(36).slice(2, 8)}`;
   await openDeck(page, name);

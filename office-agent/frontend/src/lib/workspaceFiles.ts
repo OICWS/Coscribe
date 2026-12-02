@@ -4,6 +4,7 @@
 export interface WorkspaceRoot {
   name: string;
   path: string;
+  unavailable?: boolean;
 }
 
 export interface WorkspaceEntry {
@@ -60,6 +61,7 @@ export function appPath(roots: readonly WorkspaceRoot[], ref: FileRef): string {
 
 export function workspaceFileRef(roots: readonly WorkspaceRoot[], absolutePath: string, size?: number | null): FileRef | null {
   for (const [root, folder] of roots.entries()) {
+    if (folder.unavailable) continue;
     const windows = /^[a-z]:|^\\\\/i.test(folder.path);
     const normalize = (value: string) => windows ? value.replaceAll("\\", "/") : value;
     const prefix = normalize(folder.path).replace(/\/+$/, "") + "/";
