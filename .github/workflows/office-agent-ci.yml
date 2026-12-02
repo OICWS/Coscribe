@@ -140,7 +140,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # tar 8 (forced under electron-builder for its extraction fixes) needs Node 22.
+          node-version: "22"
           cache: npm
           cache-dependency-path: office-agent-desktop/package-lock.json
 
