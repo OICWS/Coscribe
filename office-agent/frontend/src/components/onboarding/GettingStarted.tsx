@@ -3,7 +3,8 @@ import { hasConversationModel, onGettingStartedRefresh, requestFromApp, type Get
 import { doneSteps, type DoneSteps, type StepId } from "./steps";
 import { THREAD_CHANGE_EVENT } from "../../lib/nav";
 import { useClickOutside } from "../../lib/useClickOutside";
-import { CheckIcon, CloseIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, EyeIcon, MoreIcon } from "../icons";
+import { itemClass, menuClass } from "../menuStyle";
 
 interface Step {
   id: StepId;
@@ -24,13 +25,13 @@ const STEPS: Step[] = [
   { id: "app", label: "Connect an app", hint: "Let Coscribe read your mail, calendar or files.", optional: true, request: { kind: "settings", category: "connectors" } },
 ];
 
-const CLOSED_KEY = "coscribe-getting-started-closed";
+const HIDDEN_KEY = "coscribe-getting-started-hidden";
 // Long enough to stay quiet, short enough that a step done elsewhere shows within a moment.
 const RECHECK_MS = 10_000;
 
-function readClosed(): boolean {
+function readHidden(): boolean {
   try {
-    return localStorage.getItem(CLOSED_KEY) === "1";
+    return localStorage.getItem(HIDDEN_KEY) === "1";
   } catch {
     return false;
   }
@@ -57,42 +58,67 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
-/** The open checklist: progress, then each step, done ones struck through. */
+/** The "..." button and its one item, Hide. */
+function MoreMenu({ onHide }: { onHide: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useClickOutside(ref, () => setOpen(false), open);
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+      >
+        <MoreIcon className="h-4 w-4" />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Getting started" className={`${menuClass} absolute right-0 top-full z-30 mt-1 w-36`}>
+          <button type="button" role="menuitem" className={`${itemClass} text-[var(--fg)]`} onClick={onHide}>
+            <EyeIcon className="h-4 w-4 text-[var(--muted)]" />
+            Hide
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The expanded checklist: progress, then each step, done ones struck through. */
 function Checklist({
   done,
   count,
-  onClose,
+  onCollapse,
+  onHide,
   onRun,
 }: {
   done: DoneSteps;
   count: number;
-  onClose: () => void;
+  onCollapse: () => void;
+  onHide: () => void;
   onRun: (step: Step) => void;
 }) {
   return (
-    <section
-      aria-label="Getting started"
-      className="absolute bottom-full left-0 mb-2 w-[300px] rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 shadow-[var(--shadow)]"
-    >
-      <header className="flex items-center gap-2">
-        <h2 className="text-[15px] font-semibold">Getting started</h2>
-        <span className="ml-auto text-sm text-[var(--muted)]">
-          {count} of {STEPS.length}
-        </span>
+    <section aria-label="Getting started" className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-sm">
+      <header className="flex items-center gap-1">
+        <h2 className="mr-auto pl-1.5 text-sm font-semibold">Getting started</h2>
+        <MoreMenu onHide={onHide} />
         <button
           type="button"
-          aria-label="Close Getting started"
-          title={count === STEPS.length ? "Close" : "Don't show again"}
-          onClick={onClose}
+          aria-label="Collapse Getting started"
+          onClick={onCollapse}
           className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         >
-          <CloseIcon className="h-4 w-4" />
+          <ChevronDownIcon className="h-4 w-4" />
         </button>
       </header>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--card-bg)]">
+      <div className="mx-1.5 mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--card-bg)]">
         <div className="h-full rounded-full bg-[var(--fg)] transition-[width]" style={{ width: `${(count / STEPS.length) * 100}%` }} />
       </div>
-      <ul className="mt-2 flex flex-col">
+      <ul className="mt-1.5 flex flex-col">
         {STEPS.map((step) => {
           const isDone = Boolean(done[step.id]);
           return (
@@ -100,7 +126,7 @@ function Checklist({
               <button
                 type="button"
                 onClick={() => onRun(step)}
-                className="flex w-full items-start gap-3 rounded-lg px-1.5 py-2 text-left hover:bg-[var(--card-bg)]"
+                className="flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-[var(--card-bg)]"
               >
                 <span
                   className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border ${
@@ -121,20 +147,18 @@ function Checklist({
           );
         })}
       </ul>
-      {count === STEPS.length && <p className="mt-1 px-1.5 text-xs text-[var(--muted)]">You're all set. Close this when you like.</p>}
+      {count === STEPS.length && <p className="mt-1 px-1.5 text-xs text-[var(--muted)]">You're all set. Hide this from the ... menu.</p>}
     </section>
   );
 }
 
-/** The first steps with Coscribe, as a pill at the bottom left that opens into a checklist.
- * Each step opens where it is done; it ticks itself once the server shows it done. */
+/** The first steps with Coscribe, at the foot of the sidebar's conversation list: a row that
+ * expands into a checklist. Each step opens where it is done; it ticks itself once the server
+ * shows it done. */
 export function GettingStarted() {
-  const [closed, setClosed] = useState(readClosed);
+  const [hidden, setHidden] = useState(readHidden);
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<DoneSteps>({});
-  const ref = useRef<HTMLDivElement>(null);
-  useClickOutside(ref, () => setOpen(false), open);
-
   const known = useRef<DoneSteps>({});
   known.current = done;
   const check = useCallback(() => {
@@ -145,7 +169,7 @@ export function GettingStarted() {
   const requiredDone = STEPS.every((step) => step.optional || done[step.id]);
 
   useEffect(() => {
-    if (closed) return;
+    if (hidden) return;
     check();
     const stop = onGettingStartedRefresh(check);
     window.addEventListener(THREAD_CHANGE_EVENT, check);
@@ -157,37 +181,36 @@ export function GettingStarted() {
       window.removeEventListener("focus", check);
       clearInterval(timer);
     };
-  }, [closed, requiredDone, check]);
+  }, [hidden, requiredDone, check]);
 
-  if (closed) return null;
-  const close = () => {
+  if (hidden) return null;
+  const hide = () => {
     try {
-      localStorage.setItem(CLOSED_KEY, "1");
+      localStorage.setItem(HIDDEN_KEY, "1");
     } catch {
-      // Private mode: it closes for this visit only.
+      // Private mode: it hides for this visit only.
     }
-    setClosed(true);
-  };
-  const run = (step: Step) => {
-    setOpen(false);
-    requestFromApp(step.request);
+    setHidden(true);
   };
 
   return (
-    <div ref={ref} className="fixed bottom-3 left-3 z-40 w-[248px] max-xl:w-auto">
-      {open && <Checklist done={done} count={count} onClose={close} onRun={run} />}
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-2.5 text-left shadow-sm hover:bg-[var(--card-bg)]"
-      >
-        <ProgressRing done={count} total={STEPS.length} />
-        <span className="text-sm font-medium max-xl:hidden">Getting started</span>
-        <span className="ml-auto text-sm text-[var(--muted)] max-xl:ml-0">
-          {count} of {STEPS.length}
-        </span>
-      </button>
+    <div className="mt-1 shrink-0">
+      {open ? (
+        <Checklist done={done} count={count} onCollapse={() => setOpen(false)} onHide={hide} onRun={(step) => requestFromApp(step.request)} />
+      ) : (
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setOpen(true)}
+          className="flex w-full items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left shadow-sm hover:bg-[var(--card-bg)]"
+        >
+          <ProgressRing done={count} total={STEPS.length} />
+          <span className="text-sm font-medium">Getting started</span>
+          <span className="ml-auto text-sm text-[var(--muted)]">
+            {count}/{STEPS.length}
+          </span>
+        </button>
+      )}
     </div>
   );
 }
