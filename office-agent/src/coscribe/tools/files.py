@@ -19,6 +19,7 @@ from typing import Any, Optional
 from ..runtime import tool_metadata
 from ._doc_marker import is_doc
 from ._file_locks import locked_by_path, write_atomically
+from ._office_search import search_office
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._workspace import WorkspaceScope
@@ -600,6 +601,20 @@ def build_file_tools(
         """
         return toolkit.search_files(query=query, path=path, pattern=pattern, regex=regex)
 
+    def search_documents(query: str, path: str = ".", pattern: str = "*") -> dict[str, Any]:
+        """Find text in DOCX, XLSX, PPTX, and PDF by file and location.
+
+        Returns snippets with Word paragraph or table coordinates, Excel sheet and cell,
+        PowerPoint slide, or PDF page. Searches saved Excel values and searchable PDF text.
+        Check skipped and truncated, and narrow the folder or filename pattern if needed.
+
+        Args:
+            query: case-insensitive literal text to find
+            path: file or folder in the workspace or an allowed absolute path
+            pattern: optional filename glob, such as "*.docx", for a folder search
+        """
+        return search_office(toolkit._scope, query, path, pattern)
+
     def write_file(path: str, content: str, overwrite: bool = True) -> dict[str, object]:
         """Write text content to a file under the workspace, creating
         parent directories. An absolute path outside the workspace root is
@@ -724,6 +739,7 @@ def build_file_tools(
         tool_metadata(read_file, risk_category="READ", category="filesystem"),
         tool_metadata(get_file_info, risk_category="READ", category="filesystem"),
         tool_metadata(search_files, risk_category="READ", category="filesystem"),
+        tool_metadata(search_documents, risk_category="READ", category="documents"),
         tool_metadata(write_file, risk_category="WRITE_LOCAL", category="filesystem"),
         tool_metadata(edit_file, risk_category="WRITE_LOCAL", category="filesystem"),
         tool_metadata(edit_file_batch, risk_category="WRITE_LOCAL", category="filesystem"),

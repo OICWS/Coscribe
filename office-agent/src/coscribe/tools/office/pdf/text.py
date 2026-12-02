@@ -7,7 +7,7 @@ from pathlib import Path
 from ..._pdfium import PDFIUM_LOCK as _PDFIUM_LOCK
 
 
-def _pdf_page_texts(
+def pdf_page_texts(
     file_path: Path, start_page: int = 1, end_page: int = 0
 ) -> list[tuple[int, str]]:
     """(1-based page number, text) pairs, via pdfium rather than
