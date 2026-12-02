@@ -272,3 +272,38 @@ def test_each_task_runs_in_a_process_of_its_own_and_one_that_dies_loses_only_its
     assert rows[0]["argv"] == [*argv, "--tasks", "good", "--child"]
     assert rows[1]["status"] == "error" and "137" in rows[1]["error"]
     assert rows[1]["score_fraction"] is None
+
+
+def test_a_docops_check_reads_the_workspace_and_its_own_copy(tmp_path: Path):
+    from evals.external_docops import pointed_copy
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "task_metadata.json").write_text('{"output_path": "/root/submission/a.docx"}')
+    (tests / "test_outputs.py").write_text("META = Path('/tests/task_metadata.json')\n")
+    workspace, copy = tmp_path / "workspace", tmp_path / "copy"
+
+    pointed_copy(tests, copy, workspace)
+
+    meta = json.loads((copy / "task_metadata.json").read_text())
+    assert meta["output_path"] == f"{workspace.as_posix()}/submission/a.docx"
+    assert f"Path('{copy.as_posix()}/task_metadata.json')" in (copy / "test_outputs.py").read_text()
+    assert "/root/" in (tests / "task_metadata.json").read_text()  # the checkout is untouched
+
+
+def test_a_docops_task_passes_only_when_every_check_passes():
+    from evals.external_docops import junit_score
+
+    one_failed = (
+        '<testsuites><testsuite><testcase name="test_exists"/>'
+        '<testcase name="test_style"><failure message="heading not bold">x</failure></testcase>'
+        "</testsuite></testsuites>"
+    )
+    all_passed = '<testsuites><testsuite><testcase name="test_exists"/></testsuite></testsuites>'
+
+    report = junit_score(one_failed)
+
+    assert report["score_fraction"] == 0.0 and report["check_fraction"] == 0.5
+    assert report["failed"] == ["test_style: heading not bold"]
+    assert junit_score(all_passed)["score_fraction"] == 1.0
+    assert junit_score("<testsuites/>")["score_fraction"] == 0.0
