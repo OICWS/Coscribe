@@ -325,7 +325,8 @@ and final deliverable cards remain open.
   `package.json` forces minimatch 11 under electron-builder; drop the override once
   electron-builder requires 11.0.1 or later itself.
 - **tar override** (`docs/log/2026-12-02-tar-override.md`): the desktop `package.json` forces
-  tar 8 under electron-builder and node-gyp; drop it once both require tar 8.0.2 or later.
+  tar 8 under electron-builder and node-gyp, and turns `npmRebuild` off because node-gyp's
+  streaming extract does not work on tar 8; undo both once both require tar 8.0.2 or later.
 - **Scheduled runs:** a run whose turn is cancelled from outside (seen only through a test's time
   limit) is recorded as `completed`, because the turn swallows the cancellation
   (`docs/log/2026-11-15-windows-night-1110.md`). Whether a server shutdown does the same is not

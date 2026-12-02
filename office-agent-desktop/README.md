@@ -140,6 +140,9 @@ and verifies that Settings keeps precedence.
 
 - Node.js 22 or later: the tar that electron-builder uses is forced to 8.x (see the
   `overrides` in `package.json`), which needs it. No Rust toolchain is needed at all.
+- No native Node modules. `build.npmRebuild` is off, because node-gyp, which rebuilds them,
+  streams into `tar.extract()` and tar 8 no longer takes that. A native module needs that
+  override undone first.
 - `office-agent`'s own venv (`office-agent/.venv`) and `uv` on PATH:
   `scripts/stage-sidecar.sh` installs the venv's packages from
   `office-agent/uv.lock`, PyInstaller included, before freezing the sidecar.

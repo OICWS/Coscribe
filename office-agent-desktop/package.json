@@ -30,6 +30,7 @@
   "build": {
     "appId": "com.coscribe.desktop",
     "productName": "Coscribe",
+    "npmRebuild": false,
     "directories": {
       "output": "release"
     },
