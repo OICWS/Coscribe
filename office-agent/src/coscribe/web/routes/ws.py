@@ -41,6 +41,7 @@ async def _start_turn(
 ) -> None:
     if not await _model_ready(session, websocket, state.settings.default_model):
         return
+    await state.wait_for_session_start(session.thread_id)
     # Awaited: a folder connector the person no longer accepts leaves first.
     await state.prepare_workspace_connectors(session)
     asyncio.create_task(
@@ -59,6 +60,7 @@ async def _edit_message(
 ) -> None:
     if not await _model_ready(session, websocket, state.settings.default_model):
         return
+    await state.wait_for_session_start(session.thread_id)
     await state.prepare_workspace_connectors(session)
     # The rerun can wait for an approval that only the receive loop can deliver.
     asyncio.create_task(
@@ -75,6 +77,11 @@ def router(state: AppState) -> APIRouter:
     _track_background = state.track_background
     _prepare_workspace = state.prepare_workspace_connectors
     _write_workspace_sidecar = state.thread_files.write_workspace_sidecar
+
+    async def resume_session(session: ChatSessionLG, websocket: WebSocket) -> None:
+        await state.wait_for_session_start(session.thread_id)
+        session.schedule_inbox_delivery()
+        await session.resume_after_reconnect(websocket)
 
     @router.websocket("/ws/browser")
     async def browser_panel_ws(websocket: WebSocket) -> None:
@@ -163,9 +170,9 @@ def router(state: AppState) -> APIRouter:
         # Written while the person types their first message, so it can carry the brief.
         session._assembly.folder_briefs.refresh(session._assembly.folders())
         try:
+            await _prepare_workspace(session)
             await session.send_state(websocket, with_turn=True)
             await history.send_history(websocket)
-            await _prepare_workspace(session)
             # A pending approval from before a restart or dropped connection
             # doesn't wait for a new user_message to surface -- redeliver it
             # now. Backgrounded (not awaited) for the same reason
@@ -174,8 +181,7 @@ def router(state: AppState) -> APIRouter:
             # below, so awaiting it inline here would deadlock.
             # Tracked, so shutdown stops it before the checkpointer it reads
             # closes.
-            _track_background(asyncio.create_task(session.resume_after_reconnect(websocket)))
-            session.schedule_inbox_delivery()
+            _track_background(asyncio.create_task(resume_session(session, websocket)))
             while True:
                 data = await websocket.receive_json()
                 message_type = data.get("type")

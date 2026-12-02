@@ -520,17 +520,14 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
             session_starts.start(thread_id, scheduler.track_background)
         return sessions[thread_id]
 
-    async def _prepare_workspace(session: ChatSessionLG) -> None:
-        await session_starts.wait(session.thread_id)
-        await connectors.prepare(session)
-
     async def _get_session_async(thread_id: str) -> ChatSessionLG:
         # poll_due_wakes takes an async get_session callback (see its own
         # docstring for why -- runtime_lg can't import ChatSessionLG
         # directly, that would be circular) -- _get_session itself is
         # plain sync, this is just the async wrapper it needs.
         session = _get_session(thread_id)
-        await _prepare_workspace(session)
+        await session_starts.wait(thread_id)
+        await connectors.prepare(session)
         return session
 
     async def _delete_thread_data(thread_id: str) -> bool:
@@ -596,7 +593,8 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         get_session=_get_session,
         get_session_async=_get_session_async,
         session_extra_tools=connectors.session_extra_tools,
-        prepare_workspace_connectors=_prepare_workspace,
+        prepare_workspace_connectors=connectors.prepare,
+        wait_for_session_start=session_starts.wait,
         skills_by_name=_skills_by_name,
         providers_info=lambda: _providers_info(settings),
         connector_tools=connectors.connector_tools,

@@ -34,6 +34,7 @@ class AppState:
     get_session_async: Callable[[str], Coroutine[Any, Any, ChatSessionLG]]
     session_extra_tools: Callable[..., list[Any]]
     prepare_workspace_connectors: Callable[[ChatSessionLG], Coroutine[Any, Any, None]]
+    wait_for_session_start: Callable[[str], Coroutine[Any, Any, None]]
     skills_by_name: Callable[[], dict[str, SkillInfo]]
     providers_info: Callable[..., dict[str, Any]]
     connector_tools: Callable[[str], list[dict[str, Any]]]
