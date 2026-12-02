@@ -35,7 +35,8 @@ To build it yourself, see [`office-agent-desktop/`](office-agent-desktop/).
   Every file is rendered and the pages are checked, so the model sees what it made
   rather than guessing. Microsoft Office or WPS on your machine draws the previews;
   LibreOffice is optional. Word pages, Excel sheets and slides open read-only beside
-  the conversation.
+  the conversation. An existing PDF can be changed too: pages added, removed or moved,
+  page numbers redone, its title and author kept.
 - **Artifacts beside the chat.** Docs, slide decks, designs (a canvas of boards you
   present or export as PNG) and data dashboards open in a panel next to the
   conversation, where you edit them, and are all listed on the Artifacts page.

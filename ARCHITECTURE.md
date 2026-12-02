@@ -38,7 +38,7 @@ tools, and repeat work on a schedule. It needs only a model API key.
   `components.toml`, and the rest of the app uses it only through its `index.ts`
   (`scripts/ratchet.py` counts any other import).
 - **Runtime.** `coscribe.runtime_lg`, on LangChain/LangGraph: one
-  coordinator agent per conversation with ~100 built-in tools, plus
+  coordinator agent per conversation with ~130 built-in tools, plus
   middleware for approvals, tool deferral, auto-compaction (with older
   tool results cleared from each request from half that size), and notes
   the user adds mid-turn. It replaced a
@@ -142,7 +142,7 @@ import allow/deny lists: they are easy to bypass and only look like safety.
 The MCP servers for docx/xlsx/pptx/pdf were small personal projects; running
 one means an unaudited process reading and writing the user's files. The
 built-in tools use maintained libraries (`python-docx`, `openpyxl`,
-`python-pptx`, `pdfplumber`, `reportlab`) and keep each feature narrow
+`python-pptx`, `pdfplumber`, `pypdf`, `reportlab`) and keep each feature narrow
 enough to be reliable:
 
 - Native, editable charts only through the libraries' own chart APIs

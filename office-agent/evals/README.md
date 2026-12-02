@@ -377,6 +377,10 @@ python -m evals.external --bench spreadsheetbench --data <spreadsheetbench_verif
   LibreOffice recalculates it as the benchmark does, and its `compare_workbooks` checks the
   answer range against the golden file (1 or 0).
 
+Each task runs in a process of its own, `--jobs` of them at a time (2 by default), because the
+agent's memory grows by about 1 GB a task; a task whose process dies is an error row and the
+run goes on.
+
 **Development and held-out tasks** (`external_splits.json`, frozen 2026-11-27): `--tasks dev` or
 `--tasks held`. A fix is developed and checked on dev tasks only, rerunning just the ones it can
 reach, with the same model, effort and verifier as the baseline. A task whose trace, reference
