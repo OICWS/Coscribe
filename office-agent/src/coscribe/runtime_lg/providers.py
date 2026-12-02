@@ -8,10 +8,6 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from pydantic import SecretStr
 
 
-class UnsupportedProviderError(ValueError):
-    """The selected provider has no runtime connection."""
-
-
 def resolve_chat_model(
     model: str, custom_providers: dict[str, dict[str, str]] | None = None
 ) -> Any:
@@ -98,7 +94,7 @@ def resolve_chat_model(
 
         return ChatOpenAI(model=model_name)
 
-    raise UnsupportedProviderError(f"Unsupported provider {provider_key!r}.")
+    raise ValueError(f"Unsupported provider {provider_key!r}.")
 
 
 def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:

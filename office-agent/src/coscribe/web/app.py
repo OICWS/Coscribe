@@ -52,7 +52,6 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import uvicorn
 from dotenv import dotenv_values, load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, WebSocketException
 from fastapi.responses import Response
@@ -77,7 +76,6 @@ from ..runtime import (
     prepare_env,
     resolve_env_keyring_refs,
     resolve_secret,
-    run_hook,
 )
 from ..runtime import (
     dotenv_path as _dotenv_path,
@@ -113,6 +111,8 @@ from .provider_catalog import (
 from .routes import include_routers
 from .routes.shared import _mask, _read_providers_raw
 from .scheduler import Scheduler
+from .session_start import SessionStartHooks
+from .startup_recovery import StartupConfigError, serve_with_recovery
 from .state import AppState
 from .thread_files import ThreadFiles
 
@@ -275,46 +275,51 @@ def _make_lifespan(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         remove_stale_code_sidecars(settings.state_dir)
-        # icacls on a large folder takes a while, and nothing waits on it.
-        sweep = asyncio.create_task(asyncio.to_thread(sweep_unused_folder_grants, settings))
         async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
-            checkpointer_holder["checkpointer"] = checkpointer
-            await migrate_to_environments(settings, checkpointer)
-            mcp_connect_task = await _start_mcp_connect(settings, mcp_oauth, connectors)
-            interrupted = reconcile_interrupted_runs(settings.state_dir)
-            if interrupted:
-                logging.getLogger(__name__).warning(
-                    "Marked %d scheduled run(s) as failed -- still running at startup, "
-                    "left over from a previous process that didn't shut down cleanly.",
-                    interrupted,
-                )
-            swept = await scheduler.sweep_orphaned_run_threads()
-            if swept:
-                logging.getLogger(__name__).info(
-                    "Deleted %d scheduled-run conversation(s) whose task or run record is gone.",
-                    swept,
-                )
-            await scheduler.start()
-            yield
-            await scheduler.stop()
-            if mcp_connect_task is not None and not mcp_connect_task.done():
-                mcp_connect_task.cancel()
-                try:
-                    await mcp_connect_task
-                except (asyncio.CancelledError, Exception):
-                    pass
-            # Each connection now owns a real, persistent subprocess (see
-            # runtime_lg/mcp.py's module docstring) -- close them all here
-            # rather than letting them leak past this process's own
-            # shutdown (a lingering Playwright browser, most visibly).
-            for connection in connectors.connections.values():
-                await connection.close()
-            await connectors.workspaces.close()
-            for task in list(connectors.sign_in_tasks):
-                task.cancel()
-            await app_callback.stop()
-            await shutdown_code_services()
-            await asyncio.gather(sweep, return_exceptions=True)
+            mcp_connect_task: asyncio.Task[Any] | None = None
+            sweep: asyncio.Task[Any] | None = None
+            try:
+                checkpointer_holder["checkpointer"] = checkpointer
+                await migrate_to_environments(settings, checkpointer)
+                mcp_connect_task = await _start_mcp_connect(settings, mcp_oauth, connectors)
+                interrupted = reconcile_interrupted_runs(settings.state_dir)
+                if interrupted:
+                    logging.getLogger(__name__).warning(
+                        "Marked %d scheduled run(s) as failed -- still running at startup, "
+                        "left over from a previous process that didn't shut down cleanly.",
+                        interrupted,
+                    )
+                swept = await scheduler.sweep_orphaned_run_threads()
+                if swept:
+                    logging.getLogger(__name__).info(
+                        "Deleted %d scheduled-run conversation(s) without a task or run record.",
+                        swept,
+                    )
+                await scheduler.start()
+                # This cleanup is independent of whether the app can start.
+                sweep = asyncio.create_task(asyncio.to_thread(sweep_unused_folder_grants, settings))
+                yield
+            finally:
+                await scheduler.stop()
+                if mcp_connect_task is not None and not mcp_connect_task.done():
+                    mcp_connect_task.cancel()
+                    try:
+                        await mcp_connect_task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+                # Each connection now owns a real, persistent subprocess (see
+                # runtime_lg/mcp.py's module docstring) -- close them all here
+                # rather than letting them leak past this process's own
+                # shutdown (a lingering Playwright browser, most visibly).
+                for connection in connectors.connections.values():
+                    await connection.close()
+                await connectors.workspaces.close()
+                for task in list(connectors.sign_in_tasks):
+                    task.cancel()
+                await app_callback.stop()
+                await shutdown_code_services()
+                if sweep is not None:
+                    await asyncio.gather(sweep, return_exceptions=True)
 
     return lifespan
 
@@ -372,6 +377,25 @@ async def _valid_thread_path(connection: HTTPConnection) -> None:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _startup_configuration(
+    settings: Settings,
+) -> tuple[dict[str, list[str]], dict[str, dict[str, str]]]:
+    hooks_config: dict[str, list[str]] = empty_hooks_config()
+    if settings.hooks_config_path is not None:
+        try:
+            hooks_config = load_hooks_config(settings.hooks_config_path)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            raise StartupConfigError("The hooks configuration could not be read.") from exc
+
+    custom_providers: dict[str, dict[str, str]] = {}
+    if settings.providers_config_path is not None:
+        try:
+            custom_providers = load_custom_providers(settings.providers_config_path)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            raise StartupConfigError("The model provider configuration could not be read.") from exc
+    return hooks_config, custom_providers
+
+
 def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # Same reasoning as create_app: each provider SDK's own os.getenv() call
     # needs unprefixed keys in the real process environment, which Settings'
@@ -392,13 +416,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     resolve_env_keyring_refs()
     settings = settings or Settings(_env_file=dotenv_path)  # type: ignore[call-arg]
 
-    hooks_config: dict[str, list[str]] = empty_hooks_config()
-    if settings.hooks_config_path is not None:
-        hooks_config = load_hooks_config(settings.hooks_config_path)
-
-    custom_providers: dict[str, dict[str, str]] = {}
-    if settings.providers_config_path is not None:
-        custom_providers = load_custom_providers(settings.providers_config_path)
+    hooks_config, custom_providers = _startup_configuration(settings)
     # Only used for its get_context_window() heuristic (see session.py) --
     # the old runtime's LLMClient.complete()/complete_stream() are never
     # called from this app, resolve_chat_model's LangChain models are. Kept
@@ -406,12 +424,13 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # in add_provider/remove_provider below (same calls web/app.py's client
     # already gets), even though the *chat* model for a new session is
     # resolved fresh from disk instead -- see _get_session below.
-    context_window_client = LLMClient(custom_providers=custom_providers)
+    context_window_client = LLMClient(custom_providers=custom_providers, live_context=False)
 
     checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
 
     sessions: dict[str, ChatSessionLG] = {}
+    session_starts = SessionStartHooks(hooks_config["SessionStart"])
     meta_store = ThreadMetaStore(settings.state_dir)
     # Set once the lifespan context is entered -- plain mutable holders
     # rather than module/globals, since create_app_lg() may be called more
@@ -481,13 +500,6 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
                 if settings.providers_config_path is not None
                 else {}
             )
-            session_start_payload = {
-                "event": "SessionStart",
-                "agent_name": "coordinator",
-                "thread_id": thread_id,
-            }
-            for command in hooks_config["SessionStart"]:
-                run_hook(command, session_start_payload)
             folders = thread_files.resolve_folders(thread_id)
             root = folders[0] if folders else settings.workspace_root
             sessions[thread_id] = ChatSessionLG(
@@ -505,7 +517,12 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
                 configured_models=lambda: _configured_models(settings),
                 connector_directory=connector_directory,
             )
+            session_starts.start(thread_id, scheduler.track_background)
         return sessions[thread_id]
+
+    async def _prepare_workspace(session: ChatSessionLG) -> None:
+        await session_starts.wait(session.thread_id)
+        await connectors.prepare(session)
 
     async def _get_session_async(thread_id: str) -> ChatSessionLG:
         # poll_due_wakes takes an async get_session callback (see its own
@@ -513,7 +530,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         # directly, that would be circular) -- _get_session itself is
         # plain sync, this is just the async wrapper it needs.
         session = _get_session(thread_id)
-        await connectors.prepare(session)
+        await _prepare_workspace(session)
         return session
 
     async def _delete_thread_data(thread_id: str) -> bool:
@@ -579,7 +596,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         get_session=_get_session,
         get_session_async=_get_session_async,
         session_extra_tools=connectors.session_extra_tools,
-        prepare_workspace_connectors=connectors.prepare,
+        prepare_workspace_connectors=_prepare_workspace,
         skills_by_name=_skills_by_name,
         providers_info=lambda: _providers_info(settings),
         connector_tools=connectors.connector_tools,
@@ -695,14 +712,12 @@ def _exit_when_orphaned() -> None:
 
 
 async def _run_web_server(host: str, port: int) -> None:
-    """Serves the app; with no provider yet it starts anyway and the person adds one in
-    Settings > Providers."""
-    settings = Settings(_env_file=prepare_env())  # type: ignore[call-arg]
-    logging.basicConfig(level=settings.log_level)
-    # No access log: it would print the launch token a WebSocket carries in its URL.
-    await uvicorn.Server(
-        uvicorn.Config(create_app_lg(settings), host=host, port=port, access_log=False)
-    ).serve()
+    def configured_app() -> FastAPI:
+        settings = Settings(_env_file=prepare_env())  # type: ignore[call-arg]
+        logging.basicConfig(level=settings.log_level)
+        return create_app_lg(settings)
+
+    await serve_with_recovery(configured_app, host, port)
 
 
 def main() -> None:

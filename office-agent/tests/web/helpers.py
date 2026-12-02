@@ -389,7 +389,7 @@ def _client_lg(
     monkeypatch.setattr(
         web_app,
         "LLMClient",
-        lambda custom_providers=None: _FakeContextWindowClient(),
+        lambda **_kwargs: _FakeContextWindowClient(),
     )
     app = create_app_lg(_settings(tmp_path, **settings_overrides))
     # Unlike test_web.py's plain TestClient(app), this app's lifespan does

@@ -49,6 +49,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.messages.ai import UsageMetadata
 from langchain_core.tools import BaseTool
 from langgraph.constants import TAG_NOSTREAM
+from openai import OpenAIError
 
 from ..config import Settings
 from ..coordinator import build_coordinator_agent, conversation_context
@@ -65,7 +66,6 @@ from ..runtime_lg import (
     ExecPolicy,
     SilentSocket,
     SubAgentHost,
-    UnsupportedProviderError,
     Verdict,
     artifact_note,
     context_note,
@@ -343,8 +343,8 @@ class ChatSessionLG(PermissionModes):
     def _initial_conversation_model(self) -> tuple[Any, _EffortFit]:
         try:
             return self._conversation_model(self._model_string, self._effort)
-        except UnsupportedProviderError as exc:
-            logger.warning("Opening conversation without its default model: %s", exc)
+        except (ValueError, OpenAIError) as exc:
+            logger.warning("Opening without the default model (%s)", type(exc).__name__)
             self._model_string = ""
             return self._conversation_model("", self._effort)
 

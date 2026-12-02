@@ -41,12 +41,7 @@ from .messages import (
     strip_mode_note,
     tool_result_value,
 )
-from .providers import (
-    UnsupportedProviderError,
-    for_conversation,
-    keeps_tool_list_fixed,
-    resolve_chat_model,
-)
+from .providers import for_conversation, keeps_tool_list_fixed, resolve_chat_model
 from .scheduled_tasks import (
     continue_workflow_run,
     execute_run,
@@ -141,7 +136,6 @@ __all__ = [
     "for_conversation",
     "keeps_tool_list_fixed",
     "resolve_chat_model",
-    "UnsupportedProviderError",
     "subagent_report",
     "review_action",
     "serialize_history_for_ws_lg",

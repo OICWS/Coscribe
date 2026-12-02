@@ -26,7 +26,7 @@ Shared workspace sessions and conversation files (#1188) are in review. Next, cl
 output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
 
-Verify a packaged Windows launch with a missing default provider (#1193).
+Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 
 ## Next, in order
 

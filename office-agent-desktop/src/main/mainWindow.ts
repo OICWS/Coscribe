@@ -21,7 +21,7 @@
  * from "still starting," 180s timeout.
  */
 
-import { BrowserWindow, app } from "electron";
+import { BrowserWindow, app, dialog } from "electron";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { splashPagePath } from "./paths";
@@ -89,12 +89,26 @@ function sleep(ms: number): Promise<void> {
  * permanently -- blank page, one line of native error text, exactly
  * what was reported -- even though the sidecar itself was fine a moment
  * later and nothing was ever going to navigate again. */
+async function navigateUntil(win: BrowserWindow, url: string, deadline: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      win.loadURL(url),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Startup navigation timed out")), Math.max(0, deadline - Date.now()));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function waitForSidecarThenNavigate(win: BrowserWindow, port: number): Promise<void> {
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
   for (;;) {
     if (await portIsOpen(port)) {
       try {
-        await win.loadURL(`http://127.0.0.1:${port}/`);
+        await navigateUntil(win, `http://127.0.0.1:${port}/`, deadline);
         // The splash page stays behind in history otherwise, one Back
         // away from the app.
         win.webContents.navigationHistory.clear();
@@ -111,7 +125,9 @@ async function waitForSidecarThenNavigate(win: BrowserWindow, port: number): Pro
     if (exited || timedOut) {
       const reason = exited ? "exited" : "timeout";
       if (!win.isDestroyed()) {
-        win.webContents.send("sidecar-status", reason);
+        win.webContents.stop();
+        await win.loadFile(splashPagePath());
+        if (!win.isDestroyed()) win.webContents.send("sidecar-status", reason);
       }
       return;
     }
@@ -135,8 +151,12 @@ export function createMainWindow(port: number, preloadPath: string): BrowserWind
     },
   });
 
-  void mainWindow.loadFile(splashPagePath());
-  void waitForSidecarThenNavigate(mainWindow, port);
+  const win = mainWindow;
+  void win.loadFile(splashPagePath())
+    .then(() => waitForSidecarThenNavigate(win, port))
+    .catch(() => {
+      if (!win.isDestroyed()) dialog.showErrorBox("Coscribe couldn't start", "Quit Coscribe and reopen it.");
+    });
 
   // Links in the app's pages open in a browser tab, never in (or over) the
   // app window itself.

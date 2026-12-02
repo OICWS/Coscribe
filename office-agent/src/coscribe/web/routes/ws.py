@@ -163,9 +163,9 @@ def router(state: AppState) -> APIRouter:
         # Written while the person types their first message, so it can carry the brief.
         session._assembly.folder_briefs.refresh(session._assembly.folders())
         try:
-            await _prepare_workspace(session)
             await session.send_state(websocket, with_turn=True)
             await history.send_history(websocket)
+            await _prepare_workspace(session)
             # A pending approval from before a restart or dropped connection
             # doesn't wait for a new user_message to surface -- redeliver it
             # now. Backgrounded (not awaited) for the same reason

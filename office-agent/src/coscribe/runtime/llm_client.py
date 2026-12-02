@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 
+from .models import model_info
+
 
 def _gemini_context_window(model: str) -> int:
     """The model's real max input-token limit, straight from the Gemini Developer API."""
@@ -52,12 +54,18 @@ _DEFAULT_CONTEXT_WINDOW = 128_000
 
 
 class LLMClient:
-    def __init__(self, custom_providers: dict[str, dict[str, str]] | None = None) -> None:
+    def __init__(
+        self,
+        custom_providers: dict[str, dict[str, str]] | None = None,
+        *,
+        live_context: bool = True,
+    ) -> None:
         """`custom_providers` is a {name: {"base_url", "api_key"}} map of user-added
         OpenAI-compatible providers (see runtime/provider_config.py). They have no live
         lookup, so only their names matter here: a custom provider named like a built-in
         one (say "gemini") is not asked the built-in's API."""
         self._custom_providers = custom_providers or {}
+        self._live_context = live_context
 
     def register_custom_provider(self, name: str, config: dict[str, str]) -> None:
         """Called by web/app.py's POST /api/providers right after it persists the entry."""
@@ -77,13 +85,22 @@ class LLMClient:
         """
         provider_key, _, model_name = model.partition(":")
         live_lookup = (
-            None if provider_key in self._custom_providers else _LIVE_LOOKUPS.get(provider_key)
+            _LIVE_LOOKUPS.get(provider_key)
+            if self._live_context and provider_key not in self._custom_providers
+            else None
         )
         if live_lookup is not None:
             try:
                 return live_lookup(model_name)
             except Exception:  # noqa: BLE001 -- any failure just falls through to the estimate
                 pass
+        if not self._live_context and model_name:
+            custom = self._custom_providers.get(provider_key, {})
+            info = model_info(
+                model_name, provider=provider_key, base_url=custom.get("base_url", "")
+            )
+            if info is not None and info.context:
+                return info.context
         lowered = model.lower()
         for needle, size in _FALLBACK_CONTEXT_WINDOWS:
             if needle in lowered:
