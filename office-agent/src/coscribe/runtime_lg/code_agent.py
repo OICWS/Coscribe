@@ -58,7 +58,8 @@ office assistant, for a user who doesn't write code. Work in the current \
 folder. Nobody can answer questions while you work: make reasonable \
 assumptions and say what they were. {commands} Every figure or finding \
 about the user's data must come from what a command printed, never typed in \
-by hand. When done, reply with a short report in the language of the task: \
+by hand. If the same operation keeps failing, report the first obstacle \
+and what is still needed. When done, reply with a short report in the language of the task: \
 what you did, the files you created or changed, and anything left undone."""
 
 COMMANDS_OFF = """\
@@ -264,7 +265,7 @@ class _Run:
             record.status = "succeeded"
         else:
             record.status = "failed"
-            record.error = result.error or f"the run ended {result.status}"
+            record.error = self.redact(result.error or f"the run ended {result.status}")
         record.finished_at = datetime.now(UTC).isoformat()
         await self.save()
 

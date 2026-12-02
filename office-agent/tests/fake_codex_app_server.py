@@ -233,6 +233,29 @@ def run_turn(thread_id: str, turn_id: str, prompt: str, cwd: str) -> None:
         _interrupted[turn_id].wait()
         complete(thread_id, turn_id, "interrupted")
         return
+    elif scenario == "failedreads":
+        for i in range(4):
+            item = {
+                "type": "commandExecution",
+                "id": f"read-{i}",
+                "command": f"Get-Content 明细.csv -TotalCount {i + 1}",
+            }
+            notify("item/started", {**base, "item": {**item, "status": "inProgress"}})
+            notify(
+                "item/completed",
+                {
+                    **base,
+                    "item": {
+                        **item,
+                        "status": "failed",
+                        "exitCode": 1,
+                        "aggregatedOutput": "Could not read the CSV" if i == 0 else "Retry failed",
+                    },
+                },
+            )
+        _interrupted[turn_id].wait()
+        complete(thread_id, turn_id, "interrupted")
+        return
     elif scenario == "slowcmd":
         item = {"type": "commandExecution", "id": "call-slow", "command": "sleep 1.5"}
         notify("item/started", {**base, "item": {**item, "status": "inProgress"}})

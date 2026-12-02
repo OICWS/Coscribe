@@ -26,6 +26,9 @@ Shared workspace sessions and conversation files (#1188) are in review. Next, cl
 output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
 
+Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
+ordinary subagent retry coverage. The Code command failure limit is in review.
+
 ## Next, in order
 
 1. **A more agentic coscribe, measured** (#819), each step scored by `office-agent/evals/agentic/`.
