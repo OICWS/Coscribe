@@ -113,8 +113,8 @@ This run and its file previews in the Windows desktop app.
 ## Open, smaller
 
 - **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). A tool's id
-  stays fixed; the title a person reads comes from one table, `coscribe/tool_titles.py`, which a
-  plugin's MCP `title` reuses. Shipped: Search documents and the table. Next, in order:
+  stays fixed; the title a person reads (PascalCase, in Claude Code's style) comes from one table,
+  `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table. Next, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
   shape: file, location, evidence, fix) that open the preview at the cited place; the final
   deliverables shown together at the end of a task; opening a search match at its location.

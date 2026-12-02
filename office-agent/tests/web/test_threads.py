@@ -134,9 +134,9 @@ def test_every_builtin_tool_has_a_title_apart_from_its_id(
     untitled = sorted(n for n in names if n not in TOOL_TITLES)
     assert untitled == [], f"add these tools to coscribe/tool_titles.py: {untitled}"
     titles = {t["name"]: t["title"] for t in tools}
-    assert titles["read_xlsx"] == "Read spreadsheet"
-    assert titles["list_files"] == "Find files"
-    assert titles["search_documents"] == "Search documents"
+    assert titles["read_xlsx"] == "ReadSpreadsheet"
+    assert titles["list_files"] == "FindFiles"
+    assert titles["search_documents"] == "SearchDocuments"
 
 
 def test_get_tools_lists_builtin_tools_with_metadata(

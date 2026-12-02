@@ -4,7 +4,6 @@ from pathlib import Path
 
 from coscribe.tool_titles import TOOL_TITLES, tool_title
 
-_PROPER = r"Word|PowerPoint|Excel|PDF|XML|Python|Node|Code"
 _SCRIPT = Path(__file__).parents[1] / "scripts" / "gen_tool_titles.py"
 
 
@@ -23,19 +22,21 @@ def test_the_checked_in_ui_titles_match_the_table() -> None:
     )
 
 
-def test_a_title_is_a_short_phrase_in_sentence_case() -> None:
+def test_a_title_is_one_pascal_case_word() -> None:
     for name, title in TOOL_TITLES.items():
-        assert title == title.strip() and title[0].isupper(), name
-        assert not title.endswith("."), name
-        assert len(title.split()) <= 5, name
-        assert "_" not in title, name
-        # Only proper nouns and file kinds keep a capital after the first word.
-        for word in title.split()[1:]:
-            assert word.islower() or re.fullmatch(_PROPER, word), f"{name}: {title}"
+        assert re.fullmatch(r"(?:[A-Z][a-z0-9]*)+", title), f"{name}: {title}"
+        assert len(re.findall(r"[A-Z]", title)) <= 4, f"{name}: {title}"
+
+
+def test_two_tools_share_a_title_only_where_they_do_the_same() -> None:
+    by_title: dict[str, list[str]] = {}
+    for name, title in TOOL_TITLES.items():
+        by_title.setdefault(title, []).append(name)
+    assert {t: n for t, n in by_title.items() if len(n) > 1} == {}
 
 
 def test_an_unknown_tool_is_spelled_out_from_its_id() -> None:
-    assert tool_title("read_xlsx") == "Read spreadsheet"
+    assert tool_title("read_xlsx") == "ReadSpreadsheet"
     assert tool_title("gmail_search_messages") == "Gmail search messages"
     assert tool_title("edit_xlsx_cells") == "Edit Excel cells"
     assert tool_title("") == ""

@@ -3,8 +3,8 @@ import { connectorToolLabel, toolLabel } from "./toolLabels";
 
 describe("toolLabel", () => {
   it("uses a built-in tool's title", () => {
-    expect(toolLabel("read_xlsx")).toBe("Read spreadsheet");
-    expect(toolLabel("list_files")).toBe("Find files");
+    expect(toolLabel("read_xlsx")).toBe("ReadSpreadsheet");
+    expect(toolLabel("list_files")).toBe("FindFiles");
   });
 
   it("spells out any other id", () => {
