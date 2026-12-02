@@ -184,3 +184,26 @@ def test_a_soft_edged_line_and_a_slanted_curve_are_read_at_their_drawn_width(
     )
     assert line[0] == [100, 599] and abs(line[1] - 3) <= 0.4, line
     assert curve[0] == [399, 150] and abs(curve[1] - 3) <= 0.5, curve
+
+
+def test_boxes_a_diagram_repeats_come_back_in_one_style(tmp_path: Path) -> None:
+    # Five step boxes drawn smooth (four times over, then shrunk); one reads a shade off and a
+    # little thinner, as one copy often does.
+    big = Image.new("RGB", (5120, 2880), "#FDFCFC")
+    draw = ImageDraw.Draw(big)
+    for i in range(5):
+        odd = i == 2
+        draw.rounded_rectangle(
+            (80 + 1000 * i, 1200, 840 + 1000 * i, 1880),
+            radius=32,
+            fill="#F3F6FA",
+            outline="#7EB3D9" if odd else "#8BBAD9",
+            width=6 if odd else 8,
+        )
+    big.resize((1280, 720), Image.Resampling.BOX).save(tmp_path / "steps.png")
+
+    report = measure_picture(tmp_path / "steps.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Boxes")))
+    styles = {line.split(" fill ")[1] for line in report[start + 1 : start + 6]}
+    assert len(styles) == 1, styles

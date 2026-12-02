@@ -25,6 +25,7 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from .picture_alike import alike
 from .picture_dashes import dashed_boxes
 from .picture_strokes import stroke_width
 
@@ -178,6 +179,7 @@ def measured(path: Path, page_width: float, page_height: float) -> Measured:
     if ground is not None:
         others += _faint(smooth, even, ground, background)
     boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
+    boxes, ellipses = alike(boxes), alike(ellipses)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
     texts, strokes, found = _text_lines(picture, pixels, shapes, background)
     # A dashed box's pale fill can be found as a box of its own: it is the same box.
