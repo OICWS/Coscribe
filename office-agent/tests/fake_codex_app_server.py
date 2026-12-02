@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 _write_lock = threading.Lock()
+_state_lock = threading.Lock()
 _replies: dict[Any, dict[str, Any]] = {}
 _reply_ready = threading.Condition()
 _interrupted: dict[str, threading.Event] = {}
@@ -65,10 +66,11 @@ def _keep(thread_id: str) -> None:
     path = _kept_path()
     if path is None:
         return
-    kept = _kept()
-    kept[thread_id] = [_threads[thread_id], _turns[thread_id]]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(kept), encoding="utf-8")
+    with _state_lock:
+        kept = _kept()
+        kept[thread_id] = [_threads[thread_id], _turns[thread_id]]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(kept), encoding="utf-8")
 
 
 def send(message: dict[str, Any]) -> None:
@@ -273,7 +275,8 @@ def handle(request: dict[str, Any]) -> None:
         send({"id": request_id, "result": {"thread": {"id": thread_id}}})
     elif method == "thread/resume":
         thread_id = params["threadId"]
-        kept = _kept().get(thread_id)
+        with _state_lock:
+            kept = _kept().get(thread_id)
         if thread_id not in _turns and kept is None:
             message_text = f"no rollout found for thread id {thread_id}"
             send({"id": request_id, "error": {"code": -32600, "message": message_text}})

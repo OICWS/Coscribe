@@ -115,11 +115,16 @@ class _Service:
 @pytest.fixture
 async def codex(tmp_path: Path) -> Any:
     def spec() -> LaunchSpec:
+        home = tmp_path / "codex-home"
         return LaunchSpec(
             argv=(sys.executable, str(FAKE)),
-            env={**os.environ, "FAKE_CODEX_LOG": str(tmp_path / "requests.jsonl")},
+            env={
+                **os.environ,
+                "CODEX_HOME": str(home),
+                "FAKE_CODEX_LOG": str(tmp_path / "requests.jsonl"),
+            },
             config="",
-            home=tmp_path / "codex-home",
+            home=home,
             log_path=tmp_path / "app-server.log",
         )
 
