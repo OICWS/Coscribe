@@ -224,10 +224,6 @@ function App() {
     setThreads((prev) => prev?.map((t) => (t.thread_id === id ? { ...t, preview: title } : t)) ?? prev);
   }, []);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
-  // Actions queued by runOrQueueSend below while state.historyReceived is
-  // still false -- see its own comment, and historyReceived's in
-  // reducer.ts, for why a locally-echoed user bubble can't be dispatched
-  // before this connection's own "history" event has landed.
   const pendingLocalSendsRef = useRef<(() => void)[]>([]);
 
   // Global "?" to open the shortcuts help, same "ignore while typing"
@@ -386,10 +382,7 @@ function App() {
     else pendingLocalSendsRef.current.push(run);
   };
 
-  // Refetched whenever a turn finishes (turnTick, same signal
-  // RunPanel's refreshKey uses), not just on mount -- a brand-new thread
-  // has no ThreadSummary/preview yet until its first turn completes, so
-  // the header label below needs this to pick that up once it exists.
+  // A new conversation's summary and title become available after its first turn.
   useEffect(() => {
     refreshThreads();
   }, [state.turnTick, refreshThreads]);
