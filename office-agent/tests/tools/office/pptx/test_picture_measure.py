@@ -207,3 +207,19 @@ def test_boxes_a_diagram_repeats_come_back_in_one_style(tmp_path: Path) -> None:
     start = report.index(next(line for line in report if line.startswith("Boxes")))
     styles = {line.split(" fill ")[1] for line in report[start + 1 : start + 6]}
     assert len(styles) == 1, styles
+
+
+def test_a_short_dashed_label_box_is_found_from_two_dashes_at_each_end(tmp_path: Path) -> None:
+    # A one-line callout in a dashed box 50 px tall: each end holds only two dashes.
+    picture = Image.new("RGB", (1280, 720), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    _dashed_box(draw, (400, 300, 640, 350), "#1B5AA8")
+    draw.text((440, 312), "Signal capture", fill="#1B2B44", font=ImageFont.load_default(size=22))
+    picture.save(tmp_path / "callout.png")
+
+    report = measure_picture(tmp_path / "callout.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Dashed boxes")))
+    x, y, width, height = _numbers(report[start + 1])[:4]
+    assert abs(x - 400) <= 2 and abs(y - 300) <= 2 and abs(width - 240) <= 3
+    assert abs(height - 50) <= 3 and "fill none" in report[start + 1]

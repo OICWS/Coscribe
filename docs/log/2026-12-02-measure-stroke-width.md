@@ -16,6 +16,9 @@ lines at 3.4 pt where the task checks 1.5 to 3 pt (and 1.5 to 2.5 pt for the leg
   style most of them share: median fill, border colour, border width and corner
   (`picture_alike.py`). In 055 one of the five step boxes read #7EB3D9 at 1 px where the others
   read about #8BBAD9 at 2 px; the agent copied it and the box failed the colour check.
+- A dashed box one line of text tall is found: its ends need only two dashes between the
+  rounded corners when a pair of long dashed rows bounds it. 053's three dashed callout boxes
+  were not listed at all, and the agent drew them with a white fill where the task checks none.
 
 ## Not verified
 

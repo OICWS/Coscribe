@@ -19,6 +19,7 @@ Colour = tuple[int, int, int]
 _DASH_THICK = 5
 _DASH_LONG = 18
 _DASH_COUNT = 5
+_END_COUNT = 2
 _DASH_BREAK = 100
 # Colours further apart than this (largest channel difference) are different colours.
 _DIFFERENT = 40
@@ -53,7 +54,7 @@ def _ink_colour(chain: Sequence[Mark], pixels: Any) -> Colour:
     return int(red), int(green), int(blue)
 
 
-def _dashes(marks: Sequence[M], across: bool, pixels: Any) -> list[list[M]]:
+def _dashes(marks: Sequence[M], across: bool, pixels: Any, count: int) -> list[list[M]]:
     """Runs of short dashes in a row (across) or a column, each a side of a dashed outline."""
 
     def along(m: Mark) -> tuple[int, int]:
@@ -82,7 +83,7 @@ def _dashes(marks: Sequence[M], across: bool, pixels: Any) -> list[list[M]]:
                 break
         else:
             chains.append([mark])
-    chains = [c for c in chains if len(c) >= _DASH_COUNT]
+    chains = [c for c in chains if len(c) >= count]
     # A side crossed by an arrow or a label breaks into pieces on one line: join them back.
     joined: list[list[M]] = []
     for chain in sorted(chains, key=lambda c: along(c[0])[0]):
@@ -106,7 +107,10 @@ def dashed_boxes(
     """Outlines drawn in dashes: a row of dashes above one below it of the same reach, with a
     column of dashes down at least one end. Each dash is a mark of its own, so without this
     a dashed side is listed as a line of tiny text and the box (and its pale fill) not at all."""
-    rows, columns = _dashes(marks, True, pixels), _dashes(marks, False, pixels)
+    # A short box's ends hold only two or three dashes between its rounded corners; they are
+    # taken only beside a pair of long rows.
+    rows = _dashes(marks, True, pixels, _DASH_COUNT)
+    columns = _dashes(marks, False, pixels, _END_COUNT)
 
     def span(chain: Sequence[Mark]) -> Span:
         return Span(
