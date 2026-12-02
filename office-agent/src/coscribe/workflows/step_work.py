@@ -88,12 +88,12 @@ class StepRecord:
     # what for: conversation.wire's WorkflowPause.
     pause: dict[str, Any] | None = None
 
+    # Saved with the run so file history survives changes to the workflow.
     file_activity: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         record = asdict(self)
-        if not self.file_activity:
-            record.pop("file_activity")
+        record.pop("file_activity")
         return record
 
 

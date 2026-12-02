@@ -212,9 +212,9 @@ async def _run_workflow(
         if ctx.budget is not None:
             ctx.budget.count(record)
         data = record.to_dict()
-        store.record_step(trigger.trigger_id, run.run_id, data)
-        live = {k: v for k, v in data.items() if k != "file_activity"}
-        await socket.send_json({"type": "workflow_step", "run_id": run.run_id, "record": live})
+        saved = {**data, "file_activity": record.file_activity} if record.file_activity else data
+        store.record_step(trigger.trigger_id, run.run_id, saved)
+        await socket.send_json({"type": "workflow_step", "run_id": run.run_id, "record": data})
 
     ctx = session.workflow_context(trigger.model)
     # A run may stop for an answer; a test in a conversation just fails.
