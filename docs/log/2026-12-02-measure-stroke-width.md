@@ -13,9 +13,11 @@ lines at 3.4 pt where the task checks 1.5 to 3 pt (and 1.5 to 2.5 pt for the leg
   inside the old count missed reads at its full width.
 - Box borders and dashed outlines are measured as before.
 - Boxes and ellipses a picture repeats (three or more of one size and fill) are listed in the
-  style most of them share: median fill, border colour, border width and corner
-  (`picture_alike.py`). In 055 one of the five step boxes read #7EB3D9 at 1 px where the others
-  read about #8BBAD9 at 2 px; the agent copied it and the box failed the colour check.
+  style most of them share: median fill, border colour, border width and corner, and the
+  median size for a copy within 4% of it (`picture_alike.py`). In 055 one of the five step boxes read #7EB3D9 at 1 px where the others
+  read about #8BBAD9 at 2 px; the agent copied it and the box failed the colour check. One of
+  the five circles read 120 by 108 px against 116, and drawn that wide it no longer counted as a
+  circle.
 - A dashed box one line of text tall is found: its ends need only two dashes between the
   rounded corners when a pair of long dashed rows bounds it. 053's three dashed callout boxes
   were not listed at all, and the agent drew them with a white fill where the task checks none.

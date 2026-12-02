@@ -3,13 +3,15 @@
 A diagram repeats a step's box or circle in one style, but each copy measures a little
 differently: its soft edge, the text inside and compression shift the colour read for its border
 by a few steps, and a 2 px border can read as 1 px. The model copied each reading, so one of five
-identical boxes came out in another colour or a thinner border (OfficeVal 055's step boxes).
-Shapes of one size and fill are given the style most of them share.
+identical boxes came out in another colour or a thinner border (OfficeVal 055's step boxes), and
+one of five circles a little wider than the rest, too wide to pass as a circle.
+Shapes of one size and fill are given the size and style most of them share.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, TypeVar, cast
 
 Colour = tuple[int, int, int]
@@ -19,6 +21,8 @@ Colour = tuple[int, int, int]
 _SIZE = 0.12
 _FILL = 40
 _COPIES = 3
+# A copy this close to the common size (share of it) differs only by how its edge was read.
+_RESIZE = 0.04
 
 
 S = TypeVar("S", bound=tuple[Any, ...])
@@ -49,7 +53,9 @@ def _copies(a: tuple[Any, ...], b: tuple[Any, ...]) -> bool:
 
 def alike(shapes: list[S]) -> list[S]:
     """Shapes as (share, area, fill, border, ...) with each set of copies in its common style:
-    the median fill, border colour and border width (and corner, where there is one)."""
+    the median fill, border colour and border width (and corner, where there is one), and the
+    median size, about each one's own centre, for a copy within a few percent of it. The area
+    is a dataclass with left, top, right and bottom."""
     groups: list[list[int]] = []
     for i, shape in enumerate(shapes):
         for group in groups:
@@ -67,9 +73,17 @@ def alike(shapes: list[S]) -> list[S]:
         border = None
         if copies[0][3] is not None:
             border = (_colour([c[3][0] for c in copies]), _median([c[3][1] for c in copies]))
+        width = _median([c[1].right - c[1].left for c in copies])
+        height = _median([c[1].bottom - c[1].top for c in copies])
         for i in group:
+            area = shapes[i][1]
+            near_w = abs(area.right - area.left - width) <= _RESIZE * width
+            if near_w and abs(area.bottom - area.top - height) <= _RESIZE * height:
+                left = (area.left + area.right - width) // 2
+                top = (area.top + area.bottom - height) // 2
+                area = replace(area, left=left, top=top, right=left + width, bottom=top + height)
             rest = shapes[i][4:]
             if rest:
                 rest = (sorted(c[4] for c in copies)[len(copies) // 2], *rest[1:])
-            out[i] = cast(S, (shapes[i][0], shapes[i][1], fill, border, *rest))
+            out[i] = cast(S, (shapes[i][0], area, fill, border, *rest))
     return out

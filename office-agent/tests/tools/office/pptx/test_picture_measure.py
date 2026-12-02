@@ -206,7 +206,8 @@ def test_boxes_a_diagram_repeats_come_back_in_one_style(tmp_path: Path) -> None:
 
     start = report.index(next(line for line in report if line.startswith("Boxes")))
     styles = {line.split(" fill ")[1] for line in report[start + 1 : start + 6]}
-    assert len(styles) == 1, styles
+    sizes = {tuple(_numbers(line)[2:4]) for line in report[start + 1 : start + 6]}
+    assert len(styles) == 1 and len(sizes) == 1, (styles, sizes)
 
 
 def test_a_short_dashed_label_box_is_found_from_two_dashes_at_each_end(tmp_path: Path) -> None:

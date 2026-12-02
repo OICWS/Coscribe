@@ -181,7 +181,6 @@ def measured(path: Path, page_width: float, page_height: float) -> Measured:
     if ground is not None:
         others += _faint(smooth, even, ground, background)
     boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
-    boxes, ellipses = alike(boxes), alike(ellipses)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
     texts, strokes, found = _text_lines(picture, pixels, shapes, background)
     # A dashed box's pale fill can be found as a box of its own: it is the same box.
@@ -193,6 +192,7 @@ def measured(path: Path, page_width: float, page_height: float) -> Measured:
         dashed.append((box, fill, colour, thickness, corner))
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
     icons, texts = _icons(texts, shapes)
+    boxes, ellipses = alike(boxes), alike(ellipses)
 
     return Measured(
         (width, height),
