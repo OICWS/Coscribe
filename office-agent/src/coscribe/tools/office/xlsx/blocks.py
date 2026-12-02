@@ -249,7 +249,10 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"landscape", "fit_width", "repeat_rows", "area"}),
     ),
     "name": (frozenset({"name", "ref"}), frozenset()),
-    "checkboxes": (frozenset({"sheet", "range", "link"}), frozenset({"checked", "empty_cells"})),
+    "checkboxes": (
+        frozenset({"sheet", "range", "link"}),
+        frozenset({"checked", "empty_cells", "list", "list_with"}),
+    ),
 }
 CHART_KINDS = frozenset(
     {"column", "bar", "line", "pie", "pie_of_pie", "bar_of_pie", "area", "scatter"}
