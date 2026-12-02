@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns the server process: the app factory and the `coscribe-web` entry point (`app.py`), the
-first-run setup page (`setup_app.py` with `create_setup_app`), the objects every route shares (`state.py`), one router
+the objects every route shares (`state.py`), one router
 module per area under `routes/` (`ws.py` the chat and browser sockets; `threads.py`, `files.py`,
 `skills.py`, `scheduled.py`, `task_reach.py` what a scheduled task can reach and a folder checked against it, `webhooks.py` a webhook task's address and key, `internal.py`, `slides.py` the Slides panel's reads, `workspace.py` the Files panel's read-only listing, name search and raw files of a conversation's folders, `artifacts.py` the Artifacts page's list, thumbnails and opening (`artifact_adoption.py` registers what conversations created); `word_preview.py` converts a scoped copy of a DOCX into a temporary, versioned PDF for read-only preview; `settings/` and `connectors/` one module per
 resource; `settings/config.py` holds the allowlists of `.env` settings the UI may read and write), request bodies (`schemas.py`), the connector catalog and the live connectors
@@ -16,7 +16,7 @@ or approvals (`conversation/`), the agent (`runtime_lg/`) or the UI (`frontend/`
 
 ## Public interface
 None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` in `app.py`
-(`coscribe-web`), `create_setup_app` (the setup page's app) in `app.py`. Route modules are reached through
+(`coscribe-web`), which starts with no provider too (the first one added becomes the default). Route modules are reached through
 `create_app_lg`; tests import them to patch (`tests/web/helpers.py` holds the shared fakes).
 
 ## Depends on
@@ -33,7 +33,7 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
 - A new WebSocket event is added to `conversation/wire.py` first; the tests check every payload
   against it. A route's request and response shapes are pinned by `tests/test_openapi_snapshot.py`.
 - Every request and WebSocket passes `LocalOnlyGuard` (`local_guard.py`): `Host` and a browser `Origin` must be
-  loopback or in `COSCRIBE_ALLOWED_HOSTS`. A new app (like the setup app) adds it; tests get `testserver` from
+  loopback or in `COSCRIBE_ALLOWED_HOSTS`. A new app adds it; tests get `testserver` from
   `tests/conftest.py`. The real app also passes a launch token: a WebSocket and every request that
   is not a read must carry it, so a new GET route must change nothing
   (`tests/web/test_launch_token.py` lists the audited ones); tests use `TokenClient` from
@@ -49,11 +49,11 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
 ## Tests
 `tests/web/test_*.py` by domain (chat, threads, connectors, settings, skills, scheduled,
 subagents, internal), `tests/test_web_routes.py`, `tests/test_openapi_snapshot.py`,
-`tests/web/test_local_guard.py`, `tests/web/test_launch_token.py`, `tests/test_setup_app.py`, `tests/test_browser_panel.py`, `tests/test_browser_detect.py`;
+`tests/web/test_local_guard.py`, `tests/web/test_launch_token.py`, `tests/test_browser_panel.py`, `tests/test_browser_detect.py`;
 `frontend/tests/e2e/` runs the UI against a live server.
 
 ## Verify by hand
-The first-run setup page on a clean Windows profile; the browser panel and a connector sign-in in
+A first start with no provider on a clean Windows profile; the browser panel and a connector sign-in in
 the desktop app; the tray notification for a finished background task.
 
 ## Reviewed

@@ -12,8 +12,14 @@ def _no_model_or_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key_env, raising=False)
 
 
-def test_requires_default_model(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_model_and_no_key_leaves_the_default_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     _no_model_or_keys(monkeypatch)
+    assert Settings(_env_file=None).default_model == ""  # type: ignore[call-arg]
+
+
+def test_a_model_without_its_provider_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_model_or_keys(monkeypatch)
+    monkeypatch.setenv("COSCRIBE_DEFAULT_MODEL", "no-colon")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)  # type: ignore[call-arg]
 

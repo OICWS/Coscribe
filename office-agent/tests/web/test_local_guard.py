@@ -135,22 +135,6 @@ def test_a_configured_host_passes(client: TestClient, monkeypatch: pytest.Monkey
     assert client.get("/ping", headers={"Host": "stranger.lan"}).status_code == 403
 
 
-def test_the_setup_app_carries_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    import asyncio
-
-    from coscribe.web.app import create_setup_app
-
-    monkeypatch.delenv(ALLOWED_HOSTS_ENV, raising=False)
-    loop = asyncio.new_event_loop()
-    try:
-        app = create_setup_app(loop.create_future())
-        with TestClient(app, base_url="http://127.0.0.1:8000") as c:
-            assert c.get("/", headers={"Host": "evil.example"}).status_code == 403
-            assert c.get("/").status_code == 200
-    finally:
-        loop.close()
-
-
 def test_the_real_app_carries_the_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The line that adds the guard to create_app_lg is what every route's protection rests on."""
     monkeypatch.delenv(ALLOWED_HOSTS_ENV, raising=False)

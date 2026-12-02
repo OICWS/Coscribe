@@ -91,7 +91,7 @@ logger = logging.getLogger(__name__)
 def _load_settings() -> Settings:
     dotenv_path = prepare_env()
     try:
-        return Settings(_env_file=dotenv_path)  # type: ignore[call-arg]
+        settings = Settings(_env_file=dotenv_path)  # type: ignore[call-arg]
     except ValidationError as exc:
         typer.echo("Configuration error:\n", err=True)
         typer.echo(str(exc), err=True)
@@ -101,6 +101,14 @@ def _load_settings() -> Settings:
             err=True,
         )
         raise typer.Exit(code=1) from exc
+    if not settings.default_model:
+        typer.echo(
+            "No model is set up: set COSCRIBE_DEFAULT_MODEL in .env, or the API key of a "
+            "provider (ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY).",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    return settings
 
 
 def _ask(question: dict[str, Any]) -> str | None:

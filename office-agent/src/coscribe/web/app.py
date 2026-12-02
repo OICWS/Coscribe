@@ -113,7 +113,6 @@ from .provider_catalog import (
 from .routes import include_routers
 from .routes.shared import _mask, _read_providers_raw
 from .scheduler import Scheduler
-from .setup_app import build_setup_app
 from .state import AppState
 from .thread_files import ThreadFiles
 
@@ -189,18 +188,13 @@ class _NoCacheStaticFiles(StaticFiles):
 
 
 def _load_settings_or_none() -> Settings | None:
-    """None instead of an error exit on a config ValidationError, so main() falls into first-run
-    setup mode rather than crashing on a fresh install with no default model or API key yet; the
-    CLI's _load_settings still exits, since a terminal is the right place to fix .env by hand."""
+    """None instead of an error exit on a config ValidationError, for a command that has nothing
+    to do without settings."""
     path = prepare_env()
     try:
         return Settings(_env_file=path)  # type: ignore[call-arg]
     except ValidationError:
         return None
-
-
-def create_setup_app(configured: asyncio.Future[Settings]) -> FastAPI:
-    return build_setup_app(configured, _dotenv_path, _load_settings_or_none)
 
 
 async def _start_mcp_connect(
@@ -701,26 +695,9 @@ def _exit_when_orphaned() -> None:
 
 
 async def _run_web_server(host: str, port: int) -> None:
-    """Runs the setup app (create_setup_app) until it has a usable
-    Settings, then the real app (create_app_lg) -- both `uvicorn.Server`
-    instances bound to the same host/port, one after the other, never at
-    once. Managed by hand instead of the simpler `uvicorn.run(app, ...)`
-    used before this existed, specifically so this same process/PID can
-    serve two different apps in sequence -- see create_setup_app's own
-    docstring for why an actual process restart isn't safe here."""
-    settings = _load_settings_or_none()
-    if settings is None:
-        configured: asyncio.Future[Settings] = asyncio.get_running_loop().create_future()
-        setup_server = uvicorn.Server(
-            uvicorn.Config(create_setup_app(configured), host=host, port=port)
-        )
-        serve_task = asyncio.create_task(setup_server.serve())
-        settings = await configured
-        # Releases the port before the real app tries to bind it below --
-        # sequential, not concurrent, so there's no double-bind to race.
-        setup_server.should_exit = True
-        await serve_task
-
+    """Serves the app; with no provider yet it starts anyway and the person adds one in
+    Settings > Providers."""
+    settings = Settings(_env_file=prepare_env())  # type: ignore[call-arg]
     logging.basicConfig(level=settings.log_level)
     # No access log: it would print the launch token a WebSocket carries in its URL.
     await uvicorn.Server(
