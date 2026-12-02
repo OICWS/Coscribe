@@ -425,6 +425,14 @@ describe("summarizeItem for the file tools", () => {
     expect(summarizeItem(tool("list_files", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
   });
 
+  it("distinguishes finding names from searching text, documents and the web", () => {
+    const arguments_ = { query: "renewal" };
+    expect(summarizeItem(tool("list_files", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
+    expect(summarizeItem(tool("search_files", { arguments: arguments_ }))).toBe("Searched text files: renewal");
+    expect(summarizeItem(tool("search_documents", { arguments: arguments_ }))).toBe("Searched documents: renewal");
+    expect(summarizeItem(tool("web_search", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+  });
+
   it("lists the workspace itself without a name", () => {
     expect(summarizeItem(tool("list_files", { arguments: { path: "." } }))).toBe("Listed files");
     expect(summarizeItem(tool("list_files"))).toBe("Listed files");

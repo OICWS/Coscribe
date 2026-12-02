@@ -106,6 +106,7 @@ protected_modules = [
     "coscribe.tools._native_svg",
     "coscribe.tools._office_bins",
     "coscribe.tools._office_com",
+    "coscribe.tools._office_search",
     "coscribe.tools._ooxml_validate",
     "coscribe.tools._output_truncation",
     "coscribe.tools._page_check",

@@ -76,7 +76,7 @@ from .preflight import UNAVAILABLE_TOOLS as UNAVAILABLE_TOOLS
 from .preflight import WorkflowNotRunnable as WorkflowNotRunnable
 from .preflight import preflight, starting_values
 from .remember_steps import ENDED, check_or_end, remember
-from .routing import Router, arm_router, loop_router, more, routed
+from .routing import Router, arm_router, loop_router, merge_state, more, routed, step_node
 from .run_task import TaskSteps, given_results
 from .step_work import StepContext as StepContext
 from .step_work import StepFailed as StepFailed
@@ -110,30 +110,21 @@ class RunOutcome:
 OnStep = Callable[[StepRecord], Awaitable[None] | None]
 
 
-def _merge(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
-    return {**left, **right}
-
-
 class _State(TypedDict):
-    values: Annotated[dict[str, Any], _merge]
+    values: Annotated[dict[str, Any], merge_state]
     # Per loop id: {"index", "items", "results", "started_at"} of its
     # current pass.
-    loops: Annotated[dict[str, Any], _merge]
+    loops: Annotated[dict[str, Any], merge_state]
     # Per step id: how it was last healed in this run (decision 0030), for its later passes.
-    healed: Annotated[dict[str, Any], _merge]
+    healed: Annotated[dict[str, Any], merge_state]
     # Per memory name: what this run's remember steps keep (decision 0034).
-    remembered: Annotated[dict[str, Any], _merge]
+    remembered: Annotated[dict[str, Any], merge_state]
     # Per step id, in its current pass: {"route", "tries", "started"} -- where the run goes from
     # it and how many of its tries have failed (decision 0032). Each try is its own graph step,
     # so a pause during one resumes that try, not the first.
-    attempts: Annotated[dict[str, Any], _merge]
+    attempts: Annotated[dict[str, Any], merge_state]
     # Per step id: the steps the run added for it (decision 0042), for its later passes.
-    added: Annotated[dict[str, Any], _merge]
-
-
-def _node_name(step: Step) -> str:
-    # A node can't share a name with a state key ("values").
-    return f"step__{step.id}"
+    added: Annotated[dict[str, Any], merge_state]
 
 
 class _GraphBuilder:
@@ -200,14 +191,14 @@ class _GraphBuilder:
         policy = failure_policy(step)
         if policy is not None:
             in_place = policy.steps
-            routes |= {"retry": _node_name(step), "skip": following,
-                       "steps": _node_name(in_place[0]) if in_place else following}  # fmt: skip
+            routes |= {"retry": step_node(step), "skip": following,
+                       "steps": step_node(in_place[0]) if in_place else following}  # fmt: skip
         if isinstance(step, (AskStep, WaitStep)):
-            routes[PAUSED] = _node_name(step)
+            routes[PAUSED] = step_node(step)
         if isinstance(step, CheckStep) and step.otherwise == ENDED:
             routes[ENDED] = END
         if self.added.eligible(step):
-            routes[ADDED] = _node_name(step)
+            routes[ADDED] = step_node(step)
         # A person's no stops the run, wherever it is.
         loop = None if isinstance(step, (ApprovalStep, AskStep)) else self.skipping_loop(step)
         if loop is not None:
@@ -306,17 +297,24 @@ class _GraphBuilder:
             last = policy is None or attempt > policy.retries
             await self.emit(StepRecord(step.id, "running", started_at=started, iteration=it,
                                        attempts=attempt))  # fmt: skip
+            files: list[dict[str, str]] = []
             try:
                 await check_run(self, step, started, it)
                 earlier = (state.get("healed") or {}).get(step.id)
-                output, checks, agent = await self._try(step, values, started, it, earlier, last)
+                output, checks, agent = await self._try(
+                    step, values, started, it, earlier, last, files
+                )
             except GraphBubbleUp:
                 raise
             except Exception as exc:  # noqa: BLE001 -- recorded, then recovered from or raised
+                if files:
+                    await self.emit(StepRecord(step.id, "running", started, iteration=it,
+                                               attempts=attempt, file_activity=files))
                 return await self.recover(step, state, it, started, attempt, exc)
             await self.emit(
                 StepRecord(step.id, "done", started, _now(), output=preview(output),
-                           checks=checks, iteration=it, agent=agent, attempts=attempt)
+                           checks=checks, iteration=it, agent=agent, attempts=attempt,
+                           file_activity=files)
             )  # fmt: skip
             save_as = None if isinstance(step, BranchStep) else step_output(step)
             heal = {"healed": {step.id: agent["healed"]}} if agent and "healed" in agent else {}
@@ -327,7 +325,7 @@ class _GraphBuilder:
 
     async def _try(
         self, step: Step, values: dict[str, Any], started: str, it: list[int], earlier: Any,
-        last: bool = True,
+        last: bool, files: list[dict[str, str]],
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:  # fmt: skip
         """A step's attempt, asking for what it needs; a failed browser step is healed when the
         task's autonomy allows it (decision 0030), and a later pass first tries what healed it.
@@ -339,9 +337,9 @@ class _GraphBuilder:
             while True:
                 try:
                     if again is not None:
-                        output, _, _ = await self._attempt(again, values, started, it)
+                        output, _, _ = await self._attempt(again, values, started, it, files)
                         return output, None, {"healed": {**earlier, "carried": True}}
-                    return await self._attempt(step, values, started, it)
+                    return await self._attempt(step, values, started, it, files)
                 except NeedsPermission as need:
                     if not self.ctx.ask_permission:
                         raise
@@ -364,13 +362,14 @@ class _GraphBuilder:
             return output, None, {**agent, "healed": deviation}
 
     async def _attempt(
-        self, step: Step, values: dict[str, Any], started: str, it: list[int]
+        self, step: Step, values: dict[str, Any], started: str, it: list[int],
+        files: list[dict[str, str]],
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:
         """One try at a step: its output, its checks and its agent's activity."""
         if isinstance(step, ToolStep):
-            return await run_tool(step, values, self.ctx), None, None
+            return await run_tool(step, values, self.ctx, files), None, None
         if isinstance(step, ScriptStep):
-            return await run_script(step, values, self.ctx), None, None
+            return await run_script(step, values, self.ctx, files), None, None
         if isinstance(step, LLMStep):
             output, used = await run_llm(step, values, self.ctx)
             return output, None, used
@@ -547,12 +546,12 @@ class _GraphBuilder:
 
     def wire(self, steps: list[Step], after: str) -> None:
         for index, step in enumerate(steps):
-            following = _node_name(steps[index + 1]) if index + 1 < len(steps) else after
-            node = _node_name(step)
+            following = step_node(steps[index + 1]) if index + 1 < len(steps) else after
+            node = step_node(step)
             if isinstance(step, (BranchStep, ChoiceStep)):
                 arms = child_lists(step)
                 self.graph.add_node(node, cast(Any, self.make_node(step)))
-                paths = {arm: _node_name(path[0]) if path else following for arm, path in arms}
+                paths = {arm: step_node(path[0]) if path else following for arm, path in arms}
                 self.edges(node, step, following, arm_router(step), paths)
                 for _arm, path in arms:
                     self.wire(path, following)
@@ -562,7 +561,7 @@ class _GraphBuilder:
                 self.graph.add_node(next_node, cast(Any, self.loop_next(step)))
                 self.graph.add_node(collect_node, cast(Any, self.loop_collect(step)))
                 self.edges(node, step, next_node)
-                body = _node_name(step.steps[0]) if step.steps else collect_node
+                body = step_node(step.steps[0]) if step.steps else collect_node
                 self.edges(next_node, step, following, loop_router(step),
                            {"body": body, "done": following})  # fmt: skip
                 self.wire(step.steps, collect_node)
@@ -595,7 +594,7 @@ class _GraphBuilder:
     def build(self, checkpointer: Any) -> Any:
         self.checkpointer = checkpointer
         self.wire(self.workflow.steps, END)
-        self.graph.add_edge(START, _node_name(self.workflow.steps[0]))
+        self.graph.add_edge(START, step_node(self.workflow.steps[0]))
         return self.graph.compile(checkpointer=checkpointer)
 
 

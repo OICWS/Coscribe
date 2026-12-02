@@ -743,7 +743,7 @@ function App() {
       background: { panel: "background", ...backgroundProps },
       viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""] },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
-      files: { panel: "files", threadId, refreshKey },
+      files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
     },
     titles: PANEL_TITLES,
@@ -857,7 +857,7 @@ function App() {
     if (panel === "browser") {
       return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;
     }
-    if (panel === "files") return <FilesPanel threadId={threadId} refreshKey={refreshKey} onView={viewFile} />;
+    if (panel === "files") return <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} />;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
     return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;
@@ -1012,7 +1012,7 @@ function App() {
                 />
               ) : (
                 <RunPanel
-                  tasks={scheduledTasks}
+                  tasks={scheduledTasks} workspaceId={threadRun?.workspace_id ?? (current ? threadEnvironment : null)}
                   onScheduledTasksChanged={refreshScheduledTasks}
                   selectedTask={selectedTask}
                   onSelectTask={showScheduledTaskPage}

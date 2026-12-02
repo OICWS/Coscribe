@@ -53,4 +53,7 @@ def with_files_written(
     written = files_written(before, root)
     if written:
         outcome["files_written"] = written
+        outcome["files_created"] = [
+            path for path in written if before is not None and path not in before
+        ]
     return outcome

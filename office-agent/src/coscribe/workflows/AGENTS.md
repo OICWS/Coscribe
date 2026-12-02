@@ -18,7 +18,7 @@ that fires a run or its stored history (`runtime_lg/scheduled_tasks.py`), the ro
 history, so this package does not import `runtime_lg`).
 
 ## Depends on
-`coscribe.needs_permission`, `coscribe.tools`, `coscribe.workflow_spec`.
+`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tools`, `coscribe.workflow_spec`.
 
 ## Invariants
 - Nothing here (or in `coscribe.workflow_spec`) imports `code_runtime`, `runtime_lg` or

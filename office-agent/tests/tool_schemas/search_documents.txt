@@ -1,0 +1,6 @@
+search_documents
+found through search_tools
+READ | documents
+parameters: path?:string, pattern?:string, query:string
+parameter schema: 393 chars, sha256 d2865a432b
+description: 307 chars, sha256 708062c10e
