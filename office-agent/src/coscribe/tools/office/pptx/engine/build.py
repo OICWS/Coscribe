@@ -24,6 +24,7 @@ from .checker import check_deck, source_text
 from .compiler import PageReport, compile_pages
 from .design_check import PICTURE, library_system, off_system, unplaced_logo
 from .history import record_state
+from .picture_sizes import smaller_than_picture
 from .sections import check_sections, compile_sections
 from .svg_to_section import convert_page
 
@@ -167,6 +168,10 @@ def build_deck(
     report = BuildReport(out, compiled.pages)
     source_texts, report.warnings = _source_texts(sources)
     (check_sections if sections else check_deck)(compiled, source_texts if sources else None)
+    if not sections:
+        small = smaller_than_picture(sources, texts)
+        for page in report.pages:
+            page.warnings.extend(small.get(page.name, []))
     if (system := library_system(pages_dir)) is not None:
         strays = off_system(system, texts)
         for page in report.pages:

@@ -106,8 +106,10 @@ plan and the design spec and copy it:
    under Icons: drawn smaller, it fails a check on size.
 6. **Leave only the deck.** A helper file (an empty template, a test build) is deleted before
    the reply, so the folder holds one deck: the answer.
-7. **Compare once.** After the build, look at the preview and the original picture one after
-   the other. List every difference at once: a missing element, an arrow's direction, an offset,
+7. **Compare once.** Build with the picture in `sources` (one picture per page, in order): the
+   build then names any text set much smaller than the picture's, which fails a check on size;
+   set those at the picture's size. After the build, look at the preview and the original
+   picture one after the other. List every difference at once: a missing element, an arrow's direction, an offset,
    a colour, a size. Fix all of them in one edit, then build again.
 
 ## Design spec
