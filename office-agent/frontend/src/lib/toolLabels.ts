@@ -1,4 +1,5 @@
 import { capitalize, connectorLabel } from "./runLabels";
+import { TOOL_TITLES } from "./toolTitles.gen";
 
 const WORD_LABELS: Record<string, string> = {
   pdf: "PDF",
@@ -13,10 +14,13 @@ const WORD_LABELS: Record<string, string> = {
   mcp: "MCP",
 };
 
-/** "edit_xlsx_cells" -> "Edit Excel cells". */
+/** A built-in tool's title ("read_xlsx" -> "Read spreadsheet"); any other id spelled out
+ * ("edit_xlsx_cells" -> "Edit Excel cells"). */
 export function toolLabel(name: string): string {
+  const title = Object.hasOwn(TOOL_TITLES, name) ? TOOL_TITLES[name] : undefined;
+  if (title) return title;
   const words = name.split("_").filter(Boolean);
-  return capitalize(words.map((w) => WORD_LABELS[w] ?? w).join(" "));
+  return capitalize(words.map((w) => (Object.hasOwn(WORD_LABELS, w) ? WORD_LABELS[w] : w)).join(" "));
 }
 
 /** The connector a connector tool came from: its tools are named "<connector>_<tool>". */

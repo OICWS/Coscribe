@@ -233,6 +233,13 @@ core = true
 owner = ["@OICWS"]
 
 [[component]]
+name = "tool_titles"
+path = "office-agent/src/coscribe/tool_titles.py"
+layer = "runtime | config"
+core = true
+owner = ["@OICWS"]
+
+[[component]]
 name = "needs_permission"
 path = "office-agent/src/coscribe/needs_permission.py"
 layer = "runtime | config"

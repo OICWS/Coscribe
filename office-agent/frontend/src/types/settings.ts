@@ -94,6 +94,8 @@ export interface ToolParam {
 
 export interface ToolInfo {
   name: string;
+  /** What a person reads for the tool; `name` is the fixed id the model calls. */
+  title: string;
   category: string;
   risk_category: "READ" | "WRITE_LOCAL" | "EXEC" | "EXTERNAL";
   requires_approval: boolean;

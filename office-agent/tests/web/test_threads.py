@@ -118,6 +118,23 @@ def test_task_list_endpoint_reflects_task_create(
     assert tasks[0]["status"] == "pending"
 
 
+def test_every_builtin_tool_has_a_title_apart_from_its_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tool_titles import TOOL_TITLES
+
+    fake_model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        tools = client.get("/api/tools").json()["tools"]
+
+    untitled = sorted(t["name"] for t in tools if t["name"] not in TOOL_TITLES)
+    assert untitled == [], f"add these tools to coscribe/tool_titles.py: {untitled}"
+    titles = {t["name"]: t["title"] for t in tools}
+    assert titles["read_xlsx"] == "Read spreadsheet"
+    assert titles["list_files"] == "Find files"
+    assert titles["search_documents"] == "Search documents"
+
+
 def test_get_tools_lists_builtin_tools_with_metadata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

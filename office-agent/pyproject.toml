@@ -278,7 +278,7 @@ layers = [
     "coscribe.coordinator | coscribe.runtime_lg",
     "coscribe.workflows | coscribe.code_runtime",
     "coscribe.tools",
-    "coscribe.runtime | coscribe.config | coscribe.needs_permission | coscribe.workflow_spec",
+    "coscribe.runtime | coscribe.config | coscribe.needs_permission | coscribe.tool_titles | coscribe.workflow_spec",
 ]
 broken_contract_guidance = "A package may import only from the layers below it (see the root AGENTS.md). Move the shared code down into a lower layer, or pass the value in as an argument. Do not add an ignore line without a decision record."
 

@@ -108,8 +108,14 @@ change, and offer an independent copy of selected files with their sources and o
 
 ## Open, smaller
 
-Office content search (#1197) is in review. Preview links to a match, structured findings,
-and final deliverable cards remain open.
+- **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). A tool's id
+  stays fixed; the title a person reads comes from one table, `coscribe/tool_titles.py`, which a
+  plugin's MCP `title` reuses. Shipped: Search documents and the table. Next, in order:
+  structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
+  shape: file, location, evidence, fix) that open the preview at the cited place; the final
+  deliverables shown together at the end of a task; opening a search match at its location.
+  Later: a stale-write check on Office edits (with #1188), notices for background imports and
+  exports, and a Compare documents tool for two versions of a Word, Excel or PowerPoint file.
 
 - **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
   goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says

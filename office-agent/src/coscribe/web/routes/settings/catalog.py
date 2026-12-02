@@ -11,6 +11,7 @@ from fastapi import (
 
 from ....coordinator import build_coordinator_agent
 from ....runtime import get_tool_metadata
+from ....tool_titles import tool_title
 from ....tools import (
     is_read_only,
     load_builtin_skills,
@@ -70,6 +71,7 @@ def router(state: AppState) -> APIRouter:
             tools.append(
                 {
                     "name": connector_tool.name,
+                    "title": tool_title(connector_tool.name),
                     "category": metadata.category,
                     "risk_category": metadata.risk_category,
                     "requires_approval": metadata.requires_approval,
@@ -89,6 +91,7 @@ def router(state: AppState) -> APIRouter:
             tools.append(
                 {
                     "name": tool.__name__,
+                    "title": tool_title(tool.__name__),
                     "category": metadata.category or "",
                     "risk_category": metadata.risk_category,
                     "requires_approval": metadata.requires_approval,
