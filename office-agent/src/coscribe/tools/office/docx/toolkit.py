@@ -90,7 +90,10 @@ class DocxToolkit(WorkspaceToolkit):
                 docx_file,
                 style_map="p[style-name='Title'] => h1:fresh",
                 convert_image=mammoth.images.img_element(
-                    lambda image: {"src": "", "alt": f"picture ({image.content_type})"}
+                    lambda image: {
+                        "src": "",
+                        "alt": image.alt_text or f"picture ({image.content_type})",
+                    }
                 ),
             ).value
         text = markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()

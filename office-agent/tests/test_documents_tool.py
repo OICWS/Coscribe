@@ -168,11 +168,15 @@ def test_read_docx_names_a_picture_instead_of_inlining_its_bytes(tmp_path: Path)
     document = Document()
     document.add_paragraph("Before the picture.")
     document.add_picture(picture)
+    picture.seek(0)
+    described = document.add_picture(picture)
+    described._inline.docPr.set("descr", "Sales by region")
     document.save(tmp_path / "picture.docx")
 
     text = DocumentToolkit(tmp_path).read_docx("picture.docx")
 
     assert "![picture (image/png)]()" in text
+    assert "![Sales by region]()" in text  # a description the document gives is kept
     assert "base64" not in text and len(text) < 200
 
 
