@@ -457,7 +457,7 @@ async def test_a_turn_that_goes_silent_is_stopped(
 async def test_failed_command_variants_interrupt_code_and_report_the_first_error(
     host: CodexHost, workdir: Path, tmp_path: Path
 ) -> None:
-    thread = CodexThread(host, MODEL, workdir, stall_seconds=1)
+    thread = _thread(host, workdir)
 
     result = await asyncio.wait_for(thread.run_turn("failedreads", _Approvals(True)), 20)
 
