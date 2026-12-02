@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Generator, Iterator, Mapping
+import re
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 from typing import Any
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
+from ..runtime import tool_metadata
 from ._workspace import WorkspaceScope
 
 logger = logging.getLogger(__name__)
@@ -93,14 +95,13 @@ def _candidates(base: Path, pattern: str) -> Iterator[Path]:
                 yield candidate
 
 
-def _snippet(text: str, query: str) -> str:
-    offset = text.casefold().find(query)
-    start = max(0, offset - 65)
-    end = offset + len(query) + 115
+def _snippet(text: str, start: int, end: int) -> str:
+    start = max(0, start - 65)
+    end += 115
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def _scan(path: Path, query: str, remaining: int) -> tuple[list[dict[str, Any]], bool]:
+def _scan(path: Path, query: re.Pattern[str], remaining: int) -> tuple[list[dict[str, Any]], bool]:
     suffix = path.suffix.lower()
     if path.stat().st_size > _MAX_BYTES:
         return [], True
@@ -117,24 +118,32 @@ def _scan(path: Path, query: str, remaining: int) -> tuple[list[dict[str, Any]],
             if index >= (_MAX_PDF_PAGES if suffix == ".pdf" else _MAX_ITEMS):
                 limited = True
                 break
-            if query not in text.casefold():
+            hit = query.search(text)
+            if hit is None:
                 continue
             if len(found) >= remaining:
                 limited = True
                 break
-            found.append({**location, "text": _snippet(text, query)})
+            found.append({**location, "text": _snippet(text, *hit.span())})
     finally:
         items.close()
     return found, limited
 
 
 def search_office(scope: WorkspaceScope, query: str, path: str, pattern: str) -> dict[str, Any]:
+    from docx.opc.exceptions import PackageNotFoundError as WordPackageNotFound
+    from lxml.etree import LxmlError
+    from openpyxl.utils.exceptions import InvalidFileException
+    from pptx.exc import PackageNotFoundError as PresentationPackageNotFound
+    from pypdfium2 import PdfiumError
+
     base = scope.resolve(path)
-    needle = query.strip().casefold()
-    if not needle or len(needle) > 250:
+    query = query.strip()
+    if not query or len(query) > 250:
         raise ValueError("Enter a search term of 1 to 250 characters.")
     if not base.exists():
         raise ValueError(f"No file or folder at {path!r}.")
+    needle = re.compile(re.escape(query), re.IGNORECASE)
     matches: list[dict[str, Any]] = []
     skipped: list[str] = []
     checked: set[Path] = set()
@@ -157,7 +166,19 @@ def search_office(scope: WorkspaceScope, query: str, path: str, pattern: str) ->
             location = item.relative_to(scope.root).as_posix()
         try:
             found, limited = _scan(item, needle, _MAX_MATCHES - len(matches))
-        except Exception:  # noqa: BLE001 -- one corrupt or unreadable document must not hide the rest
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            RuntimeError,
+            BadZipFile,
+            LxmlError,
+            WordPackageNotFound,
+            InvalidFileException,
+            PresentationPackageNotFound,
+            PdfiumError,
+        ):
             logger.debug("Could not search %s", location, exc_info=True)
             skipped.append(location)
             continue
@@ -169,3 +190,21 @@ def search_office(scope: WorkspaceScope, query: str, path: str, pattern: str) ->
         "skipped": skipped,
         "truncated": truncated,
     }
+
+
+def build_office_search_tool(scope: WorkspaceScope) -> Callable[..., Any]:
+    def search_documents(query: str, path: str = ".", pattern: str = "*") -> dict[str, Any]:
+        """Find text in DOCX, XLSX, PPTX, and PDF by file and location.
+
+        Returns snippets with Word paragraph or table coordinates, Excel sheet and cell,
+        PowerPoint slide, or PDF page. Searches saved Excel values and searchable PDF text.
+        Check skipped and truncated, and narrow the folder or filename pattern if needed.
+
+        Args:
+            query: case-insensitive literal text to find
+            path: file or folder in the workspace or an allowed absolute path
+            pattern: optional filename glob, such as "*.docx", for a folder search
+        """
+        return search_office(scope, query, path, pattern)
+
+    return tool_metadata(search_documents, risk_category="READ", category="documents")
