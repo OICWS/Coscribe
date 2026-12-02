@@ -25,6 +25,8 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from .picture_dashes import dashed_boxes
+
 # A picture is measured at no more than this on its long side: enough for a 2 px border.
 _WORK_SIDE = 1600
 # Inside one region, neighbours differ by at most this per channel (after a 3 px median,
@@ -108,7 +110,14 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
         others += _faint(smooth, even, ground, background)
     boxes, ellipses, diamonds, lines = _shapes(others, pixels, background, picture.size, ground)
     shapes = [a for _, a, *_ in boxes + ellipses + diamonds]
-    texts, strokes = _text_lines(picture, pixels, shapes)
+    texts, strokes, found = _text_lines(picture, pixels, shapes, background)
+    # A dashed box's pale fill can be found as a box of its own: it is the same box.
+    dashed = []
+    for box, fill, colour, thickness in found:
+        same = [b for b in boxes if _same_box(box, b[1])]
+        corner = max((b[4] for b in same), default=0.0)
+        boxes = [b for b in boxes if not any(b is c for c in same)]
+        dashed.append((box, fill, colour, thickness, corner))
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
     icons, texts = _icons(texts, shapes)
 
@@ -131,6 +140,10 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     out += _listing(
         "Diamonds (centre, width, height, fill, border)",
         (_diamond_line(place, *d) for d in diamonds),
+    )
+    out += _listing(
+        "Dashed boxes (x y width height fill border; the border is dashed)",
+        (_dashed_line(place, *d) for d in dashed),
     )
     out += _listing("Lines (from, to, colour, width)", (_line_line(place, *line) for line in lines))
     out += _listing(
@@ -417,8 +430,12 @@ class _Mark:
 
 
 def _text_lines(
-    picture: Image.Image, pixels: Any, containers: list[_Area]
-) -> tuple[list[tuple[_Mark, Colour, int]], list[tuple[_Mark, Colour, float, str]]]:
+    picture: Image.Image, pixels: Any, containers: list[_Area], background: Colour
+) -> tuple[
+    list[tuple[_Mark, Colour, int]],
+    list[tuple[_Mark, Colour, float, str]],
+    list[tuple[_Mark, Colour | None, Colour, int]],
+]:
     width, height = picture.size
     # The colour around each pixel: a median taken on a quarter-size copy, so it stays fast.
     small = picture.resize((max(1, width // 4), max(1, height // 4)), Image.Resampling.BILINEAR)
@@ -446,6 +463,11 @@ def _text_lines(
             strokes.append((mark, sample[len(sample) // 3], *stroke))
         elif mark.bottom - mark.top <= 80 and mark.right - mark.left <= 120:
             marks.append(mark)
+    found, marks = dashed_boxes(marks, pixels, background)
+    dashed = [
+        (_Mark(box.left, box.top, box.right, box.bottom, []), fill, colour, thickness)
+        for box, fill, colour, thickness in found
+    ]
 
     def home(mark: _Mark) -> int:
         cx, cy = (mark.left + mark.right) / 2, (mark.top + mark.bottom) / 2
@@ -493,7 +515,26 @@ def _text_lines(
         lines.append((line, sample[len(sample) // 3], len(group)))
     lines.sort(key=lambda t: (t[0].top // 6, t[0].left))
     strokes.sort(key=lambda t: (t[0].top // 6, t[0].left))
-    return lines, strokes
+    return lines, strokes, dashed
+
+
+def _dashed_line(
+    place: _Placement,
+    box: _Mark,
+    fill: Colour | None,
+    colour: Colour,
+    thickness: int,
+    corner: float,
+) -> str:
+    x, y = place.point(box.left, box.top)
+    width, height = place.length(box.right - box.left), place.length(box.bottom - box.top)
+    text = (
+        f"{x} {y} {width:.0f} {height:.0f} fill {_hex(fill) if fill else 'none'} "
+        f"border {_hex(colour)} {place.length(thickness):.1f}"
+    )
+    if place.length(corner) >= 3:
+        text += f" corner radius {place.length(corner):.0f}"
+    return text
 
 
 def _stroke(mark: _Mark, size: int) -> tuple[float, str] | None:

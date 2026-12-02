@@ -313,7 +313,8 @@ def _measure_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
 
     def measure_picture(image_path: str, page_width: float = 1280, page_height: float = 720) -> str:
         """Measure a picture you are to redraw as an editable slide: its boxes (position,
-        size, fill, border colour and width, corner radius), diamonds, ellipses, lines,
+        size, fill, border colour and width, corner radius), its dashed boxes with the pale
+        fill inside them, diamonds, ellipses, lines,
         arrows and connectors, its icons (a drawn mark much taller than the text, with the box
         to draw it in) and its lines of text (position, colour, ink height), in the page's own
         coordinates with the picture fitted in proportion and centred. Use the
