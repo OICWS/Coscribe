@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type MouseEvent } from "react";
-import { deleteScheduledTask, pauseScheduledTask, resumeScheduledTask } from "../lib/rest";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { deleteScheduledTask, getEnvironments, pauseScheduledTask, resumeScheduledTask } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
 import { capitalize, formatRunTime, latestRun, RUN_STATUS_LABEL } from "../lib/runLabels";
 import { describeSchedule } from "../lib/scheduleLabels";
@@ -177,6 +177,7 @@ interface RunPanelProps {
   onBuildWorkflow: () => void;
   onRunNow: (task: ScheduledTask, inputs?: Record<string, unknown>) => void;
   onCreateWithCoscribe: () => void;
+  workspaceId: string | null;
   focusStepId?: string | null;
 }
 
@@ -193,7 +194,7 @@ export function RunPanel({
   onBuildWorkflow,
   onRunNow,
   onCreateWithCoscribe,
-  focusStepId,
+  focusStepId, workspaceId,
 }: RunPanelProps) {
   const [newTaskMenuOpen, setNewTaskMenuOpen] = useState(false);
   const newTaskMenuRef = useRef<HTMLDivElement>(null);
@@ -204,10 +205,12 @@ export function RunPanel({
   const [sort, setSort] = useState<SortKey>(storedSort);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
 
   const shownTasks = useMemo(
-    () => tasks.filter((task) => matchesQuery(task, query)).sort(sort === "name" ? byName : byNextRun),
-    [tasks, query, sort],
+    () => tasks.filter((task) => matchesQuery(task, query) &&
+      (allWorkspaces || !workspaceId || task.environment === workspaceId)).sort(sort === "name" ? byName : byNextRun),
+    [tasks, query, sort, workspaceId, allWorkspaces],
   );
 
   const chooseSort = (key: SortKey) => {
@@ -220,10 +223,7 @@ export function RunPanel({
     }
   };
 
-  const closeSearch = () => {
-    setSearchOpen(false);
-    setQuery("");
-  };
+  const closeSearch = () => { setSearchOpen(false); setQuery(""); };
 
   if (selectedTask) {
     return (
@@ -368,6 +368,7 @@ export function RunPanel({
           </div>
         </div>
 
+        {workspaceId && <ScheduledWorkspaceFilter key={workspaceId} id={workspaceId} all={allWorkspaces} onChange={setAllWorkspaces} />}
         {tasks.length === 0 ? (
           <div className="mt-10 rounded-xl border border-dashed border-[var(--border)] px-6 py-10 text-center">
             <p className="font-medium">No scheduled tasks yet</p>
@@ -384,7 +385,7 @@ export function RunPanel({
             </button>
           </div>
         ) : shownTasks.length === 0 ? (
-          <p className="mt-10 text-center text-sm text-[var(--muted)]">No tasks match &ldquo;{query.trim()}&rdquo;</p>
+          <p className="mt-10 text-center text-sm text-[var(--muted)]">{query.trim() ? "No tasks match the search." : "No tasks in this workspace."}</p>
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {shownTasks.map((task) => (
@@ -433,5 +434,23 @@ export function RunPanel({
         )}
       </div>
     </div>
+  );
+}
+
+
+function ScheduledWorkspaceFilter({ id, all, onChange }: { id: string; all: boolean; onChange: (all: boolean) => void }) {
+  const [name, setName] = useState("Current workspace");
+  useEffect(() => {
+    void getEnvironments().then(({ environments }) => {
+      setName(environments.find((workspace) => workspace.id === id)?.name ?? "Current workspace");
+    }).catch(() => undefined);
+  }, [id]);
+  return (
+    <select aria-label="Scheduled workspace" value={all ? "all" : "current"}
+      onChange={(event) => onChange(event.target.value === "all")}
+      className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 py-1 text-sm">
+      <option value="current">{name}</option>
+      <option value="all">All workspaces</option>
+    </select>
   );
 }

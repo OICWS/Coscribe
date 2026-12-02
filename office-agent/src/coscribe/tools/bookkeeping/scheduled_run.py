@@ -70,6 +70,22 @@ class ScheduledRun:
     event: dict[str, Any] | None = None
     # The tokens a person let this run's models use, past its own cap (decision 0043).
     token_cap: int | None = None
+    workspace_id: str | None = None
+    file_inputs: list[str] | None = None
+
+    def keep_step(self, record: dict[str, Any]) -> None:
+        key = record.get("step_id"), record.get("iteration") or []
+        for index, previous in enumerate(self.steps):
+            if (previous.get("step_id"), previous.get("iteration") or []) != key:
+                continue
+            # A retry changes the step's status without undoing files a prior attempt wrote.
+            files = [*previous.get("file_activity", []), *record.get("file_activity", [])]
+            if files:
+                unique = {(entry["path"], entry["action"]): entry for entry in files}
+                record = {**record, "file_activity": list(unique.values())}
+            self.steps[index] = record
+            return
+        self.steps.append(record)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +109,8 @@ class ScheduledRun:
             "called": self.called,
             "event": self.event,
             "token_cap": self.token_cap,
+            "workspace_id": self.workspace_id,
+            "file_inputs": self.file_inputs,
         }
 
     @classmethod
@@ -118,6 +136,8 @@ class ScheduledRun:
             called=dict(data.get("called") or {}),
             event=data.get("event"),
             token_cap=data.get("token_cap"),
+            workspace_id=data.get("workspace_id"),
+            file_inputs=data.get("file_inputs"),
         )
 
 

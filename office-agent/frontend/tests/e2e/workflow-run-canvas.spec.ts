@@ -68,3 +68,42 @@ test("a run's overview shows each step's state, and a step on it opens in the li
     await page.request.delete(`/api/scheduled-tasks/${task.trigger_id}`);
   }
 });
+
+test("Files opens on This run and can preview the recorded output", async ({ page }) => {
+  const name = `run-report-${Math.random().toString(36).slice(2, 8)}.md`;
+  await page.goto("/");
+  const task = await page.evaluate(async (path) => {
+    const response = await fetch("/api/scheduled-tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Run Files preview", kind: "manual", at: "",
+        workflow: { steps: [{
+          id: "report", kind: "tool", title: "Write the report", tool: "write_file",
+          args: { path, content: "# Scheduled report" },
+        }] },
+      }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  }, name);
+  try {
+    const run = await page.evaluate(async (id) => {
+      const response = await fetch(`/api/scheduled-tasks/${id}/run`, { method: "POST" });
+      if (!response.ok) throw new Error(await response.text());
+      return (await response.json()).run;
+    }, task.trigger_id);
+    await page.goto(`/?thread=${run.thread_id}`);
+    await expect(page.getByTestId("run-result")).toBeVisible();
+    await page.getByTitle("Files", { exact: true }).click();
+    const panel = page.getByRole("region", { name: "Files", exact: true });
+    const scope = panel.getByLabel("File scope");
+    await expect(scope.locator("option:checked")).toHaveText("This run");
+    await panel.getByRole("button", { name: new RegExp(`${name}.*Created`) }).click();
+    await expect(panel.getByRole("heading", { name: "Scheduled report" })).toBeVisible();
+    await scope.selectOption("workspace");
+    await expect(scope.locator("option:checked")).toHaveText("Whole workspace");
+  } finally {
+    await page.evaluate(async (id) => fetch(`/api/scheduled-tasks/${id}`, { method: "DELETE" }), task.trigger_id);
+  }
+});
