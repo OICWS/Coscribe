@@ -40,12 +40,17 @@ MODEL = CodexModel("coscribe_deepseek", "deepseek-flash")
 
 
 def _spec(tmp_path: Path, config: str = "") -> LaunchSpec:
-    env = {**os.environ, "FAKE_CODEX_LOG": str(tmp_path / "requests.jsonl")}
+    home = tmp_path / "home"
+    env = {
+        **os.environ,
+        "CODEX_HOME": str(home),
+        "FAKE_CODEX_LOG": str(tmp_path / "requests.jsonl"),
+    }
     return LaunchSpec(
         argv=(sys.executable, str(FAKE)),
         env=env,
         config=config,
-        home=tmp_path / "home",
+        home=home,
         log_path=tmp_path / "app-server.log",
     )
 
@@ -98,7 +103,9 @@ class _Approvals:
         return self.answer
 
 
-async def test_a_turn_streams_text_and_reports_usage(host: CodexHost, workdir: Path) -> None:
+async def test_a_turn_streams_text_and_reports_usage(
+    host: CodexHost, workdir: Path, tmp_path: Path
+) -> None:
     thread = _thread(host, workdir)
     events: list[CodexEvent] = []
 
@@ -114,6 +121,8 @@ async def test_a_turn_streams_text_and_reports_usage(host: CodexHost, workdir: P
     assert result.usage.output_tokens == 200
     assert result.files_changed == []
     assert thread.thread_id is not None
+    saved = json.loads((tmp_path / "home" / "fake_threads.json").read_text(encoding="utf-8"))
+    assert thread.thread_id in saved
 
 
 async def test_events_reach_a_slow_watcher_in_order_and_before_the_turn_ends(

@@ -58,6 +58,9 @@ async def check_model(settings: Settings) -> Check:
     """One short request to the default model: the key, the address and the model name."""
     name = "Model"
     model_id = settings.default_model
+    if not model_id:
+        fix = "Add a provider in Settings > Providers."
+        return _check("model", name, "problem", "No model is set up yet.", fix, "providers")
     path = settings.providers_config_path
     custom = load_custom_providers(path) if path is not None else {}
     try:

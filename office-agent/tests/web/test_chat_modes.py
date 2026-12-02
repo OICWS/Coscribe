@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
 
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
@@ -12,8 +13,10 @@ from langchain_core.messages import (
 )
 
 from coscribe.conversation import session as conversation_session
+from coscribe.runtime_lg import resolve_chat_model
 from coscribe.runtime_lg.audit import AuditLog
 from coscribe.runtime_lg.effort import runs_as
+from coscribe.web.routes.ws import NO_MODEL_MESSAGE
 
 from .helpers import (
     FakeToolCallingChatModel,
@@ -462,3 +465,39 @@ def test_a_page_opening_mid_turn_is_told_when_the_turn_started(
     assert "turn_started_at" not in first
     assert mid_turn["turn_in_flight"] is True
     assert mid_turn["turn_started_at"] > 1_700_000_000_000
+
+
+def test_a_conversation_opened_before_any_provider_takes_the_first_one_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="hi")])
+    with _client_lg(tmp_path, monkeypatch, fake_model, default_model="") as client:
+        monkeypatch.setattr(
+            conversation_session,
+            "resolve_chat_model",
+            lambda model, custom_providers=None: fake_model if model else resolve_chat_model(""),
+        )
+        with client.websocket_connect("/ws/t_no_model") as ws:
+            assert ws.receive_json()["model"] == ""
+            ws.receive_json()  # history
+
+            ws.send_json({"type": "user_message", "text": "hello"})
+            assert ws.receive_json() == {"type": "error", "message": NO_MODEL_MESSAGE}
+
+            added = client.post(
+                "/api/providers",
+                json={"name": "gemini", "api_key": "g-key", "default_model": "gemini-x"},
+            )
+            assert added.json()["rejected"] == {}
+
+            ws.send_json({"type": "user_message", "text": "hello"})
+            messages = _receive_until(ws, "tasks_changed")
+
+    assert messages[0]["type"] == "state"
+    assert messages[0]["model"] == "gemini:gemini-x"
+    assert any(m["type"] == "agent_message" and m["text"] == "hi" for m in messages)
+    assert dotenv_values(tmp_path / ".env")["COSCRIBE_DEFAULT_MODEL"] == "gemini:gemini-x"

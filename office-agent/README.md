@@ -24,7 +24,9 @@ pip install uv                     # or any other uv install
 python scripts/install_locked.py --extra dev --extra web   # the versions in uv.lock, hash-checked
 cp .env.example .env
 # edit .env and set ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY; optionally
-# COSCRIBE_DEFAULT_MODEL as "provider:model" (left empty, the key's provider picks one)
+# COSCRIBE_DEFAULT_MODEL as "provider:model" (left empty, the key's provider picks one).
+# The web UI also starts with neither; the first provider added in Settings > Providers
+# becomes the default.
 cd frontend && npm install && npm run build && cd ..
 # ^ one-time (and after any frontend change) -- compiles into
 # src/coscribe/web/static/, which coscribe-web serves and which is

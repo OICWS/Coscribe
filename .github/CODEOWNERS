@@ -29,6 +29,7 @@
 /office-agent/frontend/src/components/dock/ @OICWS
 /office-agent/frontend/src/components/environment/ @OICWS
 /office-agent/frontend/src/components/files/ @OICWS
+/office-agent/frontend/src/components/onboarding/ @OICWS
 /office-agent/frontend/src/components/sessions/ @OICWS
 /office-agent/frontend/src/components/settings/ @OICWS
 /office-agent/frontend/src/components/slides/ @OICWS

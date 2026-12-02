@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from pydantic import SecretStr
 
 
@@ -14,6 +15,12 @@ def resolve_chat_model(
 
     Custom connections use the settings returned by load_custom_providers.
     """
+    if not model:
+        # No provider is added yet. A conversation still opens; the chat socket keeps a message
+        # from reaching this, and anything else that asks gets told what to do.
+        return FakeListChatModel(
+            responses=["No model is set up yet: add one in Settings > Providers."]
+        )
     if ":" not in model:
         raise ValueError(f'model must be a "provider:model" string, got {model!r}')
     provider_key, model_name = model.split(":", 1)

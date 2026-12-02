@@ -163,9 +163,9 @@ def build_spreadsheet_tools(
           "source": "=Lists!A1:A5", "message"?}
         - {"op": "print", "sheet", "landscape"?, "fit_width"?: 1, "repeat_rows"?: "1:1", "area"?}
         - {"op": "name", "name", "ref": "Sheet1!$B$2:$B$9"}, {"op": "delete_chart", "sheet", "at"?}
-        - {"op": "checkboxes", "sheet", "range": "B5:C68", "link": "H5" or "Help!A2", "checked"?,
-          "empty_cells"?}: a clickable check box in each cell with text (row by row, left to
-          right), each linked to the next cell down from `link`, which holds TRUE or FALSE.
+        - {"op": "checkboxes", "sheet", "range": "B5:C68", "link": "H5", "checked"?, "empty_cells"?,
+          "list"?: "I5", "list_with"?: "A"}: a check box in each cell with text, by rows, linked to
+          cells down from `link` (TRUE/FALSE); `list`: the ticked items listed there, closing up.
 
         Returns `recalc` and `findings`, and keeps a user's workbook as write_xlsx_cells does.
 

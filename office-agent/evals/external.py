@@ -70,6 +70,7 @@ class ExternalTask:
 
 
 def officeval_tasks(data: Path, grader: Path, wanted: list[str], python: str) -> list[ExternalTask]:
+    data, grader = data.resolve(), grader.resolve()
     tasks = []
     for number in wanted:
         spec = json.loads((data / "tasks" / f"officeval_{number}.json").read_text(encoding="utf-8"))
@@ -91,6 +92,8 @@ def officeval_tasks(data: Path, grader: Path, wanted: list[str], python: str) ->
 
 def _officeval_grader(task_id: str, grader: Path, python: str) -> Callable[[Path, Path], Any]:
     def grade(workspace: Path, task_out: Path) -> dict[str, Any]:
+        # The checker runs in the grader's folder, where a relative path names nothing.
+        workspace, task_out = workspace.resolve(), task_out.resolve()
         originals = json.loads((task_out / "inputs.json").read_text(encoding="utf-8"))
         submission = task_out / "submission" / task_id
         if submission.exists():
@@ -136,6 +139,7 @@ def officeval_fraction(report: dict[str, Any]) -> float | None:
 def spreadsheet_tasks(
     data: Path, grader: Path, wanted: list[str], python: str
 ) -> list[ExternalTask]:
+    data, grader = data.resolve(), grader.resolve()
     entries = {
         str(e["id"]): e for e in json.loads((data / "dataset.json").read_text(encoding="utf-8"))
     }
@@ -171,6 +175,7 @@ def _spreadsheet_grader(
     entry: dict[str, Any], golden: Path, grader: Path, python: str
 ) -> Callable[[Path, Path], Any]:
     def grade(workspace: Path, task_out: Path) -> dict[str, Any]:
+        workspace, task_out = workspace.resolve(), task_out.resolve()
         output = workspace / "output.xlsx"
         if not output.is_file():
             originals = json.loads((task_out / "inputs.json").read_text(encoding="utf-8"))

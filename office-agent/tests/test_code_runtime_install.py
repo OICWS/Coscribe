@@ -273,11 +273,12 @@ async def test_the_service_reports_downloads_and_removes_codex(
     )
     service = CodeService(settings)
     fake = Path(__file__).with_name("fake_codex_app_server.py")
+    home = tmp_path / "codex" / "home"
     spec = LaunchSpec(
         argv=(sys.executable, str(fake)),
-        env=dict(os.environ),
+        env={**os.environ, "CODEX_HOME": str(home)},
         config="",
-        home=tmp_path / "codex" / "home",
+        home=home,
         log_path=tmp_path / "app-server.log",
     )
     service.host = CodexHost(lambda: spec)

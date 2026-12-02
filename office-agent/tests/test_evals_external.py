@@ -170,6 +170,26 @@ def test_a_spreadsheet_grader_that_cannot_run_leaves_the_task_ungraded(
     assert report["score_fraction"] is None
 
 
+def test_a_spreadsheet_grader_hands_the_checker_absolute_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    Path("w").mkdir()
+    Path("out").mkdir()
+    Path("w/output.xlsx").write_bytes(b"x")
+    monkeypatch.setattr(external, "recalculate", lambda source, target: None)
+    seen: list[str] = []
+    monkeypatch.setattr(
+        external, "_run_json", lambda command, cwd: seen.extend(command[3:6]) or {"passed": True}
+    )
+    entry = {"instruction_type": "Cell-Level Manipulation", "answer_position": "B2:B5"}
+    grade = external._spreadsheet_grader(entry, Path("g.xlsx"), Path("repo"), sys.executable)
+
+    grade(Path("w"), Path("out"))
+
+    assert seen[2] == str(tmp_path / "out" / "graded.xlsx")
+
+
 def test_a_summary_averages_only_the_graded_tasks():
     rows = [
         {

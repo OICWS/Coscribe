@@ -154,6 +154,11 @@ Check the slide card's preview-to-edit transition in the Windows desktop app wit
     come from the cells, not from names the request uses that the cells don't hold: 086 0.90
     and 0.71 (`docs/log/2026-12-01-docx-read-pictures.md`). Open: the combined slice of a pie of
     pie reads "Other", and the `chart` op cannot name it after the slice it explains.
+  - A contents page added to a PDF (017, about 0.15 to 0.35): the agent draws it with reportlab in
+    WenQuanYi, since reportlab cannot use the document's own Noto Sans CJK (CFF), and the grader
+    wants the same font family; matching the document's font needs a PDF library we do not ship.
+  - Boxes to tick with the ticked items listed beside them: the `checkboxes` op's `list` writes
+    the list from the labels themselves; 082 0.5 to 0.8-0.88 (`docs/log/2026-12-01-xlsx-ticked-list.md`).
   - New figures for a row a sheet already has: `read_xlsx` says they go into that row, not a row a
     script inserts (091 0 to 0.91) (`docs/log/2026-11-30-xlsx-existing-rows.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
@@ -331,7 +336,9 @@ Check the slide card's preview-to-edit transition in the Windows desktop app wit
   Open items include custom Anthropic Messages and pasting a vendor's Codex or Claude Code setup.
 
 - **Audit of 2026-11-10** (`docs/log/2026-11-10-audit-small-fixes.md` fixed five defects). Open:
-  a first-run page that takes a compatible provider and checks the key; steps and time per task in the agentic evaluation.
+  steps and time per task in the agentic evaluation. The app now opens with no provider and the
+  first one is added in Settings > Providers, with a Getting started checklist
+  (`docs/log/2026-12-01-first-run-in-app.md`); open: sample files for a first Word or Excel task.
 
 - **Settings, after the simpler page** (`docs/log/2026-11-10-settings-simple.md`,
   `docs/log/2026-11-11-capability-switches-no-step-cap.md`). Open: the port for task events moves

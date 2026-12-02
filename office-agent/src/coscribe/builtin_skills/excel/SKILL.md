@@ -93,9 +93,11 @@ refuses.
   `checkboxes` op puts a real check box in each cell with text and links each to a cell that
   holds TRUE or FALSE, so formulas can read what is ticked. Put the link cells in a column out
   of the way (a column right of the table, which can be hidden), never a "□" typed into the
-  text. A list of what is ticked closes up when a box is cleared with plain formulas: a
-  running count beside the links (`=IF(H5,COUNTIF(H$5:H5,TRUE),"")`) and the list as
-  `=IFERROR(INDEX(B$5:B$68,MATCH(ROWS(E$5:E5),I$5:I$68,0)),"")`, no array formula.
+  text. A list of what is ticked, beside the table, is the op's own `"list": "I5"`: formulas
+  that read the labels themselves and close up when a box is cleared, with `"list_with": "A"`
+  for a group column (merged groups included) beside each item. The link column and the few
+  columns right of it hold its workings and are hidden, so put the links right of the list.
+  Use it rather than copying the labels into helper columns, also when they span several columns.
 - **Columns** widen themselves to what they show; set a width only for a long label column.
 - **Print setup**: a report or a sheet with a chart is printed or sent as a PDF, so give it
   `{"op": "print", "sheet": ..., "landscape": true, "fit_width": 1}`, which keeps every column

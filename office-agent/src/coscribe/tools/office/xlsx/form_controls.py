@@ -124,8 +124,13 @@ def plan(workbook: Any, op: dict[str, Any]) -> SheetControls:
     if labels & set(links):
         raise ValueError("the link cells run over the checkboxes' own cells; put them elsewhere")
     controls = SheetControls()
-    for cell, (link_sheet, link_cell) in zip(cells, links, strict=True):
+    for link_sheet, link_cell in links:
         workbook[link_sheet][link_cell].value = bool(op.get("checked", False))
+    if op.get("list"):
+        from . import ticked_list  # openpyxl stays off the startup path
+
+        ticked_list.write(workbook, sheet, cells, links, op)
+    for cell, (link_sheet, link_cell) in zip(cells, links, strict=True):
         alignment = copy(cell.alignment)
         if alignment.horizontal in (None, "general"):
             alignment.horizontal = "left"

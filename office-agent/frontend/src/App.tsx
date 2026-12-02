@@ -51,6 +51,7 @@ import { useArtifactStart } from "./lib/useArtifactStart";
 import { appCommand, useClearToNewChat, useSlashCommands } from "./lib/useCommandMenu";
 import { forkAndOpen } from "./lib/forkThread";
 import { useDoctor } from "./components/DoctorCard";
+import { useNoModelCard } from "./components/onboarding";
 import { ArtifactsPage } from "./components/artifacts";
 import { SessionsPage } from "./components/sessions";
 import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
@@ -486,6 +487,7 @@ function App() {
   const threadEnvironment = state.environment;
   const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef);
   const doctor = useDoctor((page) => showSettings(page, null));
+  const noModel = useNoModelCard(showSettings, settingsOpen, setPendingComposerDraft, state.model);
 
   const startWorkflowDraft = (nameHint: string) => {
     setWorkflowDraft({ threadId, threadTitle: sessionLabel, nameHint, environment: threadEnvironment });
@@ -635,7 +637,7 @@ function App() {
   const sendRaw = (text: string) => { if (state.compaction?.status !== "running") socketRef.current?.send({ type: "user_message", text }); };
 
   const onSend = (payload: ComposerSendPayload) => {
-    if (state.compaction?.status === "running") return;
+    if (state.compaction?.status === "running" || noModel.missing) return false;
     const local = appCommand(payload.displayText, { saveworkflow: startWorkflowDraft, fork: onFork, clear: clearToNewChat, doctor: doctor.run });
     if (local) return local();
     if (payload.displayText.trim().toLowerCase() === "/stop") {
@@ -821,7 +823,7 @@ function App() {
           />
         )
       }
-      onSend={onSend} card={doctor.card}
+      onSend={onSend} card={doctor.card ?? noModel.card}
       onSteer={onSteer}
       onStop={onStop} stopping={stopping}
       onLocalError={onLocalError}
