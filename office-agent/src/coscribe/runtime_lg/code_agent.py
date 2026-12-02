@@ -255,17 +255,18 @@ class _Run:
             record.finished_at = datetime.now(UTC).isoformat()
             await self.save()
             return
+        changed = ""
+        if result.files_changed:
+            listed = ", ".join(result.files_changed)
+            changed = f"Files created or changed in {folder}: {listed}"
         if result.status == "completed":
             report = result.text or "(the code module gave no reply)"
-            if result.files_changed:
-                report += f"\n\nFiles created or changed in {folder}: " + ", ".join(
-                    result.files_changed
-                )
-            record.result = self.redact(report)
+            record.result = self.redact(f"{report}\n\n{changed}" if changed else report)
             record.status = "succeeded"
         else:
             record.status = "failed"
-            record.error = self.redact(result.error or f"the run ended {result.status}")
+            error = result.error or f"the run ended {result.status}"
+            record.error = self.redact(f"{error}\n\n{changed}" if changed else error)
         record.finished_at = datetime.now(UTC).isoformat()
         await self.save()
 
