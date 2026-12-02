@@ -160,3 +160,90 @@ def test_a_dashed_box_is_listed_with_its_pale_fill_and_not_as_tiny_text(tmp_path
     assert abs(height - 300) <= 3 and "fill #FEF6EC" in orange and "border #F" in orange
     assert abs(x2 - 600) <= 2 and abs(width2 - 400) <= 3 and "fill none" in teal
     assert not any(line.startswith("Text lines") for line in report)  # no side read as text
+
+
+def test_a_soft_edged_line_and_a_slanted_curve_are_read_at_their_drawn_width(
+    tmp_path: Path,
+) -> None:
+    # Drawn four times over and shrunk, as a renderer smooths edges: a 3 px legend line and a
+    # 3 px cable sloping down. Counting ink pixels read them at 5 and 6 px.
+    big = Image.new("RGB", (5120, 2880), "#FFFFFF")
+    draw = ImageDraw.Draw(big)
+    draw.line((400, 2402, 1200, 2402), fill="#111214", width=12)  # half a pixel off the grid
+    curve = [(1600 + 8 * t, 600 + 1400 * math.sin(t / 100 * math.pi / 2)) for t in range(201)]
+    draw.line(curve, fill="#33A83D", width=12, joint="curve")
+    big.resize((1280, 720), Image.Resampling.BOX).save(tmp_path / "lines.png")
+
+    report = measure_picture(tmp_path / "lines.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Thin strokes")))
+    line, curve = sorted(
+        (_numbers(line)[:2], float(line.split()[5]))
+        for line in report[start + 1 :]
+        if line.startswith("  ")
+    )
+    assert line[0] == [100, 599] and abs(line[1] - 3) <= 0.4, line
+    assert curve[0] == [399, 150] and abs(curve[1] - 3) <= 0.5, curve
+
+
+def test_boxes_a_diagram_repeats_come_back_in_one_style(tmp_path: Path) -> None:
+    # Five step boxes drawn smooth (four times over, then shrunk); one reads a shade off and a
+    # little thinner, as one copy often does.
+    big = Image.new("RGB", (5120, 2880), "#FDFCFC")
+    draw = ImageDraw.Draw(big)
+    for i in range(5):
+        odd = i == 2
+        draw.rounded_rectangle(
+            (80 + 1000 * i, 1200, 840 + 1000 * i, 1880),
+            radius=32,
+            fill="#F3F6FA",
+            outline="#7EB3D9" if odd else "#8BBAD9",
+            width=6 if odd else 8,
+        )
+    big.resize((1280, 720), Image.Resampling.BOX).save(tmp_path / "steps.png")
+
+    report = measure_picture(tmp_path / "steps.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Boxes")))
+    styles = {line.split(" fill ")[1] for line in report[start + 1 : start + 6]}
+    sizes = {tuple(_numbers(line)[2:4]) for line in report[start + 1 : start + 6]}
+    assert len(styles) == 1 and len(sizes) == 1, (styles, sizes)
+
+
+def test_a_short_dashed_label_box_is_found_from_two_dashes_at_each_end(tmp_path: Path) -> None:
+    # A one-line callout in a dashed box 50 px tall: each end holds only two dashes.
+    picture = Image.new("RGB", (1280, 720), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    _dashed_box(draw, (400, 300, 640, 350), "#1B5AA8")
+    draw.text((440, 312), "Signal capture", fill="#1B2B44", font=ImageFont.load_default(size=22))
+    picture.save(tmp_path / "callout.png")
+
+    report = measure_picture(tmp_path / "callout.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Dashed boxes")))
+    x, y, width, height = _numbers(report[start + 1])[:4]
+    assert abs(x - 400) <= 2 and abs(y - 300) <= 2 and abs(width - 240) <= 3
+    assert abs(height - 50) <= 3 and "fill none" in report[start + 1]
+
+
+def test_text_centred_in_its_box_is_said_to_be_and_left_set_text_is_not(tmp_path: Path) -> None:
+    picture = Image.new("RGB", (1280, 720), "#FFFFFF")
+    draw = ImageDraw.Draw(picture)
+    font = ImageFont.load_default(size=22)
+    for left, align in ((100, "center"), (700, "left")):
+        draw.rounded_rectangle(
+            (left, 200, left + 400, 400), radius=10, fill="#F3F6FA", outline="#8BBAD9", width=2
+        )
+        for row, words in enumerate(("Site down at 8:40", "Orders stop", "Team paged")):
+            width = draw.textlength(words, font=font)
+            x = left + (400 - width) / 2 if align == "center" else left + 20
+            draw.text((x, 240 + 40 * row), words, fill="#151B2A", font=font)
+    picture.save(tmp_path / "notes.png")
+
+    report = measure_picture(tmp_path / "notes.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Text lines")))
+    lines = [(_numbers(line)[0], line) for line in report[start + 1 :]]
+    assert all(line.endswith("centred in its box") for x, line in lines if x < 600)
+    assert not any("centred" in line for x, line in lines if x > 600)
+    assert len(lines) == 6

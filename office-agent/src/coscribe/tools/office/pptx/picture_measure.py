@@ -25,7 +25,10 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from .picture_align import centred_note
+from .picture_alike import alike
 from .picture_dashes import dashed_boxes
+from .picture_strokes import stroke_width
 
 # A picture is measured at no more than this on its long side: enough for a 2 px border.
 _WORK_SIDE = 1600
@@ -108,6 +111,7 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     boxes, ellipses, diamonds, lines = found.boxes, found.ellipses, found.diamonds, found.lines
     dashed, strokes, icons, texts = found.dashed, found.strokes, found.icons, found.texts
     background = found.background
+    frames = [b[1] for b in boxes] + [d[0] for d in dashed]
 
     x, y = place.point(0, 0)
     out = [
@@ -147,7 +151,7 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     out += _listing(
         "Text lines and small marks (x y width height colour, then the font size that height "
         "gives; a line of only small letters reads small)",
-        (_text_line(place, *t) for t in texts),
+        (_text_line(place, *t) + centred_note(t[0], frames) for t in texts),
     )
     return "\n".join(out)
 
@@ -188,6 +192,7 @@ def measured(path: Path, page_width: float, page_height: float) -> Measured:
         dashed.append((box, fill, colour, thickness, corner))
     strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
     icons, texts = _icons(texts, shapes)
+    boxes, ellipses = alike(boxes), alike(ellipses)
 
     return Measured(
         (width, height),
@@ -501,7 +506,11 @@ def _text_lines(
         if stroke is not None:
             sample = [pixels[(r[1] + r[2]) // 2, r[0]] for r in runs[:: max(1, len(runs) // 30)]]
             sample.sort(key=sum)
-            strokes.append((mark, sample[len(sample) // 3], *stroke))
+            colour, (counted, widens) = sample[len(sample) // 3], stroke
+            weighed = (
+                None if widens == "frame" else stroke_width(mark, pixels, (width, height), colour)
+            )
+            strokes.append((mark, colour, weighed or counted, widens))
         elif mark.bottom - mark.top <= 80 and mark.right - mark.left <= 120:
             marks.append(mark)
     found, marks = dashed_boxes(marks, pixels, background)
