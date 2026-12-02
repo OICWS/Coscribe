@@ -26,6 +26,7 @@ from typing import Any
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .picture_dashes import dashed_boxes
+from .picture_strokes import stroke_width
 
 # A picture is measured at no more than this on its long side: enough for a 2 px border.
 _WORK_SIDE = 1600
@@ -501,7 +502,11 @@ def _text_lines(
         if stroke is not None:
             sample = [pixels[(r[1] + r[2]) // 2, r[0]] for r in runs[:: max(1, len(runs) // 30)]]
             sample.sort(key=sum)
-            strokes.append((mark, sample[len(sample) // 3], *stroke))
+            colour, (counted, widens) = sample[len(sample) // 3], stroke
+            weighed = (
+                None if widens == "frame" else stroke_width(mark, pixels, (width, height), colour)
+            )
+            strokes.append((mark, colour, weighed or counted, widens))
         elif mark.bottom - mark.top <= 80 and mark.right - mark.left <= 120:
             marks.append(mark)
     found, marks = dashed_boxes(marks, pixels, background)

@@ -160,3 +160,27 @@ def test_a_dashed_box_is_listed_with_its_pale_fill_and_not_as_tiny_text(tmp_path
     assert abs(height - 300) <= 3 and "fill #FEF6EC" in orange and "border #F" in orange
     assert abs(x2 - 600) <= 2 and abs(width2 - 400) <= 3 and "fill none" in teal
     assert not any(line.startswith("Text lines") for line in report)  # no side read as text
+
+
+def test_a_soft_edged_line_and_a_slanted_curve_are_read_at_their_drawn_width(
+    tmp_path: Path,
+) -> None:
+    # Drawn four times over and shrunk, as a renderer smooths edges: a 3 px legend line and a
+    # 3 px cable sloping down. Counting ink pixels read them at 5 and 6 px.
+    big = Image.new("RGB", (5120, 2880), "#FFFFFF")
+    draw = ImageDraw.Draw(big)
+    draw.line((400, 2402, 1200, 2402), fill="#111214", width=12)  # half a pixel off the grid
+    curve = [(1600 + 8 * t, 600 + 1400 * math.sin(t / 100 * math.pi / 2)) for t in range(201)]
+    draw.line(curve, fill="#33A83D", width=12, joint="curve")
+    big.resize((1280, 720), Image.Resampling.BOX).save(tmp_path / "lines.png")
+
+    report = measure_picture(tmp_path / "lines.png").splitlines()
+
+    start = report.index(next(line for line in report if line.startswith("Thin strokes")))
+    line, curve = sorted(
+        (_numbers(line)[:2], float(line.split()[5]))
+        for line in report[start + 1 :]
+        if line.startswith("  ")
+    )
+    assert line[0] == [100, 599] and abs(line[1] - 3) <= 0.4, line
+    assert curve[0] == [399, 150] and abs(curve[1] - 3) <= 0.5, curve
