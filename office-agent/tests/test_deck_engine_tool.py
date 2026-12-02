@@ -321,6 +321,46 @@ def test_a_drawn_star_or_flat_hexagon_becomes_that_shape_with_its_proportions(
     assert adjusted_preset_of([(0, 0), (10, 0), (10, 10), (0, 10), (5, 12), (5, -2)]) is None
 
 
+def test_a_ring_slice_pie_chord_and_arc_become_presets_that_keep_their_angles(
+    tmp_path: Path,
+) -> None:
+    # A ring's quarter from 12 to 3 o'clock, outer radius 100 and inner 60, centre (300, 300).
+    ring = "M 300 200 A 100 100 0 0 1 400 300 L 360 300 A 60 60 0 0 0 300 240 Z"
+    _write(
+        tmp_path / "deck-pages",
+        "01.svg",
+        f"""<svg {_SVG}>
+  <path id="ring" d="{ring}" fill="#2F7F78"/>
+  <path id="pie" d="M 600 300 L 700 300 A 100 100 0 0 1 600 400 Z" fill="#EBAE46"/>
+  <path id="chord" d="M 900 200 A 100 100 0 0 1 1000 300 Z" fill="#8A7CB8"/>
+  <path id="arc" d="M 300 500 A 100 100 0 0 1 300 700" fill="none" stroke="#1E2A36"/>
+  <path id="oval" d="M 600 500 A 120 60 0 0 1 720 560 L 600 560 Z" fill="#8A7CB8"/>
+</svg>""",
+    )
+    _tool(tmp_path)("deck-pages", "deck.pptx")
+
+    shapes = {s.name: s for s in Presentation(str(tmp_path / "deck.pptx")).slides[0].shapes}
+
+    def guides(name: str) -> dict[str, str]:
+        found = shapes[name]._element.xpath(".//a:gd")
+        return {g.get("name"): g.get("fmla") for g in found}
+
+    def box(name: str) -> tuple[int, int, int, int]:
+        s = shapes[name]
+        return s.left // 9525, s.top // 9525, s.width // 9525, s.height // 9525
+
+    assert shapes["ring"]._element.xpath(".//a:prstGeom/@prst") == ["blockArc"]
+    # Clockwise from 270 degrees to 0 in 60000ths; a band 40 thick of radius 100 is 0.2.
+    assert guides("ring") == {"adj1": "val 16200000", "adj2": "val 0", "adj3": "val 20000"}
+    assert box("ring") == (200, 200, 200, 200)
+    assert shapes["pie"]._element.xpath(".//a:prstGeom/@prst") == ["pie"]
+    assert guides("pie") == {"adj1": "val 0", "adj2": "val 5400000"}
+    assert shapes["chord"]._element.xpath(".//a:prstGeom/@prst") == ["chord"]
+    assert shapes["arc"]._element.xpath(".//a:prstGeom/@prst") == ["arc"]
+    assert guides("arc") == {"adj1": "val 16200000", "adj2": "val 5400000"}
+    assert shapes["oval"]._element.xpath(".//a:custGeom")  # an ellipse's slice stays a freeform
+
+
 def test_a_run_holds_only_its_text_and_a_space_in_it_stays(tmp_path: Path) -> None:
     _write(
         tmp_path / "deck-pages",
