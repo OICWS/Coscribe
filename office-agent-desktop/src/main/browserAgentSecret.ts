@@ -10,7 +10,7 @@ import type { WebContents } from "electron";
 import { locate } from "./browserAgentLocate";
 import type { AgentFrame, TabCdp } from "./browserCdp";
 
-/** The single actions, from browserAgent.ts, so this file adds no import cycle. */
+/** The single actions, from browserAgent.ts (its `pageActions`), so this file adds no import cycle. */
 export interface SecretInput {
   click(wc: WebContents, cdp: TabCdp, point: { x: number; y: number }, clickCount: number): Promise<void>;
   pressKey(cdp: TabCdp, combo: string): Promise<void>;

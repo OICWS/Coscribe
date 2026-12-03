@@ -20,7 +20,6 @@ import { type FormField, type PageStep, fillForm, runSteps, waitForAny } from ".
 import { runMove, dropOnto } from "./browserAgentMoves";
 import { runData } from "./browserAgentData";
 import { signInNeeded } from "./browserAgentSignIn";
-import { typeSecret } from "./browserAgentSecret";
 import { pageAgent } from "./browserAgentPage";
 import { locate, scrollArea, splitRef } from "./browserAgentLocate";
 import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext } from "./browserAgentSteps";
@@ -577,8 +576,8 @@ async function run(command: Command): Promise<Record<string, unknown>> {
       result = withTab(tab, { mode: args.mode ?? "batch", filled: await fillForm(pageActions, command, tab, wc, cdp, args.fields as FormField[], waitSeconds(args)) });
     } else if (command.action === "steps") {
       result = withTab(tab, await runSteps(pageActions, command, tab, wc, cdp, args.steps as PageStep[], waitSeconds(args)));
-    } else if (["drag", "click_at", "copy", "paste", "save_table", "save_pdf", "look", "read_text"].includes(command.action)) {
-      result = withTab(tab, (await (["drag", "click_at", "copy", "paste"].includes(command.action) ? runMove : runData)(pageActions, command, wc, cdp, args, waitSeconds(args)))!);
+    } else if (["drag", "click_at", "copy", "paste", "type_secret", "save_table", "save_pdf", "look", "read_text"].includes(command.action)) {
+      result = withTab(tab, (await (["drag", "click_at", "copy", "paste", "type_secret"].includes(command.action) ? runMove : runData)(pageActions, command, wc, cdp, args, waitSeconds(args)))!);
     } else result = await act(command, tab, wc, cdp, args);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -606,7 +605,7 @@ async function run(command: Command): Promise<Record<string, unknown>> {
   return result;
 }
 
-const pageActions = { act, resolveTarget, settle, click, checkStop, describeDialog, snapshot: (cdp: TabCdp) => snapshotFrame(cdp, cdp.main, 0) };
+const pageActions = { act, resolveTarget, settle, click, pressKey, checkStop, describeDialog, snapshot: (cdp: TabCdp) => snapshotFrame(cdp, cdp.main, 0) };
 
 async function act(
   command: Command,
@@ -687,8 +686,6 @@ async function act(
       await settle(wc);
       return withTab(tab, { element: point.element });
     }
-    case "type_secret":
-      return withTab(tab, await typeSecret({ click, pressKey, settle }, wc, cdp, args));
     case "press_key":
       await pressKey(cdp, String(args.key));
       await settle(wc);
