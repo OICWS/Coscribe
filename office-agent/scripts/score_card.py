@@ -106,8 +106,8 @@ def render(data: dict[str, Any], theme: dict[str, str]) -> str:
             f"{escape(s['note'])}</text>",
         ]
     out += [
-        f'<text x="{TILE_X}" y="{HEIGHT - 26}" font-size="11.5" fill="{t["muted"]}">Dev tasks, the ones '
-        "we tune against. The held-out tasks run once, when a version is frozen. Records: "
+        f'<text x="{TILE_X}" y="{HEIGHT - 26}" font-size="11.5" fill="{t["muted"]}">'
+        "Dev tasks, the ones we tune against. The held-out tasks run once, when a version is frozen. Records: "
         "docs/scores</text>",
         "</svg>",
         "",
