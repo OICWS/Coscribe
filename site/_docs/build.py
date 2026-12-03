@@ -32,6 +32,15 @@ CONTENT = HERE / "content"
 SITE = HERE.parent
 REPO_BLOB = "https://github.com/OICWS/coscribe/blob/main/site/_docs/content/"
 REFERENCE = "en"
+GUIDE_STEPS = {
+    "get-started/install": ("download", "first-start", "choose-a-workspace"),
+    "get-started/first-conversation": ("describe-a-task", "watch-it-work"),
+}
+OVERVIEW_GUIDES = {
+    "get-started": ("install", "providers", "first-conversation"),
+    "office": ("word", "excel", "powerpoint", "pdf"),
+    "workflows": ("scheduled-tasks", "workflows"),
+}
 
 # Drawn for these docs, in the spirit of the GitHub alert icons: info, bulb, flag, triangle.
 _ICON = (
@@ -146,6 +155,7 @@ def load(groups: list[dict], lang: str) -> dict[str, Page]:
 def render(page: Page, pages: dict[str, Page], md: MarkdownIt, words: dict) -> None:
     tokens = md.parse(page.body)
     used: set[str] = set()
+    steps = GUIDE_STEPS.get(page.slug, ())
     for i, tok in enumerate(tokens):
         if tok.type == "heading_open" and tok.tag in ("h2", "h3"):
             inline = tokens[i + 1]
@@ -163,7 +173,11 @@ def render(page: Page, pages: dict[str, Page], md: MarkdownIt, words: dict) -> N
                 anchor, n = f"{base}-{n}", n + 1
             used.add(anchor)
             tok.attrSet("id", anchor)
+            if tok.tag == "h2" and anchor in steps:
+                tok.attrSet("data-step", str(steps.index(anchor) + 1))
             page.toc.append((int(tok.tag[1]), inline.content, anchor))
+        if tok.type == "th_open":
+            tok.attrSet("scope", "col")
         if tok.type == "blockquote_open":
             inline = next((t for t in tokens[i + 1 :] if t.type == "inline"), None)
             m = inline and re.match(r"\[!(\w+)\]\s*", inline.content)
@@ -253,15 +267,21 @@ def sidebar(
     groups: list[dict], pages: dict[str, Page], current: Page, words: dict
 ) -> str:
     out = []
+    active_group = current.group or "get-started"
     for group in groups:
         items = []
+        if group["id"] == "get-started":
+            active = ' aria-current="page"' if not current.slug else ""
+            items.append(
+                f'<li><a href="{url(current.slug, "")}"{active}>{esc(pages[""].title)}</a></li>'
+            )
         for name in group["pages"]:
             p = pages[f"{group['id']}/{name}"]
             active = ' aria-current="page"' if p is current else ""
             items.append(
                 f'<li><a href="{url(current.slug, p.slug)}"{active}>{esc(p.title)}</a></li>'
             )
-        is_open = " open" if group["id"] == current.group else ""
+        is_open = " open" if group["id"] == active_group else ""
         title = esc(words["groups"][group["id"]]["title"])
         out.append(
             f'<details class="nav-group"{is_open}><summary>{title}'
@@ -270,16 +290,17 @@ def sidebar(
     return "".join(out)
 
 
-def toc(page: Page, words: dict) -> str:
+def outlines(page: Page, words: dict) -> tuple[str, str]:
     if len(page.toc) < 2:
-        return ""
+        return "", ""
     items = "".join(
         f'<li class="toc-h{level}"><a href="#{anchor}">{esc(title)}</a></li>'
         for level, title, anchor in page.toc
     )
     label = esc(words["toc"])
     return (
-        f'<nav class="toc" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></nav>'
+        f'<nav class="toc" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></nav>',
+        f'<details class="mobile-outline"><summary>{label}</summary><ul>{items}</ul></details>',
     )
 
 
@@ -303,19 +324,40 @@ def pager(order: list[Page], page: Page, words: dict) -> str:
     )
 
 
-def home_cards(groups: list[dict], pages: dict[str, Page], words: dict) -> str:
-    cards = []
+def topic_links(groups: list[dict], page: Page, words: dict) -> str:
+    out = []
     for group in groups:
-        links = "".join(
-            f'<li><a href="{url("", p.slug)}">{esc(p.title)}</a></li>'
-            for p in (pages[f"{group['id']}/{n}"] for n in group["pages"])
+        gid = group["id"]
+        active = ' aria-current="true"' if gid == (page.group or "get-started") else ""
+        slug = "" if gid == "get-started" else f"{gid}/{group['pages'][0]}"
+        label = esc(words["groups"][gid]["title"])
+        out.append(f'<a href="{url(page.slug, slug)}"{active}>{label}</a>')
+    return "".join(out)
+
+
+def add_overview_guides(pages: dict[str, Page], words: dict) -> None:
+    home = pages[""]
+    sections = []
+    markdown = []
+    for gid, slugs in OVERVIEW_GUIDES.items():
+        label = words["groups"][gid]["title"]
+        home.toc.append((2, label, gid))
+        markdown.append(f"## {label}\n")
+        links = []
+        for slug in slugs:
+            page = pages[f"{gid}/{slug}"]
+            href = url("", page.slug)
+            links.append(
+                f'<li><a href="{href}"><strong>{esc(page.title)}</strong>'
+                f'<span>{esc(page.description)}</span></a></li>'
+            )
+            markdown.append(f"- [{page.title}]({page.slug}.md): {page.description}")
+        sections.append(
+            f'<h2 id="{gid}">{esc(label)}</h2><ul class="overview-links">{"".join(links)}</ul>'
         )
-        g = words["groups"][group["id"]]
-        cards.append(
-            f'<section class="card"><h2>{esc(g["title"])}</h2>'
-            f"<p>{esc(g.get('description', ''))}</p><ul>{links}</ul></section>"
-        )
-    return f'<div class="cards">{"".join(cards)}</div>'
+        markdown.append("")
+    home.body = "".join(sections) + home.body
+    home.body_md = "\n".join(markdown) + "\n" + home.body_md
 
 
 def language_menu(langs: dict, current: str, slug: str) -> str:
@@ -353,12 +395,15 @@ def build_language(
     pages = load(groups, lang)
     for page in pages.values():
         render(page, pages, md, words)
+    add_overview_guides(pages, words)
     order = list(pages.values())
 
     for page in order:
         is_home = not page.slug
         crumbs = [f'<a href="{url(page.slug, "")}">{esc(words["docs"])}</a>']
-        if not is_home:
+        if is_home:
+            crumbs.append(esc(words["groups"]["get-started"]["title"]))
+        else:
             first = next(n for g in groups if g["id"] == page.group for n in g["pages"])
             title = esc(words["groups"][page.group]["title"])
             crumbs.append(
@@ -370,7 +415,11 @@ def build_language(
         notice = ""
         if page.fallback:
             notice = f'<p class="untranslated">{esc(words["untranslated"].format(lang=words["name"]))}</p>'
+        outline, mobile_outline = outlines(page, words)
         values = {
+            "topics": topic_links(groups, page, words),
+            "install_url": url(page.slug, "get-started/install"),
+            "install_title": esc(pages["get-started/install"].title),
             "lang": langs[lang]["html_lang"],
             "fonts": CJK_FONTS.get(lang, ""),
             "lang_code": lang,
@@ -390,10 +439,11 @@ def build_language(
             "notice": notice,
             "markdown_url": root(page.slug) + md_name,
             "edit_url": REPO_BLOB + source,
-            "body": page.body + (home_cards(groups, pages, words) if is_home else ""),
-            "toc": toc(page, words),
+            "body": page.body,
+            "toc": outline,
+            "mobile_outline": mobile_outline,
             "pager": pager(order, page, words),
-            "page_class": "home" if is_home else "article",
+            "page_class": "overview" if is_home else f"article {page.group}",
             "language_name": esc(words["name"]),
             "language_menu": language_menu(langs, lang, page.slug),
             # Inside <script> nothing is entity-decoded, so the JSON is only kept from closing it.

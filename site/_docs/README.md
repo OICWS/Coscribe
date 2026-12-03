@@ -2,9 +2,9 @@
 
 The pages at `<site>/docs/<language>/`: how to use coscribe, for the people who use it, not for
 the people who build it. One Markdown file per page in `content/<language>/`, in the order
-`nav.toml` gives; `build.py` adds the frame (sidebar, breadcrumbs, "In this article", search,
-language menu) and writes `site/docs/`, which is not committed. `docs/` itself opens the reader's
-language.
+`nav.toml` gives. `build.py` adds the topic navigation, page sidebar, outline, search and language
+menu, then writes `site/docs/`, which is not committed. `docs/` itself opens the reader's
+language. The overview uses the titles and descriptions from its linked guides.
 
 ## Languages
 
@@ -37,6 +37,9 @@ the same pull request. Search `content/` for the label the UI shows.
 - Pictures go in `content/images/`, shared by every language, and are linked relative to the page.
 - Anchors that other pages link to are set by hand in every language (`## 权限模式 {#permission-modes}`),
   so one link works in all of them.
+- The installation and first-conversation guides number the procedural headings through their
+  stable anchors in `GUIDE_STEPS`. Keep reference sections and links to the next guide separate
+  from those steps.
 - Say only what the app does now; check it in the code or the running app, not in a log.
 - Bold that ends in punctuation (**Browse…**, **+**) must not be followed directly by a letter,
   or Markdown leaves the asterisks in: Korean writes **Browse…** 버튼을, not a particle glued on.

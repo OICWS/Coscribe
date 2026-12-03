@@ -232,9 +232,10 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   a second model family's review on every PR (Codex reviews on an `@codex review` comment today).
 
 - **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): every page
-  is in all nine languages. Still to do: a Help entry in the app with "Learn more" links next to
-  settings. A UI change that renames a label
-  the docs name changes the page in the same PR (`site/_docs/README.md`).
+  is in all nine languages. The website has a shared overview and article layout
+  (`docs/log/2026-12-03-docs-reading-layout.md`). Still to do: a Help entry in the app, with
+  "Learn more" links next to settings. A UI change that renames a label the docs name changes
+  the page in the same PR (`site/_docs/README.md`).
 - **Some steps read as tool names in the conversation** (`docs/log/2026-11-24-promo-page-refresh.md`):
   the detailed view labels `browser_*` calls, `build_pptx_from_pages`, `render_pptx_preview`,
   `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `copy_file` and `move_file` by

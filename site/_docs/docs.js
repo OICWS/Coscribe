@@ -26,22 +26,36 @@
   /* The sidebar: a drawer on narrow screens, and hidden on wide ones when its toggle is pressed. */
   var menu = document.getElementById("menu");
   var scrim = document.getElementById("scrim");
+  var sidebar = document.getElementById("sidebar");
   var narrow = matchMedia("(max-width: 900px)");
-  function setNav(open) {
+  function setNav(open, restoreFocus) {
     if (narrow.matches) document.body.classList.toggle("nav-open", open);
     else document.body.classList.toggle("side-closed", !open);
+    sidebar.inert = !open;
+    scrim.hidden = !narrow.matches || !open;
     menu.setAttribute("aria-expanded", String(open));
+    if (restoreFocus) {
+      if (open && narrow.matches) {
+        var first = sidebar.querySelector("[aria-current='page']") || sidebar.querySelector("summary");
+        if (first) first.focus();
+      } else {
+        menu.focus();
+      }
+    }
   }
   function navOpen() {
     return narrow.matches ? document.body.classList.contains("nav-open") : !document.body.classList.contains("side-closed");
   }
-  menu.addEventListener("click", function () { setNav(!navOpen()); });
-  scrim.addEventListener("click", function () { setNav(false); });
-  narrow.addEventListener("change", function () {
+  menu.addEventListener("click", function () { setNav(!navOpen(), true); });
+  scrim.addEventListener("click", function () { setNav(false, true); });
+  function resetNav() {
     document.body.classList.remove("nav-open", "side-closed");
     menu.setAttribute("aria-expanded", String(!narrow.matches));
-  });
-  menu.setAttribute("aria-expanded", String(!narrow.matches));
+    sidebar.inert = narrow.matches;
+    scrim.hidden = true;
+  }
+  narrow.addEventListener("change", resetNav);
+  resetNav();
 
   /* Dropdown menus (language, Markdown): one open at a time, closed by a click outside or Esc. */
   function closeMenus(except) {
@@ -99,14 +113,15 @@
   if (tocLinks.length && "IntersectionObserver" in window) {
     var heads = tocLinks.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
     var visible = new Set();
+    var top = document.querySelector(".top").offsetHeight + 20;
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) { e.isIntersecting ? visible.add(e.target) : visible.delete(e.target); });
       var current = heads.find(function (h) { return visible.has(h); });
       if (!current) {
-        current = heads.filter(function (h) { return h.getBoundingClientRect().top < 140; }).pop();
+        current = heads.filter(function (h) { return h && h.getBoundingClientRect().top <= top; }).pop();
       }
       tocLinks.forEach(function (a, i) { a.classList.toggle("active", heads[i] === current); });
-    }, { rootMargin: "-110px 0px -55% 0px" });
+    }, { rootMargin: "-" + top + "px 0px -55% 0px" });
     heads.forEach(function (h) { if (h) io.observe(h); });
   }
 
@@ -212,7 +227,7 @@
     }
     if (e.key === "Escape") {
       closeMenus(null);
-      if (narrow.matches) setNav(false);
+      if (narrow.matches && navOpen()) setNav(false, true);
     }
   });
 })();
