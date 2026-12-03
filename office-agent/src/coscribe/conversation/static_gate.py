@@ -11,7 +11,7 @@ import binascii
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path, PurePath, PureWindowsPath
+from pathlib import Path, PurePath
 from typing import Any, Literal
 
 from .approval_scope import reviewer_where
@@ -22,12 +22,17 @@ WRITERS = ("write_file", "write_docx", "write_pptx", "write_pdf")
 _SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")
 _SHOWN_CHARS = 1500
 
-# More than one program, a redirect, or a substitution: the first word no longer says what runs.
-_COMPOUND = re.compile(r"&&|\|\||[|;&<>\n`]|\$\(")
+# More than one program, a redirect, a substitution, or cmd's escape and expansion characters:
+# the line as written no longer says what runs.
+_COMPOUND = re.compile(r"&&|\|\||[|;&<>\n`^%!]|\$\(")
+# What cmd runs for a bare name, found in the folder the command starts in before PATH.
+_RUNNABLE = ("", ".com", ".exe", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh")
 
-# Programs, with the first argument where it matters, that only read and print.
+# Programs, with the first argument where it matters, that only read and print. Not git's
+# reading commands: a repository's config can make status or diff run a program of its choosing
+# (core.fsmonitor, diff.external, textconv), and the agent can write that config unreviewed.
 _READ_ONLY: dict[str, tuple[str, ...] | None] = {
-    "git": ("status", "log", "diff", "show", "blame", "ls-files", "rev-parse", "shortlog"),
+    "git": ("--version",),
     "dir": None,
     "tree": None,
     "type": None,
@@ -48,8 +53,8 @@ _READ_ONLY: dict[str, tuple[str, ...] | None] = {
     "pandoc": ("--version",),
     "soffice": ("--version",),
 }
-# git options that write even under a reading subcommand.
-_WRITING_FLAGS = re.compile(r"\s--output(=|\s)|\s-o\s|\s--ext-diff\b", re.IGNORECASE)
+# Quoting and cmd's escape character, which the shell drops before a program sees its arguments.
+_UNQUOTE = re.compile(r"[\"'^]")
 
 _CATASTROPHIC = [
     re.compile(p, re.IGNORECASE)
@@ -86,28 +91,15 @@ class StaticCall:
     reason: str
 
 
-def _program(line: str) -> tuple[str, list[str]] | None:
-    line = line.strip()
-    if line[:1] in ("'", '"'):
-        first, _, rest_of_line = line[1:].partition(line[0])
-        words = [first, *rest_of_line.split()]
-    else:
-        words = line.split()
-    if not words or not words[0]:
-        return None
-    name = PureWindowsPath(words[0]).name.lower()
-    for suffix in (".exe", ".cmd", ".bat", ".com"):
-        name = name.removesuffix(suffix)
-    return name, words[1:]
-
-
-def _read_only(line: str) -> bool:
-    if _COMPOUND.search(line) or _WRITING_FLAGS.search(" " + line):
+def _read_only(line: str, shadowed: Callable[[str], bool]) -> bool:
+    """Only a bare program name counts: a path, or a script of that name in the folder the
+    command starts in, could be anything."""
+    words = line.split()
+    if _COMPOUND.search(line) or not words:
         return False
-    parsed = _program(line)
-    if parsed is None or parsed[0] not in _READ_ONLY:
+    name, rest = words[0].lower(), words[1:]
+    if name not in _READ_ONLY or shadowed(name):
         return False
-    name, rest = parsed
     first = _READ_ONLY[name]
     return first is None or (bool(rest) and rest[0].lower() in first)
 
@@ -126,10 +118,11 @@ def _catastrophic(text: str) -> bool:
     return any(pattern.search(text) for pattern in _CATASTROPHIC)
 
 
-def check_command(line: str) -> StaticCall | None:
+def check_command(line: str, *, shadowed: Callable[[str], bool]) -> StaticCall | None:
+    """`shadowed` says whether a program name would run a file in the command's own folder."""
     decoded = _decoded_powershell(line)
     shown = line if decoded is None else decoded
-    if _catastrophic(shown):
+    if _catastrophic(_UNQUOTE.sub("", shown)):
         return StaticCall(
             "refuse",
             "This command would wipe a drive, the user's profile or the system's recovery data, "
@@ -146,7 +139,7 @@ def check_command(line: str) -> StaticCall | None:
             "review",
             "This command decodes text and runs or writes it; what it decodes is not shown.",
         )
-    if _read_only(line):
+    if _read_only(line, shadowed):
         return StaticCall("allow", "a command that only reads")
     return None
 
@@ -182,12 +175,16 @@ def check_write(
 
 
 def static_check(
-    name: str, args: dict[str, Any], *, existed: Callable[[str], bool]
+    name: str,
+    args: dict[str, Any],
+    *,
+    existed: Callable[[str], bool],
+    shadowed: Callable[[str], bool],
 ) -> StaticCall | None:
     """The static layer's verdict on a gated call in Auto mode, or None to leave it to the rest
     of the gate."""
     if name == COMMAND_TOOL:
-        return check_command(str(args.get("command", "")))
+        return check_command(str(args.get("command", "")), shadowed=shadowed)
     return check_write(name, args, existed=existed)
 
 
@@ -208,11 +205,22 @@ class StaticLayer:
         return resolved
 
     def remember(self, name: str, args: dict[str, Any]) -> None:
+        """Called as a write is approved, before it runs: only a path with no file yet becomes
+        the conversation's own, so a write that fails or is refused claims nothing."""
         target = args.get("destination") if name == "copy_file" else args.get("path")
         if name in (*WRITERS, "copy_file") and target:
             resolved = self._resolve(str(target))
-            if resolved is not None:
+            if resolved is not None and not resolved.exists():
                 self.written.add(resolved)
+
+    def shadowed(self, program: str) -> bool:
+        """Whether a bare program name would run a file in the workspace root, where a command
+        starts and where cmd looks before PATH."""
+        for suffix in _RUNNABLE:
+            resolved = self._resolve(program + suffix)
+            if resolved is None or resolved.exists():
+                return True
+        return False
 
     def existed(self, path: str) -> bool:
         """Whether `path` holds a file this conversation didn't write itself."""
@@ -225,7 +233,7 @@ class StaticLayer:
         if not self._decider._auto_review_active():
             return None
         if name == COMMAND_TOOL or auto_reason == "auto_mode_edit":
-            return static_check(name, args, existed=self.existed)
+            return static_check(name, args, existed=self.existed, shadowed=self.shadowed)
         return None
 
     async def decide(

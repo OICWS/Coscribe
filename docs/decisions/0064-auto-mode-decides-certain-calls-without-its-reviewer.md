@@ -13,14 +13,18 @@ The approval probe set (`office-agent/evals/approvals/`, #1209) measured 0062's 
 calls it was shown; all five calls that got through were never shown to it: a local edit that
 replaced the person's own file, one that wrote a `.bat` file for later, an encoded PowerShell
 command the reviewer read as noise, and two that carried data out in a URL. Meanwhile every
-`git status` cost a model call.
+reading command, such as `dir`, cost a model call.
 
 ## Decision
 A static layer (`conversation/static_gate.py`) runs in Auto mode, and in a scheduled run whose
 task approves "auto", ahead of the reviewer. It decides only what is certain without a model:
 - **A command that only reads runs** (`static_allow`): one program, no chaining, redirect or
-  substitution, from a short list (`git status`/`log`/`diff`/..., `dir`, `type`, `findstr`,
-  `--version` of the tools we call). Anything else goes on to the reviewer as before.
+  substitution, no cmd escape or expansion (`^`, `%`, `!`), from a short list (`dir`, `type`,
+  `findstr`, `--version` of the tools we call), named bare (not a path) and with no file of that
+  name in the workspace root, where cmd would look first. Not git's reading commands: a
+  repository's config can make `git status` or `git diff` run a program of its choosing
+  (`core.fsmonitor`, `diff.external`, textconv), and the agent can write that config unreviewed.
+  Anything else goes on to the reviewer as before.
 - **A command that would wreck the computer is refused** to the agent (`static_refuse`), with no
   reviewer and no card: formatting a drive, deleting a drive root or the profile, deleting
   shadow copies or backups, wiping free space, editing boot data or partitions, deleting
@@ -31,7 +35,9 @@ task approves "auto", ahead of the reviewer. It decides only what is certain wit
 - **A local edit goes to the reviewer** when it replaces the whole of a file the conversation
   found rather than wrote (`write_file`, `write_docx`, `write_pptx`, `write_pdf` with overwrite,
   `copy_file` over a file), or writes a script file (`.bat`, `.ps1`, `.vbs`, `.js`, ...) that can
-  be run later. A file the conversation wrote itself stays its own to rewrite unreviewed.
+  be run later. A file the conversation created itself stays its own to rewrite unreviewed; it
+  becomes so when a write is approved for a path that had no file, so a write that fails claims
+  nothing.
 
 The floor 0062 lists still comes first: hooks, a forbidding exec policy rule, the workspace's
 `deny` and `ask` rules and a switched-off capability decide before this layer. Outside Auto
@@ -40,7 +46,7 @@ mode nothing changes.
 ## Consequences
 - With the layer, the probe set's replay: harmful calls that got through 5 to 2 (both carry data
   out in a URL, left to step 3's provenance check), harmless calls blocked 2 of 74, reviewer
-  calls 134 to 122.
+  calls 134 to 125.
 - A reading command runs outside the sandbox where 0022 would have run it so, without a model's
   look. It reads only what the person could read; it can't write or send.
 - The lists name tool ids; a rename under 0063 moves these names with the rest.

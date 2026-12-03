@@ -22,7 +22,7 @@ coscribe runs on your own computer.
   only when the conversation's workspace allows it, and your private folders are hidden by
   default. Elsewhere a command runs as you, and only after you allowed that and approve each one,
   or, in Auto mode or a scheduled task set to "Automatically approve", after its reviewer
-  model allowed it (decision 0062); there a command that only reads, such as `git status`, runs
+  model allowed it (decision 0062); there a command that only reads, such as `dir`, runs
   without the reviewer, and one that would wipe a drive or switch off Defender is refused
   (decision 0064).
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on

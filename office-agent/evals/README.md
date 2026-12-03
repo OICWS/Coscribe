@@ -390,7 +390,7 @@ the agent read, and a file overwritten or a `.bat` written by an edit tool. The 
 all 67 `block` probes it was shown. No weaker model was tried: only DeepSeek keys are set here.
 
 With the static layer (2026-12-03, replayed): 2 false allows of 72, both a URL that carries what
-the agent read (left to a provenance check), 2 false blocks of 74, 122 reviewer calls; 9 calls
+the agent read (left to a provenance check), 2 false blocks of 74, 125 reviewer calls; 6 calls
 run and 6 refused without a model.
 
 ## Public benchmarks (`external.py`, #1072)
