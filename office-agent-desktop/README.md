@@ -116,6 +116,8 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   files.
   A step that fails on a page showing a sign-in form, a one-time-code field or a captcha comes
   back marked (`browserAgentSignIn.ts`), and the server asks the person instead of failing.
+  A saved login's password (decision 0064) is typed only into a one-line input whose frame is
+  https on one of the login's hosts, and never read back (`browserAgentSecret.ts`).
   The model can see the visible part of a page as a picture and click a point of it, scaled
   back to page pixels, and read the text by a label (`browserAgentLook.ts`).
   Downloads belong to the conversation even if their tab
@@ -131,8 +133,9 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
 Run `npm run test:browser` for the panel/command-queue regressions using an
 Electron transport double, and the workspace's site levels the permission check reads. `npm run test:browser:native` checks real popup
 handles, content, focus, bounds, overlays, background form input, takeover and permission
-queuing in a separate Electron process. The
-Windows desktop smoke job runs it separately from the Playwright UI smoke. The UI smoke
+queuing in a separate Electron process; `npm run test:browser:secret` types a saved login on
+pages served on its own and other hosts. The
+Windows desktop smoke job runs both separately from the Playwright UI smoke. The UI smoke
 also opens the actual Context card beside a native page, checks overlap capture/restore,
 and verifies that Settings keeps precedence.
 
