@@ -24,7 +24,10 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 
 ## Invariants
 - A secret's value never reaches the model: `http_request` substitutes it after the model's call
-  and blanks it in the output (`docs/decisions/0003-secrets-promise.md`).
+  and blanks it in the output (`docs/decisions/0003-secrets-promise.md`). A saved login's password
+  goes only through `browser_type`, as the action `type_secret` with the login's hosts, which the
+  desktop app checks against the field's frame; every other browser tool refuses a placeholder
+  (decision 0064).
 - Browser commands go to the desktop app's own browser through the internal route; there is no
   remote-debugging port.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
@@ -43,8 +46,8 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 
 ## Tests
 `tests/test_browser_tool.py`, `tests/test_browser_data_tool.py`, `tests/test_browser_look_tool.py`,
-`tests/test_websearch_tool.py`, `tests/test_http_request.py`, `tests/test_images_tool.py`,
-`tests/test_licensed_image_search.py`, `tests/test_proxy.py`, `tests/test_network_access.py`.
+`tests/test_websearch_tool.py`, `tests/test_http_request.py`, `tests/test_saved_logins.py`,
+`tests/test_images_tool.py`, `tests/test_licensed_image_search.py`, `tests/test_proxy.py`, `tests/test_network_access.py`.
 
 ## Verify by hand
 The browser tools against a real page in the desktop app; a web search and an image download
