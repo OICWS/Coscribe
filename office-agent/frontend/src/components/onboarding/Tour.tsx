@@ -4,11 +4,17 @@ import { currentConversationModel, onGettingStartedRefresh, requestFromApp } fro
 import { getFirstWorkspace, getProviders } from "../../lib/rest";
 import { primaryButtonClass, secondaryButtonClass } from "../settings";
 
+type SettingsPage = "workspace" | "connectors" | "providers";
+
 interface Stop {
   /** The `data-tour` value of what it points at; none for the welcome, which sits in the middle. */
   target?: string;
   title: string;
   body: string;
+  /** Opens the sidebar for this stop (its Chat and Scheduled buttons show only then). */
+  sidebar?: boolean;
+  /** Opens Settings on this page for this stop. */
+  settings?: SettingsPage;
 }
 
 const STOPS: Stop[] = [
@@ -18,8 +24,20 @@ const STOPS: Stop[] = [
   },
   {
     target: "sidebar",
-    title: "Your conversations",
-    body: "Open the sidebar for your conversations, scheduled tasks and the Getting started list.",
+    title: "The sidebar",
+    body: "Opens your conversations and scheduled tasks. Click it to keep the sidebar open.",
+  },
+  {
+    target: "create-mode",
+    sidebar: true,
+    title: "Chat",
+    body: "Your conversations: start a new one, search, group or archive them. The Getting started list sits at the bottom.",
+  },
+  {
+    target: "run-mode",
+    sidebar: true,
+    title: "Scheduled",
+    body: "Tasks that run on their own on a schedule, such as a weekly report or a morning summary of your inbox.",
   },
   {
     target: "composer",
@@ -27,10 +45,24 @@ const STOPS: Stop[] = [
     body: "Describe what you need: a deck, a report, a spreadsheet. Attach files with +, or type / for commands.",
   },
   { target: "model", title: "Choose a model", body: "Each conversation can use a different model." },
+  { target: "settings", title: "Settings", body: "Everything Coscribe can use is set up here. Let's look inside." },
   {
-    target: "settings",
-    title: "Settings",
-    body: "Models, your work folder, connected apps and permissions live here. Start by adding a model: pick a provider and paste its API key.",
+    target: "settings-workspace",
+    settings: "workspace",
+    title: "Workspaces",
+    body: "The folders Coscribe works in, and what it may do in each one without asking.",
+  },
+  {
+    target: "settings-connectors",
+    settings: "connectors",
+    title: "Connectors",
+    body: "Connect your mail, calendar, cloud drives and other apps, so Coscribe can read and act on them.",
+  },
+  {
+    target: "settings-providers",
+    settings: "providers",
+    title: "Providers: add a model",
+    body: "Start here. Pick a provider such as DeepSeek or OpenAI, paste its API key and choose the models to use. The key stays on this computer.",
   },
 ];
 
@@ -70,8 +102,46 @@ function targetRect(target: string | undefined): DOMRect | null {
   return null;
 }
 
-/** Where the card goes: below what it points at when it fits there, else above, kept on screen. */
-function cardPosition(rect: DOMRect): { left: number; top?: number; bottom?: number } {
+function visible(target: string): boolean {
+  return targetRect(target) !== null;
+}
+
+function click(selector: string): void {
+  document.querySelector<HTMLElement>(selector)?.click();
+}
+
+/** What the tour itself opened, so it closes only that again. */
+const opened = { sidebar: false, settings: false };
+
+/** Opens or closes the sidebar and Settings to what a stop needs. */
+function arrange(stop: Stop | null): void {
+  const sidebarOpen = visible("create-mode");
+  if (stop?.sidebar && !sidebarOpen) {
+    click('[data-tour="sidebar"]');
+    opened.sidebar = true;
+  } else if (!stop?.sidebar && opened.sidebar) {
+    if (sidebarOpen) click('[data-tour="sidebar"]');
+    opened.sidebar = false;
+  }
+  const settingsOpen = document.querySelector('[aria-label="Close settings"]') !== null;
+  if (stop?.settings) {
+    if (settingsOpen) click(`[data-tour="settings-${stop.settings}"]`);
+    else {
+      requestFromApp({ kind: "settings", category: stop.settings });
+      opened.settings = true;
+    }
+  } else if (opened.settings) {
+    if (settingsOpen) click('[aria-label="Close settings"]');
+    opened.settings = false;
+  }
+}
+
+/** Where the card goes: beside a Settings page, else below what it points at when it fits there,
+ * else above, kept on screen. */
+function cardPosition(rect: DOMRect, beside: boolean): { left: number; top?: number; bottom?: number } {
+  // A Settings page in its list: the card sits beside it, over the page it opened.
+  if (beside && rect.right + PAD + GAP + CARD_WIDTH < window.innerWidth - GAP)
+    return { left: rect.right + PAD + GAP, top: Math.max(GAP, Math.min(rect.top - 24, window.innerHeight - 280)) };
   const left = Math.min(Math.max(GAP, rect.left + rect.width / 2 - CARD_WIDTH / 2), window.innerWidth - CARD_WIDTH - GAP);
   if (rect.bottom + PAD + 220 < window.innerHeight) return { left, top: rect.bottom + PAD + GAP };
   return { left, bottom: window.innerHeight - rect.top + PAD + GAP };
@@ -85,8 +155,9 @@ async function firstStart(): Promise<boolean> {
   return Object.keys(providers).length === 0 && !first.needed;
 }
 
-/** A first start's walk around the app: a welcome, then a few stops that dim the window and point
- * at one control each, ending at Settings with the button that adds a model. Shown once; the
+/** A first start's walk around the app: a welcome, then stops that dim the window and point at one
+ * control each, through the sidebar and into Settings, ending on Providers where a model is
+ * added. Shown once; the
  * Getting started menu runs it again. */
 export function Tour() {
   const [index, setIndex] = useState<number | null>(null);
@@ -112,16 +183,24 @@ export function Tour() {
 
   useLayoutEffect(() => {
     if (!stop) return;
+    arrange(stop);
     const place = () => setRect(targetRect(stop.target));
     place();
+    // What arrange opened draws a moment later.
+    const later = setTimeout(place, 250);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return () => {
+      clearTimeout(later);
+      window.removeEventListener("resize", place);
+    };
   }, [stop]);
 
-  const finish = useCallback((openProviders: boolean) => {
+  // The last stop leaves Settings open on Providers; leaving earlier puts everything back.
+  const finish = useCallback((atEnd: boolean) => {
     markDone();
     setIndex(null);
-    if (openProviders) requestFromApp({ kind: "settings", category: "providers" });
+    if (atEnd) opened.settings = opened.sidebar = false;
+    else arrange(null);
   }, []);
   useEffect(() => {
     if (index === null) return;
@@ -156,12 +235,12 @@ function TourCard({
   spot: DOMRect | null;
   onBack: () => void;
   onNext: () => void;
-  onFinish: (openProviders: boolean) => void;
+  onFinish: (atEnd: boolean) => void;
 }) {
   const stop = STOPS[index];
   const last = index === STOPS.length - 1;
   const needsModel = !currentConversationModel();
-  const position = spot ? cardPosition(spot) : null;
+  const position = spot ? cardPosition(spot, Boolean(stop.settings)) : null;
   return (
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-labelledby="tour-title">
       {spot ? (
@@ -194,9 +273,13 @@ function TourCard({
         </h2>
         <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">{stop.body}</p>
         <div className="mt-4 flex items-center gap-2">
-          <button type="button" onClick={() => onFinish(false)} className="mr-auto text-sm text-[var(--muted)] hover:text-[var(--fg)]">
-            {last ? "Close" : "Skip tour"}
-          </button>
+          <span className="mr-auto">
+            {!last && (
+              <button type="button" onClick={() => onFinish(false)} className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">
+                Skip tour
+              </button>
+            )}
+          </span>
           {index > 0 && (
             <button type="button" className={secondaryButtonClass} onClick={onBack}>
               Back
@@ -206,9 +289,9 @@ function TourCard({
             type="button"
             autoFocus
             className={primaryButtonClass}
-            onClick={() => (last ? onFinish(needsModel) : onNext())}
+            onClick={() => (last ? onFinish(true) : onNext())}
           >
-            {index === 0 ? "Show me around" : last ? (needsModel ? "Add a model" : "Done") : "Next"}
+            {index === 0 ? "Show me around" : last ? (needsModel ? "Add my first model" : "Done") : "Next"}
           </button>
         </div>
       </div>

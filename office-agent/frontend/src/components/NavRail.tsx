@@ -375,7 +375,7 @@ export function NavRail({
               ).map(({ value, title, Icon }) => (
                 <button
                   key={value}
-                  type="button"
+                  type="button" data-tour={`${value}-mode`}
                   title={title}
                   aria-pressed={mode === value}
                   className={`flex h-7 w-8 items-center justify-center rounded-md ${
