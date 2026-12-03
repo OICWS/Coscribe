@@ -140,6 +140,11 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   ask" is Bypass's equal behind the same setting (`docs/log/2026-11-28-workflow-approvals.md`).
   Open: a prompt run can't yet park a call its reviewer gave no answer on (it is refused and
   recorded), and the six-task measurement has not been run again on scheduled tasks.
+  Next (agreed 2026-12-02): a layered pre-execution gate after the design Collins shared, with
+  our own office rules: a static layer, a rules-only first check with a 64-token answer, an intent
+  check that needs the user to name the action and its target, a provenance check on data that
+  leaves, and adversarial rules. Measured by `office-agent/evals/approvals/` (baseline: 5 false
+  allows of 72, all on calls the reviewer never sees; 2 false blocks of 74).
 
 - **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal
   and SpreadsheetBench Verified (`docs/log/2026-11-25-external-benchmarks.md`). OfficeVal: 93
@@ -149,6 +154,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   report the held-out tasks apart (`office-agent/evals/README.md`, `external_splits.json`).
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
+  The README shows the current scores from `docs/scores/scores.toml`; a new score goes there first
+  (`docs/log/2026-12-03-readme-scores.md`). Open: DocOps beyond the 10-task trial.
   Open from the dev tasks:
   - Excel pie of pie: `modify_xlsx` draws one (086 had two separate pies)
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).

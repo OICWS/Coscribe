@@ -1,0 +1,38 @@
+# The office benchmark scores shown on the README. Each entry names the record it comes from.
+# After editing, run `python office-agent/scripts/score_card.py` to redraw the cards, and update
+# the badges and the table in README.md and docs/scores/README.md by hand.
+
+model = "DeepSeek V4.1 Flash, reasoning effort low"
+
+[[score]]
+name = "OfficeVal"
+by = "OmegaUse"
+value = "0.66"
+unit = "mean completion"
+fraction = 0.659
+sample = "24 of 34 dev tasks"
+note = "9 picture-to-slide tasks and 032 left out"
+date = "2026-12-02"
+record = "docs/scores/README.md"
+
+[[score]]
+name = "SpreadsheetBench"
+by = "Verified"
+value = "85"
+unit = "of 100 correct"
+fraction = 0.85
+sample = "100 dev tasks, first attempt"
+note = "reruns after two fixes: about 90"
+date = "2026-11-28"
+record = "docs/log/2026-11-28-spreadsheetbench-all-dev.md"
+
+[[score]]
+name = "DocOps"
+by = "Word · Excel · PPT · PDF"
+value = "8"
+unit = "of 10 pass"
+fraction = 0.8
+sample = "10-task dev trial"
+note = "a pass needs every check to pass"
+date = "2026-12-02"
+record = "docs/log/2026-12-02-docops-runner.md"
