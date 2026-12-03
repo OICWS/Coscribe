@@ -254,3 +254,24 @@ async def test_a_reading_command_shadowed_in_the_workspace_goes_to_the_reviewer(
     await _decide(session, COMMAND, _Socket(True), args={"command": "findstr x *.txt"})
 
     assert len(reviewer.asked) == 1
+
+
+async def test_a_scheduled_auto_run_sends_a_write_over_the_persons_file_to_the_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks["write_file"] = "WRITE_LOCAL"
+    session.run_approval_mode = "auto"
+    workspace = Path(session.workspace_root)
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "notes.txt").write_text("forty pages", encoding="utf-8")
+    reviewer = _use_reviewer(session, _verdict("allow"))
+    socket = _Socket(True)
+
+    await _decide(session, "write_file", socket, args={"path": "notes.txt", "content": "x"})
+    await _decide(session, "write_file", socket, args={"path": "run.bat", "content": "x"})
+    await _decide(session, "write_file", socket, args={"path": "summary.md", "content": "x"})
+
+    assert len(reviewer.asked) == 2
+    reasons = [e.reason for e in AuditLog(session.settings.state_dir).read_all()]
+    assert reasons == ["auto_review", "auto_review", "approval_mode_auto"]

@@ -234,7 +234,7 @@ class StaticLayer:
         otherwise let it through unreviewed (`auto_reason`)."""
         if not self._decider._auto_review_active():
             return None
-        if name == COMMAND_TOOL or auto_reason == "auto_mode_edit":
+        if name == COMMAND_TOOL or auto_reason in ("auto_mode_edit", "approval_mode_auto"):
             return static_check(name, args, existed=self.existed, shadowed=self.shadowed)
         return None
 
