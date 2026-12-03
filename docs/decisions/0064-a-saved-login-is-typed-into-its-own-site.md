@@ -15,8 +15,8 @@ only `http_request`.
   `secrets.json` and the model sees them through `list_secrets`; the password is in the keychain
   like any secret value, at least 8 characters, so it can be blanked from what comes back.
 - **The AI types it with `browser_type`**, writing `{{secret:NAME}}` as the whole text. The server
-  checks that the conversation was given the secret, as for `http_request`, and that it is a login, and sends the value and
-  the hosts to the desktop app, not in any reply. The app types it only into an input of the
+  checks that the conversation was given the secret, as for `http_request`, and that it is a login,
+  and sends the value and the hosts to the desktop app, not in any reply. The app types it only into an input of the
   element's own frame when that frame is https on one of the hosts, and never reads such a field's
   value back. Other text tools (`browser_fill_form`, `browser_steps`, `browser_evaluate`) refuse a
   placeholder.
