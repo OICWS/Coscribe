@@ -32,7 +32,7 @@ def _task(title: str) -> dict[str, Any]:
         "id": "s",
         "kind": "tool",
         "title": title,
-        "tool": "read_file",
+        "tool": "Read",
         "args": {"path": "a.md"},
     }
     return {"name": "Notes", "kind": "manual", "at": "", "workflow": {"steps": [step]}}

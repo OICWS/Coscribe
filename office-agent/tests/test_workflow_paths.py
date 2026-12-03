@@ -24,7 +24,7 @@ from .test_workflow_engine import Harness, _files_harness
 
 
 def _tool(step_id: str, save_as: str, path: str = "x.txt") -> dict[str, Any]:
-    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "read_file",
+    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "Read",
             "args": {"path": path}, "save_as": save_as}  # fmt: skip
 
 
@@ -185,7 +185,7 @@ def test_a_choice_takes_the_first_path_its_value_equals_ignoring_case() -> None:
 
 
 def test_a_name_every_path_of_a_choice_makes_is_read_after_it() -> None:
-    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "write_file",
+    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
              "args": {"path": "out.txt", "content": "{{text}}"}}  # fmt: skip
     parse_workflow(_with_choice(after))
 
@@ -211,7 +211,7 @@ def test_a_problem_inside_a_choice_path_names_its_step_number() -> None:
 
 
 async def test_a_choice_runs_the_path_for_its_value(tmp_path: Path) -> None:
-    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "write_file",
+    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
              "args": {"path": "out.txt", "content": "{{text}}"}}  # fmt: skip
     workflow = parse_workflow(_with_choice(after))
     h, files = _files_harness(tmp_path)

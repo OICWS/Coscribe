@@ -68,7 +68,9 @@ class ScriptedUser(office.Recorder):
         if kind == "question_required" and _is_remember(data["questions"]):
             self.saves += 1
             self.questions += 1
-            self.session.resolve_question(data["id"], ["Save everywhere" for _ in data["questions"]])
+            self.session.resolve_question(
+                data["id"], ["Save everywhere" for _ in data["questions"]]
+            )
             return
         await super().send_json(data)
 
@@ -250,9 +252,7 @@ async def replay_task(task: AgenticTask, tape_file: Path, out: Path) -> dict[str
     The result's `tape` says whether every answer was used and the same tools were called."""
     recorded = json.loads(tape_file.read_text(encoding="utf-8"))
     with replay.taped_models():
-        return await run_task(
-            task, out, recorded["model"], recorded["effort"], tape_file=tape_file
-        )
+        return await run_task(task, out, recorded["model"], recorded["effort"], tape_file=tape_file)
 
 
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:

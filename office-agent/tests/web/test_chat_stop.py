@@ -28,7 +28,7 @@ from .helpers import (
 
 
 def test_write_file_denied_is_not_executed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -68,7 +68,7 @@ def test_clear_queues_behind_a_pending_turn_instead_of_racing_it(
     at all through this path, since the lock always resolves the earlier
     turn first -- see _handle_clear's docstring for the one narrow window
     where that guard is still reachable."""
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -96,7 +96,7 @@ def test_clear_queues_behind_a_pending_turn_instead_of_racing_it(
 def test_stop_denies_pending_approval_and_marks_reply_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

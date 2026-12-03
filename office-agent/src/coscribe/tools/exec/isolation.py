@@ -496,7 +496,7 @@ def denied_note(stderr: str) -> str:
     return (
         "\n[This script ran isolated: it can write in the workspace and the read-write folders "
         "but cannot delete, rename or move files, and cannot reach folders not added to this "
-        "conversation. Use delete_file or move_file, or ask the user to add the folder.]"
+        "conversation. Use DeleteFile or MoveFile, or ask the user to add the folder.]"
     )
 
 

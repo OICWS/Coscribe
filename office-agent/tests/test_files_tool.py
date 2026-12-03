@@ -12,19 +12,19 @@ def _tools_by_name(root: Path) -> dict[str, object]:
 
 def test_write_then_list_then_read(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="notes/todo.txt", content="buy milk")
+    tools["Write"](path="notes/todo.txt", content="buy milk")
 
     listed = tools["Glob"](path=".", pattern="*.txt", recursive=True)
     assert listed == {"files": ["notes/todo.txt"], "truncated": False, "total_count": 1}
 
-    content = tools["read_file"](path="notes/todo.txt")
+    content = tools["Read"](path="notes/todo.txt")
     assert content == "buy milk"
 
 
 def test_write_file_on_a_new_file_reports_all_lines_added(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    result = tools["write_file"](path="a.txt", content="one\ntwo\nthree\n")
+    result = tools["Write"](path="a.txt", content="one\ntwo\nthree\n")
 
     assert result["lines_added"] == 3
     assert result["lines_removed"] == 0
@@ -32,9 +32,9 @@ def test_write_file_on_a_new_file_reports_all_lines_added(tmp_path: Path) -> Non
 
 def test_write_file_overwriting_reports_a_real_line_diff(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="one\ntwo\nthree\n")
+    tools["Write"](path="a.txt", content="one\ntwo\nthree\n")
 
-    result = tools["write_file"](path="a.txt", content="one\nTWO\nthree\nfour\n")
+    result = tools["Write"](path="a.txt", content="one\nTWO\nthree\nfour\n")
 
     assert result["lines_added"] == 2
     assert result["lines_removed"] == 1
@@ -42,38 +42,38 @@ def test_write_file_overwriting_reports_a_real_line_diff(tmp_path: Path) -> None
 
 def test_read_file_head_returns_only_the_first_n_lines(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="one\ntwo\nthree\nfour\n")
+    tools["Write"](path="a.txt", content="one\ntwo\nthree\nfour\n")
 
-    assert tools["read_file"](path="a.txt", head=2) == "one\ntwo\n"
+    assert tools["Read"](path="a.txt", head=2) == "one\ntwo\n"
 
 
 def test_read_file_tail_returns_only_the_last_n_lines(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="one\ntwo\nthree\nfour\n")
+    tools["Write"](path="a.txt", content="one\ntwo\nthree\nfour\n")
 
-    assert tools["read_file"](path="a.txt", tail=2) == "three\nfour\n"
+    assert tools["Read"](path="a.txt", tail=2) == "three\nfour\n"
 
 
 def test_read_file_head_larger_than_file_returns_whole_file(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="one\ntwo\n")
+    tools["Write"](path="a.txt", content="one\ntwo\n")
 
-    assert tools["read_file"](path="a.txt", head=100) == "one\ntwo\n"
+    assert tools["Read"](path="a.txt", head=100) == "one\ntwo\n"
 
 
 def test_read_file_rejects_both_head_and_tail(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="one\ntwo\n")
+    tools["Write"](path="a.txt", content="one\ntwo\n")
 
     with pytest.raises(ValueError, match="cannot both be given"):
-        tools["read_file"](path="a.txt", head=1, tail=1)
+        tools["Read"](path="a.txt", head=1, tail=1)
 
 
 def test_get_file_info_reports_size_and_modified_time_for_a_file(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello")
+    tools["Write"](path="a.txt", content="hello")
 
-    info = tools["get_file_info"](path="a.txt")
+    info = tools["FileInfo"](path="a.txt")
 
     assert info["path"] == "a.txt"
     assert info["is_directory"] is False
@@ -89,7 +89,7 @@ def test_get_file_info_reports_a_directory_with_no_size(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     (tmp_path / "adir").mkdir()
 
-    info = tools["get_file_info"](path="adir")
+    info = tools["FileInfo"](path="adir")
 
     assert info["path"] == "adir"
     assert info["is_directory"] is True
@@ -100,13 +100,13 @@ def test_get_file_info_on_missing_path_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["get_file_info"](path="missing.txt")
+        tools["FileInfo"](path="missing.txt")
 
 
 def test_list_files_truncates_past_200_but_reports_the_real_total(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     for i in range(210):
-        tools["write_file"](path=f"file_{i:03d}.txt", content="x")
+        tools["Write"](path=f"file_{i:03d}.txt", content="x")
 
     result = tools["Glob"](path=".", pattern="*.txt")
 
@@ -117,8 +117,8 @@ def test_list_files_truncates_past_200_but_reports_the_real_total(tmp_path: Path
 
 def test_list_files_not_truncated_stays_false_with_accurate_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="x")
-    tools["write_file"](path="b.txt", content="x")
+    tools["Write"](path="a.txt", content="x")
+    tools["Write"](path="b.txt", content="x")
 
     result = tools["Glob"](path=".", pattern="*.txt")
 
@@ -127,7 +127,7 @@ def test_list_files_not_truncated_stays_false_with_accurate_count(tmp_path: Path
 
 def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="first\nsecond target line\nthird")
+    tools["Write"](path="a.txt", content="first\nsecond target line\nthird")
 
     result = tools["Grep"](query="target", path=".", pattern="*.txt")
 
@@ -139,7 +139,7 @@ def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
 
 def test_search_files_truncates_past_100_matches_and_says_so(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="\n".join(["target"] * 150))
+    tools["Write"](path="a.txt", content="\n".join(["target"] * 150))
 
     result = tools["Grep"](query="target", path=".", pattern="*.txt")
 
@@ -151,7 +151,7 @@ def test_search_files_literal_query_does_not_treat_regex_metacharacters_speciall
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="a.b\naxb\n")
+    tools["Write"](path="a.txt", content="a.b\naxb\n")
 
     result = tools["Grep"](query="a.b", path=".", pattern="*.txt")
 
@@ -161,7 +161,7 @@ def test_search_files_literal_query_does_not_treat_regex_metacharacters_speciall
 
 def test_search_files_regex_finds_pattern_matches(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="port: 8080\nport: abc\nport: 22\n")
+    tools["Write"](path="a.txt", content="port: 8080\nport: abc\nport: 22\n")
 
     result = tools["Grep"](query=r"port: \d+", path=".", pattern="*.txt", regex=True)
 
@@ -178,18 +178,16 @@ def test_search_files_regex_supports_alternation_and_inline_case_insensitivity(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="TODO: fix this\nFIXME later\nnothing here\n")
+    tools["Write"](path="a.txt", content="TODO: fix this\nFIXME later\nnothing here\n")
 
-    result = tools["Grep"](
-        query=r"(?i)todo|fixme", path=".", pattern="*.txt", regex=True
-    )
+    result = tools["Grep"](query=r"(?i)todo|fixme", path=".", pattern="*.txt", regex=True)
 
     assert [m["line"] for m in result["matches"]] == [1, 2]
 
 
 def test_search_files_invalid_regex_raises_clear_error(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello")
+    tools["Write"](path="a.txt", content="hello")
 
     with pytest.raises(ValueError, match="Invalid regex"):
         tools["Grep"](query="(unclosed", path=".", pattern="*.txt", regex=True)
@@ -197,84 +195,82 @@ def test_search_files_invalid_regex_raises_clear_error(tmp_path: Path) -> None:
 
 def test_write_file_does_not_overwrite_when_disabled(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="original")
+    tools["Write"](path="a.txt", content="original")
 
     with pytest.raises(FileExistsError):
-        tools["write_file"](path="a.txt", content="replacement", overwrite=False)
+        tools["Write"](path="a.txt", content="replacement", overwrite=False)
 
-    assert tools["read_file"](path="a.txt") == "original"
+    assert tools["Read"](path="a.txt") == "original"
 
 
 def test_edit_file_replaces_a_unique_substring(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\nsecond line\n")
+    tools["Write"](path="a.txt", content="hello world\nsecond line\n")
 
-    result = tools["edit_file"](path="a.txt", old_text="world", new_text="there")
+    result = tools["Edit"](path="a.txt", old_text="world", new_text="there")
 
     assert result == {"path": "a.txt", "replacements": 1, "lines_added": 1, "lines_removed": 1}
-    assert tools["read_file"](path="a.txt") == "hello there\nsecond line\n"
+    assert tools["Read"](path="a.txt") == "hello there\nsecond line\n"
 
 
 def test_edit_file_only_touches_the_matched_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="line one\nline two\nline three\n")
+    tools["Write"](path="a.txt", content="line one\nline two\nline three\n")
 
-    tools["edit_file"](path="a.txt", old_text="line two", new_text="LINE TWO")
+    tools["Edit"](path="a.txt", old_text="line two", new_text="LINE TWO")
 
-    assert tools["read_file"](path="a.txt") == "line one\nLINE TWO\nline three\n"
+    assert tools["Read"](path="a.txt") == "line one\nLINE TWO\nline three\n"
 
 
 def test_edit_file_rejects_ambiguous_match_without_replace_all(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="foo\nfoo\nfoo\n")
+    tools["Write"](path="a.txt", content="foo\nfoo\nfoo\n")
 
     with pytest.raises(ValueError, match="appears 3 times"):
-        tools["edit_file"](path="a.txt", old_text="foo", new_text="bar")
+        tools["Edit"](path="a.txt", old_text="foo", new_text="bar")
 
-    assert tools["read_file"](path="a.txt") == "foo\nfoo\nfoo\n"
+    assert tools["Read"](path="a.txt") == "foo\nfoo\nfoo\n"
 
 
 def test_edit_file_replace_all_replaces_every_occurrence(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="foo\nfoo\nfoo\n")
+    tools["Write"](path="a.txt", content="foo\nfoo\nfoo\n")
 
-    result = tools["edit_file"](
-        path="a.txt", old_text="foo", new_text="bar", replace_all=True
-    )
+    result = tools["Edit"](path="a.txt", old_text="foo", new_text="bar", replace_all=True)
 
     assert result == {"path": "a.txt", "replacements": 3, "lines_added": 3, "lines_removed": 3}
-    assert tools["read_file"](path="a.txt") == "bar\nbar\nbar\n"
+    assert tools["Read"](path="a.txt") == "bar\nbar\nbar\n"
 
 
 def test_edit_file_rejects_text_not_found(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="not found"):
-        tools["edit_file"](path="a.txt", old_text="goodbye", new_text="hi")
+        tools["Edit"](path="a.txt", old_text="goodbye", new_text="hi")
 
 
 def test_edit_file_rejects_empty_old_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="cannot be empty"):
-        tools["edit_file"](path="a.txt", old_text="", new_text="hi")
+        tools["Edit"](path="a.txt", old_text="", new_text="hi")
 
 
 def test_edit_file_rejects_identical_old_and_new_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="identical"):
-        tools["edit_file"](path="a.txt", old_text="world", new_text="world")
+        tools["Edit"](path="a.txt", old_text="world", new_text="world")
 
 
 def test_edit_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["edit_file"](path="missing.txt", old_text="a", new_text="b")
+        tools["Edit"](path="missing.txt", old_text="a", new_text="b")
 
 
 def test_edit_file_rejects_a_directory(tmp_path: Path) -> None:
@@ -282,14 +278,14 @@ def test_edit_file_rejects_a_directory(tmp_path: Path) -> None:
     (tmp_path / "adir").mkdir()
 
     with pytest.raises(ValueError, match="not a file"):
-        tools["edit_file"](path="adir", old_text="a", new_text="b")
+        tools["Edit"](path="adir", old_text="a", new_text="b")
 
 
 def test_edit_file_batch_applies_all_edits_in_order(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\nsecond line\n")
+    tools["Write"](path="a.txt", content="hello world\nsecond line\n")
 
-    result = tools["edit_file_batch"](
+    result = tools["MultiEdit"](
         path="a.txt",
         edits="world\n---\nthere\n---\nsecond line\n---\nSECOND LINE",
     )
@@ -300,16 +296,16 @@ def test_edit_file_batch_applies_all_edits_in_order(tmp_path: Path) -> None:
         "lines_added": 2,
         "lines_removed": 2,
     }
-    assert tools["read_file"](path="a.txt") == "hello there\nSECOND LINE\n"
+    assert tools["Read"](path="a.txt") == "hello there\nSECOND LINE\n"
 
 
 def test_edit_file_batch_later_edit_can_match_text_an_earlier_edit_introduced(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="foo\n")
+    tools["Write"](path="a.txt", content="foo\n")
 
-    result = tools["edit_file_batch"](path="a.txt", edits="foo\n---\nbar\n---\nbar\n---\nbaz")
+    result = tools["MultiEdit"](path="a.txt", edits="foo\n---\nbar\n---\nbar\n---\nbaz")
 
     assert result == {
         "path": "a.txt",
@@ -317,72 +313,72 @@ def test_edit_file_batch_later_edit_can_match_text_an_earlier_edit_introduced(
         "lines_added": 1,
         "lines_removed": 1,
     }
-    assert tools["read_file"](path="a.txt") == "baz\n"
+    assert tools["Read"](path="a.txt") == "baz\n"
 
 
 def test_edit_file_batch_is_atomic_a_bad_edit_leaves_the_file_untouched(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="not found"):
-        tools["edit_file_batch"](
+        tools["MultiEdit"](
             path="a.txt",
             edits="world\n---\nthere\n---\ndoes-not-exist\n---\nx",
         )
 
-    assert tools["read_file"](path="a.txt") == "hello world\n"
+    assert tools["Read"](path="a.txt") == "hello world\n"
 
 
 def test_edit_file_batch_rejects_an_ambiguous_edit_with_no_per_edit_replace_all(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="foo\nfoo\n")
+    tools["Write"](path="a.txt", content="foo\nfoo\n")
 
     with pytest.raises(ValueError, match="appears 2 times"):
-        tools["edit_file_batch"](path="a.txt", edits="foo\n---\nbar")
+        tools["MultiEdit"](path="a.txt", edits="foo\n---\nbar")
 
-    assert tools["read_file"](path="a.txt") == "foo\nfoo\n"
+    assert tools["Read"](path="a.txt") == "foo\nfoo\n"
 
 
 def test_edit_file_batch_rejects_an_empty_edits_string(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="at least one"):
-        tools["edit_file_batch"](path="a.txt", edits="")
+        tools["MultiEdit"](path="a.txt", edits="")
 
 
 def test_edit_file_batch_rejects_an_odd_number_of_chunks(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="odd number"):
-        tools["edit_file_batch"](path="a.txt", edits="world\n---\nthere\n---\nsecond line")
+        tools["MultiEdit"](path="a.txt", edits="world\n---\nthere\n---\nsecond line")
 
 
 def test_edit_file_batch_rejects_identical_old_and_new_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hello world\n")
+    tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="identical"):
-        tools["edit_file_batch"](path="a.txt", edits="world\n---\nworld")
+        tools["MultiEdit"](path="a.txt", edits="world\n---\nworld")
 
 
 def test_edit_file_batch_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["edit_file_batch"](path="missing.txt", edits="a\n---\nb")
+        tools["MultiEdit"](path="missing.txt", edits="a\n---\nb")
 
 
 def test_path_cannot_escape_workspace_root(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(PermissionError):
-        tools["read_file"](path="../outside.txt")
+        tools["Read"](path="../outside.txt")
 
 
 @pytest.fixture
@@ -402,9 +398,9 @@ def recycled(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
 def test_delete_file_sends_it_to_the_recycle_bin(tmp_path: Path, recycled: list[Path]) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="gone soon")
+    tools["Write"](path="a.txt", content="gone soon")
 
-    result = tools["delete_file"](path="a.txt")
+    result = tools["DeleteFile"](path="a.txt")
 
     assert result == {"path": "a.txt", "deleted": True, "recycle_bin": True}
     assert recycled == [(tmp_path / "a.txt").resolve()]
@@ -429,20 +425,20 @@ def _with_folders(tmp_path: Path) -> tuple[dict[str, object], Path, Path]:
 def test_a_read_and_write_folder_refuses_deletes_and_renames(tmp_path: Path) -> None:
     tools, writable, _ = _with_folders(tmp_path)
 
-    tools["write_file"](path=str(writable / "b.txt"), content="new")
+    tools["Write"](path=str(writable / "b.txt"), content="new")
     with pytest.raises(PermissionError, match="Read, write and delete"):
-        tools["delete_file"](path=str(writable / "a.txt"))
+        tools["DeleteFile"](path=str(writable / "a.txt"))
     with pytest.raises(PermissionError, match="Read, write and delete"):
-        tools["move_file"](source=str(writable / "a.txt"), destination=str(writable / "c.txt"))
+        tools["MoveFile"](source=str(writable / "a.txt"), destination=str(writable / "c.txt"))
     assert (writable / "a.txt").exists()
 
 
 def test_a_read_write_and_delete_folder_allows_both(tmp_path: Path, recycled: list[Path]) -> None:
     tools, writable, deletable = _with_folders(tmp_path)
 
-    tools["move_file"](source=str(deletable / "a.txt"), destination=str(writable / "moved.txt"))
+    tools["MoveFile"](source=str(deletable / "a.txt"), destination=str(writable / "moved.txt"))
     (deletable / "b.txt").write_text("bye")
-    tools["delete_file"](path=str(deletable / "b.txt"))
+    tools["DeleteFile"](path=str(deletable / "b.txt"))
 
     assert (writable / "moved.txt").read_text() == "hi"
     assert recycled == [(deletable / "b.txt").resolve()]
@@ -452,7 +448,7 @@ def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["delete_file"](path="missing.txt")
+        tools["DeleteFile"](path="missing.txt")
 
 
 def test_delete_file_rejects_a_directory(tmp_path: Path) -> None:
@@ -460,14 +456,14 @@ def test_delete_file_rejects_a_directory(tmp_path: Path) -> None:
     (tmp_path / "adir").mkdir()
 
     with pytest.raises(ValueError, match="run_python_script"):
-        tools["delete_file"](path="adir")
+        tools["DeleteFile"](path="adir")
 
 
 def test_move_file_renames_within_the_same_directory(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="old.txt", content="hi")
+    tools["Write"](path="old.txt", content="hi")
 
-    result = tools["move_file"](source="old.txt", destination="new.txt")
+    result = tools["MoveFile"](source="old.txt", destination="new.txt")
 
     assert result == {"source": "old.txt", "destination": "new.txt"}
     assert not (tmp_path / "old.txt").exists()
@@ -476,9 +472,9 @@ def test_move_file_renames_within_the_same_directory(tmp_path: Path) -> None:
 
 def test_move_file_relocates_across_directories_creating_parents(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hi")
+    tools["Write"](path="a.txt", content="hi")
 
-    tools["move_file"](source="a.txt", destination="archive/2025/a.txt")
+    tools["MoveFile"](source="a.txt", destination="archive/2025/a.txt")
 
     assert not (tmp_path / "a.txt").exists()
     assert (tmp_path / "archive" / "2025" / "a.txt").read_text() == "hi"
@@ -486,9 +482,9 @@ def test_move_file_relocates_across_directories_creating_parents(tmp_path: Path)
 
 def test_move_file_moves_a_whole_directory(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="olddir/a.txt", content="hi")
+    tools["Write"](path="olddir/a.txt", content="hi")
 
-    tools["move_file"](source="olddir", destination="newdir")
+    tools["MoveFile"](source="olddir", destination="newdir")
 
     assert not (tmp_path / "olddir").exists()
     assert (tmp_path / "newdir" / "a.txt").read_text() == "hi"
@@ -496,19 +492,19 @@ def test_move_file_moves_a_whole_directory(tmp_path: Path) -> None:
 
 def test_move_file_without_overwrite_rejects_existing_destination(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="1")
-    tools["write_file"](path="b.txt", content="2")
+    tools["Write"](path="a.txt", content="1")
+    tools["Write"](path="b.txt", content="2")
 
     with pytest.raises(FileExistsError):
-        tools["move_file"](source="a.txt", destination="b.txt")
+        tools["MoveFile"](source="a.txt", destination="b.txt")
 
 
 def test_move_file_with_overwrite_replaces_existing_file(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="new")
-    tools["write_file"](path="b.txt", content="old")
+    tools["Write"](path="a.txt", content="new")
+    tools["Write"](path="b.txt", content="old")
 
-    tools["move_file"](source="a.txt", destination="b.txt", overwrite=True)
+    tools["MoveFile"](source="a.txt", destination="b.txt", overwrite=True)
 
     assert (tmp_path / "b.txt").read_text() == "new"
 
@@ -517,25 +513,25 @@ def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hi")
+    tools["Write"](path="a.txt", content="hi")
     (tmp_path / "adir").mkdir()
 
     with pytest.raises(ValueError, match="run_python_script"):
-        tools["move_file"](source="a.txt", destination="adir", overwrite=True)
+        tools["MoveFile"](source="a.txt", destination="adir", overwrite=True)
 
 
 def test_move_file_on_missing_source_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["move_file"](source="missing.txt", destination="dest.txt")
+        tools["MoveFile"](source="missing.txt", destination="dest.txt")
 
 
 def test_copy_file_leaves_source_in_place(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="hi")
+    tools["Write"](path="a.txt", content="hi")
 
-    result = tools["copy_file"](source="a.txt", destination="b.txt")
+    result = tools["CopyFile"](source="a.txt", destination="b.txt")
 
     assert result == {"source": "a.txt", "destination": "b.txt"}
     assert (tmp_path / "a.txt").read_text() == "hi"
@@ -547,18 +543,18 @@ def test_copy_file_preserves_binary_content_byte_for_byte(tmp_path: Path) -> Non
     binary_bytes = bytes(range(256))
     (tmp_path / "image.bin").write_bytes(binary_bytes)
 
-    tools["copy_file"](source="image.bin", destination="copy.bin")
+    tools["CopyFile"](source="image.bin", destination="copy.bin")
 
     assert (tmp_path / "copy.bin").read_bytes() == binary_bytes
 
 
 def test_copy_file_without_overwrite_rejects_existing_destination(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_file"](path="a.txt", content="1")
-    tools["write_file"](path="b.txt", content="2")
+    tools["Write"](path="a.txt", content="1")
+    tools["Write"](path="b.txt", content="2")
 
     with pytest.raises(FileExistsError):
-        tools["copy_file"](source="a.txt", destination="b.txt")
+        tools["CopyFile"](source="a.txt", destination="b.txt")
 
 
 def test_copy_file_rejects_a_directory_source(tmp_path: Path) -> None:
@@ -566,18 +562,18 @@ def test_copy_file_rejects_a_directory_source(tmp_path: Path) -> None:
     (tmp_path / "adir").mkdir()
 
     with pytest.raises(ValueError, match="run_python_script"):
-        tools["copy_file"](source="adir", destination="bdir")
+        tools["CopyFile"](source="adir", destination="bdir")
 
 
 def test_read_only_tools_are_low_risk_write_requires_approval(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    for name in ("Glob", "read_file", "Grep", "get_file_info"):
+    for name in ("Glob", "Read", "Grep", "FileInfo"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "READ"
         assert metadata.requires_approval is False
 
-    for name in ("write_file", "edit_file", "delete_file", "move_file", "copy_file"):
+    for name in ("Write", "Edit", "DeleteFile", "MoveFile", "CopyFile"):
         write_metadata = get_tool_metadata(tools[name])
         assert write_metadata.risk_category == "WRITE_LOCAL"
         assert write_metadata.requires_approval is True
@@ -594,11 +590,11 @@ def test_extra_readable_dir_allows_read_but_not_write(tmp_path: Path) -> None:
         for tool in build_file_tools(workspace, extra_readable=[downloads])  # type: ignore[attr-defined]
     }
 
-    assert tools["read_file"](path=str(downloads / "report.txt")) == "quarterly numbers"
+    assert tools["Read"](path=str(downloads / "report.txt")) == "quarterly numbers"
     assert tools["Glob"](path=str(downloads))["files"] == ["report.txt"]
 
     with pytest.raises(PermissionError):
-        tools["write_file"](path=str(downloads / "report.txt"), content="tampered")
+        tools["Write"](path=str(downloads / "report.txt"), content="tampered")
 
 
 def test_extra_writable_dir_allows_read_and_write(tmp_path: Path) -> None:
@@ -611,8 +607,8 @@ def test_extra_writable_dir_allows_read_and_write(tmp_path: Path) -> None:
         for tool in build_file_tools(workspace, extra_writable=[shared])  # type: ignore[attr-defined]
     }
 
-    tools["write_file"](path=str(shared / "out.txt"), content="hello")
-    assert tools["read_file"](path=str(shared / "out.txt")) == "hello"
+    tools["Write"](path=str(shared / "out.txt"), content="hello")
+    assert tools["Read"](path=str(shared / "out.txt")) == "hello"
 
 
 def test_copy_file_can_read_from_extra_readable_dir_into_the_workspace(tmp_path: Path) -> None:
@@ -626,7 +622,7 @@ def test_copy_file_can_read_from_extra_readable_dir_into_the_workspace(tmp_path:
         for tool in build_file_tools(workspace, extra_readable=[downloads])  # type: ignore[attr-defined]
     }
 
-    tools["copy_file"](source=str(downloads / "report.txt"), destination="report.txt")
+    tools["CopyFile"](source=str(downloads / "report.txt"), destination="report.txt")
 
     assert (workspace / "report.txt").read_text() == "quarterly numbers"
 
@@ -640,10 +636,10 @@ def test_copy_file_into_a_read_only_extra_dir_is_rejected(tmp_path: Path) -> Non
         tool.__name__: tool
         for tool in build_file_tools(workspace, extra_readable=[downloads])  # type: ignore[attr-defined]
     }
-    tools["write_file"](path="a.txt", content="hi")
+    tools["Write"](path="a.txt", content="hi")
 
     with pytest.raises(PermissionError):
-        tools["copy_file"](source="a.txt", destination=str(downloads / "a.txt"))
+        tools["CopyFile"](source="a.txt", destination=str(downloads / "a.txt"))
 
 
 def test_path_outside_extra_dirs_still_rejected(tmp_path: Path) -> None:
@@ -660,7 +656,7 @@ def test_path_outside_extra_dirs_still_rejected(tmp_path: Path) -> None:
     }
 
     with pytest.raises(PermissionError):
-        tools["read_file"](path=str(elsewhere / "secret.txt"))
+        tools["Read"](path=str(elsewhere / "secret.txt"))
 
 
 def test_read_file_cuts_a_huge_file_with_a_note_and_pages_with_start_line(tmp_path: Path) -> None:
@@ -672,21 +668,21 @@ def test_read_file_cuts_a_huge_file_with_a_note_and_pages_with_start_line(tmp_pa
     (tmp_path / "big.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     tools = {t.__name__: t for t in build_file_tools(tmp_path)}
 
-    text = tools["read_file"](path="big.csv")
+    text = tools["Read"](path="big.csv")
     assert len(text) < MAX_READ_CHARS + 400
     assert "Showing the first" in text and "start_line" in text
     assert text.startswith("row 0,")
 
-    page = tools["read_file"](path="big.csv", start_line=4001, head=3)
+    page = tools["Read"](path="big.csv", start_line=4001, head=3)
     assert page == "".join(f"{line}\n" for line in lines[4000:4003])
-    assert tools["read_file"](path="big.csv", tail=2) == "".join(f"{line}\n" for line in lines[-2:])
+    assert tools["Read"](path="big.csv", tail=2) == "".join(f"{line}\n" for line in lines[-2:])
 
 
 def test_read_file_leaves_an_ordinary_file_alone(tmp_path: Path) -> None:
     (tmp_path / "small.txt").write_text("a\nb\n", encoding="utf-8")
     tools = {t.__name__: t for t in build_file_tools(tmp_path)}
 
-    assert tools["read_file"](path="small.txt") == "a\nb\n"
+    assert tools["Read"](path="small.txt") == "a\nb\n"
 
 
 def test_read_file_on_an_office_file_points_to_the_right_reader(tmp_path: Path) -> None:
@@ -694,21 +690,21 @@ def test_read_file_on_an_office_file_points_to_the_right_reader(tmp_path: Path) 
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="read_docx"):
-        tools["read_file"](path="report.docx", tail=60)
+        tools["Read"](path="report.docx", tail=60)
 
 
 def test_read_file_reads_a_gbk_csv_and_says_which_encoding(tmp_path: Path) -> None:
-    """Chinese-locale Excel saves "CSV (逗号分隔)" as GBK; read_file used to
+    """Chinese-locale Excel saves "CSV (逗号分隔)" as GBK; Read used to
     call it "not a text file" and point at read_docx/read_xlsx."""
     gbk = "客户编号,客户名称\r\nC001,瑞精机电有限公司\r\n".encode("gbk")
     (tmp_path / "客户.csv").write_bytes(gbk)
     tools = _tools_by_name(tmp_path)
 
-    text = tools["read_file"](path="客户.csv")
+    text = tools["Read"](path="客户.csv")
 
     assert "GB18030" in text and "encoding='gb18030'" in text
     assert text.endswith("客户编号,客户名称\nC001,瑞精机电有限公司\n")
-    assert tools["read_file"](path="客户.csv", tail=1).endswith("C001,瑞精机电有限公司\n")
+    assert tools["Read"](path="客户.csv", tail=1).endswith("C001,瑞精机电有限公司\n")
 
 
 def test_read_file_still_refuses_real_binary_files(tmp_path: Path) -> None:
@@ -718,7 +714,7 @@ def test_read_file_still_refuses_real_binary_files(tmp_path: Path) -> None:
 
     for name in ("blob.bin", "doc.pdf"):
         with pytest.raises(ValueError, match="not a text file"):
-            tools["read_file"](path=name)
+            tools["Read"](path=name)
 
 
 def test_search_files_finds_text_in_a_gbk_file(tmp_path: Path) -> None:
@@ -735,7 +731,7 @@ def test_edit_file_keeps_a_gbk_file_in_gbk(tmp_path: Path) -> None:
     target.write_bytes("月份,汇率\r\n2026-07,7.18\r\n".encode("gbk"))
     tools = _tools_by_name(tmp_path)
 
-    tools["edit_file"](path="rates.csv", old_text="2026-07,7.18\n", new_text="2026-07,7.20\n")
-    tools["edit_file_batch"](path="rates.csv", edits="月份\n---\n月")
+    tools["Edit"](path="rates.csv", old_text="2026-07,7.18\n", new_text="2026-07,7.20\n")
+    tools["MultiEdit"](path="rates.csv", edits="月份\n---\n月")
 
     assert target.read_bytes().decode("gbk").replace("\r\n", "\n") == "月,汇率\n2026-07,7.20\n"

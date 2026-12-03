@@ -7,7 +7,7 @@ Both writers accept the same lightweight markdown subset (headings via
 ``| a | b |`` pipe tables) so the model can produce either format from one
 mental model. Editing an existing document is read -> modify the text ->
 write(overwrite=True), the same whole-file-overwrite contract
-``write_file`` already uses.
+``Write`` already uses.
 
 ``read_docx`` converts via ``mammoth`` (docx -> html) + ``markdownify``
 (html -> markdown) rather than walking the document tree by hand -- the

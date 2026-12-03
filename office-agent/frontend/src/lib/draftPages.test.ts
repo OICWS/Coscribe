@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { draftPages } from "./draftPages";
 
-const write = (path: string, extra: Record<string, unknown> = {}) => ({ toolName: "write_file", arguments: { path }, result: "ok", ...extra });
+const write = (path: string, extra: Record<string, unknown> = {}) => ({ toolName: "Write", arguments: { path }, result: "ok", ...extra });
 const build = { toolName: "build_pptx_from_pages", arguments: { path: "deck.pptx", pages_dir: "pages" } };
 
 describe("draftPages", () => {

@@ -631,7 +631,7 @@ def test_a_workflow_task_runs_waits_for_approval_and_finishes_lg(
     fake_model = FakeToolCallingChatModel(responses=[_structured({"words": 3})])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         task = _create_workflow_task(client)
-        assert task["workflow"]["steps"][0]["tool"] == "read_file"
+        assert task["workflow"]["steps"][0]["tool"] == "Read"
         started = client.post(f"/api/scheduled-tasks/{task['trigger_id']}/run", json={})
         run = started.json()["run"]
         parked = _wait_for_run_status(client, task["trigger_id"], run["run_id"])
@@ -925,7 +925,7 @@ def test_a_workflow_runs_activity_comes_from_its_steps_lg(
         activity = client.get(f"/api/threads/{run['thread_id']}/activity").json()
 
     assert [o["path"] for o in activity["outputs"]] == ["out.md"]
-    assert {t["name"]: t["count"] for t in activity["tools"]} == {"read_file": 1, "write_file": 1}
+    assert {t["name"]: t["count"] for t in activity["tools"]} == {"Read": 1, "Write": 1}
     assert activity["tasks"] == []
 
 
@@ -945,14 +945,14 @@ def test_run_file_history_survives_failure_and_workflow_changes(
             "id": "read",
             "kind": "tool",
             "title": "Read quote",
-            "tool": "read_file",
+            "tool": "Read",
             "args": {"path": "quote.txt"},
         },
         {
             "id": "write",
             "kind": "tool",
             "title": "Update workbook",
-            "tool": "write_file",
+            "tool": "Write",
             "args": {"path": "shared.md", "content": "after"},
         },
         {
@@ -965,7 +965,10 @@ def test_run_file_history_survives_failure_and_workflow_changes(
         },
     ]
     with _client_lg(
-        tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[]), wake_poll_seconds=1,
+        tmp_path,
+        monkeypatch,
+        FakeToolCallingChatModel(responses=[]),
+        wake_poll_seconds=1,
     ) as client:
         original = client.post(
             "/api/environments",
@@ -1012,7 +1015,6 @@ def test_run_file_history_survives_failure_and_workflow_changes(
         automatic = _wait_for_run_status(client, task, scheduled.run_id)
         assert automatic["source"] == "scheduled" and automatic["workspace_id"] == original["id"]
         assert automatic["steps"][0]["file_activity"] == [{"path": str(quote), "action": "read"}]
-
 
         changed = client.patch(
             url,
@@ -1071,7 +1073,7 @@ def test_workflow_draft_distills_the_threads_tool_calls_lg(
                     "id": "read",
                     "kind": "tool",
                     "title": "Read it",
-                    "tool": "read_file",
+                    "tool": "Read",
                     "args": {"path": "{{path}}"},
                     "save_as": "text",
                 }
@@ -1079,7 +1081,7 @@ def test_workflow_draft_distills_the_threads_tool_calls_lg(
         },
         "notes": ["The path became an input."],
     }
-    read = _tool_call("c1", "read_file", {"path": "input.txt"})
+    read = _tool_call("c1", "Read", {"path": "input.txt"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[read]),
@@ -1100,7 +1102,7 @@ def test_workflow_draft_distills_the_threads_tool_calls_lg(
     assert body["notes"] == ["The path became an input."]
     assert body["workflow"]["steps"][0]["args"] == {"path": "{{path}}"}
     curator_request = str(fake_model.received[-1][-1].content)
-    assert '[tool call #1] read_file({"path": "input.txt"})' in curator_request
+    assert '[tool call #1] Read({"path": "input.txt"})' in curator_request
     # Nothing is saved until the person reviews the draft.
     assert ScheduledTriggerStore(tmp_path / "state").list_all() == []
 
@@ -1135,12 +1137,12 @@ def _loop_workflow(skip: str) -> dict[str, Any]:
             {"id": "each", "kind": "loop", "title": "Each file", "over": "listing.files",
              "item": "file", "collect": "text", "save_as": "texts",
              "steps": [
-                 {"id": "read", "kind": "tool", "title": "Read", "tool": "read_file",
+                 {"id": "read", "kind": "tool", "title": "Read", "tool": "Read",
                   "args": {"path": "{{file}}"}, "save_as": "text"},
                  {"id": "not_b", "kind": "check", "title": "Not B",
                   "conditions": [{"left": {"ref": "file"}, "op": "ne", "right": {"value": skip}}]},
              ]},
-            {"id": "keep", "kind": "tool", "title": "Keep", "tool": "write_file",
+            {"id": "keep", "kind": "tool", "title": "Keep", "tool": "Write",
              "args": {"path": "out/all.md", "content": "All: {{texts}}", "overwrite": True}},
         ]
     }  # fmt: skip
@@ -1181,7 +1183,7 @@ def test_a_failed_pass_is_retried_where_it_stopped_not_the_whole_loop_lg(
     assert reads[0]["finished_at"] == first_read["finished_at"]
     assert (workspace / "out" / "all.md").read_text(encoding="utf-8").count("text") == 3
     assert {t["name"]: t["count"] for t in activity["tools"]} == {
-        "Glob": 1, "read_file": 3, "write_file": 1,
+        "Glob": 1, "Read": 3, "Write": 1,
     }  # fmt: skip
     assert [o["path"] for o in activity["outputs"]] == ["out/all.md"]
 
@@ -1196,12 +1198,12 @@ def test_the_chat_model_drafts_a_fixed_workflow_without_saving_it_lg(
     draft = {
         "name": "Read the input",
         "workflow": {
-            "steps": [{"id": "read", "kind": "tool", "title": "Read it", "tool": "read_file",
+            "steps": [{"id": "read", "kind": "tool", "title": "Read it", "tool": "Read",
                        "args": {"path": "input.txt"}, "save_as": "text"}],
         },
         "notes": [],
     }  # fmt: skip
-    read = _tool_call("c1", "read_file", {"path": "input.txt"})
+    read = _tool_call("c1", "Read", {"path": "input.txt"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[read]),
@@ -1224,11 +1226,11 @@ def test_the_chat_model_drafts_a_fixed_workflow_without_saving_it_lg(
 
     [result] = [e for e in history["entries"] if e.get("tool_name") == "draft_workflow"]
     assert result["result"]["status"] == "drafted", result["result"]
-    assert result["result"]["workflow"]["steps"][0]["tool"] == "read_file"
+    assert result["result"]["workflow"]["steps"][0]["tool"] == "Read"
     assert result["result"]["environment"] == "default"
     # The curator saw the read that worked, not the draft call itself.
     curator_request = str(fake_model.received[2][-1].content)
-    assert '[tool call #1] read_file({"path": "input.txt"})' in curator_request
+    assert '[tool call #1] Read({"path": "input.txt"})' in curator_request
     assert "draft_workflow(" not in curator_request
     # The curator's own reply isn't the assistant talking.
     chat_text = "".join(
@@ -1248,7 +1250,7 @@ def test_a_tasks_runs_work_in_its_environment_until_it_is_deleted_lg(
     folder.mkdir()
     (folder / "only-here.txt").write_text("found me", encoding="utf-8")
     workflow = {
-        "steps": [{"id": "read", "kind": "tool", "title": "Read", "tool": "read_file",
+        "steps": [{"id": "read", "kind": "tool", "title": "Read", "tool": "Read",
                    "args": {"path": "only-here.txt"}, "save_as": "text"}],
     }  # fmt: skip
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
@@ -1289,7 +1291,7 @@ def _saved_workflow_task(tmp_path: Path) -> Any:
     from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore, create_trigger
 
     workflow = {
-        "steps": [{"id": "read", "kind": "tool", "title": "Read it", "tool": "read_file",
+        "steps": [{"id": "read", "kind": "tool", "title": "Read it", "tool": "Read",
                    "args": {"path": "input.txt"}, "save_as": "text"}],
     }  # fmt: skip
     return create_trigger(
@@ -1311,7 +1313,7 @@ def test_revising_a_saved_workflow_proposes_changes_without_saving_them_lg(
     revised = {
         "workflow": {
             "steps": [
-                {"id": "read", "kind": "tool", "title": "Read it", "tool": "read_file",
+                {"id": "read", "kind": "tool", "title": "Read it", "tool": "Read",
                  "args": {"path": "input.txt"}, "save_as": "text"},
                 {"id": "check", "kind": "check", "title": "Not empty",
                  "conditions": [{"left": {"ref": "text"}, "op": "not_empty"}]},
@@ -1362,7 +1364,7 @@ def test_a_revised_draft_of_a_saved_workflow_stays_a_change_to_that_task_lg(
 
     def proposal(*step_ids: str) -> AIMessage:
         steps = [
-            {"id": i, "kind": "tool", "title": i, "tool": "read_file", "args": {"path": "in.txt"}}
+            {"id": i, "kind": "tool", "title": i, "tool": "Read", "args": {"path": "in.txt"}}
             for i in step_ids
         ]
         changes = [f"Reads it {len(steps)} times"]

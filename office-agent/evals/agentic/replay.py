@@ -90,9 +90,7 @@ class Tape:
         ]
         usage = getattr(message, "usage_metadata", None)
         self.provider = message.response_metadata.get("model_provider") or self.provider
-        self.entries.append(
-            {"kind": kind, "content": content, "tool_calls": calls, "usage": usage}
-        )
+        self.entries.append({"kind": kind, "content": content, "tool_calls": calls, "usage": usage})
 
     def next(self, kind: str) -> AIMessage:
         for index, entry in enumerate(self.entries):

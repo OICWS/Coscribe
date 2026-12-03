@@ -23,11 +23,16 @@ from ..test_scheduled_tasks_resume import _make_get_session, _trigger
 from ..test_scheduled_tasks_resume import _settings as _resume_settings
 from .helpers import FakeToolCallingChatModel, _client_lg, _settings, _wait_for_run_status
 
-_ASK = {"id": "ask", "kind": "ask", "title": "Ask for the amount", "message": "How much?",
-        "save_as": "got", "fields": [{"name": "amount", "label": "Amount", "type": "number"}]}
-_WAIT = {"id": "later", "kind": "wait", "title": "Wait a while", "until": "duration",
-         "minutes": 30}
-_WRITE = {"id": "write", "kind": "tool", "title": "Save", "tool": "write_file",
+_ASK = {
+    "id": "ask",
+    "kind": "ask",
+    "title": "Ask for the amount",
+    "message": "How much?",
+    "save_as": "got",
+    "fields": [{"name": "amount", "label": "Amount", "type": "number"}],
+}
+_WAIT = {"id": "later", "kind": "wait", "title": "Wait a while", "until": "duration", "minutes": 30}
+_WRITE = {"id": "write", "kind": "tool", "title": "Save", "tool": "Write",
           "args": {"path": "out.txt", "content": "done"}}  # fmt: skip
 
 

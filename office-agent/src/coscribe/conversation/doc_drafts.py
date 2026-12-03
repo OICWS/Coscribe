@@ -22,7 +22,7 @@ from .events import EventSink
 logger = logging.getLogger(__name__)
 
 _MAX_SOURCE = 128_000
-_DOC_TOOLS = {"write_file", "edit_file", "edit_file_batch"}
+_DOC_TOOLS = {"Write", "Edit", "MultiEdit"}
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
@@ -56,14 +56,14 @@ def _arguments(chunk: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
 
 
 def _candidate(name: str, args: dict[str, Any], raw: str, base: str | None) -> str | None:
-    if name == "write_file":
+    if name == "Write":
         value = args.get("content")
         if base is not None and args.get("overwrite") is False:
             return None
         return value if isinstance(value, str) else None
     if base is None:
         return None
-    if name == "edit_file_batch":
+    if name == "MultiEdit":
         batch = args.get("edits")
         if not isinstance(batch, str):
             return None

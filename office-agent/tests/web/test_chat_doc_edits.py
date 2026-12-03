@@ -21,7 +21,7 @@ def test_an_edit_made_in_the_editor_is_told_once_in_front_of_the_next_message(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     (workspace / "plan.md").write_text(CONTENT, encoding="utf-8")
-    read = AIMessage(content="", tool_calls=[_tool_call("c1", "read_file", {"path": "plan.md"})])
+    read = AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": "plan.md"})])
     model = FakeToolCallingChatModel(
         responses=[read, *(AIMessage(content=word) for word in ("one", "two", "three"))]
     )

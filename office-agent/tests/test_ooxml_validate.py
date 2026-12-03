@@ -82,9 +82,7 @@ def test_extension_attribute_without_mc_ignorable_is_rejected() -> None:
     # declaration anywhere is a genuine defect, not something to wave
     # through just because it's in a foreign namespace.
     sld = _bare_slide()
-    transition = etree.SubElement(
-        sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS}
-    )
+    transition = etree.SubElement(sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS})
     transition.set(f"{{{_P14_NS}}}dur", "800")
     etree.SubElement(transition, f"{{{_P_NS}}}fade")
 
@@ -97,9 +95,7 @@ def test_extension_attribute_with_mc_ignorable_is_accepted() -> None:
     # PowerPoint-authored files carry alongside p14: content -- this is
     # exactly what _set_slide_transition/_mark_mce_ignorable produce.
     sld = _bare_slide()
-    transition = etree.SubElement(
-        sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS}
-    )
+    transition = etree.SubElement(sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS})
     transition.set(f"{{{_P14_NS}}}dur", "800")
     etree.SubElement(transition, f"{{{_P_NS}}}fade")
     sld.set(f"{{{_MC_NS}}}Ignorable", "p14")

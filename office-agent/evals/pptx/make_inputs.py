@@ -79,7 +79,9 @@ def _edit_deck(path: Path) -> None:
     prs.save(path)
 
 
-_SVG = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei, Arial"'
+_SVG = (
+    'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" font-family="Microsoft YaHei, Arial"'
+)
 _BENEFITS = [
     ("护眼无频闪", "光线稳定不频闪，长时间读写更舒服"),
     ("旋钮一键调光", "一颗旋钮，亮度与色温随时调好"),

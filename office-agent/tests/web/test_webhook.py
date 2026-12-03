@@ -22,7 +22,7 @@ _WORKFLOW = {
             "id": "s",
             "title": "Write",
             "kind": "tool",
-            "tool": "write_file",
+            "tool": "Write",
             "args": {"path": "amount.txt", "content": "Amount: {{amount}}"},
         }
     ],
@@ -212,7 +212,7 @@ def test_a_sender_that_stalls_or_nests_deep_gets_an_answer_and_holds_nothing_up(
         with socket.create_connection(("127.0.0.1", port)) as stalled:
             stalled.sendall(
                 f"POST /hooks/{trigger_id} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {key}\r\n"
-                "Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"a\"".encode()
+                'Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{"a"'.encode()
             )
             stalled.settimeout(5)
             assert b" 408 " in stalled.recv(4096).split(b"\r\n")[0] + b" "

@@ -35,11 +35,11 @@ describe("touchedFiles", () => {
 describe("madeFiles", () => {
   it("gives a design's artboards as its one canvas, and a page of its own as itself", () => {
     const calls = [
-      call("write_file", "plants.design/home.html"),
-      call("write_file", "plants.design/discover.html"),
-      call("write_file", "landing.html"),
-      call("write_file", "plants.design.json"),
-      call("write_file", "out\\shop.design\\cart.html"),
+      call("Write", "plants.design/home.html"),
+      call("Write", "plants.design/discover.html"),
+      call("Write", "landing.html"),
+      call("Write", "plants.design.json"),
+      call("Write", "out\\shop.design\\cart.html"),
     ];
     expect(madeFiles(calls)).toEqual(["plants.design.json", "landing.html", "out\\shop.design.json"]);
   });

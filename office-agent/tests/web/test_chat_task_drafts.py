@@ -34,14 +34,12 @@ def test_the_chat_model_tests_its_draft_and_fixes_what_failed_lg(
     (tmp_path / "workspace" / "input.txt").write_text("data", encoding="utf-8")
 
     def reading(path: str) -> dict[str, Any]:
-        return {"steps": [{"id": "read", "kind": "tool", "title": "Read it", "tool": "read_file",
+        return {"steps": [{"id": "read", "kind": "tool", "title": "Read it", "tool": "Read",
                            "args": {"path": path}, "save_as": "text"}]}  # fmt: skip
 
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(
-                content="", tool_calls=[_tool_call("c1", "read_file", {"path": "input.txt"})]
-            ),
+            AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": "input.txt"})]),
             AIMessage(content="", tool_calls=[_tool_call("c2", "draft_workflow", {"name": ""})]),
             AIMessage(content=json.dumps({"name": "Read", "workflow": reading("inptu.txt")})),
             AIMessage(

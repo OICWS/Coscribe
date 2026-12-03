@@ -74,8 +74,8 @@ class Harness:
         self.ctx = StepContext(
             tools={
                 "search_pdf": self.search_pdf,
-                "write_file": self.write_file,
-                "read_file": lambda path: "",
+                "Write": self.write_file,
+                "Read": lambda path: "",
             },
             workspace_root=tmp_path,
             state_dir=tmp_path / "state",
@@ -88,7 +88,7 @@ class Harness:
         return list(MATCHES)
 
     def write_file(self, path: str, content: str, overwrite: bool = True) -> dict[str, Any]:
-        self.calls.append(("write_file", {"path": path, "content": content}))
+        self.calls.append(("Write", {"path": path, "content": content}))
         if self.write_failures:
             self.write_failures -= 1
             raise PermissionError("disk is read-only")
@@ -175,7 +175,7 @@ async def test_a_failed_check_stops_the_run_and_retrying_from_an_earlier_step_fi
 
     assert retried.status == "completed"
     # Only the model step onward ran again; the searches and script did not.
-    assert _tool_names(h) == ["search_pdf", "search_pdf", "write_file"]
+    assert _tool_names(h) == ["search_pdf", "search_pdf", "Write"]
     assert len(h.scripts) == 1
     assert h.model.i == 2
 
@@ -192,7 +192,7 @@ async def test_resume_reruns_only_the_step_that_failed(tmp_path: Path) -> None:
     resumed = await run.resume()
 
     assert resumed.status == "completed"
-    assert _tool_names(h) == ["search_pdf", "search_pdf", "write_file", "write_file"]
+    assert _tool_names(h) == ["search_pdf", "search_pdf", "Write", "Write"]
     assert h.model.i == 1
 
 
@@ -204,7 +204,7 @@ async def test_an_approval_step_waits_and_its_answer_is_honoured(tmp_path: Path)
     waiting = await run.start({})
     assert waiting.status == "waiting" and waiting.step_id == "review"
     assert waiting.request is not None and "Two generated lines." in waiting.request["message"]
-    assert "write_file" not in _tool_names(h)
+    assert "Write" not in _tool_names(h)
 
     done = await run.answer(approved=True, note="checked the totals")
 
@@ -212,7 +212,7 @@ async def test_an_approval_step_waits_and_its_answer_is_honoured(tmp_path: Path)
     assert next(r for r in h.records if r.step_id == "review" and r.status == "done").note == (
         "checked the totals"
     )
-    assert _tool_names(h).count("write_file") == 1
+    assert _tool_names(h).count("Write") == 1
     assert h.final_status()["review"] == "done"
 
 
@@ -225,12 +225,12 @@ async def test_declining_an_approval_fails_the_run_there(tmp_path: Path) -> None
 
     assert declined.status == "failed" and declined.step_id == "review"
     assert declined.error == "Not approved: numbers look off"
-    assert "write_file" not in _tool_names(h)
+    assert "Write" not in _tool_names(h)
 
     asked_again = await run.retry_from("review")
     assert asked_again.status == "waiting" and asked_again.step_id == "review"
     assert (await run.answer(approved=True)).status == "completed"
-    assert _tool_names(h).count("write_file") == 1
+    assert _tool_names(h).count("Write") == 1
 
 
 async def test_a_model_step_gets_one_retry_with_what_was_wrong(tmp_path: Path) -> None:
@@ -327,7 +327,7 @@ async def test_preflight_refuses_a_workflow_that_cant_run(
 async def test_preflight_refuses_an_agent_step_where_nothing_runs_agents(tmp_path: Path) -> None:
     workflow = parse_workflow(
         {"version": 2, "steps": [{"id": "a", "kind": "agent", "title": "A", "goal": "Sort",
-                                  "tools": ["read_file"]}]}
+                                  "tools": ["Read"]}]}
     )  # fmt: skip
     h = Harness(tmp_path, [])
 
@@ -345,7 +345,7 @@ async def test_an_input_without_a_value_or_default_is_refused(tmp_path: Path) ->
                     "id": "a",
                     "kind": "tool",
                     "title": "A",
-                    "tool": "read_file",
+                    "tool": "Read",
                     "args": {"path": "{{path}}"},
                 }
             ],
@@ -368,7 +368,7 @@ def test_an_optional_input_may_be_left_blank() -> None:
                     "id": "a",
                     "kind": "tool",
                     "title": "A",
-                    "tool": "read_file",
+                    "tool": "Read",
                     "args": {"path": "{{folder}}"},
                 }
             ],
@@ -458,7 +458,7 @@ def _loop_workflow(body_extra: list[Any] | None = None, **loop: Any) -> Any:
                 {"id": "each", "kind": "loop", "title": "Each file", "over": "files",
                  "item": "file", "collect": "text", "save_as": "texts", **loop,
                  "steps": [
-                     {"id": "read", "kind": "tool", "title": "Read", "tool": "read_file",
+                     {"id": "read", "kind": "tool", "title": "Read", "tool": "Read",
                       "args": {"path": "{{file.path}}"}, "save_as": "text"},
                      *(body_extra or []),
                  ]},
@@ -471,7 +471,7 @@ def _loop_workflow(body_extra: list[Any] | None = None, **loop: Any) -> Any:
 
 def _files_harness(tmp_path: Path) -> tuple[Harness, Files]:
     h, files = Harness(tmp_path, []), Files()
-    h.ctx.tools.update(read_file=files.read_file, Glob=files.list_files)
+    h.ctx.tools.update(Read=files.read_file, Glob=files.list_files)
     return h, files
 
 
@@ -529,12 +529,12 @@ async def test_a_branch_takes_one_arm_and_a_value_both_set_is_read_after(tmp_pat
                     {"id": "many", "kind": "branch", "title": "Many files?",
                      "condition": {"left": {"count": "files"}, "op": "gt",
                                    "right": {"ref": "limit"}},
-                     "then": [{"id": "big", "kind": "tool", "title": "Big", "tool": "read_file",
+                     "then": [{"id": "big", "kind": "tool", "title": "Big", "tool": "Read",
                                "args": {"path": "big.txt"}, "save_as": "text"}],
                      "otherwise": [{"id": "small", "kind": "tool", "title": "Small",
-                                    "tool": "read_file", "args": {"path": "small.txt"},
+                                    "tool": "Read", "args": {"path": "small.txt"},
                                     "save_as": "text"}]},
-                    {"id": "save", "kind": "tool", "title": "Save", "tool": "write_file",
+                    {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
                      "args": {"path": "out.txt", "content": "{{text}}"}},
                 ],
             }
@@ -589,7 +589,7 @@ async def test_a_loop_refuses_what_it_cant_go_through(
 async def test_nested_loops_record_both_positions(tmp_path: Path) -> None:
     inner = {
         "id": "twice", "kind": "loop", "title": "Twice", "over": "pair", "item": "n",
-        "steps": [{"id": "touch", "kind": "tool", "title": "Touch", "tool": "read_file",
+        "steps": [{"id": "touch", "kind": "tool", "title": "Touch", "tool": "Read",
                    "args": {"path": "{{file.path}}-{{n}}"}}],
     }  # fmt: skip
     workflow = parse_workflow(

@@ -1503,7 +1503,7 @@ def test_a_connector_tool_is_asked_once_for_the_task_form_lg(
                     "id": "s",
                     "title": "S",
                     "kind": "tool",
-                    "tool": "write_file",
+                    "tool": "Write",
                     "args": {"path": "a.txt", "content": "{{who}}"},
                 }
             ],

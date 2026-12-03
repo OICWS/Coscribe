@@ -40,14 +40,14 @@ describe("simpleEntries", () => {
   });
 
   it("keeps a run holding an approval the person has not answered", () => {
-    const approval: LogItem = { id: "p1", kind: "approval", toolName: "delete_file", arguments: {}, status: "pending" };
+    const approval: LogItem = { id: "p1", kind: "approval", toolName: "DeleteFile", arguments: {}, status: "pending" };
     const kept = entriesOf([user, say("a1", "I'll delete the old copy."), approval], true);
     expect(kept.map((entry) => entry.kind)).toEqual(["user", "tool_run"]);
   });
 
   it("draws a waiting run as its approval alone, without the calls finished before it", () => {
     const approval: LogItem = { id: "p1", kind: "approval", toolName: "run_python_script", arguments: {}, status: "pending" };
-    const [run] = entriesOf([user, call("t1", "read_file", { result: "ok" }), approval], true).filter((entry) => entry.kind === "tool_run");
+    const [run] = entriesOf([user, call("t1", "Read", { result: "ok" }), approval], true).filter((entry) => entry.kind === "tool_run");
     expect(run.kind === "tool_run" && onlyPendingApprovals(run).items.map((item) => item.id)).toEqual(["p1"]);
   });
 
@@ -76,7 +76,7 @@ describe("currentActivity", () => {
 
 describe("waitsOnThePerson", () => {
   it("is true while an approval or a question waits", () => {
-    const approval: LogItem = { id: "p1", kind: "approval", toolName: "delete_file", arguments: {}, status: "pending" };
+    const approval: LogItem = { id: "p1", kind: "approval", toolName: "DeleteFile", arguments: {}, status: "pending" };
     const question: LogItem = { id: "q1", kind: "question", questions: [], status: "pending" };
     expect(waitsOnThePerson(groupTurns([user, approval])[0])).toBe(true);
     expect(waitsOnThePerson(groupTurns([user, question])[0])).toBe(true);

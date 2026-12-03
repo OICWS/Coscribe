@@ -65,14 +65,14 @@ describe("plain words for a step", () => {
   });
 
   it("says what a file step touches, and falls back to the tool's label", () => {
-    expect(plainDetail(tool("read_file", { path: "{{sheet}}" }), inputs)).toBe("Reads “Claims CSV”");
-    expect(plainDetail(tool("write_file", { path: "reports/a.txt" }), inputs)).toBe("Saves “reports/a.txt”");
+    expect(plainDetail(tool("Read", { path: "{{sheet}}" }), inputs)).toBe("Reads “Claims CSV”");
+    expect(plainDetail(tool("Write", { path: "reports/a.txt" }), inputs)).toBe("Saves “reports/a.txt”");
     expect(plainDetail(tool("edit_xlsx_cells", {}), inputs)).toBe("Edit Excel cells");
   });
 
   it("puts each step in a category a person knows", () => {
     expect(plainKind(tool("browser_click", {}))).toBe("Website");
-    expect(plainKind(tool("read_file", {}))).toBe("File");
+    expect(plainKind(tool("Read", {}))).toBe("File");
     expect(plainKind(tool("send_email", {}))).toBe("Action");
   });
 });

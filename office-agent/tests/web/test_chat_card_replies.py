@@ -38,7 +38,7 @@ def test_a_reply_written_instead_of_choosing_is_the_answer(
 def test_a_reply_written_instead_of_approving_denies_the_call_with_those_words(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="ok")]
     )

@@ -220,7 +220,7 @@ def test_pending_approval_is_redelivered_on_reconnect(
     # process, connect once, trigger an approval, disconnect *without*
     # responding, then reconnect a fresh WebSocket to the same thread_id and
     # confirm the still-pending approval is redelivered rather than lost.
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -243,7 +243,7 @@ def test_pending_approval_is_redelivered_on_reconnect(
             ws.receive_json()  # history
             redelivered = ws.receive_json()
             assert redelivered["type"] == "approval_required"
-            assert redelivered["tool_name"] == "write_file"
+            assert redelivered["tool_name"] == "Write"
 
             ws.send_json({"type": "approval_response", "id": redelivered["id"], "approved": True})
             messages = _receive_until(ws, "tasks_changed")

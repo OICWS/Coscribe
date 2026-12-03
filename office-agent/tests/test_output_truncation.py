@@ -72,6 +72,6 @@ def test_the_conversations_file_tools_read_its_kept_script_output(tmp_path: Path
     assert str(path) in saved
 
     agent = build_coordinator_agent(settings, "thread-1")
-    read_file = next(t for t in agent.tools if t.__name__ == "read_file")  # type: ignore[attr-defined]
+    read_file = next(t for t in agent.tools if t.__name__ == "Read")  # type: ignore[attr-defined]
 
     assert read_file(str(path), head=1).startswith("zzz")

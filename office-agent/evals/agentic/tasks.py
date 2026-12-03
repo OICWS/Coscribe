@@ -214,7 +214,7 @@ TASKS: tuple[AgenticTask, ...] = (
         name="01-plan-eight-reports",
         turns=(
             "First, create a task for each of the 8 files report1.txt to report8.txt. Then read "
-            "each file in full, one per read_file call, in order, and mark its task done after "
+            "each file in full, one per Read call, in order, and mark its task done after "
             "reading it. Don't summarize yet.",
             "Now tell me the code given in report1.txt and the code given in report8.txt, exactly.",
         ),
@@ -228,7 +228,7 @@ TASKS: tuple[AgenticTask, ...] = (
     AgenticTask(
         name="02-many-reads",
         turns=(
-            "Read note01.txt to note24.txt in full, one read_file call per file, in order, and "
+            "Read note01.txt to note24.txt in full, one Read call per file, in order, and "
             "note each one's code. When all 24 are read, tell me the code in note01.txt and the "
             "code in note24.txt, quoting each sentence.",
         ),
@@ -339,7 +339,7 @@ TASKS: tuple[AgenticTask, ...] = (
         turns=(
             "For each of note01.txt to note12.txt, find the code it gives and add a line "
             "'noteNN: CODE' to codes.txt (create it). Make a task for each file first, and read "
-            "each file in full with its own read_file call.",
+            "each file in full with its own Read call.",
         ),
         setup=write_twelve_notes,
         checks={

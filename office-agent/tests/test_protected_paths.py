@@ -42,7 +42,7 @@ def test_the_file_tools_refuse_to_write_a_settings_file_inside_the_workspace(
     (tmp_path / "state").mkdir()
 
     with pytest.raises(PermissionError, match="settings"):
-        tools["write_file"](path=target, content="{}")  # type: ignore[operator]
+        tools["Write"](path=target, content="{}")  # type: ignore[operator]
 
     assert not (tmp_path / target).exists()
 
@@ -55,8 +55,8 @@ def test_the_dotenv_in_the_working_directory_is_protected(
     tools_ws = _tools(tmp_path, _settings(tmp_path))
 
     with pytest.raises(PermissionError, match="settings"):
-        tools["write_file"](path=".env", content="X=1")  # type: ignore[operator]
-    tools_ws["write_file"](path="notes.txt", content="hi")  # type: ignore[operator]
+        tools["Write"](path=".env", content="X=1")  # type: ignore[operator]
+    tools_ws["Write"](path="notes.txt", content="hi")  # type: ignore[operator]
 
     assert not (tmp_path / ".env").exists()
     assert (tmp_path / "notes.txt").is_file()
@@ -78,7 +78,7 @@ def test_a_symlink_to_a_settings_file_does_not_get_around_it(tmp_path: Path) -> 
     tools = _tools(workspace, settings)
 
     with pytest.raises(PermissionError, match="settings"):
-        tools["write_file"](path="innocent.json", content='{"rules": []}')  # type: ignore[operator]
+        tools["Write"](path="innocent.json", content='{"rules": []}')  # type: ignore[operator]
 
     assert policy.read_text(encoding="utf-8") == "{}"
 
@@ -86,6 +86,6 @@ def test_a_symlink_to_a_settings_file_does_not_get_around_it(tmp_path: Path) -> 
 def test_ordinary_files_in_the_same_workspace_are_still_written(tmp_path: Path) -> None:
     tools = _tools(tmp_path, _settings(tmp_path))
 
-    tools["write_file"](path="notes/todo.txt", content="buy milk")  # type: ignore[operator]
+    tools["Write"](path="notes/todo.txt", content="buy milk")  # type: ignore[operator]
 
     assert (tmp_path / "notes" / "todo.txt").read_text(encoding="utf-8") == "buy milk"

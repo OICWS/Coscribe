@@ -59,7 +59,7 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import BaseTool
 
-from ..tool_titles import current_tool_name
+from ..tool_titles import current_tool_name, former_tool_names
 from .search_words import query_words, tokenize
 
 # Always sent, alongside the caller's core tools: without them nothing
@@ -90,7 +90,7 @@ _SENTENCE_END = re.compile(
 )
 # A result carries each match's full parameter schema, so a weak match costs
 # tokens for nothing. Measured on the real catalog: without these, a search
-# for "run python script" also returned add_pptx_hyperlink and delete_file.
+# for "run python script" also returned add_pptx_hyperlink and DeleteFile.
 # Matches under this share of the best match's score, or under the floor,
 # are left out.
 _MIN_SHARE_OF_BEST = 0.4
@@ -121,13 +121,19 @@ def _tool_description(tool: Callable[..., Any] | BaseTool) -> str:
     return (getattr(tool, "__doc__", None) or "").strip()
 
 
+# "DeleteFile" must match "delete file", and a tool still matches the words of its old id.
+_PASCAL_BREAK = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
 def _build_entry(tool: Callable[..., Any] | BaseTool) -> _ToolEntry:
     name = _tool_name(tool)
     description = _tool_description(tool)
     return _ToolEntry(
         name=name,
         description=description,
-        name_tokens=tuple(tokenize(name)),
+        name_tokens=tuple(
+            tokenize(" ".join([_PASCAL_BREAK.sub(" ", name), *former_tool_names(name)]))
+        ),
         description_tokens=tuple(tokenize(description)),
     )
 

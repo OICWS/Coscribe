@@ -62,9 +62,7 @@ def test_load_custom_providers_rejects_entry_missing_base_url(tmp_path: Path) ->
 
 
 def test_load_custom_providers_rejects_entry_missing_api_key(tmp_path: Path) -> None:
-    config_path = _write_config(
-        tmp_path, {"deepseek": {"base_url": "https://api.deepseek.com/v1"}}
-    )
+    config_path = _write_config(tmp_path, {"deepseek": {"base_url": "https://api.deepseek.com/v1"}})
 
     with pytest.raises(ValueError, match="deepseek"):
         load_custom_providers(config_path)

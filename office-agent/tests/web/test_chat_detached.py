@@ -61,7 +61,7 @@ def test_a_turn_finishes_after_the_person_leaves_its_conversation(
 def test_a_turn_that_reaches_an_approval_after_the_person_left_waits_for_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     model = GatedModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="written")],
         started=threading.Event(),

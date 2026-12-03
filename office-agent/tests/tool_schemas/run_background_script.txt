@@ -3,4 +3,4 @@ found through search_tools
 EXEC | background_tasks
 parameters: description:string, language:string, script:string, timeout_seconds?:number
 parameter schema: 757 chars, sha256 be5e1d1846
-description: 1281 chars, sha256 83efc78c83
+description: 1279 chars, sha256 b8d36cb622

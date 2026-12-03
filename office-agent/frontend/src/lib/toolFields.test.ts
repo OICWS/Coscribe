@@ -98,7 +98,7 @@ describe("commandOf", () => {
   });
 
   it("is null for any other tool or a missing text", () => {
-    expect(commandOf("read_file", { script: "x" })).toBeNull();
+    expect(commandOf("Read", { script: "x" })).toBeNull();
     expect(commandOf("run_python_script", {})).toBeNull();
   });
 });

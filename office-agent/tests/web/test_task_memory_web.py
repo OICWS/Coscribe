@@ -13,7 +13,7 @@ from .helpers import FakeToolCallingChatModel, _client_lg  # noqa: E402
 
 _WORKFLOW = {
     "memory": [{"name": "seen", "label": "Already handled", "type": "list", "initial": []}],
-    "steps": [{"id": "log", "title": "Log", "kind": "tool", "tool": "write_file",
+    "steps": [{"id": "log", "title": "Log", "kind": "tool", "tool": "Write",
                "args": {"path": "out.txt", "content": "{{memory.seen}}"}}],
 }  # fmt: skip
 

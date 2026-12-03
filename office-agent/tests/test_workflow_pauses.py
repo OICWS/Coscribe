@@ -53,7 +53,7 @@ class Run:
         self.written: list[str] = []
         self.records: list[StepRecord] = []
         self.ctx = StepContext(
-            tools={"write_file": self.write_file},
+            tools={"Write": self.write_file},
             workspace_root=tmp_path,
             state_dir=tmp_path,
             make_model=lambda _name: None,
@@ -83,7 +83,7 @@ def _ask(**overrides: Any) -> dict[str, Any]:
 
 
 def _write(text: str) -> dict[str, Any]:
-    return {"id": "write", "kind": "tool", "title": "Write", "tool": "write_file",
+    return {"id": "write", "kind": "tool", "title": "Write", "tool": "Write",
             "args": {"path": "out.txt", "content": text}}  # fmt: skip
 
 
@@ -105,8 +105,9 @@ def test_an_ask_step_names_each_value_once_and_needs_defaults_to_go_on_without_a
 
 
 def test_a_pick_field_reads_a_list_from_before_it() -> None:
-    pick = _ask(message="Which?",
-                fields=[{"name": "rows", "type": "pick", "items": "rows", "show": "name"}])
+    pick = _ask(
+        message="Which?", fields=[{"name": "rows", "type": "pick", "items": "rows", "show": "name"}]
+    )
     assert "rows" in str(_problem({"steps": [pick]}))
     defined = {"inputs": [{"name": "rows", "type": "text"}], "steps": [pick]}
     assert _problem(defined) is None

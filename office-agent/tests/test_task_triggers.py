@@ -29,13 +29,13 @@ from .test_scheduled_tasks_resume import FakeToolCallingChatModel, _make_get_ses
 
 _FILE_TASK = {
     "inputs": [{"name": "doc", "label": "New file", "type": "file"}],
-    "steps": [{"id": "log", "title": "Log it", "kind": "tool", "tool": "write_file",
+    "steps": [{"id": "log", "title": "Log it", "kind": "tool", "tool": "Write",
                "args": {"path": "seen.txt", "content": "{{doc}}"}}],
 }  # fmt: skip
 _REMEMBERS = {
     "memory": [{"name": "last", "label": "Last run", "type": "text"}],
     "steps": [
-        {"id": "log", "title": "Log it", "kind": "tool", "tool": "write_file",
+        {"id": "log", "title": "Log it", "kind": "tool", "tool": "Write",
          "args": {"path": "out.txt", "content": "last={{memory.last}}"}},
         {"id": "keep", "title": "Remember", "kind": "remember", "name": "last",
          "value": "{{run.date}}"},

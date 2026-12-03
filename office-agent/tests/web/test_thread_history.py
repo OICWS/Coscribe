@@ -361,7 +361,7 @@ def test_reconnect_replays_conversation_history_lg(
     so switching to (or reconnecting to) an existing thread always showed
     a blank pane even though the model still remembered the whole
     conversation -- see serialize_history_for_ws_lg's docstring."""
-    call = _tool_call("call_1", "read_file", {"path": "note.txt"})
+    call = _tool_call("call_1", "Read", {"path": "note.txt"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -387,7 +387,7 @@ def test_reconnect_replays_conversation_history_lg(
             {"kind": "user", "text": "what does note.txt say?"},
             {
                 "kind": "tool",
-                "tool_name": "read_file",
+                "tool_name": "Read",
                 "arguments": {"path": "note.txt"},
                 "result": "File does not exist: note.txt",
                 "is_error": True,
@@ -405,7 +405,7 @@ def test_history_omits_a_call_still_pending_approval_lg(
     serialize_history_for_ws_lg must skip it rather than show a
     phantom step with no outcome; resume_after_reconnect already
     redelivers the live approval_required event for it separately."""
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -439,11 +439,11 @@ def test_history_replay_includes_an_approved_calls_real_result_lg(
     serialize_history_for_ws_lg computed each call's real result (into
     results_by_id, to decide whether to include the entry at all) and then
     silently dropped it instead of putting it on the emitted entry. Uses
-    an *approved* call specifically (not the plain read_file case the
+    an *approved* call specifically (not the plain Read case the
     sibling reconnect test above already covers), since that's the
     real-world shape reported live -- an approval-gated run_command/
     write-file call whose result vanished on reload."""
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

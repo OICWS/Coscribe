@@ -37,13 +37,13 @@ class Harness:
         self.ctx = StepContext(
             tools={
                 "download_rates": _download,
-                "read_file": lambda path="": f"rates from {path}",
-                "write_file": write_file,
+                "Read": lambda path="": f"rates from {path}",
+                "Write": write_file,
             },
             workspace_root=tmp_path,
             state_dir=tmp_path / "state",
             make_model=make_model,
-            read_tools=frozenset({"read_file"}),
+            read_tools=frozenset({"Read"}),
             adds_steps=True,
         )
 
@@ -59,7 +59,7 @@ class Harness:
 STEPS = [
     {"id": "fetch", "kind": "tool", "title": "Download the rates", "tool": "download_rates",
      "args": {"url": EXPORT}, "save_as": "rates"},
-    {"id": "save", "kind": "tool", "title": "Save the rates", "tool": "write_file",
+    {"id": "save", "kind": "tool", "title": "Save the rates", "tool": "Write",
      "args": {"path": "rates.txt", "content": "{{rates}}"}},
 ]  # fmt: skip
 
@@ -69,7 +69,7 @@ def _plan(*steps: dict[str, Any]) -> str:
 
 
 READ_SAVED = {"id": "read_saved", "kind": "tool", "title": "Read the saved rates",
-              "tool": "read_file", "args": {"path": "rates.txt"}, "save_as": "rates"}  # fmt: skip
+              "tool": "Read", "args": {"path": "rates.txt"}, "save_as": "rates"}  # fmt: skip
 
 
 async def test_a_step_that_fails_at_proactive_gets_steps_that_stand_in_for_it(
@@ -100,7 +100,7 @@ async def test_a_fixed_task_stops_with_the_steps_own_error(tmp_path: Path) -> No
 async def test_an_added_step_that_writes_waits_for_a_person_and_is_planned_once(
     tmp_path: Path,
 ) -> None:
-    write = {"id": "note", "kind": "tool", "title": "Write a note", "tool": "write_file",
+    write = {"id": "note", "kind": "tool", "title": "Write a note", "tool": "Write",
              "args": {"path": "rates.txt", "content": "{{failure.message}}"}}  # fmt: skip
     h = Harness(tmp_path, [_plan(write, READ_SAVED)])
     run = h.run()
