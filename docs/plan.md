@@ -123,8 +123,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   person reads (PascalCase, in Claude Code's style) comes from one table,
   `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
   The ids move to those names too (decision 0063, #1207): an old id keeps working through
-  `RENAMED` (shipped, empty until the first rename). Next for #1207, one PR each: rename by
-  family; permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  `RENAMED` (shipped). Renamed so far: `list_files` to `Glob`, `search_files` to `Grep`. Next
+  for #1207, one PR each: rename the other families (files, then Word, Excel, PowerPoint, PDF); permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one

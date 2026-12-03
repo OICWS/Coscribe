@@ -40,7 +40,7 @@ SCRIPT_TOOL = "run_python_script"
 _NODE_RESULT = frozenset({"exit_code", "stdout", "stderr", "timed_out"})
 # A bounded agent step may call only its listed tools (decision 0028), so one drafted without
 # these stopped a run to ask before looking at a file in its own workspace.
-READ_TOOLS = ("list_files", "get_file_info", "read_file")
+READ_TOOLS = ("Glob", "get_file_info", "read_file")
 MAX_ATTEMPTS = 3
 _ARGS_CHARS = 4000
 _RESULT_CHARS = 600

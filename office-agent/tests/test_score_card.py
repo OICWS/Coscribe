@@ -60,7 +60,7 @@ def test_a_card_shows_each_score_and_escapes_its_text(card: ModuleType) -> None:
     }
     svg = card.render(data, card.THEMES["light"])
     assert svg.count("A &amp; B") == 3
-    assert 'width="114"' in svg  # half of the 228px bar
+    assert 'width="135"' in svg  # half of the 270px bar
 
 
 def test_the_card_refuses_a_count_it_cannot_lay_out(card: ModuleType) -> None:

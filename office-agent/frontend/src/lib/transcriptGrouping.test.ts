@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { Workflow } from "../types/workflow";
 import {
+  activityOf,
   blockedWriteOf,
   groupHasPendingApproval,
   groupToolRuns,
@@ -118,7 +119,7 @@ describe("groupToolRuns", () => {
   it("merges consecutive tool and approval items into one run", () => {
     const t1 = tool("read_file");
     const ap = approval("write_file", "approved");
-    const t2 = tool("list_files");
+    const t2 = tool("Glob");
     const entries = groupToolRuns([t1, ap, t2]);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ kind: "tool_run", id: `run-${t1.id}`, items: [t1, ap, t2] });
@@ -127,7 +128,7 @@ describe("groupToolRuns", () => {
   it("splits runs at a message between them", () => {
     const t1 = tool("read_file");
     const a = agent();
-    const t2 = tool("list_files");
+    const t2 = tool("Glob");
     const entries = groupToolRuns([t1, a, t2]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "agent", "tool_run"]);
   });
@@ -135,7 +136,7 @@ describe("groupToolRuns", () => {
   it("shows a finished draft_workflow call as a draft card and ends the run around it", () => {
     const before = tool("read_file");
     const drafted = tool("draft_workflow", { result: draftResult({ name: "Weekly report" }) });
-    const after = tool("list_files");
+    const after = tool("Glob");
     const entries = groupToolRuns([before, drafted, after]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "workflow_draft", "tool_run"]);
     expect(entries[1]).toMatchObject({ kind: "workflow_draft", id: drafted.id, name: "Weekly report" });
@@ -422,20 +423,22 @@ describe("summarizeItem for the file tools", () => {
   it("reads as one human line", () => {
     expect(summarizeItem(tool("read_file", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
     expect(summarizeItem(tool("write_docx", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");
-    expect(summarizeItem(tool("list_files", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
+    expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
   });
 
   it("distinguishes finding names from searching text, documents and the web", () => {
     const arguments_ = { query: "renewal" };
-    expect(summarizeItem(tool("list_files", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
-    expect(summarizeItem(tool("search_files", { arguments: arguments_ }))).toBe("Searched text files: renewal");
+    expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
+    expect(summarizeItem(tool("Grep", { arguments: arguments_ }))).toBe("Searched text files: renewal");
     expect(summarizeItem(tool("search_documents", { arguments: arguments_ }))).toBe("Searched documents: renewal");
     expect(summarizeItem(tool("web_search", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+    expect(activityOf(tool("Grep", { arguments: arguments_ }))).toBe("Searching");
+    expect(activityOf(tool("Glob"))).toBe("Reading");
   });
 
   it("lists the workspace itself without a name", () => {
-    expect(summarizeItem(tool("list_files", { arguments: { path: "." } }))).toBe("Listed files");
-    expect(summarizeItem(tool("list_files"))).toBe("Listed files");
+    expect(summarizeItem(tool("Glob", { arguments: { path: "." } }))).toBe("Listed files");
+    expect(summarizeItem(tool("Glob"))).toBe("Listed files");
   });
 });
 
