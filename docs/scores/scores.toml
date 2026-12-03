@@ -2,7 +2,7 @@
 # After editing, run `python office-agent/scripts/score_card.py` to redraw the cards, and update
 # the badges and the table in README.md and docs/scores/README.md by hand.
 
-model = "DeepSeek V4.1 Flash"
+model = "DeepSeek V4.1 Flash, reasoning effort low"
 
 [[score]]
 name = "OfficeVal"

@@ -26,10 +26,12 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 
 ## Office quality, measured
 
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/scores/office-dark.svg">
   <img src="docs/scores/office-light.svg" width="760" alt="OfficeVal 0.66 mean completion on 24 of 34 dev tasks; SpreadsheetBench Verified 85 of 100 dev tasks; DocOps 8 of 10 in a dev trial">
 </picture>
+</p>
 
 | Benchmark | Score | Sample | Date | Record |
 |---|---|---|---|---|
@@ -38,7 +40,7 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 | SpreadsheetBench Verified | 85 of 100 correct | 100 dev tasks, first attempt at each | 2026-11-28 | [log](docs/log/2026-11-28-spreadsheetbench-all-dev.md) |
 | DocOps | 8 of 10 pass | 10-task dev trial | 2026-12-02 | [log](docs/log/2026-12-02-docops-runner.md) |
 
-Every run uses DeepSeek V4.1 Flash, and each benchmark's own checker grades the files. Dev tasks
+Every run uses DeepSeek V4.1 Flash with reasoning effort `low` (the eval runner's default), and each benchmark's own checker grades the files. Dev tasks
 are the ones we tune against; the held-out tasks run once, when a version is frozen.
 [How the scores were measured](docs/scores/README.md).
 

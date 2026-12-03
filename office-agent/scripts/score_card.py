@@ -79,7 +79,7 @@ def render(data: dict[str, Any], theme: dict[str, str]) -> str:
         f'<text x="84" y="46" font-size="17" font-weight="650" fill="{t["fg"]}">'
         "Office quality, measured</text>",
         f'<text x="84" y="66" font-size="12.5" fill="{t["muted"]}">Public benchmarks, graded by '
-        f"each benchmark’s own checker · model {escape(data['model'])}</text>",
+        f"each benchmark’s own checker · {escape(data['model'])}</text>",
     ]
     for i, s in enumerate(scores):
         x = TILE_X + i * (TILE_W + TILE_GAP)
