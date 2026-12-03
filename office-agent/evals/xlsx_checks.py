@@ -427,12 +427,8 @@ def check_input_probe(path: Path, probe: dict[str, Any], scratch: Path) -> dict[
     values = load_workbook(str(copy), data_only=True)
     report = check_figures(values, probe["figures"])
     values.close()
-    return {
-        **report,
-        "cells_set": len(found),
-        "recalc_ok": recalc["ok"],
-        "ok": report["ok"] and recalc["ok"],
-    }
+    return {**report, "cells_set": len(found), "recalc_ok": recalc["ok"],
+            "ok": report["ok"] and recalc["ok"]}
 
 
 def check_formula_count(workbook: Any, minimum: int) -> dict[str, Any]:
@@ -606,7 +602,9 @@ def _run_checks(
     if expect.constants:
         _guarded(report, "constants", lambda: check_constants(formulas, expect.constants))
     if expect.formulas_min:
-        _guarded(report, "formulas_min", lambda: check_formula_count(formulas, expect.formulas_min))
+        _guarded(
+            report, "formulas_min", lambda: check_formula_count(formulas, expect.formulas_min)
+        )
     if expect.figures:
         _guarded(report, "figures", lambda: check_figures(values, expect.figures))
     if expect.number_formats:
@@ -643,7 +641,9 @@ def _run_checks(
         )
     if expect.input_probe:
         input_probe = expect.input_probe
-        _guarded(report, "input_probe", lambda: check_input_probe(path, input_probe, scratch))
+        _guarded(
+            report, "input_probe", lambda: check_input_probe(path, input_probe, scratch)
+        )
     if expect.probe:
         probe = expect.probe
         _guarded(report, "probe", lambda: check_probe(path, probe, scratch))

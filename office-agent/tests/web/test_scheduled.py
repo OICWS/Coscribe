@@ -965,10 +965,7 @@ def test_run_file_history_survives_failure_and_workflow_changes(
         },
     ]
     with _client_lg(
-        tmp_path,
-        monkeypatch,
-        FakeToolCallingChatModel(responses=[]),
-        wake_poll_seconds=1,
+        tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[]), wake_poll_seconds=1,
     ) as client:
         original = client.post(
             "/api/environments",
@@ -1015,6 +1012,7 @@ def test_run_file_history_survives_failure_and_workflow_changes(
         automatic = _wait_for_run_status(client, task, scheduled.run_id)
         assert automatic["source"] == "scheduled" and automatic["workspace_id"] == original["id"]
         assert automatic["steps"][0]["file_activity"] == [{"path": str(quote), "action": "read"}]
+
 
         changed = client.patch(
             url,

@@ -180,7 +180,9 @@ def test_search_files_regex_supports_alternation_and_inline_case_insensitivity(
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="TODO: fix this\nFIXME later\nnothing here\n")
 
-    result = tools["Grep"](query=r"(?i)todo|fixme", path=".", pattern="*.txt", regex=True)
+    result = tools["Grep"](
+        query=r"(?i)todo|fixme", path=".", pattern="*.txt", regex=True
+    )
 
     assert [m["line"] for m in result["matches"]] == [1, 2]
 
@@ -236,7 +238,9 @@ def test_edit_file_replace_all_replaces_every_occurrence(tmp_path: Path) -> None
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="foo\nfoo\nfoo\n")
 
-    result = tools["Edit"](path="a.txt", old_text="foo", new_text="bar", replace_all=True)
+    result = tools["Edit"](
+        path="a.txt", old_text="foo", new_text="bar", replace_all=True
+    )
 
     assert result == {"path": "a.txt", "replacements": 3, "lines_added": 3, "lines_removed": 3}
     assert tools["Read"](path="a.txt") == "bar\nbar\nbar\n"

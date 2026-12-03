@@ -265,9 +265,7 @@ def plan(path: Path) -> None:
             cell.border = Border(bottom=_THIN)
     sheet.conditional_formatting.add(
         "C2:C7",
-        CellIsRule(
-            operator="lessThan", formula=["B2"], fill=PatternFill("solid", bgColor="F4B6B6")
-        ),
+        CellIsRule(operator="lessThan", formula=["B2"], fill=PatternFill("solid", bgColor="F4B6B6")),
     )
     for column, width in (("A", 12), ("B", 12), ("C", 12), ("H", 16)):
         sheet.column_dimensions[column].width = width
@@ -297,14 +295,8 @@ def orders_2025() -> str:
         day = start + dt.timedelta(days=rng.randint(0, 364))
         product = rng.choice(list(_ITEMS))
         writer.writerow(
-            [
-                f"SO-{number:05d}",
-                day.isoformat(),
-                rng.choice(_REGIONS),
-                product,
-                rng.randint(1, 12),
-                _ITEMS[product],
-            ]
+            [f"SO-{number:05d}", day.isoformat(), rng.choice(_REGIONS), product,
+             rng.randint(1, 12), _ITEMS[product]]
         )
     return out.getvalue()
 

@@ -144,7 +144,6 @@ def test_a_version_with_windows_line_endings_is_put_back_byte_for_byte(tmp_path:
     assert restored["version"] == first
     assert path.read_bytes() == SOURCE.replace("\n", "\r\n").encode("utf-8")
 
-
 def test_a_restore_over_a_newer_file_or_to_a_forgotten_version_is_refused(tmp_path: Path) -> None:
     path = _doc(tmp_path)
     held = remember_doc_version(path, "seen")

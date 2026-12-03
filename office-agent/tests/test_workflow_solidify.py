@@ -194,22 +194,12 @@ async def test_a_conversation_without_tool_calls_is_refused_without_asking() -> 
 
 async def test_a_bounded_agent_step_is_drafted_with_the_read_tools() -> None:
     # Without them a run stopped to ask before it looked at a file in its own workspace.
-    agent = {
-        "id": "do",
-        "kind": "agent",
-        "title": "Do",
-        "goal": "Make the report",
-        "tools": ["Read", "run_python_script"],
-    }
-    broad = {"id": "more", "kind": "agent", "title": "More", "goal": "Tidy up", "autonomy": "high"}
-    loop = {
-        "id": "each",
-        "kind": "loop",
-        "title": "Each",
-        "over": "files",
-        "item": "f",
-        "steps": [{**agent, "id": "inner", "tools": ["search_pdf"]}],
-    }
+    agent = {"id": "do", "kind": "agent", "title": "Do", "goal": "Make the report",
+             "tools": ["Read", "run_python_script"]}
+    broad = {"id": "more", "kind": "agent", "title": "More", "goal": "Tidy up",
+             "autonomy": "high"}
+    loop = {"id": "each", "kind": "loop", "title": "Each", "over": "files", "item": "f",
+            "steps": [{**agent, "id": "inner", "tools": ["search_pdf"]}]}
     workflow = {"version": 2, "inputs": [{"name": "files", "label": "Files", "type": "text"}],
                 "steps": [agent, broad, loop]}  # fmt: skip
     tools = {**TOOLS, "Glob": print, "Read": print, "FileInfo": print}
@@ -243,14 +233,8 @@ def test_check_draft_catches_what_the_spec_cant() -> None:
 
 
 def test_check_draft_refuses_a_field_a_node_script_step_cant_hold() -> None:
-    node = {
-        "id": "build",
-        "kind": "tool",
-        "title": "Build",
-        "tool": "run_node_script",
-        "args": {"script": "x", "description": "build"},
-        "save_as": "build",
-    }
+    node = {"id": "build", "kind": "tool", "title": "Build", "tool": "run_node_script",
+            "args": {"script": "x", "description": "build"}, "save_as": "build"}
     workflow = parse_workflow(
         {"steps": [node, {"id": "ok", "kind": "check", "title": "OK", "conditions": [
             {"left": {"ref": "build.invoices"}, "op": "gt", "right": {"value": 0}},

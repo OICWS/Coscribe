@@ -36,7 +36,7 @@ def test_timeout_is_denied_with_timeout_reason() -> None:
 
 def test_payload_is_delivered_as_json_on_stdin() -> None:
     command = (
-        f'{PY} -c "import sys, json; '
+        f"{PY} -c \"import sys, json; "
         "d = json.load(sys.stdin); "
         "sys.exit(0 if d['tool_name'] == 'Write' else 1)\""
     )

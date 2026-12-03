@@ -105,9 +105,8 @@ def test_an_ask_step_names_each_value_once_and_needs_defaults_to_go_on_without_a
 
 
 def test_a_pick_field_reads_a_list_from_before_it() -> None:
-    pick = _ask(
-        message="Which?", fields=[{"name": "rows", "type": "pick", "items": "rows", "show": "name"}]
-    )
+    pick = _ask(message="Which?",
+                fields=[{"name": "rows", "type": "pick", "items": "rows", "show": "name"}])
     assert "rows" in str(_problem({"steps": [pick]}))
     defined = {"inputs": [{"name": "rows", "type": "text"}], "steps": [pick]}
     assert _problem(defined) is None

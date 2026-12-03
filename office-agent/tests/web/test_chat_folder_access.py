@@ -172,3 +172,4 @@ def test_a_folder_taken_off_allowed_folders_leaves_an_open_conversation(
     assert str(folder) not in stored
     [read] = [m for m in fake_model.received[-1] if isinstance(m, ToolMessage)]
     assert "Quote 42" not in str(read.content)
+

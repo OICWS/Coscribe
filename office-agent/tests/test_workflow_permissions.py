@@ -32,34 +32,14 @@ def test_site_of_names_a_site_as_the_desktop_app_does() -> None:
 def test_granted_by_lists_the_sites_and_folders_the_steps_name() -> None:
     workflow = _workflow(
         [
-            {
-                "id": "a",
-                "title": "Open",
-                "kind": "tool",
-                "tool": "browser_navigate",
-                "args": {"url": "https://www.sap.example.com/start"},
-            },
-            {
-                "id": "b",
-                "title": "Wait",
-                "kind": "tool",
-                "tool": "browser_wait_for",
-                "args": {"download": True, "save_to": "D:\\reports\\monthly"},
-            },
-            {
-                "id": "c",
-                "title": "Write",
-                "kind": "tool",
-                "tool": "Write",
-                "args": {"path": "/srv/out/result.txt", "content": "x"},
-            },
-            {
-                "id": "d",
-                "title": "Inside",
-                "kind": "tool",
-                "tool": "Write",
-                "args": {"path": "notes.txt", "content": "x"},
-            },
+            {"id": "a", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+             "args": {"url": "https://www.sap.example.com/start"}},
+            {"id": "b", "title": "Wait", "kind": "tool", "tool": "browser_wait_for",
+             "args": {"download": True, "save_to": "D:\\reports\\monthly"}},
+            {"id": "c", "title": "Write", "kind": "tool", "tool": "Write",
+             "args": {"path": "/srv/out/result.txt", "content": "x"}},
+            {"id": "d", "title": "Inside", "kind": "tool", "tool": "Write",
+             "args": {"path": "notes.txt", "content": "x"}},
         ]
     )
     named = granted_by(workflow)
@@ -71,13 +51,8 @@ def test_granted_by_lists_the_sites_and_folders_the_steps_name() -> None:
 
 def test_a_site_from_an_input_counts_through_its_default_or_is_left_for_run_time() -> None:
     steps = [
-        {
-            "id": "a",
-            "title": "Open",
-            "kind": "tool",
-            "tool": "browser_navigate",
-            "args": {"url": "{{site}}"},
-        }
+        {"id": "a", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+         "args": {"url": "{{site}}"}}
     ]
     with_default = _workflow(steps, [{"name": "site", "default": "https://erp.example.com"}])
     assert granted_by(with_default)["sites"] == ["erp.example.com"]
@@ -90,21 +65,12 @@ def test_summarize_lists_scripts_and_consequential_tools_but_not_browser_steps()
     workflow = _workflow(
         [
             {"id": "a", "title": "Crunch", "kind": "script", "code": "print('{}')"},
-            {
-                "id": "b",
-                "title": "Tell the team",
-                "kind": "tool",
-                "tool": "slack_post_message",
-                "args": {"text": "hi"},
-            },
-            {
-                "id": "c",
-                "title": "Open",
-                "kind": "tool",
-                "tool": "browser_navigate",
-                "args": {"url": "example.com"},
-            },
-            {"id": "d", "title": "Read", "kind": "tool", "tool": "Read", "args": {"path": "a.txt"}},
+            {"id": "b", "title": "Tell the team", "kind": "tool", "tool": "slack_post_message",
+             "args": {"text": "hi"}},
+            {"id": "c", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+             "args": {"url": "example.com"}},
+            {"id": "d", "title": "Read", "kind": "tool", "tool": "Read",
+             "args": {"path": "a.txt"}},
         ]
     )
     summary = summarize(
@@ -129,14 +95,8 @@ class _Harness:
         self.records: list[StepRecord] = []
         self.workflow = _workflow(
             [
-                {
-                    "id": "save",
-                    "title": "Save the report",
-                    "kind": "tool",
-                    "tool": "save",
-                    "args": {},
-                    "save_as": "saved",
-                },
+                {"id": "save", "title": "Save the report", "kind": "tool", "tool": "save",
+                 "args": {}, "save_as": "saved"},
             ]
         )
 
@@ -374,16 +334,8 @@ def test_a_task_keeps_what_its_runs_were_allowed(tmp_path: Path) -> None:
         kind="manual",
         at="",
         prompt="",
-        workflow={
-            "steps": [
-                {
-                    "id": "a",
-                    "title": "Wait",
-                    "kind": "check",
-                    "conditions": [{"left": {"value": 1}, "op": "eq", "right": {"value": 1}}],
-                }
-            ]
-        },
+        workflow={"steps": [{"id": "a", "title": "Wait", "kind": "check", "conditions": [
+            {"left": {"value": 1}, "op": "eq", "right": {"value": 1}}]}]},
     )
     store.grant(created.trigger_id, "folders", "D:\\reports")
     store.grant(created.trigger_id, "folders", "D:\\reports")

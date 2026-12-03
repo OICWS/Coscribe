@@ -39,7 +39,9 @@ def test_sleep_until_creates_a_pending_timer_wake(tmp_path: Path) -> None:
 
 def test_sleep_until_normalizes_non_utc_offset_to_utc(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    future_plus5 = (datetime.now(UTC) + timedelta(hours=2)).astimezone(timezone(timedelta(hours=5)))
+    future_plus5 = (datetime.now(UTC) + timedelta(hours=2)).astimezone(
+        timezone(timedelta(hours=5))
+    )
     wake_at = future_plus5.isoformat()
     assert not wake_at.endswith("+00:00")  # sanity: the input really is non-UTC
 
@@ -146,7 +148,9 @@ def test_signal_then_wake_in_the_same_clock_tick_does_not_fire(
     assert _fired_by_runtime(signal_store, wake) is False
 
 
-def test_wake_then_signal_in_the_same_clock_tick_fires(tmp_path: Path, frozen_clock: None) -> None:
+def test_wake_then_signal_in_the_same_clock_tick_fires(
+    tmp_path: Path, frozen_clock: None
+) -> None:
     signal_store = SignalStore(tmp_path)
     wake = _tools_by_name("thread-1", tmp_path)["wake_on_event"](
         event_key="deploy-done", reason="x"

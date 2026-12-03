@@ -141,13 +141,8 @@ def test_load_pptx_templates_is_separate_from_the_bundled_set(tmp_path: Path) ->
     only by presentations.py's fill_pptx_template, not conflated here."""
     root = tmp_path / "custom_templates"
     _write_manifest(
-        root / "acme",
-        id="acme",
-        name="Acme",
-        description="x",
-        accent="112233",
-        slide_count=1,
-        slide_roles=["content"],
+        root / "acme", id="acme", name="Acme", description="x", accent="112233",
+        slide_count=1, slide_roles=["content"],
     )
     _write_real_pptx(root / "acme", slide_count=1)
 
