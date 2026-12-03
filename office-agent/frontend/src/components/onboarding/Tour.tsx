@@ -152,7 +152,8 @@ function cardPosition(rect: DOMRect, beside: boolean): { left: number; top?: num
 async function firstStart(): Promise<boolean> {
   if (currentConversationModel() !== "") return false;
   const [providers, first] = await Promise.all([getProviders(), getFirstWorkspace()]);
-  return Object.keys(providers).length === 0 && !first.needed;
+  // The person may have opened a conversation with a model, or finished the tour, meanwhile.
+  return Object.keys(providers).length === 0 && !first.needed && currentConversationModel() === "" && !readDone();
 }
 
 /** A first start's walk around the app: a welcome, then stops that dim the window and point at one
