@@ -15,7 +15,7 @@
     "icon": "echo icons/ was copied from the original Tauri shell (since removed) -- see office-agent-desktop/README.md"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "electron": "^42.11.18",
     "electron-builder": "^26.18.0",
     "typescript": "~6.0.2"
