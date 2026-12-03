@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hasConversationModel, onGettingStartedRefresh, requestFromApp, type GettingStartedRequest } from "./requests";
+import { currentConversationModel, onGettingStartedRefresh, requestFromApp, type GettingStartedRequest } from "./requests";
 import { doneSteps, type DoneSteps, type StepId } from "./steps";
+import { startTour } from "./Tour";
 import { THREAD_CHANGE_EVENT } from "../../lib/nav";
 import { useClickOutside } from "../../lib/useClickOutside";
-import { CheckIcon, ChevronDownIcon, EyeIcon, MoreIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, SparkIcon, EyeIcon, MoreIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
 
 interface Step {
@@ -58,7 +59,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
-/** The "..." button and its one item, Hide. */
+/** The "..." button and its menu: the tour again, and Hide. */
 function MoreMenu({ onHide }: { onHide: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -76,7 +77,19 @@ function MoreMenu({ onHide }: { onHide: () => void }) {
         <MoreIcon className="h-4 w-4" />
       </button>
       {open && (
-        <div role="menu" aria-label="Getting started" className={`${menuClass} absolute right-0 top-full z-30 mt-1 w-36`}>
+        <div role="menu" aria-label="Getting started" className={`${menuClass} absolute right-0 top-full z-30 mt-1 w-40`}>
+          <button
+            type="button"
+            role="menuitem"
+            className={`${itemClass} text-[var(--fg)]`}
+            onClick={() => {
+              setOpen(false);
+              startTour();
+            }}
+          >
+            <SparkIcon className="h-4 w-4 text-[var(--muted)]" />
+            Take the tour
+          </button>
           <button type="button" role="menuitem" className={`${itemClass} text-[var(--fg)]`} onClick={onHide}>
             <EyeIcon className="h-4 w-4 text-[var(--muted)]" />
             Hide
@@ -162,7 +175,7 @@ export function GettingStarted() {
   const known = useRef<DoneSteps>({});
   known.current = done;
   const check = useCallback(() => {
-    void doneSteps(known.current, hasConversationModel()).then((next) => setDone((prev) => ({ ...prev, ...next })));
+    void doneSteps(known.current, Boolean(currentConversationModel())).then((next) => setDone((prev) => ({ ...prev, ...next })));
   }, []);
   const count = STEPS.filter((step) => done[step.id]).length;
   // The optional step may never be done; it still ticks on focus and on a refresh.

@@ -350,7 +350,7 @@ export function NavRail({
             {DRAWS_TITLE_BAR && <AppMenuButton />}
             {showToggle && (
               <button
-                type="button"
+                type="button" data-tour="sidebar"
                 title={pinned ? "Unpin navigation" : "Pin navigation open"}
                 className={`flex items-center justify-center rounded-md hover:bg-[var(--card-bg)] ${
                   DRAWS_TITLE_BAR ? "h-8 w-8" : "h-9 w-9"
@@ -375,7 +375,7 @@ export function NavRail({
               ).map(({ value, title, Icon }) => (
                 <button
                   key={value}
-                  type="button"
+                  type="button" data-tour={`${value}-mode`}
                   title={title}
                   aria-pressed={mode === value}
                   className={`flex h-7 w-8 items-center justify-center rounded-md ${

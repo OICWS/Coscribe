@@ -2,4 +2,5 @@
 // the feature's files, so the files can move and change behind this list.
 
 export { GettingStarted } from "./GettingStarted";
-export { useNoModelCard } from "./NoModelCard";
+export { Tour } from "./Tour";
+export { useOnboarding } from "./useOnboarding";
