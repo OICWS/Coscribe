@@ -673,7 +673,7 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   if (FETCH_TOOL_NAMES.has(toolName)) return "fetch";
-  if (toolName === "web_search" || (toolName.startsWith("search_") && toolName !== "search_tools")) return "search";
+  if (toolName === "web_search" || toolName === "Grep" || (toolName.startsWith("search_") && toolName !== "search_tools")) return "search";
   if (toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
   if (toolName === "edit_file" || toolName === "edit_file_batch" || toolName === "apply_code_change") return "edit";
   if (OFFICE_FILE.test(toolName) && !NOT_AN_EDIT.test(toolName)) return "edit";

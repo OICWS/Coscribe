@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { Workflow } from "../types/workflow";
 import {
+  activityOf,
   blockedWriteOf,
   groupHasPendingApproval,
   groupToolRuns,
@@ -431,6 +432,8 @@ describe("summarizeItem for the file tools", () => {
     expect(summarizeItem(tool("Grep", { arguments: arguments_ }))).toBe("Searched text files: renewal");
     expect(summarizeItem(tool("search_documents", { arguments: arguments_ }))).toBe("Searched documents: renewal");
     expect(summarizeItem(tool("web_search", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+    expect(activityOf(tool("Grep", { arguments: arguments_ }))).toBe("Searching");
+    expect(activityOf(tool("Glob"))).toBe("Reading");
   });
 
   it("lists the workspace itself without a name", () => {

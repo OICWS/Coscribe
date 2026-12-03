@@ -32,6 +32,7 @@ from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor, tool_metadata
+from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
@@ -568,12 +569,13 @@ def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
 # What the work observed: script output and what was read or searched.
 # Bookkeeping tools (tasks, tool search, skills) show nothing about the data.
 _EVIDENCE_EXCLUDED = frozenset({"search_tools", "use_tool", "read_skill_file"})
-_EVIDENCE_EXTRA = frozenset({"Glob", "get_file_info", "web_search", "read_web_page"})
+_EVIDENCE_EXTRA = frozenset({"Glob", "Grep", "get_file_info", "web_search", "read_web_page"})
 _EVIDENCE_CHARS = 24_000
 _EVIDENCE_MIN_ENTRY_CHARS = 300
 
 
 def _is_evidence(name: str) -> bool:
+    name = current_tool_name(name)
     if name in _EVIDENCE_EXCLUDED:
         return False
     return name in _EVIDENCE_EXTRA or name.startswith(("read_", "search_", "run_"))
