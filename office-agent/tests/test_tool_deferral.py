@@ -124,6 +124,15 @@ def test_search_tools_returns_ranked_json_matches() -> None:
     assert "unrelated_thing" not in names
 
 
+def test_search_by_a_tools_old_id_finds_the_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "old_chart", "write_pptx_chart")
+    search_tools = build_search_tools_tool([write_pptx_chart, edit_pptx_theme, unrelated_thing])
+
+    found = json.loads(search_tools("old_chart"))
+    assert found == json.loads(search_tools("write_pptx_chart"))
+    assert found[0]["name"] == "write_pptx_chart" and "parameters" in found[0]
+
+
 def test_search_tools_returns_empty_list_for_no_match() -> None:
     search_tools = build_search_tools_tool([write_pptx_chart])
     result = json.loads(search_tools("xyzzy_no_such_thing"))

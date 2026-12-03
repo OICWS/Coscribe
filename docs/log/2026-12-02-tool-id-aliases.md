@@ -14,7 +14,10 @@ evals name tools by their ids, so the bridge lands before any id changes.
 - The model is shown a past call under the tool's current id, and a call by an old id, direct
   or through `use_tool`, runs the tool (`runtime_lg/tool_deferral.py`). This also covers a
   recorded eval conversation replayed against new code.
-- A conversation replayed to the UI names each tool by its current id.
+- A conversation replayed to the UI names each tool by its current id, and the side panel still
+  lists a file written under an old id as an output. Whether a tool writes a file whole is read
+  from its title, which the id is moving to, not from a `write_` prefix.
+- `search_tools` finds a tool by its old id as by its current one.
 - `coscribe.tool_titles` is its own bottom import layer, under `workflow_spec`.
 
 ## Not verified

@@ -32,8 +32,11 @@ skills and earlier turns. Changing the id without a bridge breaks every one of t
   - the model's call: an old id, direct or through `use_tool`, runs the tool under its current
     id, which also covers a recorded eval conversation replayed against new code. Both of these
     hold whether or not tools are deferred;
-  - the history replayed to the UI, and the UI's generated title table, which carries the old
-    ids too.
+  - a search for a tool by its old id (`search_tools`), which finds the tool as its current
+    id does, since a skill may search by name before it calls;
+  - the history replayed to the UI, the side panel's activity (what a conversation made is still
+    an output, a tool step of a past run still counts), and the UI's generated title table, which
+    carries the old ids too.
   Approvals, hooks and the audit log see the current id, as they see the real one behind
   `use_tool`.
 - **This lands before any rename**, with `RENAMED` empty and tests that put an entry in it, so
@@ -45,7 +48,8 @@ skills and earlier turns. Changing the id without a bridge breaks every one of t
 ## Consequences
 - A saved workflow keeps the old id on disk until it is saved again; it runs either way.
 - A turn interrupted on an approval card under an old id and resumed after the upgrade calls a
-  tool the graph no longer has and gets the "not a valid tool" error as its result; the next
-  turn goes on. Not worth a migration of checkpoints.
+  tool the graph no longer has. Its result is LangGraph's "is not a valid tool, try one of [...]",
+  which lists the current ids, so the model calls the tool again under its new id and the person
+  sees one failed step before it. Not worth a migration of checkpoints.
 - A connector's tools are named by its server and never renamed.
 - `coscribe.tool_titles` is the bottom layer, under `workflow_spec`, which now depends on it.

@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
+from coscribe import tool_titles
 from coscribe.conversation import describe_artifact
 from coscribe.conversation.artifacts import artifact_paths
 from coscribe.runtime import ToolMetadata
@@ -122,6 +124,23 @@ def test_outputs_leave_out_working_files_that_are_gone_and_underscore_scratch_fo
     outputs = summarize_activity(messages, catalog, WorkspaceScope(tmp_path))["outputs"]
 
     assert {o["path"]: o["exists"] for o in outputs} == {"report.docx": True, "mine.docx": False}
+
+
+def test_a_file_written_under_a_tools_old_id_is_still_an_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.conversation.activity import summarize_activity
+
+    monkeypatch.setitem(tool_titles.RENAMED, "write_file", "Write")
+    (tmp_path / "report.md").write_text("# Report\n", encoding="utf-8")
+    messages = _calls(("write_file", {"path": "report.md"}, {"lines_removed": 0}))
+
+    activity = summarize_activity(
+        messages, {"Write": ToolMetadata("WRITE_LOCAL")}, WorkspaceScope(tmp_path)
+    )
+
+    assert [(o["path"], o["action"]) for o in activity["outputs"]] == [("report.md", "created")]
+    assert activity["tools"] == [{"name": "Write", "count": 1}]
 
 
 def test_a_markdown_file_is_an_artifact_only_when_it_is_a_doc(tmp_path: Path) -> None:

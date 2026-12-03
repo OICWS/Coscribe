@@ -170,7 +170,9 @@ def _ranked(entries: Sequence[_ToolEntry], query: str) -> list[tuple[_ToolEntry,
     back first: an exact name sorts before any score. It stays out of the score so that the
     floor, a share of the best score, is the same as for the words of an ordinary query (a
     connector tool named "search" must not drop everything else for the word "search"). Equal
-    scores go to the name that is little else, since a rank can decide who gets a schema."""
+    scores go to the name that is little else, since a rank can decide who gets a schema. A
+    tool's old id (decision 0063) is searched as its current one: a skill may still name it."""
+    query = current_tool_name(query.strip())
     query_tokens = sorted(query_words(query))
     query_lower = query.strip().lower()
     scored = [(_score(entry, query_tokens, query_lower), entry) for entry in entries]

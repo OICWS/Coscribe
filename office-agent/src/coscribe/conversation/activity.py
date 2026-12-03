@@ -19,6 +19,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 
 from ..runtime import ToolMetadata
 from ..runtime_lg import extract_text, split_attached_files
+from ..tool_titles import current_tool_name, tool_title
 from ..tools import WorkspaceScope
 from ..workflow_spec import raw_child_lists
 
@@ -62,7 +63,8 @@ def _succeeded_calls(messages: list[BaseMessage]) -> list[dict[str, Any]]:
                 continue
             calls.append(
                 {
-                    "name": call["name"],
+                    # A call checkpointed before its tool was renamed (decision 0063).
+                    "name": current_tool_name(call["name"]),
                     "args": call["args"],
                     "result": result.content,
                     "inherited": bool(result.response_metadata.get(FORKED_ACTIVITY)),
@@ -125,9 +127,12 @@ def _written_whole(call: dict[str, Any], metadata: ToolMetadata | None) -> list[
     if name in _FILE_REPORTING_TOOLS:
         return _script_files(call["result"])
     whole = metadata is not None and metadata.risk_category in _OUTPUT_RISKS
-    return (
-        [path] if whole and name.startswith(("write_", "build_")) and isinstance(path, str) else []
-    )
+    return [path] if whole and _writes_whole(name) and isinstance(path, str) else []
+
+
+def _writes_whole(name: str) -> bool:
+    # By the title, which the id is moving to (decision 0063): `write_docx` and `WriteDocument`.
+    return tool_title(name).startswith(("Write", "Build"))
 
 
 def _is_scratch(relative: str) -> bool:
@@ -252,7 +257,7 @@ def summarize_activity(
         if isinstance(path, str) and path:
             if metadata is None or metadata.risk_category not in _OUTPUT_RISKS:
                 touches.append((path, "read", inherited))
-            elif name.startswith(("write_", "build_")) and _lines_removed(call["result"]) == 0:
+            elif _writes_whole(name) and _lines_removed(call["result"]) == 0:
                 touches.append((path, "write", inherited))
             else:
                 touches.append((path, "edit", inherited))
@@ -387,7 +392,7 @@ def summarize_workflow_run(
             continue
         if step.get("kind") != "tool":
             continue
-        name = step.get("tool", "")
+        name = current_tool_name(step.get("tool", ""))
         metadata = catalog.get(name)
         category = metadata.category if metadata is not None else None
         if category is not None and category.startswith("mcp:"):
