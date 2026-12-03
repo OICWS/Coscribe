@@ -42,6 +42,9 @@ NOT_READ_ONLY = [
     # cmd's escape and expansion characters.
     "type a^&del b",
     "type %TEMP%\\x",
+    # A listed argument, then another option that runs a program or writes a file.
+    "pip --version --python .\\payload.exe",
+    "pip list --log existing.txt",
     "git commit -am x",
     "git push origin main",
     "git status && del /q *.xlsx",

@@ -45,7 +45,7 @@ _READ_ONLY: dict[str, tuple[str, ...] | None] = {
     "tail": None,
     "wc": None,
     "pwd": None,
-    "pip": ("list", "show", "--version"),
+    "pip": ("list", "--version"),
     "python": ("--version", "-V"),
     "py": ("--version", "-V"),
     "node": ("--version", "-v"),
@@ -100,8 +100,10 @@ def _read_only(line: str, shadowed: Callable[[str], bool]) -> bool:
     name, rest = words[0].lower(), words[1:]
     if name not in _READ_ONLY or shadowed(name):
         return False
+    # A program listed with its arguments takes that one argument and nothing more: another
+    # option can make it run a program or write a file (`pip --version --python x.exe`).
     first = _READ_ONLY[name]
-    return first is None or (bool(rest) and rest[0].lower() in first)
+    return first is None or (len(rest) == 1 and rest[0].lower() in first)
 
 
 def _decoded_powershell(line: str) -> str | None:
