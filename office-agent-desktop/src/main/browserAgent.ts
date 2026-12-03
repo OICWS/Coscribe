@@ -20,6 +20,7 @@ import { type FormField, type PageStep, fillForm, runSteps, waitForAny } from ".
 import { runMove, dropOnto } from "./browserAgentMoves";
 import { runData } from "./browserAgentData";
 import { signInNeeded } from "./browserAgentSignIn";
+import { typeSecret } from "./browserAgentSecret";
 import { pageAgent } from "./browserAgentPage";
 import { locate, scrollArea, splitRef } from "./browserAgentLocate";
 import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext } from "./browserAgentSteps";
@@ -686,6 +687,8 @@ async function act(
       await settle(wc);
       return withTab(tab, { element: point.element });
     }
+    case "type_secret":
+      return withTab(tab, await typeSecret({ click, pressKey, settle }, wc, cdp, args));
     case "press_key":
       await pressKey(cdp, String(args.key));
       await settle(wc);
