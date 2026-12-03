@@ -131,7 +131,7 @@ def test_closing_a_tab_on_a_run_being_looked_into_leaves_it_going_lg(
 def test_a_tool_call_is_announced_before_it_runs_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "list_files", {"path": "."})
+    call = _tool_call("call_1", "Glob", {"path": "."})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -144,7 +144,7 @@ def test_a_tool_call_is_announced_before_it_runs_lg(
 
     types = [m["type"] for m in messages]
     started = messages[types.index("tool_started")]
-    assert started["tool_name"] == "list_files"
+    assert started["tool_name"] == "Glob"
     assert started["arguments"] == {"path": "."}
     assert types.index("tool_started") < types.index("tool_result")
 

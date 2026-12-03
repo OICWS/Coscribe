@@ -69,7 +69,7 @@ def agent_workflow(task: DataTask) -> dict[str, Any]:
     )
     step = {
         "id": "do", "kind": "agent", "title": "Make this month's file", "autonomy": "bounded",
-        "goal": goal, "tools": ["list_files", "get_file_info", "read_file", "run_python_script"],
+        "goal": goal, "tools": ["Glob", "get_file_info", "read_file", "run_python_script"],
         "fields": [{"name": "summary", "type": "text"}], "max_steps": 25, "save_as": "done",
     }  # fmt: skip
     return {"version": 2, "inputs": [], "steps": [step]}

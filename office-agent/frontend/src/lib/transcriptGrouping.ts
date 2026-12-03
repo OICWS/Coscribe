@@ -455,13 +455,13 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   read_xlsx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
   read_pptx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
   read_file: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
-  list_files: (a) => {
+  Glob: (a) => {
     const path = str(a, "path");
     const pattern = str(a, "pattern");
     if (pattern && pattern !== "*") return { verb: "Found files matching", object: pattern };
     return path && path !== "." ? { verb: "Listed", object: basename(path) } : { verb: "Listed files", object: null };
   },
-  search_files: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
+  Grep: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
   search_documents: (a) => ({ verb: "Searched documents", object: str(a, "query") ?? null, glue: ": " }),
   search_pdf: (a) => ({ verb: "Searched PDF", object: str(a, "query") ?? null, glue: ": " }),
   search_images: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
@@ -677,7 +677,7 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
   if (toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
   if (toolName === "edit_file" || toolName === "edit_file_batch" || toolName === "apply_code_change") return "edit";
   if (OFFICE_FILE.test(toolName) && !NOT_AN_EDIT.test(toolName)) return "edit";
-  if (toolName === "list_files" || toolName === "get_file_info") return "read";
+  if (toolName === "Glob" || toolName === "get_file_info") return "read";
   if (toolName.startsWith("read_") && toolName !== "read_skill_file") return "read";
   return "other";
 }

@@ -29,7 +29,7 @@ def build_artifact_tools(
         """List the Docs, presentations, designs and dashboards the user has made with
         coscribe in any conversation, newest first. Call it only when the user refers to
         something they made before and you do not have its path; never to look around, and not
-        for files in this conversation's own folders (use list_files for those). A file with
+        for files in this conversation's own folders (use Glob for those). A file with
         "readable": true can be opened with the usual read tools at its "path"; one with false
         lies in folders this conversation was not given, so say so instead of guessing.
 

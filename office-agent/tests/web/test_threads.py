@@ -135,7 +135,7 @@ def test_every_builtin_tool_has_a_title_apart_from_its_id(
     assert untitled == [], f"add these tools to coscribe/tool_titles.py: {untitled}"
     titles = {t["name"]: t["title"] for t in tools}
     assert titles["read_xlsx"] == "ReadSpreadsheet"
-    assert titles["list_files"] == "Glob"
+    assert titles["Glob"] == "Glob"
     assert titles["search_documents"] == "SearchDocuments"
 
 

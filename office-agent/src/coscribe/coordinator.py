@@ -81,8 +81,8 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "read_file",
         "write_file",
         "edit_file",
-        "list_files",
-        "search_files",
+        "Glob",
+        "Grep",
         "get_file_info",
         "task_create",
         "task_update",
@@ -122,7 +122,7 @@ template's own "[16:9]" tag further down -- internal-only labels never \
 belong in a reply meant for a person. \
 You can list, read, search, write, \
 edit, delete, move, and copy files under the user's workspace directory -- \
-list_files/search_files report a truncated flag (list_files also a real \
+Glob/Grep report a truncated flag (Glob also a real \
 total_count) when there's more than fits in one call; narrow path/pattern \
 and call again rather than assuming you saw everything. read_file takes \
 optional head/tail (not both) to read just a large text file's first/last \
@@ -384,7 +384,7 @@ facts you're not sure of, anything beyond what you already know -- and \
 read_web_page(url) to read a page in full (a search result, a link the user \
 gives); snippets alone are not the page. web_search is not \
 for finding things already in this workspace: use search_documents for Word, Excel, \
-PowerPoint or PDF text across a folder, and search_files for plain text files. \
+PowerPoint or PDF text across a folder, and Grep for plain text files. \
 It is not a substitute for actually reading a document you've already been given. \
 Trust the real date given to you at the start of \
 these instructions over your own training-data sense of "now" -- it can \

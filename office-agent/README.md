@@ -608,7 +608,7 @@ through `search_tools` (decision 0001). How coscribe should go about a kind of w
 skills (`src/coscribe/builtin_skills/<name>/SKILL.md`). This section only says what exists and
 where to read more.
 
-- **Files.** `list_files`, `search_files`, `read_file`, `get_file_info` (`READ`) and `write_file`,
+- **Files.** `Glob`, `Grep`, `read_file`, `get_file_info` (`READ`) and `write_file`,
   `edit_file`, `edit_file_batch`, `move_file`, `copy_file`, `delete_file` (`WRITE_LOCAL`, a delete
   goes to the recycle bin) work inside the conversation's folders (Settings › Workspaces; a
   conversation can be given more, read-only or read-write). Card: `src/coscribe/tools/AGENTS.md`.
@@ -673,7 +673,7 @@ under the permission mode.
 `web_search(query, max_results=5)` queries the live web through the
 `ddgs` package (no API key required) -- for grounding (current events,
 facts to verify, anything beyond training data), not document retrieval.
-It's a separate thing from `search_files`/`search_pdf`, which only ever
+It's a separate thing from `Grep`/`search_pdf`, which only ever
 look at files already in the workspace; use `web_search` when the answer
 genuinely isn't something already on disk or already known. Returns a
 list of `{"title", "url", "snippet"}` per result. Low risk, no approval
