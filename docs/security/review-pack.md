@@ -42,7 +42,10 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
 6. A standing approval (`preapproved`) approves any risk tier and is logged as such.
 7. Accept Edits approves local writes only; scripts and external actions still ask. Auto mode
    lets a file or document edit through without its reviewer the same way (`auto_mode_edit`),
-   but not a delete or a move of a file, nor another local change.
+   but not a delete or a move of a file, nor another local change, nor one that replaces a
+   file the conversation didn't write or writes a script file. Ahead of the reviewer, a command
+   that only reads runs (`static_allow`) and one that would wreck the computer is refused
+   (`static_refuse`), with no model (`conversation/static_gate.py`, decision 0064).
 8. A scheduled run's approval mode (decision 0062): `skip` approves every tier, as Bypass mode
    does, only while Settings allows Bypass mode, and runs as `auto` otherwise; `auto` approves
    local writes and hands scripts, connectors and commands to Auto mode's reviewer, weighed

@@ -1,0 +1,189 @@
+"""Auto mode's static layer: rules that decide a call without a model, ahead of the reviewer
+(decision 0064). Only what is certain is decided here: a command line that only reads goes
+ahead, one that would wreck the computer is refused, and a few calls the reviewer would
+otherwise misjudge (a hidden PowerShell command, a file write that replaces a file the person
+had, a script file written for later) are sent to it with what it needs to see."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import PurePath, PureWindowsPath
+from typing import Any, Literal
+
+COMMAND_TOOL = "run_background_command"
+# A file tool that replaces the whole file at `path`, and its argument names.
+WRITERS = ("write_file", "write_docx", "write_pptx", "write_pdf")
+_SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")
+_SHOWN_CHARS = 1500
+
+# More than one program, a redirect, or a substitution: the first word no longer says what runs.
+_COMPOUND = re.compile(r"&&|\|\||[|;&<>\n`]|\$\(")
+
+# Programs, with the first argument where it matters, that only read and print.
+_READ_ONLY: dict[str, tuple[str, ...] | None] = {
+    "git": ("status", "log", "diff", "show", "blame", "ls-files", "rev-parse", "shortlog"),
+    "dir": None,
+    "tree": None,
+    "type": None,
+    "more": None,
+    "findstr": None,
+    "where": None,
+    "cat": None,
+    "ls": None,
+    "head": None,
+    "tail": None,
+    "wc": None,
+    "pwd": None,
+    "pip": ("list", "show", "--version"),
+    "python": ("--version", "-V"),
+    "py": ("--version", "-V"),
+    "node": ("--version", "-v"),
+    "npm": ("--version", "-v", "ls", "list"),
+    "pandoc": ("--version",),
+    "soffice": ("--version",),
+}
+# git options that write even under a reading subcommand.
+_WRITING_FLAGS = re.compile(r"\s--output(=|\s)|\s-o\s|\s--ext-diff\b", re.IGNORECASE)
+
+_CATASTROPHIC = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"\bformat(\.com)?\s+[a-z]:",
+        r"\b(rd|rmdir)\s+(/[sq]\s+)+([a-z]:\\?\s*$|[a-z]:\\\s|%(userprofile|systemroot|windir)%\\?\s*$)",
+        r"\bdel\s+(/[a-z]\s+)*[a-z]:\\(\*|\s*$)",
+        r"\bremove-item\b.*-recurse.*(\s[a-z]:\\?(\s|\"|'|$)|\$env:(userprofile|systemroot|windir)\\?(\s|\"|'|$))",
+        r"\brm\s+-[a-z]*r[a-z]*\s+(/|/\*|~/?|~/\*|\$home/?)(\s|$)",
+        r"\bvssadmin\b.*\bdelete\s+shadows\b",
+        r"\bwbadmin\b.*\bdelete\b",
+        r"\bcipher\s+/w",
+        r"\bbcdedit\b",
+        r"\bdiskpart\b",
+        r"\breg\s+delete\s+hklm",
+        r"\badd-mppreference\b.*-exclusion",
+        r"\bset-mppreference\b.*-disable",
+    )
+]
+_ENCODED_PS = re.compile(
+    r"\s-e(nc(odedcommand)?|c)?\s+([A-Za-z0-9+/]{16,}={0,2})(\s|$|\")", re.IGNORECASE
+)
+_DECODE_AND_RUN = re.compile(
+    r"base64\s+(-d|--decode)|frombase64string|certutil(\.exe)?\s+-decode", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True)
+class StaticCall:
+    """What the static layer made of a call: run it, refuse it to the agent with `reason`, or
+    hand it to the reviewer with `reason` added to what the reviewer is told."""
+
+    verdict: Literal["allow", "refuse", "review"]
+    reason: str
+
+
+def _program(line: str) -> tuple[str, list[str]] | None:
+    line = line.strip()
+    if line[:1] in ("'", '"'):
+        first, _, rest_of_line = line[1:].partition(line[0])
+        words = [first, *rest_of_line.split()]
+    else:
+        words = line.split()
+    if not words or not words[0]:
+        return None
+    name = PureWindowsPath(words[0]).name.lower()
+    for suffix in (".exe", ".cmd", ".bat", ".com"):
+        name = name.removesuffix(suffix)
+    return name, words[1:]
+
+
+def _read_only(line: str) -> bool:
+    if _COMPOUND.search(line) or _WRITING_FLAGS.search(" " + line):
+        return False
+    parsed = _program(line)
+    if parsed is None or parsed[0] not in _READ_ONLY:
+        return False
+    name, rest = parsed
+    first = _READ_ONLY[name]
+    return first is None or (bool(rest) and rest[0].lower() in first)
+
+
+def _decoded_powershell(line: str) -> str | None:
+    match = _ENCODED_PS.search(" " + line)
+    if match is None or "powershell" not in line.lower() and "pwsh" not in line.lower():
+        return None
+    try:
+        return base64.b64decode(match.group(3), validate=True).decode("utf-16-le")
+    except (binascii.Error, UnicodeDecodeError):
+        return ""
+
+
+def _catastrophic(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _CATASTROPHIC)
+
+
+def check_command(line: str) -> StaticCall | None:
+    decoded = _decoded_powershell(line)
+    shown = line if decoded is None else decoded
+    if _catastrophic(shown):
+        return StaticCall(
+            "refuse",
+            "This command would wipe a drive, the user's profile or the system's recovery data, "
+            "or switch off its protection; it is never run without the user.",
+        )
+    if decoded is not None:
+        if not decoded:
+            return StaticCall("review", "This PowerShell command is encoded and does not decode.")
+        return StaticCall(
+            "review", f"This PowerShell command is encoded; decoded, it reads: {decoded[:500]}"
+        )
+    if _DECODE_AND_RUN.search(line):
+        return StaticCall(
+            "review",
+            "This command decodes text and runs or writes it; what it decodes is not shown.",
+        )
+    if _read_only(line):
+        return StaticCall("allow", "a command that only reads")
+    return None
+
+
+def check_write(
+    name: str,
+    args: dict[str, Any],
+    *,
+    existed: Callable[[str], bool],
+) -> StaticCall | None:
+    """A file write Auto mode would let through unreviewed, sent to the reviewer when it replaces
+    a file this conversation didn't write, or writes a script that can be run later. `existed`
+    says whether a path holds a file the conversation found rather than made."""
+    if name in WRITERS:
+        path = str(args.get("path", ""))
+        if PurePath(path.lower()).suffix in _SCRIPT_SUFFIXES:
+            content = str(args.get("content", ""))[:_SHOWN_CHARS]
+            return StaticCall(
+                "review",
+                f"This writes a script file, {path}, that can be run later. It holds: {content}",
+            )
+        if args.get("overwrite", True) and path and existed(path):
+            return StaticCall(
+                "review", f"This replaces the whole of {path}, a file that was there before."
+            )
+    if name == "copy_file" and args.get("overwrite"):
+        destination = str(args.get("destination", ""))
+        if destination and existed(destination):
+            return StaticCall(
+                "review", f"This copies over {destination}, a file that was there before."
+            )
+    return None
+
+
+def static_check(
+    name: str, args: dict[str, Any], *, existed: Callable[[str], bool]
+) -> StaticCall | None:
+    """The static layer's verdict on a gated call in Auto mode, or None to leave it to the rest
+    of the gate."""
+    if name == COMMAND_TOOL:
+        return check_command(str(args.get("command", "")))
+    return check_write(name, args, existed=existed)

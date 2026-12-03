@@ -1,7 +1,7 @@
 # 0062: Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing
 
 Status: proposed (2026-11-27, issue #1106 blocks 2 and 3; Collins agreed the design in the
-project thread).
+project thread); narrowed by 0064 (Auto mode's static layer).
 Narrows 0022: a command it sends to the person in every mode goes to Auto mode's reviewer in
 Auto mode and runs without asking in Bypass mode.
 
