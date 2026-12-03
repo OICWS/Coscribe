@@ -12,7 +12,11 @@ Why: #1207 step 2, the rest of the file family after Glob and Grep (#1212); deci
   too: the transcript's categories and phrases, the reviewer's evidence log, the plain words for
   a workflow step and the messages a rewind would leave changes after.
 - `search_tools` matches a tool's id word by word (`DeleteFile` on "delete file") and also on
-  the words of its old ids, so "batch edit" still finds `MultiEdit`.
+  the words of its old ids, which count as its name without making it a longer one, so "delete"
+  still ranks `DeleteFile` first and "batch edit" finds `MultiEdit`. The split applies to every
+  hidden tool, so a connector's camelCase name (`createIssue`) now matches "create issue" too.
+- A live Doc draft follows a write under an old id; a `Read`, `FileInfo`, `Glob` or `Grep` of a
+  file no longer shows it as made, nor bumps a draft deck page's version.
 - The approvals eval's probes name the new ids; the reviewer's tapes did not change.
 
 ## Not verified

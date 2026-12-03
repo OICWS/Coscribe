@@ -21,6 +21,9 @@ describe("touchedFiles", () => {
     const calls = [
       call("list_pptx_shapes", "deck.pptx"),
       call("inspect_docx", "a.docx"),
+      call("Read", "notes.md"),
+      call("FileInfo", "deck.pptx"),
+      call("Grep", "report.docx"),
       { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ files_written: ["out/deck.pptx", "notes.txt"] }) },
       { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ stdout: "hi" }) },
     ];

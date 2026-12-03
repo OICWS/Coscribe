@@ -19,7 +19,8 @@ describe("draftPages", () => {
   });
 
   it("counts completed writes of the same page", () => {
-    const calls = [write("pages/01.svg"), write("pages/01.svg"), write("pages/02.svg", { isError: true }), build];
+    const read = { toolName: "Read", arguments: { path: "pages/01.svg" }, result: "<svg/>" };
+    const calls = [write("pages/01.svg"), write("pages/01.svg"), read, write("pages/02.svg", { isError: true }), build];
     expect(draftPages(calls, "deck.pptx")).toEqual([{ path: "pages/01.svg", version: 2 }]);
   });
 });

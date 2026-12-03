@@ -112,6 +112,9 @@ class _ToolEntry:
     description: str
     name_tokens: tuple[str, ...]
     description_tokens: tuple[str, ...]
+    # The words of the tool's old ids (decision 0063): they match like its name, but do not make
+    # it a longer name, which would rank it below the tools it competes with.
+    former_tokens: tuple[str, ...] = ()
 
 
 def _tool_description(tool: Callable[..., Any] | BaseTool) -> str:
@@ -121,20 +124,21 @@ def _tool_description(tool: Callable[..., Any] | BaseTool) -> str:
     return (getattr(tool, "__doc__", None) or "").strip()
 
 
-# "DeleteFile" must match "delete file", and a tool still matches the words of its old id.
+# "DeleteFile" must match "delete file"; a connector's camelCase name ("createIssue") splits too.
 _PASCAL_BREAK = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
 def _build_entry(tool: Callable[..., Any] | BaseTool) -> _ToolEntry:
     name = _tool_name(tool)
     description = _tool_description(tool)
+    own = tuple(dict.fromkeys(tokenize(_PASCAL_BREAK.sub(" ", name))))
+    former = dict.fromkeys(tokenize(" ".join(former_tool_names(name))))
     return _ToolEntry(
         name=name,
         description=description,
-        name_tokens=tuple(
-            tokenize(" ".join([_PASCAL_BREAK.sub(" ", name), *former_tool_names(name)]))
-        ),
+        name_tokens=own,
         description_tokens=tuple(tokenize(description)),
+        former_tokens=tuple(token for token in former if token not in own),
     )
 
 
@@ -147,12 +151,13 @@ def _score(entry: _ToolEntry, query_tokens: Sequence[str], query_lower: str) -> 
         score += _NAME_SUBSTRING_BONUS
     in_name = 0
     for token in set(query_tokens):
-        in_name += token in entry.name_tokens
-        score += _NAME_TOKEN_WEIGHT * (token in entry.name_tokens)
+        named = token in entry.name_tokens or token in entry.former_tokens
+        in_name += named
+        score += _NAME_TOKEN_WEIGHT * named
         score += _DESCRIPTION_TOKEN_WEIGHT * (token in entry.description_tokens)
     # Among names that hold the same words of the query, the one that is little else comes
     # first: "powerpoint" is write_pptx before add_pptx_shape_effect.
-    return score + (in_name / len(entry.name_tokens) if in_name else 0.0)
+    return score + (min(1.0, in_name / len(entry.name_tokens)) if in_name else 0.0)
 
 
 def _summary(description: str) -> str:

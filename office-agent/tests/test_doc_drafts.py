@@ -57,6 +57,21 @@ def test_doc_draft_streams_partial_writes_and_rolls_back_without_writing(tmp_pat
     asyncio.run(run())
 
 
+def test_a_write_under_its_old_id_is_drafted_too(tmp_path: Path) -> None:
+    async def run() -> None:
+        sink = Events()
+        drafts = doc_drafts.DocDrafts(sink)
+        scope = WorkspaceScope(tmp_path)
+        old = (
+            '{"name":"write_file","arguments":{"path":"report.md",'
+            r'"content":"---\ncoscribe: doc\n---\n\n# Hello'
+        )
+        await drafts.update(_chunk(old), lambda: scope)
+        assert [block["text"] for block in sink.sent[-1]["blocks"]] == ["# Hello"]
+
+    asyncio.run(run())
+
+
 def test_doc_draft_shows_exact_replacement_and_respects_workspace_scope(tmp_path: Path) -> None:
     async def run() -> None:
         file = tmp_path / "report.md"

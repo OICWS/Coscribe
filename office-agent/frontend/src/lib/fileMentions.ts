@@ -14,7 +14,10 @@ interface Call {
 }
 
 // Tools that only look at a file. Listing the shapes of a deck says nothing about it being made.
-const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_/;
+const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_|^(Read|FileInfo|Glob|Grep)$/;
+
+/** Whether a call of this tool only looks at the file it names. */
+export const looksOnly = (toolName: string) => LOOKS_ONLY.test(toolName);
 
 /** The files a script reported writing: scripts name no path of their own. */
 function scriptFiles(result: unknown): string[] {
@@ -39,7 +42,7 @@ export function touchedFiles(calls: Iterable<Call>): string[] {
   for (const call of calls) {
     if (call.result === undefined || call.isError) continue;
     const path = call.arguments.path;
-    if (typeof path === "string" && isMentionable(path) && !LOOKS_ONLY.test(call.toolName)) paths.add(path);
+    if (typeof path === "string" && isMentionable(path) && !looksOnly(call.toolName)) paths.add(path);
     for (const written of scriptFiles(call.result)) if (isMentionable(written)) paths.add(written);
   }
   return [...paths];

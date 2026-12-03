@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessageChunk
 from langchain_core.utils.json import parse_partial_json
 
 from ..runtime_lg import unwrap_use_tool_call
+from ..tool_titles import current_tool_name
 from ..tools import WorkspaceScope
 from ..tools.office.doc import read_doc
 from .events import EventSink
@@ -125,6 +126,8 @@ class DocDrafts:
         for call in message.tool_call_chunks:
             call_id = call.get("id")
             name, args, raw = _arguments(dict(call))
+            # The stream comes before the reply's old ids are renamed (decision 0063).
+            name = current_tool_name(name)
             path = args.get("path")
             if not call_id or name not in _DOC_TOOLS or not isinstance(path, str):
                 continue

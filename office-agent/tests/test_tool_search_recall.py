@@ -163,6 +163,23 @@ def test_every_hidden_tool_comes_back_first_and_in_full_by_its_name(
     assert "parameters" in first
 
 
+# A renamed tool (decision 0063) leads for its own words, as its old id did.
+_FIRST = [
+    ("delete", "DeleteFile"),
+    ("delete file", "DeleteFile"),
+    ("move file", "MoveFile"),
+    ("copy file", "CopyFile"),
+    ("batch edit", "MultiEdit"),
+]
+
+
+@pytest.mark.parametrize(("query", "tool"), _FIRST, ids=[query for query, _ in _FIRST])
+def test_a_renamed_tool_comes_first_for_its_own_words(
+    search: Callable[[str], list[str]], query: str, tool: str
+) -> None:
+    assert search(query)[0] == tool, search(query)
+
+
 @pytest.mark.parametrize(("query", "tool"), _NOT_FOUND, ids=[query for query, _ in _NOT_FOUND])
 def test_the_known_misses_are_still_misses(
     search: Callable[[str], list[str]], query: str, tool: str
