@@ -47,8 +47,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   OpenAI-compatible Chat Completions, Responses and versioned Azure OpenAI
   deployments. Settings › Providers offers
   presets for the common ones (DeepSeek, Kimi, GLM, Qwen, OpenRouter, local
-  runners and more, `web/provider_catalog.py`). The context-window indicator asks the Gemini API
-  directly and estimates for the rest.
+  runners and more, `web/provider_catalog.py`). The web context-window indicator uses bundled
+  model metadata and a conservative estimate when needed, so it can render offline.
 - **Persistence.** Plain files under `state_dir` (JSON records, previews,
   tasks, memory) and a SQLite checkpointer for conversation state. No
   database server.

@@ -373,6 +373,11 @@ python -m evals.external --bench spreadsheetbench --data <spreadsheetbench_verif
   or changed go to the benchmark's submission layout and its own verifier scores them; the score
   is its completion rate (nothing when the structural check fails). Six verifiers need Word
   through COM and are skipped off Windows.
+- **DocOps** (`external_docops.py`): 210 Word, Excel, PowerPoint and PDF tasks at four levels,
+  each checked by its own pytest file against the files saved in `submission/`. The benchmark
+  runs them in Docker with inputs in `/root/` and checks in `/tests/`; here a copy of the checks
+  has both paths pointed at the workspace and the copy. `--data` and `--grader` are both a
+  checkout of the repository, and a task passes when every check passes.
 - **SpreadsheetBench Verified**: 400 spreadsheet tasks. The agent saves `output.xlsx`;
   LibreOffice recalculates it as the benchmark does, and its `compare_workbooks` checks the
   answer range against the golden file (1 or 0).
@@ -391,7 +396,7 @@ pass count or mean with the number graded, the coscribe commit, model and effort
 and verifier versions.
 
 `--grader-python` names the Python with each checker's dependencies (openpyxl, python-docx,
-python-pptx, and numpy for SpreadsheetBench), which coscribe's own environment may not have. A
+python-pptx, numpy for SpreadsheetBench, pytest, pypdf and pdfplumber for DocOps), which coscribe's own environment may not have. A
 checker that cannot run leaves the task ungraded, never scored 0. Run on `deepseek-flash` off-peak:
 a task costs about one to five cents. Only the deterministic parts are tested
 (`tests/test_evals_external.py`).

@@ -454,6 +454,20 @@ async def test_a_turn_that_goes_silent_is_stopped(
     assert "turn/interrupt" in [r.get("method") for r in _requests(tmp_path)]
 
 
+async def test_failed_command_variants_interrupt_code_and_report_the_first_error(
+    host: CodexHost, workdir: Path, tmp_path: Path
+) -> None:
+    thread = _thread(host, workdir)
+
+    result = await asyncio.wait_for(thread.run_turn("failedreads", _Approvals(True)), 20)
+
+    assert result.status == "failed"
+    assert result.commands == 4
+    assert result.error and "4 consecutive unsuccessful commands" in result.error
+    assert "Could not read the CSV" in result.error
+    assert "turn/interrupt" in [request.get("method") for request in _requests(tmp_path)]
+
+
 async def test_a_long_quiet_command_is_not_taken_for_a_stall(
     host: CodexHost, workdir: Path
 ) -> None:
