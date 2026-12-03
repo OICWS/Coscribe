@@ -91,6 +91,7 @@ _CD_PREFIX = re.compile(
     r"cd\s+(?P<dir>\"[^\"$`\\]*\"|'[^']*'|[^\s\"'$`\\;&|<>()]+)\s*&&\s*(?P<rest>.+)",
     re.DOTALL,
 )
+_CONSECUTIVE_COMMAND_FAILURE_LIMIT = 4
 _STATUSES: dict[str, Literal["completed", "interrupted", "failed"]] = {
     "completed": "completed",
     "interrupted": "interrupted",
@@ -362,6 +363,8 @@ class _Turn:
         self.usage = Usage()
         self.commands = 0
         self.error: str | None = None
+        self.command_failures = 0
+        self.first_command_error = ""
         # Notifications can arrive before turn/start's reply names the turn;
         # they wait here and are handled first, in order.
         self._early: list[tuple[str, dict[str, Any]]] = []
@@ -378,6 +381,25 @@ class _Turn:
     def stalled(self, seconds: float) -> bool:
         quiet = self._loop.time() - self._last_heard
         return not self._running and not self._asking and quiet > seconds
+
+    def record_command_result(self, error: str | None) -> None:
+        if self.command_failures >= _CONSECUTIVE_COMMAND_FAILURE_LIMIT:
+            return
+        if error is None:
+            self.command_failures = 0
+            self.first_command_error = ""
+            return
+        if not self.command_failures:
+            self.first_command_error = error[:500]
+        self.command_failures += 1
+
+    def command_failure_reason(self) -> str | None:
+        if self.command_failures < _CONSECUTIVE_COMMAND_FAILURE_LIMIT:
+            return None
+        return (
+            f"Code stopped after {self.command_failures} consecutive unsuccessful commands. "
+            f"First failure: {self.first_command_error}"
+        )
 
     async def _emit(self, kind: str, data: dict[str, Any]) -> None:
         if self.on_event is not None:
@@ -436,6 +458,14 @@ class _Turn:
                 )
             else:
                 self._running.discard(str(item.get("id")))
+                status, exit_code = item.get("status"), item.get("exitCode")
+                if status == "completed" and exit_code in (0, None):
+                    self.record_command_result(None)
+                elif status != "declined":
+                    output = str(item.get("aggregatedOutput") or "").strip()
+                    self.record_command_result(
+                        output or f"Command {status} (exit code {exit_code})."
+                    )
                 await self._emit(
                     "command_finished",
                     {
@@ -461,6 +491,8 @@ class _Turn:
         if self.sandboxed and method in approvals:
             # Codex never asks in the sandbox; what it would ask for is the one thing that could
             # take a command out of it (an approved escalation makes the whole disk writable).
+            if method == approvals[0]:
+                self.record_command_result("The command required sandbox escalation.")
             await self._emit("command_refused", {"command": str(params.get("command") or "")})
             return {"decision": "decline"}
         if method == "item/commandExecution/requestApproval":
@@ -468,6 +500,7 @@ class _Turn:
             if reads_only(command, str(params.get("cwd") or ""), self.folder):
                 await self._emit("auto_approved", {"command": command})
                 return {"decision": "accept"}
+            self.record_command_result("The command was outside the allowed read-only forms.")
             await self._emit("command_refused", {"command": command})
             return {"decision": "decline"}
         if method == "item/fileChange/requestApproval":
@@ -649,16 +682,23 @@ class CodexThread:
     async def _wait(self, server: AppServer, turn: _Turn) -> dict[str, Any]:
         check = min(self._stall_seconds, 5.0)
         while True:
+            reason = turn.command_failure_reason()
+            if reason is None and turn.stalled(self._stall_seconds):
+                reason = (
+                    f"Codex sent nothing for {self._stall_seconds:.0f} seconds, so the "
+                    "turn was stopped. The model's connection may be stuck."
+                )
+            if reason is not None:
+                await self._interrupt(server, turn)
+                return {"status": "failed", "error": {"message": reason}}
             try:
-                return await asyncio.wait_for(asyncio.shield(turn.done), check)
+                final = await asyncio.wait_for(asyncio.shield(turn.done), check)
             except TimeoutError:
-                if turn.stalled(self._stall_seconds):
-                    await self._interrupt(server, turn)
-                    message = (
-                        f"Codex sent nothing for {self._stall_seconds:.0f} seconds, so the "
-                        "turn was stopped. The model's connection may be stuck."
-                    )
-                    return {"status": "failed", "error": {"message": message}}
+                continue
+            reason = turn.command_failure_reason()
+            if reason is not None:
+                return {"status": "failed", "error": {"message": reason}}
+            return final
 
     async def _interrupt(self, server: AppServer, turn: _Turn) -> None:
         if turn.known_id is None or self.thread_id is None:
