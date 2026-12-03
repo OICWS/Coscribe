@@ -453,7 +453,7 @@ def _loop_workflow(body_extra: list[Any] | None = None, **loop: Any) -> Any:
     return parse_workflow(
         {
             "steps": [
-                {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files",
+                {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob",
                  "args": {}, "save_as": "files"},
                 {"id": "each", "kind": "loop", "title": "Each file", "over": "files",
                  "item": "file", "collect": "text", "save_as": "texts", **loop,
@@ -471,7 +471,7 @@ def _loop_workflow(body_extra: list[Any] | None = None, **loop: Any) -> Any:
 
 def _files_harness(tmp_path: Path) -> tuple[Harness, Files]:
     h, files = Harness(tmp_path, []), Files()
-    h.ctx.tools.update(read_file=files.read_file, list_files=files.list_files)
+    h.ctx.tools.update(read_file=files.read_file, Glob=files.list_files)
     return h, files
 
 
@@ -524,7 +524,7 @@ async def test_a_branch_takes_one_arm_and_a_value_both_set_is_read_after(tmp_pat
             {
                 "inputs": [{"name": "limit", "type": "number", "default": threshold}],
                 "steps": [
-                    {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files",
+                    {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob",
                      "args": {}, "save_as": "files"},
                     {"id": "many", "kind": "branch", "title": "Many files?",
                      "condition": {"left": {"count": "files"}, "op": "gt",
@@ -596,7 +596,7 @@ async def test_nested_loops_record_both_positions(tmp_path: Path) -> None:
         {
             "inputs": [],
             "steps": [
-                {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files",
+                {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob",
                  "args": {}, "save_as": "files"},
                 {"id": "pairs", "kind": "script", "title": "Pair", "code": "print('[1, 2]')",
                  "save_as": "pair"},
@@ -641,7 +641,7 @@ async def test_a_script_called_as_a_tool_that_throws_fails_its_step(tmp_path: Pa
 async def test_an_empty_loop_or_branch_is_refused_before_running(tmp_path: Path) -> None:
     h, _files = _files_harness(tmp_path)
     workflow = parse_workflow(
-        {"steps": [{"id": "ls", "kind": "tool", "title": "List", "tool": "list_files",
+        {"steps": [{"id": "ls", "kind": "tool", "title": "List", "tool": "Glob",
                     "args": {}, "save_as": "files"},
                    {"id": "each", "kind": "loop", "title": "Each", "over": "files", "steps": []}]}
     )  # fmt: skip

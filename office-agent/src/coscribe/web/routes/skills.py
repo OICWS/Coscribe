@@ -279,7 +279,7 @@ def router(state: AppState) -> APIRouter:
         # is a real directory -- SKILL.md plus whatever reference docs/
         # scripts it needs -- so "click a skill to see its folder" is a
         # real filesystem listing, not a database query). Flat list of
-        # relative posix paths, same shape files.py's own list_files tool
+        # relative posix paths, same shape files.py's own Glob tool
         # already returns -- the frontend folds path segments into a tree
         # client-side rather than this endpoint building nested JSON.
         skill = _skills_by_name().get(name)
@@ -295,7 +295,7 @@ def router(state: AppState) -> APIRouter:
     # A skill's own files are typically short prose/scripts meant to be
     # read whole, not paginated -- this cap exists only to stop a genuinely
     # huge file (an accidentally-included data dump) from being sent whole
-    # to the browser, matching search_files/list_files' own "bounded, not
+    # to the browser, matching Grep's and Glob's own "bounded, not
     # unlimited" caps elsewhere in this codebase.
 
     @router.get("/api/skills/{name}/files/{path:path}")

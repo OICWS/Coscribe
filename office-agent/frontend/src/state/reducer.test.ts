@@ -437,7 +437,7 @@ describe("tool results", () => {
         items: [
           toolItem("t1", "read_file", { result: "first" }),
           toolItem("t2", "read_file"),
-          toolItem("t3", "list_files"),
+          toolItem("t3", "Glob"),
         ],
       }),
       { type: "tool_result", tool_name: "read_file", arguments: { path: "b" }, result: "second", is_error: true },

@@ -261,7 +261,7 @@ async def test_a_branch_on_any_condition_and_an_approval_only_when_they_hold(
     has_b = {"left": {"ref": "files.1.path"}, "op": "eq", "right": {"value": "b.txt"}}
     workflow = parse_workflow({
         "steps": [
-            {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files", "args": {},
+            {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob", "args": {},
              "save_as": "files"},
             {"id": "big", "kind": "branch", "title": "Big?", "conditions": [many, has_b],
              "match": "any", "then": [_tool("yes", "text", "yes.txt")],
@@ -302,7 +302,7 @@ async def test_a_loop_stops_after_the_pass_its_until_holds_and_keeps_what_it_col
     found = {"left": {"ref": "text"}, "op": "contains", "right": {"value": "b.txt"}}
     workflow = parse_workflow({
         "steps": [
-            {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files", "args": {},
+            {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob", "args": {},
              "save_as": "files"},
             {"id": "each", "kind": "loop", "title": "Each", "over": "files", "item": "file",
              "collect": "text", "save_as": "texts", "until": [found],

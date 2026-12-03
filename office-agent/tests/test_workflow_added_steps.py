@@ -161,11 +161,11 @@ async def test_the_report_lists_the_added_steps_and_the_run_offers_them_as_a_fal
 
 
 def _loop_run(h: Harness) -> WorkflowRun:
-    h.ctx.tools["list_files"] = lambda path="": ["a.csv", "b.csv"]
+    h.ctx.tools["Glob"] = lambda path="": ["a.csv", "b.csv"]
     each = {"id": "each", "kind": "loop", "title": "Each file", "over": "files", "item": "file",
             "steps": [{**STEPS[0], "args": {"url": "{{file}}"}}]}  # fmt: skip
     workflow = parse_workflow({"version": 2, "autonomy": "proactive", "steps": [
-        {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files", "args": {"path": "."},
+        {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob", "args": {"path": "."},
          "save_as": "files"}, each]})  # fmt: skip
     return WorkflowRun(workflow, h.ctx, InMemorySaver(), "run-1", h.on_step)
 

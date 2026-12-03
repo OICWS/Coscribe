@@ -1,4 +1,4 @@
-list_files
+Glob
 bound to the model
 READ | filesystem
 parameters: path?:string, pattern?:string, recursive?:boolean

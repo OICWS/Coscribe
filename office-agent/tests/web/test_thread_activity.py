@@ -40,7 +40,7 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
                 tool_calls=[
                     _tool_call("c1", "task_create", {"content": "Read the input"}),
                     _tool_call("c2", "read_file", {"path": "input.txt"}),
-                    _tool_call("c3", "list_files", {"path": "."}),
+                    _tool_call("c3", "Glob", {"path": "."}),
                 ],
             ),
             AIMessage(
@@ -75,7 +75,7 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
     assert [r["path"] for r in activity["references"]] == ["input.txt"]
     assert {t["name"]: t["count"] for t in activity["tools"]} == {
         "read_file": 1,
-        "list_files": 1,
+        "Glob": 1,
         "write_file": 1,
         "run_python_script": 1,
     }

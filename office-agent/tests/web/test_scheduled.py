@@ -97,7 +97,7 @@ def test_max_turns_ends_the_run_gracefully_instead_of_looping_forever(
     why it stopped. Fixed by adding an AIMessage branch to _stream_turn."""
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(content="", tool_calls=[_tool_call(f"call_{i}", "list_files", {})])
+            AIMessage(content="", tool_calls=[_tool_call(f"call_{i}", "Glob", {})])
             for i in range(2)
         ]
     )
@@ -1130,7 +1130,7 @@ def test_validate_workflow_normalizes_or_explains_lg(
 def _loop_workflow(skip: str) -> dict[str, Any]:
     return {
         "steps": [
-            {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files",
+            {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob",
              "args": {"pattern": "*.txt"}, "save_as": "listing"},
             {"id": "each", "kind": "loop", "title": "Each file", "over": "listing.files",
              "item": "file", "collect": "text", "save_as": "texts",
@@ -1181,7 +1181,7 @@ def test_a_failed_pass_is_retried_where_it_stopped_not_the_whole_loop_lg(
     assert reads[0]["finished_at"] == first_read["finished_at"]
     assert (workspace / "out" / "all.md").read_text(encoding="utf-8").count("text") == 3
     assert {t["name"]: t["count"] for t in activity["tools"]} == {
-        "list_files": 1, "read_file": 3, "write_file": 1,
+        "Glob": 1, "read_file": 3, "write_file": 1,
     }  # fmt: skip
     assert [o["path"] for o in activity["outputs"]] == ["out/all.md"]
 

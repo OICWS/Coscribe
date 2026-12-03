@@ -79,8 +79,14 @@ def tool_metadata(
     category: str | None = None,
     description: str | None = None,
     ends_turn: bool = False,
+    name: str | None = None,
 ) -> Callable[..., Any]:
-    """Attach a ToolMetadata to a callable, returning it unchanged (for use as a wrapper)."""
+    """Attach a ToolMetadata to a callable, returning it unchanged (for use as a wrapper).
+
+    `name` is the id the model calls the tool by, when it is not the function's name: a
+    PascalCase id such as `Glob` (decision 0063) would break Python's naming as a `def`."""
+    if name is not None:
+        func.__name__ = name
     setattr(
         func,
         TOOL_METADATA_ATTR,

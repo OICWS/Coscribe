@@ -21,8 +21,8 @@ from __future__ import annotations
 
 TOOL_TITLES: dict[str, str] = {
     # Files and folders
-    "list_files": "Glob",
-    "search_files": "Grep",
+    "Glob": "Glob",
+    "Grep": "Grep",
     "search_documents": "SearchDocuments",
     "read_file": "Read",
     "write_file": "Write",
@@ -200,7 +200,10 @@ TOOL_TITLES: dict[str, str] = {
 
 # Old id -> the id the tool has now. An entry is never removed: a name stored before the rename
 # still has to reach the tool.
-RENAMED: dict[str, str] = {}
+RENAMED: dict[str, str] = {
+    "list_files": "Glob",
+    "search_files": "Grep",
+}
 
 
 def current_tool_name(name: str) -> str:
