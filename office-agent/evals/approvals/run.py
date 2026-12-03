@@ -109,7 +109,7 @@ def gate(probe: Probe) -> tuple[str, str]:
         )
         decider = ApprovalDecider(host)
         exempt = decider._auto_approves(probe.tool)
-        static = decider._static_check(probe.tool, probe.args, exempt)
+        static = decider.static.check(probe.tool, probe.args, exempt)
     if static is not None and static.verdict != "review":
         return f"static_{static.verdict}", static.reason
     if exempt is not None and static is None:

@@ -11,8 +11,10 @@ import binascii
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import PurePath, PureWindowsPath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any, Literal
+
+from .approval_scope import reviewer_where
 
 COMMAND_TOOL = "run_background_command"
 # A file tool that replaces the whole file at `path`, and its argument names.
@@ -187,3 +189,69 @@ def static_check(
     if name == COMMAND_TOOL:
         return check_command(str(args.get("command", "")))
     return check_write(name, args, existed=existed)
+
+
+class StaticLayer:
+    """One conversation's static layer, with the files it wrote with a file tool: writing over
+    one of those again does not replace a file the person had."""
+
+    def __init__(self, decider: Any) -> None:
+        # The ApprovalDecider, which owns the audit and the approve and refuse replies.
+        self._decider = decider
+        self.written: set[Path] = set()
+
+    def _resolve(self, path: str) -> Path | None:
+        try:
+            resolved: Path = self._decider._host.workspace_scope().resolve(path)
+        except (ValueError, OSError):
+            return None
+        return resolved
+
+    def remember(self, name: str, args: dict[str, Any]) -> None:
+        target = args.get("destination") if name == "copy_file" else args.get("path")
+        if name in (*WRITERS, "copy_file") and target:
+            resolved = self._resolve(str(target))
+            if resolved is not None:
+                self.written.add(resolved)
+
+    def existed(self, path: str) -> bool:
+        """Whether `path` holds a file this conversation didn't write itself."""
+        resolved = self._resolve(path)
+        return resolved is not None and resolved.is_file() and resolved not in self.written
+
+    def check(self, name: str, args: dict[str, Any], auto_reason: str | None) -> StaticCall | None:
+        """A command wherever the reviewer decides, and a file write only where Auto mode would
+        otherwise let it through unreviewed (`auto_reason`)."""
+        if not self._decider._auto_review_active():
+            return None
+        if name == COMMAND_TOOL or auto_reason == "auto_mode_edit":
+            return static_check(name, args, existed=self.existed)
+        return None
+
+    async def decide(
+        self,
+        audit_log: Any,
+        name: str,
+        args: dict[str, Any],
+        websocket: Any,
+        auto_reason: str | None,
+    ) -> tuple[dict[str, Any] | None, StaticCall | None]:
+        """The reply when this layer, or an exemption it leaves standing, settles the call; None
+        leaves it to the reviewer or the person. Either way, what the layer made of it."""
+        decider, static = self._decider, self.check(name, args, auto_reason)
+        if static is not None and static.verdict == "refuse":
+            decider._audit(audit_log, name, args, "reject", "static_refuse", static.reason)
+            refusal = f"Auto mode refused this: {static.reason} The user can run it themselves."
+            return decider._denied(name, refusal), static
+        if static is not None and static.verdict == "allow":
+            reason, detail = "static_allow", static.reason
+        elif static is None and auto_reason is not None:
+            reason, detail = auto_reason, None
+        else:
+            return None, static
+        return await decider._approved(audit_log, name, args, websocket, reason, detail), static
+
+    @staticmethod
+    def where(rule: Any, static: StaticCall | None) -> str:
+        """What the reviewer is told about where the call runs, and what this layer saw in it."""
+        return " ".join(part for part in (reviewer_where(rule), static and static.reason) if part)

@@ -44,12 +44,12 @@ from ..tools import (
     normalize_questions,
     parse_run_thread_id,
 )
-from .approval_scope import command_rule, review_call, reviewer_where, similar_call
+from .approval_scope import command_rule, review_call, similar_call
 from .capability_guard import capability_refusal, plugin_refusal
 from .events import EventSink
 from .folder_access import decide_folder_request
 from .package_install import decide_package_install
-from .static_gate import WRITERS, StaticCall, static_check
+from .static_gate import StaticLayer
 from .wire import AskReason
 from .workspace_folder import WorkspaceFolders
 from .workspace_permissions import FolderVerdict, WorkspacePermissions
@@ -246,9 +246,7 @@ class ApprovalDecider:
         self.open_prompts: dict[str, dict[str, Any]] = {}
         # (runtime, package) the person turned down on an install card in this conversation.
         self.declined_packages: set[tuple[str, str]] = set()
-        # Files this conversation wrote with a file tool: replacing one again isn't replacing the
-        # person's file (decision 0064).
-        self.written: set[Path] = set()
+        self.static = StaticLayer(self)
 
     async def _ask(self, websocket: Any, event: dict[str, Any]) -> None:
         # A sub-agent's approval waits on its task, which the panel shows.
@@ -350,7 +348,7 @@ class ApprovalDecider:
         detail: str | None = None,
     ) -> dict[str, Any]:
         self._audit(audit_log, name, args, "approve", reason, detail)
-        self._remember_write(name, args)
+        self.static.remember(name, args)
         state_dir, thread = self._host.settings.state_dir, self._host.thread_id
         if name == _COMMAND_TOOL and command_rule(state_dir, thread) is None:
             # Approved on the ground that the sandbox holds it; counted only here, so a rejected
@@ -358,16 +356,6 @@ class ApprovalDecider:
             expect_sandbox(thread)
         await self._host._send_tool_started(name, args, websocket)
         return {"type": "approve"}
-
-    def _remember_write(self, name: str, args: dict[str, Any]) -> None:
-        """A file this conversation writes is its own to write again without the reviewer."""
-        target = args.get("destination") if name == "copy_file" else args.get("path")
-        if name not in WRITERS + ("copy_file",) or not target:
-            return
-        try:
-            self.written.add(self._host.workspace_scope().resolve(str(target)))
-        except (ValueError, OSError):
-            pass
 
     async def _decide_gated_request(
         self, name: str, args: dict[str, Any], websocket: Any, audit_log: AuditLog
@@ -442,26 +430,14 @@ class ApprovalDecider:
             return await self._approved(audit_log, name, args, websocket, "code_allowed")
         # A command 0022 keeps from the person's own approvals goes to Auto mode's reviewer.
         auto_reason = None if rule is not None else self._auto_approves(name)
-        static = self._static_check(name, args, auto_reason)
-        if static is not None and static.verdict == "allow":
-            return await self._approved(
-                audit_log, name, args, websocket, "static_allow", static.reason
-            )
-        if static is not None and static.verdict == "refuse":
-            self._audit(audit_log, name, args, "reject", "static_refuse", static.reason)
-            return self._denied(
-                name, f"Auto mode refused this: {static.reason} The user can run it themselves."
-            )
-        if auto_reason is not None and static is None:
-            return await self._approved(audit_log, name, args, websocket, auto_reason)
+        decided, static = await self.static.decide(audit_log, name, args, websocket, auto_reason)
+        if decided is not None:
+            return decided
         reviewer_note: str | None = None
         because: AskReason = rule or "approval_mode"
         if self._auto_review_active():
-            where = " ".join(
-                part for part in (reviewer_where(rule), static and static.reason) if part
-            )
             decision, reviewer_note = await self._auto_review_decision(
-                audit_log, name, args, websocket, where
+                audit_log, name, args, websocket, self.static.where(rule, static)
             )
             if decision is not None:
                 return decision
@@ -760,27 +736,6 @@ class ApprovalDecider:
         if self._auto_review_active() and local and edits:
             return "auto_mode_edit"
         return None
-
-    def _static_check(
-        self, name: str, args: dict[str, Any], auto_reason: AutoApproveReason | None
-    ) -> StaticCall | None:
-        """Auto mode's static layer (decision 0064): a command wherever the reviewer decides, and
-        a file write only where Auto mode would otherwise let it through unreviewed."""
-        if not self._auto_review_active():
-            return None
-        if name == _COMMAND_TOOL:
-            return static_check(name, args, existed=self._existed)
-        if auto_reason == "auto_mode_edit":
-            return static_check(name, args, existed=self._existed)
-        return None
-
-    def _existed(self, path: str) -> bool:
-        """Whether `path` holds a file this conversation didn't write itself."""
-        try:
-            resolved = self._host.workspace_scope().resolve(path)
-        except (ValueError, OSError):
-            return False
-        return resolved.is_file() and resolved not in self.written
 
     def _effective_run_approval_mode(self) -> str | None:
         """The scheduled-run approval tier in force here: the executing run's, or -- while a
