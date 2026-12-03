@@ -1,0 +1,49 @@
+# Office benchmark scores
+
+The scores on the [README](../../README.md), where each comes from, and how much it covers. All
+runs use DeepSeek V4.1 Flash with reasoning effort `low`, through `office-agent/evals/external.py`
+(OfficeVal, SpreadsheetBench) or `office-agent/evals/external_docops.py` (DocOps), and each task
+is graded by the benchmark's own checker. How to run them, and what a run costs:
+[`office-agent/evals/README.md`](../../office-agent/evals/README.md).
+
+Every score here is on **dev tasks**: the half of each benchmark we look at while fixing things
+(`office-agent/evals/external_splits.json`). A dev score can rise from tuning to those very
+tasks. The held-out half runs once, when a version is frozen, and is reported beside it.
+
+| Benchmark | Score | Sample | Date | Record |
+|---|---|---|---|---|
+| OmegaUse OfficeVal | 0.66 mean completion | 24 of 34 dev tasks; 23 from one run, 097 rerun after its fix; 9 picture-to-slide tasks and 032 left out | 2026-12-02 | [below](#officeval-24-dev-tasks-2026-12-02) |
+| OmegaUse OfficeVal | 0.48 mean completion | all 93 tasks that could be graded off Windows, on the code of that day | 2026-11-25 | [log](../log/2026-11-25-external-benchmarks.md) |
+| SpreadsheetBench Verified | 85 of 100 correct | 100 dev tasks, the first attempt at each; about 90 with reruns after two fixes | 2026-11-28 | [log](../log/2026-11-28-spreadsheetbench-all-dev.md) |
+| DocOps | 8 of 10 pass | 10-task dev trial; a task passes only when every check passes | 2026-12-02 | [log](../log/2026-12-02-docops-runner.md) |
+
+The README's card is drawn from [`scores.toml`](scores.toml) by
+`office-agent/scripts/score_card.py`; change the numbers there, redraw, and update the badges
+and this table in the same pull request.
+
+## OfficeVal, 24 dev tasks, 2026-12-02
+
+Model `opencode:deepseek-v4.1-flash`, code at `f5eed24` (before #1204). Score is the task's
+completion fraction from OfficeVal's verifier.
+
+| Task | Score | Task | Score | Task | Score |
+|---|---|---|---|---|---|
+| 003 | 0.57 | 044 | 0.79 | 086 | 0.93 |
+| 011 | 1.00 | 045 | 0.45 | 089 | 1.00 |
+| 012 | 0.84 ¹ | 049 | 0.81 | 090 | 1.00 |
+| 016 | 0.60 | 059 | 0.00 | 091 | 0.00 |
+| 017 | 0.28 | 060 | 0.68 | 092 | 0.90 |
+| 022 | 0.00 | 069 | 0.21 | 096 | 0.98 |
+| 033 | 1.00 | 070 | 0.81 | 097 | 0.10 → 0.89 ² |
+| 034 | 0.42 | 082 | 0.75 | 098 | 0.96 |
+
+Mean 0.627 as run; 0.659 with 097's rerun (both from the unrounded scores).
+
+1. The run ended with a connection error partway and was graded on what it had written.
+2. Rerun alone after #1204 (charts over numbers written as text), code at `d08d87e`:
+   55 of 62 checks. The other 23 tasks were not rerun.
+
+Left out, 10 of the 34 dev tasks: 046, 051, 052, 053, 055, 056, 057, 072 and 073 redraw a picture
+as a slide and were being worked on separately; 032 was left out at the maintainer's request.
+Six of those picture tasks averaged 0.58 when last measured together
+([log](../log/2026-11-27-redraw-picture-slides.md)), so the full dev set's mean would be lower.

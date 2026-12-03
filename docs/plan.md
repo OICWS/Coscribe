@@ -149,6 +149,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   report the held-out tasks apart (`office-agent/evals/README.md`, `external_splits.json`).
   SpreadsheetBench dev: 34 of the first 40 pass
   (`docs/log/2026-11-28-spreadsheetbench-dev-baseline.md`).
+  The README shows the current scores from `docs/scores/scores.toml`; a new score goes there first
+  (`docs/log/2026-12-03-readme-scores.md`). Open: DocOps beyond the 10-task trial.
   Open from the dev tasks:
   - Excel pie of pie: `modify_xlsx` draws one (086 had two separate pies)
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
