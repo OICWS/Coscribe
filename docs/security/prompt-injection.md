@@ -21,7 +21,7 @@ Everything below is text the model reads and the attacker can influence. None of
 
 | Channel | How it reaches the model |
 |---|---|
-| A file or Office document, a PDF page, an image's text | tool result (`read_file`, `read_docx`, ...) |
+| A file or Office document, a PDF page, an image's text | tool result (`Read`, `read_docx`, ...) |
 | A web page, search result, HTTP response, browser page | tool result (`web/` tools) |
 | A connector's tool description or result | tool result (MCP) |
 | A message from another conversation | a turn marked as a notice (`tools/bookkeeping/conversations.py`, `format_incoming`) |
