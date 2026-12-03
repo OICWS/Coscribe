@@ -5,6 +5,7 @@
   Office file guides and scheduled work.
 - Installation and first-conversation pages mark their steps. Usage guides distinguish example
   prompts from callouts, and reference and troubleshooting pages give tables a clearer boundary.
-- Narrow screens keep search, language and theme in the header and turn the topic sidebar
-  into a keyboard-accessible drawer. The local outline collapses above the article.
+- Narrow screens put the current topic and article in a dedicated navigation row beneath the
+  header. Its drawer opens over the full page and includes theme, language and topic controls.
+  Search stays in the header and the local outline collapses above the article.
 - All nine languages share the new layout. Existing article and section links continue to work.

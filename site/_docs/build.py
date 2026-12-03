@@ -264,11 +264,18 @@ def esc(text: str) -> str:
 
 
 def sidebar(
-    groups: list[dict], pages: dict[str, Page], current: Page, words: dict
+    groups: list[dict],
+    pages: dict[str, Page],
+    current: Page,
+    words: dict,
+    *,
+    current_topic_only: bool = False,
 ) -> str:
     out = []
     active_group = current.group or "get-started"
     for group in groups:
+        if current_topic_only and group["id"] != active_group:
+            continue
         items = []
         if group["id"] == "get-started":
             active = ' aria-current="page"' if not current.slug else ""
@@ -283,6 +290,9 @@ def sidebar(
             )
         is_open = " open" if group["id"] == active_group else ""
         title = esc(words["groups"][group["id"]]["title"])
+        if current_topic_only:
+            out.append(f'<h2>{title}</h2><ul>{"".join(items)}</ul>')
+            continue
         out.append(
             f'<details class="nav-group"{is_open}><summary>{title}'
             f'<i class="tri" aria-hidden="true"></i></summary><ul>{"".join(items)}</ul></details>'
@@ -324,15 +334,31 @@ def pager(order: list[Page], page: Page, words: dict) -> str:
     )
 
 
-def topic_links(groups: list[dict], page: Page, words: dict) -> str:
-    out = []
+def topic_destinations(
+    groups: list[dict], page: Page, words: dict
+) -> list[tuple[str, str, bool]]:
+    options = []
     for group in groups:
         gid = group["id"]
-        active = ' aria-current="true"' if gid == (page.group or "get-started") else ""
+        active = gid == (page.group or "get-started")
         slug = "" if gid == "get-started" else f"{gid}/{group['pages'][0]}"
-        label = esc(words["groups"][gid]["title"])
-        out.append(f'<a href="{url(page.slug, slug)}"{active}>{label}</a>')
+        options.append((url(page.slug, slug), words["groups"][gid]["title"], active))
+    return options
+
+
+def topic_links(options: list[tuple[str, str, bool]]) -> str:
+    out = []
+    for href, label, active in options:
+        marker = ' aria-current="true"' if active else ""
+        out.append(f'<a href="{esc(href)}"{marker}>{esc(label)}</a>')
     return "".join(out)
+
+
+def drawer_options(options: list[tuple[str, str, bool]]) -> str:
+    return "".join(
+        f'<option value="{esc(href)}"{" selected" if active else ""}>{esc(label)}</option>'
+        for href, label, active in options
+    )
 
 
 def add_overview_guides(pages: dict[str, Page], words: dict) -> None:
@@ -360,6 +386,10 @@ def add_overview_guides(pages: dict[str, Page], words: dict) -> None:
     home.body_md = "\n".join(markdown) + "\n" + home.body_md
 
 
+def translated_url(slug: str, lang: str) -> str:
+    return assets(slug) + lang + "/" + (f"{slug}/" if slug else "")
+
+
 def language_menu(langs: dict, current: str, slug: str) -> str:
     items = []
     for code, w in langs.items():
@@ -372,7 +402,7 @@ def language_menu(langs: dict, current: str, slug: str) -> str:
             )
             continue
         here = code == current
-        href = assets(slug) + code + "/" + (f"{slug}/" if slug else "")
+        href = translated_url(slug, code)
         items.append(
             f'<a class="menu-item" role="menuitemradio" aria-checked="{str(here).lower()}" '
             f'href="{href}" hreflang="{w["html_lang"]}" lang="{w["html_lang"]}" data-lang="{code}">'
@@ -400,6 +430,8 @@ def build_language(
 
     for page in order:
         is_home = not page.slug
+        topic_id = page.group or "get-started"
+        topic_title = words["groups"][topic_id]["title"]
         crumbs = [f'<a href="{url(page.slug, "")}">{esc(words["docs"])}</a>']
         if is_home:
             crumbs.append(esc(words["groups"]["get-started"]["title"]))
@@ -416,8 +448,17 @@ def build_language(
         if page.fallback:
             notice = f'<p class="untranslated">{esc(words["untranslated"].format(lang=words["name"]))}</p>'
         outline, mobile_outline = outlines(page, words)
+        topics = topic_destinations(groups, page, words)
         values = {
-            "topics": topic_links(groups, page, words),
+            "topics": topic_links(topics),
+            "topic_title": esc(topic_title),
+            "drawer_sidebar": sidebar(groups, pages, page, words, current_topic_only=True),
+            "drawer_topics": drawer_options(topics),
+            "drawer_languages": drawer_options([
+                (translated_url(page.slug, code), info["name"], code == lang)
+                for code, info in langs.items()
+                if info.get("published")
+            ]),
             "install_url": url(page.slug, "get-started/install"),
             "install_title": esc(pages["get-started/install"].title),
             "lang": langs[lang]["html_lang"],

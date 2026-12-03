@@ -15,47 +15,62 @@
   });
 
   /* Theme: the same stored key as the main site, so a choice made there holds here. */
+  function setTheme(theme) {
+    if (theme === "system") html.removeAttribute("data-theme");
+    else html.setAttribute("data-theme", theme);
+    try {
+      if (theme === "system") localStorage.removeItem("coscribe-theme");
+      else localStorage.setItem("coscribe-theme", theme);
+    } catch (e) {}
+  }
   document.getElementById("theme").addEventListener("click", function () {
     var cur = html.getAttribute("data-theme");
     var dark = cur ? cur === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-    var next = dark ? "light" : "dark";
-    html.setAttribute("data-theme", next);
-    try { localStorage.setItem("coscribe-theme", next); } catch (e) {}
+    setTheme(dark ? "light" : "dark");
   });
 
-  /* The sidebar: a drawer on narrow screens, and hidden on wide ones when its toggle is pressed. */
   var menu = document.getElementById("menu");
-  var scrim = document.getElementById("scrim");
-  var sidebar = document.getElementById("sidebar");
-  var narrow = matchMedia("(max-width: 900px)");
-  function setNav(open, restoreFocus) {
-    if (narrow.matches) document.body.classList.toggle("nav-open", open);
-    else document.body.classList.toggle("side-closed", !open);
-    sidebar.inert = !open;
-    scrim.hidden = !narrow.matches || !open;
+  menu.addEventListener("click", function () {
+    var open = !document.body.classList.toggle("side-closed");
     menu.setAttribute("aria-expanded", String(open));
-    if (restoreFocus) {
-      if (open && narrow.matches) {
-        var first = sidebar.querySelector("[aria-current='page']") || sidebar.querySelector("summary");
-        if (first) first.focus();
-      } else {
-        menu.focus();
-      }
-    }
-  }
-  function navOpen() {
-    return narrow.matches ? document.body.classList.contains("nav-open") : !document.body.classList.contains("side-closed");
-  }
-  menu.addEventListener("click", function () { setNav(!navOpen(), true); });
-  scrim.addEventListener("click", function () { setNav(false, true); });
-  function resetNav() {
-    document.body.classList.remove("nav-open", "side-closed");
-    menu.setAttribute("aria-expanded", String(!narrow.matches));
-    sidebar.inert = narrow.matches;
-    scrim.hidden = true;
-  }
-  narrow.addEventListener("change", resetNav);
-  resetNav();
+  });
+
+  var narrow = matchMedia("(max-width: 1023px)");
+  var drawer = document.getElementById("nav-drawer");
+  var drawerOpen = document.getElementById("drawer-open");
+  var drawerThemes = drawer.querySelectorAll("input[name='drawer-theme']");
+  drawerOpen.addEventListener("click", function () {
+    if (document.body.classList.contains("search-open")) setSearch(false);
+    drawerThemes.forEach(function (radio) {
+      radio.checked = radio.value === (html.getAttribute("data-theme") || "system");
+    });
+    drawer.showModal();
+    drawerOpen.setAttribute("aria-expanded", "true");
+  });
+  document.getElementById("drawer-close").addEventListener("click", function () { drawer.close(); });
+  drawer.addEventListener("click", function (event) {
+    if (event.target === drawer && event.clientX >= drawer.getBoundingClientRect().right) drawer.close();
+  });
+  drawer.addEventListener("close", function () {
+    drawerOpen.setAttribute("aria-expanded", "false");
+    if (narrow.matches) drawerOpen.focus();
+  });
+  drawerThemes.forEach(function (radio) {
+    radio.addEventListener("change", function () { setTheme(radio.value); });
+  });
+  document.getElementById("drawer-language").addEventListener("change", function () {
+    var href = new URL(this.value, location.href).href;
+    var code = href.slice(root.length).split("/")[0];
+    try { localStorage.setItem("coscribe-docs-lang", code); } catch (e) {}
+    location.href = href;
+  });
+  document.getElementById("drawer-topic").addEventListener("change", function () {
+    location.href = this.value;
+  });
+  narrow.addEventListener("change", function () {
+    if (drawer.open) drawer.close();
+    if (document.body.classList.contains("search-open")) setSearch(false);
+  });
 
   /* Dropdown menus (language, Markdown): one open at a time, closed by a click outside or Esc. */
   function closeMenus(except) {
@@ -128,6 +143,19 @@
   /* Search: the whole index is small, so it loads on first focus and is searched in the page. */
   var q = document.getElementById("q");
   var box = document.getElementById("results");
+  var searchToggle = document.getElementById("search-toggle");
+  function setSearch(open) {
+    document.body.classList.toggle("search-open", open);
+    searchToggle.setAttribute("aria-expanded", String(open));
+    if (open) q.focus();
+    else {
+      q.value = "";
+      box.hidden = true;
+    }
+  }
+  searchToggle.addEventListener("click", function () {
+    setSearch(!document.body.classList.contains("search-open"));
+  });
   var index = null;
   var sel = -1;
 
@@ -172,6 +200,7 @@
     if (!value) { box.hidden = true; return; }
     var terms = value.split(/\s+/).filter(Boolean);
     load().then(function (pages) {
+      if (q.value.trim().toLowerCase() !== value) return;
       var hits = pages
         .map(function (p) { return { p: p, s: score(p, terms) }; })
         .filter(function (r) { return r.s > 0; })
@@ -214,20 +243,26 @@
       var items = box.querySelectorAll("a");
       var target = items[sel >= 0 ? sel : 0];
       if (target) location.href = target.href;
-    } else if (e.key === "Escape") { q.value = ""; box.hidden = true; q.blur(); }
+    } else if (e.key === "Escape") {
+      setSearch(false);
+      if (narrow.matches) searchToggle.focus();
+      else q.blur();
+    }
   });
   document.addEventListener("click", function (e) {
-    if (!e.target.closest(".search")) box.hidden = true;
+    if (e.target.closest(".search, #search-toggle")) return;
+    if (document.body.classList.contains("search-open")) setSearch(false);
+    else box.hidden = true;
   });
   document.addEventListener("keydown", function (e) {
     var tag = (e.target.tagName || "").toLowerCase();
-    if (e.key === "/" && tag !== "input" && tag !== "textarea" && !e.target.isContentEditable) {
+    if (e.key === "/" && !drawer.open && tag !== "input" && tag !== "textarea" && !e.target.isContentEditable) {
       e.preventDefault();
-      q.focus();
+      if (narrow.matches) setSearch(true);
+      else q.focus();
     }
     if (e.key === "Escape") {
       closeMenus(null);
-      if (narrow.matches && navOpen()) setNav(false, true);
     }
   });
 })();
