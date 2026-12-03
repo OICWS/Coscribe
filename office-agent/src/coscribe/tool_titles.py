@@ -1,0 +1,220 @@
+"""The name a person reads for each built-in tool, kept apart from the id the model calls.
+
+The id (`read_xlsx`) stays fixed: providers cache the tool list, and saved workflows, approval
+rules and plugins name tools by it. The title ("ReadSpreadsheet") is what the workflow editor,
+the task panel and the permission pages show (`/api/tools`, and the UI's generated copy), and
+what a tool exported to another agent carries as its MCP `title`, so the app and a plugin built
+on the same engine name a tool alike.
+
+A title is one PascalCase word in the style of Claude Code's tools: a verb, then the object
+where it tells two tools apart. Where a tool does what one of Claude Code's does, it takes that
+name (Read, Edit, MultiEdit, Glob, Grep, WebSearch, WebFetch, AskUserQuestion, TaskCreate,
+ToolSearch), so a person who knows one agent recognises the other. Word, Excel and PowerPoint
+files are a "Document", a "Spreadsheet" and a "Presentation".
+"""
+
+from __future__ import annotations
+
+TOOL_TITLES: dict[str, str] = {
+    # Files and folders
+    "list_files": "Glob",
+    "search_files": "Grep",
+    "search_documents": "SearchDocuments",
+    "read_file": "Read",
+    "write_file": "Write",
+    "edit_file": "Edit",
+    "edit_file_batch": "MultiEdit",
+    "copy_file": "CopyFile",
+    "move_file": "MoveFile",
+    "delete_file": "DeleteFile",
+    "get_file_info": "FileInfo",
+    "convert_office_file": "ConvertFile",
+    "request_folder_access": "RequestFolderAccess",
+    "list_artifacts": "ListArtifacts",
+    # Word
+    "read_docx": "ReadDocument",
+    "write_docx": "WriteDocument",
+    "insert_docx_text": "InsertDocumentText",
+    "replace_docx_text": "ReplaceDocumentText",
+    "delete_docx_text": "DeleteDocumentText",
+    "edit_docx_structure": "EditDocumentStructure",
+    "add_docx_chart": "AddDocumentChart",
+    "add_docx_image": "AddDocumentImage",
+    "embed_docx_file": "EmbedDocumentFile",
+    "read_docx_review": "ReadDocumentReview",
+    "edit_docx_review": "EditDocumentReview",
+    "accept_docx_tracked_changes": "AcceptTrackedChanges",
+    "reject_docx_tracked_changes": "RejectTrackedChanges",
+    # Excel
+    "read_xlsx": "ReadSpreadsheet",
+    "write_xlsx_cells": "WriteCells",
+    "modify_xlsx": "EditSpreadsheet",
+    "recalc_xlsx": "RecalculateSpreadsheet",
+    # PDF
+    "read_pdf": "ReadPdf",
+    "search_pdf": "SearchPdf",
+    "write_pdf": "WritePdf",
+    "modify_pdf": "EditPdf",
+    # PowerPoint
+    "read_pptx": "ReadPresentation",
+    "write_pptx": "WritePresentation",
+    "build_pptx_from_pages": "BuildPresentation",
+    "render_pptx_preview": "PreviewSlides",
+    "check_pptx_delivery": "CheckPresentation",
+    "read_pptx_design": "ReadPresentationDesign",
+    "read_pptx_theme_colors": "ReadThemeColors",
+    "edit_pptx_theme_colors": "EditThemeColors",
+    "read_pptx_xml": "ReadSlideXml",
+    "edit_pptx_xml": "EditSlideXml",
+    "extract_pptx_template": "ExtractTemplate",
+    "fill_pptx_template": "FillTemplate",
+    "duplicate_pptx_slide": "DuplicateSlide",
+    "reorder_pptx_slide": "MoveSlide",
+    "delete_pptx_slide": "DeleteSlide",
+    "set_pptx_notes": "SetSpeakerNotes",
+    "set_pptx_transition": "SetTransition",
+    "set_pptx_background_image": "SetSlideBackground",
+    "list_pptx_transition_types": "ListTransitions",
+    "list_pptx_shapes": "ListShapes",
+    "list_pptx_shape_types": "ListShapeTypes",
+    "add_pptx_shape": "AddShape",
+    "edit_pptx_shape": "EditShape",
+    "delete_pptx_shape": "DeleteShape",
+    "add_pptx_shape_effect": "AddShapeEffect",
+    "match_pptx_shape_format": "CopyShapeFormat",
+    "edit_pptx_text": "EditSlideText",
+    "edit_pptx_table_cell": "EditTableCell",
+    "merge_pptx_table_cells": "MergeTableCells",
+    "add_pptx_chart": "AddSlideChart",
+    "add_pptx_formula": "AddFormula",
+    "add_pptx_hyperlink": "AddLink",
+    "add_pptx_image": "AddSlideImage",
+    "replace_pptx_image": "ReplaceImage",
+    "crop_pptx_image": "CropImage",
+    "add_pptx_scrim": "AddTextBackdrop",
+    "add_pptx_icon": "AddIcon",
+    "list_pptx_icons": "ListIcons",
+    "recolor_pptx_icon": "RecolorIcon",
+    "add_pptx_audio": "AddAudio",
+    "add_pptx_video": "AddVideo",
+    "add_pptx_animation": "AddAnimation",
+    "list_pptx_animation_types": "ListAnimations",
+    "measure_picture": "MeasurePicture",
+    "save_design_system": "SaveDesignSystem",
+    # Looking and checking
+    "look_at_image": "ViewImage",
+    "look_at_page": "ViewPage",
+    "review_work": "ReviewWork",
+    # Web and images
+    "web_search": "WebSearch",
+    "read_web_page": "WebFetch",
+    "http_request": "HttpRequest",
+    "search_images": "SearchImages",
+    "search_licensed_images": "SearchLicensedImages",
+    "download_image": "DownloadImage",
+    # The app's browser (registered only where the desktop app's browser is reachable)
+    "browser_navigate": "OpenPage",
+    "browser_navigate_back": "GoBack",
+    "browser_snapshot": "ReadPage",
+    "browser_read_text": "ReadPageText",
+    "browser_screenshot": "Screenshot",
+    "browser_hover": "Hover",
+    "browser_scroll": "Scroll",
+    "browser_wait_for": "WaitForPage",
+    "browser_tabs": "Tabs",
+    "browser_copy": "Copy",
+    "browser_paste": "Paste",
+    "browser_click": "Click",
+    "browser_click_at": "ClickAt",
+    "browser_type": "Type",
+    "browser_press_key": "PressKey",
+    "browser_fill_form": "FillForm",
+    "browser_select_option": "SelectOption",
+    "browser_steps": "PageSteps",
+    "browser_drag": "Drag",
+    "browser_handle_dialog": "AnswerDialog",
+    "browser_file_upload": "UploadFile",
+    "browser_save_table": "SaveTable",
+    "browser_save_pdf": "SavePageAsPdf",
+    "browser_evaluate": "RunPageScript",
+    # Scripts and background work
+    "run_python_script": "RunPython",
+    "run_node_script": "RunNode",
+    "run_background_script": "RunScriptInBackground",
+    "run_background_command": "RunCommandInBackground",
+    "list_background_tasks": "ListBackgroundTasks",
+    "check_background_task": "CheckBackgroundTask",
+    "kill_background_task": "StopBackgroundTask",
+    "install_package": "InstallPackage",
+    "run_code_task": "DelegateToCode",
+    # Sub-agents
+    "spawn_agent": "Agent",
+    "spawn_agent_background": "BackgroundAgent",
+    "check_subagent_task": "CheckAgent",
+    "list_subagent_tasks": "ListAgents",
+    "stop_subagent": "StopAgent",
+    # Waiting and waking
+    "sleep_for": "Wait",
+    "sleep_until": "WaitUntil",
+    "wake_on_event": "WaitForEvent",
+    "signal_event": "SignalEvent",
+    "list_wakes": "ListWakeUps",
+    "cancel_wake": "CancelWakeUp",
+    # Conversation and planning
+    "ask_user_question": "AskUserQuestion",
+    "answer_question_card": "AnswerQuestion",
+    "exit_plan_mode": "ExitPlanMode",
+    "task_create": "TaskCreate",
+    "task_update": "TaskUpdate",
+    "task_list": "TaskList",
+    "remember": "Remember",
+    "react_to_message": "React",
+    "list_conversations": "ListConversations",
+    "read_conversation": "ReadConversation",
+    "send_to_conversation": "SendToConversation",
+    # Skills, tools and connectors
+    "load_skill": "Skill",
+    "read_skill_file": "ReadSkillFile",
+    "search_tools": "ToolSearch",
+    "use_tool": "UseTool",
+    "find_connector": "FindConnector",
+    "offer_connector": "OfferConnector",
+    "save_connector_file": "SaveConnectorFile",
+    "list_secrets": "ListSecrets",
+    # Scheduled tasks and workflows
+    "list_scheduled_tasks": "ListScheduledTasks",
+    "create_scheduled_task": "CreateScheduledTask",
+    "edit_scheduled_task": "EditScheduledTask",
+    "pause_scheduled_task": "PauseScheduledTask",
+    "resume_scheduled_task": "ResumeScheduledTask",
+    "delete_scheduled_task": "DeleteScheduledTask",
+    "update_task_notes": "UpdateTaskNotes",
+    "draft_workflow": "DraftWorkflow",
+    "revise_workflow": "ReviseWorkflow",
+    "test_workflow": "TestWorkflow",
+}
+
+# The words toolLabels.ts spells out too, so an id without a title reads alike in both.
+_WORDS = {
+    "pdf": "PDF",
+    "xlsx": "Excel",
+    "docx": "Word",
+    "pptx": "PowerPoint",
+    "python": "Python",
+    "node": "Node",
+    "xml": "XML",
+    "url": "URL",
+    "csv": "CSV",
+    "mcp": "MCP",
+}
+
+
+def tool_title(name: str) -> str:
+    """The title of a built-in tool. Any other id (a connector's, which its server names) is
+    spelled out in words instead, so it does not pass for one of ours."""
+    title = TOOL_TITLES.get(name)
+    if title is not None:
+        return title
+    words = [_WORDS.get(word, word) for word in name.split("_") if word]
+    text = " ".join(words)
+    return text[:1].upper() + text[1:] if text else name

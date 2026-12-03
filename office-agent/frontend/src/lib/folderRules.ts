@@ -3,7 +3,7 @@ import { toolLabel } from "./toolLabels";
 
 const RULE = /^([A-Za-z0-9_*-]+)(?:\((.*)\))?$/;
 
-/** A permission rule from a folder's settings.json in words: "write_file(docs/*)" -> "Write file
+/** A permission rule from a folder's settings.json in words: "write_file(docs/*)" -> "Write
  * in docs/". Null where it reads no better than as written, so the card shows it as code. */
 export function ruleSentence(rule: string): string | null {
   const match = RULE.exec(rule.trim());
