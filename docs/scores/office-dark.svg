@@ -27,11 +27,11 @@
 <rect x="668" y="90" width="306" height="158" rx="10" fill="#1e1d1c" stroke="#34312f"/>
 <text x="686" y="118" font-size="14" font-weight="650" fill="#f1efed">DocOps</text>
 <text x="956" y="118" font-size="11" text-anchor="end" fill="#948f8b">Word · Excel · PPT · PDF</text>
-<text x="686" y="166" font-size="38" font-weight="700" fill="#f1efed" letter-spacing="-0.5">8</text>
-<text x="719" y="166" font-size="13" fill="#c9c4c0">of 10 pass</text>
+<text x="686" y="166" font-size="38" font-weight="700" fill="#f1efed" letter-spacing="-0.5">21</text>
+<text x="742" y="166" font-size="13" fill="#c9c4c0">of 40 pass</text>
 <rect x="686" y="180" width="270" height="6" rx="3" fill="#2c2a28"/>
-<rect x="686" y="180" width="216" height="6" rx="3" fill="#5b9cf0"/>
-<text x="686" y="210" font-size="12" fill="#c9c4c0">10-task dev trial · 2026-12-02</text>
+<rect x="686" y="180" width="142" height="6" rx="3" fill="#5b9cf0"/>
+<text x="686" y="210" font-size="12" fill="#c9c4c0">40 of 106 dev tasks · 2026-12-03</text>
 <text x="686" y="229" font-size="11.5" fill="#948f8b">a pass needs every check to pass</text>
 <text x="26" y="274" font-size="11.5" fill="#948f8b">Dev tasks, the ones we tune against. The held-out tasks run once, when a version is frozen. Records: docs/scores</text>
 </svg>

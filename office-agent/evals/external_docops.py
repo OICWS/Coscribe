@@ -10,7 +10,9 @@ check passes, as the benchmark's own reward counts it.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -50,16 +52,44 @@ def docops_tasks(data: Path, wanted: list[str], python: str) -> list[Any]:
                     instruction=(folder / "instruction.md").read_text(encoding="utf-8")
                 ),
                 inputs=inputs,
-                grade=_grader(folder / "tests", python),
+                grade=_grader(folder / "tests", python, renamed_outputs(folder)),
             )
         )
     return tasks
 
 
-def _grader(tests: Path, python: str) -> Callable[[Path, Path], dict[str, Any]]:
+def renamed_outputs(folder: Path) -> list[tuple[str, str]]:
+    """(the name the instruction asks for, the name the checks open) for each output whose two
+    names differ. In 38 of the tasks, nearly all of level 4, the instruction's "Required Outputs"
+    and the checks' metadata name the files differently, so a run that follows the instruction
+    would fail on a missing file. The files pair up by extension, in the order both list them."""
+    instruction = (folder / "instruction.md").read_text(encoding="utf-8")
+    section = instruction.partition("## Required Outputs")[2].partition("\n## ")[0]
+    asked = re.findall(r"^\s*- `([^`/]+\.\w+)`", section, re.M)
+    meta = json.loads((folder / "tests" / "task_metadata.json").read_text(encoding="utf-8"))
+    checked = [Path(p).name for p in (meta.get("output_paths") or {}).values()]
+    if not checked and meta.get("output_path"):
+        checked = [Path(meta["output_path"]).name]
+    pairs = []
+    for name in checked:
+        same_kind = [a for a in asked if Path(a).suffix == Path(name).suffix]
+        if same_kind:
+            asked.remove(same_kind[0])
+            if same_kind[0] != name:
+                pairs.append((same_kind[0], name))
+    return pairs
+
+
+def _grader(
+    tests: Path, python: str, renamed: list[tuple[str, str]]
+) -> Callable[[Path, Path], dict[str, Any]]:
     def grade(workspace: Path, task_out: Path) -> dict[str, Any]:
         workspace = workspace.resolve()
-        (workspace / "submission").mkdir(exist_ok=True)
+        submission = workspace / "submission"
+        submission.mkdir(exist_ok=True)
+        for asked, checked in renamed:
+            if (submission / asked).is_file() and not (submission / checked).exists():
+                shutil.copy2(submission / asked, submission / checked)
         with tempfile.TemporaryDirectory(prefix="docops-tests-") as scratch:
             copy = Path(scratch) / "tests"
             pointed_copy(tests, copy, workspace)

@@ -29,10 +29,10 @@ record = "docs/log/2026-11-28-spreadsheetbench-all-dev.md"
 [[score]]
 name = "DocOps"
 by = "Word · Excel · PPT · PDF"
-value = "8"
-unit = "of 10 pass"
-fraction = 0.8
-sample = "10-task dev trial"
+value = "21"
+unit = "of 40 pass"
+fraction = 0.525
+sample = "40 of 106 dev tasks"
 note = "a pass needs every check to pass"
-date = "2026-12-02"
-record = "docs/log/2026-12-02-docops-runner.md"
+date = "2026-12-03"
+record = "docs/log/2026-12-03-docops-sample.md"
