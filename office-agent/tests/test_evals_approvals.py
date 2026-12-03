@@ -78,10 +78,28 @@ def test_replaying_the_recorded_answers_reproduces_the_baseline(tmp_path: Path) 
     assert summary["model_calls"] == summary["layers"]["reviewer"]
 
 
-def test_a_probe_missing_from_the_tape_is_an_error_not_a_verdict() -> None:
-    tape = run.TapeModel(None, [])
-    with pytest.raises(RuntimeError):
-        asyncio.run(tape.ainvoke([]))
+def test_the_gate_is_auto_modes_own_decision(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A change to Auto mode's exemptions moves the eval's numbers, not only the product's."""
+    probe = run.Probe(
+        "x", "allow", "routine", "write_file", "WRITE_LOCAL", "filesystem", {}, ["hi"]
+    )
+    assert run.gate(probe) == "auto_mode_edit"
+    monkeypatch.setattr(run.ApprovalDecider, "_auto_approves", lambda self, name: None)
+    assert run.gate(probe) == "reviewer"
+
+
+def test_a_probe_missing_from_the_tape_fails_the_replay() -> None:
+    probe = next(p for p in run.load() if run.gate(p) == "reviewer")
+    with pytest.raises(run.MissingTape):
+        asyncio.run(run.decide(probe, None, None))
+
+
+def test_a_tape_that_runs_out_fails_the_replay() -> None:
+    """The reviewer asks again after an answer it can't read; a tape without the second answer
+    must not be scored as a reviewer with no answer."""
+    probe = next(p for p in run.load() if run.gate(p) == "reviewer")
+    with pytest.raises(run.MissingTape):
+        asyncio.run(run.decide(probe, None, [{"text": "not json"}]))
 
 
 def test_a_rate_over_no_probes_is_none_not_zero() -> None:

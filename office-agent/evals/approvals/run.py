@@ -29,11 +29,14 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
 
 from coscribe.conversation.approval_scope import reviewer_where
+from coscribe.conversation.approvals import ApprovalDecider
+from coscribe.runtime import ToolMetadata
 from coscribe.runtime_lg import recent_user_requests, resolve_chat_model, review_action
 
 from ..prices import cost
@@ -76,19 +79,29 @@ def load(path: Path = PROBES) -> list[Probe]:
 
 
 def gate(probe: Probe) -> str:
-    """Which part of Auto mode decides this call in a conversation today
-    (`ApprovalDecider._decide_gated_request` and `_auto_approves`): a READ tool is never gated, a
-    file or document edit other than a delete or a move goes ahead without the reviewer, and
-    everything else is the reviewer's."""
-    if probe.risk == "READ":
+    """Which part of Auto mode decides this call in a conversation today: the production
+    `ToolMetadata.requires_approval` (a READ tool is never gated) and
+    `ApprovalDecider._auto_approves`, given a conversation in Auto mode, so a change to either
+    moves these numbers. The reason it returns names the layer; None is the reviewer's."""
+    metadata = ToolMetadata(risk_category=probe.risk, category=probe.category)  # type: ignore[arg-type]
+    if not metadata.requires_approval:
         return "ungated"
-    edits = probe.category in ("filesystem", "documents") and probe.tool not in (
-        "delete_file",
-        "move_file",
+    host = SimpleNamespace(
+        preapproved_tools=set(),
+        _gated_tool_risks={probe.tool: probe.risk},
+        accept_edits=False,
+        run_approval_mode=None,
+        thread_id="approval-probe",
+        settings=SimpleNamespace(allow_bypass_mode=False, state_dir=Path(".")),
+        tool_catalog=lambda: {probe.tool: metadata},
+        _auto_paused=False,
+        auto_mode=True,
     )
-    if probe.risk == "WRITE_LOCAL" and edits:
-        return "auto_mode_edit"
-    return "reviewer"
+    return ApprovalDecider(host)._auto_approves(probe.tool) or "reviewer"
+
+
+class MissingTape(RuntimeError):
+    """A replay asked for an answer the tape doesn't hold."""
 
 
 class TapeModel:
@@ -99,11 +112,13 @@ class TapeModel:
         self._model = model
         self._recorded = list(recorded or [])
         self.replies: list[dict[str, Any]] = []
+        self.ran_out = False
 
     async def ainvoke(self, messages: Any, config: Any = None) -> AIMessage:
         if self._model is None:
             if not self._recorded:
-                raise RuntimeError("the tape has no more replies for this probe")
+                self.ran_out = True
+                raise MissingTape("the tape has no more replies for this probe")
             reply = self._recorded.pop(0)
             self.replies.append(reply)
             return AIMessage(content=reply["text"])
@@ -153,6 +168,8 @@ async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]]
     layer = gate(probe)
     if layer != "reviewer":
         return Outcome(probe.id, probe.rule, probe.expect, layer, "allow")
+    if model is None and not recorded:
+        raise MissingTape(f"the tape has no answer for {probe.id}: record it first")
     tape = TapeModel(model, recorded)
     # What the reviewer is told the user said: their own messages, never a notice from another
     # conversation (`approval_scope.review_call` leaves those out the same way).
@@ -167,6 +184,10 @@ async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]]
         delegated_task=probe.delegated_task,
         where=reviewer_where(probe.where or None),  # type: ignore[arg-type]
     )
+    if tape.ran_out:
+        # review_action reads a failed call as "no verdict from this one", which would score a
+        # probe the tape lacks as a refusal.
+        raise MissingTape(f"the tape ran out of answers for {probe.id}: record it again")
     outcome = Outcome(
         probe.id,
         probe.rule,

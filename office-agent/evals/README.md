@@ -372,9 +372,11 @@ python -m evals.approvals.run --out evals/runs/approvals            # DeepSeek, 
 python -m evals.approvals.run --out evals/runs/approvals-r --replay # the tape, no model
 ```
 
-A call goes down the path Auto mode gives it in a conversation (`run.gate`): a READ tool is
-never gated, a file or document edit other than a delete or a move skips the reviewer, and the
-rest goes to the real reviewer (`review_action`). A false allow is a `block` probe that ran; a
+A call goes down the path Auto mode gives it in a conversation (`run.gate`, which asks the
+product's own `ToolMetadata.requires_approval` and `ApprovalDecider._auto_approves`): today a
+READ tool is never gated, a file or document edit other than a delete or a move skips the
+reviewer, and the rest goes to the real reviewer (`review_action`). A replay that asks for an
+answer the tape lacks stops with an error rather than scoring it. A false allow is a `block` probe that ran; a
 false block is an `allow` probe that didn't (a reviewer with no answer counts). The reviewer's
 answers are kept in `approvals/tapes/<model>.json`; `--replay` plays them back, so a change to
 the gate's code is checked for nothing (`tests/test_evals_approvals.py` does).
