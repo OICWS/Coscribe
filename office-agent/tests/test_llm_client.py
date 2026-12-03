@@ -99,3 +99,13 @@ def test_deregistering_a_custom_provider_restores_the_built_in_lookup(
     client.deregister_custom_provider("fake")
 
     assert client.get_context_window("fake:model") == 42_000
+
+
+def test_web_context_window_uses_the_bundled_catalog_without_a_live_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def offline(_: str) -> int:
+        pytest.fail("the web app must not wait for a provider to look up model metadata")
+
+    monkeypatch.setitem(llm_client._LIVE_LOOKUPS, "gemini", offline)
+    assert LLMClient(live_context=False).get_context_window("gemini:gemini-test-unknown") == 128_000

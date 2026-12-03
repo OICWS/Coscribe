@@ -208,8 +208,9 @@ real hardware -- see `docs/history/roadmap-through-2026-10-08.md`.
 Both outputs are unsigned (no code-signing secrets configured) --
 Windows SmartScreen will show its usual "unrecognized app" warning on
 first run. `.github/workflows/desktop-build.yml` runs both build steps
-in CI, `workflow_dispatch`-only (manual trigger from the Actions tab),
-uploading both as separate artifacts.
+in CI, `workflow_dispatch`-only (manual trigger from the Actions tab).
+It launches both the unpacked and silently installed builds with fresh,
+upgraded and damaged data before uploading them as separate artifacts.
 
 ## Verification
 

@@ -2,6 +2,7 @@
 """Web tests: switching model, plan mode, accept-edits, auto mode and the default mode."""
 
 from pathlib import Path
+from threading import Event
 
 import pytest
 from dotenv import dotenv_values
@@ -16,6 +17,7 @@ from coscribe.conversation import session as conversation_session
 from coscribe.runtime_lg import resolve_chat_model
 from coscribe.runtime_lg.audit import AuditLog
 from coscribe.runtime_lg.effort import runs_as
+from coscribe.web import session_start
 from coscribe.web.routes.ws import NO_MODEL_MESSAGE
 
 from .helpers import (
@@ -28,6 +30,34 @@ from .helpers import (
     _verdict,
     _write_call,
 )
+
+
+def test_slow_session_start_hook_does_not_hold_history_or_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hooks = tmp_path / "hooks.json"
+    hooks.write_text('{"SessionStart":["slow-hook"]}', encoding="utf-8")
+    started, release = Event(), Event()
+
+    def run_hook(command: str, payload: dict[str, str]) -> None:
+        assert command == "slow-hook"
+        assert payload["thread_id"] == "slow_hook"
+        started.set()
+        assert release.wait(5)
+
+    monkeypatch.setattr(session_start, "run_hook", run_hook)
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="ready")])
+    with _client_lg(tmp_path, monkeypatch, model, hooks_config_path=hooks) as client:
+        with client.websocket_connect("/ws/slow_hook") as ws:
+            try:
+                assert started.wait(5)
+                assert ws.receive_json()["type"] == "state"
+                assert ws.receive_json()["type"] == "history"
+                assert client.get("/api/providers").status_code == 200
+            finally:
+                release.set()
+            ws.send_json({"type": "user_message", "text": "hello"})
+            assert _receive_until(ws, "agent_message")[-1]["text"] == "ready"
 
 
 def test_switch_model_rebuilds_the_graph_and_reports_the_new_model(
@@ -501,3 +531,70 @@ def test_a_conversation_opened_before_any_provider_takes_the_first_one_added(
     assert messages[0]["model"] == "gemini:gemini-x"
     assert any(m["type"] == "agent_message" and m["text"] == "hi" for m in messages)
     assert dotenv_values(tmp_path / ".env")["COSCRIBE_DEFAULT_MODEL"] == "gemini:gemini-x"
+
+
+def test_a_missing_default_provider_does_not_block_chat_or_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    default = "deepseek:deepseek-flash"
+    env_path = tmp_path / ".env"
+    env_path.write_text(f"COSCRIBE_DEFAULT_MODEL={default}\n", encoding="utf-8")
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="Provider restored.")])
+
+    def model_for_test(model: str, custom_providers: dict[str, dict[str, str]] | None = None):
+        if model == default and custom_providers and "deepseek" in custom_providers:
+            return fake_model
+        return resolve_chat_model(model, custom_providers)
+
+    with _client_lg(tmp_path, monkeypatch, fake_model, default_model=default) as client:
+        monkeypatch.setattr(conversation_session, "resolve_chat_model", model_for_test)
+        with client.websocket_connect("/ws/t_missing_deepseek") as ws:
+            state = ws.receive_json()
+            assert state["type"] == "state" and state["model"] == ""
+            assert ws.receive_json()["type"] == "history"
+            assert client.get("/api/providers").json() == {}
+
+            ws.send_json({"type": "user_message", "text": "wait for the provider"})
+            assert ws.receive_json()["type"] == "error"
+            ws.send_json({"type": "edit_message", "index": 0, "text": "wait for the provider"})
+            assert ws.receive_json()["type"] == "error"
+            assert fake_model.i == 0
+
+            added = client.post(
+                "/api/providers",
+                json={
+                    "name": "deepseek",
+                    "base_url": "https://api.deepseek.com/v1",
+                    "api_key": "test-key",
+                    "default_model": "deepseek-flash",
+                },
+            )
+            assert added.json()["rejected"] == {}
+            ws.send_json({"type": "user_message", "text": "hello"})
+            messages = _receive_until(ws, "tasks_changed")
+
+    assert messages[0]["type"] == "state" and messages[0]["model"] == default
+    assert any(m["type"] == "agent_message" and m["text"] == "Provider restored." for m in messages)
+    assert dotenv_values(env_path)["COSCRIBE_DEFAULT_MODEL"] == default
+
+
+def test_a_default_openai_model_without_credentials_still_sends_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").touch()
+    for key in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY"):
+        monkeypatch.delenv(key, raising=False)
+
+    with _client_lg(
+        tmp_path,
+        monkeypatch,
+        FakeToolCallingChatModel(responses=[]),
+        default_model="openai:gpt-test",
+    ) as client:
+        monkeypatch.setattr(conversation_session, "resolve_chat_model", resolve_chat_model)
+        with client.websocket_connect("/ws/t_missing_credentials") as ws:
+            assert ws.receive_json()["model"] == ""
+            assert ws.receive_json()["type"] == "history"
+            assert client.get("/api/providers").status_code == 200

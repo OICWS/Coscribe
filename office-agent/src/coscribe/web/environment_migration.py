@@ -70,8 +70,12 @@ async def _titles(settings: Settings, checkpointer: Any, thread_ids: list[str]) 
     files, titles = ThreadFiles(settings), {}
     for thread_id in thread_ids:
         sidecar = files.title_sidecar_path(thread_id)
-        if sidecar.is_file():
-            titles[thread_id] = sidecar.read_text(encoding="utf-8").strip()[:_TITLE_LENGTH]
+        try:
+            title = sidecar.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            title = ""
+        if title:
+            titles[thread_id] = title[:_TITLE_LENGTH]
             continue
         tuple_ = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
         messages = tuple_.checkpoint["channel_values"].get("messages", []) if tuple_ else []

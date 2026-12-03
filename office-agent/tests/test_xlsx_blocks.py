@@ -1046,3 +1046,29 @@ def test_checkboxes_with_a_caption_keep_the_original_even_when_others_are_added(
 
     assert report["saved_as_copy"]
     assert any("form controls" in item for item in report["lost_if_saved_over_original"])
+
+
+def test_a_chart_over_numbers_written_as_text_makes_them_numbers(tmp_path: Path) -> None:
+    path = tmp_path / "survey.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "S"
+    for row in (["Option", "Count", "Share"], ["A", "82", "28.67%"], ["B", " 1,240", "5%"]):
+        sheet.append(row)
+    sheet.append(["C", "n/a", "x"])
+    book.save(path)
+
+    modify_workbook(
+        path,
+        [
+            {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "E2"},
+            {"op": "chart", "sheet": "S", "kind": "bar", "source": "A1:C3", "columns": ["C"],
+             "at": "E20"},
+        ],
+    )  # fmt: skip
+
+    sheet = load_workbook(path)["S"]
+    assert [sheet[f"B{r}"].value for r in (2, 3, 4)] == [82, 1240, "n/a"]
+    assert [sheet[f"C{r}"].value for r in (2, 3)] == [0.2867, 0.05]
+    assert [sheet[f"C{r}"].number_format for r in (2, 3)] == ["0.00%", "0%"]
+    assert sheet["A2"].value == "A"

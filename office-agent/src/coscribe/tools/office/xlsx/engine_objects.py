@@ -3,6 +3,7 @@ conditional formats, validations, print setup and names."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -444,6 +445,44 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
             _set(axis, crossesAt=float(op[key]), crosses=None, tickLblPos="low")
 
 
+_TEXT_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
+
+
+def _text_number(value: Any) -> tuple[float, str | None] | None:
+    """A number written as text ("82", "1,240", "28.67%") and the format that keeps its look."""
+    if not isinstance(value, str) or not _TEXT_NUMBER.fullmatch(text := value.strip()):
+        return None
+    digits = text.rstrip("%").replace(",", "")
+    number = float(digits) if "." in digits else int(digits)
+    if not text.endswith("%"):
+        return number, None
+    decimals = len(digits.partition(".")[2])
+    return number / 100, "0." + "0" * decimals + "%" if decimals else "0%"
+
+
+def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
+    """Excel plots a value cell holding a number as text as 0, so a chart over a pasted table
+    (a survey export writes its counts as text) shows nothing; a person converts them first."""
+    from openpyxl.utils.cell import range_to_tuple
+
+    for series in chart.series:
+        for source in (series.val, series.yVal, series.xVal):
+            ref = getattr(source, "numRef", None)
+            if ref is None:
+                continue
+            name, (min_col, min_row, max_col, max_row) = range_to_tuple(ref.f)
+            name = name.replace("''", "'")
+            if name not in workbook.sheetnames:
+                continue
+            for row in workbook[name].iter_rows(min_row, max_row, min_col, max_col):
+                for cell in row:
+                    if (found := _text_number(cell.value)) is None:
+                        continue
+                    cell.value, number_format = found
+                    if number_format:
+                        cell.number_format = number_format
+
+
 def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
     source_name, ref = split_sheet_ref(op["source"], op["sheet"])
@@ -461,6 +500,7 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         op.get("columns"),
         bool(op.get("by_rows")),
     )
+    _numbers_from_text(workbook, chart)
     if op.get("legend") is False:
         chart.legend = None
     font = op.get("font")

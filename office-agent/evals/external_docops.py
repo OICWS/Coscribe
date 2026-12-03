@@ -1,0 +1,134 @@
+"""DocOps (https://github.com/icip-cas/DocOps, Apache-2.0): 210 Word, Excel, PowerPoint and PDF
+tasks, each checked by its own pytest file against the native files the agent saves.
+
+A task is a folder of the repository's `tasks/`: `instruction.md`, the inputs in `environment/`
+and the checks in `tests/`. The benchmark runs both in a container where the inputs sit in
+`/root/` and the checks in `/tests/`; here the inputs go into the agent's workspace, and a copy of
+the checks has those two paths pointed at the workspace and at the copy. A task passes when every
+check passes, as the benchmark's own reward counts it.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+GRADE_TIMEOUT = 600
+# Files of a task's environment that build the benchmark's container, not inputs the task names.
+_NOT_INPUTS = frozenset({"Dockerfile", "task_metadata.json"})
+
+_BRIEF = (
+    "Complete this document task. Its paths under /root/ are in the workspace: /root/x is `x` "
+    "there and /root/submission/ is the workspace's `submission` folder.\n\n{instruction}"
+)
+
+
+def docops_tasks(data: Path, wanted: list[str], python: str) -> list[Any]:
+    from .external import ExternalTask
+
+    root = data.resolve() / "tasks"
+    tasks = []
+    for name in wanted:
+        folder = root / name
+        if not (folder / "instruction.md").is_file():
+            raise FileNotFoundError(f"{name}: no task folder in {root}")
+        inputs = sorted(
+            p
+            for p in (folder / "environment").iterdir()
+            if p.is_file() and p.name not in _NOT_INPUTS
+        )
+        tasks.append(
+            ExternalTask(
+                name=f"docops-{name}",
+                brief=_BRIEF.format(
+                    instruction=(folder / "instruction.md").read_text(encoding="utf-8")
+                ),
+                inputs=inputs,
+                grade=_grader(folder / "tests", python),
+            )
+        )
+    return tasks
+
+
+def _grader(tests: Path, python: str) -> Callable[[Path, Path], dict[str, Any]]:
+    def grade(workspace: Path, task_out: Path) -> dict[str, Any]:
+        workspace = workspace.resolve()
+        (workspace / "submission").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="docops-tests-") as scratch:
+            copy = Path(scratch) / "tests"
+            pointed_copy(tests, copy, workspace)
+            report = Path(scratch) / "report.xml"
+            env = {**os.environ, "TASK_METADATA_PATH": str(copy / "task_metadata.json")}
+            try:
+                done = subprocess.run(
+                    [python, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                     f"--junitxml={report}", str(copy / "test_outputs.py")],
+                    cwd=copy, env=env, capture_output=True, text=True,
+                    timeout=GRADE_TIMEOUT, check=False,
+                )  # fmt: skip
+            except subprocess.TimeoutExpired:
+                return {
+                    "grader_error": f"no result after {GRADE_TIMEOUT} s",
+                    "score_fraction": None,
+                }
+            if not report.is_file():
+                return {
+                    "grader_error": (done.stderr or done.stdout)[-3000:],
+                    "score_fraction": None,
+                }
+            return junit_score(report.read_text(encoding="utf-8"))
+
+    return grade
+
+
+def pointed_copy(tests: Path, copy: Path, workspace: Path) -> None:
+    """`tests` copied to `copy`, with the container's `/root/` read as the workspace and
+    `/tests/` as the copy, in every check and in the task's metadata."""
+    shutil.copytree(tests, copy)
+    for path in copy.rglob("*"):
+        if path.suffix not in (".py", ".json", ".sh") or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        text = text.replace("/root/", f"{workspace.as_posix()}/").replace(
+            "/tests/", f"{copy.as_posix()}/"
+        )
+        path.write_text(text, encoding="utf-8")
+
+
+def junit_score(xml: str) -> dict[str, Any]:
+    """Pass when every check passed, as the benchmark's reward counts it; the share of checks
+    that passed is kept beside it to tell a near miss from nothing done."""
+    cases = list(ET.fromstring(xml).iter("testcase"))
+    unrun = [
+        text
+        for case in cases
+        for problem in case
+        if problem.tag == "error"
+        and (text := problem.get("message") or "").startswith("collection failure")
+    ]
+    if unrun:
+        # The checks could not be imported (a missing grader dependency), so nothing was
+        # judged: counting it as a fail would lower the mean for the grader's fault.
+        return {"grader_error": "; ".join(unrun)[:3000], "score_fraction": None}
+    failed: list[str] = []
+    total = 0
+    for case in cases:
+        total += 1
+        problem = next((c for c in case if c.tag in ("failure", "error")), None)
+        if problem is not None:
+            message = (problem.get("message") or "").strip().splitlines()
+            failed.append(f"{case.get('name')}: {message[0][:300] if message else problem.tag}")
+    passed = total - len(failed)
+    return {
+        "checks": total,
+        "checks_passed": passed,
+        "failed": failed,
+        "check_fraction": passed / total if total else 0.0,
+        "score_fraction": 1.0 if total and not failed else 0.0,
+    }
