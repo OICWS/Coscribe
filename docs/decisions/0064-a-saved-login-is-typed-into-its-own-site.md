@@ -15,7 +15,7 @@ only `http_request`.
   `secrets.json` and the model sees them through `list_secrets`; the password is in the keychain
   like any secret value, at least 8 characters, so it can be blanked from what comes back.
 - **The AI types it with `browser_type`**, writing `{{secret:NAME}}` as the whole text. The server
-  checks that the conversation was given the secret, as for `http_request`, and sends the value and
+  checks that the conversation was given the secret, as for `http_request`, and that it is a login, and sends the value and
   the hosts to the desktop app, not in any reply. The app types it only into an input of the
   element's own frame when that frame is https on one of the hosts, and never reads such a field's
   value back. Other text tools (`browser_fill_form`, `browser_steps`, `browser_evaluate`) refuse a
@@ -29,3 +29,6 @@ only `http_request`.
 The promise stays 0003's: the model cannot see a value. A page that holds the field can read it, as
 it can read anything typed there, which is why only the secret's own hosts get it, over https. A
 step whose page moved to another site between the snapshot and the typing fails rather than types.
+A secret without a user name is never typed into a page: it was saved for requests only. Text
+redaction can't blank a picture, so a page that shows the password (a "show password" toggle) can
+show it in `browser_screenshot`.

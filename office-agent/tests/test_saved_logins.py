@@ -32,7 +32,7 @@ def _setup(tmp_path: Path) -> tuple[_FakeHost, dict[str, Any]]:
     store = SecretStore(tmp_path)
     store.save("OA_LOGIN", PASSWORD, ["oa.example.com"], username="collins")
     store.save("API_KEY", "sk-live-abcdef123456", ["api.example.com"])
-    in_environment(tmp_path, "t1", secrets=["OA_LOGIN"])
+    in_environment(tmp_path, "t1", secrets=["OA_LOGIN", "API_KEY"])
     host = _FakeHost({"type_secret": {"element": "Password"}})
     tools = {t.__name__: t for t in build_browser_tools("t1", host, state_dir=tmp_path)}
     return host, tools
@@ -67,7 +67,10 @@ def test_list_secrets_shows_a_logins_user_name_never_its_password(tmp_path: Path
 
     listed = tools["list_secrets"]()
 
-    assert listed == [{"name": "OA_LOGIN", "hosts": ["oa.example.com"], "username": "collins"}]
+    assert listed == [
+        {"name": "OA_LOGIN", "hosts": ["oa.example.com"], "username": "collins"},
+        {"name": "API_KEY", "hosts": ["api.example.com"]},
+    ]
     assert PASSWORD not in json.dumps(listed)
 
 
@@ -90,7 +93,7 @@ def test_browser_type_hands_the_password_and_its_hosts_to_the_desktop_app(
     ("text", "refused"),
     [
         ("pw: {{secret:OA_LOGIN}}", "whole text"),
-        ("{{secret:API_KEY}}", "isn't one of this conversation's"),
+        ("{{secret:API_KEY}}", "isn't a saved login"),
         ("{{secret:NOPE}}", "isn't one of this conversation's"),
     ],
 )
@@ -123,6 +126,7 @@ def test_a_browser_without_the_secrets_types_none(tmp_path: Path) -> None:
         ("browser_steps", {"steps": [{"type": "e7", "text": "{{secret:OA_LOGIN}}"}]}),
         ("browser_evaluate", {"expression": "'{{secret:OA_LOGIN}}'"}),
         ("browser_navigate", {"url": "https://oa.example.com/?p={{secret:OA_LOGIN}}"}),
+        ("browser_type", {"ref": "{{secret:OA_LOGIN}}", "text": "{{secret:OA_LOGIN}}"}),
     ],
 )
 def test_no_other_browser_tool_takes_a_secret(

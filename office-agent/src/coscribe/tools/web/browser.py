@@ -276,6 +276,10 @@ def _typed_secret(text: str, secrets: SecretAccess | None) -> dict[str, Any] | N
         raise SecretError("Secrets can't be typed in this browser.")
     name = match.group(1)
     hosts = secrets.hosts(name)
+    if not secrets.store.username_of(name):
+        raise SecretError(
+            f"{name} isn't a saved login; only a login's password is typed into a page."
+        )
     return {"name": name, "value": secrets.value(name), "hosts": hosts}
 
 
@@ -290,7 +294,7 @@ def _browser_call(
     network: NetworkGuard | None,
 ) -> Callable[..., dict[str, Any]]:
     def call(action: str, limit: float = DEFAULT_TIMEOUT, **args: Any) -> dict[str, Any]:
-        if action != "type_secret" and _placeholders(args):
+        if _placeholders({k: v for k, v in args.items() if k != "secret"}):
             raise SecretError(
                 "A {{secret:NAME}} is put in only by browser_type, as its whole text "
                 "(or by http_request); anywhere else it would be typed as it is."
