@@ -20,7 +20,7 @@ if (!process.versions.electron) {
   const timeout = setTimeout(() => { console.error('Saved login test timed out'); app.exit(1); }, 70000);
   const PASSWORD = 'correct-horse-battery';
   const secret = { name: 'OA_LOGIN', value: PASSWORD, hosts: ['oa.example.com', '*.sso.example.com'] };
-  const FORM = '<title>Sign in</title><input id="u" aria-label="User"><input id="p" type="password" aria-label="Password">'
+  const FORM = '<title>Sign in</title><input id="u" aria-label="User"><input id="p" type="password" aria-label="Password" oninput="document.title = \'typed\'">'
     + '<textarea id="t" aria-label="Notes"></textarea>';
   app.whenReady().then(async () => {
     const tabs = session.fromPartition('persist:coscribe-browser');
@@ -39,15 +39,7 @@ if (!process.versions.electron) {
     tab.view.setBounds({ x: 0, y: 0, width: 800, height: 600 });
     window.show();
     const cdp = cdpFor(wc);
-    const input = {
-      // Focus as a click would; the protocol's mouse events need a painted window, which a
-      // headless run may not have.
-      async click(_wc, _c, point) {
-        await wc.executeJavaScript(`document.elementFromPoint(${point.x}, ${point.y}).focus()`);
-      },
-      async pressKey() {},
-      async settle() {},
-    };
+    const input = { async pressKey() {}, async settle() {} };
     const refOf = async (label) => {
       await cdp.drive('t1', undefined, false, { width: 800, height: 600 });
       const { lines } = await cdp.agent(cdp.main, 'snapshot');
@@ -72,6 +64,7 @@ if (!process.versions.electron) {
     const result = await typeSecret(input, wc, cdp, { ref: await refOf('Password'), secret });
     assert.ok(!JSON.stringify(result).includes(PASSWORD), 'the result never holds the value');
     assert.equal(await value('p'), PASSWORD);
+    assert.equal(wc.getTitle(), 'typed', "the page's own input handler sees the typing");
 
     await refused('https://evil.example.net/login', 'Password', /may only be typed on/);
     assert.equal(await value('p'), '');
