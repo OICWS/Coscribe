@@ -21,7 +21,7 @@ export function TitleBar({ navPinned, title, toggles, onSettings }: HeaderProps)
       <div className="titlebar-drag flex h-full min-w-0 flex-1 items-center pl-2 pr-4">{title}</div>
       {toggles && <div className="mr-1 flex shrink-0 items-center gap-1">{toggles}</div>}
       <button
-        type="button"
+        type="button" data-tour="settings"
         title="Settings"
         aria-label="Settings"
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--fg)] hover:bg-[var(--card-bg)]"
@@ -48,7 +48,7 @@ export function PageHeader({ navPinned, title, toggles, onSettings, onShortcuts 
       <button type="button" title="Keyboard shortcuts (?)" className={button} onClick={onShortcuts}>
         <HelpIcon className="h-[18px] w-[18px]" />
       </button>
-      <button type="button" title="Settings" className={button} onClick={onSettings}>
+      <button type="button" data-tour="settings" title="Settings" className={button} onClick={onSettings}>
         <SettingsIcon className="h-[18px] w-[18px]" />
       </button>
     </div>
