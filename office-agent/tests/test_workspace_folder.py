@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
+from coscribe import tool_titles
 from coscribe.conversation import WorkspacePermissions
 from coscribe.conversation.workspace_folder import WorkspaceFolders, notes_path
 from coscribe.tools import WorkspaceScope
@@ -162,6 +163,21 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
         {"permissions": {"deny": [f"tool_{n}" for n in range(300)]}}, tmp_path
     )
     assert many.decide("tool_299", {}) == ("deny", "tool_299")
+
+
+def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "save_file", "write_file")
+    monkeypatch.setitem(tool_titles.RENAMED, "fetch_page", "read_web_page")
+    rules = WorkspacePermissions(
+        {"permissions": {"allow": ["save_file(docs/*)"], "deny": ["fetch_*"]}}, tmp_path
+    )
+
+    assert rules.decide("write_file", {"path": "docs/a.md"}) == ("allow", "save_file(docs/*)")
+    assert rules.decide("write_file", {"path": "src/a.py"}) is None
+    assert rules.decide("read_web_page", {"url": "https://x"}) == ("deny", "fetch_*")
+    assert rules.decide("read_file", {"path": "docs/a.md"}) is None
 
 
 def test_a_folders_env_reaches_scripts_only_once_accepted_and_as_plain_text(tmp_path: Path) -> None:

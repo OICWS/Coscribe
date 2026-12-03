@@ -40,6 +40,8 @@ from .tool_deferral import (
     DeferredToolMiddleware,
     build_search_tools_tool,
     build_use_tool_tool,
+    renamed_tools_in_reply,
+    renamed_tools_in_request,
 )
 from .turn_checks import repeat_note, turn_end
 
@@ -290,6 +292,12 @@ class _PatchModelCall(AgentMiddleware):
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
         return self._response(await handler(self._request(request)))
+
+
+def _old_tool_ids() -> _PatchModelCall:
+    """A tool's old id (decision 0063) reaches it whether tools are deferred or not; outside the
+    deferral middleware, which reads the names to choose what to proxy."""
+    return _PatchModelCall(renamed_tools_in_request, renamed_tools_in_reply)
 
 
 def model_calls_this_turn(messages: Sequence[Any]) -> int:
@@ -583,7 +591,7 @@ def build_langgraph_agent(
         middleware.append(clear_old_tool_results_middleware(auto_compact_tokens // 2))
 
     middleware += turn_end(open_tasks, tools, resolve_file)
-    middleware.append(_PatchModelCall(_every_call_answered))
+    middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]
 
     final_tools = list(tools)
     if defer_tools:

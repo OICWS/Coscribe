@@ -2,7 +2,15 @@ import importlib.util
 import re
 from pathlib import Path
 
-from coscribe.tool_titles import TOOL_TITLES, tool_title
+import pytest
+
+from coscribe import tool_titles
+from coscribe.tool_titles import (
+    TOOL_TITLES,
+    current_tool_name,
+    former_tool_names,
+    tool_title,
+)
 
 _SCRIPT = Path(__file__).parents[1] / "scripts" / "gen_tool_titles.py"
 
@@ -40,3 +48,24 @@ def test_an_unknown_tool_is_spelled_out_from_its_id() -> None:
     assert tool_title("gmail_search_messages") == "Gmail search messages"
     assert tool_title("edit_xlsx_cells") == "Edit Excel cells"
     assert tool_title("") == ""
+
+
+def test_an_old_id_stands_for_the_tool_it_was_renamed_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "read_xlsx")
+    monkeypatch.setitem(tool_titles.RENAMED, "sheet_reader", "read_sheet")
+    monkeypatch.setitem(tool_titles.RENAMED, "loop_a", "loop_b")
+    monkeypatch.setitem(tool_titles.RENAMED, "loop_b", "loop_a")
+
+    assert current_tool_name("sheet_reader") == "read_xlsx", "a renamed id follows every rename"
+    assert current_tool_name("read_xlsx") == "read_xlsx"
+    assert current_tool_name("gmail_search") == "gmail_search"
+    assert current_tool_name("loop_a") in {"loop_a", "loop_b"}, "a mistaken cycle ends"
+    assert sorted(former_tool_names("read_xlsx")) == ["read_sheet", "sheet_reader"]
+    assert former_tool_names("read_docx") == []
+    assert tool_title("sheet_reader") == "ReadSpreadsheet"
+
+
+def test_the_ui_titles_carry_old_ids_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    generator = _generator()
+    monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "read_xlsx")
+    assert '"read_sheet": "ReadSpreadsheet"' in generator.render()

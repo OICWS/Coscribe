@@ -17,7 +17,7 @@ branch or choice takes). Inputs (decision 0031): `input_values`, `input_value`, 
 `coscribe.workflow_spec`, not a submodule.
 
 ## Depends on
-No other coscribe package.
+`coscribe.tool_titles` (a tool's current id, for a workflow saved before a rename).
 
 ## Invariants
 - It imports no LangChain, no agent and no tool (import contract "A fixed workflow run never

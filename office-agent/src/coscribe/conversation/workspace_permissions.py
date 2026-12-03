@@ -17,6 +17,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal
 
+from ..tool_titles import former_tool_names
+
 FolderVerdict = Literal["deny", "ask", "allow"]
 _ORDER: tuple[FolderVerdict, ...] = ("deny", "ask", "allow")
 # The one argument a bracketed pattern is matched against. A call holding more than one of them
@@ -51,7 +53,8 @@ class _Rule:
     argument: str | None
 
     def matches(self, verdict: FolderVerdict, name: str, args: dict[str, Any], root: Path) -> bool:
-        if not fnmatchcase(name, self.tool):
+        # A rule written before a tool was renamed still reaches it (decision 0063).
+        if not any(fnmatchcase(each, self.tool) for each in (name, *former_tool_names(name))):
             return False
         if self.argument is None:
             return True

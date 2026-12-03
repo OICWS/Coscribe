@@ -115,9 +115,14 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 
 ## Open, smaller
 
-- **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). A tool's id
-  stays fixed; the title a person reads (PascalCase, in Claude Code's style) comes from one table,
-  `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table. Next, in order:
+- **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). The title a
+  person reads (PascalCase, in Claude Code's style) comes from one table,
+  `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
+  The ids move to those names too (decision 0063, #1207): an old id keeps working through
+  `RENAMED` (shipped, empty until the first rename). Next for #1207, one PR each: rename by
+  family; permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
+  CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
   shape: file, location, evidence, fix) that open the preview at the cited place; the final
   deliverables shown together at the end of a task; opening a search match at its location.

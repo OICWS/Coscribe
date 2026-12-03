@@ -72,3 +72,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0060](0060-a-question-card-waits-in-the-conversation-not-the-turn.md) | A question card waits in the conversation, not the turn (proposed) |
 | [0061](0061-versioned-azure-openai.md) | Custom providers can use versioned Azure OpenAI deployments (proposed) |
 | [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed) |
+| [0063](0063-tool-ids-move-to-claude-code-style-names.md) | Tool ids move to Claude Code style names, and an old id keeps working (proposed) |
