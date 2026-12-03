@@ -49,8 +49,8 @@ THEMES = {
     },
 }
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
-WIDTH, HEIGHT = 880, 300
-TILE_W, TILE_GAP, TILE_X, TILE_Y, TILE_H = 264, 16, 24, 90, 158
+WIDTH, HEIGHT = 1000, 300
+TILE_W, TILE_GAP, TILE_X, TILE_Y, TILE_H = 306, 15, 26, 90, 158
 
 
 def _value_width(value: str) -> int:
@@ -77,7 +77,7 @@ def render(data: dict[str, Any], theme: dict[str, str]) -> str:
         f'<path d="M46 50 l4 4 l8 -9" fill="none" stroke="{t["gold"]}" stroke-width="2.2" '
         'stroke-linecap="round" stroke-linejoin="round"/>',
         f'<text x="84" y="46" font-size="17" font-weight="650" fill="{t["fg"]}">'
-        "Office quality, measured</text>",
+        "Benchmark scorecard</text>",
         f'<text x="84" y="66" font-size="12.5" fill="{t["muted"]}">Public benchmarks, graded by '
         f"each benchmark’s own checker · {escape(data['model'])}</text>",
     ]
@@ -106,7 +106,7 @@ def render(data: dict[str, Any], theme: dict[str, str]) -> str:
             f"{escape(s['note'])}</text>",
         ]
     out += [
-        f'<text x="24" y="{HEIGHT - 26}" font-size="11.5" fill="{t["muted"]}">Dev tasks, the ones '
+        f'<text x="{TILE_X}" y="{HEIGHT - 26}" font-size="11.5" fill="{t["muted"]}">Dev tasks, the ones '
         "we tune against. The held-out tasks run once, when a version is frozen. Records: "
         "docs/scores</text>",
         "</svg>",
