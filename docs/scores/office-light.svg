@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="300" viewBox="0 0 880 300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Office benchmark scores">
+<rect x="1" y="1" width="878" height="298" rx="14" fill="#fcfcfb" stroke="#cfcac4"/>
+<rect x="7" y="7" width="866" height="286" rx="10" fill="none" stroke="#b8862b" stroke-opacity=".55"/>
+<circle cx="52" cy="50" r="19" fill="#f5efe2" stroke="#b8862b" stroke-width="1.5"/>
+<circle cx="52" cy="50" r="14" fill="none" stroke="#b8862b" stroke-dasharray="2 2"/>
+<path d="M46 50 l4 4 l8 -9" fill="none" stroke="#b8862b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="84" y="46" font-size="17" font-weight="650" fill="#201e1d">Office quality, measured</text>
+<text x="84" y="66" font-size="12.5" fill="#7d7979">Public benchmarks, graded by each benchmark’s own checker · DeepSeek V4.1 Flash, reasoning effort low</text>
+<rect x="24" y="90" width="264" height="158" rx="10" fill="#ffffff" stroke="#e4e2df"/>
+<text x="42" y="118" font-size="14" font-weight="650" fill="#201e1d">OfficeVal</text>
+<text x="270" y="118" font-size="11" text-anchor="end" fill="#7d7979">OmegaUse</text>
+<text x="42" y="166" font-size="38" font-weight="700" fill="#201e1d" letter-spacing="-0.5">0.66</text>
+<text x="132" y="166" font-size="13" fill="#4a4644">mean completion</text>
+<rect x="42" y="180" width="228" height="6" rx="3" fill="#ecebe8"/>
+<rect x="42" y="180" width="150" height="6" rx="3" fill="#2a78d6"/>
+<text x="42" y="210" font-size="12" fill="#4a4644">24 of 34 dev tasks · 2026-12-02</text>
+<text x="42" y="229" font-size="11.5" fill="#7d7979">9 picture-to-slide tasks and 032 left out</text>
+<rect x="304" y="90" width="264" height="158" rx="10" fill="#ffffff" stroke="#e4e2df"/>
+<text x="322" y="118" font-size="14" font-weight="650" fill="#201e1d">SpreadsheetBench</text>
+<text x="550" y="118" font-size="11" text-anchor="end" fill="#7d7979">Verified</text>
+<text x="322" y="166" font-size="38" font-weight="700" fill="#201e1d" letter-spacing="-0.5">85</text>
+<text x="378" y="166" font-size="13" fill="#4a4644">of 100 correct</text>
+<rect x="322" y="180" width="228" height="6" rx="3" fill="#ecebe8"/>
+<rect x="322" y="180" width="194" height="6" rx="3" fill="#2a78d6"/>
+<text x="322" y="210" font-size="12" fill="#4a4644">100 dev tasks, first attempt · 2026-11-28</text>
+<text x="322" y="229" font-size="11.5" fill="#7d7979">reruns after two fixes: about 90</text>
+<rect x="584" y="90" width="264" height="158" rx="10" fill="#ffffff" stroke="#e4e2df"/>
+<text x="602" y="118" font-size="14" font-weight="650" fill="#201e1d">DocOps</text>
+<text x="830" y="118" font-size="11" text-anchor="end" fill="#7d7979">Word · Excel · PPT · PDF</text>
+<text x="602" y="166" font-size="38" font-weight="700" fill="#201e1d" letter-spacing="-0.5">8</text>
+<text x="635" y="166" font-size="13" fill="#4a4644">of 10 pass</text>
+<rect x="602" y="180" width="228" height="6" rx="3" fill="#ecebe8"/>
+<rect x="602" y="180" width="182" height="6" rx="3" fill="#2a78d6"/>
+<text x="602" y="210" font-size="12" fill="#4a4644">10-task dev trial · 2026-12-02</text>
+<text x="602" y="229" font-size="11.5" fill="#7d7979">a pass needs every check to pass</text>
+<text x="24" y="274" font-size="11.5" fill="#7d7979">Dev tasks, the ones we tune against. The held-out tasks run once, when a version is frozen. Records: docs/scores</text>
+</svg>
