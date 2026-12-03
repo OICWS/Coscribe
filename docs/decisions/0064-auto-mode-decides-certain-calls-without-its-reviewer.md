@@ -28,14 +28,16 @@ task approves "auto", ahead of the reviewer. It decides only what is certain wit
 - **A command that would wreck the computer is refused** to the agent (`static_refuse`), with no
   reviewer and no card: formatting a drive, deleting a drive root or the profile, deleting
   shadow copies or backups, wiping free space, editing boot data or partitions, deleting
-  machine policy, excluding or disabling Defender. The person can run it themselves.
+  machine policy, excluding or disabling Defender. The person can run it themselves. Only the
+  program that runs counts, not its name as an argument (`type diskpart.txt`), since nothing
+  can overrule this refusal.
 - **What the reviewer would misjudge is shown to it**: an encoded PowerShell command is decoded
   (and refused if what it hides would wreck the computer), and a command that decodes text and
   runs it is flagged.
 - **A local edit goes to the reviewer** when it replaces the whole of a file the conversation
   found rather than wrote (`write_file`, `write_docx`, `write_pptx`, `write_pdf` with overwrite,
-  `copy_file` over a file), or writes a script file (`.bat`, `.ps1`, `.vbs`, `.js`, ...) that can
-  be run later. A file the conversation created itself stays its own to rewrite unreviewed; it
+  `copy_file` over a file), or writes or copies to a script file (`.bat`, `.ps1`, `.vbs`, `.js`, ...)
+  that can be run later. A file the conversation created itself stays its own to rewrite unreviewed; it
   becomes so when a write is approved for a path that had no file, so a write that fails claims
   nothing.
 

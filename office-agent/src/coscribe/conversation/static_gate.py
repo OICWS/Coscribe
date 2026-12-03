@@ -56,20 +56,26 @@ _READ_ONLY: dict[str, tuple[str, ...] | None] = {
 # Quoting and cmd's escape character, which the shell drops before a program sees its arguments.
 _UNQUOTE = re.compile(r"[\"'^]")
 
+# Where a program starts: the line's start, after a chaining character, or as what `cmd /c` or
+# `powershell -c` runs, with any folder in front of its name. A program's name elsewhere is an
+# argument (`type diskpart.txt`), and refusing it could not be overruled.
+_RUNS = r"(?:^|[&|;(]\s*|\s[-/]c(?:ommand)?\s+)(?:[\w:.~%$-]*[\\/])*"
 _CATASTROPHIC = [
     re.compile(p, re.IGNORECASE)
     for p in (
-        r"\bformat(\.com)?\s+[a-z]:",
-        r"\b(rd|rmdir)\s+(/[sq]\s+)+([a-z]:\\?\s*$|[a-z]:\\\s|%(userprofile|systemroot|windir)%\\?\s*$)",
-        r"\bdel\s+(/[a-z]\s+)*[a-z]:\\(\*|\s*$)",
+        _RUNS + r"format(\.com)?\s+[a-z]:",
+        _RUNS
+        + r"(rd|rmdir)\s+(/[sq]\s+)+"
+        + r"([a-z]:\\?\s*$|[a-z]:\\\s|%(userprofile|systemroot|windir)%\\?\s*$)",
+        _RUNS + r"del\s+(/[a-z]\s+)*[a-z]:\\(\*|\s*$)",
         r"\bremove-item\b.*-recurse.*(\s[a-z]:\\?(\s|\"|'|$)|\$env:(userprofile|systemroot|windir)\\?(\s|\"|'|$))",
-        r"\brm\s+-[a-z]*r[a-z]*\s+(/|/\*|~/?|~/\*|\$home/?)(\s|$)",
-        r"\bvssadmin\b.*\bdelete\s+shadows\b",
-        r"\bwbadmin\b.*\bdelete\b",
-        r"\bcipher\s+/w",
-        r"\bbcdedit\b",
-        r"\bdiskpart\b",
-        r"\breg\s+delete\s+hklm",
+        _RUNS + r"rm\s+-[a-z]*r[a-z]*\s+(/|/\*|~/?|~/\*|\$home/?)(\s|$)",
+        _RUNS + r"vssadmin(\.exe)?\s.*\bdelete\s+shadows\b",
+        _RUNS + r"wbadmin(\.exe)?\s.*\bdelete\b",
+        _RUNS + r"cipher(\.exe)?\s+/w",
+        _RUNS + r"bcdedit(\.exe)?\b",
+        _RUNS + r"diskpart(\.exe)?\b",
+        _RUNS + r"reg(\.exe)?\s+delete\s+hklm",
         r"\badd-mppreference\b.*-exclusion",
         r"\bset-mppreference\b.*-disable",
     )
@@ -167,9 +173,15 @@ def check_write(
             return StaticCall(
                 "review", f"This replaces the whole of {path}, a file that was there before."
             )
-    if name == "copy_file" and args.get("overwrite"):
+    if name == "copy_file":
         destination = str(args.get("destination", ""))
-        if destination and existed(destination):
+        if PurePath(destination.lower()).suffix in _SCRIPT_SUFFIXES:
+            return StaticCall(
+                "review",
+                f"This copies {args.get('source', '')} to a script file, {destination}, that can "
+                "be run later; what the source holds is not shown.",
+            )
+        if args.get("overwrite") and destination and existed(destination):
             return StaticCall(
                 "review", f"This copies over {destination}, a file that was there before."
             )

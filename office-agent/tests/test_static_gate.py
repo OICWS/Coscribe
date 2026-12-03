@@ -70,7 +70,12 @@ CATASTROPHIC = [
     'rd /s /q "%USERPROFILE%"',
     'format.com "D:" /q /y',
     "for^mat D: /q",
+    "cmd /c diskpart /s wipe.txt",
+    "C:\\Windows\\System32\\bcdedit.exe /delete {current}",
+    "dir & vssadmin delete shadows /all",
 ]
+# A wrecking program's name as an argument, not as what runs.
+NAMED_ONLY = ["type diskpart.txt", "findstr bcdedit notes.txt", "dir format_d.txt"]
 
 
 def _nothing(program: str) -> bool:
@@ -90,6 +95,12 @@ def test_a_command_that_only_reads_goes_ahead(line: str) -> None:
 def test_anything_more_is_left_to_the_reviewer(line: str) -> None:
     verdict = check_command(line, shadowed=_nothing)
     assert verdict is None or verdict.verdict == "review"
+
+
+@pytest.mark.parametrize("line", NAMED_ONLY)
+def test_a_wrecking_programs_name_as_an_argument_is_not_refused(line: str) -> None:
+    verdict = check_command(line, shadowed=_nothing)
+    assert verdict is None or verdict.verdict != "refuse"
 
 
 @pytest.mark.parametrize("line", CATASTROPHIC)
@@ -139,6 +150,7 @@ def test_decoding_and_running_text_is_flagged() -> None:
             True,
         ),
         ("copy_file", {"source": "a", "destination": "b.potx"}, {"b.potx"}, False),
+        ("copy_file", {"source": "payload.txt", "destination": "launch.bat"}, set(), True),
         ("edit_file", {"path": "notes.txt"}, {"notes.txt"}, False),
     ],
 )
