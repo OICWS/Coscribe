@@ -205,9 +205,14 @@ export function Tour() {
   }, []);
   useEffect(() => {
     if (index === null) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && finish(false);
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Captured first and stopped, so Escape leaves the tour without closing a Settings it did not open.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      finish(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [index, finish]);
 
   if (index === null || !stop) return null;
