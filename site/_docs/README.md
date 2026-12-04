@@ -9,11 +9,12 @@ language. The overview uses the titles and descriptions from its linked guides.
 
 ## Languages
 
-`i18n.toml` holds the frame's words per language and which languages are published. English
-(`content/en/`) is the reference: every page exists there first. A published language that lacks
-a page shows the English page with a notice, so a translation can land page by page. A page
-changed in English changes in every language that has it, in the same pull request. The Pages workflow builds it on every pull request that touches `site/`
-and publishes it from `main`.
+The website publishes English (`content/en/`) and Simplified Chinese (`content/zh/`), as set in
+`i18n.toml`. English is the reference. When a Chinese page is missing, its URL shows the English
+article with a notice. Update both versions in the same pull request. Other translations remain
+archived in source. Their former article URLs redirect to the corresponding English page and
+preserve the heading link. The Pages workflow builds on pull requests that touch `site/` and
+publishes from `main`.
 
 ```bash
 pip install "markdown-it-py==4.3.0"
@@ -42,5 +43,5 @@ the same pull request. Search `content/` for the label the UI shows.
   stable anchors in `GUIDE_STEPS`. Keep reference sections and links to the next guide separate
   from those steps.
 - Say only what the app does now; check it in the code or the running app, not in a log.
-- Bold that ends in punctuation (**Browse…**, **+**) must not be followed directly by a letter,
-  or Markdown leaves the asterisks in: Korean writes **Browse…** 버튼을, not a particle glued on.
+- Leave a space after bold UI labels that end in punctuation, such as **Browse…**, so Markdown
+  recognizes the closing marker.

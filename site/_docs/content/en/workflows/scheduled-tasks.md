@@ -48,6 +48,8 @@ If a run was due while Coscribe was closed, it runs once when Coscribe starts ag
 
 A task's page shows when it runs next, its recent runs and their status: **Running**, **Completed**, **Failed**, **Needs approval**, **Waiting** or **Stopped**. Open a run to see its conversation and its report. A run that needs approval waits there for you.
 
+**Scheduled** starts with the active workspace. Choose **All workspaces** to see tasks in other workspaces. In a run's **Files** panel, **This run** shows the files recorded as inputs, reads or outputs. These entries link to the original files and use your current folder permissions.
+
 - **Run now** starts a run at once, to try the task out.
 - The switch next to the status pauses the task, or resumes it.
 - The pencil renames the task or changes when it runs.

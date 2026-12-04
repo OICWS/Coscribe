@@ -9,6 +9,8 @@ description: 决定每个对话能碰到哪些文件夹、网站、密钥和脚�
 
 用输入框下方的工作区选择器。它列出你的工作区，并提供 **New workspace**。所有没有另选的对话都使用 **Default** 工作区。
 
+**Sessions** 默认显示当前工作区的对话。选择 **All workspaces** 可以浏览或搜索所有工作区的对话。
+
 ## 编辑工作区 {#edit-a-workspace}
 
 打开 **Settings › Workspaces**，在工作区的 **⋯** 菜单里选 **Edit**，或者用 **New** 新建一个。对话框里有名称、主 **Folder**（新文件、截图和产出放在这里），以及每一类访问范围各占一行。每一行显示当前的设置，点开是它自己的页面：
@@ -25,7 +27,7 @@ description: 决定每个对话能碰到哪些文件夹、网站、密钥和脚�
 
 - **None**：不能搜索网络、打开网页、下载或使用浏览器，脚本也不能联网。
 - **Listed sites**：只能打开、下载、在浏览器里使用列出的网站及其子域名。搜索仍然可用；脚本不能联网。
-- **Any site**：任何网站。把某个网站列出来，可以单独设定浏览器怎样使用它。
+- **Any site**：任何网站。把某个网站列出来，可以单独设定浏览器怎样使用它。要让隔离运行的脚本也能联网，请开启 **Scripts may reach the internet too**。
 
 ## 已允许的文件夹 {#allowed-folders}
 
@@ -37,4 +39,4 @@ Coscribe 在工作区主文件夹之外能用的所有文件夹，都保存在�
 
 ## 脚本和隔离 {#scripts-and-isolation}
 
-在 Windows 上，脚本在隔离中运行：只能用对话的文件夹，不能删除或重命名其中的文件，只有工作区的 **Sites** 设为 **Any site** 时才能上网。Coscribe 会检查一次隔离在你的电脑上是否可用。如果检查没通过，脚本会被关闭；**Scripts and commands** 页面上的 **Run scripts without isolation** 可以为这个工作区重新打开它，但要承担随之而来的风险。
+在 Windows 上，脚本在隔离中运行，只能用对话的文件夹，不能删除或重命名其中的文件。联网需要选择 **Any site**，并开启 **Scripts may reach the internet too**。Coscribe 会检查一次隔离在你的电脑上是否可用。如果检查没通过，脚本会被关闭；**Scripts and commands** 页面上的 **Run scripts without isolation** 可以为这个工作区重新打开它，但要承担随之而来的风险。

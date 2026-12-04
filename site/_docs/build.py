@@ -377,13 +377,6 @@ def language_menu(langs: dict, current: str, slug: str) -> str:
     items = []
     for code, w in langs.items():
         name = esc(w["name"])
-        if not w.get("published"):
-            soon = esc(langs[current]["coming_soon"])
-            items.append(
-                f'<span class="menu-item" role="menuitem" aria-disabled="true" lang="{w["html_lang"]}">'
-                f"<span></span><span><b>{name}</b><small>{soon}</small></span><span></span></span>"
-            )
-            continue
         here = code == current
         href = translated_url(slug, code)
         items.append(
@@ -450,7 +443,6 @@ def build_language(
                 [
                     (translated_url(page.slug, code), info["name"], code == lang)
                     for code, info in langs.items()
-                    if info.get("published")
                 ]
             ),
             "install_url": url(page.slug, "get-started/install"),
@@ -529,6 +521,25 @@ def build_language(
     return order
 
 
+def redirect_archived_locale(out: Path, code: str, pages: list[Page]) -> None:
+    for page in pages:
+        target = (
+            root(page.slug)
+            + f"../{REFERENCE}/"
+            + (f"{page.slug}/" if page.slug else "")
+        )
+        dest = out / code / page.slug / "index.html"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(
+            '<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="robots" content="noindex">'
+            f'<title>{esc(page.title)}</title><link rel="canonical" href="{esc(target)}">'
+            f"<script>location.replace({json.dumps(target)} + location.search + location.hash)</script>"
+            f'<p><a href="{esc(target)}">{esc(page.title)}</a></p></html>',
+            encoding="utf-8",
+        )
+
+
 def build(out: Path) -> int:
     langs = tomllib.loads((HERE / "i18n.toml").read_text(encoding="utf-8"))
     nav = tomllib.loads((HERE / "nav.toml").read_text(encoding="utf-8"))
@@ -541,14 +552,8 @@ def build(out: Path) -> int:
         raise BuildError("nav.toml topics must contain each sidebar group exactly once")
     topics = [[by_id[gid] for gid in ids] for ids in topic_ids]
     for code in CONTENT.iterdir():
-        if (
-            code.is_dir()
-            and code.name != "images"
-            and not langs.get(code.name, {}).get("published")
-        ):
-            raise BuildError(
-                f"content/{code.name}/ is not a published language in i18n.toml"
-            )
+        if code.is_dir() and code.name != "images" and code.name not in langs:
+            raise BuildError(f"content/{code.name}/ has no language in i18n.toml")
     missing = [k for k in langs[REFERENCE] if isinstance(langs[REFERENCE][k], str)]
     for code, w in langs.items():
         if w.get("published"):
@@ -571,11 +576,21 @@ def build(out: Path) -> int:
     if (CONTENT / "images").exists():
         shutil.copytree(CONTENT / "images", out / "images")
     count = 0
-    published = [code for code, w in langs.items() if w.get("published")]
+    published = {code: w for code, w in langs.items() if w.get("published")}
+    reference_pages = build_language(
+        out, REFERENCE, published, groups, topics, md, template
+    )
+    count += len(reference_pages)
     for code in published:
-        count += len(build_language(out, code, langs, groups, topics, md, template))
+        if code != REFERENCE:
+            count += len(
+                build_language(out, code, published, groups, topics, md, template)
+            )
+    for code in langs.keys() - published.keys():
+        if (CONTENT / code).is_dir():
+            redirect_archived_locale(out, code, reference_pages)
     redirect = (HERE / "redirect.html").read_text(encoding="utf-8")
-    choices = {code: langs[code]["html_lang"] for code in published}
+    choices = {code: info["html_lang"] for code, info in published.items()}
     (out / "index.html").write_text(
         redirect.replace("{{choices}}", json.dumps(choices)).replace(
             "{{links}}",

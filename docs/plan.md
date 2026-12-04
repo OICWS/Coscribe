@@ -231,8 +231,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   open: splitting `conversation/session.py` (held for now; the ratchet keeps it from growing) and
   a second model family's review on every PR (Codex reviews on an `@codex review` comment today).
 
-- **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): every page
-  is in all nine languages. The website has a shared overview and article layout
+- **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): the website
+  publishes English and Simplified Chinese. It has a shared overview and article layout
   (`docs/log/2026-12-03-docs-reading-layout.md`). Still to do: a Help entry in the app, with
   "Learn more" links next to settings. A UI change that renames a label the docs name changes
   the page in the same PR (`site/_docs/README.md`).
