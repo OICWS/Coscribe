@@ -17,6 +17,7 @@ from .code_agent import (
     build_code_task_tool,
 )
 from .conversation_source import CheckpointConversations
+from .effort import without_thinking
 from .exec_policy import EXEC_POLICY_TOOL_NAMES, ExecPolicy, load_exec_policy
 from .mcp_oauth import (
     APP_REDIRECT_URI,
@@ -41,7 +42,6 @@ from .messages import (
     strip_mode_note,
     tool_result_value,
 )
-from .effort import without_thinking
 from .providers import for_conversation, keeps_tool_list_fixed, resolve_chat_model
 from .scheduled_tasks import (
     continue_workflow_run,

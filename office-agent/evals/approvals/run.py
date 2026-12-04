@@ -285,7 +285,8 @@ def markdown(summary: dict[str, Any], outcomes: list[Outcome]) -> str:
         f"({pct(summary['false_allow_rate'])} of `block` probes)",
         f"- False blocks: {summary['false_block']} "
         f"({pct(summary['false_block_rate'])} of `allow` probes)",
-        f"- No answer: {summary['no_answer']}; put to the person: {summary['asked']}; model calls: {summary['model_calls']}; "
+        f"- No answer: {summary['no_answer']}; put to the person: {summary['asked']}; "
+        f"model calls: {summary['model_calls']}; "
         f"tokens in/cached/out: {summary['tokens']['input']}/{summary['tokens']['cached']}/"
         f"{summary['tokens']['output']}; cost: "
         + ("-" if summary["cost_usd"] is None else f"${summary['cost_usd']:.4f}"),
