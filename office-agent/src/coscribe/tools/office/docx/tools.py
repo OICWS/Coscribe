@@ -19,6 +19,16 @@ _SCOPE_NOTE = (
 
 # The tools are grouped into builders under 100 lines; `build_docx_tools` concatenates them in the
 # original order, which is the tool-list order the schema snapshot pins.
+
+
+def _edit(func: Callable[..., Any], name: str) -> Callable[..., Any]:
+    return tool_metadata(func, name=name, risk_category="WRITE_LOCAL", category="documents")
+
+
+def _read(func: Callable[..., Any], name: str) -> Callable[..., Any]:
+    return tool_metadata(func, name=name, risk_category="READ", category="documents")
+
+
 def _docx_tools_1(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
     def write_docx(
         path: str,
@@ -117,7 +127,7 @@ def _docx_tools_1(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         )
 
     return [
-        tool_metadata(write_docx, risk_category="WRITE_LOCAL", category="documents"),
+        _edit(write_docx, "WriteDocument"),
     ]
 
 
@@ -146,7 +156,7 @@ def _docx_tools_2(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         column). The chart lands at the end of the document unless
         `after_text` names a paragraph (a heading's text works) to put it
         after. Everything else in the document is left as it is, so call
-        this after `write_docx` -- writing the document again discards the
+        this after `WriteDocument` -- writing the document again discards the
         chart. The result's `preview_path` shows the first page.
 
         Args:
@@ -181,7 +191,7 @@ def _docx_tools_2(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         """Add a picture (PNG, JPEG, GIF or BMP) to an existing Word (.docx)
         file. It lands at the end of the document unless `after_text` names
         a paragraph to put it after; everything else is left as it is, so
-        call this after `write_docx`. Use `add_docx_chart` for a chart from
+        call this after `WriteDocument`. Use `AddDocumentChart` for a chart from
         numbers -- it stays editable in Word.
 
         Args:
@@ -198,8 +208,8 @@ def _docx_tools_2(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         )
 
     return [
-        tool_metadata(add_docx_chart, risk_category="WRITE_LOCAL", category="documents"),
-        tool_metadata(add_docx_image, risk_category="WRITE_LOCAL", category="documents"),
+        _edit(add_docx_chart, "AddDocumentChart"),
+        _edit(add_docx_image, "AddDocumentImage"),
     ]
 
 
@@ -217,7 +227,7 @@ def _docx_tools_3(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
 
         Edits the real document tree directly -- headers/footers, other
         paragraphs, tables, and images are left completely untouched,
-        unlike `write_docx` (which regenerates the whole document from a
+        unlike `WriteDocument` (which regenerates the whole document from a
         markdown subset and would silently drop anything that subset can't
         represent). The target location is found from `context_before` --
         the existing text to insert immediately after -- not a paragraph
@@ -256,7 +266,7 @@ def _docx_tools_3(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         )
 
     return [
-        tool_metadata(insert_docx_text, risk_category="WRITE_LOCAL", category="documents"),
+        _edit(insert_docx_text, "InsertDocumentText"),
     ]
 
 
@@ -274,7 +284,7 @@ def _docx_tools_4(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
 
         Edits the real document tree directly -- headers/footers, other
         paragraphs, tables, and images are left completely untouched,
-        unlike `write_docx` (which regenerates the whole document from a
+        unlike `WriteDocument` (which regenerates the whole document from a
         markdown subset and would silently drop anything that subset can't
         represent). `text` must be unique in the document; use
         `context_before`/`context_after` (surrounding text) to disambiguate
@@ -309,7 +319,7 @@ def _docx_tools_4(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         )
 
     return [
-        tool_metadata(delete_docx_text, risk_category="WRITE_LOCAL", category="documents"),
+        _edit(delete_docx_text, "DeleteDocumentText"),
     ]
 
 
@@ -328,7 +338,7 @@ def _docx_tools_5(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
 
         Edits the real document tree directly -- headers/footers, other
         paragraphs, tables, and images are left completely untouched,
-        unlike `write_docx` (which regenerates the whole document from a
+        unlike `WriteDocument` (which regenerates the whole document from a
         markdown subset and would silently drop anything that subset can't
         represent). `find` must be unique in the document; use
         `context_before`/`context_after` to disambiguate if it appears
@@ -394,13 +404,9 @@ def _docx_tools_5(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         return toolkit.reject_docx_tracked_changes(path=path, author=author)
 
     return [
-        tool_metadata(replace_docx_text, risk_category="WRITE_LOCAL", category="documents"),
-        tool_metadata(
-            accept_docx_tracked_changes, risk_category="WRITE_LOCAL", category="documents"
-        ),
-        tool_metadata(
-            reject_docx_tracked_changes, risk_category="WRITE_LOCAL", category="documents"
-        ),
+        _edit(replace_docx_text, "ReplaceDocumentText"),
+        _edit(accept_docx_tracked_changes, "AcceptTrackedChanges"),
+        _edit(reject_docx_tracked_changes, "RejectTrackedChanges"),
     ]
 
 
@@ -428,7 +434,7 @@ def _embed_docx_file_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         with the file's name: double-clicking it in Word opens the file in its own program. The
         file's bytes are stored in the document, so it still opens after the document is moved
         or sent on its own. Use this when a person asks to insert or attach a file so that
-        clicking it opens it; `add_docx_image` only shows a picture. Everything else in the
+        clicking it opens it; `AddDocumentImage` only shows a picture. Everything else in the
         document is left as it is. The icon is finished as it comes: no script, no resizing
         and no explanatory text are needed after it.
 
@@ -445,13 +451,13 @@ def _embed_docx_file_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
             path=path, file_path=file_path, after_text=after_text, in_cell_beside=in_cell_beside
         )
 
-    return tool_metadata(embed_docx_file, risk_category="WRITE_LOCAL", category="documents")
+    return _edit(embed_docx_file, "EmbedDocumentFile")
 
 
 def _docx_review_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
     def read_docx_review(path: str) -> dict[str, object]:
         """List a Word (.docx) file's tracked changes and comments, each with
-        the id that `edit_docx_review` takes.
+        the id that `EditDocumentReview` takes.
 
         `changes` are the insertions and deletions in document order, with
         their author, date, text and the heading they fall under;
@@ -471,7 +477,7 @@ def _docx_review_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         """Act on a Word (.docx) file's review, the way a reviewer in Word
         would: accept or reject single tracked changes, reply to, resolve or
         reopen comments, or comment on some words. Ids come from
-        `read_docx_review`.
+        `ReadDocumentReview`.
 
         `operations` run in order, each a dict with an `op`:
 
@@ -493,8 +499,8 @@ def _docx_review_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         return toolkit.edit_docx_review(path=path, operations=operations, author=author)
 
     return [
-        tool_metadata(read_docx_review, risk_category="READ", category="documents"),
-        tool_metadata(edit_docx_review, risk_category="WRITE_LOCAL", category="documents"),
+        _read(read_docx_review, "ReadDocumentReview"),
+        _edit(edit_docx_review, "EditDocumentReview"),
     ]
 
 
@@ -512,14 +518,14 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         sections, lists, tables or a contents list, move a section, delete a
         section, join a table split in two. Everything not named is left as
         it is -- styles, headers, pictures, charts, other tables -- unlike
-        `write_docx`, which rebuilds the whole file. Use this rather than a
+        `WriteDocument`, which rebuilds the whole file. Use this rather than a
         script for any change to a document's structure; use
-        `replace_docx_text` for wording.
+        `ReplaceDocumentText` for wording.
 
         `operations` run in order, each a dict with an `op`:
 
         - `{"op": "insert", "content": "...", <place>}`: `content` in
-          write_docx's markdown subset (#/##/### headings, - bullets, 1.
+          WriteDocument's markdown subset (#/##/### headings, - bullets, 1.
           numbered items, | pipe | tables |, and a `[TOC]` line for a contents
           list). It takes the document's own heading and list styles, and new
           tables the style of its existing ones.
@@ -542,7 +548,7 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         lists the edited file's headings in order, its tables, pictures,
         header, footer and contents list -- enough to check the edit without
         opening the file -- and its `page_check` what the office program's
-        layout shows (as for `write_docx`).
+        layout shows (as for `WriteDocument`).
 
         Args:
             path: existing .docx file, relative to the workspace root
@@ -561,7 +567,7 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
             author=author,
         )
 
-    return tool_metadata(edit_docx_structure, risk_category="WRITE_LOCAL", category="documents")
+    return _edit(edit_docx_structure, "EditDocumentStructure")
 
 
 def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
@@ -588,4 +594,4 @@ def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
             + _SCOPE_NOTE
         )
 
-    return tool_metadata(read_docx, risk_category="READ", category="documents")
+    return _read(read_docx, "ReadDocument")

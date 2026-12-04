@@ -131,7 +131,7 @@ def _written_whole(call: dict[str, Any], metadata: ToolMetadata | None) -> list[
 
 
 def _writes_whole(name: str) -> bool:
-    # By the title, which the id is moving to (decision 0063): `write_docx` and `WriteDocument`.
+    # By the title, which the id is moving to (decision 0063): `WriteDocument` and `WriteDocument`.
     return tool_title(name).startswith(("Write", "Build"))
 
 

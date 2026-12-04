@@ -665,7 +665,7 @@ async def test_deepseek_binds_every_built_in_tool_from_the_first_request(
     uncached -- 22-56% of a long task's cost."""
     tools = await _first_request_tools(tmp_path, monkeypatch, "deepseek:deepseek-flash", [])
 
-    assert {"write_pptx", "add_pptx_chart", "run_python_script", "write_docx"} <= set(tools)
+    assert {"write_pptx", "add_pptx_chart", "run_python_script", "WriteDocument"} <= set(tools)
     assert SEARCH_TOOLS_NAME not in tools
 
 

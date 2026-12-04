@@ -422,7 +422,7 @@ describe("currentWorkflowDrafts", () => {
 describe("summarizeItem for the file tools", () => {
   it("reads as one human line", () => {
     expect(summarizeItem(tool("Read", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
-    expect(summarizeItem(tool("write_docx", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");
+    expect(summarizeItem(tool("WriteDocument", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");
     expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
   });
 
@@ -438,6 +438,15 @@ describe("summarizeItem for the file tools", () => {
     expect(activityOf(tool("Write"))).toBe("Writing");
     expect(activityOf(tool("MultiEdit"))).toBe("Editing");
     expect(summarizeItem(tool("DeleteFile", { arguments: { path: "old.txt" } }))).toBe("Deleted old.txt");
+  });
+
+  it("reads a Word tool's kind from its PascalCase id", () => {
+    expect(activityOf(tool("WriteDocument"))).toBe("Writing");
+    expect(activityOf(tool("ReadDocument"))).toBe("Reading");
+    expect(activityOf(tool("ReadDocumentReview"))).toBe("Reading");
+    expect(activityOf(tool("ReplaceDocumentText"))).toBe("Editing");
+    expect(activityOf(tool("AcceptTrackedChanges"))).toBe("Editing");
+    expect(activityOf(tool("DeleteFile"))).toBe("Working");
   });
 
   it("lists the workspace itself without a name", () => {

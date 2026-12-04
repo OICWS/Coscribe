@@ -15,7 +15,7 @@ touched, repack on save, plus zip-bomb/zip-slip protection, auto-repair,
 and versioned `.bak` files). Adopting that whole system would mean running
 a second, parallel document-lifecycle architecture alongside coscribe's
 own (`python-docx`'s own open/mutate-in-memory/`save()`, which
-`write_docx` already uses) -- out of scope for what this vendoring is for.
+`WriteDocument` already uses) -- out of scope for what this vendoring is for.
 
 `tracks.py` (the `TracksMixin` class) is the one piece worth taking as-is:
 real, hard-won track-changes logic --- cascading context-anchored fuzzy
@@ -42,7 +42,7 @@ written as bound methods, so they're copied verbatim as plain functions
 into `_constants.py` and bound via `staticmethod()` in the adapter --
 proven collision-avoidance logic (`_next_markup_id` in particular checks
 six different markup-id namespaces, not just ins/del, to stay safe if the
-document already has coscribe's own comment anchors from `write_docx`),
+document already has coscribe's own comment anchors from `WriteDocument`),
 not reinvented.
 
 ## What was changed

@@ -1,14 +1,14 @@
 ---
 name: Word Documents
-description: When and how to use write_docx's table-of-contents, comments, tracked-changes, and template features -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes; other documents are Docs.
+description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes; other documents are Docs.
 ---
-Deeper guidance for `write_docx`/`read_docx` -- on top of what's already in
+Deeper guidance for `WriteDocument`/`ReadDocument` -- on top of what's already in
 your base instructions (the markdown subset, and the "no partial editing,
 rewrite the whole content and overwrite=True" rule).
 
 ## A new document
 
-Without `template_path`, `write_docx` lays the document out itself: fonts
+Without `template_path`, `WriteDocument` lays the document out itself: fonts
 for the document's language, heading styles, A4, page numbers, and tables
 with a shaded header row; a last row whose first cell is "Total" or "合计" is
 set bold. Pass `language` as the language the person wants the document in
@@ -36,8 +36,8 @@ it page by page again and again, and do not patch the .docx with a script to pol
 ## Changing an existing document's structure
 
 To add a section, a list, a table or a contents list to a user's document,
-move a section or delete one, use `edit_docx_structure` -- one call with a
-list of operations -- not a script and not `write_docx` (which would rebuild
+move a section or delete one, use `EditDocumentStructure` -- one call with a
+list of operations -- not a script and not `WriteDocument` (which would rebuild
 the file and lose what the markdown subset can't hold). For example, a
 contents list after the introduction and a section moved to the front:
 
@@ -48,13 +48,13 @@ contents list after the introduction and a section moved to the front:
 `output_path` when the user wants a new file. Everything the operations
 don't name is kept as it is, and the result's `document` lists the new
 headings, tables, pictures, header and footer: check the edit there, not
-with a script. Before editing, `read_docx(path, view="structure")` shows each
+with a script. Before editing, `ReadDocument(path, view="structure")` shows each
 block's style, the tables with their styles, the pictures, and the header
-and footer -- what the markdown view leaves out -- without a script. Use `replace_docx_text` and
+and footer -- what the markdown view leaves out -- without a script. Use `ReplaceDocumentText` and
 friends for wording inside paragraphs.
 
 A table that should read as one but shows as two (one floats beside a picture, or two tables sit
-back to back) is two tables in the file, not a page-break problem: `read_docx` says where one
+back to back) is two tables in the file, not a page-break problem: `ReadDocument` says where one
 follows another, and the `join_tables` operation makes them one table with both tables' columns.
 
 ## Table of contents
@@ -99,7 +99,7 @@ documents and Word review workflows expect the right one.
 
 To review a document that already has changes or comments -- accept or
 reject a change, answer or resolve a comment, comment on some words -- use
-`read_docx_review` for the ids, then `edit_docx_review`, rather than a script.
+`ReadDocumentReview` for the ids, then `EditDocumentReview`, rather than a script.
 
 ## Templates
 
@@ -113,18 +113,18 @@ aren't supported.
 
 ## Charts and pictures
 
-`write_docx` has no syntax for them. Write the document first, then call
-`add_docx_chart(path, chart_type, data, title=..., after_text="<heading>")`
+`WriteDocument` has no syntax for them. Write the document first, then call
+`AddDocumentChart(path, chart_type, data, title=..., after_text="<heading>")`
 for a bar/line/pie chart from a pipe-table -- it is a native Word chart, so
 the reader can edit its data, and it needs no plotting library. Use
-`add_docx_image` for an existing PNG/JPEG. Both put the item after the
+`AddDocumentImage` for an existing PNG/JPEG. Both put the item after the
 paragraph named by `after_text` (or at the end) and leave the rest of the
-file alone. Writing the document again with `write_docx` discards them, so
-make text changes with `replace_docx_text`/`insert_docx_text` afterwards.
+file alone. Writing the document again with `WriteDocument` discards them, so
+make text changes with `ReplaceDocumentText`/`InsertDocumentText` afterwards.
 Give a caption when the text refers to the figure.
 
 When the person wants a file (a deck, a workbook, a PDF) inserted so that clicking it opens it,
-use `embed_docx_file`: the file goes inside the document as an icon with its name, and opens in
+use `EmbedDocumentFile`: the file goes inside the document as an icon with its name, and opens in
 its own program from Word. For a form's blank answer cell, `in_cell_beside="<the label>"` puts
 it in the cell beside that label. Don't add a picture of the file's first page, a link to a path
 on this computer or a note saying where the file is instead; keep the file's own name.

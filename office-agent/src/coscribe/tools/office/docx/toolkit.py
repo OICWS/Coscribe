@@ -49,8 +49,8 @@ def _title_first_heading(document: Any, written: Any) -> None:
 
 
 def docx_from_markdown(content: str) -> bytes:
-    """A Word file made of `content` (the markdown subset `write_docx` takes) in the house style, as
-    bytes and without touching the workspace: for an export."""
+    """A Word file made of `content` (the markdown subset `WriteDocument` takes) in the house
+    style, as bytes and without touching the workspace: for an export."""
     import io
 
     from docx import Document
@@ -83,7 +83,7 @@ class DocxToolkit(WorkspaceToolkit):
         if view != "text":
             raise ValueError('view is "text" or "structure"')
         with file_path.open("rb") as docx_file:
-            # A document's title reads back as `#`, the way write_docx takes it.
+            # A document's title reads back as `#`, the way WriteDocument takes it.
             # A picture becomes a short marker: inline as base64 it can fill most of the read
             # and push the notes at the end past where the model stops reading.
             html = mammoth.convert_to_html(
@@ -104,7 +104,7 @@ class DocxToolkit(WorkspaceToolkit):
             starts = "; ".join(f'"{start}"' for start in pieces)
             text += (
                 f"\n\nA table follows the table above it directly (the one starting {starts}): "
-                "if they are one table shown in two pieces, edit_docx_structure's join_tables "
+                "if they are one table shown in two pieces, EditDocumentStructure's join_tables "
                 "joins them, keeping both tables' columns and what their cells hold."
             )
         return text
@@ -152,7 +152,7 @@ class DocxToolkit(WorkspaceToolkit):
         for index, (paragraph_element, _) in enumerate(pending_comments):
             _new_comment_anchor(paragraph_element, str(index))
 
-        assert_wml_valid(document.element, "write_docx")
+        assert_wml_valid(document.element, "WriteDocument")
         document.save(str(file_path))
 
         if pending_comments:
@@ -218,7 +218,7 @@ class DocxToolkit(WorkspaceToolkit):
         ids = [int(v) for e in document.element.iter() if (v := e.get(qn("w:id"), "")).isdigit()]
         change_ids = _ChangeIdCounter(max(ids, default=0) + 1)
         done = apply_operations(document, operations, author if track_changes else None, change_ids)
-        assert_wml_valid(document.element, "edit_docx_structure")
+        assert_wml_valid(document.element, "EditDocumentStructure")
         document.save(str(target))
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(target, self._state_dir, check)
@@ -254,7 +254,7 @@ class DocxToolkit(WorkspaceToolkit):
             raise ValueError(
                 f"Unknown chart_type {chart_type!r}. Use one of: {', '.join(sorted(CHART_TYPES))}"
             )
-        categories, series = parse_chart_table(data, "add_docx_chart")
+        categories, series = parse_chart_table(data, "AddDocumentChart")
         if chart_type == "pie" and len(series) > 1:
             raise ValueError("pie charts take exactly one data column plus the category column")
 

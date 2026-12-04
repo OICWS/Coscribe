@@ -71,7 +71,7 @@ function StepIcon({ step, className }: { step: WorkflowStep; className: string }
   if (step.kind === "loop") return <LoopIcon className={className} />;
   if (step.kind === "parallel") return <ParallelIcon className={className} />;
   if (step.tool.startsWith("search")) return <SearchIcon className={className} />;
-  if (/^(write|edit|fill|add|format)_|^(Write|Edit|MultiEdit)$/.test(step.tool)) return <FileTextIcon className={className} />;
+  if (/^(write|edit|fill|add|format)_|^(Write|Edit|MultiEdit|Add|Insert|Replace|Format)([A-Z]|$)/.test(step.tool)) return <FileTextIcon className={className} />;
   return <ToolIcon className={className} />;
 }
 

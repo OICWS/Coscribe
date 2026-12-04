@@ -1,4 +1,4 @@
-write_docx
+WriteDocument
 found through search_tools
 WRITE_LOCAL | documents
 parameters: change_author?:string, comment_author?:string, content:string, language?:string, orientation?:string, overwrite?:boolean, page_size?:string, path:string, template_path?:string, track_changes?:boolean

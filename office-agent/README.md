@@ -626,16 +626,16 @@ where to read more.
     coscribe to read the sources again (the Dashboard skill).
   - `look_at_page` lets coscribe see a Design or Dashboard as the app draws it, with a report of
     what a look catches.
-- **Office files the person brings** are read with `read_docx`, `read_xlsx`, `read_pptx` and
-  `read_pdf`, and changed with the format's own tools: Word through `write_docx`,
-  `edit_docx_structure` and the review tools (tracked changes, comments; the Word skill), Excel
+- **Office files the person brings** are read with `ReadDocument`, `read_xlsx`, `read_pptx` and
+  `read_pdf`, and changed with the format's own tools: Word through `WriteDocument`,
+  `EditDocumentStructure` and the review tools (tracked changes, comments; the Word skill), Excel
   through `write_xlsx_cells` and `modify_xlsx` with formulas computed by IronCalc (decision 0011;
   the Excel skill), PowerPoint through `write_pptx` and the template and shape tools for the
   person's own template (the PPTX Slides skill; the PPTX Editing skill for changing slides,
   shapes, pictures, tables and theme colors in place). They are shown, not owned: the Word panel is frozen
   and an Excel file is not an artifact (decisions 0025, 0027).
 - **Chinese, Japanese and Korean text.** A Word file coscribe writes is marked in its language
-  (`write_docx` takes it, or guesses it from the text), and Word and PowerPoint files take one
+  (`WriteDocument` takes it, or guesses it from the text), and Word and PowerPoint files take one
   East Asian face for body, headings, tables and punctuation, named as Word expects it
   (`tools/office/docx/_style.py`, `apply_cjk_font_fix`).
 - **Previews and conversion** use the Microsoft Office or WPS on the machine through COM; a PDF
@@ -1000,7 +1000,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   to check a result against what was actually asked, before the Coordinator
   finalizes or acts on it. Unlike `spawn_agent`, the Reviewer isn't given a
   free tool whitelist -- it always gets the same fixed, read-only toolset
-  (`read_docx`/`read_pdf`/`search_pdf`/`read_xlsx`/`read_pptx` today, every
+  (`ReadDocument`/`read_pdf`/`search_pdf`/`read_xlsx`/`read_pptx` today, every
   tool with `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
   trusting the Coordinator's own summary. Passing `preview_name` (a write
@@ -1425,7 +1425,7 @@ The **+** button next to the message box opens three things:
   documents, data or other, by extension; a pasted picture in `screenshots/`, named by
   date and time; capped at 25MB, name collisions auto-renamed rather than overwritten;
   decision 0044) and referenced by path in your
-  message, so the Coordinator reaches for `read_docx`/`read_pdf`/
+  message, so the Coordinator reaches for `ReadDocument`/`read_pdf`/
   `Read` on it like any other workspace file -- both kinds show up
   as removable chips above the message box while queued.
 - **Add connectors** -- a small curated catalog (`office365`; Slack is

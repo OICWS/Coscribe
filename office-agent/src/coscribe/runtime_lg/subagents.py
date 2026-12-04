@@ -578,7 +578,11 @@ def _is_evidence(name: str) -> bool:
     name = current_tool_name(name)
     if name in _EVIDENCE_EXCLUDED:
         return False
-    return name in _EVIDENCE_EXTRA or name.startswith(("read_", "search_", "run_"))
+    return (
+        name in _EVIDENCE_EXTRA
+        or name.startswith(("read_", "search_", "run_"))
+        or re.match(r"(Read|Search)[A-Z]", name) is not None
+    )
 
 
 def evidence_log(messages: Sequence[Any]) -> str:

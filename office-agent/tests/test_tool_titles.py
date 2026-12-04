@@ -61,7 +61,7 @@ def test_an_old_id_stands_for_the_tool_it_was_renamed_to(monkeypatch: pytest.Mon
     assert current_tool_name("gmail_search") == "gmail_search"
     assert current_tool_name("loop_a") in {"loop_a", "loop_b"}, "a mistaken cycle ends"
     assert sorted(former_tool_names("read_xlsx")) == ["read_sheet", "sheet_reader"]
-    assert former_tool_names("read_docx") == []
+    assert former_tool_names("read_pdf") == []
     assert tool_title("sheet_reader") == "ReadSpreadsheet"
 
 

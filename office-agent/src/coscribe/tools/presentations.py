@@ -46,7 +46,7 @@ has broken on less exotic type hints than that (see the
 ``Optional[int]``/``Optional[str]`` comments below and in
 ``office/xlsx``).
 
-``add_pptx_image``/``set_pptx_notes`` and ``write_pptx``'s/``write_docx``'s
+``add_pptx_image``/``set_pptx_notes`` and ``write_pptx``'s/``WriteDocument``'s
 ``template_path`` are all pure high-level python-pptx/python-docx API calls,
 no raw XML. ``set_pptx_transition`` and ``add_pptx_animation`` are not --
 python-pptx has no transition or animation API at all, so both hand-build

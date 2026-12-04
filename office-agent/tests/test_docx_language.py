@@ -77,7 +77,7 @@ def test_a_latin_document_keeps_its_east_asian_settings_and_proofs_in_its_langua
 
 def test_the_write_tool_hands_its_language_on(tmp_path: Path) -> None:
     (write_docx,) = (
-        tool for tool in build_docx_tools(DocxToolkit(tmp_path)) if tool.__name__ == "write_docx"
+        tool for tool in build_docx_tools(DocxToolkit(tmp_path)) if tool.__name__ == "WriteDocument"
     )
     assert inspect.signature(write_docx).parameters["language"].default == ""
 

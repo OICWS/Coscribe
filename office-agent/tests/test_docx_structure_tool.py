@@ -1,4 +1,4 @@
-"""edit_docx_structure: structural edits to an existing Word file, everything else untouched."""
+"""EditDocumentStructure: structural edits to an existing Word file, everything else untouched."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _HANDBOOK = (
 
 def _tools(root: Path) -> dict[str, Any]:
     tools = {tool.__name__: tool for tool in build_document_tools(root)}  # type: ignore[attr-defined]
-    tools["write_docx"](path="h.docx", content=_HANDBOOK)
+    tools["WriteDocument"](path="h.docx", content=_HANDBOOK)
     return tools
 
 
@@ -34,7 +34,7 @@ def _outline(path: Path) -> list[tuple[str, str]]:
 def test_insert_after_a_section_uses_the_documents_styles(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
 
-    result = tools["edit_docx_structure"](
+    result = tools["EditDocumentStructure"](
         path="h.docx",
         operations=[
             {
@@ -59,7 +59,7 @@ def test_a_section_moves_with_its_subsections_and_the_rest_stays(tmp_path: Path)
     tools = _tools(tmp_path)
     before = _outline(tmp_path / "h.docx")
 
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="h.docx",
         operations=[{"op": "move_section", "section": "Working hours", "after_section": "Safety"}],
     )
@@ -74,7 +74,7 @@ def test_a_section_moves_with_its_subsections_and_the_rest_stays(tmp_path: Path)
 def test_delete_section_removes_the_heading_and_everything_under_it(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
 
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="h.docx", operations=[{"op": "delete_section", "section": "Working hours"}]
     )
 
@@ -86,7 +86,7 @@ def test_delete_section_removes_the_heading_and_everything_under_it(tmp_path: Pa
 def test_a_contents_list_names_every_heading_once_under_its_title(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
 
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="h.docx",
         operations=[
             {"op": "insert", "after": "This handbook", "content": "# Contents\n\n[TOC]"},
@@ -102,9 +102,9 @@ def test_a_contents_list_names_every_heading_once_under_its_title(tmp_path: Path
 
 def test_tracked_insert_and_delete_use_ids_above_the_documents_own(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
-    tools["replace_docx_text"](path="h.docx", find="day one", replace="the first day")
+    tools["ReplaceDocumentText"](path="h.docx", find="day one", replace="the first day")
 
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="h.docx",
         track_changes=True,
         operations=[
@@ -136,7 +136,7 @@ def test_a_bad_operation_saves_nothing(
     original = (tmp_path / "h.docx").read_bytes()
 
     with pytest.raises(ValueError, match=message):
-        tools["edit_docx_structure"](
+        tools["EditDocumentStructure"](
             path="h.docx",
             operations=[{"op": "delete_section", "section": "Contacts"}, operation],
         )
@@ -148,13 +148,13 @@ def test_tracking_refuses_a_move_and_a_tables_deletion(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
 
     with pytest.raises(ValueError, match="can't be tracked"):
-        tools["edit_docx_structure"](
+        tools["EditDocumentStructure"](
             path="h.docx",
             track_changes=True,
             operations=[{"op": "move_section", "section": "Safety", "before": "Onboarding"}],
         )
     with pytest.raises(ValueError, match="holds a table"):
-        tools["edit_docx_structure"](
+        tools["EditDocumentStructure"](
             path="h.docx",
             track_changes=True,
             operations=[{"op": "delete_section", "section": "Contacts"}],
@@ -168,7 +168,7 @@ def test_output_path_leaves_the_original_and_new_tables_match_its_style(tmp_path
     document.save(str(tmp_path / "h.docx"))
     original = (tmp_path / "h.docx").read_bytes()
 
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="h.docx",
         output_path="h2.docx",
         operations=[
@@ -182,7 +182,7 @@ def test_output_path_leaves_the_original_and_new_tables_match_its_style(tmp_path
     (new,) = [t for t in tables if t.rows[0].cells[0].text == "A"]
     assert not any(run.bold for cell in new.rows[0].cells for run in cell.paragraphs[0].runs)
     with pytest.raises(FileExistsError):
-        tools["edit_docx_structure"](
+        tools["EditDocumentStructure"](
             path="h.docx",
             output_path="h2.docx",
             operations=[{"op": "delete_section", "section": "Safety"}],
@@ -195,12 +195,12 @@ def test_the_structure_view_shows_what_the_markdown_leaves_out(tmp_path: Path) -
     document.sections[0].header.paragraphs[0].text = "Acme Ltd"
     document.add_paragraph().add_run().add_picture(str(_png(tmp_path)))
     document.save(str(tmp_path / "h.docx"))
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="h.docx",
         operations=[{"op": "insert", "after": "This handbook", "content": "# Contents\n\n[TOC]"}],
     )
 
-    view, _note = tools["read_docx"](path="h.docx", view="structure").rsplit("\n\n", 1)
+    view, _note = tools["ReadDocument"](path="h.docx", view="structure").rsplit("\n\n", 1)
     lines = view.splitlines()
 
     assert lines[:4] == [
@@ -214,7 +214,7 @@ def test_the_structure_view_shows_what_the_markdown_leaves_out(tmp_path: Path) -
     assert any("+ picture" in line for line in lines)
     assert lines[-1].startswith("section 1: page ") and "header: Acme Ltd" in lines[-1]
     with pytest.raises(ValueError, match="structure"):
-        tools["read_docx"](path="h.docx", view="xml")
+        tools["ReadDocument"](path="h.docx", view="xml")
 
 
 def _png(tmp_path: Path) -> Path:

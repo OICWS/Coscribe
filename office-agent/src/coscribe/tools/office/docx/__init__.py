@@ -9,7 +9,7 @@ mental model. Editing an existing document is read -> modify the text ->
 write(overwrite=True), the same whole-file-overwrite contract
 ``Write`` already uses.
 
-``read_docx`` converts via ``mammoth`` (docx -> html) + ``markdownify``
+``ReadDocument`` converts via ``mammoth`` (docx -> html) + ``markdownify``
 (html -> markdown) rather than walking the document tree by hand -- the
 same pair of well-established libraries microsoft/markitdown itself uses
 for docx, without markitdown's own mandatory ``magika`` dependency (which
@@ -17,7 +17,7 @@ drags in onnxruntime + numpy for file-type sniffing this codebase doesn't
 need, since each tool already knows its own format). Its output is real
 markdown -- a superset of the writers' subset (arbitrary heading depth,
 links, bold/italic) -- rather than an exact mirror of what the writers
-accept, so round-tripping a generated file through read_docx won't be
+accept, so round-tripping a generated file through ReadDocument won't be
 byte-for-byte identical, just semantically equivalent. ``read_pdf``/
 ``search_pdf`` (``office/pdf/``) extract text with ``pypdfium2``.
 
@@ -34,7 +34,7 @@ libraries' own types (only `str`/`int`/`dict`/`list`), so LangChain's
 tool-schema introspection never forces the lazy import open -- confirmed
 by the docx tests still passing with these deferred.
 
-``write_docx``'s optional ``template_path`` loads an existing .docx as the
+``WriteDocument``'s optional ``template_path`` loads an existing .docx as the
 starting point instead of a blank ``Document()``, then clears its body --
 keeping only ``sectPr`` (page size/margins), removing every other child --
 before writing the new content. Verified empirically (round-tripped
@@ -42,7 +42,7 @@ through python-docx) that removing anything else, or removing ``sectPr``
 too, breaks the document; this is the one thing in this package that isn't a
 pure library call.
 
-``write_docx`` validates its finished in-memory document tree against the
+``WriteDocument`` validates its finished in-memory document tree against the
 real ECMA-376 ``wml.xsd`` schema (``_ooxml_validate.assert_wml_valid``)
 immediately before ``document.save()`` -- the same "never serialize an
 unvalidated write" discipline ``presentations.py`` already established
@@ -53,9 +53,9 @@ the file is touched, rather than producing a `.docx` that happens to open
 in Word/LibreOffice's own forgiving parsers today but is not actually a
 conformant document.
 
-``insert_docx_text``/``delete_docx_text``/
-``replace_docx_text``/``accept_docx_tracked_changes``/
-``reject_docx_tracked_changes`` edit an *existing* docx in place with real
+``InsertDocumentText``/``DeleteDocumentText``/
+``ReplaceDocumentText``/``AcceptTrackedChanges``/
+``RejectTrackedChanges`` edit an *existing* docx in place with real
 ``<w:ins>``/``<w:del>`` tracked-changes markup, using
 ``_native_docx_tracks.tracks.TracksMixin`` (vendored from
 `SecurityRonin/docx-mcp`, MIT -- see that package's NOTICE.md) for the

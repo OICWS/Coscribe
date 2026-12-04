@@ -35,7 +35,7 @@ def _tools(root: Path) -> Tools:
 
 
 def _headings_and_runs(tools: Tools) -> None:
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="doc.docx",
         content="# Quarterly review\n\nRevenue grew **12%** and costs were *flat*.\n\n"
         "## Outlook\n\n### Risks\n\nPlain paragraph with ***both*** styles.",
@@ -43,7 +43,7 @@ def _headings_and_runs(tools: Tools) -> None:
 
 
 def _lists(tools: Tools) -> None:
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="doc.docx",
         content="# Plan\n\n- first point\n- second point\n\n"
         "1. step one\n2. step two\n3. step three",
@@ -51,7 +51,7 @@ def _lists(tools: Tools) -> None:
 
 
 def _table(tools: Tools) -> None:
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="doc.docx",
         content="# Results\n\n| Region | Revenue | Share |\n| --- | --- | --- |\n"
         "| North | 1200 | 60% |\n| South | 22.5 | 40% |",
@@ -59,14 +59,14 @@ def _table(tools: Tools) -> None:
 
 
 def _toc(tools: Tools) -> None:
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="doc.docx",
         content="# Handbook\n\n[TOC]\n\n## Setup\n\nInstall it.\n\n## Usage\n\nRun it.",
     )
 
 
 def _landscape(tools: Tools) -> None:
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="doc.docx",
         content="# Wide sheet\n\nLaid out on A4 landscape.",
         page_size="a4",
@@ -75,7 +75,7 @@ def _landscape(tools: Tools) -> None:
 
 
 def _cjk(tools: Tools) -> None:
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="doc.docx",
         content="# 季度报告\n\n收入增长 **12%**，成本*持平*。\n\n- 新增两个市场\n\n"
         "| 地区 | 收入 |\n| --- | --- |\n| 华北 | 1200 |",
@@ -88,7 +88,7 @@ def _base(tools: Tools) -> None:
 
 def _tracked_insert(tools: Tools) -> None:
     _base(tools)
-    tools["insert_docx_text"](
+    tools["InsertDocumentText"](
         path="doc.docx", text=" sharply", context_before="Revenue grew", author="Reviewer"
     )
 
@@ -96,49 +96,49 @@ def _tracked_insert(tools: Tools) -> None:
 def _tracked_delete(tools: Tools) -> None:
     # The deleted text spans a bold run and an italic run.
     _base(tools)
-    tools["delete_docx_text"](path="doc.docx", text="12% and costs", author="Reviewer")
+    tools["DeleteDocumentText"](path="doc.docx", text="12% and costs", author="Reviewer")
 
 
 def _tracked_replace(tools: Tools) -> None:
     _base(tools)
-    tools["replace_docx_text"](
+    tools["ReplaceDocumentText"](
         path="doc.docx", find="Plain paragraph", replace="Short paragraph", author="Reviewer"
     )
 
 
 def _three_tracked_edits(tools: Tools) -> None:
     _base(tools)
-    tools["insert_docx_text"](
+    tools["InsertDocumentText"](
         path="doc.docx", text=" sharply", context_before="Revenue grew", author="Reviewer"
     )
-    tools["delete_docx_text"](path="doc.docx", text=" and costs were flat", author="Reviewer")
-    tools["replace_docx_text"](
+    tools["DeleteDocumentText"](path="doc.docx", text=" and costs were flat", author="Reviewer")
+    tools["ReplaceDocumentText"](
         path="doc.docx", find="Plain paragraph", replace="Short paragraph", author="Reviewer"
     )
 
 
 def _accepted_changes(tools: Tools) -> None:
     _three_tracked_edits(tools)
-    tools["accept_docx_tracked_changes"](path="doc.docx")
+    tools["AcceptTrackedChanges"](path="doc.docx")
 
 
 def _rejected_changes(tools: Tools) -> None:
     _three_tracked_edits(tools)
-    tools["reject_docx_tracked_changes"](path="doc.docx")
+    tools["RejectTrackedChanges"](path="doc.docx")
 
 
 def _image(tools: Tools) -> None:
     _base(tools)
     # Copied, not drawn at test time: a PNG's bytes depend on the encoder and zlib in use.
     shutil.copyfile(GOLDEN_DIR / "assets" / "logo.png", "logo.png")
-    tools["add_docx_image"](
+    tools["AddDocumentImage"](
         path="doc.docx", image_path="logo.png", after_text="Outlook", caption="Our logo", width=1.5
     )
 
 
 def _chart(tools: Tools) -> None:
     _base(tools)
-    tools["add_docx_chart"](
+    tools["AddDocumentChart"](
         path="doc.docx",
         chart_type="bar",
         data="| Quarter | Revenue |\n| --- | --- |\n| Q1 | 100 |\n| Q2 | 120 |\n| Q3 | 90 |",
@@ -150,7 +150,7 @@ def _chart(tools: Tools) -> None:
 
 def _structure_edit(tools: Tools) -> None:
     _base(tools)
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="doc.docx",
         operations=[
             {
@@ -165,7 +165,7 @@ def _structure_edit(tools: Tools) -> None:
 
 def _structure_edit_tracked(tools: Tools) -> None:
     _base(tools)
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="doc.docx",
         operations=[
             {
@@ -182,13 +182,13 @@ def _structure_edit_tracked(tools: Tools) -> None:
 
 def _comment_and_reply(tools: Tools) -> None:
     _base(tools)
-    tools["edit_docx_review"](
+    tools["EditDocumentReview"](
         path="doc.docx",
         operations=[{"op": "comment", "on": "Outlook", "text": "Add the forecast here."}],
         author="Reviewer",
     )
-    thread = tools["read_docx_review"](path="doc.docx")["comments"][0]  # type: ignore[index]
-    tools["edit_docx_review"](
+    thread = tools["ReadDocumentReview"](path="doc.docx")["comments"][0]  # type: ignore[index]
+    tools["EditDocumentReview"](
         path="doc.docx",
         operations=[
             {"op": "reply", "comment": thread["id"], "text": "Done."},

@@ -201,7 +201,7 @@ def router(state: AppState) -> APIRouter:
 
     @router.get("/api/previews/{name}")
     async def get_preview(name: str) -> Response:
-        # Serves the write_docx/write_xlsx/write_pptx thumbnails written by
+        # Serves the WriteDocument/write_xlsx/write_pptx thumbnails written by
         # tools/_thumbnail.py's render_thumbnail under
         # settings.state_dir/previews/ -- not a general file-access endpoint
         # (unlike a WorkspaceScope-backed route, there's no user-supplied

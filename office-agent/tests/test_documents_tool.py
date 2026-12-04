@@ -42,9 +42,9 @@ Some intro paragraph.
 
 def test_write_docx_then_read_docx_round_trips_structure(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content=DOCUMENT_CONTENT)
+    tools["WriteDocument"](path="report.docx", content=DOCUMENT_CONTENT)
 
-    text = tools["read_docx"](path="report.docx")
+    text = tools["ReadDocument"](path="report.docx")
 
     assert "# Report" in text
     assert "## Findings" in text
@@ -113,7 +113,7 @@ def test_parse_inline_runs_leaves_an_unterminated_marker_as_plain_text() -> None
 
 def test_write_docx_bold_and_italic_markers_become_real_formatting(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="formatted.docx",
         content="This is **bold** and *italic* and plain text.",
     )
@@ -129,19 +129,19 @@ def test_write_docx_bold_and_italic_markers_become_real_formatting(tmp_path: Pat
     assert [run.text for run in bold_runs] == ["bold"]
     assert [run.text for run in italic_runs] == ["italic"]
 
-    # And it round-trips back through read_docx as real markdown, not
+    # And it round-trips back through ReadDocument as real markdown, not
     # literal asterisks.
-    text = tools["read_docx"](path="formatted.docx")
+    text = tools["ReadDocument"](path="formatted.docx")
     assert "**bold**" in text
 
 
 def test_read_docx_surfaces_run_level_formatting_not_just_paragraph_text(
     tmp_path: Path,
 ) -> None:
-    # A doc built directly with python-docx (not through write_docx) with
+    # A doc built directly with python-docx (not through WriteDocument) with
     # run-level bold and a "List Number" style paragraph -- content a naive
     # paragraph.text walk would flatten away but mammoth/markdownify (what
-    # read_docx is built on) should surface as real markdown.
+    # ReadDocument is built on) should surface as real markdown.
     document = Document()
     paragraph = document.add_paragraph()
     paragraph.add_run("plain ")
@@ -199,12 +199,12 @@ def test_write_pdf_then_read_pdf_recovers_text_content(tmp_path: Path) -> None:
 
 def test_write_docx_does_not_overwrite_when_disabled(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="a.docx", content="# Original")
+    tools["WriteDocument"](path="a.docx", content="# Original")
 
     with pytest.raises(FileExistsError):
-        tools["write_docx"](path="a.docx", content="# Replacement", overwrite=False)
+        tools["WriteDocument"](path="a.docx", content="# Replacement", overwrite=False)
 
-    assert "Original" in tools["read_docx"](path="a.docx")
+    assert "Original" in tools["ReadDocument"](path="a.docx")
 
 
 def test_write_pdf_does_not_overwrite_when_disabled(tmp_path: Path) -> None:
@@ -222,7 +222,7 @@ _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 def test_write_docx_gives_a_new_document_the_house_style(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="r.docx",
         content="# 半年总结\n\n正文。\n\n| 区域 | 收入 |\n| --- | --- |\n| 华东 | 100 |\n"
         "| 华南 | 80 |\n| 合计 | 180 |",
@@ -267,7 +267,7 @@ def test_write_docx_marks_the_document_in_its_language(
     tmp_path: Path, language: str, content: str, expected: tuple[str, str | None, str]
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="d.docx", content=content, language=language)
+    tools["WriteDocument"](path="d.docx", content=content, language=language)
 
     val, east_asian, face = _language(tmp_path / "d.docx")
     assert (val, east_asian if expected[1] else None, face) == expected
@@ -276,7 +276,7 @@ def test_write_docx_marks_the_document_in_its_language(
 def test_write_docx_refuses_a_language_that_is_not_a_tag(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(ValueError, match="language tag"):
-        tools["write_docx"](path="d.docx", content="x", language="Chinese please")
+        tools["WriteDocument"](path="d.docx", content="x", language="Chinese please")
     assert not (tmp_path / "d.docx").exists()
 
 
@@ -284,7 +284,7 @@ def test_write_docx_restarts_each_numbered_list_and_titles_the_first_heading(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="n.docx",
         content="# Report\n\n## Problems\n\n1. a\n2. b\n\n## Plans\n\n1. c\n2. d\n\n[TOC]",
     )
@@ -304,7 +304,7 @@ def test_write_docx_restarts_each_numbered_list_and_titles_the_first_heading(
 
 def test_write_docx_marks_no_total_row_when_the_last_row_is_data(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="t.docx", content="| Region | Revenue |\n| --- | --- |\n| North | 1 |\n| South | 2 |"
     )
 
@@ -315,7 +315,7 @@ def test_write_docx_marks_no_total_row_when_the_last_row_is_data(tmp_path: Path)
 def test_write_docx_leaves_a_templates_styles_alone(tmp_path: Path) -> None:
     Document().save(str(tmp_path / "template.docx"))
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="new.docx",
         content="# Title\n\n| a | b |\n| --- | --- |\n| 1 | 2 |",
         template_path="template.docx",
@@ -332,17 +332,17 @@ def test_write_docx_with_template_path_keeps_page_setup_and_drops_old_content(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="template.docx", content="# Old Title\n- old bullet")
+    tools["WriteDocument"](path="template.docx", content="# Old Title\n- old bullet")
 
     template = Document(tmp_path / "template.docx")
     template.sections[0].page_width = 5486400  # A5 width, in EMU
     template.save(tmp_path / "template.docx")
 
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="new.docx", content="# New Title\n- new bullet", template_path="template.docx"
     )
 
-    text = tools["read_docx"](path="new.docx")
+    text = tools["ReadDocument"](path="new.docx")
     assert "New Title" in text
     assert "new bullet" in text
     assert "Old Title" not in text
@@ -356,7 +356,7 @@ def test_write_docx_with_missing_template_path_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["write_docx"](path="new.docx", content="# Hi", template_path="missing.docx")
+        tools["WriteDocument"](path="new.docx", content="# Hi", template_path="missing.docx")
 
 
 def test_write_docx_toc_marker_inserts_a_toc_field_and_no_update_prompt(
@@ -365,7 +365,7 @@ def test_write_docx_toc_marker_inserts_a_toc_field_and_no_update_prompt(
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    result = tools["write_docx"](
+    result = tools["WriteDocument"](
         path="report.docx", content="# Title\n\n[TOC]\n\n## Section\n\nBody text."
     )
     assert result["has_toc"] is True
@@ -382,7 +382,7 @@ def test_a_pagebreak_line_starts_the_next_block_on_a_new_page(tmp_path: Path) ->
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="cover.docx", content="# Title\n\nCover text.\n\n[PAGEBREAK]\n\n## Next\n\nBody."
     )
 
@@ -396,7 +396,7 @@ def test_a_pagebreak_before_a_table_gets_a_paragraph_to_start_the_page(tmp_path:
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="t.docx", content="Intro.\n\n[PAGEBREAK]\n\n| a | b |\n| --- | --- |\n| 1 | 2 |"
     )
 
@@ -448,7 +448,7 @@ def _toc_field_result(doc: Document) -> list[tuple[str, str]]:
 
 def test_write_docx_toc_result_lists_the_headings_written_after_it(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT)
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT)
 
     result = _toc_field_result(Document(tmp_path / "report.docx"))
 
@@ -464,7 +464,7 @@ def test_write_docx_contents_title_stays_out_of_its_own_list(tmp_path: Path) -> 
     """A new document has no "TOC Heading" style, so "# Contents" above [TOC] was a Heading 1
     and the list opened with its own title."""
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="report.docx", content="# Report\n\n# Contents\n\n[TOC]\n\n## Setup\n\nText."
     )
 
@@ -496,7 +496,7 @@ def test_toc_result_keeps_only_the_heading_levels_its_field_asks_for(
 
 def test_write_docx_toc_with_no_headings_says_so_like_word(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content="[TOC]\n\nJust text.")
+    tools["WriteDocument"](path="report.docx", content="[TOC]\n\nJust text.")
 
     result = _toc_field_result(Document(tmp_path / "report.docx"))
 
@@ -507,7 +507,7 @@ def test_write_docx_tracked_toc_marks_every_entry_inserted(tmp_path: Path) -> No
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT, track_changes=True)
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT, track_changes=True)
 
     doc = Document(tmp_path / "report.docx")
     toc_paragraphs = [p for p in doc.paragraphs if p.style.style_id.startswith("TOC")]
@@ -516,13 +516,13 @@ def test_write_docx_tracked_toc_marks_every_entry_inserted(tmp_path: Path) -> No
         assert paragraph._p.findall(qn("w:r")) == []
 
 
-@pytest.mark.parametrize("tool", ["replace_docx_text", "delete_docx_text"])
+@pytest.mark.parametrize("tool", ["ReplaceDocumentText", "DeleteDocumentText"])
 def test_editing_a_heading_ignores_its_copy_in_the_toc(tmp_path: Path, tool: str) -> None:
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT)
-    if tool == "replace_docx_text":
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT)
+    if tool == "ReplaceDocumentText":
         tools[tool](path="report.docx", find="Windows", replace="Linux")
     else:
         tools[tool](path="report.docx", text="Windows")
@@ -537,10 +537,10 @@ def test_add_docx_image_after_a_heading_ignores_its_copy_in_the_toc(tmp_path: Pa
     from PIL import Image
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT)
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT)
     Image.new("RGB", (40, 20), "red").save(tmp_path / "pic.png")
 
-    tools["add_docx_image"](path="report.docx", image_path="pic.png", after_text="Usage")
+    tools["AddDocumentImage"](path="report.docx", image_path="pic.png", after_text="Usage")
 
     texts = _body_texts(tmp_path / "report.docx")
     assert texts[-3:] == ["Usage", "[picture]", "Run it."]
@@ -554,7 +554,7 @@ def test_toc_style_keeps_a_template_style_that_already_has_the_id_toc1(tmp_path:
     template.save(str(tmp_path / "template.docx"))
     tools = _tools_by_name(tmp_path)
 
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT, template_path="template.docx")
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT, template_path="template.docx")
 
     doc = Document(tmp_path / "report.docx")
     ids = [style.style_id for style in doc.styles]
@@ -572,7 +572,7 @@ def test_toc_style_reuses_a_template_toc1_style_found_by_its_id(tmp_path: Path) 
     template.save(str(tmp_path / "template.docx"))
     tools = _tools_by_name(tmp_path)
 
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT, template_path="template.docx")
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT, template_path="template.docx")
 
     doc = Document(tmp_path / "report.docx")
     assert [s.name for s in doc.styles if s.name.lower().replace(" ", "") == "toc1"] == ["TOC1"]
@@ -585,7 +585,7 @@ def test_write_docx_toc_renders_as_a_contents_list_in_libreoffice(tmp_path: Path
     from coscribe.tools.convert import build_convert_tools
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="report.docx", content=TOC_CONTENT)
+    tools["WriteDocument"](path="report.docx", content=TOC_CONTENT)
     (convert,) = build_convert_tools(tmp_path, state_dir=tmp_path / "state")
     convert(path="report.docx", to_format="pdf", output_path="report.pdf")
 
@@ -599,7 +599,7 @@ def test_write_docx_toc_renders_as_a_contents_list_in_libreoffice(tmp_path: Path
 
 def test_write_docx_without_toc_marker_reports_no_toc(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    result = tools["write_docx"](path="report.docx", content="# Title\n\nBody.")
+    result = tools["WriteDocument"](path="report.docx", content="# Title\n\nBody.")
     assert result["has_toc"] is False
 
 
@@ -611,14 +611,14 @@ def test_write_docx_comment_marker_creates_a_word_comment_and_strips_the_marker(
     from lxml import etree
 
     tools = _tools_by_name(tmp_path)
-    result = tools["write_docx"](
+    result = tools["WriteDocument"](
         path="report.docx",
         content="# Title\n\nSome text here. {{comment: please verify this}}\n",
         comment_author="Reviewer Bot",
     )
     assert result["comments_added"] == 1
 
-    text = tools["read_docx"](path="report.docx")
+    text = tools["ReadDocument"](path="report.docx")
     assert "{{comment:" not in text
     assert "Some text here." in text
 
@@ -642,7 +642,7 @@ def test_write_docx_comment_marker_creates_a_word_comment_and_strips_the_marker(
 
 def test_write_docx_without_comment_marker_reports_zero_comments(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    result = tools["write_docx"](path="report.docx", content="# Title\n\nPlain text.")
+    result = tools["WriteDocument"](path="report.docx", content="# Title\n\nPlain text.")
     assert result["comments_added"] == 0
 
 
@@ -650,7 +650,7 @@ def test_write_docx_page_size_and_orientation_are_applied(tmp_path: Path) -> Non
     from docx.enum.section import WD_ORIENT
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="report.docx", content="# Title", page_size="a4", orientation="landscape"
     )
 
@@ -663,13 +663,13 @@ def test_write_docx_page_size_and_orientation_are_applied(tmp_path: Path) -> Non
 def test_write_docx_rejects_unknown_page_size(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(ValueError, match="Unknown page_size"):
-        tools["write_docx"](path="report.docx", content="# Title", page_size="tabloid")
+        tools["WriteDocument"](path="report.docx", content="# Title", page_size="tabloid")
 
 
 def test_write_docx_rejects_unknown_orientation(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(ValueError, match="Unknown orientation"):
-        tools["write_docx"](path="report.docx", content="# Title", orientation="sideways")
+        tools["WriteDocument"](path="report.docx", content="# Title", orientation="sideways")
 
 
 def test_write_docx_track_changes_wraps_new_content_in_tracked_insertions(
@@ -678,7 +678,7 @@ def test_write_docx_track_changes_wraps_new_content_in_tracked_insertions(
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    result = tools["write_docx"](
+    result = tools["WriteDocument"](
         path="report.docx",
         content="# New Title\n\nNew paragraph.",
         track_changes=True,
@@ -692,7 +692,7 @@ def test_write_docx_track_changes_wraps_new_content_in_tracked_insertions(
     assert all(el.get(qn("w:author")) == "AI Draft" for el in ins_elements)
 
     # Still readable as normal text -- tracked insertions aren't deletions.
-    text = tools["read_docx"](path="report.docx")
+    text = tools["ReadDocument"](path="report.docx")
     assert "New Title" in text
     assert "New paragraph." in text
 
@@ -703,9 +703,9 @@ def test_write_docx_track_changes_with_template_marks_old_content_deleted(
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="template.docx", content="# Old Title\n\nOld paragraph.")
+    tools["WriteDocument"](path="template.docx", content="# Old Title\n\nOld paragraph.")
 
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="redline.docx",
         content="# New Title\n\nNew paragraph.",
         template_path="template.docx",
@@ -737,9 +737,9 @@ def test_insert_docx_text_wraps_the_insertion_in_a_real_w_ins(tmp_path: Path) ->
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
-    result = tools["insert_docx_text"](
+    result = tools["InsertDocumentText"](
         path="c.docx", text=" (extended)", context_before="30 days", author="Alice"
     )
     assert result["type"] == "insertion"
@@ -761,9 +761,9 @@ def test_delete_docx_text_wraps_the_deletion_in_a_real_w_del(tmp_path: Path) -> 
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
-    result = tools["delete_docx_text"](path="c.docx", text="100 dollars", author="Bob")
+    result = tools["DeleteDocumentText"](path="c.docx", text="100 dollars", author="Bob")
     assert result["type"] == "deletion"
 
     doc = Document(tmp_path / "c.docx")
@@ -781,9 +781,9 @@ def test_replace_docx_text_marks_only_the_changed_portion(tmp_path: Path) -> Non
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
-    result = tools["replace_docx_text"](path="c.docx", find="widgets", replace="gadgets")
+    result = tools["ReplaceDocumentText"](path="c.docx", find="widgets", replace="gadgets")
     assert result["type"] == "replacement"
 
     doc = Document(tmp_path / "c.docx")
@@ -799,11 +799,11 @@ def test_accept_docx_tracked_changes_makes_insertions_permanent_and_removes_dele
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
-    tools["insert_docx_text"](path="c.docx", text=" (extended)", context_before="30 days")
-    tools["delete_docx_text"](path="c.docx", text="100 dollars")
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["InsertDocumentText"](path="c.docx", text=" (extended)", context_before="30 days")
+    tools["DeleteDocumentText"](path="c.docx", text="100 dollars")
 
-    result = tools["accept_docx_tracked_changes"](path="c.docx")
+    result = tools["AcceptTrackedChanges"](path="c.docx")
     assert result["accepted"] == 2
     assert result["scope"] == "all"
 
@@ -815,11 +815,11 @@ def test_accept_docx_tracked_changes_makes_insertions_permanent_and_removes_dele
 
 def test_reject_docx_tracked_changes_restores_the_original_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
-    tools["insert_docx_text"](path="c.docx", text=" (extended)", context_before="30 days")
-    tools["delete_docx_text"](path="c.docx", text="100 dollars")
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["InsertDocumentText"](path="c.docx", text=" (extended)", context_before="30 days")
+    tools["DeleteDocumentText"](path="c.docx", text="100 dollars")
 
-    result = tools["reject_docx_tracked_changes"](path="c.docx")
+    result = tools["RejectTrackedChanges"](path="c.docx")
     assert result["rejected"] == 2
 
     doc = Document(tmp_path / "c.docx")
@@ -830,15 +830,15 @@ def test_reject_docx_tracked_changes_restores_the_original_text(tmp_path: Path) 
 
 def test_accept_docx_tracked_changes_can_be_scoped_to_one_author(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
-    tools["insert_docx_text"](
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["InsertDocumentText"](
         path="c.docx", text=" ALICE", context_before="30 days", author="Alice"
     )
-    tools["insert_docx_text"](
+    tools["InsertDocumentText"](
         path="c.docx", text=" BOB", context_before="invoice date", author="Bob"
     )
 
-    result = tools["accept_docx_tracked_changes"](path="c.docx", author="Alice")
+    result = tools["AcceptTrackedChanges"](path="c.docx", author="Alice")
     assert result["accepted"] == 1
     assert result["scope"] == "by_author"
 
@@ -852,45 +852,45 @@ def test_accept_docx_tracked_changes_can_be_scoped_to_one_author(tmp_path: Path)
 
 def test_insert_docx_text_requires_context_before(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
     with pytest.raises(ValueError, match="context_before is required"):
-        tools["insert_docx_text"](path="c.docx", text="x", context_before="")
+        tools["InsertDocumentText"](path="c.docx", text="x", context_before="")
 
 
 def test_delete_docx_text_raises_when_text_not_found(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
     with pytest.raises(ValueError, match="not found"):
-        tools["delete_docx_text"](path="c.docx", text="nonexistent phrase")
+        tools["DeleteDocumentText"](path="c.docx", text="nonexistent phrase")
 
 
 def test_delete_docx_text_raises_when_ambiguous_across_paragraphs(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="c.docx",
         content="Alpha repeated text here.\n\nBeta repeated text here too.\n",
     )
 
     with pytest.raises(ValueError, match="different paragraphs"):
-        tools["delete_docx_text"](path="c.docx", text="repeated text")
+        tools["DeleteDocumentText"](path="c.docx", text="repeated text")
 
 
 def test_tracked_edit_tools_still_validate_against_wml_xsd(tmp_path: Path) -> None:
     # A real end-to-end confirmation that the tracked-change writers go
-    # through the same validation gate write_docx does -- not just that
+    # through the same validation gate WriteDocument does -- not just that
     # they produce *some* w:ins/w:del, but that the whole resulting tree
     # stays a schema-conformant document.
     from coscribe.tools._ooxml_validate import _WML_XSD, ooxml_errors
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
-    tools["insert_docx_text"](path="c.docx", text=" (extended)", context_before="30 days")
-    tools["delete_docx_text"](path="c.docx", text="100 dollars")
-    tools["replace_docx_text"](path="c.docx", find="widgets", replace="gadgets")
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["InsertDocumentText"](path="c.docx", text=" (extended)", context_before="30 days")
+    tools["DeleteDocumentText"](path="c.docx", text="100 dollars")
+    tools["ReplaceDocumentText"](path="c.docx", find="widgets", replace="gadgets")
 
     doc = Document(tmp_path / "c.docx")
     assert ooxml_errors(doc.element, schema_path=_WML_XSD) == []
@@ -900,9 +900,9 @@ def test_insert_docx_text_with_track_changes_false_edits_silently(tmp_path: Path
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
-    tools["insert_docx_text"](
+    tools["InsertDocumentText"](
         path="c.docx", text=" (extended)", context_before="30 days", track_changes=False
     )
 
@@ -915,9 +915,9 @@ def test_delete_docx_text_with_track_changes_false_removes_outright(tmp_path: Pa
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
-    tools["delete_docx_text"](path="c.docx", text="100 dollars", track_changes=False)
+    tools["DeleteDocumentText"](path="c.docx", text="100 dollars", track_changes=False)
 
     doc = Document(tmp_path / "c.docx")
     assert list(doc.element.body.iter(qn("w:del"))) == []
@@ -928,9 +928,9 @@ def test_replace_docx_text_with_track_changes_false_edits_silently(tmp_path: Pat
     from docx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content=_CONTRACT_CONTENT)
+    tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
 
-    tools["replace_docx_text"](
+    tools["ReplaceDocumentText"](
         path="c.docx", find="widgets", replace="gadgets", track_changes=False
     )
 
@@ -944,7 +944,7 @@ def test_replace_docx_text_with_track_changes_false_edits_silently(tmp_path: Pat
 def test_edit_tools_preserve_headers_footers_and_tables_write_docx_would_drop(
     tmp_path: Path,
 ) -> None:
-    # The whole point of these in-place edit tools over write_docx's
+    # The whole point of these in-place edit tools over WriteDocument's
     # regenerate-from-markdown model: content the markdown subset can't
     # represent (headers/footers, tables) must survive an edit untouched,
     # not get silently dropped.
@@ -965,7 +965,7 @@ def test_edit_tools_preserve_headers_footers_and_tables_write_docx_would_drop(
     doc.save(str(path))
 
     tools = _tools_by_name(tmp_path)
-    tools["replace_docx_text"](path="report.docx", find="100 dollars", replace="200 dollars")
+    tools["ReplaceDocumentText"](path="report.docx", find="100 dollars", replace="200 dollars")
 
     reopened = DocxDocument(str(path))
     assert reopened.sections[0].header.paragraphs[0].text == "Acme Corp -- Confidential"
@@ -1001,9 +1001,9 @@ def test_write_docx_with_all_advanced_features_converts_cleanly_via_libreoffice(
         tool.__name__: tool
         for tool in build_document_tools(tmp_path / "workspace", state_dir=state_dir)  # type: ignore[attr-defined]
     }
-    tools["write_docx"](path="template.docx", content="# Draft\n\nOriginal content.")
+    tools["WriteDocument"](path="template.docx", content="# Draft\n\nOriginal content.")
 
-    result = tools["write_docx"](
+    result = tools["WriteDocument"](
         path="final.docx",
         content=(
             "# Final Report\n\n[TOC]\n\n## Notes\n\nReviewed content. {{comment: looks good}}\n"
@@ -1026,9 +1026,9 @@ def test_document_paths_cannot_escape_workspace_root(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(PermissionError):
-        tools["read_docx"](path="../outside.docx")
+        tools["ReadDocument"](path="../outside.docx")
     with pytest.raises(PermissionError):
-        tools["write_docx"](path="../outside.docx", content="# Hi")
+        tools["WriteDocument"](path="../outside.docx", content="# Hi")
     with pytest.raises(PermissionError):
         tools["read_pdf"](path="../outside.pdf")
     with pytest.raises(PermissionError):
@@ -1038,19 +1038,19 @@ def test_document_paths_cannot_escape_workspace_root(tmp_path: Path) -> None:
 def test_read_tools_are_low_risk_write_tools_require_approval(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    for name in ("read_docx", "read_pdf"):
+    for name in ("ReadDocument", "read_pdf"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "READ"
         assert metadata.requires_approval is False
 
     for name in (
-        "write_docx",
+        "WriteDocument",
         "write_pdf",
-        "insert_docx_text",
-        "delete_docx_text",
-        "replace_docx_text",
-        "accept_docx_tracked_changes",
-        "reject_docx_tracked_changes",
+        "InsertDocumentText",
+        "DeleteDocumentText",
+        "ReplaceDocumentText",
+        "AcceptTrackedChanges",
+        "RejectTrackedChanges",
     ):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "WRITE_LOCAL"
@@ -1135,7 +1135,7 @@ def test_search_pdf_path_cannot_escape_workspace_root(tmp_path: Path) -> None:
 def test_write_docx_and_write_pdf_skip_preview_without_state_dir(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)  # no state_dir passed
 
-    docx_result = tools["write_docx"](path="report.docx", content="# Title")
+    docx_result = tools["WriteDocument"](path="report.docx", content="# Title")
     pdf_result = tools["write_pdf"](path="report.pdf", content="Title")
 
     for result in (docx_result, pdf_result):
@@ -1155,7 +1155,7 @@ def test_write_docx_and_write_pdf_generate_real_previews_via_libreoffice(tmp_pat
         for tool in build_document_tools(tmp_path / "workspace", state_dir=state_dir)  # type: ignore[attr-defined]
     }
 
-    docx_result = tools["write_docx"](path="report.docx", content="# Title")
+    docx_result = tools["WriteDocument"](path="report.docx", content="# Title")
     pdf_result = tools["write_pdf"](path="report.pdf", content="Title")
 
     for result in (docx_result, pdf_result):
@@ -1174,9 +1174,9 @@ def test_extra_writable_dir_lets_write_docx_land_outside_workspace(tmp_path: Pat
         for tool in build_document_tools(workspace, extra_writable=[shared])  # type: ignore[attr-defined]
     }
 
-    tools["write_docx"](path=str(shared / "report.docx"), content=DOCUMENT_CONTENT)
+    tools["WriteDocument"](path=str(shared / "report.docx"), content=DOCUMENT_CONTENT)
 
-    assert "# Report" in tools["read_docx"](path=str(shared / "report.docx"))
+    assert "# Report" in tools["ReadDocument"](path=str(shared / "report.docx"))
 
 
 def test_extra_readable_dir_rejects_write_docx(tmp_path: Path) -> None:
@@ -1189,7 +1189,7 @@ def test_extra_readable_dir_rejects_write_docx(tmp_path: Path) -> None:
     }
 
     with pytest.raises(PermissionError):
-        tools["write_docx"](path=str(downloads / "report.docx"), content=DOCUMENT_CONTENT)
+        tools["WriteDocument"](path=str(downloads / "report.docx"), content=DOCUMENT_CONTENT)
 
 
 def _fonts_in(pdf_path: Path) -> set[str]:
@@ -1298,7 +1298,7 @@ def test_write_docx_table_gives_amounts_their_width_and_aligns_them_right(
     from coscribe.tools.office.table_layout import _cell_width_em
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content=f"# 区域\n\n{_REGION_TABLE}")
+    tools["WriteDocument"](path="r.docx", content=f"# 区域\n\n{_REGION_TABLE}")
 
     document = Document(str(tmp_path / "r.docx"))
     section = document.sections[0]
@@ -1327,7 +1327,7 @@ def test_write_docx_table_gives_amounts_their_width_and_aligns_them_right(
 
 def test_write_docx_keeps_two_tables_in_a_row_apart(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="t.docx", content="| a | b |\n\n| c | d | e |\n")
+    tools["WriteDocument"](path="t.docx", content="| a | b |\n\n| c | d | e |\n")
 
     body = Document(str(tmp_path / "t.docx")).element.body
     assert [child.tag.rsplit("}", 1)[1] for child in body][:3] == ["tbl", "p", "tbl"]
@@ -1335,7 +1335,7 @@ def test_write_docx_keeps_two_tables_in_a_row_apart(tmp_path: Path) -> None:
 
 def test_write_docx_table_without_a_separator_row_has_no_header(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="t.docx", content="| a | 1 |\n| b | 2 |\n")
+    tools["WriteDocument"](path="t.docx", content="| a | 1 |\n| b | 2 |\n")
 
     table = Document(str(tmp_path / "t.docx")).tables[0]
     assert not any(run.bold for run in table.rows[0].cells[0].paragraphs[0].runs)
@@ -1344,7 +1344,7 @@ def test_write_docx_table_without_a_separator_row_has_no_header(tmp_path: Path) 
 
 def test_write_docx_sizes_tables_for_the_page_it_sets(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="l.docx", content=_REGION_TABLE, page_size="a4", orientation="landscape"
     )
 
@@ -1359,7 +1359,7 @@ def test_write_docx_sizes_tables_for_the_page_it_sets(tmp_path: Path) -> None:
 def test_write_docx_amounts_stay_on_one_line_when_rendered(tmp_path: Path) -> None:
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content=_REGION_TABLE)
+    tools["WriteDocument"](path="r.docx", content=_REGION_TABLE)
     convert_with_libreoffice(tmp_path / "r.docx", tmp_path)
     text = tools["read_pdf"](path="r.pdf")
 
@@ -1389,11 +1389,11 @@ def test_add_docx_chart_lands_after_the_named_paragraph_and_keeps_the_rest(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="r.docx", content="# Report\n\nIntro.\n\n## Trend\n\nBody.\n\n## End\n"
     )
 
-    result = tools["add_docx_chart"](
+    result = tools["AddDocumentChart"](
         path="r.docx",
         chart_type="bar",
         data=_CHART_DATA,
@@ -1419,10 +1419,10 @@ def test_add_docx_chart_lands_after_the_named_paragraph_and_keeps_the_rest(
 
 def test_add_docx_chart_twice_makes_two_distinct_charts(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content="Intro.")
+    tools["WriteDocument"](path="r.docx", content="Intro.")
 
-    tools["add_docx_chart"](path="r.docx", chart_type="line", data=_CHART_DATA)
-    tools["add_docx_chart"](path="r.docx", chart_type="pie", data=_CHART_DATA)
+    tools["AddDocumentChart"](path="r.docx", chart_type="line", data=_CHART_DATA)
+    tools["AddDocumentChart"](path="r.docx", chart_type="pie", data=_CHART_DATA)
 
     names = zipfile.ZipFile(tmp_path / "r.docx").namelist()
     assert "word/charts/chart1.xml" in names
@@ -1432,14 +1432,14 @@ def test_add_docx_chart_twice_makes_two_distinct_charts(tmp_path: Path) -> None:
 
 def test_add_docx_chart_refuses_an_ambiguous_or_missing_anchor(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content="Sales one.\n\nSales two.\n")
+    tools["WriteDocument"](path="r.docx", content="Sales one.\n\nSales two.\n")
 
     with pytest.raises(ValueError, match="2 paragraphs"):
-        tools["add_docx_chart"](
+        tools["AddDocumentChart"](
             path="r.docx", chart_type="bar", data=_CHART_DATA, after_text="Sales"
         )
     with pytest.raises(ValueError, match="No paragraph"):
-        tools["add_docx_chart"](
+        tools["AddDocumentChart"](
             path="r.docx", chart_type="bar", data=_CHART_DATA, after_text="Nowhere"
         )
     assert _body_texts(tmp_path / "r.docx") == ["Sales one.", "Sales two."]
@@ -1447,9 +1447,9 @@ def test_add_docx_chart_refuses_an_ambiguous_or_missing_anchor(tmp_path: Path) -
 
 def test_add_docx_chart_accepts_thousands_separators(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content="Intro.")
+    tools["WriteDocument"](path="r.docx", content="Intro.")
 
-    tools["add_docx_chart"](
+    tools["AddDocumentChart"](
         path="r.docx", chart_type="bar", data="| M | V |\n|--|--|\n| a | 1,200 |\n| b | 3,400 |"
     )
 
@@ -1462,11 +1462,13 @@ def test_add_docx_chart_writes_large_axis_values_with_separators(tmp_path: Path)
     import re
 
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content="Intro.")
-    tools["add_docx_chart"](
+    tools["WriteDocument"](path="r.docx", content="Intro.")
+    tools["AddDocumentChart"](
         path="r.docx", chart_type="bar", data="| 区域 | 净收入 |\n|--|--|\n| 华东 | 6985328.30 |"
     )
-    tools["add_docx_chart"](path="r.docx", chart_type="bar", data="| M | V |\n|--|--|\n| a | 12 |")
+    tools["AddDocumentChart"](
+        path="r.docx", chart_type="bar", data="| M | V |\n|--|--|\n| a | 12 |"
+    )
 
     with zipfile.ZipFile(tmp_path / "r.docx") as z:
         large, small = (z.read(f"word/charts/chart{i}.xml").decode() for i in (1, 2))
@@ -1481,9 +1483,9 @@ def test_add_docx_image_puts_a_picture_after_the_named_paragraph(tmp_path: Path)
 
     Image.new("RGB", (400, 200), "red").save(tmp_path / "logo.png")
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content="Top.\n\nBottom.\n")
+    tools["WriteDocument"](path="r.docx", content="Top.\n\nBottom.\n")
 
-    tools["add_docx_image"](path="r.docx", image_path="logo.png", after_text="Top.", width=3.0)
+    tools["AddDocumentImage"](path="r.docx", image_path="logo.png", after_text="Top.", width=3.0)
 
     assert _body_texts(tmp_path / "r.docx") == ["Top.", "[picture]", "Bottom."]
     shape = Document(str(tmp_path / "r.docx")).inline_shapes[0]
@@ -1494,10 +1496,10 @@ def test_add_docx_image_puts_a_picture_after_the_named_paragraph(tmp_path: Path)
 def test_add_docx_image_rejects_a_file_that_is_not_an_image(tmp_path: Path) -> None:
     (tmp_path / "notes.png").write_text("not an image")
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="r.docx", content="Top.")
+    tools["WriteDocument"](path="r.docx", content="Top.")
 
     with pytest.raises(ValueError, match="not a PNG"):
-        tools["add_docx_image"](path="r.docx", image_path="notes.png")
+        tools["AddDocumentImage"](path="r.docx", image_path="notes.png")
 
 
 def test_write_docx_fills_a_large_table_in_reasonable_time(tmp_path: Path) -> None:
@@ -1510,7 +1512,7 @@ def test_write_docx_fills_a_large_table_in_reasonable_time(tmp_path: Path) -> No
     tools = _tools_by_name(tmp_path)
 
     started = time.monotonic()
-    tools["write_docx"](path="big.docx", content=content)
+    tools["WriteDocument"](path="big.docx", content=content)
     elapsed = time.monotonic() - started
 
     table = Document(str(tmp_path / "big.docx")).tables[0]
@@ -1523,13 +1525,13 @@ def test_add_docx_chart_starts_a_column_axis_at_zero_and_uses_the_text_font(tmp_
     """Shipments of 41,200 to 44,600 drew on an axis from 39,000, and the chart's text fell
     back to a serif font."""
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](path="c.docx", content="# Report\n\nText.")
+    tools["WriteDocument"](path="c.docx", content="# Report\n\nText.")
     data = (
         "| Month | Shipments |\n| --- | --- |\n| July | 41200 |\n"
         "| August | 42600 |\n| September | 44600 |"
     )
-    tools["add_docx_chart"](path="c.docx", chart_type="bar", data=data, title="Shipments")
-    tools["add_docx_chart"](path="c.docx", chart_type="line", data=data, title="Trend")
+    tools["AddDocumentChart"](path="c.docx", chart_type="bar", data=data, title="Shipments")
+    tools["AddDocumentChart"](path="c.docx", chart_type="line", data=data, title="Trend")
 
     with zipfile.ZipFile(tmp_path / "c.docx") as package:
         bar, line = (package.read(f"word/charts/chart{n}.xml").decode() for n in (1, 2))
@@ -1541,7 +1543,7 @@ def test_add_docx_chart_starts_a_column_axis_at_zero_and_uses_the_text_font(tmp_
 
 def test_write_docx_paragraph_after_a_table_has_space_above(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="t.docx", content="| a | b |\n| --- | --- |\n| 1 | 2 |\n\nThe budget is fixed.\n"
     )
 
