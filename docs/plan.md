@@ -15,9 +15,9 @@ preview while Microsoft Excel has the workbook open.
 Unified Files previews and live Doc drafts (#1082) are in review. Desktop verification covers
 Office conversion engines and reading during writes.
 
-Saved logins for the built-in browser (#1217, decision 0064): part 1, the server, is in review.
-Next, the desktop app types a login only on its own hosts and offers to save one after a manual
-sign-in, then Settings › Browser (saved logins, clear browsing data).
+Saved logins for the built-in browser (#1217, decision 0064): the server and the desktop app type
+a login only into its own site; Settings › Browser (saved logins, clear browsing data) is in
+review. Next, the desktop app offers to save a login after a manual sign-in.
 
 Desktop verification for the Simple conversation activity robot (#1085) covers the
 indicator at normal Windows display scaling.

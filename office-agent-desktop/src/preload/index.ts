@@ -207,6 +207,11 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
     return ipcRenderer.invoke(DOC_PDF_CHANNEL);
   },
 
+  /** Clears the built-in browser's cookies and site data after the person confirms; true once done. */
+  clearBrowsingData(): Promise<boolean> {
+    return ipcRenderer.invoke("browser-panel:clear-data");
+  },
+
   /** The Browser panel's tabs -- see browserPanel.ts. */
   browserPanelOpen(rect: BrowserPanelRect): Promise<void> {
     return ipcRenderer.invoke(BROWSER_PANEL_OPEN_CHANNEL, rect);

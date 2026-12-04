@@ -646,6 +646,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   });
   ipcMain.handle(BROWSER_PANEL_CLOSE_TAB_CHANNEL, (_event, id: number) => closeTab(Number(id)));
   ipcMain.handle(BROWSER_PANEL_OPEN_EXTERNAL_CHANNEL, () => openActiveExternally());
+  ipcMain.handle("browser-panel:clear-data", (event) => clearBrowsingData(BrowserWindow.fromWebContents(event.sender) ?? window));
   ipcMain.handle(BROWSER_PANEL_CAPTURE_CHANNEL, async () => {
     const tab = activeTab();
     if (!tab || tab.blank) return null;
@@ -728,7 +729,7 @@ function openActiveExternally(): void {
   if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
 }
 
-async function clearBrowsingData(window: BrowserWindow): Promise<void> {
+async function clearBrowsingData(window: BrowserWindow): Promise<boolean> {
   const { response } = await dialog.showMessageBox(window, {
     type: "question",
     buttons: ["Clear", "Cancel"],
@@ -737,7 +738,8 @@ async function clearBrowsingData(window: BrowserWindow): Promise<void> {
     message: "Clear Coscribe's browsing data?",
     detail: "This signs you out of every site in Coscribe's browser by clearing its cookies and site data. Your own browser isn't affected.",
   });
-  if (response !== 0) return;
+  if (response !== 0) return false;
   await tabSession().clearStorageData();
   for (const tab of tabs) if (!tab.blank) tab.view.webContents.reload();
+  return true;
 }

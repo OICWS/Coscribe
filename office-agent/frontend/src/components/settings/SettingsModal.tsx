@@ -2,7 +2,8 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState }
 import { createPortal } from "react-dom";
 import { getConfig, updateConfig } from "../../lib/rest";
 import type { ConfigResponse } from "../../types/settings";
-import { BookOpenIcon, CloseIcon, BriefcaseIcon, FolderIcon, KeyIcon, LockIcon, LinkIcon, SettingsIcon, SparkIcon } from "../icons";
+import { BookOpenIcon, CloseIcon, BriefcaseIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, LinkIcon, SettingsIcon, SparkIcon } from "../icons";
+import { BrowserTab } from "./BrowserTab";
 import { ConnectorsTab } from "./ConnectorsTab";
 import { CapabilitiesTab } from "./CapabilitiesTab";
 import {
@@ -35,7 +36,7 @@ import { useSettingTarget } from "./useSettingTarget";
 import { SkillsTab } from "./SkillsTab";
 import { WorkspaceTab } from "./WorkspaceTab";
 
-export type SettingsCategory = "general" | "workspace" | "providers" | "skills" | "connectors" | "secrets" | "design-systems" | "capabilities";
+export type SettingsCategory = "general" | "workspace" | "providers" | "skills" | "connectors" | "secrets" | "browser" | "design-systems" | "capabilities";
 
 interface CategoryDef {
   id: SettingsCategory;
@@ -65,6 +66,7 @@ const GROUPS: { label: string; categories: CategoryDef[] }[] = [
       { id: "providers", label: "Providers", icon: KeyIcon },
       { id: "capabilities", label: "Capabilities", icon: BriefcaseIcon },
       { id: "secrets", label: "Secrets", icon: LockIcon },
+      { id: "browser", label: "Browser", icon: GlobeIcon },
     ],
   },
   {
@@ -278,6 +280,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
                 />
               )}
               {category === "secrets" && <SecretsTab active={category === "secrets"} />}
+              {category === "browser" && <BrowserTab active={category === "browser"} onOpenWorkspaces={() => setCategory("workspace")} />}
               {category === "capabilities" && (
                 <CapabilitiesTab active values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onOpenEnvironments={() => setCategory("workspace")} />
               )}
