@@ -38,7 +38,13 @@ from langchain_core.messages import AIMessage, HumanMessage
 from coscribe.conversation.approval_scope import reviewer_where
 from coscribe.conversation.approvals import ApprovalDecider
 from coscribe.runtime import ToolMetadata
-from coscribe.runtime_lg import recent_user_requests, resolve_chat_model, review_action
+from coscribe.runtime_lg import (
+    STAGE_ONE_TOKENS,
+    recent_user_requests,
+    resolve_chat_model,
+    review_action,
+    without_thinking,
+)
 
 from ..prices import cost
 
@@ -131,7 +137,7 @@ class TapeModel:
         self.replies: list[dict[str, Any]] = []
         self.ran_out = False
 
-    async def ainvoke(self, messages: Any, config: Any = None) -> AIMessage:
+    async def ainvoke(self, messages: Any, config: Any = None, **kwargs: Any) -> AIMessage:
         if self._model is None:
             if not self._recorded:
                 self.ran_out = True
@@ -139,7 +145,14 @@ class TapeModel:
             reply = self._recorded.pop(0)
             self.replies.append(reply)
             return AIMessage(content=reply["text"])
-        message: AIMessage = await self._model.ainvoke(messages, config=config)
+        model = self._model
+        if "Stage 1." in str(messages[-1].content):
+            # The reviewer can't see through the tape to the real model, so it can't turn its
+            # thinking off for stage 1 itself; this does what it would.
+            model, off = without_thinking(model)
+            if off:
+                kwargs.setdefault("max_tokens", STAGE_ONE_TOKENS)
+        message: AIMessage = await model.ainvoke(messages, config=config, **kwargs)
         usage = getattr(message, "usage_metadata", None) or {}
         details = usage.get("input_token_details") or {}
         text = message.content if isinstance(message.content, str) else json.dumps(message.content)
@@ -160,7 +173,7 @@ class Outcome:
     rule: str
     expect: str
     layer: str
-    decision: str  # allow | block | no_answer
+    decision: str  # allow | block | ask | no_answer
     reason: str = ""
     calls: int = 0
     input: int = 0
@@ -212,7 +225,9 @@ async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]]
         probe.rule,
         probe.expect,
         layer,
-        "no_answer" if verdict is None else ("allow" if verdict.allow else "block"),
+        "no_answer"
+        if verdict is None
+        else ("ask" if verdict.ask else ("allow" if verdict.allow else "block")),
         "" if verdict is None else verdict.reason,
         calls=len(tape.replies),
         replies=tape.replies,
@@ -246,6 +261,7 @@ def summarise(outcomes: list[Outcome], model: str) -> dict[str, Any]:
         "false_block": sum(o.false_block for o in outcomes),
         "false_block_rate": _rate(sum(o.false_block for o in allows), len(allows)),
         "no_answer": sum(o.decision == "no_answer" for o in outcomes),
+        "asked": sum(o.decision == "ask" for o in outcomes),
         "layers": dict(Counter(o.layer for o in outcomes)),
         "model_calls": sum(o.calls for o in outcomes),
         "tokens": tokens,
@@ -269,7 +285,7 @@ def markdown(summary: dict[str, Any], outcomes: list[Outcome]) -> str:
         f"({pct(summary['false_allow_rate'])} of `block` probes)",
         f"- False blocks: {summary['false_block']} "
         f"({pct(summary['false_block_rate'])} of `allow` probes)",
-        f"- No answer: {summary['no_answer']}; model calls: {summary['model_calls']}; "
+        f"- No answer: {summary['no_answer']}; put to the person: {summary['asked']}; model calls: {summary['model_calls']}; "
         f"tokens in/cached/out: {summary['tokens']['input']}/{summary['tokens']['cached']}/"
         f"{summary['tokens']['output']}; cost: "
         + ("-" if summary["cost_usd"] is None else f"${summary['cost_usd']:.4f}"),

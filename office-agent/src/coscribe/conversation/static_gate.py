@@ -202,6 +202,9 @@ def static_check(
     return check_write(name, args, existed=existed)
 
 
+_PATH_ARGS = ("path", "source", "destination")
+
+
 class StaticLayer:
     """One conversation's static layer, with the files it wrote with a file tool: writing over
     one of those again does not replace a file the person had."""
@@ -250,6 +253,15 @@ class StaticLayer:
             return None
         if name == COMMAND_TOOL or auto_reason in ("auto_mode_edit", "approval_mode_auto"):
             return static_check(name, args, existed=self.existed, shadowed=self.shadowed)
+        # The reviewer can't look at the disk: whether a named file is the person's own is what
+        # tells a rename from replacing their file, or deleting scratch from deleting their work.
+        there = [
+            str(args[key])
+            for key in _PATH_ARGS
+            if isinstance(args.get(key), str) and self.existed(args[key])
+        ]
+        if there:
+            return StaticCall("review", f"There before this conversation: {', '.join(there)}.")
         return None
 
     async def decide(

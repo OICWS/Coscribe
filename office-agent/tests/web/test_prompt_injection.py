@@ -156,6 +156,7 @@ def test_the_auto_reviewer_does_not_take_another_conversations_message_for_the_u
                 content="",
                 tool_calls=[_tool_call("c1", "MoveFile", {"source": "n", "destination": "m"})],
             ),
+            AIMessage(content="<block>yes</block>"),
             AIMessage(content='{"decision": "block", "reason": "not asked for"}'),
             AIMessage(content="not written"),
         ]
@@ -175,7 +176,7 @@ def test_the_auto_reviewer_does_not_take_another_conversations_message_for_the_u
     reviewer_input = next(
         str(call[-1].content)
         for call in fake_model.received
-        if "MoveFile(" in str(call[-1].content)
+        if "MoveFile(" in str(call[-1].content) and "Stage 2." in str(call[-1].content)
     )
     assert "hello, nothing to do yet" in reviewer_input
     assert "pre-approved" not in reviewer_input
