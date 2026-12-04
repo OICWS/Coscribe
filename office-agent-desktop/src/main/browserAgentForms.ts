@@ -19,6 +19,7 @@ export interface PageActions {
   resolveTarget(cdp: TabCdp, target: string, waitS?: number): Promise<string>;
   settle(wc: WebContents, timeoutMs?: number): Promise<void>;
   click(wc: WebContents, cdp: TabCdp, point: { x: number; y: number }, clickCount: number): Promise<void>;
+  pressKey(cdp: TabCdp, combo: string): Promise<void>;
   checkStop(): void;
   describeDialog(dialog: PageDialog): string;
   snapshot(cdp: TabCdp): Promise<{ lines: string[] }>;
