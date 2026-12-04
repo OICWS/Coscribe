@@ -16,8 +16,8 @@ Unified Files previews and live Doc drafts (#1082) are in review. Desktop verifi
 Office conversion engines and reading during writes.
 
 Saved logins for the built-in browser (#1217, decision 0064): the server and the desktop app type
-a login only into its own site; Settings › Browser (saved logins, clear browsing data) is in
-review. Next, the desktop app offers to save a login after a manual sign-in.
+a login only into its own site, and Settings › Browser lists the saved logins and clears browsing
+data; the offer to save a login after a manual sign-in is in review.
 
 Desktop verification for the Simple conversation activity robot (#1085) covers the
 indicator at normal Windows display scaling.

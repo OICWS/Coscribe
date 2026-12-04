@@ -37,6 +37,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { browserOperation, runningSteps, tabHasWork } from "./browserAgentSteps";
 import { existingCdp } from "./browserCdp";
+import { CONTENT_SIGNED_IN_CHANNEL, LOGIN_OFFER_EVENT, loginOffer } from "./browserLoginOffer";
 import { browserSettings, updateBrowserSettings } from "./browserPermissions";
 
 // preload/index.ts repeats these strings: a sandboxed preload can only
@@ -585,6 +586,25 @@ function takeOverActive(): Tab | undefined {
   return tab;
 }
 
+/** What a tab's own content script reports: a picked element, a ctrl+wheel and a sign-in. */
+function registerContentMessages(): void {
+  ipcMain.on(CONTENT_PICKED_CHANNEL, (event, info: PickedElementInfo) => {
+    const tab = tabFor(event.sender);
+    if (tab) void handlePicked(tab, info);
+  });
+  ipcMain.on(CONTENT_SIGNED_IN_CHANNEL, (event, signIn: unknown) => {
+    const tab = tabFor(event.sender);
+    const aiDriving = Boolean(tab?.activity || existingCdp(event.sender)?.driving) && !tab?.userControlled;
+    const offer = tab && loginOffer({ group: tab.group, aiDriving }, event.sender.getURL(), signIn);
+    if (offer && win && !win.isDestroyed()) win.webContents.send(LOGIN_OFFER_EVENT, offer);
+  });
+  // A page swallows its own ctrl+wheel, so the content script reports it.
+  ipcMain.on(CONTENT_WHEEL_ZOOM_CHANNEL, (event, deltaY: number) => {
+    const wc = tabFor(event.sender)?.view.webContents;
+    if (wc) wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() * (1 - deltaY * 0.001)));
+  });
+}
+
 export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   win = window;
   // A reload of the app page starts it with the panel closed; the tab
@@ -593,15 +613,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
   window.webContents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument && panelRect && win === window) closePanel();
   });
-  ipcMain.on(CONTENT_PICKED_CHANNEL, (event, info: PickedElementInfo) => {
-    const tab = tabFor(event.sender);
-    if (tab) void handlePicked(tab, info);
-  });
-  // A page swallows its own ctrl+wheel, so the content script reports it.
-  ipcMain.on(CONTENT_WHEEL_ZOOM_CHANNEL, (event, deltaY: number) => {
-    const wc = tabFor(event.sender)?.view.webContents;
-    if (wc) wc.setZoomFactor(clampZoomFactor(wc.getZoomFactor() * (1 - deltaY * 0.001)));
-  });
+  registerContentMessages();
   ipcMain.handle("browser-panel:take-over", (_event, id: number, enabled: boolean) => userControl(id, enabled));
   ipcMain.handle(BROWSER_PANEL_OPEN_CHANNEL, (event, rect: PanelRect) => {
     const host = BrowserWindow.fromWebContents(event.sender);

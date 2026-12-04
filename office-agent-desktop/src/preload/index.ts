@@ -56,6 +56,8 @@ const BROWSER_PANEL_CAPTURE_CHANNEL = "browser-panel:capture";
 const BROWSER_PANEL_SET_VIEW_HIDDEN_CHANNEL = "browser-panel:set-view-hidden";
 const BROWSER_PANEL_VIEW_GROUP_CHANNEL = "browser-panel:view-group";
 const BROWSER_PANEL_PICKED_EVENT = "browser-panel:picked";
+// browserLoginOffer.ts's event.
+const LOGIN_OFFER_EVENT = "browser-panel:offer-login";
 const BROWSER_PANEL_AGENT_EVENT = "browser-panel:agent";
 const BROWSER_PANEL_SHOW_ALLOWED_SITES_EVENT = "browser-panel:show-allowed-sites";
 // browserPermissions.ts's channels.
@@ -301,5 +303,8 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
   },
   onBrowserPanelPicked(callback: (payload: BrowserPanelPickedPayload) => void): () => void {
     return subscribe(BROWSER_PANEL_PICKED_EVENT, callback);
+  },
+  onBrowserLoginOffer(callback: (offer: { threadId: string; host: string; username: string; password: string }) => void): () => void {
+    return subscribe(LOGIN_OFFER_EVENT, callback);
   },
 });
