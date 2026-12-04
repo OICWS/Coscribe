@@ -1274,7 +1274,8 @@ token via Settings.
 Saved logins for the built-in browser are secrets with a user name
 ([decision 0064](../docs/decisions/0064-a-saved-login-is-typed-into-its-own-site.md)): Settings ›
 Browser adds, changes and deletes them, and clears the browser's cookies and site data; Settings ›
-Secrets lists only the secrets for web requests.
+Secrets lists only the secrets for web requests. After you sign in to a site by hand in the
+Browser panel, the panel offers to save that login; a saved one joins the conversation's workspace.
 
 ## Hooks
 
