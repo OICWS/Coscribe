@@ -112,9 +112,9 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     reviewer_tools = select_reviewer_tools(agent.tools)
     names = sorted(t.__name__ if hasattr(t, "__name__") else t.name for t in reviewer_tools)
     assert names == [
+        "Glob",
         "check_pptx_delivery",
         "get_file_info",
-        "list_files",
         "list_pptx_animation_types",
         "list_pptx_icons",
         "list_pptx_shape_types",

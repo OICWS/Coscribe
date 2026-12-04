@@ -100,7 +100,7 @@ def test_usage_events_are_live_per_response_not_summed_across_a_tool_call(
     send, once more from this handler's existing post-turn send) --
     harmless, same value both times, not worth suppressing the second
     one for."""
-    call = _tool_call("call_1", "list_files", {})
+    call = _tool_call("call_1", "Glob", {})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(

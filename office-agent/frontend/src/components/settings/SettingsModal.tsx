@@ -242,7 +242,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
                 {group.categories.map((cat) => (
                   <button
                     key={cat.id}
-                    type="button"
+                    type="button" data-tour={`settings-${cat.id}`}
                     aria-current={category === cat.id ? "page" : undefined}
                     className={`flex h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] ${
                       category === cat.id ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"

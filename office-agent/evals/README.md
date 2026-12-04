@@ -329,7 +329,8 @@ fires differently, a tool that now fails, a compaction that drops what a later t
 says nothing about whether a model would still answer this way after a prompt or a tool
 description changed; that takes the real run. When a change is meant to alter the course of a
 turn, the replay fails with "record the tape again": run `--record` for that task and commit the
-new tape with the change.
+new tape with the change. A tool renamed since the tape was recorded (decision 0063) needs no
+new tape: the old id still runs the tool, and the replay compares calls under current ids.
 
 Record a tape with the settings the shipped app has (no `COSCRIBE_DEFAULT_PERMISSION_MODE`) and
 with `--jobs 1`: a sub-agent and the reviewer of `review_work` run in a fresh context, and their

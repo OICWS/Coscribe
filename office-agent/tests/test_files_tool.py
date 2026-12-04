@@ -14,7 +14,7 @@ def test_write_then_list_then_read(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["write_file"](path="notes/todo.txt", content="buy milk")
 
-    listed = tools["list_files"](path=".", pattern="*.txt", recursive=True)
+    listed = tools["Glob"](path=".", pattern="*.txt", recursive=True)
     assert listed == {"files": ["notes/todo.txt"], "truncated": False, "total_count": 1}
 
     content = tools["read_file"](path="notes/todo.txt")
@@ -108,7 +108,7 @@ def test_list_files_truncates_past_200_but_reports_the_real_total(tmp_path: Path
     for i in range(210):
         tools["write_file"](path=f"file_{i:03d}.txt", content="x")
 
-    result = tools["list_files"](path=".", pattern="*.txt")
+    result = tools["Glob"](path=".", pattern="*.txt")
 
     assert len(result["files"]) == 200
     assert result["truncated"] is True
@@ -120,7 +120,7 @@ def test_list_files_not_truncated_stays_false_with_accurate_count(tmp_path: Path
     tools["write_file"](path="a.txt", content="x")
     tools["write_file"](path="b.txt", content="x")
 
-    result = tools["list_files"](path=".", pattern="*.txt")
+    result = tools["Glob"](path=".", pattern="*.txt")
 
     assert result == {"files": ["a.txt", "b.txt"], "truncated": False, "total_count": 2}
 
@@ -129,7 +129,7 @@ def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["write_file"](path="a.txt", content="first\nsecond target line\nthird")
 
-    result = tools["search_files"](query="target", path=".", pattern="*.txt")
+    result = tools["Grep"](query="target", path=".", pattern="*.txt")
 
     assert result == {
         "matches": [{"path": "a.txt", "line": 2, "text": "second target line"}],
@@ -141,7 +141,7 @@ def test_search_files_truncates_past_100_matches_and_says_so(tmp_path: Path) -> 
     tools = _tools_by_name(tmp_path)
     tools["write_file"](path="a.txt", content="\n".join(["target"] * 150))
 
-    result = tools["search_files"](query="target", path=".", pattern="*.txt")
+    result = tools["Grep"](query="target", path=".", pattern="*.txt")
 
     assert len(result["matches"]) == 100
     assert result["truncated"] is True
@@ -153,7 +153,7 @@ def test_search_files_literal_query_does_not_treat_regex_metacharacters_speciall
     tools = _tools_by_name(tmp_path)
     tools["write_file"](path="a.txt", content="a.b\naxb\n")
 
-    result = tools["search_files"](query="a.b", path=".", pattern="*.txt")
+    result = tools["Grep"](query="a.b", path=".", pattern="*.txt")
 
     # "." is a literal dot here, not "any character" -- "axb" must not match.
     assert result["matches"] == [{"path": "a.txt", "line": 1, "text": "a.b"}]
@@ -163,7 +163,7 @@ def test_search_files_regex_finds_pattern_matches(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["write_file"](path="a.txt", content="port: 8080\nport: abc\nport: 22\n")
 
-    result = tools["search_files"](query=r"port: \d+", path=".", pattern="*.txt", regex=True)
+    result = tools["Grep"](query=r"port: \d+", path=".", pattern="*.txt", regex=True)
 
     assert result == {
         "matches": [
@@ -180,7 +180,7 @@ def test_search_files_regex_supports_alternation_and_inline_case_insensitivity(
     tools = _tools_by_name(tmp_path)
     tools["write_file"](path="a.txt", content="TODO: fix this\nFIXME later\nnothing here\n")
 
-    result = tools["search_files"](
+    result = tools["Grep"](
         query=r"(?i)todo|fixme", path=".", pattern="*.txt", regex=True
     )
 
@@ -192,7 +192,7 @@ def test_search_files_invalid_regex_raises_clear_error(tmp_path: Path) -> None:
     tools["write_file"](path="a.txt", content="hello")
 
     with pytest.raises(ValueError, match="Invalid regex"):
-        tools["search_files"](query="(unclosed", path=".", pattern="*.txt", regex=True)
+        tools["Grep"](query="(unclosed", path=".", pattern="*.txt", regex=True)
 
 
 def test_write_file_does_not_overwrite_when_disabled(tmp_path: Path) -> None:
@@ -572,7 +572,7 @@ def test_copy_file_rejects_a_directory_source(tmp_path: Path) -> None:
 def test_read_only_tools_are_low_risk_write_requires_approval(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    for name in ("list_files", "read_file", "search_files", "get_file_info"):
+    for name in ("Glob", "read_file", "Grep", "get_file_info"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "READ"
         assert metadata.requires_approval is False
@@ -595,7 +595,7 @@ def test_extra_readable_dir_allows_read_but_not_write(tmp_path: Path) -> None:
     }
 
     assert tools["read_file"](path=str(downloads / "report.txt")) == "quarterly numbers"
-    assert tools["list_files"](path=str(downloads))["files"] == ["report.txt"]
+    assert tools["Glob"](path=str(downloads))["files"] == ["report.txt"]
 
     with pytest.raises(PermissionError):
         tools["write_file"](path=str(downloads / "report.txt"), content="tampered")
@@ -725,7 +725,7 @@ def test_search_files_finds_text_in_a_gbk_file(tmp_path: Path) -> None:
     (tmp_path / "customers.csv").write_bytes("C001,瑞精机电有限公司\n".encode("gbk"))
     tools = _tools_by_name(tmp_path)
 
-    result = tools["search_files"](query="瑞精机电")
+    result = tools["Grep"](query="瑞精机电")
 
     assert [m["path"] for m in result["matches"]] == ["customers.csv"]  # type: ignore[index]
 

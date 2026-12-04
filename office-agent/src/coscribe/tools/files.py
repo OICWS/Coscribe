@@ -576,7 +576,7 @@ def build_file_tools(
         Returns `{"matches": [...], "truncated": bool}`, each match
         `{"path", "line", "text"}` (the whole matching line, not just the
         matched span). Stops scanning as soon as it finds 100 matches, for
-        the same reason `list_files` caps at 200 -- don't assume `matches`
+        the same reason `Glob` caps at 200 -- don't assume `matches`
         is a complete result when `truncated` is true; if `truncated` is
         true, `matches`'s real total count is unknown (the search stopped
         early), not necessarily 100. Narrow `path`/`pattern` and call again
@@ -721,10 +721,10 @@ def build_file_tools(
         return toolkit.copy_file(source=source, destination=destination, overwrite=overwrite)
 
     return [
-        tool_metadata(list_files, risk_category="READ", category="filesystem"),
+        tool_metadata(list_files, name="Glob", risk_category="READ", category="filesystem"),
         tool_metadata(read_file, risk_category="READ", category="filesystem"),
         tool_metadata(get_file_info, risk_category="READ", category="filesystem"),
-        tool_metadata(search_files, risk_category="READ", category="filesystem"),
+        tool_metadata(search_files, name="Grep", risk_category="READ", category="filesystem"),
         tool_metadata(write_file, risk_category="WRITE_LOCAL", category="filesystem"),
         tool_metadata(edit_file, risk_category="WRITE_LOCAL", category="filesystem"),
         tool_metadata(edit_file_batch, risk_category="WRITE_LOCAL", category="filesystem"),

@@ -438,6 +438,23 @@ def test_reviews_are_capped_per_turn_and_counted_from_the_users_last_message(
     assert reviewer_model.i == 1
 
 
+def test_evidence_log_keeps_what_grep_and_glob_found_under_either_id() -> None:
+    from langchain_core.messages import ToolMessage
+
+    from coscribe.runtime_lg.subagents import evidence_log
+
+    names = ["Grep", "Glob", "list_files", "search_files"]
+    calls = [{"name": n, "args": {"path": f"f{i}"}, "id": f"c{i}"} for i, n in enumerate(names)]
+    messages = [
+        AIMessage(content="", tool_calls=calls),
+        *(ToolMessage(content="hit", name=c["name"], tool_call_id=c["id"]) for c in calls),
+    ]
+
+    log = evidence_log(messages)
+
+    assert all(f"({f'f{i}'})" in log for i in range(len(names))), log
+
+
 def test_evidence_log_leaves_out_bookkeeping_and_fits_its_budget() -> None:
     from langchain_core.messages import ToolMessage
 

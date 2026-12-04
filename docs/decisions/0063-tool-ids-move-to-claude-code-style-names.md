@@ -52,4 +52,8 @@ skills and earlier turns. Changing the id without a bridge breaks every one of t
   which lists the current ids, so the model calls the tool again under its new id and the person
   sees one failed step before it. Not worth a migration of checkpoints.
 - A connector's tools are named by its server and never renamed.
+- A hook command is handed the current id as `tool_name`; one that tests for an old id must be
+  changed by whoever wrote it.
+- A tool whose id is not a Python name keeps its function name in the code and gets the id
+  through `tool_metadata(..., name=...)`.
 - `coscribe.tool_titles` is the bottom layer, under `workflow_spec`, which now depends on it.

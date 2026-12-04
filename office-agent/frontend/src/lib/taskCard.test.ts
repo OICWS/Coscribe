@@ -123,7 +123,7 @@ describe("foldTaskCard", () => {
   });
 
   it("keeps the calls around a task call in runs of their own", () => {
-    const entries = fold([tool("list_files"), create("1", "A"), tool("read_file")]);
+    const entries = fold([tool("Glob"), create("1", "A"), tool("read_file")]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "task_card", "tool_run"]);
   });
 });
