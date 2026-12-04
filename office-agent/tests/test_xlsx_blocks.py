@@ -1085,5 +1085,13 @@ def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -
         [{**chart, "at": "E2", "size": [16, 2]}, {**chart, "at": "E8"}],
     )
 
+    tall = _table(tmp_path / "tall.xlsx")
+    book = load_workbook(tall)
+    for row in range(2, 8):
+        book["Data"].row_dimensions[row].height = 60
+    book.save(tall)
+    spaced = modify_workbook(tall, [{**chart, "at": "E2"}, {**chart, "at": "E8"}])
+
     assert any("E2 and E8 overlap" in f for f in close["findings"])
+    assert not any("overlap" in f for f in spaced["findings"])
     assert not any("overlap" in f for f in apart["findings"])

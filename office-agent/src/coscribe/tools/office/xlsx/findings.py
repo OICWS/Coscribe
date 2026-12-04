@@ -100,8 +100,12 @@ def _chart_cells(sheet: Any, chart: Any, spans: list[Any], default: float) -> tu
     while used < width_px:
         used += 7 * column_width(spans, col, default) + 5
         col += 1
-    rows = int(height_px // _ROW_PX) + 1
-    return start.row + 1, start.row + rows, start.col + 1, col - 1
+    row, used = start.row + 1, 0.0
+    while used < height_px:
+        height = sheet.row_dimensions[row].height if row in sheet.row_dimensions else None
+        used += height * 96 / 72 if height else _ROW_PX
+        row += 1
+    return start.row + 1, row - 1, start.col + 1, col - 1
 
 
 def _charts_over_cells(sheet: Any, path: Path) -> list[str]:
