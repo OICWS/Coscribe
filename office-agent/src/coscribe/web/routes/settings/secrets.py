@@ -59,7 +59,7 @@ def router(state: AppState) -> APIRouter:
     async def put_secret(name: str, payload: dict[str, Any]) -> Any:
         try:
             return SecretStore(settings.state_dir).save(
-                name, payload.get("value"), payload.get("hosts")
+                name, payload.get("value"), payload.get("hosts"), payload.get("username")
             )
         except KeychainUnavailable as exc:
             return JSONResponse(

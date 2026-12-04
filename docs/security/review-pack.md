@@ -63,7 +63,10 @@ Decision 0003. A secret is a name, a value in the OS keychain and the hosts it m
 - Stored: only in the keychain; no keychain means no save (`runtime/secret_store.py`).
 - Used: the model writes `{{secret:NAME}}` in `http_request`; the value is substituted after the
   call, for an allowed host, over https, without following redirects
-  (`tools/web/http_request.py`, `tests/test_http_request.py`).
+  (`tools/web/http_request.py`, `tests/test_http_request.py`). A saved login's password (a secret
+  with a user name, decision 0064) goes only through `browser_type` as its whole text, sent to the
+  desktop app with the login's hosts; every other browser tool refuses a placeholder
+  (`tools/web/browser.py`, `tests/test_saved_logins.py`).
 - Hidden: every stored value and its common encodings are blanked from every tool result at the
   outermost middleware, before the model, transcript, UI or audit log read it
   (`tests/test_secret_redaction_properties.py`). So is every env and header value a connector is
@@ -72,7 +75,8 @@ Decision 0003. A secret is a name, a value in the OS keychain and the hosts it m
   and a hosted connector's sign-in tokens, old ones included (`blank_also`,
   `tests/test_connector_secrets.py`).
 - Never given: scripts and Codex receive no value; `http_request` is not given to the code module.
-- Names and hosts reach the model through `list_secrets`, never a tool schema or the system prompt.
+- Names, hosts and a login's user name reach the model through `list_secrets`, never a tool schema
+  or the system prompt.
 
 The promise is the narrow one in `SECURITY.md`: the model cannot see a value. Code that digs, an
 allowed host that echoes a value back, and encodings the redaction does not know are outside it.

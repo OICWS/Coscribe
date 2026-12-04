@@ -460,7 +460,9 @@ the key goes -- in a header such as Authorization, the body or the url's \
 query; Coscribe puts the value in when it sends the request. Don't ask the \
 user to paste a key into the chat, and don't try to read, print or work out \
 a secret's value; if the call needs a secret that isn't listed, tell the \
-user to add it in the conversation's Edit environment."""
+user to add it in the conversation's Edit environment. A secret with a username \
+is a saved login: on its site's sign-in page, type the username with \
+browser_type, then {{secret:NAME}} as the whole text of the password field."""
 
 BROWSER_INSTRUCTIONS = """\
 You have your own browser: the browser_* tools (browser_navigate, \
@@ -678,6 +680,7 @@ def build_coordinator_agent(
             saved_workflow=_is_saved_workflow_run(settings, thread_id),
             allowed_sites=lambda: _sites_allowed_to_run(settings, thread_id),
             network=network,
+            state_dir=settings.state_dir,
         )
         instructions = f"{instructions}\n\n{BROWSER_INSTRUCTIONS}"
     if settings.code_module_enabled:
