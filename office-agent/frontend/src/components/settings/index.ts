@@ -3,6 +3,7 @@
 
 export { ConnectorIcon } from "./ConnectorIcon";
 export { DirBrowserModal } from "./DirBrowserModal";
+export { SaveLoginOffer } from "./SaveLoginOffer";
 export { SegmentedControl } from "./SegmentedControl";
 export { fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingRow";
 export { type SettingsCategory, SettingsModal } from "./SettingsModal";

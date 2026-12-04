@@ -81,6 +81,8 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   page's own DOM. `office-agent/src/coscribe/web/browser_panel.py` and
   `/ws/browser` (the CDP-relay/screencast implementation) stay
   completely untouched -- they still serve the plain-browser-tab case.
+  The same content script reports a sign-in the person types by hand, which
+  `browserLoginOffer.ts` turns into the offer to save that login (decision 0064).
 
 - **Tabs, shared with the AI.** `browserPanel.ts` keeps one
   `WebContentsView` per tab, with sixteen tabs per conversation and background views

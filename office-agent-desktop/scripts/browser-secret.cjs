@@ -1,5 +1,6 @@
 // A saved login's password (decision 0064) in a real tab: typed only into an input of an https
-// frame on one of the login's hosts, and never in a result or an error.
+// frame on one of the login's hosts, and never in a result or an error; and a sign-in the person
+// types by hand is offered for saving, but not one the AI makes or one over http.
 const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -30,7 +31,7 @@ if (!process.versions.electron) {
     const panel = require('../dist/main/browserPanel');
     const { cdpFor } = require('../dist/main/browserCdp');
     const { typeSecret, hostAllowed } = require('../dist/main/browserAgentSecret');
-    const window = new BrowserWindow({ show: false, width: 900, height: 700 });
+    const window = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { nodeIntegration: true, contextIsolation: false } });
     panel.registerBrowserPanelHandlers(window);
     const tab = panel.createTab(undefined, 'secret-test');
     panel.selectTab(tab.id);
@@ -72,7 +73,41 @@ if (!process.versions.electron) {
     await refused('https://oa.example.com/login', 'Notes', /isn't a one-line/);
     assert.equal(await value('t'), '');
 
-    panel.closeTab(tab.id);
+    const offers = [];
+    window.webContents.send = (channel, offer) => { if (channel === 'browser-panel:offer-login') offers.push(offer); };
+    const signInByHand = async (url) => {
+      await wc.loadURL(url);
+      // xvfb has no window manager to focus the window, and an unfocused page takes no keys.
+      await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      for (const [id, text] of [['u', 'collins'], ['p', 'by-hand-pass-1']]) {
+        await wc.executeJavaScript(`document.getElementById('${id}').focus()`);
+        await wc.insertText(text);
+      }
+      await wc.executeJavaScript("addEventListener('keydown', e => { if (e.isTrusted && e.key === 'Enter') window.entered = true; })");
+      // A key sent here sometimes doesn't arrive in the headless window: send Enter until the page has one.
+      for (let tries = 0; tries < 20 && !(await wc.executeJavaScript('window.entered === true')); tries++) {
+        for (const type of ['rawKeyDown', 'char', 'keyUp']) {
+          await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.ok(await wc.executeJavaScript('window.entered === true'), `Enter reached ${url}`);
+      await new Promise(resolve => setTimeout(resolve, 200));
+    };
+    // A hidden tab takes no input: the panel shows this one, as the app's page would ask.
+    await window.webContents.loadURL('about:blank');
+    await window.webContents.executeJavaScript(`(async () => { const { ipcRenderer } = require('electron');
+      await ipcRenderer.invoke('browser-panel:view-group', 'secret-test');
+      await ipcRenderer.invoke('browser-panel:open', { x: 0, y: 0, width: 800, height: 600 }); })()`);
+    await signInByHand('https://oa.example.com/login');
+    assert.equal(offers.length, 0, 'no offer while the AI drives the tab');
+    panel.releaseTabs('secret-test');
+    await signInByHand('http://oa.example.com/login');
+    assert.equal(offers.length, 0, 'no offer over http');
+    await signInByHand('https://id.sso.example.com/login');
+    assert.deepEqual(offers, [{ threadId: 'secret-test', host: 'id.sso.example.com', username: 'collins', password: 'by-hand-pass-1' }]);
+
+    panel.destroyBrowserPanel();
     clearTimeout(timeout);
     app.exit(0);
   }).catch(error => { console.error(error); app.exit(1); });

@@ -1040,7 +1040,14 @@ def test_a_login_is_saved_with_its_user_name_and_never_shows_its_password(
             json={"value": "pass-word-1", "hosts": ["oa.example.com"], "username": "collins"},
         )
         listed = client.get("/api/secrets")
+        given = client.post("/api/threads/t1/secret", json={"name": "OA_LOGIN"})
+        again = client.post("/api/threads/t1/secret", json={"name": "OA_LOGIN"})
+        unknown = client.post("/api/threads/t1/secret", json={"name": "NOPE"})
+        [default] = client.get("/api/environments").json()["environments"]
 
+    assert given.json() == again.json() == {"secret": "OA_LOGIN", "environment": "default"}
+    assert unknown.status_code == 404
+    assert default["secrets"] == ["OA_LOGIN"]
     assert saved.json()["username"] == "collins"
     assert listed.json()["secrets"][0]["username"] == "collins"
     assert "pass-word-1" not in saved.text + listed.text

@@ -373,6 +373,20 @@ class Environments:
             self._write(data)
         return site
 
+    def give_secret(self, thread_id: str, name: str) -> str:
+        """A login saved from the browser panel joins the conversation's workspace (decision
+        0064). Returns that workspace's id."""
+        with _LOCK:
+            data = self._read()
+            env_id = str(data["threads"].get(thread_id, DEFAULT_ID))
+            env = data["environments"][env_id]
+            if name in env["variables"]:
+                raise EnvironmentRefused(f"{name} is a variable of {env['name']}; rename one.")
+            if name not in env["secrets"]:
+                env["secrets"].append(name)
+                self._write(data)
+        return env_id
+
     def import_browser_sites(self, hosts: list[str]) -> int:
         """Decision 0050's one-time move of the desktop app's global Always-allow list: each site
         joins every workspace that reaches it, unless that workspace already has a level for it.
