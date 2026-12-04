@@ -29,7 +29,7 @@ When Coscribe needs your approval, a card in the conversation names the action, 
 If the card has scrolled out of sight, a notice above the message box says something is waiting; **Show** brings you back to it.
 
 > [!IMPORTANT]
-> A script's card says how it will run. Normally a script runs isolated: it can use only the conversation's folders, can't delete or rename files there, and reaches the internet only when the workspace's **Sites** setting is **Any site**. A **Not isolated** badge means the script will run without that isolation and can reach any file you can; hover over the badge to see why, and read the script before you approve.
+> A script's card says how it will run. Normally a script runs isolated: it can use only the conversation's folders and can't delete or rename files there. It can reach the internet when the workspace has both **Any site** and **Scripts may reach the internet too** enabled. A **Not isolated** badge means the script will run without that isolation and can reach any file you can; hover over the badge to see why, and read the script before you approve.
 
 ## Give access to another folder
 

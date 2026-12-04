@@ -325,3 +325,37 @@ def test_a_docops_check_that_cannot_import_is_left_ungraded(tmp_path):
     result = junit_score(report.read_text(encoding="utf-8"))
 
     assert result["score_fraction"] is None and "collection failure" in result["grader_error"]
+
+
+def test_a_docops_output_named_as_the_instruction_asks_is_graded_under_the_checks_name(tmp_path):
+    from evals.external_docops import _grader, renamed_outputs
+
+    task = tmp_path / "task"
+    (task / "tests").mkdir(parents=True)
+    (task / "instruction.md").write_text(
+        "## Required Outputs\n\nWrite both files to `/root/submission`:\n\n"
+        "- `clean.docx`\n- `log.xlsx`\n- `redline.docx`\n\n## Required Edit\n\n- `other.docx`\n"
+    )
+    (task / "tests" / "task_metadata.json").write_text(
+        json.dumps(
+            {"output_paths": {
+                "clean": "/root/submission/t_clean_doc.docx",
+                "redline": "/root/submission/t_redline_doc.docx",
+                "log": "/root/submission/log.xlsx",
+            }}
+        )
+    )  # fmt: skip
+    (task / "tests" / "test_outputs.py").write_text(
+        "from pathlib import Path\n\ndef test_x():\n"
+        "    assert Path('/root/submission/t_redline_doc.docx').read_text() == 'red'\n"
+    )
+    workspace = tmp_path / "ws"
+    (workspace / "submission").mkdir(parents=True)
+    (workspace / "submission" / "redline.docx").write_text("red")
+
+    renamed = renamed_outputs(task)
+    report = _grader(task / "tests", sys.executable, renamed)(workspace, tmp_path)
+
+    assert renamed == [("clean.docx", "t_clean_doc.docx"), ("redline.docx", "t_redline_doc.docx")]
+    assert report["score_fraction"] == 1.0
+    assert (workspace / "submission" / "redline.docx").is_file()

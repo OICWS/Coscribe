@@ -44,11 +44,12 @@ from ..tools import (
     normalize_questions,
     parse_run_thread_id,
 )
-from .approval_scope import command_rule, review_call, reviewer_where, similar_call
+from .approval_scope import command_rule, review_call, similar_call
 from .capability_guard import capability_refusal, plugin_refusal
 from .events import EventSink
 from .folder_access import decide_folder_request
 from .package_install import decide_package_install
+from .static_gate import StaticLayer
 from .wire import AskReason
 from .workspace_folder import WorkspaceFolders
 from .workspace_permissions import FolderVerdict, WorkspacePermissions
@@ -245,6 +246,7 @@ class ApprovalDecider:
         self.open_prompts: dict[str, dict[str, Any]] = {}
         # (runtime, package) the person turned down on an install card in this conversation.
         self.declined_packages: set[tuple[str, str]] = set()
+        self.static = StaticLayer(self)
 
     async def _ask(self, websocket: Any, event: dict[str, Any]) -> None:
         # A sub-agent's approval waits on its task, which the panel shows.
@@ -346,6 +348,7 @@ class ApprovalDecider:
         detail: str | None = None,
     ) -> dict[str, Any]:
         self._audit(audit_log, name, args, "approve", reason, detail)
+        self.static.remember(name, args)
         state_dir, thread = self._host.settings.state_dir, self._host.thread_id
         if name == _COMMAND_TOOL and command_rule(state_dir, thread) is None:
             # Approved on the ground that the sandbox holds it; counted only here, so a rejected
@@ -427,13 +430,14 @@ class ApprovalDecider:
             return await self._approved(audit_log, name, args, websocket, "code_allowed")
         # A command 0022 keeps from the person's own approvals goes to Auto mode's reviewer.
         auto_reason = None if rule is not None else self._auto_approves(name)
-        if auto_reason is not None:
-            return await self._approved(audit_log, name, args, websocket, auto_reason)
+        decided, static = await self.static.decide(audit_log, name, args, websocket, auto_reason)
+        if decided is not None:
+            return decided
         reviewer_note: str | None = None
         because: AskReason = rule or "approval_mode"
         if self._auto_review_active():
             decision, reviewer_note = await self._auto_review_decision(
-                audit_log, name, args, websocket, reviewer_where(rule)
+                audit_log, name, args, websocket, self.static.where(rule, static)
             )
             if decision is not None:
                 return decision

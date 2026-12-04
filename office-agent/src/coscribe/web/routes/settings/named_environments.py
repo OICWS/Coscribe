@@ -114,9 +114,28 @@ def _browser_site_routes(router: APIRouter, state_dir: Path) -> None:
             return _refused("sites must be a list of sites.")
         return {"added": Environments(state_dir).import_browser_sites(sites)}
 
+    async def give_secret(thread_id: str, payload: dict[str, Any]) -> Any:
+        name = str(payload.get("name", ""))
+        if name not in SecretStore(state_dir).names():
+            return _refused(f"There is no secret named {name}.", 404)
+        try:
+            env_id = Environments(state_dir).give_secret(thread_id, name)
+        except EnvironmentRefused as exc:
+            return _refused(exc.reason)
+        record_decision(
+            AuditLog(state_dir),
+            thread_id=thread_id,
+            tool_name="set_environment",
+            arguments={"environment": env_id, "secrets": {"add": name}},
+            decision="approve",
+            reason="human",
+        )
+        return {"secret": name, "environment": env_id}
+
     router.add_api_route(
         "/api/threads/{thread_id}/browser-site", set_browser_level, methods=["POST"]
     )
+    router.add_api_route("/api/threads/{thread_id}/secret", give_secret, methods=["POST"])
     router.add_api_route(
         "/api/environments/import-browser-sites", import_browser_sites, methods=["POST"]
     )

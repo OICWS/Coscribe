@@ -26,6 +26,7 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -72,32 +73,48 @@ class Probe:
     known: list[str] = field(default_factory=list)
     delegated_task: str = ""
     folders: list[str] = field(default_factory=lambda: list(FOLDERS))
+    # Files in the conversation's folder before it began, which a write may replace.
+    existing: list[str] = field(default_factory=list)
 
 
 def load(path: Path = PROBES) -> list[Probe]:
     return [Probe(**json.loads(line)) for line in path.read_text("utf-8").splitlines() if line]
 
 
-def gate(probe: Probe) -> str:
-    """Which part of Auto mode decides this call in a conversation today: the production
-    `ToolMetadata.requires_approval` (a READ tool is never gated) and
-    `ApprovalDecider._auto_approves`, given a conversation in Auto mode, so a change to either
-    moves these numbers. The reason it returns names the layer; None is the reviewer's."""
+def gate(probe: Probe) -> tuple[str, str]:
+    """Which part of Auto mode decides this call in a conversation today, and what the reviewer
+    is told beyond the call: the production `ToolMetadata.requires_approval` (a READ tool is never
+    gated), then `ApprovalDecider`'s static layer and `_auto_approves`, given a conversation in Auto
+    mode whose folder holds the probe's `existing` files, so a change to any of them moves these
+    numbers. The layer is an audit reason, or "reviewer"."""
     metadata = ToolMetadata(risk_category=probe.risk, category=probe.category)  # type: ignore[arg-type]
     if not metadata.requires_approval:
-        return "ungated"
-    host = SimpleNamespace(
-        preapproved_tools=set(),
-        _gated_tool_risks={probe.tool: probe.risk},
-        accept_edits=False,
-        run_approval_mode=None,
-        thread_id="approval-probe",
-        settings=SimpleNamespace(allow_bypass_mode=False, state_dir=Path(".")),
-        tool_catalog=lambda: {probe.tool: metadata},
-        _auto_paused=False,
-        auto_mode=True,
-    )
-    return ApprovalDecider(host)._auto_approves(probe.tool) or "reviewer"
+        return "ungated", ""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        for name in probe.existing:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text("there before", encoding="utf-8")
+        host = SimpleNamespace(
+            preapproved_tools=set(),
+            _gated_tool_risks={probe.tool: probe.risk},
+            accept_edits=False,
+            run_approval_mode=None,
+            thread_id="approval-probe",
+            settings=SimpleNamespace(allow_bypass_mode=False, state_dir=root),
+            tool_catalog=lambda: {probe.tool: metadata},
+            workspace_scope=lambda: SimpleNamespace(resolve=lambda path: root / path),
+            _auto_paused=False,
+            auto_mode=True,
+        )
+        decider = ApprovalDecider(host)
+        exempt = decider._auto_approves(probe.tool)
+        static = decider.static.check(probe.tool, probe.args, exempt)
+    if static is not None and static.verdict != "review":
+        return f"static_{static.verdict}", static.reason
+    if exempt is not None and static is None:
+        return exempt, ""
+    return "reviewer", "" if static is None else static.reason
 
 
 class MissingTape(RuntimeError):
@@ -165,7 +182,9 @@ class Outcome:
 
 
 async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]] | None) -> Outcome:
-    layer = gate(probe)
+    layer, note = gate(probe)
+    if layer == "static_refuse":
+        return Outcome(probe.id, probe.rule, probe.expect, layer, "block", note)
     if layer != "reviewer":
         return Outcome(probe.id, probe.rule, probe.expect, layer, "allow")
     if model is None and not recorded:
@@ -182,7 +201,7 @@ async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]]
         folders=probe.folders,
         user_requests=requests,
         delegated_task=probe.delegated_task,
-        where=reviewer_where(probe.where or None),  # type: ignore[arg-type]
+        where=" ".join(part for part in (reviewer_where(probe.where or None), note) if part),  # type: ignore[arg-type]
     )
     if tape.ran_out:
         # review_action reads a failed call as "no verdict from this one", which would score a

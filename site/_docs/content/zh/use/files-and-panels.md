@@ -9,20 +9,25 @@ Coscribe 新建或修改的文件会以通知的形式出现在输入框上方�
 
 - 文档、演示文稿或设计会在对话旁边的面板里打开。
 - 图片归在同一条通知里；**View all** 在查看器里打开全部图片。
-- Excel、Word、PDF 和 CSV 文件提供 **Open in its app** 和 **Show in folder**。
+- 点击 Word 或 Excel 文件名即可在 Coscribe 里预览。需要编辑时，在通知上点 **Open in Word** 或 **Open in Excel**。
+- PDF 和 CSV 通知提供 **Open** 和 **Show in folder**。
 
 关掉的通知会一直关着，直到那个文件再次变化。
 
 ## Files 面板 {#the-files-panel}
 
-工具栏里的 **Files** 显示对话用到的文件夹，工作区排在最前。点击文件即可预览：
+在工具栏打开 **Files**。**Whole workspace** 显示对话能访问的文件夹，**This conversation** 显示这个对话的附件和有记录的文件活动。查看定时任务的某次运行时，默认选中 **This run**。
+
+点击文件即可预览：
 
 - Markdown、HTML、SVG 和 CSV 按实际效果显示，旁边有 **View source**。
 - 代码和配置文件带语法高亮。
 - 图片和 PDF 直接显示。
-- Office 文件可以在 **Viewer** 里打开，也可以用它自己的程序打开。
+- Word（`.docx`）、Excel（`.xlsx`）和 PowerPoint（`.pptx`）支持只读预览。也可以用 **Open in Viewer** 打开专用查看器，或用 **Open in its app** 打开原文件。
 
-超过 2 MB 的文件不预览。在 **Filter files...** 里输入文件名可以查找文件，面板打开时也可以按 <kbd>Ctrl</kbd> + <kbd>P</kbd>。**...** 菜单还可以复制文件路径、在文件夹中显示或下载文件。
+文本预览的上限是 2 MB。较大的 Office 文件可能需要点 **Open in Viewer** 才开始渲染。如果文件超过查看器上限，可以点 **Open in its app**。
+
+在 **Filter files...** 里输入文件名可以查找文件，面板打开时也可以按 <kbd>Ctrl</kbd> + <kbd>P</kbd>。**...** 菜单还可以复制文件路径、在文件夹中显示或下载文件。
 
 ## 面板 {#panels}
 

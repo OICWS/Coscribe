@@ -16,8 +16,8 @@ Unified Files previews and live Doc drafts (#1082) are in review. Desktop verifi
 Office conversion engines and reading during writes.
 
 Saved logins for the built-in browser (#1217, decision 0064): the server and the desktop app type
-a login only into its own site; Settings › Browser (saved logins, clear browsing data) is in
-review. Next, the desktop app offers to save a login after a manual sign-in.
+a login only into its own site, and Settings › Browser lists the saved logins and clears browsing
+data; the offer to save a login after a manual sign-in is in review.
 
 Desktop verification for the Simple conversation activity robot (#1085) covers the
 indicator at normal Windows display scaling.
@@ -152,7 +152,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   our own office rules: a static layer, a rules-only first check with a 64-token answer, an intent
   check that needs the user to name the action and its target, a provenance check on data that
   leaves, and adversarial rules. Measured by `office-agent/evals/approvals/` (baseline: 5 false
-  allows of 72, all on calls the reviewer never sees; 2 false blocks of 74).
+  allows of 72, all on calls the reviewer never sees; 2 false blocks of 74). Step 1, the static
+  layer (decision 0065), leaves 2 false allows (data in a URL) and 125 reviewer calls of 134;
+  next the two-stage review with office rules, then provenance.
 
 - **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal
   and SpreadsheetBench Verified (`docs/log/2026-11-25-external-benchmarks.md`). OfficeVal: 93
@@ -239,10 +241,11 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   open: splitting `conversation/session.py` (held for now; the ratchet keeps it from growing) and
   a second model family's review on every PR (Codex reviews on an `@codex review` comment today).
 
-- **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): every page
-  is in all nine languages. Still to do: a Help entry in the app with "Learn more" links next to
-  settings. A UI change that renames a label
-  the docs name changes the page in the same PR (`site/_docs/README.md`).
+- **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): the website
+  publishes English and Simplified Chinese. It has a shared overview and article layout
+  (`docs/log/2026-12-03-docs-reading-layout.md`). Still to do: a Help entry in the app, with
+  "Learn more" links next to settings. A UI change that renames a label the docs name changes
+  the page in the same PR (`site/_docs/README.md`).
 - **Some steps read as tool names in the conversation** (`docs/log/2026-11-24-promo-page-refresh.md`):
   the detailed view labels `browser_*` calls, `build_pptx_from_pages`, `render_pptx_preview`,
   `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `CopyFile` and `MoveFile` by

@@ -14,6 +14,10 @@ Coscribe reads `.xlsx` files sheet by sheet and writes real workbooks: cells, st
 
 Name the files and the sheets if a workbook has several, and say what the result should be: a new file, a new sheet, or a change to the existing one.
 
+## Preview a workbook
+
+Open an `.xlsx` file from a conversation or select it in **Files**. Use the tabs to switch sheets and select a cell to see its formula or value in the formula bar. For editing, choose **Open in Excel** in the viewer.
+
 ## Formulas stay formulas
 
 When a value depends on other cells, Coscribe writes it as an Excel formula, so the workbook keeps working when you change a number. It also calculates the formulas and saves their results in the file, so the values show even in programs that don't recalculate on opening.

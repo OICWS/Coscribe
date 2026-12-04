@@ -23,83 +23,126 @@
 <body class="{{page_class}}">
 <a class="skip" href="#content">{{t_skip}}</a>
 <header class="top">
-  <div class="top-cell top-brand">
-    <a class="brand" href="{{site}}" title="{{t_home}}">
-      <img src="{{site}}logo.svg" alt="" width="24" height="24">
-      <b>Coscribe</b>
-    </a>
-    <a class="brand-docs" href="{{root}}">{{t_docs}}</a>
-  </div>
-  <div class="top-cell top-search">
-    <div class="search" role="search">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-      <input id="q" type="search" placeholder="{{t_search}}" autocomplete="off" aria-label="{{t_search}}" aria-controls="results">
-      <kbd>/</kbd>
-      <div class="results" id="results" role="listbox" hidden></div>
+  <div class="top-inner">
+    <div class="top-cell top-brand">
+      <a class="brand" href="{{root}}" title="{{t_docs_title}}">
+        <img src="{{site}}logo.svg" alt="" width="24" height="24">
+        <b>{{t_docs_title}}</b>
+      </a>
     </div>
-  </div>
-  <div class="top-cell top-lang">
-    <div class="dd">
-      <button class="dd-btn" id="lang-btn" type="button" aria-label="{{t_language}}" aria-haspopup="menu" aria-expanded="false" aria-controls="lang-menu">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
-        <span>{{language_name}}</span><i class="tri" aria-hidden="true"></i>
+    <div class="top-cell top-search">
+      <button class="search-trigger" id="search-toggle" type="button" aria-label="{{t_search}}" aria-controls="search-dialog" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+        <span>{{t_search}}</span>
+        <kbd>/</kbd>
       </button>
-      <div class="menu right" id="lang-menu" role="menu" hidden>{{language_menu}}</div>
+    </div>
+    <div class="top-cell top-lang">
+      <div class="dd">
+        <button class="dd-btn" id="lang-btn" type="button" aria-label="{{t_language}}" aria-haspopup="menu" aria-expanded="false" aria-controls="lang-menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+          <span>{{language_name}}</span><i class="tri" aria-hidden="true"></i>
+        </button>
+        <div class="menu right" id="lang-menu" role="menu" hidden>{{language_menu}}</div>
+      </div>
+    </div>
+    <div class="top-cell top-tools">
+      <a class="install-link" href="{{install_url}}">{{install_title}}</a>
+      <button class="icon-btn" id="menu" type="button" aria-label="{{t_toggle_sidebar}}" aria-controls="sidebar" aria-expanded="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg>
+      </button>
+      <button class="icon-btn" id="theme" type="button" aria-label="{{t_theme}}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.6 6.6 0 0 0 10.7 10.7z"/></svg>
+      </button>
+      <a class="icon-btn" href="https://github.com/OICWS/coscribe" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .6a11.4 11.4 0 0 0-3.6 22.2c.57.1.78-.25.78-.55v-2c-3.17.69-3.84-1.36-3.84-1.36-.52-1.32-1.27-1.67-1.27-1.67-1.04-.71.08-.7.08-.7 1.15.08 1.75 1.18 1.75 1.18 1.02 1.75 2.68 1.25 3.33.95.1-.74.4-1.25.72-1.53-2.53-.29-5.2-1.27-5.2-5.63 0-1.24.45-2.26 1.18-3.06-.12-.29-.51-1.45.11-3.01 0 0 .96-.31 3.14 1.17a10.9 10.9 0 0 1 5.72 0c2.18-1.48 3.14-1.17 3.14-1.17.62 1.56.23 2.72.11 3.01.73.8 1.18 1.82 1.18 3.06 0 4.37-2.67 5.33-5.21 5.62.41.35.77 1.05.77 2.12v3.14c0 .3.2.66.79.55A11.4 11.4 0 0 0 12 .6z"/></svg>
+      </a>
     </div>
   </div>
-  <div class="top-cell top-tools">
-    <button class="icon-btn" id="theme" type="button" aria-label="{{t_theme}}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.6 6.6 0 0 0 10.7 10.7z"/></svg>
+  <nav class="topics" aria-label="{{t_docs}}">{{topics}}</nav>
+  <div class="mobile-trail">
+    <button id="drawer-open" type="button" aria-controls="nav-drawer" aria-haspopup="dialog" aria-expanded="false">
+      <span class="sr-only">{{t_toggle_sidebar}}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      <span>{{group_title}}</span>
+      <svg class="trail-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
+      <strong>{{h1}}</strong>
     </button>
-    <a class="icon-btn" href="https://github.com/OICWS/coscribe" aria-label="GitHub">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .6a11.4 11.4 0 0 0-3.6 22.2c.57.1.78-.25.78-.55v-2c-3.17.69-3.84-1.36-3.84-1.36-.52-1.32-1.27-1.67-1.27-1.67-1.04-.71.08-.7.08-.7 1.15.08 1.75 1.18 1.75 1.18 1.02 1.75 2.68 1.25 3.33.95.1-.74.4-1.25.72-1.53-2.53-.29-5.2-1.27-5.2-5.63 0-1.24.45-2.26 1.18-3.06-.12-.29-.51-1.45.11-3.01 0 0 .96-.31 3.14 1.17a10.9 10.9 0 0 1 5.72 0c2.18-1.48 3.14-1.17 3.14-1.17.62 1.56.23 2.72.11 3.01.73.8 1.18 1.82 1.18 3.06 0 4.37-2.67 5.33-5.21 5.62.41.35.77 1.05.77 2.12v3.14c0 .3.2.66.79.55A11.4 11.4 0 0 0 12 .6z"/></svg>
-    </a>
   </div>
 </header>
-<div class="crumbs-bar">
-  <div class="side-toggle">
-    <button class="icon-btn" id="menu" type="button" aria-label="{{t_toggle_sidebar}}" aria-controls="sidebar" aria-expanded="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M6 9l1.6 3L6 15"/></svg>
+<dialog class="search-dialog" id="search-dialog" aria-label="{{t_search}}">
+  <div class="search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <input id="q" type="search" role="combobox" placeholder="{{t_search}}" autocomplete="off"
+      aria-label="{{t_search}}" aria-controls="results" aria-autocomplete="list" aria-expanded="false" autofocus>
+    <button class="icon-btn" id="search-close" type="button" aria-label="{{t_close}}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <nav class="crumbs" aria-label="{{t_crumbs}}">{{crumbs}}</nav>
-</div>
+  <div class="results" id="results" role="listbox" hidden></div>
+</dialog>
+<dialog class="nav-drawer" id="nav-drawer" aria-label="{{t_sidebar}}">
+  <div class="drawer-heading">
+    <a class="brand" href="{{root}}">
+      <img src="{{site}}logo.svg" alt="" width="24" height="24">
+      <b>{{t_docs_title}}</b>
+    </a>
+    <button class="icon-btn" id="drawer-close" type="button" aria-label="{{t_close}}" autofocus>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <fieldset class="drawer-theme">
+    <legend class="sr-only">{{t_theme_preference}}</legend>
+    <label><input type="radio" name="drawer-theme" value="system">{{t_theme_system}}</label>
+    <label><input type="radio" name="drawer-theme" value="light">{{t_theme_light}}</label>
+    <label><input type="radio" name="drawer-theme" value="dark">{{t_theme_dark}}</label>
+  </fieldset>
+  <div class="drawer-selectors">
+    <select id="drawer-language" aria-label="{{t_language}}">{{drawer_languages}}</select>
+    <select id="drawer-topic" aria-label="{{t_sidebar}}">{{drawer_topics}}</select>
+  </div>
+  <nav class="drawer-pages reading-nav" aria-label="{{t_sidebar}}">{{sidebar}}</nav>
+</dialog>
 <div class="layout">
-  <aside class="sidebar" id="sidebar" aria-label="{{t_sidebar}}">
-    <a class="side-home" href="{{root}}">{{t_docs_title}}</a>
+  <nav class="sidebar reading-nav" id="sidebar" aria-label="{{t_sidebar}}">
     {{sidebar}}
-  </aside>
-  <div class="scrim" id="scrim" hidden></div>
+  </nav>
   <main class="main" id="content">
     <article class="doc">
       <header class="doc-head">
-        <h1>{{h1}}</h1>
-        {{lead}}
-        {{notice}}
-        <div class="split dd" id="md">
-          <button class="main-btn" id="copy-md" type="button" data-src="{{markdown_url}}">
-            <svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
-            <span>{{t_copy_md}}</span>
-          </button>
-          <button class="caret-btn" id="md-btn" type="button" aria-label="{{t_md_more}}" aria-haspopup="menu" aria-expanded="false" aria-controls="md-menu"><i class="tri" aria-hidden="true"></i></button>
-          <div class="menu" id="md-menu" role="menu" hidden>
-            <button class="menu-item" type="button" role="menuitem" data-action="copy">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
-              <span><b>{{t_copy_md}}</b><small>{{t_copy_md_hint}}</small></span><span></span>
+        <p class="article-context">{{group_title}}</p>
+        <div class="title-row">
+          <h1>{{h1}}</h1>
+          <div class="split dd" id="md">
+            <button class="main-btn" id="copy-md" type="button" data-src="{{markdown_url}}">
+              <svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="12" height="15" rx="2"/><path d="M5 17H4V3h11"/></svg>
+              <svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+              <span>{{t_copy_md}}</span>
             </button>
-            <a class="menu-item" role="menuitem" href="{{markdown_url}}" target="_blank" rel="noopener">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/></svg>
-              <span><b>{{t_view_md}}</b><small>{{t_view_md_hint}}</small></span>
-              <svg class="ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
-            </a>
+            <button class="caret-btn" id="md-btn" type="button" aria-label="{{t_md_more}}" aria-haspopup="menu" aria-expanded="false" aria-controls="md-menu"><i class="tri" aria-hidden="true"></i></button>
+            <div class="menu" id="md-menu" role="menu" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-action="copy">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+                <span><b>{{t_copy_md}}</b><small>{{t_copy_md_hint}}</small></span><span></span>
+              </button>
+              <a class="menu-item" role="menuitem" href="{{markdown_url}}" target="_blank" rel="noopener">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8.5L19 7.5V21H6z"/><path d="M14 3v5h5"/></svg>
+                <span><b>{{t_view_md}}</b><small>{{t_view_md_hint}}</small></span>
+                <svg class="ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+              </a>
+            </div>
           </div>
         </div>
+        {{lead}}
+        {{notice}}
       </header>
+      {{mobile_outline}}
       <div class="prose">
 {{body}}
       </div>
       {{pager}}
       <footer class="doc-foot">
+        <a href="{{site}}">{{t_home}}</a>
         <a href="{{edit_url}}">{{t_edit}}</a>
         <a href="https://github.com/OICWS/coscribe/issues/new">{{t_report}}</a>
       </footer>
@@ -108,6 +151,7 @@
   </main>
 </div>
 <script type="application/json" id="strings">{{strings}}</script>
+<script>const docsDrawerNavigation = {{drawer_navigation}};</script>
 <script src="{{assets}}docs.js"></script>
 </body>
 </html>

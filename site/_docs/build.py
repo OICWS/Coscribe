@@ -21,10 +21,10 @@ import re
 import shutil
 import sys
 import tempfile
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import tomllib
 from markdown_it import MarkdownIt
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +32,16 @@ CONTENT = HERE / "content"
 SITE = HERE.parent
 REPO_BLOB = "https://github.com/OICWS/coscribe/blob/main/site/_docs/content/"
 REFERENCE = "en"
+RETIRED_LOCALES = ("de", "es", "fr", "ja", "ko", "pt", "ru")
+GUIDE_STEPS = {
+    "get-started/install": ("download", "first-start", "choose-a-workspace"),
+    "get-started/first-conversation": ("describe-a-task", "watch-it-work"),
+}
+OVERVIEW_GUIDES = {
+    "get-started": ("install", "providers", "first-conversation"),
+    "office": ("word", "excel", "powerpoint", "pdf"),
+    "workflows": ("scheduled-tasks", "workflows"),
+}
 
 # Drawn for these docs, in the spirit of the GitHub alert icons: info, bulb, flag, triangle.
 _ICON = (
@@ -62,8 +72,6 @@ CHECK = (
 # Only the face a language needs: each CJK family is several hundred kilobytes of subsets.
 CJK_FONTS = {
     "zh": "&family=Noto+Sans+SC:wght@400;500;600;700",
-    "ja": "&family=Noto+Sans+JP:wght@400;500;600;700",
-    "ko": "&family=Noto+Sans+KR:wght@400;500;600;700",
 }
 
 
@@ -146,6 +154,7 @@ def load(groups: list[dict], lang: str) -> dict[str, Page]:
 def render(page: Page, pages: dict[str, Page], md: MarkdownIt, words: dict) -> None:
     tokens = md.parse(page.body)
     used: set[str] = set()
+    steps = GUIDE_STEPS.get(page.slug, ())
     for i, tok in enumerate(tokens):
         if tok.type == "heading_open" and tok.tag in ("h2", "h3"):
             inline = tokens[i + 1]
@@ -163,7 +172,11 @@ def render(page: Page, pages: dict[str, Page], md: MarkdownIt, words: dict) -> N
                 anchor, n = f"{base}-{n}", n + 1
             used.add(anchor)
             tok.attrSet("id", anchor)
+            if tok.tag == "h2" and anchor in steps:
+                tok.attrSet("data-step", str(steps.index(anchor) + 1))
             page.toc.append((int(tok.tag[1]), inline.content, anchor))
+        if tok.type == "th_open":
+            tok.attrSet("scope", "col")
         if tok.type == "blockquote_open":
             inline = next((t for t in tokens[i + 1 :] if t.type == "inline"), None)
             m = inline and re.match(r"\[!(\w+)\]\s*", inline.content)
@@ -249,37 +262,40 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def sidebar(
+def page_groups(
     groups: list[dict], pages: dict[str, Page], current: Page, words: dict
 ) -> str:
-    out = []
+    sections = []
     for group in groups:
-        items = []
-        for name in group["pages"]:
-            p = pages[f"{group['id']}/{name}"]
-            active = ' aria-current="page"' if p is current else ""
-            items.append(
-                f'<li><a href="{url(current.slug, p.slug)}"{active}>{esc(p.title)}</a></li>'
+        gid = group["id"]
+        slugs = [f"{gid}/{name}" for name in group["pages"]]
+        if gid == "get-started":
+            slugs.insert(0, "")
+        links = []
+        for slug in slugs:
+            page = pages[slug]
+            marker = ' aria-current="page"' if page is current else ""
+            links.append(
+                f'<li><a href="{url(current.slug, slug)}"{marker}>{esc(page.title)}</a></li>'
             )
-        is_open = " open" if group["id"] == current.group else ""
-        title = esc(words["groups"][group["id"]]["title"])
-        out.append(
-            f'<details class="nav-group"{is_open}><summary>{title}'
-            f'<i class="tri" aria-hidden="true"></i></summary><ul>{"".join(items)}</ul></details>'
+        title = esc(words["groups"][gid]["title"])
+        sections.append(
+            f'<section class="page-group"><h2>{title}</h2><ul>{"".join(links)}</ul></section>'
         )
-    return "".join(out)
+    return "".join(sections)
 
 
-def toc(page: Page, words: dict) -> str:
+def outlines(page: Page, words: dict) -> tuple[str, str]:
     if len(page.toc) < 2:
-        return ""
+        return "", ""
     items = "".join(
         f'<li class="toc-h{level}"><a href="#{anchor}">{esc(title)}</a></li>'
         for level, title, anchor in page.toc
     )
     label = esc(words["toc"])
     return (
-        f'<nav class="toc" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></nav>'
+        f'<nav class="toc" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></nav>',
+        f'<details class="mobile-outline"><summary>{label}</summary><ul>{items}</ul></details>',
     )
 
 
@@ -303,34 +319,65 @@ def pager(order: list[Page], page: Page, words: dict) -> str:
     )
 
 
-def home_cards(groups: list[dict], pages: dict[str, Page], words: dict) -> str:
-    cards = []
-    for group in groups:
-        links = "".join(
-            f'<li><a href="{url("", p.slug)}">{esc(p.title)}</a></li>'
-            for p in (pages[f"{group['id']}/{n}"] for n in group["pages"])
+def topic_menu(
+    topics: list[list[dict]], pages: dict[str, Page], page: Page, words: dict
+) -> str:
+    out = []
+    for groups in topics:
+        gid = groups[0]["id"]
+        label = esc(words["groups"][gid]["title"])
+        active = any(group["id"] == (page.group or "get-started") for group in groups)
+        marker = ' aria-current="true"' if active else ""
+        out.append(
+            '<details class="topic-menu">'
+            f'<summary{marker}>{label}<i class="tri" aria-hidden="true"></i></summary>'
+            f'<div class="topic-popup">{page_groups(groups, pages, page, words)}</div></details>'
         )
-        g = words["groups"][group["id"]]
-        cards.append(
-            f'<section class="card"><h2>{esc(g["title"])}</h2>'
-            f"<p>{esc(g.get('description', ''))}</p><ul>{links}</ul></section>"
+    return "".join(out)
+
+
+def drawer_options(options: list[tuple[str, str, bool]]) -> str:
+    return "".join(
+        f"<option{' selected' if active else ''}>{esc(label)}</option>"
+        for _, label, active in options
+    )
+
+
+def add_overview_guides(pages: dict[str, Page], words: dict) -> None:
+    home = pages[""]
+    sections = []
+    markdown = []
+    for gid, slugs in OVERVIEW_GUIDES.items():
+        label = words["groups"][gid]["title"]
+        home.toc.append((2, label, gid))
+        markdown.append(f"## {label}\n")
+        links = []
+        for slug in slugs:
+            page = pages[f"{gid}/{slug}"]
+            href = url("", page.slug)
+            links.append(
+                f'<li><a href="{href}"><strong>{esc(page.title)}</strong>'
+                f"<span>{esc(page.description)}</span></a></li>"
+            )
+            markdown.append(f"- [{page.title}]({page.slug}.md): {page.description}")
+        sections.append(
+            f'<h2 id="{gid}">{esc(label)}</h2><ul class="overview-links">{"".join(links)}</ul>'
         )
-    return f'<div class="cards">{"".join(cards)}</div>'
+        markdown.append("")
+    home.body = "".join(sections) + home.body
+    home.body_md = "\n".join(markdown) + "\n" + home.body_md
+
+
+def translated_url(slug: str, lang: str) -> str:
+    return assets(slug) + lang + "/" + (f"{slug}/" if slug else "")
 
 
 def language_menu(langs: dict, current: str, slug: str) -> str:
     items = []
     for code, w in langs.items():
         name = esc(w["name"])
-        if not w.get("published"):
-            soon = esc(langs[current]["coming_soon"])
-            items.append(
-                f'<span class="menu-item" role="menuitem" aria-disabled="true" lang="{w["html_lang"]}">'
-                f"<span></span><span><b>{name}</b><small>{soon}</small></span><span></span></span>"
-            )
-            continue
         here = code == current
-        href = assets(slug) + code + "/" + (f"{slug}/" if slug else "")
+        href = translated_url(slug, code)
         items.append(
             f'<a class="menu-item" role="menuitemradio" aria-checked="{str(here).lower()}" '
             f'href="{href}" hreflang="{w["html_lang"]}" lang="{w["html_lang"]}" data-lang="{code}">'
@@ -340,7 +387,13 @@ def language_menu(langs: dict, current: str, slug: str) -> str:
 
 
 def build_language(
-    out: Path, lang: str, langs: dict, groups: list[dict], md: MarkdownIt, template: str
+    out: Path,
+    lang: str,
+    langs: dict,
+    groups: list[dict],
+    topics: list[list[dict]],
+    md: MarkdownIt,
+    template: str,
 ) -> list[Page]:
     words = {**langs[REFERENCE], **langs[lang]}
     words["groups"] = {
@@ -353,24 +406,56 @@ def build_language(
     pages = load(groups, lang)
     for page in pages.values():
         render(page, pages, md, words)
+    add_overview_guides(pages, words)
     order = list(pages.values())
 
     for page in order:
         is_home = not page.slug
-        crumbs = [f'<a href="{url(page.slug, "")}">{esc(words["docs"])}</a>']
-        if not is_home:
-            first = next(n for g in groups if g["id"] == page.group for n in g["pages"])
-            title = esc(words["groups"][page.group]["title"])
-            crumbs.append(
-                f'<a href="{url(page.slug, page.group + "/" + first)}">{title}</a>'
+        group_id = page.group or "get-started"
+        active_topic = next(
+            topic for topic in topics if any(group["id"] == group_id for group in topic)
+        )
+        sidebar = page_groups(active_topic, pages, page, words)
+        topic_choices = []
+        for topic in topics:
+            first = topic[0]
+            gid = first["id"]
+            slug = "" if gid == "get-started" else f"{gid}/{first['pages'][0]}"
+            topic_choices.append(
+                (
+                    url(page.slug, slug),
+                    words["groups"][gid]["title"],
+                    topic is active_topic,
+                )
             )
-            crumbs.append(f'<span aria-current="page">{esc(page.title)}</span>')
+        language_choices = [
+            (translated_url(page.slug, code), info["name"], code == lang)
+            for code, info in langs.items()
+        ]
         source = page.source.relative_to(CONTENT).as_posix()
         md_name = f"{page.slug}.md" if page.slug else "index.md"
         notice = ""
         if page.fallback:
             notice = f'<p class="untranslated">{esc(words["untranslated"].format(lang=words["name"]))}</p>'
+        outline, mobile_outline = outlines(page, words)
         values = {
+            "topics": topic_menu(topics, pages, page, words),
+            "group_title": esc(words["groups"][group_id]["title"]),
+            "drawer_topics": drawer_options(topic_choices),
+            "drawer_languages": drawer_options(language_choices),
+            "drawer_navigation": json.dumps(
+                {
+                    "topics": [href for href, _, _ in topic_choices],
+                    "languages": [
+                        {"href": href, "code": code}
+                        for code, (href, _, _) in zip(
+                            langs, language_choices, strict=True
+                        )
+                    ],
+                }
+            ).replace("</", "<\\/"),
+            "install_url": url(page.slug, "get-started/install"),
+            "install_title": esc(pages["get-started/install"].title),
             "lang": langs[lang]["html_lang"],
             "fonts": CJK_FONTS.get(lang, ""),
             "lang_code": lang,
@@ -381,8 +466,7 @@ def build_language(
             "root": root(page.slug),
             "assets": assets(page.slug),
             "site": assets(page.slug) + "../",
-            "sidebar": sidebar(groups, pages, page, words),
-            "crumbs": '<span class="sep">/</span>'.join(crumbs),
+            "sidebar": sidebar,
             "h1": esc(page.title),
             "lead": f'<p class="lead">{esc(page.description)}</p>'
             if page.description
@@ -390,10 +474,11 @@ def build_language(
             "notice": notice,
             "markdown_url": root(page.slug) + md_name,
             "edit_url": REPO_BLOB + source,
-            "body": page.body + (home_cards(groups, pages, words) if is_home else ""),
-            "toc": toc(page, words),
+            "body": page.body,
+            "toc": outline,
+            "mobile_outline": mobile_outline,
             "pager": pager(order, page, words),
-            "page_class": "home" if is_home else "article",
+            "page_class": "overview" if is_home else f"article {page.group}",
             "language_name": esc(words["name"]),
             "language_menu": language_menu(langs, lang, page.slug),
             # Inside <script> nothing is entity-decoded, so the JSON is only kept from closing it.
@@ -445,26 +530,44 @@ def build_language(
     return order
 
 
+def redirect_legacy_locale(out: Path, code: str, pages: list[Page]) -> None:
+    for page in pages:
+        target = (
+            root(page.slug)
+            + f"../{REFERENCE}/"
+            + (f"{page.slug}/" if page.slug else "")
+        )
+        dest = out / code / page.slug / "index.html"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(
+            '<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="robots" content="noindex">'
+            f'<title>{esc(page.title)}</title><link rel="canonical" href="{esc(target)}">'
+            f"<script>location.replace({json.dumps(target)} + location.search + location.hash)</script>"
+            f'<p><a href="{esc(target)}">{esc(page.title)}</a></p></html>',
+            encoding="utf-8",
+        )
+
+
 def build(out: Path) -> int:
     langs = tomllib.loads((HERE / "i18n.toml").read_text(encoding="utf-8"))
-    groups = tomllib.loads((HERE / "nav.toml").read_text(encoding="utf-8"))["group"]
+    nav = tomllib.loads((HERE / "nav.toml").read_text(encoding="utf-8"))
+    groups = nav["group"]
+    by_id = {group["id"]: group for group in groups}
+    topic_ids = nav["topics"]
+    if any(not ids for ids in topic_ids) or sorted(
+        gid for ids in topic_ids for gid in ids
+    ) != sorted(by_id):
+        raise BuildError("nav.toml topics must contain each sidebar group exactly once")
+    topics = [[by_id[gid] for gid in ids] for ids in topic_ids]
     for code in CONTENT.iterdir():
-        if (
-            code.is_dir()
-            and code.name != "images"
-            and not langs.get(code.name, {}).get("published")
-        ):
-            raise BuildError(
-                f"content/{code.name}/ is not a published language in i18n.toml"
-            )
+        if code.is_dir() and code.name != "images" and code.name not in langs:
+            raise BuildError(f"content/{code.name}/ has no language in i18n.toml")
     missing = [k for k in langs[REFERENCE] if isinstance(langs[REFERENCE][k], str)]
     for code, w in langs.items():
-        if w.get("published"):
-            gaps = [k for k in missing if k not in w]
-            if gaps:
-                raise BuildError(
-                    f"i18n.toml: {code} is published but lacks {', '.join(gaps)}"
-                )
+        gaps = [k for k in missing if k not in w]
+        if gaps:
+            raise BuildError(f"i18n.toml: {code} lacks {', '.join(gaps)}")
     md = MarkdownIt(
         "commonmark", {"html": True, "linkify": False, "typographer": False}
     )
@@ -478,12 +581,18 @@ def build(out: Path) -> int:
         shutil.copy(HERE / asset, out / asset)
     if (CONTENT / "images").exists():
         shutil.copytree(CONTENT / "images", out / "images")
-    count = 0
-    published = [code for code, w in langs.items() if w.get("published")]
-    for code in published:
-        count += len(build_language(out, code, langs, groups, md, template))
+    reference_pages = build_language(
+        out, REFERENCE, langs, groups, topics, md, template
+    )
+    count = len(reference_pages)
+    for code in langs:
+        if code != REFERENCE:
+            count += len(build_language(out, code, langs, groups, topics, md, template))
+    for code in RETIRED_LOCALES:
+        if code not in langs:
+            redirect_legacy_locale(out, code, reference_pages)
     redirect = (HERE / "redirect.html").read_text(encoding="utf-8")
-    choices = {code: langs[code]["html_lang"] for code in published}
+    choices = {code: info["html_lang"] for code, info in langs.items()}
     (out / "index.html").write_text(
         redirect.replace("{{choices}}", json.dumps(choices)).replace(
             "{{links}}",

@@ -33,4 +33,4 @@ Coscribe can read and change every file in the workspace. To switch to another w
 
 ## Next step
 
-Next, [add a model provider](providers.md), and Coscribe is ready to work.
+If you haven't set up a model, Coscribe offers a short tour after you choose a folder. The tour ends at **Settings › Providers**, where you can [add a model provider](providers.md). You can also skip it or replay it from **Getting started › … › Take the tour** at the bottom of the sidebar.

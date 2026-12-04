@@ -71,7 +71,7 @@ async def test_auto_mode_hands_an_unsandboxed_command_to_its_reviewer(
     reviewer = _use_reviewer(session, row.reply)
     socket = _Socket(True)
 
-    result = await _decide(session, COMMAND, socket, answer=True, args={"command": "git status"})
+    result = await _decide(session, COMMAND, socket, answer=True, args={"command": "npm run build"})
 
     assert result["type"] == row.decision
     assert _reasons(session) == row.reasons

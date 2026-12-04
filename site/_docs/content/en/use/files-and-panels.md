@@ -9,20 +9,25 @@ Files Coscribe made or changed appear as notices above the message box:
 
 - A document, deck or design opens in its panel beside the conversation.
 - Pictures are grouped in one notice; **View all** opens them in a viewer.
-- Excel, Word, PDF and CSV files offer **Open in its app** and **Show in folder**.
+- Click a Word or Excel filename to preview it in Coscribe. Use **Open in Word** or **Open in Excel** from the notice to edit the file in its own app.
+- PDF and CSV notices offer **Open** and **Show in folder**.
 
 Close a notice and it stays closed until that file changes again.
 
 ## The Files panel
 
-**Files** in the toolbar shows the conversation's folders, the workspace first. Click a file to preview it:
+Open **Files** in the toolbar. **Whole workspace** shows the folders available to the conversation. **This conversation** shows its attachments and recorded file activity. In a scheduled run, **This run** is selected by default.
+
+Click a file to preview it:
 
 - Markdown, HTML, SVG and CSV are shown as they look, with **View source** beside them.
 - Code and settings files are shown with highlighting.
 - Pictures and PDF files are shown directly.
-- Office files can be opened in the **Viewer** or in their own app.
+- Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) have read-only previews. To use the dedicated viewer or the original app, choose **Open in Viewer** or **Open in its app**.
 
-Files larger than 2 MB are not previewed. Type in **Filter files...** to find a file by name, or press <kbd>Ctrl</kbd> + <kbd>P</kbd> while the panel is open. The **...** menu also copies a file's path, shows it in its folder or downloads it.
+Text previews have a 2 MB limit. Larger Office files may need **Open in Viewer** to start rendering. If a file exceeds the viewer's limit, choose **Open in its app**.
+
+Type in **Filter files...** to find a file by name, or press <kbd>Ctrl</kbd> + <kbd>P</kbd> while the panel is open. The **...** menu also copies a file's path, shows it in its folder or downloads it.
 
 ## Panels
 

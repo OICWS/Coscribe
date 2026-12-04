@@ -749,6 +749,8 @@ export const deleteEnvironment = (id: string) =>
 /** The built-in browser's level for a site, kept in the workspace this conversation uses. */
 export const setThreadBrowserSite = (threadId: string, site: string, level: BrowserLevel) =>
   sendForResult<{ site: string; environment: string }>(`/api/threads/${encodeURIComponent(threadId)}/browser-site`, "POST", { site, level });
+/** A login saved from the Browser panel joins the workspace this conversation uses. */
+export const giveThreadSecret = (threadId: string, name: string) => sendForResult<{ secret: string; environment: string }>(`/api/threads/${encodeURIComponent(threadId)}/secret`, "POST", { name });
 export const importBrowserSites = (sites: string[]) => sendForResult<{ added: number }>("/api/environments/import-browser-sites", "POST", { sites });
 
 /** Settings › Capabilities: what coscribe may run on this computer. */

@@ -29,6 +29,11 @@ export async function clearBrowsingData(): Promise<boolean> {
   return (await window.coscribeDesktop.clearBrowsingData?.()) ?? false;
 }
 
+/** A sign-in the person typed in the Browser panel, offered for saving (decision 0064). */
+export type BrowserLoginOffer = { threadId: string; host: string; username: string; password: string };
+export const onBrowserLoginOffer = (callback: (offer: BrowserLoginOffer) => void): (() => void) =>
+  (isElectron() && window.coscribeDesktop.onBrowserLoginOffer?.(callback)) || (() => undefined);
+
 /** Native OS folder picker (Electron only). Returns the chosen absolute
  * path, or null if the user cancelled. See tauri.ts's pickFolderNative
  * for the equivalent Tauri call -- desktop.ts dispatches between the two
@@ -279,6 +284,7 @@ declare global {
       pickFile?(options?: PickFileOptions): Promise<string | null>;
       printToPdf?(): Promise<Uint8Array>;
       clearBrowsingData?(): Promise<boolean>;
+      onBrowserLoginOffer?(callback: (offer: BrowserLoginOffer) => void): () => void;
       browserPanelOpen(rect: BrowserPanelRect): Promise<void>;
       browserPanelReposition(rect: BrowserPanelRect): Promise<void>;
       browserPanelClose(): Promise<void>;

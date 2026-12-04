@@ -33,4 +33,4 @@ Coscribe 可以读写工作区里的所有文件。以后需要换工作区，�
 
 ## 下一步 {#next-step}
 
-接下来 [添加一个模型服务商](providers.md)，Coscribe 就可以开始工作了。
+如果还没配置模型，选好文件夹后，Coscribe 会打开简短的界面导览。导览最后会打开 **Settings › Providers**，你可以在那里[添加一个模型服务商](providers.md)。导览可以跳过，也可以从侧栏底部的 **Getting started › … › Take the tour** 重看。

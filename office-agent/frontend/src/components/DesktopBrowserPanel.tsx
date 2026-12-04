@@ -48,6 +48,7 @@ import { useOverlayOverlap } from "../lib/useOverlayOverlap";
 import { useBackdropOpen } from "../lib/titleBar";
 import { PickedPreview, type BrowserCapture, type PickedElement } from "./PickedPreview";
 import { useDockPanel } from "./dock";
+import { SaveLoginOffer } from "./settings";
 
 // Matches the desktop app's own limit (browserPanel.ts's MAX_TABS).
 const MAX_TABS = 16;
@@ -508,8 +509,7 @@ export function DesktopBrowserPanel({
           </div>
         </div>
       )}
-
-
+      <SaveLoginOffer key={threadId} threadId={threadId} />
       <div className="flex min-h-0 flex-1 flex-col px-1.5 pb-1.5">
         <div ref={containerRef} data-testid="browser-page-area" className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-[var(--bg)]">
           {snapshot && <img src={snapshot} alt="" className="absolute inset-0 h-full w-full object-cover" />}

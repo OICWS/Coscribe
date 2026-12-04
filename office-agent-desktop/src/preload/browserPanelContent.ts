@@ -32,6 +32,7 @@ import { ipcRenderer } from "electron";
 const SET_PICK_MODE_CHANNEL = "browser-panel-content:set-pick-mode";
 const PICKED_CHANNEL = "browser-panel-content:picked";
 const WHEEL_ZOOM_CHANNEL = "browser-panel-content:wheel-zoom";
+const SIGNED_IN_CHANNEL = "browser-panel-content:signed-in";
 
 const HIGHLIGHT_ID = "__coscribe_browser_panel_highlight__";
 const LABEL_ID = "__coscribe_browser_panel_label__";
@@ -158,7 +159,45 @@ function onWheel(e: WheelEvent): void {
   ipcRenderer.send(WHEEL_ZOOM_CHANNEL, e.deltaY);
 }
 
+/** A sign-in the person makes by hand, for the offer to save it (decision
+ * 0064; browserLoginOffer.ts checks it): the one filled password field of the
+ * form being sent and the user name typed before it. Read here, in the
+ * isolated preload, so the page's own scripts never see this happen. */
+function signInFrom(target: EventTarget | null): { username: string; password: string } | null {
+  const scope: ParentNode = (target instanceof Element && target.closest("form")) || document;
+  const fields = Array.from(scope.querySelectorAll("input"));
+  const passwords = fields.filter((f) => f.type === "password" && f.value !== "");
+  // Two filled passwords are a new or changed password with its repeat, not a sign-in.
+  if (passwords.length !== 1) return null;
+  const before = fields.slice(0, fields.indexOf(passwords[0])).reverse();
+  const user = before.find((f) => ["text", "email", "tel"].includes(f.type) && f.value.trim() !== "");
+  return user ? { username: user.value, password: passwords[0].value } : null;
+}
+
+const SIGN_IN_WORDS = /\b(sign|log)\s?in\b|\blogin\b|登录|登入/i;
+
+/** A click that sends the sign-in: a form's submit button, or a control labelled as signing in
+ * (a page that signs in from script has no submit). Show password, Cancel and the like don't. */
+function signsIn(target: EventTarget | null): boolean {
+  const control = target instanceof Element ? target.closest("button, input, [role=button]") : null;
+  if (!control) return false;
+  const field = control instanceof HTMLButtonElement || control instanceof HTMLInputElement ? control : null;
+  if (field?.form && (field.type === "submit" || field.type === "image")) return true;
+  if (control instanceof HTMLInputElement && !["button", "submit", "image"].includes(control.type)) return false;
+  const label = `${control.textContent ?? ""} ${control.getAttribute("aria-label") ?? ""} ${field?.value ?? ""}`;
+  return SIGN_IN_WORDS.test(label);
+}
+
+function reportSignIn(e: Event): void {
+  if (!e.isTrusted || pickModeActive) return;
+  if (e instanceof KeyboardEvent && (e.key !== "Enter" || !(e.target instanceof HTMLInputElement))) return;
+  if (e.type === "click" && !signsIn(e.target)) return;
+  const signIn = signInFrom(e.target);
+  if (signIn) ipcRenderer.send(SIGNED_IN_CHANNEL, signIn);
+}
+
 window.addEventListener("mousemove", onMouseMove, true);
+for (const type of ["submit", "keydown", "click"]) window.addEventListener(type, reportSignIn, true);
 window.addEventListener("click", onClick, true);
 window.addEventListener("wheel", onWheel, { capture: true, passive: false });
 

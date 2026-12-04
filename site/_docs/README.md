@@ -2,17 +2,19 @@
 
 The pages at `<site>/docs/<language>/`: how to use coscribe, for the people who use it, not for
 the people who build it. One Markdown file per page in `content/<language>/`, in the order
-`nav.toml` gives; `build.py` adds the frame (sidebar, breadcrumbs, "In this article", search,
-language menu) and writes `site/docs/`, which is not committed. `docs/` itself opens the reader's
-language.
+`nav.toml` gives. Its `topics` list groups the article sections used in the sidebar and the
+mobile drawer. `build.py` adds the topic navigation, page sidebar, outline, search and language
+menu, then writes `site/docs/`, which is not committed. `docs/` itself opens the reader's
+language. The overview uses the titles and descriptions from its linked guides.
 
 ## Languages
 
-`i18n.toml` holds the frame's words per language and which languages are published. English
-(`content/en/`) is the reference: every page exists there first. A published language that lacks
-a page shows the English page with a notice, so a translation can land page by page. A page
-changed in English changes in every language that has it, in the same pull request. The Pages workflow builds it on every pull request that touches `site/`
-and publishes it from `main`.
+The website publishes English (`content/en/`) and Simplified Chinese (`content/zh/`), as set in
+`i18n.toml`. English is the reference. When a Chinese page is missing, its URL shows the English
+article with a notice. Update both versions in the same pull request. Old article URLs for
+retired languages redirect to the corresponding English page and preserve the heading link.
+The Pages workflow builds on pull requests that touch `site/` and
+publishes from `main`.
 
 ```bash
 pip install "markdown-it-py==4.3.0"
@@ -37,6 +39,9 @@ the same pull request. Search `content/` for the label the UI shows.
 - Pictures go in `content/images/`, shared by every language, and are linked relative to the page.
 - Anchors that other pages link to are set by hand in every language (`## 权限模式 {#permission-modes}`),
   so one link works in all of them.
+- The installation and first-conversation guides number the procedural headings through their
+  stable anchors in `GUIDE_STEPS`. Keep reference sections and links to the next guide separate
+  from those steps.
 - Say only what the app does now; check it in the code or the running app, not in a log.
-- Bold that ends in punctuation (**Browse…**, **+**) must not be followed directly by a letter,
-  or Markdown leaves the asterisks in: Korean writes **Browse…** 버튼을, not a particle glued on.
+- Leave a space after bold UI labels that end in punctuation, such as **Browse…**, so Markdown
+  recognizes the closing marker.
