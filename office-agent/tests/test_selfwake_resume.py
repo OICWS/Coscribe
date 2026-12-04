@@ -239,6 +239,7 @@ async def test_unattended_wake_in_auto_mode_lets_the_reviewer_decide(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
+            AIMessage(content="<block>yes</block><rule>delete-existing</rule>"),
             AIMessage(content=json.dumps({"decision": decision, "reason": "because"})),
             AIMessage(content="done"),
         ]
@@ -268,7 +269,7 @@ async def test_unattended_wake_in_auto_mode_lets_the_reviewer_decide(
 
     assert [w.wake_id for w in fired] == ["wake-auto"]
     assert (tmp_path / "workspace" / "note.txt").exists() is not deleted
-    assert fake_model.i == 3
+    assert fake_model.i == 4
 
 
 async def test_task_wake_fires_once_the_background_task_is_no_longer_running(
