@@ -85,7 +85,10 @@ def _keep_prediction(track: str) -> Callable[[Path, Path], dict[str, Any]]:
 
 def collect(run: Path, predictions: Path) -> int:
     """Lay a run out as WordEval's submission; a task without `pred.docx` is left out, and the
-    evaluator counts it as missing."""
+    evaluator counts it as missing. The folder must be new or empty: an answer left there from
+    another run would be graded as this run's."""
+    if predictions.exists() and any(predictions.iterdir()):
+        raise ValueError(f"{predictions} is not empty; collect into a new folder")
     count = 0
     for task_out in sorted(run.glob("wordeval-*")):
         made = task_out / PREDICTION

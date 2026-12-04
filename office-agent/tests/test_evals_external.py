@@ -386,3 +386,5 @@ def test_a_wordeval_prediction_is_kept_and_laid_out_for_the_windows_evaluator(tm
     assert report["score_fraction"] is None and report["made"] is True
     assert collect(run, tmp_path / "preds") == 1
     assert (tmp_path / "preds" / "atomic" / "case-atomic-1" / "pred.docx").read_bytes() == b"out"
+    with pytest.raises(ValueError, match="not empty"):
+        collect(run, tmp_path / "preds")
