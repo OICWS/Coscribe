@@ -1,6 +1,7 @@
 import type { ReactNode, SVGProps } from "react";
 import { KIND_COLOR, KIND_LABEL, OP_LABEL, formatValue, splitTemplate } from "../../lib/workflowLabels";
 import type { Condition, Operand, StepKind, WorkflowStep } from "../../types/workflow";
+import { originalToolId } from "../../lib/toolLabels";
 import {
   BranchIcon,
   ClockIcon,
@@ -70,8 +71,9 @@ function StepIcon({ step, className }: { step: WorkflowStep; className: string }
   if (step.kind === "branch" || step.kind === "choice") return <BranchIcon className={className} />;
   if (step.kind === "loop") return <LoopIcon className={className} />;
   if (step.kind === "parallel") return <ParallelIcon className={className} />;
-  if (step.tool.startsWith("search")) return <SearchIcon className={className} />;
-  if (/^(write|edit|fill|add|format)_|^(Write|Edit|MultiEdit|Add|Insert|Replace|Format)([A-Z]|$)/.test(step.tool)) return <FileTextIcon className={className} />;
+  const id = originalToolId(step.tool);
+  if (id.startsWith("search")) return <SearchIcon className={className} />;
+  if (/^(write|edit|fill|add|format)_/.test(id)) return <FileTextIcon className={className} />;
   return <ToolIcon className={className} />;
 }
 

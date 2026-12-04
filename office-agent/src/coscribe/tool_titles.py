@@ -19,6 +19,8 @@ checkpointed conversation, a recorded eval) asks `current_tool_name` first.
 
 from __future__ import annotations
 
+import re
+
 TOOL_TITLES: dict[str, str] = {
     # Files and folders
     "Glob": "Glob",
@@ -240,6 +242,21 @@ def former_tool_names(name: str) -> list[str]:
     """Every id that now stands for `name`, so a pattern written against an old id still
     matches the tool."""
     return [old for old in RENAMED if old != name and current_tool_name(old) == name]
+
+
+_SNAKE = re.compile(r"[a-z0-9_]+")
+
+
+def original_tool_id(name: str) -> str:
+    """The snake_case id a tool had before it was named like Claude Code's (decision 0063).
+
+    What reads a tool's kind from the shape of its id (`read_`, `search_`, `_docx_`) reads it
+    from this one: those rules were written for it, and it does not move when the tool does.
+    A tool never renamed is its own original."""
+    current = current_tool_name(name)
+    if _SNAKE.fullmatch(current):
+        return current
+    return next((old for old in former_tool_names(current) if _SNAKE.fullmatch(old)), current)
 
 
 # The words toolLabels.ts spells out too, so an id without a title reads alike in both.
