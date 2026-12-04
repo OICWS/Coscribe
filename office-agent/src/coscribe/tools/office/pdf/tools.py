@@ -43,7 +43,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
     def write_pdf(path: str, content: str, overwrite: bool = True) -> dict[str, object]:
         """Create a PDF file under the workspace from structured text.
 
-        Uses the same markdown subset as `write_docx` (headings, bullets,
+        Uses the same markdown subset as `WriteDocument` (headings, bullets,
         numbered items, pipe tables, and plain paragraphs).
 
         The response's `preview_path` (when the file can be drawn) names

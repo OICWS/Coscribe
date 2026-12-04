@@ -123,7 +123,7 @@ def test_write_docx_returns_what_the_office_program_laid_out(
     monkeypatch.setattr(_office_com, "convert", word)
     tools = {t.__name__: t for t in build_document_tools(tmp_path, state_dir=tmp_path / "state")}
 
-    result = tools["write_docx"](path="report.docx", content="# Report\n\nText.")
+    result = tools["WriteDocument"](path="report.docx", content="# Report\n\nText.")
 
     assert result["page_check"] == {
         "laid_out_by": "Microsoft Word",
@@ -148,9 +148,9 @@ def test_a_pdf_the_check_cannot_read_still_gets_a_preview_and_says_so(
     monkeypatch.setattr(_office_com, "convert", word)
     monkeypatch.setattr(_thumbnail, "page_problems", unreadable)
     tools = {t.__name__: t for t in build_document_tools(tmp_path, state_dir=tmp_path / "state")}
-    tools["write_docx"](path="report.docx", content="# Report\n\nText.")
+    tools["WriteDocument"](path="report.docx", content="# Report\n\nText.")
 
-    result = tools["accept_docx_tracked_changes"](path="report.docx")
+    result = tools["AcceptTrackedChanges"](path="report.docx")
 
     assert result["preview_path"]
     assert result["page_check"] == (

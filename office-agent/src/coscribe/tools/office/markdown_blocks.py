@@ -32,7 +32,7 @@ def _extract_comment(text: str) -> tuple[str, str | None]:
     Returns ``(visible_text, comment_text_or_None)``. Only recognized on
     headings/paragraphs/bullets/numbered items -- table cells are taken
     literally, so a marker inside one is not a comment (documented v1
-    scope limit, see ``write_docx``'s docstring)."""
+    scope limit, see ``WriteDocument``'s docstring)."""
     match = _COMMENT_MARKER_RE.search(text)
     if not match:
         return text, None

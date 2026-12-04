@@ -49,8 +49,8 @@ def _block(block: Block) -> str | None:
 
 
 def docx_markdown(source: str) -> str:
-    """The Doc's body as the subset `write_docx` takes, with marker paragraphs for what the subset
-    cannot say: a callout framed in its colour, a chart drawn natively from its table, a task item
-    with its box. A picture is a bracketed note, html nothing."""
+    """The Doc's body as the subset `WriteDocument` takes, with marker paragraphs for what the
+    subset cannot say: a callout framed in its colour, a chart drawn natively from its table, a
+    task item with its box. A picture is a bracketed note, html nothing."""
     parts = [part for block in read_doc(source).blocks if (part := _block(block))]
     return "\n\n".join(parts) + "\n"

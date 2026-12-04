@@ -1,5 +1,5 @@
 """Writing markdown blocks into a python-docx document, and the structural edits of
-`edit_docx_structure`: insert blocks, move a section, delete a section, join a split table."""
+`EditDocumentStructure`: insert blocks, move a section, delete a section, join a split table."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def _fold_page_breaks(blocks: list[Block]) -> list[Block]:
 def add_blocks(
     document: Any, content: str, change_author: str | None, change_ids: _ChangeIdCounter
 ) -> Written:
-    """Append `content` (the markdown subset) to the end of the body, as `write_docx` writes it.
+    """Append `content` (the markdown subset) to the end of the body, as `WriteDocument` writes it.
     With `change_author`, every paragraph is a tracked insertion; tables never are."""
     from docx.shared import Pt
 
@@ -352,7 +352,7 @@ def describe(document: Any) -> str:
             if before is not None and before.tag == qn("w:tbl"):
                 line += (
                     " (follows the table above directly; if the two are one table shown in two "
-                    "pieces, edit_docx_structure's join_tables joins them)"
+                    "pieces, EditDocumentStructure's join_tables joins them)"
                 )
             lines.append(line)
             continue
@@ -413,7 +413,7 @@ def apply_operations(
             if not content.strip():
                 raise ValueError(f"{what}: content is empty")
             if "{{comment:" in content:
-                raise ValueError(f"{what}: comments are not supported here; use write_docx")
+                raise ValueError(f"{what}: comments are not supported here; use WriteDocument")
             written = add_blocks(document, content, change_author, change_ids)
             _match_table_style(document, written.elements)
             _title_tocs(document, written)

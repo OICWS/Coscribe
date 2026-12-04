@@ -14,11 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any, Literal
 
+from ..tool_titles import current_tool_name
 from .approval_scope import reviewer_where
 
 COMMAND_TOOL = "run_background_command"
 # A file tool that replaces the whole file at `path`, and its argument names.
-WRITERS = ("Write", "write_docx", "write_pptx", "write_pdf")
+WRITERS = ("Write", "WriteDocument", "write_pptx", "write_pdf")
 _SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")
 _SHOWN_CHARS = 1500
 
@@ -161,7 +162,7 @@ def check_write(
     """A file write Auto mode would let through unreviewed, sent to the reviewer when it replaces
     a file this conversation didn't write, or writes a script that can be run later. `existed`
     says whether a path holds a file the conversation found rather than made."""
-    if name in WRITERS:
+    if current_tool_name(name) in WRITERS:
         path = str(args.get("path", ""))
         if PurePath(path.lower()).suffix in _SCRIPT_SUFFIXES:
             content = str(args.get("content", ""))[:_SHOWN_CHARS]
@@ -227,7 +228,7 @@ class StaticLayer:
         """Called as a write is approved, before it runs: only a path with no file yet becomes
         the conversation's own, so a write that fails or is refused claims nothing."""
         target = args.get("destination") if name == "CopyFile" else args.get("path")
-        if name in (*WRITERS, "CopyFile") and target:
+        if current_tool_name(name) in (*WRITERS, "CopyFile") and target:
             resolved = self._resolve(str(target))
             if resolved is not None and not resolved.exists():
                 self.written.add(resolved)

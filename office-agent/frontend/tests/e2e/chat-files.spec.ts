@@ -51,7 +51,7 @@ test("a Word file card opens the preview and its menu opens the original in Word
   });
   await page.goto(freshThreadPath("chat-files-word"));
   await waitForConnected(page);
-  await page.locator("textarea").fill(`write it [[stub-tool write_docx {"path":"${name}.docx","content":"# Title\\n\\nBody"}]] [[stub-say I wrote ${name}.docx for you.]]`);
+  await page.locator("textarea").fill(`write it [[stub-tool WriteDocument {"path":"${name}.docx","content":"# Title\\n\\nBody"}]] [[stub-say I wrote ${name}.docx for you.]]`);
   await page.keyboard.press("Enter");
 
   const card = page.getByTitle(`Open ${name}.docx`);

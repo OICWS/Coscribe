@@ -148,7 +148,7 @@ def test_get_tools_lists_builtin_tools_with_metadata(
 
     assert response.status_code == 200
     tools = {tool["name"]: tool for tool in response.json()["tools"]}
-    assert tools["read_docx"]["category"] == "documents"
+    assert tools["ReadDocument"]["category"] == "documents"
     assert tools["write_xlsx_cells"]["requires_approval"] is True
     assert tools["task_create"]["category"] == "tasks"
     assert tools["web_search"]["category"] == "web"

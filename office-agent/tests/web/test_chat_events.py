@@ -224,7 +224,8 @@ def test_each_tool_result_carries_its_own_arguments_across_responses_lg(
     fake_model = _IndexedToolCallModel(
         responses=[
             AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": "a.txt"})]),
-            AIMessage(content="", tool_calls=[_tool_call("c2", "Read", {"path": "b.txt"})]),
+            # A call by an old id (decision 0063) still brings its arguments to its result.
+            AIMessage(content="", tool_calls=[_tool_call("c2", "read_file", {"path": "b.txt"})]),
             AIMessage(content="done"),
         ]
     )

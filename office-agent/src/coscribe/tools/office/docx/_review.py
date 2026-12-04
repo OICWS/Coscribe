@@ -527,8 +527,8 @@ class _Review:
         return f"added comment {comment_id}"
 
     def finish(self) -> bytes:
-        assert_wml_valid(self.pkg.document, "edit_docx_review")
-        assert_wml_valid(self.comments, "edit_docx_review comments")
+        assert_wml_valid(self.pkg.document, "EditDocumentReview")
+        assert_wml_valid(self.comments, "EditDocumentReview comments")
         return self.pkg.to_bytes()
 
 

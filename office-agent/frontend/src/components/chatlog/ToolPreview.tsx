@@ -2,7 +2,7 @@ import { PptxShapeOverlay, type PptxShapeCapture } from "../PptxShapeOverlay";
 import { type ToolOrApprovalItem } from "./types";
 import { previewPathOf, pptxOverlayTargetOf } from "./helpers";
 
-/** A finished write_docx/xlsx/pptx call's thumbnail; a .pptx one is
+/** A finished WriteDocument and write_xlsx/pptx call's thumbnail; a .pptx one is
  * clickable to target a shape in a follow-up edit. */
 export function ToolPreview({
   item,
