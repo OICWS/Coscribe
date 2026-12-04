@@ -627,6 +627,8 @@ export interface CodePermissions {
 export interface SecretInfo {
   name: string;
   hosts: string[];
+  /** Set on a saved login (decision 0064). */
+  username?: string;
   created_at: string | null;
 }
 

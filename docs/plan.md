@@ -15,9 +15,9 @@ preview while Microsoft Excel has the workbook open.
 Unified Files previews and live Doc drafts (#1082) are in review. Desktop verification covers
 Office conversion engines and reading during writes.
 
-Saved logins for the built-in browser (#1217, decision 0064): part 1, the server, is in review.
-Next, the desktop app types a login only on its own hosts and offers to save one after a manual
-sign-in, then Settings › Browser (saved logins, clear browsing data).
+Saved logins for the built-in browser (#1217, decision 0064): the server and the desktop app type
+a login only into its own site; Settings › Browser (saved logins, clear browsing data) is in
+review. Next, the desktop app offers to save a login after a manual sign-in.
 
 Desktop verification for the Simple conversation activity robot (#1085) covers the
 indicator at normal Windows display scaling.
@@ -123,8 +123,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   person reads (PascalCase, in Claude Code's style) comes from one table,
   `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
   The ids move to those names too (decision 0063, #1207): an old id keeps working through
-  `RENAMED` (shipped). Renamed so far: `list_files` to `Glob`, `search_files` to `Grep`. Next
-  for #1207, one PR each: rename the other families (files, then Word, Excel, PowerPoint, PDF); permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  `RENAMED` (shipped). Renamed so far: the file tools (`Glob`, `Grep`, `Read`, `Write`, `Edit`,
+  `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`). Next for #1207, one PR each:
+  rename the other families (Word, Excel, PowerPoint, PDF, then the rest); permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
@@ -243,7 +244,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   the docs name changes the page in the same PR (`site/_docs/README.md`).
 - **Some steps read as tool names in the conversation** (`docs/log/2026-11-24-promo-page-refresh.md`):
   the detailed view labels `browser_*` calls, `build_pptx_from_pages`, `render_pptx_preview`,
-  `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `copy_file` and `move_file` by
+  `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `CopyFile` and `MoveFile` by
   their raw names (`frontend/src/lib/transcriptGrouping.ts` has no entry for them); the task
   page's words in `lib/plainSteps.ts` could be reused. The homepage demo words them itself
   (`site/demo/demo.js`, `WORDS`) until then.

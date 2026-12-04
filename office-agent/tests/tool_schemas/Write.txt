@@ -1,4 +1,4 @@
-write_file
+Write
 bound to the model
 WRITE_LOCAL | filesystem
 parameters: content:string, overwrite?:boolean, path:string

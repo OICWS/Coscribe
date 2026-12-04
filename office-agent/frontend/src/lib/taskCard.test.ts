@@ -68,7 +68,7 @@ describe("planPanelData", () => {
 
 describe("foldTaskCard", () => {
   it("leaves a turn without a task list as it is", () => {
-    const entries = groupToolRuns([agent(), tool("read_file")]);
+    const entries = groupToolRuns([agent(), tool("Read")]);
     expect(foldTaskCard(entries, {})).toEqual(entries);
   });
 
@@ -78,11 +78,11 @@ describe("foldTaskCard", () => {
       create("1", "Read"),
       create("2", "Write"),
       update("1", "Read", "in_progress"),
-      tool("read_file"),
+      tool("Read"),
       agent("now writing"),
       update("1", "Read", "completed"),
       update("2", "Write", "in_progress"),
-      tool("write_file"),
+      tool("Write"),
     ];
     const entries = fold(items);
     expect(entries.map((e) => e.kind)).toEqual(["agent", "tool_run", "agent", "task_card", "tool_run"]);
@@ -93,7 +93,7 @@ describe("foldTaskCard", () => {
 
   it("does not move for a call that leaves the list as it was", () => {
     const listed = [{ id: "1", content: "A", status: "in_progress" }];
-    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("read_file"), tool("task_list", {}, listed), agent("still on it")];
+    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Read"), tool("task_list", {}, listed), agent("still on it")];
     const entries = fold(items);
     expect(entries.map((e) => e.kind)).toEqual(["task_card", "tool_run", "agent"]);
   });
@@ -123,7 +123,7 @@ describe("foldTaskCard", () => {
   });
 
   it("keeps the calls around a task call in runs of their own", () => {
-    const entries = fold([tool("Glob"), create("1", "A"), tool("read_file")]);
+    const entries = fold([tool("Glob"), create("1", "A"), tool("Read")]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "task_card", "tool_run"]);
   });
 });
@@ -142,7 +142,7 @@ describe("a note sent while the plan runs", () => {
   });
 
   it("moves the one card below the note when the model next changes the list", () => {
-    const items = [create("1", "Write report"), update("1", "Write report", "in_progress"), note("also rename the folder"), tool("move_file"), update("1", "Write report", "completed")];
+    const items = [create("1", "Write report"), update("1", "Write report", "in_progress"), note("also rename the folder"), tool("MoveFile"), update("1", "Write report", "completed")];
     expect(kinds(items)).toEqual(["steer", "tool_run", "task_card"]);
   });
 

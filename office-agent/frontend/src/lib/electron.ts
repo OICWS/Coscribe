@@ -19,6 +19,16 @@ export async function printToPdf(): Promise<Uint8Array> {
   return print();
 }
 
+/** True where the shell can clear its browser's cookies and site data. */
+export function canClearBrowsingData(): boolean {
+  return isElectron() && typeof window.coscribeDesktop.clearBrowsingData === "function";
+}
+
+/** Asks the person in the shell's own dialog; true once the data is cleared. */
+export async function clearBrowsingData(): Promise<boolean> {
+  return (await window.coscribeDesktop.clearBrowsingData?.()) ?? false;
+}
+
 /** Native OS folder picker (Electron only). Returns the chosen absolute
  * path, or null if the user cancelled. See tauri.ts's pickFolderNative
  * for the equivalent Tauri call -- desktop.ts dispatches between the two
@@ -268,6 +278,7 @@ declare global {
       pickFolder(): Promise<string | null>;
       pickFile?(options?: PickFileOptions): Promise<string | null>;
       printToPdf?(): Promise<Uint8Array>;
+      clearBrowsingData?(): Promise<boolean>;
       browserPanelOpen(rect: BrowserPanelRect): Promise<void>;
       browserPanelReposition(rect: BrowserPanelRect): Promise<void>;
       browserPanelClose(): Promise<void>;

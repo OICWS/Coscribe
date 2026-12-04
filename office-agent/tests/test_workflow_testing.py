@@ -23,7 +23,7 @@ def _read(step_id: str, path: str) -> dict[str, Any]:
         "id": step_id,
         "kind": "tool",
         "title": f"Read {path}",
-        "tool": "read_file",
+        "tool": "Read",
         "args": {"path": path},
         "save_as": step_id,
     }
@@ -44,7 +44,7 @@ async def test_a_failed_test_names_the_step_and_lists_the_unreached(tmp_path: Pa
     async def on_step(record: StepRecord) -> None:
         seen.append((record.step_id, record.status))
 
-    result = await run_test(workflow, _ctx(tmp_path, {"read_file": _read_file}), None, on_step)
+    result = await run_test(workflow, _ctx(tmp_path, {"Read": _read_file}), None, on_step)
 
     assert result["status"] == "failed"
     assert result["failed_step"] == "b" and "missing.txt" in result["error"]
@@ -57,7 +57,7 @@ async def test_a_test_stops_before_an_approval(tmp_path: Path) -> None:
     approve = {"id": "ok", "kind": "approval", "title": "OK?", "message": "Send it?"}
     workflow = parse_workflow({"steps": [_read("a", "a.txt"), approve, _read("c", "c.txt")]})
 
-    result = await run_test(workflow, _ctx(tmp_path, {"read_file": _read_file}))
+    result = await run_test(workflow, _ctx(tmp_path, {"Read": _read_file}))
 
     assert result["status"] == "stopped_at_approval"
     assert result["failed_step"] is None and result["error"] is None
@@ -100,7 +100,7 @@ async def test_a_workflow_that_cant_run_fails_the_test(tmp_path: Path) -> None:
 
     result = await run_test(workflow, _ctx(tmp_path, {}))
 
-    assert result["status"] == "failed" and "read_file" in result["error"]
+    assert result["status"] == "failed" and "Read" in result["error"]
 
 
 async def test_a_test_lists_the_files_it_wrote_with_their_shape(tmp_path: Path) -> None:
@@ -115,11 +115,11 @@ async def test_a_test_lists_the_files_it_wrote_with_their_shape(tmp_path: Path) 
         "id": "w",
         "kind": "tool",
         "title": "Write",
-        "tool": "write_file",
+        "tool": "Write",
         "args": {"path": "out.csv", "content": "name,amount\nA,1\nB,2\n"},
     }
     result = await run_test(
-        parse_workflow({"steps": [step]}), _ctx(tmp_path, {"write_file": write_file})
+        parse_workflow({"steps": [step]}), _ctx(tmp_path, {"Write": write_file})
     )
 
     assert result["status"] == "passed"

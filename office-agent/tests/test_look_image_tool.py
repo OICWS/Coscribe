@@ -105,7 +105,7 @@ def test_read_file_on_a_picture_points_to_look_at_image(tmp_path: Path):
     Image.new("RGB", (4, 4)).save(tmp_path / "chart.png")
 
     with pytest.raises(ValueError, match="look_at_image"):
-        _tools(tmp_path)["read_file"]("chart.png")
+        _tools(tmp_path)["Read"]("chart.png")
 
 
 def test_a_picture_too_large_in_pixels_is_refused(tmp_path: Path, monkeypatch):

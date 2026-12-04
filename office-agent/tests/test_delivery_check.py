@@ -56,15 +56,15 @@ def test_a_file_that_is_not_a_package_or_lacks_its_main_part_does_not_open(
 
 def test_the_files_named_by_writing_calls_and_by_a_scripts_result_are_collected() -> None:
     turn = [
-        _call("c1", "write_file", path="a.docx", content="x"),
-        _call("c2", "read_file", path="b.xlsx"),
+        _call("c1", "Write", path="a.docx", content="x"),
+        _call("c2", "Read", path="b.xlsx"),
         AIMessage(
             content="",
             tool_calls=[
                 {
                     "id": "c3",
                     "name": "use_tool",
-                    "args": {"name": "write_file", "arguments": {"path": "c.PPTX"}},
+                    "args": {"name": "Write", "arguments": {"path": "c.PPTX"}},
                 }
             ],
         ),
@@ -72,11 +72,11 @@ def test_the_files_named_by_writing_calls_and_by_a_scripts_result_are_collected(
             content=json.dumps({"stdout": "", "files_written": ["d.xlsx", "e.csv", "a.docx"]}),
             tool_call_id="c4",
         ),
-        _call("c5", "write_file", path="theirs.docx", content="x"),
+        _call("c5", "Write", path="theirs.docx", content="x"),
         ToolMessage(content="Error: refused", tool_call_id="c5", status="error"),
     ]
 
-    assert written_office_files(turn, {"write_file"}) == ["a.docx", "c.PPTX", "d.xlsx"]
+    assert written_office_files(turn, {"Write"}) == ["a.docx", "c.PPTX", "d.xlsx"]
 
 
 def write_file(path: str, content: str) -> str:
@@ -85,7 +85,7 @@ def write_file(path: str, content: str) -> str:
     return "written"
 
 
-tool_metadata(write_file, risk_category="WRITE_LOCAL", category="filesystem")
+tool_metadata(write_file, name="Write", risk_category="WRITE_LOCAL", category="filesystem")
 
 
 def _run(model: _Model, folder: Path) -> Any:
@@ -110,7 +110,7 @@ def test_a_turn_that_wrote_a_word_file_which_does_not_open_hears_it_once(tmp_pat
     broken = str(tmp_path / "memo.docx")
     model = _Model(
         responses=[
-            _call("c1", "write_file", path=broken, content="plain text"),
+            _call("c1", "Write", path=broken, content="plain text"),
             AIMessage(content="Your memo is ready."),
             AIMessage(content="Sorry, the memo is broken."),
         ]
@@ -130,7 +130,7 @@ def test_a_turn_whose_office_files_open_or_that_wrote_none_ends_when_the_model_s
 ) -> None:
     model = _Model(
         responses=[
-            _call("c1", "write_file", path=str(tmp_path / "notes.txt"), content="x"),
+            _call("c1", "Write", path=str(tmp_path / "notes.txt"), content="x"),
             AIMessage(content="Done."),
         ]
     )

@@ -3,7 +3,7 @@ import type { Workflow, WorkflowStep } from "../types/workflow";
 import { dataFlow, flowRole } from "./dataFlow";
 
 function read(id: string, path: string, saveAs: string): WorkflowStep {
-  return { id, kind: "tool", title: id, tool: "read_file", args: { path }, save_as: saveAs, irreversible: false };
+  return { id, kind: "tool", title: id, tool: "Read", args: { path }, save_as: saveAs, irreversible: false };
 }
 
 const workflow = {

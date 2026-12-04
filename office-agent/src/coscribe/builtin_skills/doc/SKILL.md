@@ -16,7 +16,7 @@ for "a file to send, print or submit" is not a reason to write .docx.
 
 ## The file
 
-Write one `.md` file with `write_file`, named for what it is (`launch-plan.md`). It starts with:
+Write one `.md` file with `Write`, named for what it is (`launch-plan.md`). It starts with:
 
     ---
     coscribe: doc
@@ -49,7 +49,7 @@ after another with a blank line between blocks:
       ```
 
 - A picture is `![what it shows](name.doc/assets/chart.png)`: copy the image into the folder
-  `<file name without .md>.doc/assets/` first (`copy_file`; PNG, JPEG, GIF or WebP).
+  `<file name without .md>.doc/assets/` first (`CopyFile`; PNG, JPEG, GIF or WebP).
 
 ## Writing it
 
@@ -72,7 +72,7 @@ Say the file's name when it is done, and list the placeholders the person must f
 ## Changing a Doc
 
 The person may be editing it too. Read the file again before you change it, and change only
-what was asked, with `edit_file` (a Doc is not rewritten whole): the app keeps what you did not
+what was asked, with `Edit` (a Doc is not rewritten whole): the app keeps what you did not
 touch, and tells you at your next turn which blocks the person changed meanwhile. Keep the
 front matter and the blank lines between blocks as they are.
 

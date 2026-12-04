@@ -732,7 +732,7 @@ class ApprovalDecider:
             return "approval_mode_auto"
         category = getattr(self._host.tool_catalog().get(name), "category", None)
         # A delete or a move takes away a file that was there before: the reviewer sees those.
-        edits = category in ("filesystem", "documents") and name not in ("delete_file", "move_file")
+        edits = category in ("filesystem", "documents") and name not in ("DeleteFile", "MoveFile")
         if self._auto_review_active() and local and edits:
             return "auto_mode_edit"
         return None

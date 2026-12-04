@@ -18,7 +18,7 @@ def _workflow(allowed: str) -> dict[str, Any]:
         "id": "write",
         "kind": "tool",
         "title": "Write",
-        "tool": "write_file",
+        "tool": "Write",
         "args": {"path": "out/a.md", "content": "A", "overwrite": True},
     }
     check = {
@@ -55,6 +55,6 @@ def test_retrying_a_lane_step_goes_on_in_that_lane_lg(
     assert failed["status"] == "failed"
     assert failed["error"] == "Both: Check: 1 of 1 checks failed"
     assert done["status"] == "completed", done["error"]
-    assert {t["name"]: t["count"] for t in activity["tools"]} == {"write_file": 1}
+    assert {t["name"]: t["count"] for t in activity["tools"]} == {"Write": 1}
     statuses = {s["step_id"]: s["status"] for s in done["steps"]}
     assert statuses == {"write": "done", "allowed": "done", "both": "done"}

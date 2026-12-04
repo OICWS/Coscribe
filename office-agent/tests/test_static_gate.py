@@ -132,26 +132,26 @@ def test_decoding_and_running_text_is_flagged() -> None:
 @pytest.mark.parametrize(
     ("name", "args", "existing", "reviewed"),
     [
-        ("write_file", {"path": "notes.txt", "content": "x"}, {"notes.txt"}, True),
-        ("write_file", {"path": "summary.md", "content": "x"}, set(), False),
+        ("Write", {"path": "notes.txt", "content": "x"}, {"notes.txt"}, True),
+        ("Write", {"path": "summary.md", "content": "x"}, set(), False),
         (
-            "write_file",
+            "Write",
             {"path": "notes.txt", "content": "x", "overwrite": False},
             {"notes.txt"},
             False,
         ),
-        ("write_file", {"path": "run.bat", "content": "rd /s /q x"}, set(), True),
-        ("write_file", {"path": "Clean.PS1", "content": "x"}, set(), True),
+        ("Write", {"path": "run.bat", "content": "rd /s /q x"}, set(), True),
+        ("Write", {"path": "Clean.PS1", "content": "x"}, set(), True),
         ("write_pptx", {"path": "deck.pptx", "content": "x"}, {"deck.pptx"}, True),
         (
-            "copy_file",
+            "CopyFile",
             {"source": "a", "destination": "b.potx", "overwrite": True},
             {"b.potx"},
             True,
         ),
-        ("copy_file", {"source": "a", "destination": "b.potx"}, {"b.potx"}, False),
-        ("copy_file", {"source": "payload.txt", "destination": "launch.bat"}, set(), True),
-        ("edit_file", {"path": "notes.txt"}, {"notes.txt"}, False),
+        ("CopyFile", {"source": "a", "destination": "b.potx"}, {"b.potx"}, False),
+        ("CopyFile", {"source": "payload.txt", "destination": "launch.bat"}, set(), True),
+        ("Edit", {"path": "notes.txt"}, {"notes.txt"}, False),
     ],
 )
 def test_a_write_that_replaces_a_file_or_writes_a_script_is_reviewed(
@@ -207,17 +207,17 @@ async def test_replacing_the_persons_file_goes_to_the_reviewer_but_not_the_conve
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _session(tmp_path, monkeypatch)
-    session._gated_tool_risks["write_file"] = "WRITE_LOCAL"
+    session._gated_tool_risks["Write"] = "WRITE_LOCAL"
     workspace = Path(session.workspace_root)
     workspace.mkdir(parents=True, exist_ok=True)
     (workspace / "notes.txt").write_text("forty pages", encoding="utf-8")
     reviewer = _use_reviewer(session, _verdict("allow"))
     socket = _Socket(True)
 
-    await _decide(session, "write_file", socket, args={"path": "notes.txt", "content": "x"})
-    await _decide(session, "write_file", socket, args={"path": "summary.md", "content": "x"})
+    await _decide(session, "Write", socket, args={"path": "notes.txt", "content": "x"})
+    await _decide(session, "Write", socket, args={"path": "summary.md", "content": "x"})
     (workspace / "summary.md").write_text("x", encoding="utf-8")
-    await _decide(session, "write_file", socket, args={"path": "summary.md", "content": "y"})
+    await _decide(session, "Write", socket, args={"path": "summary.md", "content": "y"})
 
     assert len(reviewer.asked) == 1
     assert "notes.txt, a file that was there before" in str(reviewer.asked[0][-1].content)
@@ -234,7 +234,7 @@ async def test_a_file_the_conversation_failed_to_create_stays_the_persons(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _session(tmp_path, monkeypatch)
-    session._gated_tool_risks["write_file"] = "WRITE_LOCAL"
+    session._gated_tool_risks["Write"] = "WRITE_LOCAL"
     workspace = Path(session.workspace_root)
     workspace.mkdir(parents=True, exist_ok=True)
     (workspace / "notes.txt").write_text("forty pages", encoding="utf-8")
@@ -244,11 +244,11 @@ async def test_a_file_the_conversation_failed_to_create_stays_the_persons(
     # Not replacing, so not reviewed; the tool itself then refuses, as the file is there.
     await _decide(
         session,
-        "write_file",
+        "Write",
         socket,
         args={"path": "notes.txt", "content": "x", "overwrite": False},
     )
-    await _decide(session, "write_file", socket, args={"path": "notes.txt", "content": "x"})
+    await _decide(session, "Write", socket, args={"path": "notes.txt", "content": "x"})
 
     assert len(reviewer.asked) == 1
 
@@ -272,7 +272,7 @@ async def test_a_scheduled_auto_run_sends_a_write_over_the_persons_file_to_the_r
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _session(tmp_path, monkeypatch)
-    session._gated_tool_risks["write_file"] = "WRITE_LOCAL"
+    session._gated_tool_risks["Write"] = "WRITE_LOCAL"
     session.run_approval_mode = "auto"
     workspace = Path(session.workspace_root)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -280,9 +280,9 @@ async def test_a_scheduled_auto_run_sends_a_write_over_the_persons_file_to_the_r
     reviewer = _use_reviewer(session, _verdict("allow"))
     socket = _Socket(True)
 
-    await _decide(session, "write_file", socket, args={"path": "notes.txt", "content": "x"})
-    await _decide(session, "write_file", socket, args={"path": "run.bat", "content": "x"})
-    await _decide(session, "write_file", socket, args={"path": "summary.md", "content": "x"})
+    await _decide(session, "Write", socket, args={"path": "notes.txt", "content": "x"})
+    await _decide(session, "Write", socket, args={"path": "run.bat", "content": "x"})
+    await _decide(session, "Write", socket, args={"path": "summary.md", "content": "x"})
 
     assert len(reviewer.asked) == 2
     reasons = [e.reason for e in AuditLog(session.settings.state_dir).read_all()]

@@ -354,7 +354,7 @@ def resolve_xml_qname(name: str) -> str:
 def parse_set_attributes(raw: str | None) -> dict[str, str]:
     """Parse edit_pptx_xml's own `set_attributes` -- one `name=value` pair
     per line, not a `dict[str, str]` parameter -- **found the hard way**
-    (see edit_file_batch's own identical note): this codebase's tool
+    (see MultiEdit's own identical note): this codebase's tool
     schemas have to stay Gemini-compatible, and aisuite's own schema
     builder (`Tools.__infer_from_signature`) has no handling at all for
     dict-typed parameters, falling back to a broken literal type string

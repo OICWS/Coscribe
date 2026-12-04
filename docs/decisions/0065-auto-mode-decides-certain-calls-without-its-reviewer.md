@@ -35,8 +35,8 @@ task approves "auto", ahead of the reviewer. It decides only what is certain wit
   (and refused if what it hides would wreck the computer), and a command that decodes text and
   runs it is flagged.
 - **A local edit goes to the reviewer** when it replaces the whole of a file the conversation
-  found rather than wrote (`write_file`, `write_docx`, `write_pptx`, `write_pdf` with overwrite,
-  `copy_file` over a file), or writes or copies to a script file (`.bat`, `.ps1`, `.vbs`, `.js`, ...)
+  found rather than wrote (`Write`, `write_docx`, `write_pptx`, `write_pdf` with overwrite,
+  `CopyFile` over a file), or writes or copies to a script file (`.bat`, `.ps1`, `.vbs`, `.js`, ...)
   that can be run later. A file the conversation created itself stays its own to rewrite unreviewed; it
   becomes so when a write is approved for a path that had no file, so a write that fails claims
   nothing.

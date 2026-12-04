@@ -114,7 +114,7 @@ def write_skill_lg(
     name: str, description: str, body: str, *, skills_dir: str | Path
 ) -> dict[str, Any]:
     """Writes the confirmed proposal to <skills_dir>/<slug>/SKILL.md --
-    plain filesystem I/O, not the write_file *tool*: the user's explicit
+    plain filesystem I/O, not the Write *tool*: the user's explicit
     slash-command confirmation already *is* the approval, no separate
     WRITE_LOCAL gate on top of it needed. Overwrites in place if the
     slug already names an existing *user* skill (re-running /create-skill

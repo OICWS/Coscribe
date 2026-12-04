@@ -1,6 +1,6 @@
-edit_file
+Edit
 bound to the model
 WRITE_LOCAL | filesystem
 parameters: new_text:string, old_text:string, path:string, replace_all?:boolean
 parameter schema: 226 chars, sha256 e63e447ef2
-description: 1170 chars, sha256 3a8fc208c6
+description: 1149 chars, sha256 04076eca2a

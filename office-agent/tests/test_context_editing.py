@@ -12,7 +12,7 @@ def clear_old_tool_results(messages: list[Any], trigger_tokens: int) -> list[Any
     return edited
 
 
-def _thread(results: int, name: str = "read_file") -> list[BaseMessage]:
+def _thread(results: int, name: str = "Read") -> list[BaseMessage]:
     messages: list[BaseMessage] = [HumanMessage(content="Summarize the reports.")]
     for i in range(results):
         messages.append(

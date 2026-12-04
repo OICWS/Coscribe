@@ -703,7 +703,7 @@ export const chooseFirstWorkspace = (folder: string) => sendForResult<{ folder: 
 export const getSecrets = () => getJson<SecretsResponse>("/api/secrets");
 
 /** The server's own wording for a refusal (a short value, no keychain, a bad host) is shown as it is. */
-export const saveSecret = (name: string, body: { value?: string; hosts: string[] }) =>
+export const saveSecret = (name: string, body: { value?: string; hosts: string[]; username?: string }) =>
   sendForResult<SecretInfo>(`/api/secrets/${encodeURIComponent(name)}`, "PUT", body);
 
 export const deleteSecret = (name: string) =>

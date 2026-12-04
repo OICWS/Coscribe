@@ -165,7 +165,7 @@ def test_the_agent_can_write_into_an_environments_second_folder(
     extra = tmp_path / "project-extra"
     main.mkdir()
     extra.mkdir()
-    call = _tool_call("call_1", "write_file", {"path": str(extra / "note.txt"), "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": str(extra / "note.txt"), "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -190,7 +190,7 @@ def test_write_file_lands_in_the_environments_main_folder_not_the_global_default
 ) -> None:
     custom_workspace = tmp_path / "custom-project"
     custom_workspace.mkdir()
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -217,7 +217,7 @@ def test_editing_an_environment_moves_its_live_conversations_but_not_mid_turn(
     before, after = tmp_path / "before", tmp_path / "after"
     before.mkdir()
     after.mkdir()
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

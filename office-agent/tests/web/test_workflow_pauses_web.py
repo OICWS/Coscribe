@@ -27,7 +27,7 @@ _ASK = {"id": "ask", "kind": "ask", "title": "Ask for the amount", "message": "H
         "save_as": "got", "fields": [{"name": "amount", "label": "Amount", "type": "number"}]}
 _WAIT = {"id": "later", "kind": "wait", "title": "Wait a while", "until": "duration",
          "minutes": 30}
-_WRITE = {"id": "write", "kind": "tool", "title": "Save", "tool": "write_file",
+_WRITE = {"id": "write", "kind": "tool", "title": "Save", "tool": "Write",
           "args": {"path": "out.txt", "content": "done"}}  # fmt: skip
 
 

@@ -145,8 +145,8 @@ def write_file(path: str, content: str) -> str:
     return "written"
 
 
-tool_metadata(read_file, risk_category="READ", category="filesystem")
-tool_metadata(write_file, risk_category="WRITE_LOCAL", category="filesystem")
+tool_metadata(read_file, name="Read", risk_category="READ", category="filesystem")
+tool_metadata(write_file, name="Write", risk_category="WRITE_LOCAL", category="filesystem")
 
 
 def _results(result: Any) -> list[str]:
@@ -156,9 +156,9 @@ def _results(result: Any) -> list[str]:
 async def test_the_same_read_again_in_a_turn_is_noted_on_its_result() -> None:
     model = _Model(
         responses=[
-            _call("c1", "read_file", path="a.txt"),
-            _call("c2", "read_file", path="b.txt"),
-            _call("c3", "read_file", path="a.txt"),
+            _call("c1", "Read", path="a.txt"),
+            _call("c2", "Read", path="b.txt"),
+            _call("c3", "Read", path="a.txt"),
             AIMessage(content="done"),
         ]
     )
@@ -173,27 +173,27 @@ async def test_the_same_read_again_in_a_turn_is_noted_on_its_result() -> None:
 def test_a_read_after_a_write_or_in_a_new_turn_is_not_noted() -> None:
     messages: list[Any] = [
         HumanMessage(content="first"),
-        _call("c1", "read_file", path="a.txt"),
+        _call("c1", "Read", path="a.txt"),
         HumanMessage(content="second"),
-        _call("c2", "read_file", path="a.txt"),
-        _call("c3", "write_file", path="a.txt", content="x"),
+        _call("c2", "Read", path="a.txt"),
+        _call("c3", "Write", path="a.txt", content="x"),
     ]
-    again = {"id": "c4", "name": "read_file", "args": {"path": "a.txt"}}
-    changers = {"write_file"}
+    again = {"id": "c4", "name": "Read", "args": {"path": "a.txt"}}
+    changers = {"Write"}
 
     assert not repeats_earlier_call(again, messages, changers)
     assert repeats_earlier_call(again, messages[:4], changers)
     assert not repeats_earlier_call(
-        {"id": "c2", "name": "read_file", "args": {"path": "a.txt"}}, messages[:4], changers
+        {"id": "c2", "name": "Read", "args": {"path": "a.txt"}}, messages[:4], changers
     )
 
 
 def test_a_use_tool_call_is_compared_by_the_tool_it_runs() -> None:
-    messages: list[Any] = [HumanMessage(content="go"), _call("c1", "read_file", path="a.txt")]
+    messages: list[Any] = [HumanMessage(content="go"), _call("c1", "Read", path="a.txt")]
     wrapped = {
         "id": "c2",
         "name": "use_tool",
-        "args": {"name": "read_file", "arguments": '{"path": "a.txt"}'},
+        "args": {"name": "Read", "arguments": '{"path": "a.txt"}'},
     }
 
     assert repeats_earlier_call(wrapped, messages, set())

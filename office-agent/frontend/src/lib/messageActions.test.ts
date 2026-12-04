@@ -13,18 +13,18 @@ const call = (toolName: string, args: Record<string, unknown> = {}, extra: Parti
 
 describe("which messages a rewind would leave changes after", () => {
   it("marks every message before a call that wrote a file, and none after it", () => {
-    const items = [user(0), call("read_file"), user(1), call("write_docx"), user(2), call("Grep")];
+    const items = [user(0), call("Read"), user(1), call("write_docx"), user(2), call("Grep")];
     expect([...messagesLeavingChanges(items)].sort()).toEqual([0, 1]);
   });
 
   it("counts commands, connector actions and calls through use_tool", () => {
     expect(messagesLeavingChanges([user(0), call("run_python_script")]).has(0)).toBe(true);
     expect(messagesLeavingChanges([user(0), call("notion_create_page")]).has(0)).toBe(true);
-    expect(messagesLeavingChanges([user(0), call("use_tool", { name: "edit_file" })]).has(0)).toBe(true);
+    expect(messagesLeavingChanges([user(0), call("use_tool", { name: "Edit" })]).has(0)).toBe(true);
   });
 
   it("ignores reads, the task list, failed calls and calls still waiting", () => {
-    const items = [user(0), call("read_xlsx"), call("task_create"), call("write_file", {}, { isError: true, result: "x" }), call("edit_file", {}, {})];
+    const items = [user(0), call("read_xlsx"), call("task_create"), call("Write", {}, { isError: true, result: "x" }), call("Edit", {}, {})];
     expect(messagesLeavingChanges(items).size).toBe(0);
   });
 });

@@ -82,12 +82,12 @@ def test_approval_required_carries_a_before_after_preview_for_a_pptx_edit(
 def test_approval_preview_is_absent_for_a_non_pptx_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """write_file has nothing to do with PresentationToolkit at all --
+    """Write has nothing to do with PresentationToolkit at all --
     _build_document_edit_preview must fall through to (None, None) instantly,
     not attempt (and fail at) treating its arguments as a pptx edit. No
     LibreOffice needed for this one, so it isn't gated behind the
     real_libreoffice marker."""
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

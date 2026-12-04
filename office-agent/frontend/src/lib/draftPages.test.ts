@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { draftPages } from "./draftPages";
 
-const write = (path: string, extra: Record<string, unknown> = {}) => ({ toolName: "write_file", arguments: { path }, result: "ok", ...extra });
+const write = (path: string, extra: Record<string, unknown> = {}) => ({ toolName: "Write", arguments: { path }, result: "ok", ...extra });
 const build = { toolName: "build_pptx_from_pages", arguments: { path: "deck.pptx", pages_dir: "pages" } };
 
 describe("draftPages", () => {
@@ -19,7 +19,8 @@ describe("draftPages", () => {
   });
 
   it("counts completed writes of the same page", () => {
-    const calls = [write("pages/01.svg"), write("pages/01.svg"), write("pages/02.svg", { isError: true }), build];
+    const read = { toolName: "Read", arguments: { path: "pages/01.svg" }, result: "<svg/>" };
+    const calls = [write("pages/01.svg"), write("pages/01.svg"), read, write("pages/02.svg", { isError: true }), build];
     expect(draftPages(calls, "deck.pptx")).toEqual([{ path: "pages/01.svg", version: 2 }]);
   });
 });

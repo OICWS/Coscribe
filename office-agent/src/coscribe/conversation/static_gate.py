@@ -18,7 +18,7 @@ from .approval_scope import reviewer_where
 
 COMMAND_TOOL = "run_background_command"
 # A file tool that replaces the whole file at `path`, and its argument names.
-WRITERS = ("write_file", "write_docx", "write_pptx", "write_pdf")
+WRITERS = ("Write", "write_docx", "write_pptx", "write_pdf")
 _SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")
 _SHOWN_CHARS = 1500
 
@@ -173,7 +173,7 @@ def check_write(
             return StaticCall(
                 "review", f"This replaces the whole of {path}, a file that was there before."
             )
-    if name == "copy_file":
+    if name == "CopyFile":
         destination = str(args.get("destination", ""))
         if PurePath(destination.lower()).suffix in _SCRIPT_SUFFIXES:
             return StaticCall(
@@ -221,8 +221,8 @@ class StaticLayer:
     def remember(self, name: str, args: dict[str, Any]) -> None:
         """Called as a write is approved, before it runs: only a path with no file yet becomes
         the conversation's own, so a write that fails or is refused claims nothing."""
-        target = args.get("destination") if name == "copy_file" else args.get("path")
-        if name in (*WRITERS, "copy_file") and target:
+        target = args.get("destination") if name == "CopyFile" else args.get("path")
+        if name in (*WRITERS, "CopyFile") and target:
             resolved = self._resolve(str(target))
             if resolved is not None and not resolved.exists():
                 self.written.add(resolved)
