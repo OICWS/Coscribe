@@ -15,7 +15,7 @@ tasks. The held-out half runs once, when a version is frozen, and is reported be
 | OmegaUse OfficeVal | 0.66 mean completion | 24 of 34 dev tasks; 23 from one run, 097 rerun after its fix; 9 picture-to-slide tasks and 032 left out | 2026-12-02 | [below](#officeval-24-dev-tasks-2026-12-02) |
 | OmegaUse OfficeVal | 0.48 mean completion | all 93 tasks that could be graded off Windows, on the code of that day | 2026-11-25 | [log](../log/2026-11-25-external-benchmarks.md) |
 | SpreadsheetBench Verified | 85 of 100 correct | 100 dev tasks, the first attempt at each; about 90 with reruns after two fixes | 2026-11-28 | [log](../log/2026-11-28-spreadsheetbench-all-dev.md) |
-| DocOps | 8 of 10 pass | 10-task dev trial; a task passes only when every check passes | 2026-12-02 | [log](../log/2026-12-02-docops-runner.md) |
+| DocOps | 21 of 40 pass | 40 of 106 dev tasks: the 10-task trial and a 30-task sample; a task passes only when every check passes | 2026-12-03 | [log](../log/2026-12-03-docops-sample.md) |
 
 The README's card is drawn from [`scores.toml`](scores.toml) by
 `office-agent/scripts/score_card.py`; change the numbers there, redraw, and update the badges
