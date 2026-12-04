@@ -174,10 +174,24 @@ function signInFrom(target: EventTarget | null): { username: string; password: s
   return user ? { username: user.value, password: passwords[0].value } : null;
 }
 
+const SIGN_IN_WORDS = /\b(sign|log)\s?in\b|\blogin\b|登录|登入/i;
+
+/** A click that sends the sign-in: a form's submit button, or a control labelled as signing in
+ * (a page that signs in from script has no submit). Show password, Cancel and the like don't. */
+function signsIn(target: EventTarget | null): boolean {
+  const control = target instanceof Element ? target.closest("button, input, [role=button]") : null;
+  if (!control) return false;
+  const field = control instanceof HTMLButtonElement || control instanceof HTMLInputElement ? control : null;
+  if (field?.form && (field.type === "submit" || field.type === "image")) return true;
+  if (control instanceof HTMLInputElement && !["button", "submit", "image"].includes(control.type)) return false;
+  const label = `${control.textContent ?? ""} ${control.getAttribute("aria-label") ?? ""} ${field?.value ?? ""}`;
+  return SIGN_IN_WORDS.test(label);
+}
+
 function reportSignIn(e: Event): void {
   if (!e.isTrusted || pickModeActive) return;
   if (e instanceof KeyboardEvent && (e.key !== "Enter" || !(e.target instanceof HTMLInputElement))) return;
-  if (e.type === "click" && !(e.target instanceof Element && e.target.closest("button, input[type=submit], [role=button]"))) return;
+  if (e.type === "click" && !signsIn(e.target)) return;
   const signIn = signInFrom(e.target);
   if (signIn) ipcRenderer.send(SIGNED_IN_CHANNEL, signIn);
 }
