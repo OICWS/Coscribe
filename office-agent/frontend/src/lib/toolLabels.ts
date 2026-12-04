@@ -26,12 +26,10 @@ export function toolLabel(name: string): string {
   return capitalize(words.map((w) => (Object.hasOwn(WORD_LABELS, w) ? WORD_LABELS[w] : w)).join(" "));
 }
 
-/** The snake_case id a renamed tool had (decision 0063). What reads a tool's kind from the shape
- * of its id ("read_", "_docx_") reads it from this, which does not move when the tool does. */
-export function originalToolId(name: string): string {
-  const origins: Record<string, string> = TOOL_ORIGINS;
-  return Object.hasOwn(origins, name) ? origins[name] : name;
-}
+const ORIGINS: Record<string, string> = TOOL_ORIGINS;
+/** The snake_case id a renamed tool had (decision 0063): rules that read a tool's kind from the
+ * shape of its id ("read_", "_docx_") read this one, which does not move when the tool does. */
+export const originalToolId = (name: string) => (Object.hasOwn(ORIGINS, name) ? ORIGINS[name] : name);
 
 /** The connector a connector tool came from: its tools are named "<connector>_<tool>". */
 export function connectorOfTool(tool: string): string {
