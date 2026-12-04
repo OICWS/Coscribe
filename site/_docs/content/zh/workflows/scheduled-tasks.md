@@ -30,8 +30,8 @@ description: 让 Coscribe 按时间表完成工作，比如每天早上的简报
 | 设置 | 会怎样 |
 |---|---|
 | **Ask before every action** | 遇到需要批准的操作，运行会暂停，等你批准。 |
-| **Automatically approve** | 自己新建和修改文件，但在运行代码或使用连接器之前暂停。 |
-| **Never ask** | 从不暂停等待批准，包括运行代码和使用连接器。你的拦截规则仍然有效。 |
+| **Automatically approve** | 自动新建和修改文件。运行代码或使用连接器前，由审核模型判断操作是否为任务所需，并跳过未获批准的操作。 |
+| **Never ask** | 运行代码和使用连接器时也不会暂停等待批准，拦截规则仍然有效。需要在 **Settings › General** 开启 **Allow bypass permissions mode**，关闭时按 **Automatically approve** 运行。 |
 
 **Most steps** 规定运行到多少步就结束，这样出错的运行不会一直跑下去。
 
@@ -47,6 +47,8 @@ Coscribe 关闭期间到点的运行，会在 Coscribe 再次启动时补跑一�
 ## 跟进运行情况 {#follow-the-runs}
 
 任务页面显示下次运行的时间、最近的运行及其状态：**Running**、**Completed**、**Failed**、**Needs approval**、**Waiting** 或 **Stopped**。打开一次运行可以看到它的对话和报告。需要批准的运行会在那里等你。
+
+**Scheduled** 默认显示当前工作区的任务，选 **All workspaces** 可以查看其他工作区。在某次运行的 **Files** 面板里，**This run** 显示记录到的输入、读取过的文件和产出。这里链接到原文件，打开时按当前文件夹权限检查。
 
 - **Run now** 立即运行一次，用来试试任务。
 - 状态旁边的开关可以暂停或恢复任务。
