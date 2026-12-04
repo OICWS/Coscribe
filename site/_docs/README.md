@@ -11,9 +11,9 @@ language. The overview uses the titles and descriptions from its linked guides.
 
 The website publishes English (`content/en/`) and Simplified Chinese (`content/zh/`), as set in
 `i18n.toml`. English is the reference. When a Chinese page is missing, its URL shows the English
-article with a notice. Update both versions in the same pull request. Other translations remain
-archived in source. Their former article URLs redirect to the corresponding English page and
-preserve the heading link. The Pages workflow builds on pull requests that touch `site/` and
+article with a notice. Update both versions in the same pull request. Old article URLs for
+retired languages redirect to the corresponding English page and preserve the heading link.
+The Pages workflow builds on pull requests that touch `site/` and
 publishes from `main`.
 
 ```bash

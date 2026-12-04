@@ -9,7 +9,7 @@
   header. Its drawer opens over the full page and includes theme, language and topic controls.
   The local outline collapses above the article. The header opens a keyboard-accessible search
   dialog at every width.
-- The site publishes English and Simplified Chinese. Old article URLs for archived translations
-  lead to the corresponding English article and keep the heading fragment.
+- The site publishes English and Simplified Chinese. The seven retired translations were removed
+  from source. Their old URLs lead to the English article and keep the heading fragment.
 - Both languages describe the first-run tour, Office file previews, workspace and scheduled-run
   filters, and the settings for global instructions and script networking.

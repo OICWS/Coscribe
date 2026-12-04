@@ -32,6 +32,7 @@ CONTENT = HERE / "content"
 SITE = HERE.parent
 REPO_BLOB = "https://github.com/OICWS/coscribe/blob/main/site/_docs/content/"
 REFERENCE = "en"
+RETIRED_LOCALES = ("de", "es", "fr", "ja", "ko", "pt", "ru")
 GUIDE_STEPS = {
     "get-started/install": ("download", "first-start", "choose-a-workspace"),
     "get-started/first-conversation": ("describe-a-task", "watch-it-work"),
@@ -71,8 +72,6 @@ CHECK = (
 # Only the face a language needs: each CJK family is several hundred kilobytes of subsets.
 CJK_FONTS = {
     "zh": "&family=Noto+Sans+SC:wght@400;500;600;700",
-    "ja": "&family=Noto+Sans+JP:wght@400;500;600;700",
-    "ko": "&family=Noto+Sans+KR:wght@400;500;600;700",
 }
 
 
@@ -521,7 +520,7 @@ def build_language(
     return order
 
 
-def redirect_archived_locale(out: Path, code: str, pages: list[Page]) -> None:
+def redirect_legacy_locale(out: Path, code: str, pages: list[Page]) -> None:
     for page in pages:
         target = (
             root(page.slug)
@@ -556,12 +555,9 @@ def build(out: Path) -> int:
             raise BuildError(f"content/{code.name}/ has no language in i18n.toml")
     missing = [k for k in langs[REFERENCE] if isinstance(langs[REFERENCE][k], str)]
     for code, w in langs.items():
-        if w.get("published"):
-            gaps = [k for k in missing if k not in w]
-            if gaps:
-                raise BuildError(
-                    f"i18n.toml: {code} is published but lacks {', '.join(gaps)}"
-                )
+        gaps = [k for k in missing if k not in w]
+        if gaps:
+            raise BuildError(f"i18n.toml: {code} lacks {', '.join(gaps)}")
     md = MarkdownIt(
         "commonmark", {"html": True, "linkify": False, "typographer": False}
     )
@@ -575,22 +571,18 @@ def build(out: Path) -> int:
         shutil.copy(HERE / asset, out / asset)
     if (CONTENT / "images").exists():
         shutil.copytree(CONTENT / "images", out / "images")
-    count = 0
-    published = {code: w for code, w in langs.items() if w.get("published")}
     reference_pages = build_language(
-        out, REFERENCE, published, groups, topics, md, template
+        out, REFERENCE, langs, groups, topics, md, template
     )
-    count += len(reference_pages)
-    for code in published:
+    count = len(reference_pages)
+    for code in langs:
         if code != REFERENCE:
-            count += len(
-                build_language(out, code, published, groups, topics, md, template)
-            )
-    for code in langs.keys() - published.keys():
-        if (CONTENT / code).is_dir():
-            redirect_archived_locale(out, code, reference_pages)
+            count += len(build_language(out, code, langs, groups, topics, md, template))
+    for code in RETIRED_LOCALES:
+        if code not in langs:
+            redirect_legacy_locale(out, code, reference_pages)
     redirect = (HERE / "redirect.html").read_text(encoding="utf-8")
-    choices = {code: info["html_lang"] for code, info in published.items()}
+    choices = {code: info["html_lang"] for code, info in langs.items()}
     (out / "index.html").write_text(
         redirect.replace("{{choices}}", json.dumps(choices)).replace(
             "{{links}}",
