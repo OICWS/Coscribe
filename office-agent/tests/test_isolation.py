@@ -516,7 +516,7 @@ async def test_the_script_tools_run_contained(tmp_path: Path) -> None:
 
         removed = run(script="import os\nos.remove('old.txt')\n", description="delete")
         assert (workspace / "old.txt").exists()
-        assert "delete_file" in str(removed["stderr"]), removed
+        assert "DeleteFile" in str(removed["stderr"]), removed
 
         # Isolated scripts don't make a command safe: it needs the sandbox or a second yes.
         Capabilities(state).set("commands", True)

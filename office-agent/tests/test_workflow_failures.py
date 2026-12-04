@@ -55,7 +55,7 @@ class Run:
     def __init__(self, tmp_path: Path, tools: Flaky) -> None:
         self.records: list[StepRecord] = []
         self.ctx = StepContext(
-            tools={"read_file": tools.read_file, "write_file": tools.write_file,
+            tools={"Read": tools.read_file, "Write": tools.write_file,
                    "read_guarded": tools.guarded},
             workspace_root=tmp_path,
             state_dir=tmp_path / "state",
@@ -77,12 +77,12 @@ class Run:
 
 
 def _read(step_id: str, path: str, save_as: str | None = None, **extra: Any) -> dict[str, Any]:
-    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "read_file",
+    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "Read",
             "args": {"path": path}, "save_as": save_as or step_id, **extra}  # fmt: skip
 
 
 def _write(step_id: str, content: str, **extra: Any) -> dict[str, Any]:
-    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "write_file",
+    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "Write",
             "args": {"path": f"{step_id}.txt", "content": content}, **extra}  # fmt: skip
 
 
@@ -358,7 +358,7 @@ async def test_a_run_with_nothing_in_a_failed_steps_place_is_refused(tmp_path: P
 
 def test_an_agent_that_reads_a_failure_reads_outside_content() -> None:
     agent = {"id": "explain", "kind": "agent", "title": "Explain", "goal": "{{failure.message}}",
-             "tools": ["write_file"]}  # fmt: skip
+             "tools": ["Write"]}  # fmt: skip
     workflow = parse_workflow(
         {"version": 2, "steps": [_read("rates", "rates.txt")], "after_failure": [agent]}
     )

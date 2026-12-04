@@ -7,7 +7,7 @@ const read: WorkflowStep = {
   id: "read",
   kind: "tool",
   title: "Read",
-  tool: "read_file",
+  tool: "Read",
   args: { path: "reports/{{dept}}/sales.csv", sheet: "Sheet1", limit: 50 },
   save_as: "rows",
   irreversible: false,

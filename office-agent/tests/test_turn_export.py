@@ -22,7 +22,7 @@ def _line(started: str, thread_id: str = "t1", **fields: Any) -> dict[str, Any]:
         "outcome": "completed",
         "error": None,
         "model_calls": 2,
-        "tools": {"read_file": {"calls": 1, "errors": 0}},
+        "tools": {"Read": {"calls": 1, "errors": 0}},
         "tool_errors": [],
         **fields,
     }
@@ -77,7 +77,7 @@ def test_the_file_keeps_named_fields_only_and_drops_the_conversation_id(
         "2026-11-05T10:00:00+00:00",
         outcome="error",
         some_later_field="what the person typed",
-        tool_errors=[{"tool": "read_file", "text": "No such file: /home/collins/q3/budget.xlsx"}],
+        tool_errors=[{"tool": "Read", "text": "No such file: /home/collins/q3/budget.xlsx"}],
     )
 
     candidate = eval_candidate(
@@ -90,9 +90,7 @@ def test_the_file_keeps_named_fields_only_and_drops_the_conversation_id(
     assert "thread_id" not in candidate["turn"]
     assert "some_later_field" not in candidate["turn"]
     assert candidate["turn"]["outcome"] == "error"
-    assert candidate["tool_errors"] == [
-        {"tool": "read_file", "text": "No such file: ~/q3/budget.xlsx"}
-    ]
+    assert candidate["tool_errors"] == [{"tool": "Read", "text": "No such file: ~/q3/budget.xlsx"}]
     assert candidate["asked"] == "Sum the budget in ~/q3 with key [REDACTED]"
     assert candidate["went_wrong"] == "It read the wrong file."
     assert "collins" not in json.dumps(candidate)

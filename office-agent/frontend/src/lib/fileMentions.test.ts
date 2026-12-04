@@ -21,6 +21,9 @@ describe("touchedFiles", () => {
     const calls = [
       call("list_pptx_shapes", "deck.pptx"),
       call("inspect_docx", "a.docx"),
+      call("Read", "notes.md"),
+      call("FileInfo", "deck.pptx"),
+      call("Grep", "report.docx"),
       { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ files_written: ["out/deck.pptx", "notes.txt"] }) },
       { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ stdout: "hi" }) },
     ];
@@ -35,11 +38,11 @@ describe("touchedFiles", () => {
 describe("madeFiles", () => {
   it("gives a design's artboards as its one canvas, and a page of its own as itself", () => {
     const calls = [
-      call("write_file", "plants.design/home.html"),
-      call("write_file", "plants.design/discover.html"),
-      call("write_file", "landing.html"),
-      call("write_file", "plants.design.json"),
-      call("write_file", "out\\shop.design\\cart.html"),
+      call("Write", "plants.design/home.html"),
+      call("Write", "plants.design/discover.html"),
+      call("Write", "landing.html"),
+      call("Write", "plants.design.json"),
+      call("Write", "out\\shop.design\\cart.html"),
     ];
     expect(madeFiles(calls)).toEqual(["plants.design.json", "landing.html", "out\\shop.design.json"]);
   });

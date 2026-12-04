@@ -36,7 +36,7 @@ const toolItem = (id: string, toolName: string, rest: Partial<Of<"tool">> = {}):
 const approvalItem = (id: string, status: Of<"approval">["status"], rest: Partial<Of<"approval">> = {}): Of<"approval"> => ({
   id,
   kind: "approval",
-  toolName: "write_file",
+  toolName: "Write",
   arguments: {},
   status,
   ...rest,
@@ -112,7 +112,7 @@ describe("history and older messages", () => {
     { kind: "agent", text: "a1" },
     { kind: "user", text: "q2", images: ["img.png"] },
     { kind: "steer", text: "also this" },
-    { kind: "tool", tool_name: "read_file", arguments: { path: "a.txt" }, result: "x", is_error: false },
+    { kind: "tool", tool_name: "Read", arguments: { path: "a.txt" }, result: "x", is_error: false },
   ];
 
   it("replaces the log, numbers user turns from zero and marks history received", () => {
@@ -126,7 +126,7 @@ describe("history and older messages", () => {
     expect(next.items.map((i) => i.kind)).toEqual(["user", "agent", "user", "steer", "tool"]);
     expect(next.items.filter((i): i is Of<"user"> => i.kind === "user").map((i) => i.turnIndex)).toEqual([0, 1]);
     expect(next.items[3]).toMatchObject({ kind: "steer", status: "delivered" });
-    expect(next.items[4]).toMatchObject({ kind: "tool", toolName: "read_file", result: "x", isError: false });
+    expect(next.items[4]).toMatchObject({ kind: "tool", toolName: "Read", result: "x", isError: false });
   });
 
   it("leaves older status at none when the thread has nothing earlier", () => {
@@ -406,11 +406,11 @@ describe("streaming", () => {
   it("closes a streaming bubble left behind when a tool starts", () => {
     const next = run(stateWith({ items: [agentItem("a", "narration", true)] }), {
       type: "tool_started",
-      tool_name: "read_file",
+      tool_name: "Read",
       arguments: { path: "x" },
     });
     expect(next.items[0]).toMatchObject({ streaming: false });
-    expect(next.items[1]).toMatchObject({ kind: "tool", toolName: "read_file", arguments: { path: "x" } });
+    expect(next.items[1]).toMatchObject({ kind: "tool", toolName: "Read", arguments: { path: "x" } });
     expect(next.items[1]).not.toHaveProperty("result");
   });
 
@@ -435,12 +435,12 @@ describe("tool results", () => {
     const next = run(
       stateWith({
         items: [
-          toolItem("t1", "read_file", { result: "first" }),
-          toolItem("t2", "read_file"),
+          toolItem("t1", "Read", { result: "first" }),
+          toolItem("t2", "Read"),
           toolItem("t3", "Glob"),
         ],
       }),
-      { type: "tool_result", tool_name: "read_file", arguments: { path: "b" }, result: "second", is_error: true },
+      { type: "tool_result", tool_name: "Read", arguments: { path: "b" }, result: "second", is_error: true },
     );
     expect(next.items).toHaveLength(3);
     expect(next.items[1]).toMatchObject({
@@ -461,15 +461,15 @@ describe("tool results", () => {
   });
 
   it("does not mutate the log it was given", () => {
-    const items = [toolItem("t", "read_file")];
-    run(stateWith({ items }), { type: "tool_result", tool_name: "read_file", arguments: {}, result: 1, is_error: false });
+    const items = [toolItem("t", "Read")];
+    run(stateWith({ items }), { type: "tool_result", tool_name: "Read", arguments: {}, result: 1, is_error: false });
     expect(items[0]).not.toHaveProperty("result");
   });
 
   it("puts the result of an approved call on its approval item instead of adding a second one", () => {
     const next = run(stateWith({ items: [approvalItem("ap", "approved", { beforePreview: "b.png" })] }), {
       type: "tool_result",
-      tool_name: "write_file",
+      tool_name: "Write",
       arguments: { path: "n.txt" },
       result: { ok: true },
       is_error: false,
@@ -490,7 +490,7 @@ describe("tool results", () => {
     for (const status of ["pending", "denied"] as const) {
       const next = run(stateWith({ items: [approvalItem("ap", status)] }), {
         type: "tool_result",
-        tool_name: "write_file",
+        tool_name: "Write",
         arguments: {},
         result: "r",
         is_error: false,
@@ -504,20 +504,20 @@ describe("tool results", () => {
   it("adds a finished tool item when nothing matches", () => {
     const next = run(stateWith(), {
       type: "tool_result",
-      tool_name: "read_file",
+      tool_name: "Read",
       arguments: { path: "x" },
       result: "r",
       is_error: false,
     });
     expect(next.items).toEqual([
-      { id: expect.any(String), kind: "tool", toolName: "read_file", arguments: { path: "x" }, result: "r", isError: false },
+      { id: expect.any(String), kind: "tool", toolName: "Read", arguments: { path: "x" }, result: "r", isError: false },
     ]);
   });
 
   it("closes a streaming bubble before the result lands", () => {
     const next = run(stateWith({ items: [agentItem("a", "text", true)] }), {
       type: "tool_result",
-      tool_name: "read_file",
+      tool_name: "Read",
       arguments: {},
       result: "r",
       is_error: false,
@@ -527,7 +527,7 @@ describe("tool results", () => {
 
   it("clears the running workflow test only when test_workflow returns", () => {
     const busy = stateWith({ workflowTest: { done: 1, total: 3 } });
-    const other = run(busy, { type: "tool_result", tool_name: "read_file", arguments: {}, result: 1, is_error: false });
+    const other = run(busy, { type: "tool_result", tool_name: "Read", arguments: {}, result: 1, is_error: false });
     const test = run(busy, { type: "tool_result", tool_name: "test_workflow", arguments: {}, result: 1, is_error: false });
     expect(other.workflowTest).toEqual({ done: 1, total: 3 });
     expect(test.workflowTest).toBeNull();
@@ -539,7 +539,7 @@ describe("approvals", () => {
     const next = run(stateWith({ items: [agentItem("a", "about to write", true)] }), {
       type: "approval_required",
       id: "ap-1",
-      tool_name: "write_file",
+      tool_name: "Write",
       arguments: { path: "x" },
       before_preview: "b.png",
       after_preview: "a.png",
@@ -551,7 +551,7 @@ describe("approvals", () => {
     expect(next.items[1]).toEqual({
       id: "ap-1",
       kind: "approval",
-      toolName: "write_file",
+      toolName: "Write",
       arguments: { path: "x" },
       status: "pending",
       beforePreview: "b.png",
@@ -566,7 +566,7 @@ describe("approvals", () => {
     const next = run(stateWith(), {
       type: "approval_required",
       id: "ap",
-      tool_name: "write_file",
+      tool_name: "Write",
       arguments: {},
       before_preview: null,
       after_preview: null,
@@ -579,7 +579,7 @@ describe("approvals", () => {
     const next = run(base, {
       type: "approval_required",
       id: "ap",
-      tool_name: "write_file",
+      tool_name: "Write",
       arguments: {},
       before_preview: null,
       after_preview: null,
@@ -593,7 +593,7 @@ describe("approvals", () => {
 
   it("marks only the matching approval approved or denied", () => {
     const base = stateWith({
-      items: [approvalItem("ap1", "pending"), approvalItem("ap2", "pending"), toolItem("ap1x", "write_file")],
+      items: [approvalItem("ap1", "pending"), approvalItem("ap2", "pending"), toolItem("ap1x", "Write")],
     });
     const approved = run(base, { type: "local_approval_resolved", id: "ap1", approved: true });
     const denied = run(base, { type: "local_approval_resolved", id: "ap2", approved: false });

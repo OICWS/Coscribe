@@ -95,7 +95,7 @@ def capability_refusal(
     allowed = Capabilities(state_dir).get()
     if not allowed["files"]:
         return _FILES_OFF
-    if allowed["artifacts"] or name != "write_file":
+    if allowed["artifacts"] or name != "Write":
         return None
     path, content = args.get("path"), args.get("content")
     if not isinstance(path, str) or not isinstance(content, str):

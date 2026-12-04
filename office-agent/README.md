@@ -608,8 +608,8 @@ through `search_tools` (decision 0001). How coscribe should go about a kind of w
 skills (`src/coscribe/builtin_skills/<name>/SKILL.md`). This section only says what exists and
 where to read more.
 
-- **Files.** `Glob`, `Grep`, `read_file`, `get_file_info` (`READ`) and `write_file`,
-  `edit_file`, `edit_file_batch`, `move_file`, `copy_file`, `delete_file` (`WRITE_LOCAL`, a delete
+- **Files.** `Glob`, `Grep`, `Read`, `FileInfo` (`READ`) and `Write`,
+  `Edit`, `MultiEdit`, `MoveFile`, `CopyFile`, `DeleteFile` (`WRITE_LOCAL`, a delete
   goes to the recycle bin) work inside the conversation's folders (Settings › Workspaces; a
   conversation can be given more, read-only or read-write). Card: `src/coscribe/tools/AGENTS.md`.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel
@@ -914,7 +914,7 @@ Coordinator (so it knows what's on offer and when to reach for one); the
 full body is loaded on demand via `load_skill(name)`, and
 `read_skill_file(name, path)` reads any bundled reference/asset file the
 instructions point to. Both are low risk, no approval needed — same tier as
-`read_file`. Whether to actually call `load_skill` (and, later,
+`Read`. Whether to actually call `load_skill` (and, later,
 `review_work`) is left to the model's judgment, the same "instructed, not
 enforced" philosophy the [Subagent delegation and
 review](#subagent-delegation-and-review) section below explains for
@@ -1133,7 +1133,7 @@ arg in place), and **Tool permissions**: its tools in "Read-only tools" and
 "Write/delete tools" (the server's own `readOnlyHint`; a tool without one
 counts as write/delete), each set to **Always allow** (runs without asking,
 not even Auto mode's reviewer), **Needs approval** (the default: the
-conversation's mode decides, as for `write_file`) or **Blocked** (the
+conversation's mode decides, as for `Write`) or **Blocked** (the
 model never sees it). A group's menu sets all its tools at once. Kept in
 `connector_permissions.json` in the state folder, not in `mcp.json`, and
 applied to open conversations at once.
@@ -1426,7 +1426,7 @@ The **+** button next to the message box opens three things:
   date and time; capped at 25MB, name collisions auto-renamed rather than overwritten;
   decision 0044) and referenced by path in your
   message, so the Coordinator reaches for `read_docx`/`read_pdf`/
-  `read_file` on it like any other workspace file -- both kinds show up
+  `Read` on it like any other workspace file -- both kinds show up
   as removable chips above the message box while queued.
 - **Add connectors** -- a small curated catalog (`office365`; Slack is
   set up by hand in the Custom tab; reading a web page is the built-in

@@ -102,10 +102,10 @@ def test_select_takes_number_prefixes_and_rejects_an_unknown_task() -> None:
 
 
 def test_repeated_calls_count_the_same_arguments_again_in_the_same_turn_only() -> None:
-    first = run.Turn(calls=[("read_file", '{"path": "a"}'), ("read_file", '{"path": "a"}')])
-    second = run.Turn(calls=[("read_file", '{"path": "a"}'), ("read_file", '{"path": "b"}')])
+    first = run.Turn(calls=[("Read", '{"path": "a"}'), ("Read", '{"path": "a"}')])
+    second = run.Turn(calls=[("Read", '{"path": "a"}'), ("Read", '{"path": "b"}')])
 
-    assert run.repeated_calls([first, second]) == {"read_file": 1}
+    assert run.repeated_calls([first, second]) == {"Read": 1}
 
 
 def test_a_reply_with_the_compaction_headings_is_a_summary_leak() -> None:
@@ -157,7 +157,7 @@ def _result(name: str, completed: bool, after: bool | None, cost: float | None) 
         "completed": completed,
         "completed_after_nudge": after,
         "open_tasks_at_end": 1,
-        "repeated_calls": {"read_file": 2},
+        "repeated_calls": {"Read": 2},
         "summary_leaks": 0,
         "questions": 1,
         "approvals": 0,
@@ -195,7 +195,7 @@ def test_an_exported_failed_turn_becomes_a_task_to_finish_by_hand(
             "outcome": "completed",
             "model_calls": 3,
             "tools": {
-                "read_file": {"calls": 2, "errors": 0},
+                "Read": {"calls": 2, "errors": 0},
                 "edit_docx": {"calls": 3, "errors": 2},
             },
         },

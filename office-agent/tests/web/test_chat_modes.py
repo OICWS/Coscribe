@@ -183,7 +183,7 @@ def test_accept_edits_toggle_updates_state(tmp_path: Path, monkeypatch: pytest.M
 def test_plan_mode_blocks_write_file_without_asking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -215,7 +215,7 @@ def test_plan_mode_blocks_write_file_without_asking(
 def test_accept_edits_auto_approves_without_asking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -284,7 +284,7 @@ def test_auto_mode_runs_what_the_reviewer_allows_lg(
     assert not any(m["type"] == "approval_required" for m in messages)
     assert (tmp_path / "workspace" / "note.txt").read_text() == "hi"
     review_request = str(fake_model.received[1][-1].content)
-    assert "move_file(" in review_request
+    assert "MoveFile(" in review_request
     assert "rename the draft to note.txt" in review_request
 
 
@@ -476,7 +476,7 @@ def test_modes_are_one_at_a_time_lg(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 def test_a_page_opening_mid_turn_is_told_when_the_turn_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

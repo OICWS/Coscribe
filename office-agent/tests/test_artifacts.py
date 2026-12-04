@@ -131,9 +131,9 @@ def test_a_file_written_under_a_tools_old_id_is_still_an_output(
 ) -> None:
     from coscribe.conversation.activity import summarize_activity
 
-    monkeypatch.setitem(tool_titles.RENAMED, "write_file", "Write")
+    monkeypatch.setitem(tool_titles.RENAMED, "Write", "Write")
     (tmp_path / "report.md").write_text("# Report\n", encoding="utf-8")
-    messages = _calls(("write_file", {"path": "report.md"}, {"lines_removed": 0}))
+    messages = _calls(("Write", {"path": "report.md"}, {"lines_removed": 0}))
 
     activity = summarize_activity(
         messages, {"Write": ToolMetadata("WRITE_LOCAL")}, WorkspaceScope(tmp_path)

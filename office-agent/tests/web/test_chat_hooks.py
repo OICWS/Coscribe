@@ -31,14 +31,14 @@ def test_pretool_use_hook_denial_blocks_a_call_even_in_accept_edits_mode(
     hook_script.write_text(
         "import json, sys\n"
         "payload = json.load(sys.stdin)\n"
-        'sys.exit(1 if payload.get("tool_name") == "write_file" else 0)\n',
+        'sys.exit(1 if payload.get("tool_name") == "Write" else 0)\n',
         encoding="utf-8",
     )
     hooks_path = tmp_path / "hooks.json"
     hooks_path.write_text(
         json.dumps({"PreToolUse": [f"{sys.executable} {hook_script}"]}), encoding="utf-8"
     )
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -129,7 +129,7 @@ def test_post_tool_use_hook_receives_the_tool_result(
     hooks_path.write_text(
         json.dumps({"PostToolUse": [f"{sys.executable} {hook_script}"]}), encoding="utf-8"
     )
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -146,7 +146,7 @@ def test_post_tool_use_hook_receives_the_tool_result(
             _receive_until(ws, "tasks_changed")
 
     logged = json.loads(log_path.read_text(encoding="utf-8").strip())
-    assert logged["tool_name"] == "write_file"
+    assert logged["tool_name"] == "Write"
     assert logged["arguments"] == {"path": "note.txt", "content": "hi"}
     assert logged["result"]["bytes_written"] == 2
 

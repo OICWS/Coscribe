@@ -101,7 +101,7 @@ class XmlAnimationMixin(ToolkitBase):
         """Edit one element inside a shape's raw OOXML, found by XPath --
         the narrow, bounded escape hatch ROADMAP.md's own "Later" backlog
         named: element-scoped (an xpath must resolve to exactly one real
-        element, same "unique match or raise" discipline edit_file's own
+        element, same "unique match or raise" discipline Edit's own
         old_text uses), not an unrestricted whole-file patch -- there's no
         way to add/remove/reorder elements here, only change an existing
         one's text or attributes. Reach for this only when no dedicated

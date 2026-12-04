@@ -66,7 +66,7 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
 
         Deliberately bounded, not a general patch tool: `xpath` must
         match exactly one real element (raises otherwise, same "ambiguous
-        match" discipline edit_file's own old_text uses) -- there's no
+        match" discipline Edit's own old_text uses) -- there's no
         way to add, remove, or reorder elements, only change an existing
         one's text and/or attributes. `xpath` understands these
         namespace prefixes: p (presentationml), a (drawingml), r
@@ -99,7 +99,7 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
                 element -- one "name=value" pair per line (not a
                 structured object: this codebase's tool schemas have to
                 stay Gemini-compatible, and a dict-typed parameter breaks
-                that, same reason edit_file_batch's own `edits` is a
+                that, same reason MultiEdit's own `edits` is a
                 delimited string too). `name` is "attr" or "prefix:attr"
                 using the same namespace prefixes `xpath` understands --
                 e.g. "modelId=2\ntype=parTrans" sets two plain attributes,

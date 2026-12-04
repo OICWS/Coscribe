@@ -279,11 +279,9 @@ def test_old_tool_results_are_cleared_from_the_request_before_compaction() -> No
     )
     history: list[BaseMessage] = [HumanMessage("Summarize the reports")]
     for i in range(20):
-        call = {"name": "read_file", "args": {"path": f"r{i}.docx"}, "id": f"c{i}"}
+        call = {"name": "Read", "args": {"path": f"r{i}.docx"}, "id": f"c{i}"}
         history.append(AIMessage(content="", tool_calls=[call]))
-        history.append(
-            ToolMessage(f"report {i} " + "x " * 3000, name="read_file", tool_call_id=f"c{i}")
-        )
+        history.append(ToolMessage(f"report {i} " + "x " * 3000, name="Read", tool_call_id=f"c{i}"))
     config = {"configurable": {"thread_id": "t1"}}
 
     agent.invoke({"messages": [*history, HumanMessage("Go on")]}, config=config)

@@ -34,15 +34,15 @@ def test_a_bare_tool_call_tag_is_no_title() -> None:
 
 
 def test_a_tool_call_written_as_text_is_no_title() -> None:
-    call = '{"name": "read_file", "arguments": {"path": "a.xlsx"}}'
+    call = '{"name": "Read", "arguments": {"path": "a.xlsx"}}'
     assert clean_title(f"<tool_call>\n{call}\n</tool_call>") == ""
-    deepseek = "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file"
+    deepseek = "<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>Read"
     assert clean_title(deepseek + '\n{"path": "a"}') == ""
-    assert clean_title('{"name": "read_file", "arguments": {}}') == ""
+    assert clean_title('{"name": "Read", "arguments": {}}') == ""
 
 
 def test_the_title_before_a_tool_call_is_kept() -> None:
-    assert clean_title('Q3 销售汇总\n<tool_call>{"name": "read_file"}</tool_call>') == "Q3 销售汇总"
+    assert clean_title('Q3 销售汇总\n<tool_call>{"name": "Read"}</tool_call>') == "Q3 销售汇总"
     assert clean_title("Q3 sales summary <tool_call>") == "Q3 sales summary"
 
 

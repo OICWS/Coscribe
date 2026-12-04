@@ -59,7 +59,7 @@ def run_node_script(script: str, description: str) -> dict[str, Any]:
     return {}
 
 
-TOOLS = {"search_pdf": search_pdf, "write_file": write_file}
+TOOLS = {"search_pdf": search_pdf, "Write": write_file}
 
 
 def _call(call_id: str, name: str, args: dict[str, Any]) -> AIMessage:
@@ -74,7 +74,7 @@ CONVERSATION = [
     ToolMessage("no such page", tool_call_id="c2", status="error"),
     _call("c3", "search_pdf", {"path": "big.pdf", "query": "Error code"}),
     ToolMessage('[{"page": 97, "text": "Error code E-0097"}]', tool_call_id="c3"),
-    _call("c4", "write_file", {"path": "report.md", "content": "1 error", "overwrite": True}),
+    _call("c4", "Write", {"path": "report.md", "content": "1 error", "overwrite": True}),
     ToolMessage('"ok"', tool_call_id="c4"),
     AIMessage("Found 1 error line and wrote report.md."),
 ]
@@ -111,7 +111,7 @@ def test_the_transcript_numbers_calls_and_marks_failures() -> None:
     assert "[tool call #2, FAILED] search_pdf" in transcript
     assert "error: no such page" in transcript
     assert transcript.startswith("[user] Find every 'Error code' line")
-    assert used == ["list_directory", "search_pdf", "write_file"]
+    assert used == ["list_directory", "search_pdf", "Write"]
 
 
 def test_a_note_written_while_a_turn_ran_reads_as_the_persons() -> None:
@@ -195,22 +195,22 @@ async def test_a_conversation_without_tool_calls_is_refused_without_asking() -> 
 async def test_a_bounded_agent_step_is_drafted_with_the_read_tools() -> None:
     # Without them a run stopped to ask before it looked at a file in its own workspace.
     agent = {"id": "do", "kind": "agent", "title": "Do", "goal": "Make the report",
-             "tools": ["read_file", "run_python_script"]}
+             "tools": ["Read", "run_python_script"]}
     broad = {"id": "more", "kind": "agent", "title": "More", "goal": "Tidy up",
              "autonomy": "high"}
     loop = {"id": "each", "kind": "loop", "title": "Each", "over": "files", "item": "f",
             "steps": [{**agent, "id": "inner", "tools": ["search_pdf"]}]}
     workflow = {"version": 2, "inputs": [{"name": "files", "label": "Files", "type": "text"}],
                 "steps": [agent, broad, loop]}  # fmt: skip
-    tools = {**TOOLS, "Glob": print, "read_file": print, "get_file_info": print}
+    tools = {**TOOLS, "Glob": print, "Read": print, "FileInfo": print}
     model = ScriptedModel(replies=[_reply(workflow)], received=[])
 
     draft = await draft_workflow(model, HISTORY, tools)
 
     outer, more, each = draft.workflow["steps"]
-    assert outer["tools"] == ["read_file", "run_python_script", "Glob", "get_file_info"]
+    assert outer["tools"] == ["Read", "run_python_script", "Glob", "FileInfo"]
     assert more["tools"] == []
-    assert each["steps"][0]["tools"] == ["search_pdf", "Glob", "get_file_info", "read_file"]
+    assert each["steps"][0]["tools"] == ["search_pdf", "Glob", "FileInfo", "Read"]
 
 
 def test_check_draft_catches_what_the_spec_cant() -> None:
@@ -293,7 +293,7 @@ async def test_a_revision_keeps_the_saved_steps_and_lists_its_changes() -> None:
         "workflow": {
             "steps": [
                 SAVED["steps"][0],
-                {"id": "save", "kind": "tool", "title": "Save report", "tool": "write_file",
+                {"id": "save", "kind": "tool", "title": "Save report", "tool": "Write",
                  "args": {"path": "report.md", "content": "{{hits}}"}},
             ],
         },
@@ -316,7 +316,7 @@ async def test_a_revision_using_an_undescribed_tool_gets_its_parameters_on_retry
         "workflow": {
             "steps": [
                 SAVED["steps"][0],
-                {"id": "save", "kind": "tool", "title": "Save", "tool": "write_file",
+                {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
                  "args": {"path": "report.md"}},
             ],
         },
@@ -329,10 +329,10 @@ async def test_a_revision_using_an_undescribed_tool_gets_its_parameters_on_retry
     draft = await revise_workflow(model, "Error audit", SAVED, "save a report", [], TOOLS)
 
     first_request = str(model.received[0][-1].content)
-    assert "Other tools (you'll get their parameters if you use one): write_file" in first_request
+    assert "Other tools (you'll get their parameters if you use one): Write" in first_request
     retry = str(model.received[1][-1].content)
-    assert "write_file needs content" in retry
-    assert "write_file(path: text" in retry
+    assert "Write needs content" in retry
+    assert "Write(path: text" in retry
     assert draft.workflow["steps"][1]["args"]["content"] == "{{hits}}"
 
 
@@ -426,7 +426,7 @@ def test_check_draft_refuses_a_bare_page_ref_for_a_next_button() -> None:
 
 async def test_a_revision_never_unmarks_a_step_that_cant_be_taken_back() -> None:
     """Seen live: asked to make a test reach the end, the model unmarked the submit step."""
-    send = {"id": "send", "kind": "tool", "title": "Send the report", "tool": "write_file",
+    send = {"id": "send", "kind": "tool", "title": "Send the report", "tool": "Write",
             "args": {"path": "outbox/report.md", "content": "{{hits}}"}}  # fmt: skip
     saved = {"steps": [SAVED["steps"][0], {**send, "irreversible": True}]}
     revised = {"workflow": {"steps": [SAVED["steps"][0], send]},

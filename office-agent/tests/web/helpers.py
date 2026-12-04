@@ -224,7 +224,7 @@ class ConcurrentSpawnFakeModel(BaseChatModel):
                         {
                             "description": "write a.txt",
                             "prompt": "write a.txt containing exactly: AAA marker",
-                            "tool_names": "write_file",
+                            "tool_names": "Write",
                         },
                     ),
                     _tool_call(
@@ -233,16 +233,16 @@ class ConcurrentSpawnFakeModel(BaseChatModel):
                         {
                             "description": "write b.txt",
                             "prompt": "write b.txt containing exactly: BBB marker",
-                            "tool_names": "write_file",
+                            "tool_names": "Write",
                         },
                     ),
                 ],
             )
         if "AAA marker" in text and not has_tool_result:
-            call = _tool_call("call_a", "write_file", {"path": "a.txt", "content": "AAA"})
+            call = _tool_call("call_a", "Write", {"path": "a.txt", "content": "AAA"})
             return AIMessage(content="", tool_calls=[call])
         if "BBB marker" in text and not has_tool_result:
-            call = _tool_call("call_b", "write_file", {"path": "b.txt", "content": "BBB"})
+            call = _tool_call("call_b", "Write", {"path": "b.txt", "content": "BBB"})
             return AIMessage(content="", tool_calls=[call])
         if "AAA marker" in text:
             return AIMessage(content="sub-agent A done")
@@ -477,7 +477,7 @@ def _run_turn(client: Any, thread_id: str, text: str, accept_edits: bool = True)
 _NOTES_WORKFLOW: dict[str, Any] = {
     "inputs": [{"name": "source", "default": "notes.txt"}],
     "steps": [
-        {"id": "read", "kind": "tool", "title": "Read notes", "tool": "read_file",
+        {"id": "read", "kind": "tool", "title": "Read notes", "tool": "Read",
          "args": {"path": "{{source}}"}, "save_as": "content"},
         {"id": "count", "kind": "llm", "title": "Count words",
          "prompt": "Count the words:\n{{content}}",
@@ -486,7 +486,7 @@ _NOTES_WORKFLOW: dict[str, Any] = {
          "conditions": [{"left": {"ref": "tally.words"}, "op": "gt", "right": {"value": 0}}]},
         {"id": "ok", "kind": "approval", "title": "Looks right?",
          "message": "{{tally.words}} words"},
-        {"id": "write", "kind": "tool", "title": "Save", "tool": "write_file",
+        {"id": "write", "kind": "tool", "title": "Save", "tool": "Write",
          "args": {"path": "out.md", "content": "{{tally.words}} words"}},
     ],
 }  # fmt: skip
@@ -506,12 +506,12 @@ def _create_workflow_task(client: Any) -> dict[str, Any]:
 
 
 def _write_call(call_id: str, path: str) -> Any:
-    return _tool_call(call_id, "write_file", {"path": path, "content": "hi"})
+    return _tool_call(call_id, "Write", {"path": path, "content": "hi"})
 
 
 def _move_call(call_id: str, source: str, destination: str) -> Any:
     """A local change Auto mode's reviewer still sees (a file write goes ahead without it)."""
-    return _tool_call(call_id, "move_file", {"source": source, "destination": destination})
+    return _tool_call(call_id, "MoveFile", {"source": source, "destination": destination})
 
 
 def _verdict(decision: str, reason: str) -> AIMessage:

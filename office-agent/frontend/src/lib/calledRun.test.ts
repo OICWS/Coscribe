@@ -4,7 +4,7 @@ import type { Workflow } from "../types/workflow";
 import { runStepTitle } from "./calledRun";
 
 const workflow = {
-  steps: [{ id: "rates", kind: "tool", title: "Read the rates", tool: "read_file", args: {} }],
+  steps: [{ id: "rates", kind: "tool", title: "Read the rates", tool: "Read", args: {} }],
 } as unknown as Workflow;
 
 const run = {

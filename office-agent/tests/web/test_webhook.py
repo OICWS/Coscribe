@@ -22,7 +22,7 @@ _WORKFLOW = {
             "id": "s",
             "title": "Write",
             "kind": "tool",
-            "tool": "write_file",
+            "tool": "Write",
             "args": {"path": "amount.txt", "content": "Amount: {{amount}}"},
         }
     ],

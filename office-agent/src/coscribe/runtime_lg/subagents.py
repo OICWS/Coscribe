@@ -505,7 +505,7 @@ derived from logged values (a share, a difference, a sum) counts as backed.
 # "reviewed" files that were never written.
 # Grep stays out: on an office file it matches nothing, and the
 # reviewer burned a dozen calls grepping a docx.
-_REVIEWER_FILE_TOOLS = frozenset({"Glob", "read_file", "get_file_info"})
+_REVIEWER_FILE_TOOLS = frozenset({"Glob", "Read", "FileInfo"})
 
 
 def select_reviewer_tools(
@@ -569,7 +569,7 @@ def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
 # What the work observed: script output and what was read or searched.
 # Bookkeeping tools (tasks, tool search, skills) show nothing about the data.
 _EVIDENCE_EXCLUDED = frozenset({"search_tools", "use_tool", "read_skill_file"})
-_EVIDENCE_EXTRA = frozenset({"Glob", "Grep", "get_file_info", "web_search", "read_web_page"})
+_EVIDENCE_EXTRA = frozenset({"Glob", "Grep", "Read", "FileInfo", "web_search", "read_web_page"})
 _EVIDENCE_CHARS = 24_000
 _EVIDENCE_MIN_ENTRY_CHARS = 300
 

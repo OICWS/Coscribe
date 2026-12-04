@@ -165,7 +165,7 @@ def test_agent_delta_events_stream_before_the_final_agent_message(
 def test_write_file_requires_approval_and_executes_when_approved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -180,7 +180,7 @@ def test_write_file_requires_approval_and_executes_when_approved(
 
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
-            assert approval["tool_name"] == "write_file"
+            assert approval["tool_name"] == "Write"
             assert approval["arguments"] == {"path": "note.txt", "content": "hi"}
 
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
@@ -196,7 +196,7 @@ def test_write_file_requires_approval_and_executes_when_approved(
     entries = AuditLog(tmp_path / "state").read_all()
     assert len(entries) == 1
     assert entries[0].thread_id == "t2"
-    assert entries[0].tool_name == "write_file"
+    assert entries[0].tool_name == "Write"
     assert entries[0].decision == "approve"
     assert entries[0].reason == "human"
 
@@ -206,7 +206,7 @@ def test_a_note_sent_mid_turn_reaches_the_model_at_its_next_step_lg(
 ) -> None:
     from coscribe.runtime_lg.messages import STEER_NOTE
 
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -250,7 +250,7 @@ def test_a_note_sent_mid_turn_lets_go_of_the_scripts_the_turn_waits_on_lg(
         "request_detach",
         lambda thread, script, loop, why="user": asked.append((thread, script, why)) or True,
     )
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -292,7 +292,7 @@ def test_a_note_sent_mid_turn_brings_its_pictures_to_the_model_lg(
     from coscribe.runtime_lg.messages import STEER_NOTE
 
     picture = "data:image/png;base64,iVBORw0KGgo="
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -337,7 +337,7 @@ def test_a_note_with_a_picture_no_turn_read_is_sent_with_it_lg(
 def test_stop_drops_the_notes_the_model_has_not_read_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="", tool_calls=[call])])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         with client.websocket_connect("/ws/t_steer3") as ws:
@@ -357,7 +357,7 @@ def test_stop_drops_the_notes_the_model_has_not_read_lg(
 def test_a_withdrawn_note_is_never_read_by_the_model_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -380,7 +380,7 @@ def test_a_withdrawn_note_is_never_read_by_the_model_lg(
 def test_the_sidebar_status_follows_a_conversation_from_waiting_to_ready_to_seen_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -429,7 +429,7 @@ def test_narration_before_a_gated_tool_call_does_not_get_glued_onto_the_final_re
     response of a turn into one string. Fixed by having _stream_turn/
     _resolve_pending_approvals each return only their own *last* response's
     text -- see their docstrings."""
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="I'll write it now.", tool_calls=[call]),
@@ -467,7 +467,7 @@ def test_narration_before_an_ungated_tool_call_does_not_get_glued_onto_the_final
     approval_required event splits them), so this exercises that
     method's own text_parts.clear() reset at the ToolMessage boundary,
     not _resolve_pending_approvals's fix."""
-    call = _tool_call("call_1", "read_file", {"path": "note.txt"})
+    call = _tool_call("call_1", "Read", {"path": "note.txt"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="Let me check that file.", tool_calls=[call]),
@@ -493,7 +493,7 @@ def test_narration_before_an_ungated_tool_call_does_not_get_glued_onto_the_final
 def test_edit_file_batch_tool_works_end_to_end_through_the_agent_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Real, live verification that edit_file_batch's `edits` string
+    """Real, live verification that MultiEdit's `edits` string
     argument round-trips correctly through the actual LangGraph/
     LangChain tool-schema machinery (build_langgraph_agent -> a real
     StructuredTool, not just this function called directly in Python
@@ -502,7 +502,7 @@ def test_edit_file_batch_tool_works_end_to_end_through_the_agent_lg(
     (tmp_path / "workspace" / "a.txt").write_text("hello world\nsecond line\n", encoding="utf-8")
     call = _tool_call(
         "call_1",
-        "edit_file_batch",
+        "MultiEdit",
         {
             "path": "a.txt",
             "edits": "world\n---\nthere\n---\nsecond line\n---\nSECOND LINE",
@@ -519,7 +519,7 @@ def test_edit_file_batch_tool_works_end_to_end_through_the_agent_lg(
 
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
-            assert approval["tool_name"] == "edit_file_batch"
+            assert approval["tool_name"] == "MultiEdit"
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             messages = _receive_until(ws, "tasks_changed")
 

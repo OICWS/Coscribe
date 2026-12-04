@@ -90,7 +90,7 @@ def test_skill_creator_is_a_builtin_skill_with_a_skills_dir_note(tmp_path: Path)
     """Skill Creator ships as a built-in (src/coscribe/builtin_skills/
     skill-creator/) like PPTX/Excel/Word -- always loaded unless
     skill_names filters it out. Its whole point is writing new SKILL.md
-    files into settings.skills_dir via write_file, so build_coordinator_
+    files into settings.skills_dir via Write, so build_coordinator_
     agent should both name that exact path in the instructions (right
     after the skill listing) and actually make it reachable to the file
     tools -- see the next test for the reachability half."""
@@ -110,7 +110,7 @@ def test_skills_dir_note_absent_when_skill_creator_is_filtered_out(tmp_path: Pat
 
 
 def test_write_file_can_actually_reach_skills_dir(tmp_path: Path) -> None:
-    """The whole Skill Creator skill is pointless if write_file can't
+    """The whole Skill Creator skill is pointless if Write can't
     actually reach settings.skills_dir -- it's outside workspace_root, so
     without this it would be rejected by WorkspaceScope the same way any
     other out-of-bounds path is. Exercises the real tool function (not
@@ -120,13 +120,13 @@ def test_write_file_can_actually_reach_skills_dir(tmp_path: Path) -> None:
     tools_by_name = {tool.__name__: tool for tool in agent.tools}  # type: ignore[attr-defined]
 
     skill_path = str(tmp_path / "skills" / "demo" / "SKILL.md")
-    tools_by_name["write_file"](
+    tools_by_name["Write"](
         skill_path, "---\nname: demo\ndescription: A demo.\n---\n\nDo the thing.\n"
     )
 
     assert (tmp_path / "skills" / "demo" / "SKILL.md").is_file()
     # And readable back too -- Skill Creator checks existing skills first.
-    content = tools_by_name["read_file"](skill_path)
+    content = tools_by_name["Read"](skill_path)
     assert "Do the thing." in content
 
 

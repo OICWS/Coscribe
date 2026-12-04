@@ -43,7 +43,7 @@ from .test_prompt_cache import _RecordingModel, _session, _Socket
 SNAPSHOT = Path(__file__).with_name("tool_schemas")
 PROMPT_FILE = "_system_prompt.txt"
 INDEX_MARKER = "\n\nHidden tools you can find with this, by group:"
-INDEX_LINE = re.compile(r"- (.+?) \((\d+) tools?\), e\.g\. ([a-z0-9_]+(?:, [a-z0-9_]+)*)")
+INDEX_LINE = re.compile(r"- (.+?) \((\d+) tools?\), e\.g\. ([A-Za-z0-9_]+(?:, [A-Za-z0-9_]+)*)")
 
 
 class _BindingModel(_RecordingModel):

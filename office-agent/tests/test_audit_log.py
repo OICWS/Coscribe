@@ -27,7 +27,7 @@ def test_append_then_read_all_round_trips(tmp_path: Path) -> None:
     record_decision(
         log,
         thread_id="t1",
-        tool_name="write_file",
+        tool_name="Write",
         arguments={"path": "a.txt", "content": "hi"},
         decision="approve",
         reason="human",
@@ -35,7 +35,7 @@ def test_append_then_read_all_round_trips(tmp_path: Path) -> None:
     record_decision(
         log,
         thread_id="t1",
-        tool_name="delete_file",
+        tool_name="DeleteFile",
         arguments={"path": "b.txt"},
         decision="reject",
         reason="plan_mode",
@@ -44,12 +44,12 @@ def test_append_then_read_all_round_trips(tmp_path: Path) -> None:
 
     entries = log.read_all()
     assert len(entries) == 2
-    assert entries[0].tool_name == "write_file"
+    assert entries[0].tool_name == "Write"
     assert entries[0].decision == "approve"
     assert entries[0].reason == "human"
     assert entries[0].detail is None
     assert entries[0].arguments == {"path": "a.txt", "content": "hi"}
-    assert entries[1].tool_name == "delete_file"
+    assert entries[1].tool_name == "DeleteFile"
     assert entries[1].decision == "reject"
     assert entries[1].reason == "plan_mode"
     assert entries[1].detail == "Plan mode is active (read-only)."
@@ -66,7 +66,7 @@ def test_append_is_additive_across_separate_audit_log_instances(tmp_path: Path) 
     record_decision(
         AuditLog(tmp_path),
         thread_id="t1",
-        tool_name="write_file",
+        tool_name="Write",
         arguments={},
         decision="approve",
         reason="human",
@@ -90,7 +90,7 @@ def test_read_all_skips_an_unparseable_line_instead_of_raising(tmp_path: Path) -
     record_decision(
         log,
         thread_id="t1",
-        tool_name="write_file",
+        tool_name="Write",
         arguments={},
         decision="approve",
         reason="human",
@@ -101,14 +101,14 @@ def test_read_all_skips_an_unparseable_line_instead_of_raising(tmp_path: Path) -
     record_decision(
         log,
         thread_id="t1",
-        tool_name="delete_file",
+        tool_name="DeleteFile",
         arguments={},
         decision="approve",
         reason="accept_edits",
     )
 
     entries = log.read_all()
-    assert [e.tool_name for e in entries] == ["write_file", "delete_file"]
+    assert [e.tool_name for e in entries] == ["Write", "DeleteFile"]
 
 
 def test_redact_secrets_blanks_a_value_whose_key_name_looks_secret_shaped() -> None:
@@ -160,7 +160,7 @@ def test_audit_entry_is_a_plain_dataclass_round_trippable_through_json() -> None
     entry = AuditEntry(
         timestamp="2026-01-01T00:00:00+00:00",
         thread_id="t1",
-        tool_name="write_file",
+        tool_name="Write",
         arguments={"path": "a.txt"},
         decision="approve",
         reason="human",
@@ -173,7 +173,7 @@ def test_for_thread_reads_one_conversation_and_an_old_line_without_a_reason(
 ) -> None:
     log = AuditLog(tmp_path)
     # Written before entries said why a person was asked.
-    old = '{"timestamp": "t", "thread_id": "t1", "tool_name": "write_file", "arguments": {}, '
+    old = '{"timestamp": "t", "thread_id": "t1", "tool_name": "Write", "arguments": {}, '
     log.path.write_text(old + '"decision": "approve", "reason": "human", "detail": null}\n')
     for thread_id in ("t1", "t2", "t10"):
         record_decision(

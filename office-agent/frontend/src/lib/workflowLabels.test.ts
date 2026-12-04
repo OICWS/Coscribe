@@ -6,7 +6,7 @@ const tool: WorkflowStep = {
   id: "a",
   kind: "tool",
   title: "Read",
-  tool: "read_file",
+  tool: "Read",
   args: {},
   save_as: null,
   irreversible: false,
