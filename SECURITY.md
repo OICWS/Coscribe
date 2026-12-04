@@ -24,7 +24,9 @@ coscribe runs on your own computer.
   or, in Auto mode or a scheduled task set to "Automatically approve", after its reviewer
   model allowed it (decision 0062); there a command that only reads, such as `dir`, runs
   without the reviewer, and one that would wipe a drive or switch off Defender is refused
-  (decision 0065).
+  (decision 0065). The reviewer judges by fixed office rules, and an action that changes
+  coscribe's own approval settings or moves credentials goes to you on a card whatever the
+  conversation says (decision 0066).
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the
   workspace's deny and ask rules and the sandbox still hold, and the audit log keeps every call.
