@@ -40,7 +40,6 @@
   var drawerOpen = document.getElementById("drawer-open");
   var drawerThemes = drawer.querySelectorAll("input[name='drawer-theme']");
   drawerOpen.addEventListener("click", function () {
-    if (document.body.classList.contains("search-open")) setSearch(false);
     drawerThemes.forEach(function (radio) {
       radio.checked = radio.value === (html.getAttribute("data-theme") || "system");
     });
@@ -69,7 +68,21 @@
   });
   narrow.addEventListener("change", function () {
     if (drawer.open) drawer.close();
-    if (document.body.classList.contains("search-open")) setSearch(false);
+  });
+
+  var topics = document.querySelectorAll(".topic-menu");
+  function closeTopics(except) {
+    topics.forEach(function (topic) {
+      if (topic !== except) topic.open = false;
+    });
+  }
+  topics.forEach(function (topic) {
+    topic.addEventListener("toggle", function () {
+      if (topic.open) closeTopics(topic);
+    });
+  });
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest(".topic-menu")) closeTopics(null);
   });
 
   /* Dropdown menus (language, Markdown): one open at a time, closed by a click outside or Esc. */
@@ -143,18 +156,26 @@
   /* Search: the whole index is small, so it loads on first focus and is searched in the page. */
   var q = document.getElementById("q");
   var box = document.getElementById("results");
+  var searchDialog = document.getElementById("search-dialog");
   var searchToggle = document.getElementById("search-toggle");
-  function setSearch(open) {
-    document.body.classList.toggle("search-open", open);
-    searchToggle.setAttribute("aria-expanded", String(open));
-    if (open) q.focus();
-    else {
-      q.value = "";
-      box.hidden = true;
-    }
+  function openSearch() {
+    if (searchDialog.open) return;
+    closeTopics(null);
+    closeMenus(null);
+    searchDialog.showModal();
   }
-  searchToggle.addEventListener("click", function () {
-    setSearch(!document.body.classList.contains("search-open"));
+  searchToggle.addEventListener("click", openSearch);
+  document.getElementById("search-close").addEventListener("click", function () { searchDialog.close(); });
+  searchDialog.addEventListener("click", function (event) {
+    if (event.target !== searchDialog) return;
+    var box = searchDialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) searchDialog.close();
+  });
+  searchDialog.addEventListener("close", function () {
+    q.value = "";
+    showResults(false);
+    searchToggle.focus();
   });
   var index = null;
   var sel = -1;
@@ -194,13 +215,19 @@
     }
     return total;
   }
+  function showResults(visible) {
+    box.hidden = !visible;
+    q.setAttribute("aria-expanded", String(visible));
+  }
   function show() {
     var value = q.value.trim().toLowerCase();
     sel = -1;
-    if (!value) { box.hidden = true; return; }
+    q.removeAttribute("aria-activedescendant");
+    showResults(false);
+    if (!value) return;
     var terms = value.split(/\s+/).filter(Boolean);
     load().then(function (pages) {
-      if (q.value.trim().toLowerCase() !== value) return;
+      if (!searchDialog.open || q.value.trim().toLowerCase() !== value) return;
       var hits = pages
         .map(function (p) { return { p: p, s: score(p, terms) }; })
         .filter(function (r) { return r.s > 0; })
@@ -213,9 +240,11 @@
         box.replaceChildren(empty);
       } else {
         // The link is set as a property, not spliced into markup; only escaped text goes through innerHTML.
-        box.replaceChildren.apply(box, hits.map(function (r) {
+        box.replaceChildren.apply(box, hits.map(function (r, index) {
           var a = document.createElement("a");
           a.setAttribute("role", "option");
+          a.setAttribute("aria-selected", "false");
+          a.id = "search-result-" + index;
           a.href = new URL(r.p.u, root).href;
           a.innerHTML =
             (r.p.g ? '<div class="r-g">' + escape(r.p.g) + "</div>" : "") +
@@ -224,14 +253,17 @@
           return a;
         }));
       }
-      box.hidden = false;
+      showResults(true);
     });
   }
   function move(step) {
+    if (box.hidden) return;
     var items = box.querySelectorAll("a");
     if (!items.length) return;
-    sel = (sel + step + items.length) % items.length;
+    if (sel < 0) sel = step > 0 ? 0 : items.length - 1;
+    else sel = (sel + step + items.length) % items.length;
     items.forEach(function (a, i) { a.setAttribute("aria-selected", String(i === sel)); });
+    q.setAttribute("aria-activedescendant", items[sel].id);
     items[sel].scrollIntoView({ block: "nearest" });
   }
   q.addEventListener("focus", load);
@@ -239,29 +271,24 @@
   q.addEventListener("keydown", function (e) {
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
-    else if (e.key === "Enter") {
+    else if (e.key === "Enter" && !box.hidden) {
       var items = box.querySelectorAll("a");
       var target = items[sel >= 0 ? sel : 0];
       if (target) location.href = target.href;
-    } else if (e.key === "Escape") {
-      setSearch(false);
-      if (narrow.matches) searchToggle.focus();
-      else q.blur();
     }
-  });
-  document.addEventListener("click", function (e) {
-    if (e.target.closest(".search, #search-toggle")) return;
-    if (document.body.classList.contains("search-open")) setSearch(false);
-    else box.hidden = true;
   });
   document.addEventListener("keydown", function (e) {
     var tag = (e.target.tagName || "").toLowerCase();
     if (e.key === "/" && !drawer.open && tag !== "input" && tag !== "textarea" && !e.target.isContentEditable) {
       e.preventDefault();
-      if (narrow.matches) setSearch(true);
-      else q.focus();
+      openSearch();
     }
     if (e.key === "Escape") {
+      var topic = document.querySelector(".topic-menu[open]");
+      if (topic) {
+        closeTopics(null);
+        topic.querySelector("summary").focus();
+      }
       closeMenus(null);
     }
   });

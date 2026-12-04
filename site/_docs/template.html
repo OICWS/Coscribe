@@ -25,22 +25,17 @@
 <header class="top">
   <div class="top-inner">
     <div class="top-cell top-brand">
-      <button class="icon-btn" id="menu" type="button" aria-label="{{t_toggle_sidebar}}" aria-controls="sidebar" aria-expanded="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg>
-      </button>
       <a class="brand" href="{{root}}" title="{{t_docs_title}}">
         <img src="{{site}}logo.svg" alt="" width="24" height="24">
-        <b>Coscribe</b>
+        <b>{{t_docs_title}}</b>
       </a>
-      <span class="brand-docs">{{t_docs}}</span>
     </div>
-    <div class="top-cell top-search" id="top-search">
-      <div class="search" role="search">
+    <div class="top-cell top-search">
+      <button class="search-trigger" id="search-toggle" type="button" aria-label="{{t_search}}" aria-controls="search-dialog" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-        <input id="q" type="search" placeholder="{{t_search}}" autocomplete="off" aria-label="{{t_search}}" aria-controls="results">
+        <span>{{t_search}}</span>
         <kbd>/</kbd>
-        <div class="results" id="results" role="listbox" hidden></div>
-      </div>
+      </button>
     </div>
     <div class="top-cell top-lang">
       <div class="dd">
@@ -52,10 +47,10 @@
       </div>
     </div>
     <div class="top-cell top-tools">
-      <button class="icon-btn search-toggle" id="search-toggle" type="button" aria-label="{{t_search}}" aria-controls="top-search" aria-expanded="false">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-      </button>
       <a class="install-link" href="{{install_url}}">{{install_title}}</a>
+      <button class="icon-btn" id="menu" type="button" aria-label="{{t_toggle_sidebar}}" aria-controls="sidebar" aria-expanded="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg>
+      </button>
       <button class="icon-btn" id="theme" type="button" aria-label="{{t_theme}}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.6 6.6 0 0 0 10.7 10.7z"/></svg>
       </button>
@@ -69,19 +64,30 @@
     <button id="drawer-open" type="button" aria-controls="nav-drawer" aria-haspopup="dialog" aria-expanded="false">
       <span class="sr-only">{{t_toggle_sidebar}}</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      <span>{{topic_title}}</span>
+      <span>{{group_title}}</span>
       <svg class="trail-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
       <strong>{{h1}}</strong>
     </button>
   </div>
 </header>
+<dialog class="search-dialog" id="search-dialog" aria-label="{{t_search}}">
+  <div class="search" role="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <input id="q" type="search" role="combobox" placeholder="{{t_search}}" autocomplete="off"
+      aria-label="{{t_search}}" aria-controls="results" aria-autocomplete="list" aria-expanded="false" autofocus>
+    <button class="icon-btn" id="search-close" type="button" aria-label="{{t_close}}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="results" id="results" role="listbox" hidden></div>
+</dialog>
 <dialog class="nav-drawer" id="nav-drawer" aria-label="{{t_sidebar}}">
   <div class="drawer-heading">
     <a class="brand" href="{{root}}">
       <img src="{{site}}logo.svg" alt="" width="24" height="24">
       <b>{{t_docs_title}}</b>
     </a>
-    <button class="icon-btn" id="drawer-close" type="button" aria-label="{{t_close_navigation}}" autofocus>
+    <button class="icon-btn" id="drawer-close" type="button" aria-label="{{t_close}}" autofocus>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
@@ -95,20 +101,21 @@
     <select id="drawer-language" aria-label="{{t_language}}">{{drawer_languages}}</select>
     <select id="drawer-topic" aria-label="{{t_sidebar}}">{{drawer_topics}}</select>
   </div>
-  <nav class="drawer-pages" aria-label="{{t_sidebar}}">{{drawer_sidebar}}</nav>
+  <nav class="drawer-pages reading-nav" aria-label="{{t_sidebar}}">{{sidebar}}</nav>
 </dialog>
 <div class="layout">
-  <aside class="sidebar" id="sidebar" aria-label="{{t_sidebar}}">
+  <nav class="sidebar reading-nav" id="sidebar" aria-label="{{t_sidebar}}">
     {{sidebar}}
-  </aside>
+  </nav>
   <main class="main" id="content">
     <article class="doc">
       <header class="doc-head">
-        <nav class="crumbs" aria-label="{{t_crumbs}}">{{crumbs}}</nav>
+        <p class="article-context">{{group_title}}</p>
         <div class="title-row">
           <h1>{{h1}}</h1>
           <div class="split dd" id="md">
             <button class="main-btn" id="copy-md" type="button" data-src="{{markdown_url}}">
+              <svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="6" width="12" height="15" rx="2"/><path d="M5 17H4V3h11"/></svg>
               <svg class="ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
               <span>{{t_copy_md}}</span>
             </button>

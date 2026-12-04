@@ -2,7 +2,8 @@
 
 The pages at `<site>/docs/<language>/`: how to use coscribe, for the people who use it, not for
 the people who build it. One Markdown file per page in `content/<language>/`, in the order
-`nav.toml` gives. `build.py` adds the topic navigation, page sidebar, outline, search and language
+`nav.toml` gives. Its `topics` list groups the article sections used in the sidebar and the
+mobile drawer. `build.py` adds the topic navigation, page sidebar, outline, search and language
 menu, then writes `site/docs/`, which is not committed. `docs/` itself opens the reader's
 language. The overview uses the titles and descriptions from its linked guides.
 

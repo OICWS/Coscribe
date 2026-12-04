@@ -1,6 +1,15 @@
-# The order of the sidebar. Each page is content/<language>/<group id>/<page>.md, and each
+# The order of the topics and their sidebar groups. The first group also names the topic.
+# Each page is content/<language>/<group id>/<page>.md, and each
 # group's title is in i18n.toml. A page missing from here fails the build, so nothing is
 # published that the sidebar can't reach.
+
+topics = [
+    ["get-started", "use"],
+    ["office"],
+    ["workspaces", "workflows"],
+    ["customize"],
+    ["reference", "help"],
+]
 
 [[group]]
 id = "get-started"

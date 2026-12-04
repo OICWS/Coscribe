@@ -21,10 +21,10 @@ import re
 import shutil
 import sys
 import tempfile
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import tomllib
 from markdown_it import MarkdownIt
 
 HERE = Path(__file__).resolve().parent
@@ -263,41 +263,27 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def sidebar(
-    groups: list[dict],
-    pages: dict[str, Page],
-    current: Page,
-    words: dict,
-    *,
-    current_topic_only: bool = False,
+def page_groups(
+    groups: list[dict], pages: dict[str, Page], current: Page, words: dict
 ) -> str:
-    out = []
-    active_group = current.group or "get-started"
+    sections = []
     for group in groups:
-        if current_topic_only and group["id"] != active_group:
-            continue
-        items = []
-        if group["id"] == "get-started":
-            active = ' aria-current="page"' if not current.slug else ""
-            items.append(
-                f'<li><a href="{url(current.slug, "")}"{active}>{esc(pages[""].title)}</a></li>'
+        gid = group["id"]
+        slugs = [f"{gid}/{name}" for name in group["pages"]]
+        if gid == "get-started":
+            slugs.insert(0, "")
+        links = []
+        for slug in slugs:
+            page = pages[slug]
+            marker = ' aria-current="page"' if page is current else ""
+            links.append(
+                f'<li><a href="{url(current.slug, slug)}"{marker}>{esc(page.title)}</a></li>'
             )
-        for name in group["pages"]:
-            p = pages[f"{group['id']}/{name}"]
-            active = ' aria-current="page"' if p is current else ""
-            items.append(
-                f'<li><a href="{url(current.slug, p.slug)}"{active}>{esc(p.title)}</a></li>'
-            )
-        is_open = " open" if group["id"] == active_group else ""
-        title = esc(words["groups"][group["id"]]["title"])
-        if current_topic_only:
-            out.append(f'<h2>{title}</h2><ul>{"".join(items)}</ul>')
-            continue
-        out.append(
-            f'<details class="nav-group"{is_open}><summary>{title}'
-            f'<i class="tri" aria-hidden="true"></i></summary><ul>{"".join(items)}</ul></details>'
+        title = esc(words["groups"][gid]["title"])
+        sections.append(
+            f'<section class="page-group"><h2>{title}</h2><ul>{"".join(links)}</ul></section>'
         )
-    return "".join(out)
+    return "".join(sections)
 
 
 def outlines(page: Page, words: dict) -> tuple[str, str]:
@@ -334,23 +320,20 @@ def pager(order: list[Page], page: Page, words: dict) -> str:
     )
 
 
-def topic_destinations(
-    groups: list[dict], page: Page, words: dict
-) -> list[tuple[str, str, bool]]:
-    options = []
-    for group in groups:
-        gid = group["id"]
-        active = gid == (page.group or "get-started")
-        slug = "" if gid == "get-started" else f"{gid}/{group['pages'][0]}"
-        options.append((url(page.slug, slug), words["groups"][gid]["title"], active))
-    return options
-
-
-def topic_links(options: list[tuple[str, str, bool]]) -> str:
+def topic_menu(
+    topics: list[list[dict]], pages: dict[str, Page], page: Page, words: dict
+) -> str:
     out = []
-    for href, label, active in options:
+    for groups in topics:
+        gid = groups[0]["id"]
+        label = esc(words["groups"][gid]["title"])
+        active = any(group["id"] == (page.group or "get-started") for group in groups)
         marker = ' aria-current="true"' if active else ""
-        out.append(f'<a href="{esc(href)}"{marker}>{esc(label)}</a>')
+        out.append(
+            '<details class="topic-menu">'
+            f'<summary{marker}>{label}<i class="tri" aria-hidden="true"></i></summary>'
+            f'<div class="topic-popup">{page_groups(groups, pages, page, words)}</div></details>'
+        )
     return "".join(out)
 
 
@@ -375,7 +358,7 @@ def add_overview_guides(pages: dict[str, Page], words: dict) -> None:
             href = url("", page.slug)
             links.append(
                 f'<li><a href="{href}"><strong>{esc(page.title)}</strong>'
-                f'<span>{esc(page.description)}</span></a></li>'
+                f"<span>{esc(page.description)}</span></a></li>"
             )
             markdown.append(f"- [{page.title}]({page.slug}.md): {page.description}")
         sections.append(
@@ -412,7 +395,13 @@ def language_menu(langs: dict, current: str, slug: str) -> str:
 
 
 def build_language(
-    out: Path, lang: str, langs: dict, groups: list[dict], md: MarkdownIt, template: str
+    out: Path,
+    lang: str,
+    langs: dict,
+    groups: list[dict],
+    topics: list[list[dict]],
+    md: MarkdownIt,
+    template: str,
 ) -> list[Page]:
     words = {**langs[REFERENCE], **langs[lang]}
     words["groups"] = {
@@ -430,35 +419,40 @@ def build_language(
 
     for page in order:
         is_home = not page.slug
-        topic_id = page.group or "get-started"
-        topic_title = words["groups"][topic_id]["title"]
-        crumbs = [f'<a href="{url(page.slug, "")}">{esc(words["docs"])}</a>']
-        if is_home:
-            crumbs.append(esc(words["groups"]["get-started"]["title"]))
-        else:
-            first = next(n for g in groups if g["id"] == page.group for n in g["pages"])
-            title = esc(words["groups"][page.group]["title"])
-            crumbs.append(
-                f'<a href="{url(page.slug, page.group + "/" + first)}">{title}</a>'
+        group_id = page.group or "get-started"
+        active_topic = next(
+            topic for topic in topics if any(group["id"] == group_id for group in topic)
+        )
+        sidebar = page_groups(active_topic, pages, page, words)
+        topic_choices = []
+        for topic in topics:
+            first = topic[0]
+            gid = first["id"]
+            slug = "" if gid == "get-started" else f"{gid}/{first['pages'][0]}"
+            topic_choices.append(
+                (
+                    url(page.slug, slug),
+                    words["groups"][gid]["title"],
+                    topic is active_topic,
+                )
             )
-            crumbs.append(f'<span aria-current="page">{esc(page.title)}</span>')
         source = page.source.relative_to(CONTENT).as_posix()
         md_name = f"{page.slug}.md" if page.slug else "index.md"
         notice = ""
         if page.fallback:
             notice = f'<p class="untranslated">{esc(words["untranslated"].format(lang=words["name"]))}</p>'
         outline, mobile_outline = outlines(page, words)
-        topics = topic_destinations(groups, page, words)
         values = {
-            "topics": topic_links(topics),
-            "topic_title": esc(topic_title),
-            "drawer_sidebar": sidebar(groups, pages, page, words, current_topic_only=True),
-            "drawer_topics": drawer_options(topics),
-            "drawer_languages": drawer_options([
-                (translated_url(page.slug, code), info["name"], code == lang)
-                for code, info in langs.items()
-                if info.get("published")
-            ]),
+            "topics": topic_menu(topics, pages, page, words),
+            "group_title": esc(words["groups"][group_id]["title"]),
+            "drawer_topics": drawer_options(topic_choices),
+            "drawer_languages": drawer_options(
+                [
+                    (translated_url(page.slug, code), info["name"], code == lang)
+                    for code, info in langs.items()
+                    if info.get("published")
+                ]
+            ),
             "install_url": url(page.slug, "get-started/install"),
             "install_title": esc(pages["get-started/install"].title),
             "lang": langs[lang]["html_lang"],
@@ -471,8 +465,7 @@ def build_language(
             "root": root(page.slug),
             "assets": assets(page.slug),
             "site": assets(page.slug) + "../",
-            "sidebar": sidebar(groups, pages, page, words),
-            "crumbs": '<span class="sep">/</span>'.join(crumbs),
+            "sidebar": sidebar,
             "h1": esc(page.title),
             "lead": f'<p class="lead">{esc(page.description)}</p>'
             if page.description
@@ -538,7 +531,15 @@ def build_language(
 
 def build(out: Path) -> int:
     langs = tomllib.loads((HERE / "i18n.toml").read_text(encoding="utf-8"))
-    groups = tomllib.loads((HERE / "nav.toml").read_text(encoding="utf-8"))["group"]
+    nav = tomllib.loads((HERE / "nav.toml").read_text(encoding="utf-8"))
+    groups = nav["group"]
+    by_id = {group["id"]: group for group in groups}
+    topic_ids = nav["topics"]
+    if any(not ids for ids in topic_ids) or sorted(
+        gid for ids in topic_ids for gid in ids
+    ) != sorted(by_id):
+        raise BuildError("nav.toml topics must contain each sidebar group exactly once")
+    topics = [[by_id[gid] for gid in ids] for ids in topic_ids]
     for code in CONTENT.iterdir():
         if (
             code.is_dir()
@@ -572,7 +573,7 @@ def build(out: Path) -> int:
     count = 0
     published = [code for code, w in langs.items() if w.get("published")]
     for code in published:
-        count += len(build_language(out, code, langs, groups, md, template))
+        count += len(build_language(out, code, langs, groups, topics, md, template))
     redirect = (HERE / "redirect.html").read_text(encoding="utf-8")
     choices = {code: langs[code]["html_lang"] for code in published}
     (out / "index.html").write_text(
