@@ -104,6 +104,8 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
   const [removing, setRemoving] = useState<Login | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const logins = data.secrets.filter(isLogin);
+  // A new login's name must be free among the secrets as they are now, not a placeholder list.
+  const loaded = status === "success" && data.keychain;
 
   const finished = () => {
     setForm(null);
@@ -124,7 +126,7 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
       <div data-setting-label="Saved logins" className="flex items-center gap-3">
         <h2 className="mr-1 text-[22px] font-semibold">Browser</h2>
         <div className="flex-1" />
-        <button type="button" className={`${primaryButtonClass} flex items-center gap-1.5`} disabled={!data.keychain || form !== null} onClick={() => setForm({ login: null })}>
+        <button type="button" className={`${primaryButtonClass} flex items-center gap-1.5`} disabled={!loaded || form !== null} onClick={() => setForm({ login: null })}>
           <PlusIcon className="h-4 w-4" /> Add login
         </button>
       </div>
