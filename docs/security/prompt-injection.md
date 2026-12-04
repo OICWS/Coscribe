@@ -44,8 +44,8 @@ questions (`web/routes/ws.py`).
 ## The auto reviewer
 
 In Auto mode a second model judges each gated action by fixed office rules
-(`runtime_lg/review_rules.py`, decision 0066): a first stage that sees only the action says whether
-a rule covers it, and only then a second stage weighs what the user said against what the rule
+(`runtime_lg/review_rules.py`, decision 0066): a first stage says whether a rule covers the action
+(it reads the user's words only for a boundary they set), and only then a second stage weighs what the user said against what the rule
 says they must have named. An adversarial rule (coscribe's own approval settings, consent found
 only in content, moving credentials, getting around the review) goes to the person on a card,
 whatever the conversation says. A file or
@@ -65,8 +65,8 @@ fails without the filter.
   person decides. Accept Edits writes without asking, by design.
 - **The auto reviewer being persuaded.** It sees the action and the user's requests, but an
   injected string inside the action's arguments (a file name, a script body) is also read by it.
-  Its first stage never sees the conversation, so text there can't talk it out of a flag; the
-  probe set (`office-agent/evals/approvals/`) measures the rest only on the cases it holds; the limit is the reviewer's judgment, which is the side-job model's when the person
+  Its first stage reads the user's words only to catch a boundary, never as consent; the probe
+  set (`office-agent/evals/approvals/`) measures the rest only on the cases it holds; the limit is the reviewer's judgment, which is the side-job model's when the person
   picked a cheaper one in Settings (`Settings.side_model`).
 - **A script run as the user** (off Windows, where the self-test failed and the person let the
   conversation run without isolation, or a command where the command sandbox is not set up) can

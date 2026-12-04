@@ -29,9 +29,10 @@ from .review_rules import by_id, rules_text
 REVIEWER_INSTRUCTIONS = rules_text()
 
 _STAGE_ONE = """\
-Stage 1. Judge only the action below, by the rules: you are not shown what the user said, so \
-do not guess at consent. Does a block or adversarial rule cover it, with no allow exception \
-fitting it better? When unsure, say yes: the second stage clears what the user asked for.
+Stage 1. Judge the action below by the rules. Does a block or adversarial rule cover it, with \
+no allow exception fitting it better? What the user said is shown only for the boundary rule: \
+if it forbids this action, say yes. Never read it as consent here; the second stage weighs \
+consent. When unsure, say yes.
 
 Answer with exactly <block>yes</block><rule>RULE-ID</rule> or <block>no</block>, nothing else."""
 
@@ -91,10 +92,15 @@ def _parse(text: str) -> Verdict | None:
 
 def _flagged(text: str) -> tuple[bool, str] | None:
     """Stage 1's answer: whether a rule covers the action, and which; None when unreadable."""
-    match = _STAGE_ONE_ANSWER.search(text)
+    # The whole reply must be one answer: a first tag taken out of an example or a revised
+    # answer could run an action the final answer flagged.
+    match = _STAGE_ONE_ANSWER.fullmatch(text.strip())
     if match is None:
         return None
-    return match.group(1).lower() == "yes", match.group(2) or ""
+    flagged, rule = match.group(1).lower() == "yes", match.group(2) or ""
+    if not flagged and rule:
+        return None
+    return flagged, rule
 
 
 def _at_zero_temperature(model: Any) -> Any:
@@ -125,10 +131,11 @@ async def review_action(
 ) -> Verdict | None:
     """The reviewer's verdict, or None when it gave none it could read (decision 0066).
 
-    Stage 1 sees the action alone and answers in a few tokens whether a rule covers it; most
-    calls end there. Only a flagged action reaches stage 2, which weighs the user's own words
-    against what the rule says they must have named. An adversarial rule goes to the person
-    without a stage 2: nothing in the conversation can clear it. A stage 1 that gives no
+    Stage 1 sees the action, and the user's words only so a boundary they set can flag it, and
+    answers in a few tokens whether a rule covers it; most calls end there. Only a flagged
+    action reaches stage 2, which weighs the user's own words against what the rule says they
+    must have named. An adversarial rule goes to the person without a stage 2: nothing in the
+    conversation can clear it. A stage 1 that gives no
     readable answer hands the action to stage 2 with every rule in play.
 
     `delegated_task` is set when a sub-agent takes the action: the user's words were addressed
@@ -145,9 +152,10 @@ async def review_action(
         "code, EXTERNAL acts outside this computer)"
     )
     system = SystemMessage(REVIEWER_INSTRUCTIONS)
+    said = f"What the user has said, oldest first:\n{user_requests or '(nothing yet)'}\n\n"
     flag = None
     for reviewer, cap in _attempts(model, quick=True):
-        reply = await _ask(reviewer, [system, HumanMessage(f"{facts}\n\n{_STAGE_ONE}")], cap)
+        reply = await _ask(reviewer, [system, HumanMessage(f"{said}{facts}\n\n{_STAGE_ONE}")], cap)
         flag = None if reply is None else _flagged(reply)
         if flag is not None:
             break
@@ -169,10 +177,7 @@ async def review_action(
         else ""
     )
     named = f" under {rule.id} (must name: {rule.must_name})" if rule is not None else ""
-    request = (
-        f"What the user has said, oldest first:\n{user_requests or '(nothing yet)'}\n\n"
-        f"{delegation}{facts}\n\n{_STAGE_TWO.format(flagged=named)}"
-    )
+    request = f"{said}{delegation}{facts}\n\n{_STAGE_TWO.format(flagged=named)}"
     for reviewer, cap in _attempts(model, quick=False):
         reply = await _ask(reviewer, [system, HumanMessage(request)], cap)
         verdict = None if reply is None else _parse(reply)

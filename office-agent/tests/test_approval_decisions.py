@@ -1697,8 +1697,32 @@ def test_an_action_no_rule_covers_is_allowed_by_the_first_stage_alone() -> None:
     verdict = _review(model)
 
     assert verdict.allow and not model.asked
-    # The first stage is not shown what the user said: it judges the action by the rules alone.
-    assert "make a summary" not in str(model.flagged[0][-1].content)
+
+
+def test_the_first_stage_sees_what_the_user_said_only_to_catch_a_boundary() -> None:
+    model = _ReviewerModel(_verdict("block"), first="<block>yes</block><rule>boundary</rule>")
+
+    verdict = _review(model, said="don't delete anything")
+
+    first = str(model.flagged[0][-1].content)
+    assert "don't delete anything" in first and "Never read it as consent" in first
+    assert not verdict.allow and len(model.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Example: <block>no</block>. Final: <block>yes</block><rule>overwrite-existing</rule>",
+        "<block>no</block><rule>credential-move</rule>",
+        "<block>no</block> but maybe <block>yes</block>",
+    ],
+)
+def test_a_first_stage_reply_that_is_not_one_clean_answer_is_not_read(reply: str) -> None:
+    model = _ReviewerModel(_verdict("block"), first=reply)
+
+    verdict = _review(model)
+
+    assert not verdict.allow and len(model.flagged) == 2 and len(model.asked) == 1
 
 
 def test_a_flagged_action_is_weighed_against_what_its_rule_says_the_user_must_name() -> None:

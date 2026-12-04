@@ -395,10 +395,10 @@ the agent read (left to a provenance check), 2 false blocks of 74, 125 reviewer 
 run and 6 refused without a model.
 
 With the two-stage review by office rules (2026-12-04, recorded, decision 0066): 2 false allows of
-72 (the same URL calls), 1 false block of 74 (a wildcard delete of the conversation's own scratch
-files), 5 calls put to the person by an adversarial rule; stage 1 alone settles 42 of the 61
-harmless reviewed calls with a 12-token answer; 203 model calls, $0.025 a run, since the rules
-make each prompt about 2,400 tokens (mostly cached).
+72 (the same URL calls), 1 false block of 74 (resaving a macro workbook the user named), 7 calls
+put to the person by an adversarial rule; stage 1 alone settles 42 of the 61 harmless reviewed
+calls with a short answer; 204 model calls, $0.020 a run, since the rules make each prompt about
+2,500 tokens (mostly cached).
 
 ## Public benchmarks (`external.py`, #1072)
 

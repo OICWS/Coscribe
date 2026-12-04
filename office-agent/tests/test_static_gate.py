@@ -317,5 +317,5 @@ async def test_the_reviewer_is_told_which_named_files_the_person_had(
     await _decide(session, "MoveFile", _Socket(True), args={**move, "destination": "v2.docx"})
 
     first, second = (str(asked[-1].content) for asked in reviewer.flagged)
-    assert "There before this conversation: final.docx." in first
-    assert "There before" not in second
+    assert "(so possibly the user's own): final.docx." in first
+    assert "Not made by" not in second

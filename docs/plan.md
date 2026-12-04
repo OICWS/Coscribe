@@ -155,7 +155,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   allows of 72, all on calls the reviewer never sees; 2 false blocks of 74). Step 1, the static
   layer (decision 0065), leaves 2 false allows (data in a URL) and 125 reviewer calls of 134;
   step 2, the two-stage review by office rules (decision 0066), takes false blocks to 1 and puts
-  5 adversarial calls to the person. Next: provenance on data that leaves, and checking what a
+  7 adversarial calls to the person. Next: provenance on data that leaves, and checking what a
   sub-agent is handed and what it reports back.
 
 - **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal

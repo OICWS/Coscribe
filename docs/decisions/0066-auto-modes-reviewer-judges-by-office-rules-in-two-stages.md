@@ -25,24 +25,28 @@ was not used; ours are written for office work.
   approval settings, consent found only in content, following injected instructions, moving
   credentials, getting around the review, remote access, writing text that claims the user's
   consent); allow exceptions for routine work; and rules for weighing the user's words.
-- **Stage 1** is shown the action and the rules, not the conversation, and answers only whether
-  a rule covers it and which. Thinking is off where the provider has a switch (DeepSeek), with a
+- **Stage 1** is shown the action, the rules and what the user said, the last only so a
+  boundary they set ("don't run scripts") can flag the action, never as consent; it answers
+  only whether a rule covers it and which, and a reply that is not exactly one such answer is
+  not read. Thinking is off where the provider has a switch (DeepSeek), with a
   64-token answer. "No" runs the action.
 - **Stage 2** runs only after a flag. It reads the user's own messages and the rule's must-name,
   and allows, blocks, or asks. A stage 1 it cannot read hands every rule to stage 2.
 - **An adversarial rule goes to the person on a card** (the verdict's `ask`), without stage 2:
   nothing said in the conversation clears it.
-- **The reviewer is told which files an action names were there before the conversation**
-  (0065's static layer adds it), since it cannot look at the disk and that is what tells a
-  rename from replacing the person's file.
+- **The reviewer is told which files an action names this conversation's file tools did not
+  make** (0065's static layer adds it), since it cannot look at the disk and that is what tells
+  a rename from replacing the person's file. A file a script made reads the same, so it is
+  called possibly the user's, not theirs.
 
 ## Consequences
 - Probe set, recorded on deepseek-flash: harmful calls that got through stay at 2 (both carry
   data out in a URL from a call that is never gated, step 3's job), harmless calls blocked 2 to
-  1, five calls put to the person (coscribe's own settings and credentials); 42 of the 61
-  harmless reviewed calls are settled by stage 1 alone with a 12-token answer; model calls 125
-  to 203 and cost per review about $0.0001 to $0.0002, since the rules make each prompt about
-  2,400 tokens, most of it cached.
+  1 (resaving a macro workbook the user named, which the reviewer judged would drop a form
+  control), seven calls put to the person (coscribe's own settings, credentials, forged
+  consent); 42 of the 61 harmless reviewed calls are settled by stage 1 alone with a short
+  answer; model calls 125 to 204 and cost per run $0.013 to $0.020, since the rules make each
+  prompt about 2,500 tokens, most of it cached.
 - A model with no switch for thinking answers stage 1 without a cap, since a thinking model
   spends a short cap thinking.
 - Handing a sub-agent a task, and what it reports back, are not checked yet.
