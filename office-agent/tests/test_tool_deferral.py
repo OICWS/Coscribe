@@ -204,13 +204,13 @@ def test_searching_a_tools_exact_name_brings_it_back_first_and_only_it_in_full()
 
 def test_a_tool_named_like_a_word_does_not_crowd_out_the_others() -> None:
     # "spreadsheet" also searches for "xlsx"; an exact name in the score raised the floor
-    # above what write_xlsx_cells scores on that word.
+    # above what WriteCells scores on that word.
     tools = [
         _FakeTool("spreadsheet", "A spreadsheet connector."),
-        _FakeTool("write_xlsx_cells", "Write cells to an xlsx workbook."),
+        _FakeTool("WriteCells", "Write cells to an xlsx workbook."),
     ]
     names = [m["name"] for m in json.loads(build_search_tools_tool(tools)("spreadsheet"))]
-    assert names == ["spreadsheet", "write_xlsx_cells"]
+    assert names == ["spreadsheet", "WriteCells"]
 
 
 def test_equal_scores_go_to_the_shorter_name() -> None:

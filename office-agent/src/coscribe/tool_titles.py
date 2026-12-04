@@ -52,10 +52,10 @@ TOOL_TITLES: dict[str, str] = {
     "AcceptTrackedChanges": "AcceptTrackedChanges",
     "RejectTrackedChanges": "RejectTrackedChanges",
     # Excel
-    "read_xlsx": "ReadSpreadsheet",
-    "write_xlsx_cells": "WriteCells",
-    "modify_xlsx": "EditSpreadsheet",
-    "recalc_xlsx": "RecalculateSpreadsheet",
+    "ReadSpreadsheet": "ReadSpreadsheet",
+    "WriteCells": "WriteCells",
+    "EditSpreadsheet": "EditSpreadsheet",
+    "RecalculateSpreadsheet": "RecalculateSpreadsheet",
     # PDF
     "read_pdf": "ReadPdf",
     "search_pdf": "SearchPdf",
@@ -226,6 +226,10 @@ RENAMED: dict[str, str] = {
     "edit_docx_review": "EditDocumentReview",
     "accept_docx_tracked_changes": "AcceptTrackedChanges",
     "reject_docx_tracked_changes": "RejectTrackedChanges",
+    "read_xlsx": "ReadSpreadsheet",
+    "write_xlsx_cells": "WriteCells",
+    "modify_xlsx": "EditSpreadsheet",
+    "recalc_xlsx": "RecalculateSpreadsheet",
 }
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from ....runtime import tool_metadata
 from ..._output_truncation import cap_read_output
@@ -18,10 +18,10 @@ _LARGE = (
 # it typed "□" or built a dropdown, not knowing a real check box was one op away.
 _CHART_NOTE = (
     "\n\nA chart or graph of this data goes into this workbook as a native Excel chart "
-    "(modify_xlsx's chart op: column, bar, line, pie, pie of pie, area, scatter, with axis "
+    "(EditSpreadsheet's chart op: column, bar, line, pie, pie of pie, area, scatter, with axis "
     'ranges, reference lines, point labels and fonts; the "Excel Spreadsheets" skill shows how), '
     "not a picture drawn by a script or a copy in another file, unless the person asked for "
-    "one. Boxes to tick go in as real check boxes linked to cells (modify_xlsx's checkboxes "
+    "one. Boxes to tick go in as real check boxes linked to cells (EditSpreadsheet's checkboxes "
     'op), not a "□" typed into the text or a dropdown.'
 )
 # openpyxl's insert_rows moves cells but not the formulas that point at them, so a row a script
@@ -35,6 +35,12 @@ _ROWS_NOTE = (
 )
 
 _NOTES = _CHART_NOTE + _ROWS_NOTE
+
+
+def _excel(
+    func: Callable[..., Any], name: str, risk: Literal["READ", "WRITE_LOCAL"]
+) -> Callable[..., Any]:
+    return tool_metadata(func, name=name, risk_category=risk, category="documents")
 
 
 def build_spreadsheet_tools(
@@ -71,7 +77,7 @@ def build_spreadsheet_tools(
         """Recalculate every formula in an existing Excel (.xlsx) file and
         write the computed values into it.
 
-        write_xlsx_cells and modify_xlsx already do this after every
+        WriteCells and EditSpreadsheet already do this after every
         write, so you don't need to call this after them. Use it for a
         file that already has formulas but wasn't written by them (e.g.
         one the user attached), or to re-verify a workbook you've since
@@ -93,7 +99,7 @@ def build_spreadsheet_tools(
         styles: dict[str, Any] | None = None,
         overwrite: bool = False,
     ) -> dict[str, Any]:
-        """Write blocks of cells, with their styles, into an Excel workbook (created if missing).
+        """Write blocks of cells, with their styles, into an Excel spreadsheet (new if missing).
 
         Write a whole table, or a whole workbook, in one call: every block in `blocks` is written,
         then the workbook is recalculated and checked.
@@ -167,7 +173,7 @@ def build_spreadsheet_tools(
           "list"?: "I5", "list_with"?: "A"}: a check box in each cell with text, by rows, linked to
           cells down from `link` (TRUE/FALSE); `list`: the ticked items listed there, closing up.
 
-        Returns `recalc` and `findings`, and keeps a user's workbook as write_xlsx_cells does.
+        Returns `recalc` and `findings`, and keeps a user's workbook as WriteCells does.
 
         Args:
             path: the .xlsx file, relative to the workspace root
@@ -176,8 +182,8 @@ def build_spreadsheet_tools(
         return toolkit.modify_xlsx(path=path, ops=ops)
 
     return [
-        tool_metadata(read_xlsx, risk_category="READ", category="documents"),
-        tool_metadata(recalc_xlsx, risk_category="WRITE_LOCAL", category="documents"),
-        tool_metadata(write_xlsx_cells, risk_category="WRITE_LOCAL", category="documents"),
-        tool_metadata(modify_xlsx, risk_category="WRITE_LOCAL", category="documents"),
+        _excel(read_xlsx, "ReadSpreadsheet", "READ"),
+        _excel(recalc_xlsx, "RecalculateSpreadsheet", "WRITE_LOCAL"),
+        _excel(write_xlsx_cells, "WriteCells", "WRITE_LOCAL"),
+        _excel(modify_xlsx, "EditSpreadsheet", "WRITE_LOCAL"),
     ]

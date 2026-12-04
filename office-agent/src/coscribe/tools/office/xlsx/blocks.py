@@ -198,7 +198,7 @@ def parse_blocks(blocks: Any, styles: Any = None) -> list[Block]:
     return [parse_block(raw, named, f"blocks[{i}]") for i, raw in enumerate(blocks)]
 
 
-# Each operation of `modify_xlsx`: the fields it needs and the ones it may have.
+# Each operation of `EditSpreadsheet`: the fields it needs and the ones it may have.
 OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "add_sheet": (frozenset({"name"}), frozenset({"index", "tab_color"})),
     "rename_sheet": (frozenset({"sheet", "name"}), frozenset()),
@@ -279,7 +279,7 @@ def _check_op_values(op: dict[str, Any], where: str) -> None:
 
 
 def parse_ops(ops: Any) -> list[dict[str, Any]]:
-    """`modify_xlsx`'s operations, each `{"op": name, ...}`, checked against `OPS`."""
+    """`EditSpreadsheet`'s operations, each `{"op": name, ...}`, checked against `OPS`."""
     if not isinstance(ops, list) or not ops:
         raise ValueError("`ops` is a non-empty list of operations")
     parsed = []

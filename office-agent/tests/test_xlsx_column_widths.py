@@ -1,4 +1,4 @@
-"""`write_xlsx_cells` widens the columns it writes to what they show, keeps a width that was
+"""`WriteCells` widens the columns it writes to what they show, keeps a width that was
 already set, and `column_widths` measures a cell the way Excel draws it."""
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def _tools(root: Path) -> dict[str, object]:
 
 def _write(root: Path, content: str, sheet_name: str = "Orders") -> None:
     """A pipe table written over the sheet from A1."""
-    _tools(root)["write_xlsx_cells"](
+    _tools(root)["WriteCells"](
         path=FILE, blocks=[{"sheet": sheet_name, "rows": _rows(content)}], overwrite=True
     )
 
@@ -47,7 +47,7 @@ def _rows(content: str) -> list[list[object]]:
 
 
 def _edit(root: Path, *, path: str, sheet_name: str, start_cell: str, content: str) -> None:
-    _tools(root)["write_xlsx_cells"](
+    _tools(root)["WriteCells"](
         path=path,
         blocks=[{"sheet": sheet_name, "at": start_cell, "rows": _rows(content)}],
         overwrite=True,
@@ -55,13 +55,13 @@ def _edit(root: Path, *, path: str, sheet_name: str, start_cell: str, content: s
 
 
 def _set_width(root: Path, *, path: str, sheet_name: str, columns: str, width: float) -> None:
-    _tools(root)["modify_xlsx"](
+    _tools(root)["EditSpreadsheet"](
         path=path, ops=[{"op": "cols", "sheet": sheet_name, "cols": columns, "width": width}]
     )
 
 
 def _merge(root: Path, *, path: str, sheet_name: str, cell_range: str) -> None:
-    _tools(root)["modify_xlsx"](
+    _tools(root)["EditSpreadsheet"](
         path=path, ops=[{"op": "merge", "sheet": sheet_name, "range": cell_range}]
     )
 

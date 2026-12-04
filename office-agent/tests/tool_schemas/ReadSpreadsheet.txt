@@ -1,4 +1,4 @@
-read_xlsx
+ReadSpreadsheet
 bound to the model
 READ | documents
 parameters: path:string, sheet?:string|null

@@ -92,7 +92,7 @@ hold (a key left out is not checked):
 The `recalc` check records what LibreOffice found (formula count, error cells). The workbook is rendered the
 same way as a deck, one PNG per printed page, for the judge. The styles compared fold the spellings
 LibreOffice changes when it saves (`\-`, a quoted `"$"`, the alpha byte of a color), because the agent's own
-`recalc_xlsx` saves through LibreOffice; what is left is a style that was lost.
+`RecalculateSpreadsheet` saves through LibreOffice; what is left is a style that was lost.
 
 `tests/xlsx_reference.py` holds a good answer to every task. A test recalculates each through LibreOffice
 and requires all checks to pass, so a task nobody can satisfy, or an `expect.json` that rejects a right

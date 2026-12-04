@@ -24,11 +24,11 @@ from coscribe.runtime_lg.tool_deferral import _build_entry, _ranked
 from .test_prompt_cache import _RecordingModel, _session
 
 _FOUND = [
-    ("excel formula", "write_xlsx_cells"),
-    ("spreadsheet", "write_xlsx_cells"),
-    ("create excel workbook", "write_xlsx_cells"),
-    ("edit excel cell", "modify_xlsx"),
-    ("recalculate formulas", "recalc_xlsx"),
+    ("excel formula", "WriteCells"),
+    ("spreadsheet", "WriteCells"),
+    ("create excel workbook", "WriteCells"),
+    ("edit excel cell", "EditSpreadsheet"),
+    ("recalculate formulas", "RecalculateSpreadsheet"),
     ("create word document", "WriteDocument"),
     ("word report", "WriteDocument"),
     ("track changes", "AcceptTrackedChanges"),
@@ -76,7 +76,7 @@ _FOUND = [
     ("screenshot of page", "look_at_page"),
     ("生成PPT", "write_pptx"),
     ("定时任务", "create_scheduled_task"),
-    ("表格", "write_xlsx_cells"),
+    ("表格", "WriteCells"),
     # Written after the word table, without looking at it.
     ("add a chart to the slides", "add_pptx_chart"),
     ("presentation template", "fill_pptx_template"),
@@ -86,8 +86,8 @@ _FOUND = [
     ("insert a video into the slide", "add_pptx_video"),
     ("slide transition", "set_pptx_transition"),
     ("icons", "add_pptx_icon"),
-    ("workbook formulas", "write_xlsx_cells"),
-    ("update spreadsheet cells", "modify_xlsx"),
+    ("workbook formulas", "WriteCells"),
+    ("update spreadsheet cells", "EditSpreadsheet"),
     ("accept revisions", "AcceptTrackedChanges"),
     ("add heading to word file", "EditDocumentStructure"),
     ("docx chart", "AddDocumentChart"),
@@ -112,7 +112,7 @@ _FOUND = [
     ("做一个演示文稿", "write_pptx"),
     ("把Word转换成PDF", "convert_office_file"),
     ("每天定时运行", "create_scheduled_task"),
-    ("写Excel公式", "write_xlsx_cells"),
+    ("写Excel公式", "WriteCells"),
     ("运行Python脚本", "run_python_script"),
     # Missed by the second list when it was first run; the table has their words since.
     ("wake me later", "sleep_for"),

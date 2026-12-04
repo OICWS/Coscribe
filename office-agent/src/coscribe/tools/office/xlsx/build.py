@@ -174,7 +174,7 @@ def _fit(workbook: Any, path: Path, written: Written) -> None:
 def write_cells(
     path: Path, blocks: Any, styles: Any = None, overwrite: bool = False
 ) -> dict[str, Any]:
-    """`write_xlsx_cells`: blocks of cells with their styles, then recalculated and checked."""
+    """`WriteCells`: blocks of cells with their styles, then recalculated and checked."""
     parsed = parse_blocks(blocks, styles)
     workbook, dropped, written = _open(path)
     clashing = [] if overwrite else conflicts(workbook, parsed)
@@ -191,7 +191,7 @@ def write_cells(
 
 
 def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
-    """`modify_xlsx`: sheets, rows and columns, charts, rules, print setup and names."""
+    """`EditSpreadsheet`: sheets, rows and columns, charts, rules, print setup and names."""
     parsed = parse_ops(ops)
     if not path.exists() and not any(op["op"] == "add_sheet" for op in parsed):
         raise ValueError(f"{path.name} does not exist; write cells to it first")

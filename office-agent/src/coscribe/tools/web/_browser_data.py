@@ -88,7 +88,7 @@ def data_tools(
         tab_id: int | str = 0,
     ) -> dict[str, Any] | str:
         """Read a table or list off the page as rows, optionally across its pages, and
-        save it as a CSV (for Excel, then write_xlsx_cells with from_csv). A list or a
+        save it as a CSV (for Excel, then WriteCells with from_csv). A list or a
         grid of cards gives one row per item, its lines as columns, and the item's
         link first when items have links.
 

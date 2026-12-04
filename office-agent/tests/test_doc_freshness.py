@@ -162,8 +162,8 @@ def test_a_superseded_decision_says_so_in_its_status_and_in_the_index() -> None:
 
 
 def test_the_checks_catch_what_they_are_for() -> None:
-    words = frozenset({"look_at_page", "write_xlsx_cells"})
-    text = "Use `look_at_page()`, `write_xlsx_cells`, `write_xlsx` and `COSCRIBE_NOT_A_NAME`."
+    words = frozenset({"look_at_page", "WriteCells"})
+    text = "Use `look_at_page()`, `WriteCells`, `write_xlsx` and `COSCRIBE_NOT_A_NAME`."
     assert gone_names(text, words) == ["write_xlsx"]
     assert _LATER.findall("accepted. Supersedes the part of 0015 and narrows 0019.") == ["0015"]
     assert _status("# 0001\n\nStatus: accepted; superseded by 0021.\n\n## Context") == (
