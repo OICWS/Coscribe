@@ -124,9 +124,9 @@ def test_unrelated_ignorable_namespace_does_not_hide_a_real_defect() -> None:
 
 
 def test_valid_real_docx_document_passes_wml_validation(tmp_path: Path) -> None:
-    # Exercises every write_docx block kind in one document: headings,
+    # Exercises every WriteDocument block kind in one document: headings,
     # bullets, numbers, a table, a TOC field, and a {{comment: ...}}
-    # anchor -- the full real surface `write_docx` produces.
+    # anchor -- the full real surface `WriteDocument` produces.
     from coscribe.tools.office.document_tools import DocumentToolkit
 
     toolkit = DocumentToolkit(tmp_path)
@@ -218,10 +218,10 @@ def test_assert_wml_valid_raises_with_context_and_leaves_no_side_effect() -> Non
     run.append(OxmlElement("w:sectPr"))
 
     try:
-        assert_wml_valid(document.element, "write_docx")
+        assert_wml_valid(document.element, "WriteDocument")
         raise AssertionError("expected RuntimeError")
     except RuntimeError as exc:
-        assert "write_docx" in str(exc)
+        assert "WriteDocument" in str(exc)
         assert "not modified" in str(exc)
 
 

@@ -14,7 +14,7 @@ interface Call {
 }
 
 // Tools that only look at a file. Listing the shapes of a deck says nothing about it being made.
-const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_|^(Read|FileInfo|Glob|Grep)$/;
+const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_|^(Read|List|Inspect|Check|Render|Preview|Search|Find|Describe|Count)([A-Z]|$)|^(FileInfo|Glob|Grep)$/;
 
 /** Whether a call of this tool only looks at the file it names. */
 export const looksOnly = (toolName: string) => LOOKS_ONLY.test(toolName);

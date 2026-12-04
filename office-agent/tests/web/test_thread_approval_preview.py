@@ -146,11 +146,11 @@ def test_approval_preview_covers_write_docx_overwriting_an_existing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """_build_document_edit_preview's dispatch table covers docx too,
-    dispatched via DocumentToolkit -- write_docx regenerates the *whole*
+    dispatched via DocumentToolkit -- WriteDocument regenerates the *whole*
     document from markdown-like `content`, so calling it against an
     already-existing file (this scenario: revising a one-paragraph status
     report) is exactly the "before/after" case worth previewing. A fresh
-    write_docx with no existing target still correctly gets no preview
+    WriteDocument with no existing target still correctly gets no preview
     (nothing to diff against) -- covered separately below, not repeated
     here."""
     workspace = tmp_path / "workspace"
@@ -161,7 +161,7 @@ def test_approval_preview_covers_write_docx_overwriting_an_existing_file(
 
     call = _tool_call(
         "call_1",
-        "write_docx",
+        "WriteDocument",
         {
             "path": "status.docx",
             "content": "Status: **delayed** -- see risks below.",
@@ -179,7 +179,7 @@ def test_approval_preview_covers_write_docx_overwriting_an_existing_file(
 
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
-            assert approval["tool_name"] == "write_docx"
+            assert approval["tool_name"] == "WriteDocument"
             before_name = approval["before_preview"]
             after_name = approval["after_preview"]
             assert before_name is not None
@@ -272,15 +272,15 @@ def test_approval_preview_covers_write_xlsx_cells(
 def test_approval_preview_is_absent_for_a_brand_new_write_docx(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """write_docx creating a file that doesn't exist yet has no "before"
+    """WriteDocument creating a file that doesn't exist yet has no "before"
     -- same "nothing to diff against" reasoning fill_pptx_template gets,
-    now confirmed for docx's own create-vs-overwrite ambiguity (write_docx
+    now confirmed for docx's own create-vs-overwrite ambiguity (WriteDocument
     is *both* a create and an overwrite tool depending on whether the
     target already exists). No LibreOffice needed -- this returns before
     ever shelling out to soffice."""
     call = _tool_call(
         "call_1",
-        "write_docx",
+        "WriteDocument",
         {"path": "new_report.docx", "content": "Hello.", "overwrite": True},
     )
     fake_model = FakeToolCallingChatModel(

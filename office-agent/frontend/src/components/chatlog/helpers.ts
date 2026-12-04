@@ -1,6 +1,6 @@
 import { type SummaryParts } from "../../lib/transcriptGrouping";
 
-/** write_docx/write_xlsx/write_pptx's tool result carries a `preview_path`
+/** WriteDocument/write_xlsx/write_pptx's tool result carries a `preview_path`
  * (a bare filename under GET /api/previews/) when a thumbnail was
  * rendered -- other tools' results never have this shape. */
 export function previewPathOf(result: unknown): string | null {
@@ -10,7 +10,7 @@ export function previewPathOf(result: unknown): string | null {
 }
 
 /** Click-a-shape-to-target-it (PptxShapeOverlay) only makes sense for a
- * .pptx preview -- write_docx/write_xlsx thumbnails share the exact same
+ * .pptx preview -- WriteDocument/write_xlsx thumbnails share the exact same
  * preview_path shape but have no shape_index concept to click into.
  * `arguments.slide` covers every edit tool that targets one slide
  * (edit_pptx_shape, delete/duplicate/reorder_pptx_slide, ...); a bare

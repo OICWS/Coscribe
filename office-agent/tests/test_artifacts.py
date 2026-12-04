@@ -16,7 +16,7 @@ from coscribe.tools import WorkspaceScope
 _CATALOG = {
     "read_pptx": ToolMetadata("READ"),
     "edit_pptx": ToolMetadata("WRITE_LOCAL"),
-    "write_docx": ToolMetadata("WRITE_LOCAL"),
+    "WriteDocument": ToolMetadata("WRITE_LOCAL"),
 }
 
 
@@ -86,7 +86,7 @@ def test_a_deck_is_an_artifact_only_when_the_conversation_made_it(tmp_path: Path
         ("read_pptx", {"path": "edited.pptx"}, "ok"),
         ("edit_pptx", {"path": "edited.pptx"}, {"lines_removed": 2}),
         ("read_pptx", {"path": "report.docx"}, "ok"),
-        ("write_docx", {"path": "report.docx"}, {"lines_removed": 5}),
+        ("WriteDocument", {"path": "report.docx"}, {"lines_removed": 5}),
     )
 
     found = artifact_paths(messages, _CATALOG, scope)
@@ -107,16 +107,16 @@ def test_outputs_leave_out_working_files_that_are_gone_and_underscore_scratch_fo
     catalog = {
         **_CATALOG,
         "convert_office_file": ToolMetadata("WRITE_LOCAL"),
-        "read_docx": ToolMetadata("READ"),
+        "ReadDocument": ToolMetadata("READ"),
         "edit_docx": ToolMetadata("WRITE_LOCAL"),
     }
     messages = _calls(
-        ("write_docx", {"path": "report.docx"}, {"lines_removed": 0}),
+        ("WriteDocument", {"path": "report.docx"}, {"lines_removed": 0}),
         # A render a conversion made, then removed again, in a folder that is not listed.
         ("convert_office_file", {"path": "cache/v3.pdf"}, {"ok": True}),
         ("convert_office_file", {"path": "_qa/preview.pdf"}, {"ok": True}),
         # The person's own file: read first, changed, then gone.
-        ("read_docx", {"path": "mine.docx"}, "ok"),
+        ("ReadDocument", {"path": "mine.docx"}, "ok"),
         ("edit_docx", {"path": "mine.docx"}, {"lines_removed": 1}),
     )
     (tmp_path / "mine.docx").unlink()

@@ -41,4 +41,4 @@ def test_the_skills_marker_makes_a_doc_and_its_callout_and_chart_are_read_as_suc
 def test_the_skill_says_when_not_to_write_a_doc() -> None:
     body = _skill()
 
-    assert "write_docx" in body and "tracked changes" in body and ".docx" in body
+    assert "WriteDocument" in body and "tracked changes" in body and ".docx" in body

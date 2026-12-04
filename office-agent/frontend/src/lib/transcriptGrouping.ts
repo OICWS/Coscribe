@@ -440,7 +440,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
     object: str(a, "reason") ?? null,
     glue: ": ",
   }),
-  write_docx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a document" }),
+  WriteDocument: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a document" }),
   write_pdf: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a PDF" }),
   write_xlsx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
   write_xlsx_cells: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
@@ -449,7 +449,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   Write: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a file" }),
   Edit: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
   MultiEdit: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
-  read_docx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
+  ReadDocument: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
   read_pdf: (a) => ({ verb: "Read", object: fileArg(a) ?? "a PDF" }),
   read_xlsx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
   read_pptx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
@@ -472,8 +472,8 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   add_pptx_chart: () => ({ verb: "Added a chart", object: null }),
   add_pptx_image: () => ({ verb: "Added an image", object: null }),
   add_xlsx_chart: () => ({ verb: "Added a chart", object: null }),
-  add_docx_chart: () => ({ verb: "Added a chart", object: null }),
-  add_docx_image: () => ({ verb: "Added an image", object: null }),
+  AddDocumentChart: () => ({ verb: "Added a chart", object: null }),
+  AddDocumentImage: () => ({ verb: "Added an image", object: null }),
   format_xlsx_cells: () => ({ verb: "Formatted cells", object: null }),
   recalc_xlsx: (a) => ({ verb: "Recalculated", object: fileArg(a) ?? "a spreadsheet" }),
   task_create: (a) => ({ verb: "Added a task", object: str(a, "content") ?? null, glue: ": " }),
@@ -662,10 +662,10 @@ type Category = "command" | "write" | "edit" | "read" | "search" | "fetch" | "su
 
 const SUBAGENT_TOOL_NAMES = new Set(["spawn_agent", "review_work", "run_code_task"]);
 const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_navigate"]);
-// The office-document tools that change a file; their reading, listing
-// and checking siblings share the _docx/_pptx/_xlsx infix.
-const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)/;
-const NOT_AN_EDIT = /^(read|write|list|check|render|extract)_/;
+// The office-document tools that change a file; their reading, listing and checking
+// siblings share the _docx/_pptx/_xlsx infix, or a PascalCase id's format word.
+const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)|[a-z](Document|Spreadsheet|Presentation|Pdf)|TrackedChanges/;
+const NOT_AN_EDIT = /^(read|write|list|check|render|extract)_|^(Read|Write|List|Check|Render|Extract|Search)[A-Z]/;
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
@@ -674,11 +674,11 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   if (FETCH_TOOL_NAMES.has(toolName)) return "fetch";
   if (toolName === "web_search" || toolName === "Grep" || (toolName.startsWith("search_") && toolName !== "search_tools")) return "search";
-  if (toolName === "Write" || toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
+  if (/^Write([A-Z]|$)/.test(toolName) || toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
   if (toolName === "Edit" || toolName === "MultiEdit" || toolName === "apply_code_change") return "edit";
   if (OFFICE_FILE.test(toolName) && !NOT_AN_EDIT.test(toolName)) return "edit";
   if (toolName === "Glob" || toolName === "FileInfo" || toolName === "Read") return "read";
-  if (toolName.startsWith("read_") && toolName !== "read_skill_file") return "read";
+  if (/^Read[A-Z]/.test(toolName) || (toolName.startsWith("read_") && toolName !== "read_skill_file")) return "read";
   return "other";
 }
 

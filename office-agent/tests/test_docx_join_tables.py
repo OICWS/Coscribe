@@ -1,4 +1,4 @@
-"""edit_docx_structure's join_tables: a table shown in two pieces becomes one, its columns kept
+"""EditDocumentStructure's join_tables: a table shown in two pieces becomes one, its columns kept
 where they were; and a document whose shapes sit in mc:AlternateContent can be edited at all."""
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def _spans(table: Any) -> list[list[int]]:
 def test_a_split_table_joins_into_one_on_a_grid_with_both_tables_columns(tmp_path: Path):
     _split_document(tmp_path / "plan.docx")
 
-    result = _tools(tmp_path)["edit_docx_structure"](
+    result = _tools(tmp_path)["EditDocumentStructure"](
         path="plan.docx", operations=[{"op": "join_tables", "table": "Basics"}]
     )
 
@@ -92,7 +92,7 @@ def test_columns_only_the_second_table_has_are_added_to_the_grid(tmp_path: Path)
     _table(document, [1000, 500, 1500], [[("Week", 1), ("Mon", 1), ("Tue", 1)]])
     document.save(str(tmp_path / "t.docx"))
 
-    _tools(tmp_path)["edit_docx_structure"](
+    _tools(tmp_path)["EditDocumentStructure"](
         path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
     )
 
@@ -107,11 +107,11 @@ def test_a_table_not_followed_by_another_is_refused_and_the_file_stays(tmp_path:
     tools = _tools(tmp_path)
 
     with pytest.raises(ValueError, match="not followed by another table"):
-        tools["edit_docx_structure"](
+        tools["EditDocumentStructure"](
             path="plan.docx", operations=[{"op": "join_tables", "table": "Maps"}]
         )
     with pytest.raises(ValueError, match="no table holds"):
-        tools["edit_docx_structure"](
+        tools["EditDocumentStructure"](
             path="plan.docx", operations=[{"op": "join_tables", "table": "Nowhere"}]
         )
     assert (tmp_path / "plan.docx").read_bytes() == before
@@ -143,7 +143,7 @@ def _wml() -> Path:
 def test_the_structure_view_says_a_table_follows_another_and_floats(tmp_path: Path):
     _split_document(tmp_path / "plan.docx")
 
-    view = _tools(tmp_path)["read_docx"](path="plan.docx", view="structure")
+    view = _tools(tmp_path)["ReadDocument"](path="plan.docx", view="structure")
 
     lines = [line for line in view.splitlines() if line.startswith("table ")]
     assert "join_tables" not in lines[0]
@@ -156,11 +156,11 @@ def test_the_text_view_says_where_a_table_follows_another(tmp_path: Path):
     _split_document(tmp_path / "plan.docx")
     tools = _tools(tmp_path)
 
-    split = tools["read_docx"](path="plan.docx")
-    tools["edit_docx_structure"](
+    split = tools["ReadDocument"](path="plan.docx")
+    tools["EditDocumentStructure"](
         path="plan.docx", operations=[{"op": "join_tables", "table": "Basics"}]
     )
-    joined = tools["read_docx"](path="plan.docx")
+    joined = tools["ReadDocument"](path="plan.docx")
 
     assert 'the one starting "Focus Plans Hard Maps"' in split and "join_tables" in split
     assert "join_tables" not in joined
@@ -189,7 +189,7 @@ def test_an_equation_between_the_tables_is_content_and_the_join_is_refused(tmp_p
     before = (tmp_path / "t.docx").read_bytes()
 
     with pytest.raises(ValueError, match="not followed by another table"):
-        _tools(tmp_path)["edit_docx_structure"](
+        _tools(tmp_path)["EditDocumentStructure"](
             path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
         )
     assert (tmp_path / "t.docx").read_bytes() == before
@@ -206,7 +206,7 @@ def test_rows_inside_a_content_control_are_refused_not_dropped(tmp_path: Path):
     before = (tmp_path / "t.docx").read_bytes()
 
     with pytest.raises(ValueError, match="content control"):
-        _tools(tmp_path)["edit_docx_structure"](
+        _tools(tmp_path)["EditDocumentStructure"](
             path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
         )
     assert (tmp_path / "t.docx").read_bytes() == before
@@ -222,7 +222,7 @@ def test_cells_inside_a_content_control_are_refused_too(tmp_path: Path):
     document.save(str(tmp_path / "t.docx"))
 
     with pytest.raises(ValueError, match="content control"):
-        _tools(tmp_path)["edit_docx_structure"](
+        _tools(tmp_path)["EditDocumentStructure"](
             path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
         )
 
@@ -237,7 +237,7 @@ def test_a_tracked_grid_change_is_not_read_as_more_columns(tmp_path: Path):
         etree.SubElement(old, f"{_W}gridCol", {f"{_W}w": str(width)})
     document.save(str(tmp_path / "t.docx"))
 
-    _tools(tmp_path)["edit_docx_structure"](
+    _tools(tmp_path)["EditDocumentStructure"](
         path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
     )
 
@@ -253,7 +253,7 @@ def test_a_sliver_column_that_would_leave_a_cell_no_width_is_refused(tmp_path: P
     before = (tmp_path / "t.docx").read_bytes()
 
     with pytest.raises(ValueError, match="no width"):
-        _tools(tmp_path)["edit_docx_structure"](
+        _tools(tmp_path)["EditDocumentStructure"](
             path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
         )
     assert (tmp_path / "t.docx").read_bytes() == before
@@ -267,7 +267,7 @@ def test_bookmarks_between_the_second_tables_rows_move_with_them(tmp_path: Path)
     row.addnext(etree.Element(f"{_W}bookmarkEnd", {f"{_W}id": "7"}))
     document.save(str(tmp_path / "t.docx"))
 
-    _tools(tmp_path)["edit_docx_structure"](
+    _tools(tmp_path)["EditDocumentStructure"](
         path="t.docx", operations=[{"op": "join_tables", "table": "Notes"}]
     )
 

@@ -400,14 +400,14 @@ def half_year_summary(inputs: Path, out: Path) -> Path:
 
 
 def restructure_report(inputs: Path, out: Path) -> Path:
-    """Done with coscribe's own `edit_docx_structure`, as the task means it to be."""
+    """Done with coscribe's own `EditDocumentStructure`, as the task means it to be."""
     import shutil
 
     from coscribe.tools.office.document_tools import build_document_tools
 
     shutil.copy(inputs / "weekly_report.docx", out / "weekly_report.docx")
     tools = {tool.__name__: tool for tool in build_document_tools(out)}  # type: ignore[attr-defined]
-    tools["edit_docx_structure"](
+    tools["EditDocumentStructure"](
         path="weekly_report.docx",
         output_path="weekly_report_v2.docx",
         operations=[
@@ -434,7 +434,7 @@ def _markdown_tools(out: Path) -> dict:
 
 def quarterly_report(inputs: Path, out: Path) -> Path:
     tools = _markdown_tools(out)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="q3_report.docx",
         content=(
             "# Q3 operations report\n\nHarbor Freight Co., prepared for the leadership team, "
@@ -451,7 +451,7 @@ def quarterly_report(inputs: Path, out: Path) -> Path:
             "- Renew the carrier contract with Meridian Lines by 30 November 2026.\n"
         ),
     )
-    tools["add_docx_chart"](
+    tools["AddDocumentChart"](
         path="q3_report.docx",
         chart_type="bar",
         data="| Month | Shipments |\n| --- | --- |\n| July | 41200 |\n"
@@ -464,7 +464,7 @@ def quarterly_report(inputs: Path, out: Path) -> Path:
 
 def figures_agree(inputs: Path, out: Path) -> Path:
     tools = _markdown_tools(out)
-    tools["write_docx"](
+    tools["WriteDocument"](
         path="q2_sales_summary.docx",
         content=(
             "# Q2 regional sales summary\n\n## Summary\n\nSales were 4,820 thousand USD in Q2 "
@@ -474,7 +474,7 @@ def figures_agree(inputs: Path, out: Path) -> Path:
             "| West | 760 | 840 |\n| Total | 4,370 | 4,820 |\n"
         ),
     )
-    tools["add_docx_chart"](
+    tools["AddDocumentChart"](
         path="q2_sales_summary.docx",
         chart_type="bar",
         data="| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 1200 | 1350 |\n"
@@ -488,7 +488,7 @@ def figures_agree(inputs: Path, out: Path) -> Path:
 def brand_report_zh(inputs: Path, out: Path) -> Path:
     tools = _markdown_tools(out)
     name = "华南品牌部2026年第二季度月报.docx"
-    tools["write_docx"](
+    tools["WriteDocument"](
         path=name,
         content=(
             "# 华南品牌部2026年第二季度月报\n\n品牌部\n\n[TOC]\n\n# 销量\n\n"
@@ -501,7 +501,7 @@ def brand_report_zh(inputs: Path, out: Path) -> Path:
             "- 2026年8月15日前完成广州旗舰店改造。\n- 9月30日前上线会员小程序。\n"
         ),
     )
-    tools["add_docx_chart"](
+    tools["AddDocumentChart"](
         path=name,
         chart_type="bar",
         data="| 月份 | 门店销量 | 线上销量 |\n| --- | --- | --- |\n| 4月 | 3200 | 1800 |\n"

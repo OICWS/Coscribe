@@ -1,4 +1,4 @@
-accept_docx_tracked_changes
+AcceptTrackedChanges
 found through search_tools
 WRITE_LOCAL | documents
 parameters: author?:string, path:string
