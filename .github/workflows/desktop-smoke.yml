@@ -77,3 +77,7 @@ jobs:
       - name: Native browser popup lifecycle
         working-directory: office-agent-desktop
         run: node scripts/browser-native.cjs
+
+      - name: A saved login is typed only on its own site
+        working-directory: office-agent-desktop
+        run: node scripts/browser-secret.cjs

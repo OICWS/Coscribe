@@ -36,6 +36,7 @@ MIN_VALUE = 8
 MAX_VALUE = 16384
 MAX_VARIABLES = 100
 MAX_VARIABLE_VALUE = 4096
+MAX_USERNAME = 256
 
 _LOCK = threading.Lock()
 
@@ -108,12 +109,8 @@ class SecretStore:
         _secrets.harden_file_permissions(self.path)
 
     def entries(self) -> list[dict[str, Any]]:
-        """Names and hosts, never values."""
-        data = self._read()
-        return [
-            {"name": name, "hosts": entry.get("hosts", []), "created_at": entry.get("created_at")}
-            for name, entry in sorted(data.items())
-        ]
+        """Names, hosts and a login's user name, never values."""
+        return [_public(name, entry) for name, entry in sorted(self._read().items())]
 
     def names(self) -> set[str]:
         return set(self._read())
@@ -130,14 +127,22 @@ class SecretStore:
         entry = self._read().get(name)
         return None if entry is None else list(entry.get("hosts", []))
 
-    def save(self, name: str, value: str | None, hosts: Any) -> dict[str, Any]:
+    def username_of(self, name: str) -> str:
+        """A login's user name (decision 0064); empty for any other secret."""
+        return str((self._read().get(name) or {}).get("username") or "")
+
+    def save(
+        self, name: str, value: str | None, hosts: Any, username: str | None = None
+    ) -> dict[str, Any]:
         """Add a secret, or change an existing one's hosts and, when `value`
-        is given, its value."""
+        is given, its value. A `username` makes it a login (decision 0064); an
+        empty one makes it a plain secret again, and None keeps what it was."""
         if not NAME.fullmatch(name):
             raise SecretError(
                 "A secret's name is letters, digits and underscores, not starting with a digit."
             )
         cleaned = clean_hosts(hosts)
+        user = _clean_username(username)
         with _LOCK:
             data = self._read()
             entry = data.get(name)
@@ -167,16 +172,21 @@ class SecretStore:
                     # must not end up anywhere else.
                     raise KeychainUnavailable("The keychain refused to store this secret.")
                 entry = {
+                    **({"username": entry["username"]} if entry and entry.get("username") else {}),
                     "ref": stored,
                     "hosts": cleaned,
                     "created_at": (entry or {}).get("created_at") or datetime.now(UTC).isoformat(),
                 }
+            if user:
+                entry["username"] = user
+            elif user == "":
+                entry.pop("username", None)
             data[name] = entry
             self._write(data)
             # A value replaced within one timestamp tick of the last write
             # leaves the file's stamp as it was.
             _FORMS_CACHE.pop(str(self.path), None)
-        return {"name": name, "hosts": entry["hosts"], "created_at": entry.get("created_at")}
+        return _public(name, entry)
 
     def resolve(self, name: str) -> str:
         """The value, for coscribe's own use at request time. Raises
@@ -210,6 +220,24 @@ class SecretStore:
 
         Environments(self.state_dir).detach_secret(name)
         return True
+
+
+def _public(name: str, entry: dict[str, Any]) -> dict[str, Any]:
+    shown = {"name": name, "hosts": entry.get("hosts", []), "created_at": entry.get("created_at")}
+    if entry.get("username"):
+        shown["username"] = entry["username"]
+    return shown
+
+
+def _clean_username(username: Any) -> str | None:
+    if username is None:
+        return None
+    if not isinstance(username, str):
+        raise SecretError("A user name is text.")
+    username = username.strip()
+    if len(username) > MAX_USERNAME or any(ord(c) < 32 for c in username):
+        raise SecretError(f"A user name is one line of at most {MAX_USERNAME} characters.")
+    return str(username)
 
 
 class SessionEnvironments:

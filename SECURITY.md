@@ -44,7 +44,9 @@ coscribe runs on your own computer.
   cards or logs. It is **not** a promise against code that goes digging, since
   such code runs as you and could read the keychain itself. Redaction of
   responses covers common encodings only, and a host you allow a secret to be
-  sent to could echo it back.
+  sent to could echo it back. A saved login's password is typed into a page only
+  when that page is https on one of the login's sites (decision 0064), and the
+  page itself can read what is typed there, as it can for anything you type.
 - **The built-in browser** (desktop app) uses the sign-ins kept in its own profile, separate
   from your everyday browser. Each site has a level in the conversation's workspace (decision
   0050): a site set to "Use without asking" gets no prompt, one set to "Not in the browser" is

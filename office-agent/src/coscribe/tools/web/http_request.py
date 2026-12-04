@@ -38,21 +38,61 @@ _TIMEOUT_SECONDS = 30.0
 _USER_AGENT = "coscribe/1 (+http_request)"
 
 
+class SecretAccess:
+    """The secrets one conversation was given, checked before a value is put anywhere."""
+
+    def __init__(self, state_dir: str | Path, thread_id: str) -> None:
+        self.store, self.environments = SecretStore(state_dir), SessionEnvironments(state_dir)
+        self.thread_id = thread_id
+
+    def given(self) -> list[str]:
+        names = self.store.names()
+        return [n for n in self.environments.get(self.thread_id)["secrets"] if n in names]
+
+    def hosts(self, name: str) -> list[str]:
+        """The hosts `name` may go to; SecretError unless this conversation was given it."""
+        if name not in self.environments.get(self.thread_id)["secrets"]:
+            raise SecretError(
+                f"The secret {name} isn't one of this conversation's. "
+                "list_secrets shows which are; the user adds one in the session's "
+                "Edit environment."
+            )
+        hosts = self.store.hosts_of(name)
+        if hosts is None:
+            raise SecretError(f"There is no secret named {name}.")
+        return hosts
+
+    def value(self, name: str) -> str:
+        value = self.store.resolve(name)
+        if len(value) < MIN_VALUE:
+            # Saved before the minimum existed: it couldn't be blanked
+            # from a response, so it isn't sent.
+            raise SecretError(
+                f"The secret {name} is shorter than {MIN_VALUE} characters, too short to "
+                "keep out of what comes back. Enter a longer one in Settings > Secrets."
+            )
+        return value
+
+
 def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[..., Any]]:
-    store, environments = SecretStore(state_dir), SessionEnvironments(state_dir)
+    access = SecretAccess(state_dir, thread_id)
+    store = access.store
     redact = redactor(state_dir)
 
     def list_secrets() -> list[dict[str, Any]]:
         """The secrets the user gave this conversation: each one's name and the
-        hosts it may be sent to. The values are never shown to anyone but the
-        request they are put into -- use a secret as {{secret:NAME}} in an
-        http_request header, body or url. Empty when none were given."""
-        allowed = environments.get(thread_id)["secrets"]
-        return [
-            {"name": name, "hosts": store.hosts_of(name) or []}
-            for name in allowed
-            if name in store.names()
-        ]
+        hosts it may be sent to, and a saved login's user name. The values are
+        never shown to anyone but the request or field they are put into -- use
+        a secret as {{secret:NAME}} in an http_request header, body or url, or
+        a login's password as the whole text of browser_type on its sign-in
+        page. Empty when none were given."""
+        listed = []
+        for name in access.given():
+            entry: dict[str, Any] = {"name": name, "hosts": store.hosts_of(name) or []}
+            if username := store.username_of(name):
+                entry["username"] = username
+            listed.append(entry)
+        return listed
 
     def http_request(
         method: str,
@@ -89,7 +129,7 @@ def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[...
         wanted = placeholders_in(url) | placeholders_in(body or "")
         for value in headers.values():
             wanted |= placeholders_in(value)
-        values = _values_for(wanted, parts.hostname, parts.scheme)
+        values = _values_for(wanted, parts.hostname, parts.scheme) if wanted else {}
         sent_url = substitute(url, values)
         sent_headers = {k: substitute(v, values) for k, v in headers.items()}
         sent_body = substitute(body, values) if body is not None else None
@@ -119,35 +159,16 @@ def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[...
         return result
 
     def _values_for(names: set[str], host: str, scheme: str) -> dict[str, str]:
-        if not names:
-            return {}
-        given = set(environments.get(thread_id)["secrets"])
         values: dict[str, str] = {}
         for name in sorted(names):
-            if name not in given:
-                raise SecretError(
-                    f"The secret {name} isn't one of this conversation's. "
-                    "list_secrets shows which are; the user adds one in the session's "
-                    "Edit environment."
-                )
-            hosts = store.hosts_of(name)
-            if hosts is None:
-                raise SecretError(f"There is no secret named {name}.")
+            hosts = access.hosts(name)
             if not any(host_allowed(pattern, host) for pattern in hosts):
                 raise SecretError(
                     f"The secret {name} may only be sent to {', '.join(hosts)}, not {host}."
                 )
             if scheme != "https":
                 raise SecretError(f"The secret {name} is only sent over https.")
-            value = store.resolve(name)
-            if len(value) < MIN_VALUE:
-                # Saved before the minimum existed: it couldn't be blanked
-                # from a response, so it isn't sent.
-                raise SecretError(
-                    f"The secret {name} is shorter than {MIN_VALUE} characters, too short to "
-                    "keep out of what comes back. Enter a longer one in Settings > Secrets."
-                )
-            values[name] = value
+            values[name] = access.value(name)
         return values
 
     return [
