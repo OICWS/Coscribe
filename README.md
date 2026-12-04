@@ -18,7 +18,7 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555?style=flat-square" alt="MIT license"></a>
 </p>
 
-<p><a href="https://github.com/OICWS/coscribe/releases">Download</a> · <a href="https://oicws.github.io/Coscribe/">Website</a> · <a href="https://oicws.github.io/Coscribe/docs/">User docs, in nine languages</a> · <a href="docs/scores/README.md">How the scores were measured</a></p>
+<p><a href="https://github.com/OICWS/coscribe/releases">Download</a> · <a href="https://oicws.github.io/Coscribe/">Website</a> · <a href="https://oicws.github.io/Coscribe/docs/">User docs, in English and Chinese</a> · <a href="docs/scores/README.md">How the scores were measured</a></p>
 
 <img src="site/media/coscribe-film-poster.jpg" width="100%" alt="Coscribe beside a sales workbook it built: a chart, a key figure and its findings">
 
@@ -48,10 +48,12 @@ version is frozen. <a href="docs/scores/README.md">How the scores were measured<
    (currently the `beta` pre-release), unzip it anywhere and start `Coscribe.exe`. Nothing is
    installed. The build is not code-signed yet, so Windows SmartScreen warns on the first start:
    choose **More info → Run anyway**.
-2. Open **Settings › Providers**, pick a model service and paste its API key (or add any
-   OpenAI-compatible service yourself).
-3. On the first start, choose a **workspace**, the folder you work in (`Documents\Coscribe` is
-   suggested). Another can be picked under the message box. Then ask.
+2. Choose a **workspace**, the folder you work in (`Documents\Coscribe` is suggested). Another
+   can be picked under the message box later.
+3. A short tour points out the sidebar, the message box and the model picker, and ends in
+   **Settings › Providers**: pick a model service and paste its API key (or add any
+   OpenAI-compatible service yourself). Then ask. **Getting started** at the foot of the sidebar
+   runs the tour again.
 
 The desktop app adds what a browser tab can't: the built-in browser panel, the taskbar flashing
 when a conversation needs you, and keeping the computer awake while a task runs. To build it
