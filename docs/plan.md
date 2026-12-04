@@ -126,7 +126,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `RENAMED` (shipped). Renamed so far: the file tools (`Glob`, `Grep`, `Read`, `Write`, `Edit`,
   `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`) and the Word tools (`ReadDocument`,
   `WriteDocument`, `ReplaceDocumentText` and the rest). Next for #1207, one PR each:
-  rename the other families (Excel, PowerPoint, PDF, then the rest); permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  rename the other families (Excel, PowerPoint, PDF, then the rest), first reading a tool's kind
+  (write, edit, read, evidence) from its metadata instead of its id's shape, which the PowerPoint
+  and script titles do not fit; permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
