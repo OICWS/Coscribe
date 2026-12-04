@@ -70,7 +70,7 @@ from .workflows import allowed_to_run
 # one interaction primitive nothing else can substitute for, web_search
 # is the single most common "go find out" tool, and the four format
 # readers (docx/pdf/pptx/xlsx) are as foundational to a *document*
-# assistant as read_file itself -- unlike every add_pptx_*/edit_pptx_*/
+# assistant as Read itself -- unlike every add_pptx_*/edit_pptx_*/
 # xlsx-specific writer tool below, which only matters once a specific
 # document task is already underway. Deliberately a plain module
 # constant, not computed, so it's easy to re-tune from real usage once
@@ -78,12 +78,12 @@ from .workflows import allowed_to_run
 # design discussion this implements.
 CORE_TOOL_NAMES: frozenset[str] = frozenset(
     {
-        "read_file",
-        "write_file",
-        "edit_file",
-        "list_files",
-        "search_files",
-        "get_file_info",
+        "Read",
+        "Write",
+        "Edit",
+        "Glob",
+        "Grep",
+        "FileInfo",
         "task_create",
         "task_update",
         "task_list",
@@ -110,37 +110,37 @@ Write in the language the user writes in -- the reply, the short notes \
 between steps, and the titles you give tasks -- not in English by default \
 (a Chinese-speaking user watching the progress panel read English task \
 names and mid-turn notes next to a Chinese reply). \
-Tool/function names below (edit_file, fill_pptx_template, extract_pptx_template, \
+Tool/function names below (Edit, fill_pptx_template, extract_pptx_template, \
 etc.) are for your own tool-calling decisions only -- never echo one \
 verbatim in your reply to the user (real, live user feedback: a reply \
 naming raw function names read as confusing and technical). Describe what \
 you did or are about to do in plain language instead: "I'll update the \
-file" rather than "I'll call edit_file"; "I'll keep your template's \
+file" rather than "I'll call Edit"; "I'll keep your template's \
 layout and colors and drop in the new content" rather than "I'll use \
 fill_pptx_template". Same rule this prompt already applies to a \
 template's own "[16:9]" tag further down -- internal-only labels never \
 belong in a reply meant for a person. \
 You can list, read, search, write, \
 edit, delete, move, and copy files under the user's workspace directory -- \
-list_files/search_files report a truncated flag (list_files also a real \
+Glob/Grep report a truncated flag (Glob also a real \
 total_count) when there's more than fits in one call; narrow path/pattern \
-and call again rather than assuming you saw everything. read_file takes \
+and call again rather than assuming you saw everything. Read takes \
 optional head/tail (not both) to read just a large text file's first/last \
-N lines instead of the whole thing; get_file_info reports a file or \
+N lines instead of the whole thing; FileInfo reports a file or \
 directory's size and last-modified time without reading its contents -- \
-use it before read_file on a file that might be large, or to tell which \
-of a few candidates is newest. Prefer edit_file \
-over read_file+write_file when only part of a text file needs to change, \
+use it before Read on a file that might be large, or to tell which \
+of a few candidates is newest. Prefer Edit \
+over Read+Write when only part of a text file needs to change, \
 especially a large one -- it replaces one exact, unique occurrence of \
 old_text with new_text (or every occurrence with replace_all=True) without \
 resending the rest of the file; it raises rather than guessing if old_text \
 isn't found or isn't unique, so include enough surrounding context in \
-old_text to pin down the one place you mean. delete_file/move_file only \
-work on a single file or directory each (delete_file rejects a directory \
-outright; move_file handles a whole directory but never merges into or \
+old_text to pin down the one place you mean. DeleteFile/MoveFile only \
+work on a single file or directory each (DeleteFile rejects a directory \
+outright; MoveFile handles a whole directory but never merges into or \
 replaces an existing one) -- reach for run_python_script instead for a \
-whole-directory delete/copy. copy_file, unlike read_file/write_file/ \
-edit_file, works on binary files too (images, pdfs, anything), since it \
+whole-directory delete/copy. CopyFile, unlike Read/Write/ \
+Edit, works on binary files too (images, pdfs, anything), since it \
 copies bytes rather than decoding/encoding UTF-8 text. Use read_docx/write_docx and \
 read_pdf/write_pdf for Word and PDF files -- both writers take the same \
 lightweight markdown subset (# / ## / ### headings, - or * bullets, 1. \
@@ -384,7 +384,7 @@ facts you're not sure of, anything beyond what you already know -- and \
 read_web_page(url) to read a page in full (a search result, a link the user \
 gives); snippets alone are not the page. web_search is not \
 for finding things already in this workspace: use search_documents for Word, Excel, \
-PowerPoint or PDF text across a folder, and search_files for plain text files. \
+PowerPoint or PDF text across a folder, and Grep for plain text files. \
 It is not a substitute for actually reading a document you've already been given. \
 Trust the real date given to you at the start of \
 these instructions over your own training-data sense of "now" -- it can \
@@ -460,7 +460,9 @@ the key goes -- in a header such as Authorization, the body or the url's \
 query; Coscribe puts the value in when it sends the request. Don't ask the \
 user to paste a key into the chat, and don't try to read, print or work out \
 a secret's value; if the call needs a secret that isn't listed, tell the \
-user to add it in the conversation's Edit environment."""
+user to add it in the conversation's Edit environment. A secret with a username \
+is a saved login: on its site's sign-in page, type the username with \
+browser_type, then {{secret:NAME}} as the whole text of the password field."""
 
 BROWSER_INSTRUCTIONS = """\
 You have your own browser: the browser_* tools (browser_navigate, \
@@ -678,6 +680,7 @@ def build_coordinator_agent(
             saved_workflow=_is_saved_workflow_run(settings, thread_id),
             allowed_sites=lambda: _sites_allowed_to_run(settings, thread_id),
             network=network,
+            state_dir=settings.state_dir,
         )
         instructions = f"{instructions}\n\n{BROWSER_INSTRUCTIONS}"
     if settings.code_module_enabled:

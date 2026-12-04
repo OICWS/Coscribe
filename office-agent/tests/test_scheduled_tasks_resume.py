@@ -477,7 +477,7 @@ async def test_approval_mode_auto_or_skip_auto_approves_a_gated_call(
     from langchain_core.messages import ToolCall
 
     settings = _settings(tmp_path)
-    call = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_1")
+    call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -511,7 +511,7 @@ async def test_approval_mode_manual_parks_the_run_as_needs_approval(
     from langchain_core.messages import ToolCall
 
     settings = _settings(tmp_path)
-    call = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_1")
+    call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="", tool_calls=[call])])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
     async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
@@ -535,7 +535,7 @@ async def test_approval_mode_auto_is_restored_after_the_run(
     from langchain_core.messages import ToolCall
 
     settings = _settings(tmp_path)
-    call = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_1")
+    call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -605,7 +605,7 @@ async def test_approval_mode_auto_approves_edits_and_hands_code_to_the_reviewer(
 
     _stub_script_env(monkeypatch)
     settings = _settings(tmp_path)
-    write = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_1")
+    write = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[write]),
@@ -632,7 +632,7 @@ async def test_approval_mode_auto_approves_edits_and_hands_code_to_the_reviewer(
     assert run is not None and run.status == "completed"
     assert (tmp_path / "workspace" / "note.txt").read_text() == "hi"
     assert _audit(settings) == [
-        ("write_file", "approve", "approval_mode_auto"),
+        ("Write", "approve", "approval_mode_auto"),
         ("run_python_script", "reject", "auto_review_block"),
     ]
     # The task as saved is the request, not the run's prompt with its header and any notes
@@ -712,7 +712,7 @@ async def test_finishing_a_parked_auto_run_keeps_its_tier(
 
     _stub_script_env(monkeypatch)
     settings = _settings(tmp_path)
-    write = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_2")
+    write = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_2")
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[_script_call("call_1", "print('ran')")]),
@@ -764,7 +764,7 @@ async def test_finishing_a_parked_auto_run_keeps_its_tier(
     assert finished.runs[0].status == "completed"
     assert _audit(settings) == [
         ("run_python_script", "approve", "human"),
-        ("write_file", "approve", "approval_mode_auto"),
+        ("Write", "approve", "approval_mode_auto"),
     ]
 
 
@@ -867,7 +867,7 @@ async def test_a_run_parked_on_approval_offers_it_to_a_watching_tab(
     from langchain_core.messages import ToolCall
 
     settings = _settings(tmp_path)
-    call = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_1")
+    call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="Skipped.")]
     )
@@ -912,7 +912,7 @@ async def test_a_run_parked_on_approval_offers_it_to_a_watching_tab(
                 offer.cancel()
                 await asyncio.gather(offer, return_exceptions=True)
 
-    assert approval["tool_name"] == "write_file"
+    assert approval["tool_name"] == "Write"
     # Resolved from the tab, the run finished -- its record must say so.
     resumed = store.load("trig-offer")
     assert resumed is not None

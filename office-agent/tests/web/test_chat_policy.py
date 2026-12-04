@@ -33,7 +33,7 @@ def test_tool_raising_a_plain_exception_is_reported_to_the_model_not_a_crashed_t
     ToolNode only converts a tool's raised exception into an error
     ToolMessage for its own ToolInvocationError -- a plain ValueError
     (exactly what every built-in coscribe tool raises for an ordinary
-    "bad input" case, e.g. read_file's "File does not exist: ...") used to
+    "bad input" case, e.g. Read's "File does not exist: ...") used to
     propagate all the way out of astream()/ainvoke(), hit
     _handle_user_message_locked's except Exception, and end the turn dead
     with a bare {"type": "error"} message -- no agent_message, no
@@ -41,7 +41,7 @@ def test_tool_raising_a_plain_exception_is_reported_to_the_model_not_a_crashed_t
     by _CatchToolErrorsMiddleware (runtime_lg/agent.py) -- this proves the
     turn now completes normally instead, with the model seeing the error
     and getting to respond."""
-    call = _tool_call("call_1", "read_file", {"path": "sap_login.md"})
+    call = _tool_call("call_1", "Read", {"path": "sap_login.md"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -57,7 +57,7 @@ def test_tool_raising_a_plain_exception_is_reported_to_the_model_not_a_crashed_t
 
     assert not any(m["type"] == "error" for m in messages)
     tool_result = next(m for m in messages if m["type"] == "tool_result")
-    assert tool_result["tool_name"] == "read_file"
+    assert tool_result["tool_name"] == "Read"
     assert "File does not exist" in str(tool_result["result"])
     # This same ToolMessage.status the middleware sets to "error" (see this
     # test's own docstring) is also what the transcript's failure styling

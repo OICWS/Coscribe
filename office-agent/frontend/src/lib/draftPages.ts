@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import { looksOnly } from "./fileMentions";
 
 interface Call {
   toolName: string;
@@ -31,7 +32,7 @@ export function draftPages(entries: (Call | { kind: string })[], deck: string): 
     if (!("toolName" in call)) continue;
     const path = call.arguments.path;
     if (call.result === undefined || call.isError || typeof path !== "string" || !/\.svg$/i.test(path)) continue;
-    if (/^(read|list|inspect|get|check|render|preview|search|find|describe|count)_/.test(call.toolName)) continue;
+    if (looksOnly(call.toolName)) continue;
     if (folderOf(normalize(path)).replace(/\/$/, "") === (folder === "." ? "" : folder)) {
       writes.set(path, (writes.get(path) ?? 0) + 1);
     }

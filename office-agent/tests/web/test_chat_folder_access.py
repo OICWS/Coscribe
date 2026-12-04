@@ -38,7 +38,7 @@ def _run(
     path = str(folder / "quote.txt")
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(content="", tool_calls=[_tool_call("c1", "read_file", {"path": path})]),
+            AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": path})]),
             AIMessage(
                 content="",
                 tool_calls=[
@@ -49,7 +49,7 @@ def _run(
                     )
                 ],
             ),
-            AIMessage(content="", tool_calls=[_tool_call("c3", "read_file", {"path": path})]),
+            AIMessage(content="", tool_calls=[_tool_call("c3", "Read", {"path": path})]),
             AIMessage(content="done"),
         ]
     )
@@ -122,7 +122,7 @@ def test_a_folder_allowed_in_settings_reaches_an_open_conversation_without_a_res
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="hello"),
-            AIMessage(content="", tool_calls=[_tool_call("c1", "read_file", {"path": path})]),
+            AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": path})]),
             AIMessage(content="done"),
         ]
     )
@@ -154,7 +154,7 @@ def test_a_folder_taken_off_allowed_folders_leaves_an_open_conversation(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="hello"),
-            AIMessage(content="", tool_calls=[_tool_call("c1", "read_file", {"path": path})]),
+            AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": path})]),
             AIMessage(content="done"),
         ]
     )

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { Workflow } from "../types/workflow";
 import {
+  activityOf,
   blockedWriteOf,
   groupHasPendingApproval,
   groupToolRuns,
@@ -54,7 +55,7 @@ describe("groupTurns", () => {
   it("starts a turn at each user message and keeps everything until the next one", () => {
     const u1 = user("one", 0);
     const a1 = agent("first");
-    const t1 = tool("read_file");
+    const t1 = tool("Read");
     const u2 = user("two", 1);
     const a2 = agent("second");
     const turns = groupTurns([u1, t1, a1, u2, a2]);
@@ -68,26 +69,26 @@ describe("groupTurns", () => {
   it("takes the last agent message as the turn's final reply", () => {
     const first = agent("draft");
     const last = agent("final");
-    const [turn] = groupTurns([user(), first, tool("read_file"), last]);
+    const [turn] = groupTurns([user(), first, tool("Read"), last]);
     expect(turn.finalAgentItem).toBe(last);
   });
 
   it("has no final reply while the turn has produced none", () => {
-    const [turn] = groupTurns([user(), tool("read_file")]);
+    const [turn] = groupTurns([user(), tool("Read")]);
     expect(turn.finalAgentItem).toBeNull();
   });
 
   it("flags a turn that holds a pending approval, not an answered one", () => {
-    const [pending] = groupTurns([user(), approval("write_file", "pending")]);
-    const [approved] = groupTurns([user(), approval("write_file", "approved")]);
-    const [denied] = groupTurns([user(), approval("write_file", "denied")]);
+    const [pending] = groupTurns([user(), approval("Write", "pending")]);
+    const [approved] = groupTurns([user(), approval("Write", "approved")]);
+    const [denied] = groupTurns([user(), approval("Write", "denied")]);
     expect(pending.hasPendingApproval).toBe(true);
     expect(approved.hasPendingApproval).toBe(false);
     expect(denied.hasPendingApproval).toBe(false);
   });
 
   it("scopes a pending approval to its own turn", () => {
-    const turns = groupTurns([user("a", 0), approval("write_file", "pending"), user("b", 1), agent()]);
+    const turns = groupTurns([user("a", 0), approval("Write", "pending"), user("b", 1), agent()]);
     expect(turns.map((t) => t.hasPendingApproval)).toEqual([true, false]);
   });
 
@@ -110,32 +111,32 @@ describe("groupToolRuns", () => {
   });
 
   it("wraps even a single tool call in a run", () => {
-    const t = tool("read_file");
+    const t = tool("Read");
     const [entry] = groupToolRuns([t]);
     expect(entry).toEqual({ kind: "tool_run", id: `run-${t.id}`, items: [t] });
   });
 
   it("merges consecutive tool and approval items into one run", () => {
-    const t1 = tool("read_file");
-    const ap = approval("write_file", "approved");
-    const t2 = tool("list_files");
+    const t1 = tool("Read");
+    const ap = approval("Write", "approved");
+    const t2 = tool("Glob");
     const entries = groupToolRuns([t1, ap, t2]);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ kind: "tool_run", id: `run-${t1.id}`, items: [t1, ap, t2] });
   });
 
   it("splits runs at a message between them", () => {
-    const t1 = tool("read_file");
+    const t1 = tool("Read");
     const a = agent();
-    const t2 = tool("list_files");
+    const t2 = tool("Glob");
     const entries = groupToolRuns([t1, a, t2]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "agent", "tool_run"]);
   });
 
   it("shows a finished draft_workflow call as a draft card and ends the run around it", () => {
-    const before = tool("read_file");
+    const before = tool("Read");
     const drafted = tool("draft_workflow", { result: draftResult({ name: "Weekly report" }) });
-    const after = tool("list_files");
+    const after = tool("Glob");
     const entries = groupToolRuns([before, drafted, after]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "workflow_draft", "tool_run"]);
     expect(entries[1]).toMatchObject({ kind: "workflow_draft", id: drafted.id, name: "Weekly report" });
@@ -221,50 +222,50 @@ describe("groupHasPendingApproval", () => {
   const run = (...items: ToolRunGroup["items"]): ToolRunGroup => ({ kind: "tool_run", id: "r", items });
 
   it("is true when any approval in the run is pending", () => {
-    expect(groupHasPendingApproval(run(tool("read_file"), approval("write_file", "pending")))).toBe(true);
+    expect(groupHasPendingApproval(run(tool("Read"), approval("Write", "pending")))).toBe(true);
   });
 
   it("is false for answered approvals and plain tool calls", () => {
-    expect(groupHasPendingApproval(run(tool("read_file"), approval("write_file", "approved")))).toBe(false);
-    expect(groupHasPendingApproval(run(approval("write_file", "denied")))).toBe(false);
+    expect(groupHasPendingApproval(run(tool("Read"), approval("Write", "approved")))).toBe(false);
+    expect(groupHasPendingApproval(run(approval("Write", "denied")))).toBe(false);
   });
 });
 
 describe("isFailure", () => {
   it("is true only when the call explicitly errored", () => {
-    expect(isFailure(tool("read_file", { result: "x", isError: true }))).toBe(true);
-    expect(isFailure(tool("read_file", { result: "x", isError: false }))).toBe(false);
-    expect(isFailure(tool("read_file"))).toBe(false);
+    expect(isFailure(tool("Read", { result: "x", isError: true }))).toBe(true);
+    expect(isFailure(tool("Read", { result: "x", isError: false }))).toBe(false);
+    expect(isFailure(tool("Read"))).toBe(false);
   });
 
   it("applies to approvals too", () => {
-    expect(isFailure(approval("write_file", "approved", { isError: true }))).toBe(true);
-    expect(isFailure(approval("write_file", "denied"))).toBe(false);
+    expect(isFailure(approval("Write", "approved", { isError: true }))).toBe(true);
+    expect(isFailure(approval("Write", "denied"))).toBe(false);
   });
 });
 
 describe("isRunning", () => {
   it("is false when no turn is live", () => {
-    expect(isRunning(tool("read_file"), false)).toBe(false);
+    expect(isRunning(tool("Read"), false)).toBe(false);
   });
 
   it("is true for a tool call without a result in a live turn", () => {
-    expect(isRunning(tool("read_file"), true)).toBe(true);
+    expect(isRunning(tool("Read"), true)).toBe(true);
   });
 
   it("is false once a result or an error has arrived", () => {
-    expect(isRunning(tool("read_file", { result: "done" }), true)).toBe(false);
-    expect(isRunning(tool("read_file", { isError: true }), true)).toBe(false);
+    expect(isRunning(tool("Read", { result: "done" }), true)).toBe(false);
+    expect(isRunning(tool("Read", { isError: true }), true)).toBe(false);
   });
 
   it("runs an approval only after it is approved, never while pending or denied", () => {
-    expect(isRunning(approval("write_file", "approved"), true)).toBe(true);
-    expect(isRunning(approval("write_file", "pending"), true)).toBe(false);
-    expect(isRunning(approval("write_file", "denied"), true)).toBe(false);
+    expect(isRunning(approval("Write", "approved"), true)).toBe(true);
+    expect(isRunning(approval("Write", "pending"), true)).toBe(false);
+    expect(isRunning(approval("Write", "denied"), true)).toBe(false);
   });
 
   it("is false for an approved call that already has a result", () => {
-    expect(isRunning(approval("write_file", "approved", { result: "ok" }), true)).toBe(false);
+    expect(isRunning(approval("Write", "approved", { result: "ok" }), true)).toBe(false);
   });
 });
 
@@ -309,7 +310,7 @@ describe("workflowTests", () => {
   };
 
   it("ignores other tools and calls without a draft id", () => {
-    const tests = workflowTests([tool("read_file"), testCall(undefined), testCall("")], true);
+    const tests = workflowTests([tool("Read"), testCall(undefined), testCall("")], true);
     expect(tests.size).toBe(0);
   });
 
@@ -381,7 +382,7 @@ describe("draftsInTheWorks", () => {
   it("is the drafts made since the last message, while the reply runs", () => {
     const earlier = tool("draft_workflow", { result: draftResult() });
     const now = tool("revise_workflow", { result: draftResult() });
-    const items = [user(), earlier, agent(), user(), now, tool("read_file")];
+    const items = [user(), earlier, agent(), user(), now, tool("Read")];
     expect([...draftsInTheWorks(items, true)]).toEqual([now.id]);
     expect(draftsInTheWorks(items, false).size).toBe(0);
   });
@@ -392,7 +393,7 @@ describe("currentWorkflowDrafts", () => {
     currentWorkflowDrafts(items).map((d) => d.name);
 
   it("is empty when there is no draft, and skips a call that did not produce one", () => {
-    expect(currentWorkflowDrafts([user(), tool("read_file"), agent()])).toEqual([]);
+    expect(currentWorkflowDrafts([user(), tool("Read"), agent()])).toEqual([]);
     const good = tool("draft_workflow", { result: draftResult({ name: "good" }) });
     const bad = tool("revise_workflow", { result: { status: "invalid" } });
     expect(names([good, bad])).toEqual(["good"]);
@@ -420,22 +421,28 @@ describe("currentWorkflowDrafts", () => {
 
 describe("summarizeItem for the file tools", () => {
   it("reads as one human line", () => {
-    expect(summarizeItem(tool("read_file", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
+    expect(summarizeItem(tool("Read", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
     expect(summarizeItem(tool("write_docx", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");
-    expect(summarizeItem(tool("list_files", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
+    expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
   });
 
   it("distinguishes finding names from searching text, documents and the web", () => {
     const arguments_ = { query: "renewal" };
-    expect(summarizeItem(tool("list_files", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
-    expect(summarizeItem(tool("search_files", { arguments: arguments_ }))).toBe("Searched text files: renewal");
+    expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
+    expect(summarizeItem(tool("Grep", { arguments: arguments_ }))).toBe("Searched text files: renewal");
     expect(summarizeItem(tool("search_documents", { arguments: arguments_ }))).toBe("Searched documents: renewal");
     expect(summarizeItem(tool("web_search", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+    expect(activityOf(tool("Grep", { arguments: arguments_ }))).toBe("Searching");
+    expect(activityOf(tool("Glob"))).toBe("Reading");
+    expect(activityOf(tool("Read"))).toBe("Reading");
+    expect(activityOf(tool("Write"))).toBe("Writing");
+    expect(activityOf(tool("MultiEdit"))).toBe("Editing");
+    expect(summarizeItem(tool("DeleteFile", { arguments: { path: "old.txt" } }))).toBe("Deleted old.txt");
   });
 
   it("lists the workspace itself without a name", () => {
-    expect(summarizeItem(tool("list_files", { arguments: { path: "." } }))).toBe("Listed files");
-    expect(summarizeItem(tool("list_files"))).toBe("Listed files");
+    expect(summarizeItem(tool("Glob", { arguments: { path: "." } }))).toBe("Listed files");
+    expect(summarizeItem(tool("Glob"))).toBe("Listed files");
   });
 });
 

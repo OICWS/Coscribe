@@ -3,4 +3,4 @@ found through search_tools
 EXEC | scripts
 parameters: description:string, script:string, timeout?:number
 parameter schema: 468 chars, sha256 065ecc5ab1
-description: 1896 chars, sha256 4132b6ac25
+description: 1894 chars, sha256 57ad8a1d0f

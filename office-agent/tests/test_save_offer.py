@@ -21,8 +21,8 @@ from coscribe.conversation.save_offer import (
 from coscribe.runtime import ToolMetadata
 
 CATALOG = {
-    "read_file": ToolMetadata(risk_category="READ"),
-    "write_file": ToolMetadata(risk_category="WRITE_LOCAL"),
+    "Read": ToolMetadata(risk_category="READ"),
+    "Write": ToolMetadata(risk_category="WRITE_LOCAL"),
     "task_create": ToolMetadata(risk_category="READ"),
 }
 
@@ -39,25 +39,25 @@ def _turn(*calls: tuple[str, dict[str, Any], str, str]) -> list[BaseMessage]:
 
 
 def _writes(n: int) -> list[tuple[str, dict[str, Any], str, str]]:
-    return [("write_file", {"path": f"out{i}.txt"}, "ok", "success") for i in range(n)]
+    return [("Write", {"path": f"out{i}.txt"}, "ok", "success") for i in range(n)]
 
 
 def test_only_succeeded_changes_count() -> None:
     script = json.dumps({"files_written": ["chart.png"]})
     idle_script = json.dumps({"files_written": []})
     messages = _turn(
-        ("read_file", {"path": "in.txt"}, "data", "success"),
-        ("write_file", {"path": "a.txt"}, "ok", "success"),
-        ("write_file", {"path": "b.txt"}, "denied", "error"),
+        ("Read", {"path": "in.txt"}, "data", "success"),
+        ("Write", {"path": "a.txt"}, "ok", "success"),
+        ("Write", {"path": "b.txt"}, "denied", "error"),
         ("run_python_script", {"script": "..."}, script, "success"),
         ("run_python_script", {"script": "..."}, idle_script, "success"),
     )
-    assert changing_steps(messages, CATALOG) == ["write_file a.txt", "run_python_script"]
+    assert changing_steps(messages, CATALOG) == ["Write a.txt", "run_python_script"]
 
 
 def test_this_turn_starts_after_the_last_message_of_the_person() -> None:
     earlier = _turn(*_writes(5))
-    later = _turn(("write_file", {"path": "x.txt"}, "ok", "success"))
+    later = _turn(("Write", {"path": "x.txt"}, "ok", "success"))
     messages = [HumanMessage(content="one"), *earlier, HumanMessage(content="two"), *later]
     assert this_turn(messages) == later
 

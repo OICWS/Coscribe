@@ -67,8 +67,8 @@ class Settings(BaseSettings):
     """Directory the built-in file tools may read/write under."""
 
     extra_readable_dirs: Annotated[list[Path], NoDecode] = []
-    """Directories outside workspace_root the built-in file tools (list_files/
-    read_file/search_files/read_docx/read_xlsx/read_pptx/search_pdf/...) may
+    """Directories outside workspace_root the built-in file tools (Glob/
+    Read/Grep/read_docx/read_xlsx/read_pptx/search_pdf/...) may
     also read from -- e.g. your Downloads folder, so a file a browser-
     automation MCP server just downloaded doesn't need to be copied into the
     workspace first. Comma-separated in .env. Read-only: writing still fails
@@ -77,7 +77,7 @@ class Settings(BaseSettings):
 
     extra_writable_dirs: Annotated[list[Path], NoDecode] = []
     """Same idea as extra_readable_dirs, but the file tools may also write
-    here (write_file/write_docx/write_xlsx/write_pptx, creating or
+    here (Write/write_docx/write_xlsx/write_pptx, creating or
     overwriting files) -- implicitly readable too, no need to list a
     directory in both. Comma-separated in .env. This is real write access
     outside the sandboxed workspace; only point it at directories you trust

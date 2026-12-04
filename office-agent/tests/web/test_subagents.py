@@ -112,9 +112,10 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     reviewer_tools = select_reviewer_tools(agent.tools)
     names = sorted(t.__name__ if hasattr(t, "__name__") else t.name for t in reviewer_tools)
     assert names == [
+        "FileInfo",
+        "Glob",
+        "Read",
         "check_pptx_delivery",
-        "get_file_info",
-        "list_files",
         "list_pptx_animation_types",
         "list_pptx_icons",
         "list_pptx_shape_types",
@@ -123,7 +124,6 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "measure_picture",
         "read_docx",
         "read_docx_review",
-        "read_file",
         "read_pdf",
         "read_pptx",
         "read_pptx_design",
@@ -140,9 +140,9 @@ def _delegating_model(child_reply: str = "child done") -> FakeToolCallingChatMod
     spawn = _tool_call(
         "call_spawn",
         "spawn_agent",
-        {"description": "write the note", "prompt": "write note.txt", "tool_names": "write_file"},
+        {"description": "write the note", "prompt": "write note.txt", "tool_names": "Write"},
     )
-    write = _tool_call("call_write", "write_file", {"path": "note.txt", "content": "hi"})
+    write = _tool_call("call_write", "Write", {"path": "note.txt", "content": "hi"})
     return FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[spawn]),
@@ -209,7 +209,7 @@ class _BackgroundDelegationModel(ConcurrentSpawnFakeModel):
         if "BG marker" in text:
             if has_tool_result:
                 return AIMessage(content="child done")
-            call = _tool_call("call_w", "write_file", {"path": "bg.txt", "content": "BG"})
+            call = _tool_call("call_w", "Write", {"path": "bg.txt", "content": "BG"})
             return AIMessage(content="", tool_calls=[call])
         if has_tool_result:
             return AIMessage(content="it's running")
@@ -291,11 +291,11 @@ async def test_a_sub_agents_approval_survives_a_closed_turn_socket(
     )
     channel = _SubAgentApprovalChannel(session, task)  # type: ignore[arg-type]
 
-    await channel.send_json({"type": "approval_required", "id": "r1", "tool_name": "write_file"})
+    await channel.send_json({"type": "approval_required", "id": "r1", "tool_name": "Write"})
 
     saved = SubAgentTaskStore(tmp_path).load("t1")
     assert saved is not None and saved.status == "needs_approval"
-    assert saved.pending_approval == {"id": "r1", "tool_name": "write_file"}
+    assert saved.pending_approval == {"id": "r1", "tool_name": "Write"}
     assert changed == ["needs_approval"]
 
 

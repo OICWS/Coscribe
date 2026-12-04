@@ -46,7 +46,7 @@ _INVOICE_TASK = {
             "id": "log",
             "title": "Log it",
             "kind": "tool",
-            "tool": "write_file",
+            "tool": "Write",
             "args": {"path": "seen-{{amount}}.txt", "content": "{{sender}}"},
         }
     ],

@@ -396,9 +396,8 @@ export interface SummaryParts {
  * Deliberately NOT inferred by sniffing each tool's own result shape
  * (e.g. a command's exit_code) -- that would only cover the tools this
  * file happens to special-case, where this covers all of them, including
- * a failed write_file/edit_file/read_file. `undefined` (not yet resolved,
- * or a denied approval that never ran) reads as "not a failure", same as
- * a still-pending item. */
+ * a failed Write/Edit/Read. `undefined` (not yet resolved, or a denied
+ * approval that never ran) reads as "not a failure", same as a still-pending item. */
 export function isFailure(item: ToolOrApprovalItem): boolean {
   return item.isError === true;
 }
@@ -447,21 +446,21 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   write_xlsx_cells: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
   modify_xlsx: (a) => ({ verb: "Changed", object: fileArg(a) ?? "a spreadsheet" }),
   write_pptx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a presentation" }),
-  write_file: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a file" }),
-  edit_file: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
-  edit_file_batch: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
+  Write: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a file" }),
+  Edit: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
+  MultiEdit: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
   read_docx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
   read_pdf: (a) => ({ verb: "Read", object: fileArg(a) ?? "a PDF" }),
   read_xlsx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
   read_pptx: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
-  read_file: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
-  list_files: (a) => {
+  Read: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
+  Glob: (a) => {
     const path = str(a, "path");
     const pattern = str(a, "pattern");
     if (pattern && pattern !== "*") return { verb: "Found files matching", object: pattern };
     return path && path !== "." ? { verb: "Listed", object: basename(path) } : { verb: "Listed files", object: null };
   },
-  search_files: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
+  Grep: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
   search_documents: (a) => ({ verb: "Searched documents", object: str(a, "query") ?? null, glue: ": " }),
   search_pdf: (a) => ({ verb: "Searched PDF", object: str(a, "query") ?? null, glue: ": " }),
   search_images: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
@@ -496,7 +495,8 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
     object: str(a, "description") ?? null,
     glue: ": ",
   }),
-  get_file_info: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a file" }),
+  FileInfo: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a file" }),
+  DeleteFile: (a) => ({ verb: "Deleted", object: fileArg(a) ?? "a file" }),
   sleep_until: () => ({ verb: "Scheduled a wake-up", object: null }),
   sleep_for: () => ({ verb: "Scheduled a wake-up", object: null }),
   wake_on_subagent: () => ({ verb: "Set to resume when the sub-agent finishes", object: null }),
@@ -673,11 +673,11 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   if (FETCH_TOOL_NAMES.has(toolName)) return "fetch";
-  if (toolName === "web_search" || (toolName.startsWith("search_") && toolName !== "search_tools")) return "search";
-  if (toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
-  if (toolName === "edit_file" || toolName === "edit_file_batch" || toolName === "apply_code_change") return "edit";
+  if (toolName === "web_search" || toolName === "Grep" || (toolName.startsWith("search_") && toolName !== "search_tools")) return "search";
+  if (toolName === "Write" || toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
+  if (toolName === "Edit" || toolName === "MultiEdit" || toolName === "apply_code_change") return "edit";
   if (OFFICE_FILE.test(toolName) && !NOT_AN_EDIT.test(toolName)) return "edit";
-  if (toolName === "list_files" || toolName === "get_file_info") return "read";
+  if (toolName === "Glob" || toolName === "FileInfo" || toolName === "Read") return "read";
   if (toolName.startsWith("read_") && toolName !== "read_skill_file") return "read";
   return "other";
 }

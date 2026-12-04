@@ -121,7 +121,7 @@ async def test_a_saved_workflow_collects_a_table_and_uses_the_file(tmp_path: Pat
             "run-1", host, scope=WorkspaceScope(tmp_path), saved_workflow=True
         )
     }
-    tools["read_file"] = lambda path: read.append(path) or "ok"
+    tools["Read"] = lambda path: read.append(path) or "ok"
     ctx = StepContext(tools=tools, workspace_root=tmp_path, state_dir=tmp_path / "state",
                       make_model=lambda name: None)  # fmt: skip
     workflow = parse_workflow(
@@ -131,7 +131,7 @@ async def test_a_saved_workflow_collects_a_table_and_uses_the_file(tmp_path: Pat
                  "tool": "browser_save_table", "save_as": "invoices",
                  "args": {"table": "Invoice No.", "next_page": 'button "Next"',
                           "path": "invoices.csv"}},
-                {"id": "use", "kind": "tool", "title": "Read them", "tool": "read_file",
+                {"id": "use", "kind": "tool", "title": "Read them", "tool": "Read",
                  "args": {"path": "{{invoices.file}}"}},
             ]
         }

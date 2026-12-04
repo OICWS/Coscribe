@@ -48,7 +48,7 @@ from tests.environment_helpers import in_environment
 
 from .wire_check import check_event
 
-READ, LOCAL, EXEC, EXTERNAL = "read_file", "delete_file", "run_python_script", "send_email"
+READ, LOCAL, EXEC, EXTERNAL = "Read", "DeleteFile", "run_python_script", "send_email"
 CODE_COMMAND, CODE_CHANGE = "run_code_command", "apply_code_change"
 COMMAND = "run_background_command"
 RISKS = {
@@ -1512,13 +1512,13 @@ class EditRow:
 
 
 EDIT_ROWS: dict[str, EditRow] = {
-    "a_file_write_goes_ahead_unreviewed": EditRow("write_file", False),
-    "a_file_edit_goes_ahead_unreviewed": EditRow("edit_file", False),
+    "a_file_write_goes_ahead_unreviewed": EditRow("Write", False),
+    "a_file_edit_goes_ahead_unreviewed": EditRow("Edit", False),
     "a_document_edit_goes_ahead_unreviewed": EditRow("edit_pptx_text", False, "documents"),
-    "a_delete_is_still_reviewed": EditRow("delete_file", True),
-    "a_move_is_still_reviewed": EditRow("move_file", True),
+    "a_delete_is_still_reviewed": EditRow("DeleteFile", True),
+    "a_move_is_still_reviewed": EditRow("MoveFile", True),
     "another_local_change_is_still_reviewed": EditRow("pause_scheduled_task", True, "tasks"),
-    "a_run_keeps_its_own_tier": EditRow("write_file", False, mode="run"),
+    "a_run_keeps_its_own_tier": EditRow("Write", False, mode="run"),
 }
 
 
@@ -1565,7 +1565,7 @@ def _said(text: str) -> HumanMessage:
 
 ASKED_ROWS: dict[str, AskedRow] = {
     "the_action_and_its_risk": AskedRow(
-        ["delete_file(", '"path": "a.txt"', "Its kind: WRITE_LOCAL"]
+        ["DeleteFile(", '"path": "a.txt"', "Its kind: WRITE_LOCAL"]
     ),
     "a_script_is_exec": AskedRow(["Its kind: EXEC"], tool=EXEC),
     "an_external_action": AskedRow(["Its kind: EXTERNAL"], tool=EXTERNAL),

@@ -9,7 +9,7 @@ references (MIT licence, copyright Hugo He).
 
 ## Workflow
 
-1. **Read the material** the user gave (read_docx / read_xlsx / read_pdf / read_file). Every
+1. **Read the material** the user gave (read_docx / read_xlsx / read_pdf / Read). Every
    number, name and date on a slide comes from it; a figure you compute (a sum, a share) must be
    exact. Never add a year, a version number or a statistic the material does not have: no date
    on the cover or in a footer unless the material gives one. Write a figure with its unit as the
@@ -23,7 +23,7 @@ references (MIT licence, copyright Hugo He).
    one page per two minutes of talk.
 3. **Write the design spec** (section "Design spec" below) into `design.md` in the pages folder,
    after reading the one visual-style file it picks. Every page follows it.
-4. **Write the pages** with write_file into a folder next to the deck, e.g. `q3-review-pages/`,
+4. **Write the pages** with Write into a folder next to the deck, e.g. `q3-review-pages/`,
    named so they sort in order: `01-cover.svg`, `02-agenda.svg`, ... Write every page before the
    first build, and write each one carefully once: every extra round trip costs the user money.
    Speaker notes for a talk deck, or when the user asks for them (讲稿, 演讲者备注): what the
@@ -214,7 +214,7 @@ When the user wants their template's slides themselves changed ("改模板里的
 pick the way by how much changes:
 
 - **A little** (the slides stay; words, numbers, a table's cells, a picture, a chart added):
-  copy_file the template to the new deck's name and edit the copy: read_pptx for what each slide
+  CopyFile the template to the new deck's name and edit the copy: read_pptx for what each slide
   holds, duplicate_pptx_slide / delete_pptx_slide / reorder_pptx_slide for the slides you need,
   edit_pptx_text, edit_pptx_table_cell, replace_pptx_image, add_pptx_chart. These tools add no
   new table, and a table's rows stay as many as the template has.
@@ -338,7 +338,7 @@ the pages folder with run_python_script: a python-pptx picture's `image.blob`, `
 deck's style is built on photographs, search_licensed_images (an English query, orientation
 "landscape") returns openly licensed images; download_image the chosen one into the pages folder.
 Never search_images for a deck: its results carry no licence. When the first message lists a
-design system's pictures (`brand/...`), copy_file its logo into the pages folder and place it with
+design system's pictures (`brand/...`), CopyFile its logo into the pages folder and place it with
 `<image href="logo.svg" x y width height/>` where its note says (a cover, a closing slide, a small
 mark in a corner), never redrawn, recoloured or stretched; the build warns when no page places it. Place a photo with
 `<image href="store.jpg" x y width height preserveAspectRatio="xMidYMid slice"/>` (cropped to

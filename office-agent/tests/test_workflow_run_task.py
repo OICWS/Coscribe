@@ -350,11 +350,11 @@ async def test_the_drafter_is_told_which_tasks_a_step_can_run(tmp_path: Path) ->
     tasks = callable_tasks(store.list_all())
     history = serialize_history_for_ws_lg([
         HumanMessage("Get this month's sales and write them down."),
-        AIMessage(content="", tool_calls=[{"id": "c1", "name": "write_file",
+        AIMessage(content="", tool_calls=[{"id": "c1", "name": "Write",
                                            "args": {"path": "s.txt", "content": "1"}}]),
         ToolMessage('"ok"', tool_call_id="c1"),
     ])  # fmt: skip
-    write = {"id": "write", "title": "Write", "kind": "tool", "tool": "write_file",
+    write = {"id": "write", "title": "Write", "kind": "tool", "tool": "Write",
              "args": {"path": "s.txt", "content": "{{got.sales}}"}}  # fmt: skip
 
     def reply(task: str) -> str:
@@ -363,7 +363,7 @@ async def test_the_drafter_is_told_which_tasks_a_step_can_run(tmp_path: Path) ->
         return json.dumps({"name": "Sales", "workflow": {"inputs": inputs, "steps": steps}})
 
     model = FakeListChatModel(responses=[reply("nope"), reply(called)])
-    draft = await draft_workflow(model, history, {"write_file": write_file}, tasks=tasks)
+    draft = await draft_workflow(model, history, {"Write": write_file}, tasks=tasks)
 
     month = {"name": "month", "label": "Month", "type": "text", "needed": True}
     region = {"name": "region", "label": "", "type": "text", "needed": False}

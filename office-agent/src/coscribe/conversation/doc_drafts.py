@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessageChunk
 from langchain_core.utils.json import parse_partial_json
 
 from ..runtime_lg import unwrap_use_tool_call
+from ..tool_titles import current_tool_name
 from ..tools import WorkspaceScope
 from ..tools.office.doc import read_doc
 from .events import EventSink
@@ -22,7 +23,7 @@ from .events import EventSink
 logger = logging.getLogger(__name__)
 
 _MAX_SOURCE = 128_000
-_DOC_TOOLS = {"write_file", "edit_file", "edit_file_batch"}
+_DOC_TOOLS = {"Write", "Edit", "MultiEdit"}
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
@@ -56,14 +57,14 @@ def _arguments(chunk: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
 
 
 def _candidate(name: str, args: dict[str, Any], raw: str, base: str | None) -> str | None:
-    if name == "write_file":
+    if name == "Write":
         value = args.get("content")
         if base is not None and args.get("overwrite") is False:
             return None
         return value if isinstance(value, str) else None
     if base is None:
         return None
-    if name == "edit_file_batch":
+    if name == "MultiEdit":
         batch = args.get("edits")
         if not isinstance(batch, str):
             return None
@@ -125,6 +126,8 @@ class DocDrafts:
         for call in message.tool_call_chunks:
             call_id = call.get("id")
             name, args, raw = _arguments(dict(call))
+            # The stream comes before the reply's old ids are renamed (decision 0063).
+            name = current_tool_name(name)
             path = args.get("path")
             if not call_id or name not in _DOC_TOOLS or not isinstance(path, str):
                 continue

@@ -25,9 +25,7 @@ def _as_the_evaluation_runs(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _answer(text: str = "", tools: int = 0) -> AIMessage:
-    calls = [
-        {"name": "read_file", "args": {"path": f"{n}.txt"}, "id": f"c{n}"} for n in range(tools)
-    ]
+    calls = [{"name": "Read", "args": {"path": f"{n}.txt"}, "id": f"c{n}"} for n in range(tools)]
     return AIMessage(content=text, tool_calls=calls)
 
 
@@ -165,12 +163,12 @@ def test_a_saved_tape_names_no_folder_of_the_run_that_made_it(tmp_path: Path) ->
         "agent",
         AIMessage(
             content=f"Saved to {workspace / 'out.txt'}",
-            tool_calls=[{"name": "write_file", "args": {"path": str(root / "x")}, "id": "c1"}],
+            tool_calls=[{"name": "Write", "args": {"path": str(root / "x")}, "id": "c1"}],
             usage_metadata={"input_tokens": 5, "output_tokens": 2, "total_tokens": 7},
             response_metadata={"model_provider": "openai"},
         ),
     )
-    tape.calls = [["write_file"]]
+    tape.calls = [["Write"]]
     file = tmp_path / "tape.json"
 
     tape.save(file, workspace, root)
@@ -183,7 +181,7 @@ def test_a_saved_tape_names_no_folder_of_the_run_that_made_it(tmp_path: Path) ->
     assert answer.tool_calls[0]["args"] == {"path": str(other / "x")}
     assert answer.usage_metadata == {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
     assert (loaded.window, loaded.provider, loaded.effort) == (1000, "openai", "low")
-    assert loaded.calls == [["write_file"]]
+    assert loaded.calls == [["Write"]]
 
 
 def test_the_agent_is_told_from_a_side_job_by_how_many_tools_it_is_given() -> None:

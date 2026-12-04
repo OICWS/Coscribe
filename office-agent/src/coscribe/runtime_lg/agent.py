@@ -137,7 +137,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     directly: `if isinstance(e, ToolInvocationError): return e.message;
     raise e`). Every built-in coscribe tool raises a plain `ValueError`
     for exactly this kind of expected, retryable failure (a missing file, a
-    bad argument) -- `tools/files.py`'s `read_file` raising `ValueError(f"File
+    bad argument) -- `tools/files.py`'s `Read` raising `ValueError(f"File
     does not exist: {path}")` is a completely ordinary code path there, not
     a crash. Under runtime_lg, before this fix, that `ValueError` propagated
     all the way out of `agent.astream()`/`.ainvoke()`, hit
@@ -145,7 +145,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     and ended the turn immediately with a bare `{"type": "error", ...}` WS
     message -- no `agent_message`, no `tasks_changed`, nothing further, which
     looks exactly like the turn hanging forever from the user's side. Live-
-    reported: `read_file("sap_login.md")` on a file that doesn't exist
+    reported: `Read("sap_login.md")` on a file that doesn't exist
     stopped a turn dead, mid-task.
 
     Fixed here as `wrap_tool_call`/`awrap_tool_call` middleware (LangChain's

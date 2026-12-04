@@ -1013,6 +1013,40 @@ def test_secrets_api_never_returns_a_value_and_refuses_without_a_keychain_lg(
     assert missing.status_code == 404
 
 
+def test_a_login_is_saved_with_its_user_name_and_never_shows_its_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    kept: dict[str, str] = {}
+
+    class _Keychain:
+        errors = keyring.errors
+
+        def set_password(self, service: str, ref: str, value: str) -> None:
+            kept[ref] = value
+
+        def get_password(self, service: str, ref: str) -> str | None:
+            return kept.get(ref)
+
+        def delete_password(self, service: str, ref: str) -> None:
+            kept.pop(ref, None)
+
+    monkeypatch.setattr(secrets_module, "keyring", _Keychain())
+    monkeypatch.setattr(secrets_module, "keychain_backend_usable", lambda: True)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        saved = client.put(
+            "/api/secrets/OA_LOGIN",
+            json={"value": "pass-word-1", "hosts": ["oa.example.com"], "username": "collins"},
+        )
+        listed = client.get("/api/secrets")
+
+    assert saved.json()["username"] == "collins"
+    assert listed.json()["secrets"][0]["username"] == "collins"
+    assert "pass-word-1" not in saved.text + listed.text
+    assert kept == {"secret:OA_LOGIN": "pass-word-1"}
+
+
 def test_coscribe_s_own_python_downloads_only_when_asked_and_is_then_chosen(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -170,7 +170,7 @@ class FileToolkit:
         decoded = _decode_text(file_path.read_bytes())
         if decoded is None:
             raise ValueError(
-                f"{path} is not a text file, so read_file can't show it. "
+                f"{path} is not a text file, so Read can't show it. "
                 "Use read_docx, read_xlsx, read_pptx or read_pdf for an Office/PDF file."
             )
         content, encoding = decoded
@@ -254,7 +254,7 @@ class FileToolkit:
                 old_content = file_path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 # The file being replaced isn't UTF-8 text (e.g. a stray
-                # binary at this path) -- write_file itself only ever
+                # binary at this path) -- Write itself only ever
                 # produces UTF-8 text, so there's no meaningful line diff
                 # against it; treat the whole new content as added rather
                 # than failing a write that would have succeeded before
@@ -317,7 +317,7 @@ class FileToolkit:
 
     @locked_by_path
     def edit_file_batch(self, path: str, edits: str) -> dict[str, object]:
-        """Apply several edit_file-style (old_text, new_text) edits to one
+        """Apply several Edit-style (old_text, new_text) edits to one
         file in a single call -- ROADMAP.md's Phase 7 item 4. `edits` is
         one string, alternating old_text/new_text chunks separated by a
         line containing only `---` (the exact same delimiter convention
@@ -339,12 +339,12 @@ class FileToolkit:
         chunk just introduced), but nothing is written to disk until
         every edit has been validated -- one bad edit anywhere in the
         batch leaves the file completely untouched, same "raise, don't
-        silently do nothing" discipline as edit_file itself.
+        silently do nothing" discipline as Edit itself.
 
-        Deliberately simpler than edit_file in one way: no per-edit
+        Deliberately simpler than Edit in one way: no per-edit
         replace_all -- every old_text chunk must already be unique in the
         file at the point it's applied. If one specific change genuinely
-        needs replace_all, make that one change with a separate edit_file
+        needs replace_all, make that one change with a separate Edit
         call instead."""
         chunks = [chunk for chunk in edits.split("\n---\n") if chunk.strip()]
         if len(chunks) < 2:
@@ -381,7 +381,7 @@ class FileToolkit:
                 raise ValueError(
                     f"edit {index}'s old_text appears {occurrences} times in {path} -- "
                     "ambiguous which one to replace. Include more surrounding context to "
-                    "make it unique, or make this one change with a separate edit_file "
+                    "make it unique, or make this one change with a separate Edit "
                     "call using replace_all=True."
                 )
             content = content.replace(old_text, new_text)
@@ -403,7 +403,7 @@ class FileToolkit:
             raise ValueError(f"File does not exist: {path}")
         if file_path.is_dir():
             raise ValueError(
-                f"Path is a directory: {path} -- delete_file only removes a single "
+                f"Path is a directory: {path} -- DeleteFile only removes a single "
                 "file; use run_python_script for a whole directory."
             )
         # Loaded on first use: only a delete needs it.
@@ -442,7 +442,7 @@ class FileToolkit:
                 # which behavior was meant.
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
-                    "-- move_file won't merge into or replace an existing "
+                    "-- MoveFile won't merge into or replace an existing "
                     "directory; use run_python_script for that."
                 )
             if not overwrite:
@@ -462,7 +462,7 @@ class FileToolkit:
     def copy_file(
         self, source: str, destination: str, overwrite: bool = False
     ) -> dict[str, object]:
-        """Copy one file under the workspace, byte-for-byte (unlike write_file's
+        """Copy one file under the workspace, byte-for-byte (unlike Write's
         UTF-8-text-only shape, this works for binary files too -- images,
         pdfs, any format). Directories are rejected -- use run_python_script
         (shutil.copytree) for a whole directory."""
@@ -472,7 +472,7 @@ class FileToolkit:
             raise ValueError(f"Source does not exist: {source}")
         if source_path.is_dir():
             raise ValueError(
-                f"Source is a directory: {source} -- copy_file only copies a "
+                f"Source is a directory: {source} -- CopyFile only copies a "
                 "single file; use run_python_script for a whole directory."
             )
         if dest_path.exists() and not overwrite:
@@ -483,6 +483,9 @@ class FileToolkit:
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
         }
+
+
+_Named = list[tuple[Callable[..., Any], str]]
 
 
 def build_file_tools(
@@ -545,7 +548,7 @@ def build_file_tools(
         """
         text = toolkit.read_file(path=path, head=head, tail=tail, start_line=start_line)
         if head is None and tail is None and start_line == 1:
-            hint = "read the next part with read_file(path, start_line=<line>, head=<lines>)"
+            hint = "read the next part with Read(path, start_line=<line>, head=<lines>)"
         else:
             hint = "ask for fewer lines with head"
         return cap_read_output(text, hint)
@@ -554,7 +557,7 @@ def build_file_tools(
         """Metadata for one file or directory under the workspace (or a
         configured extra-readable/extra-writable directory) -- its size and
         last-modified time, without reading its contents. Useful before
-        read_file on a file that might be large, or to tell which of a few
+        Read on a file that might be large, or to tell which of a few
         candidate files is newest.
 
         Args:
@@ -576,7 +579,7 @@ def build_file_tools(
         Returns `{"matches": [...], "truncated": bool}`, each match
         `{"path", "line", "text"}` (the whole matching line, not just the
         matched span). Stops scanning as soon as it finds 100 matches, for
-        the same reason `list_files` caps at 200 -- don't assume `matches`
+        the same reason `Glob` caps at 200 -- don't assume `matches`
         is a complete result when `truncated` is true; if `truncated` is
         true, `matches`'s real total count is unknown (the search stopped
         early), not necessarily 100. Narrow `path`/`pattern` and call again
@@ -586,7 +589,7 @@ def build_file_tools(
         underlying regex error rather than matching nothing silently.
         Case-insensitive matching is `(?i)` at the start of `query` (plain
         Python `re` syntax), not a separate flag. This tool only finds
-        matches -- to change what it finds, follow up with `edit_file`
+        matches -- to change what it finds, follow up with `Edit`
         (exact-text replace) or, for a bulk regex-based rewrite across many
         matches, `run_python_script` (`re.sub`).
 
@@ -620,7 +623,7 @@ def build_file_tools(
     ) -> dict[str, object]:
         """Replace an exact substring in a text file under the workspace (or
         a configured extra-writable directory), without rewriting the rest
-        of the file -- the tool to reach for instead of read_file + write_file
+        of the file -- the tool to reach for instead of Read + Write
         when only part of a file needs to change, especially a large one
         where resending the whole thing wastes context.
 
@@ -632,7 +635,7 @@ def build_file_tools(
         too, rather than silently doing nothing.
 
         Making several separate changes to the same file? Call
-        edit_file_batch instead of several edit_file calls in a row -- one
+        MultiEdit instead of several Edit calls in a row -- one
         atomic write instead of several round trips.
 
         Args:
@@ -648,12 +651,12 @@ def build_file_tools(
         )
 
     def edit_file_batch(path: str, edits: str) -> dict[str, object]:
-        """Apply several edit_file-style changes to one file in a single
-        call, instead of several separate edit_file calls -- one atomic
+        """Apply several Edit-style changes to one file in a single
+        call, instead of several separate Edit calls -- one atomic
         write, and each edit can build on the text an earlier one in the
         same batch just introduced. Nothing is written to disk until every
         edit has been validated; one bad edit anywhere in the batch leaves
-        the file completely untouched, same as edit_file's own "raise,
+        the file completely untouched, same as Edit's own "raise,
         don't silently do nothing" behavior.
 
         `edits` is one string: alternating old_text/new_text chunks, each
@@ -663,10 +666,10 @@ def build_file_tools(
         "first old text\n---\nfirst new text\n---\nsecond old text\n---\nsecond new text".
         Each old_text chunk must match exactly and be unique in the file
         at the point that edit applies (checked against the result of any
-        earlier edits in this same batch). Unlike edit_file, there's no
+        earlier edits in this same batch). Unlike Edit, there's no
         per-edit `replace_all` -- if one specific change genuinely needs
         to replace every occurrence, make that one change with a separate
-        edit_file call instead.
+        Edit call instead.
 
         Args:
             path: file to edit, relative to the workspace root (or an
@@ -707,7 +710,7 @@ def build_file_tools(
 
     def copy_file(source: str, destination: str, overwrite: bool = False) -> dict[str, object]:
         """Copy one file under the workspace (or a configured extra-writable
-        directory), byte-for-byte -- unlike write_file/read_file's UTF-8-
+        directory), byte-for-byte -- unlike Write/Read's UTF-8-
         text-only shape, this works for binary files too (images, pdfs, any
         format). Directories are rejected -- reach for run_python_script
         (shutil.copytree) for a whole directory.
@@ -720,15 +723,15 @@ def build_file_tools(
         """
         return toolkit.copy_file(source=source, destination=destination, overwrite=overwrite)
 
+    reads: _Named = [(list_files, "Glob"), (read_file, "Read")]
+    reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
+    writes: _Named = [(write_file, "Write"), (edit_file, "Edit"), (edit_file_batch, "MultiEdit")]
+    writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
     return [
-        tool_metadata(list_files, risk_category="READ", category="filesystem"),
-        tool_metadata(read_file, risk_category="READ", category="filesystem"),
-        tool_metadata(get_file_info, risk_category="READ", category="filesystem"),
-        tool_metadata(search_files, risk_category="READ", category="filesystem"),
-        tool_metadata(write_file, risk_category="WRITE_LOCAL", category="filesystem"),
-        tool_metadata(edit_file, risk_category="WRITE_LOCAL", category="filesystem"),
-        tool_metadata(edit_file_batch, risk_category="WRITE_LOCAL", category="filesystem"),
-        tool_metadata(delete_file, risk_category="WRITE_LOCAL", category="filesystem"),
-        tool_metadata(move_file, risk_category="WRITE_LOCAL", category="filesystem"),
-        tool_metadata(copy_file, risk_category="WRITE_LOCAL", category="filesystem"),
-    ] + [build_office_search_tool(toolkit._scope)]
+        *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),
+        *(
+            tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
+            for f, n in writes
+        ),
+        build_office_search_tool(toolkit._scope),
+    ]

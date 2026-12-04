@@ -32,6 +32,7 @@ from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor, tool_metadata
+from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
@@ -475,7 +476,7 @@ wrong, or riskier than necessary? If you were given a file path, read it \
 yourself with your own tools rather than trusting the summary alone -- the \
 summary is what the acting agent believes it did, not independent \
 confirmation. Paths are relative to the workspace root; if one doesn't \
-open, call list_files to find the real name instead of guessing, and if \
+open, call Glob to find the real name instead of guessing, and if \
 the file truly isn't there say so as your first finding -- never review \
 a file you could not read. You have a handful of tool calls: read the file \
 once, look at any image, then answer -- don't keep digging for more. \
@@ -502,9 +503,9 @@ derived from logged values (a share, a difference, a sum) counts as backed.
 # The file tools a reviewer may use on top of the documents tools. Without
 # a way to look at the folder it guessed names from the summary and then
 # "reviewed" files that were never written.
-# search_files stays out: on an office file it matches nothing, and the
+# Grep stays out: on an office file it matches nothing, and the
 # reviewer burned a dozen calls grepping a docx.
-_REVIEWER_FILE_TOOLS = frozenset({"list_files", "read_file", "get_file_info"})
+_REVIEWER_FILE_TOOLS = frozenset({"Glob", "Read", "FileInfo"})
 
 
 def select_reviewer_tools(
@@ -568,12 +569,13 @@ def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
 # What the work observed: script output and what was read or searched.
 # Bookkeeping tools (tasks, tool search, skills) show nothing about the data.
 _EVIDENCE_EXCLUDED = frozenset({"search_tools", "use_tool", "read_skill_file"})
-_EVIDENCE_EXTRA = frozenset({"list_files", "get_file_info", "web_search", "read_web_page"})
+_EVIDENCE_EXTRA = frozenset({"Glob", "Grep", "Read", "FileInfo", "web_search", "read_web_page"})
 _EVIDENCE_CHARS = 24_000
 _EVIDENCE_MIN_ENTRY_CHARS = 300
 
 
 def _is_evidence(name: str) -> bool:
+    name = current_tool_name(name)
     if name in _EVIDENCE_EXCLUDED:
         return False
     return name in _EVIDENCE_EXTRA or name.startswith(("read_", "search_", "run_"))

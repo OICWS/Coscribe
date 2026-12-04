@@ -48,8 +48,8 @@ def test_a_held_tool_keeps_the_name_signature_docstring_and_metadata(tmp_path: P
 
 def test_with_both_switches_on_files_and_artifacts_are_written(tmp_path: Path) -> None:
     tools, workspace, _ = _tools(tmp_path)
-    tools["write_file"](path="notes.txt", content="x")  # type: ignore[operator]
-    tools["write_file"](path="plan.md", content=DOC)  # type: ignore[operator]
+    tools["Write"](path="notes.txt", content="x")  # type: ignore[operator]
+    tools["Write"](path="plan.md", content=DOC)  # type: ignore[operator]
     assert (workspace / "notes.txt").read_text() == "x"
     assert (workspace / "plan.md").is_file()
 
@@ -62,24 +62,24 @@ def test_with_files_off_nothing_is_written_changed_or_deleted_and_reading_still_
     Capabilities(state).set("files", False)
 
     with pytest.raises(TurnedOff, match="Settings › Capabilities"):
-        tools["write_file"](path="new.txt", content="x")  # type: ignore[operator]
+        tools["Write"](path="new.txt", content="x")  # type: ignore[operator]
     with pytest.raises(TurnedOff):
-        tools["edit_file"](path="kept.txt", old_text="before", new_text="after")  # type: ignore[operator]
+        tools["Edit"](path="kept.txt", old_text="before", new_text="after")  # type: ignore[operator]
     with pytest.raises(TurnedOff):
-        tools["delete_file"](path="kept.txt")  # type: ignore[operator]
+        tools["DeleteFile"](path="kept.txt")  # type: ignore[operator]
 
     assert not (workspace / "new.txt").exists()
     assert (workspace / "kept.txt").read_text(encoding="utf-8") == "before"
-    assert "before" in str(tools["read_file"](path="kept.txt"))  # type: ignore[operator]
+    assert "before" in str(tools["Read"](path="kept.txt"))  # type: ignore[operator]
 
 
 def test_a_switch_turned_back_on_applies_to_the_same_tools(tmp_path: Path) -> None:
     tools, workspace, state = _tools(tmp_path)
     Capabilities(state).set("files", False)
     with pytest.raises(TurnedOff):
-        tools["write_file"](path="a.txt", content="x")  # type: ignore[operator]
+        tools["Write"](path="a.txt", content="x")  # type: ignore[operator]
     Capabilities(state).set("files", True)
-    tools["write_file"](path="a.txt", content="x")  # type: ignore[operator]
+    tools["Write"](path="a.txt", content="x")  # type: ignore[operator]
     assert (workspace / "a.txt").is_file()
 
 
@@ -97,7 +97,7 @@ def test_with_artifacts_off_a_new_doc_design_or_dashboard_is_not_made(
     tools, workspace, state = _tools(tmp_path)
     Capabilities(state).set("artifacts", False)
     with pytest.raises(TurnedOff, match=f"this {kind} was not made"):
-        tools["write_file"](path=path, content=content)  # type: ignore[operator]
+        tools["Write"](path=path, content=content)  # type: ignore[operator]
     assert not (workspace / path).exists()
 
 
@@ -105,12 +105,12 @@ def test_with_artifacts_off_plain_files_are_written_and_an_existing_artifact_can
     tmp_path: Path,
 ) -> None:
     tools, workspace, state = _tools(tmp_path)
-    tools["write_file"](path="plan.md", content=DOC)  # type: ignore[operator]
+    tools["Write"](path="plan.md", content=DOC)  # type: ignore[operator]
     Capabilities(state).set("artifacts", False)
 
-    tools["write_file"](path="notes.md", content="# Notes\n")  # type: ignore[operator]
-    tools["write_file"](path="page.html", content="<html><body>hi</body></html>")  # type: ignore[operator]
-    tools["write_file"](path="plan.md", content=DOC + "\nMore.\n")  # type: ignore[operator]
+    tools["Write"](path="notes.md", content="# Notes\n")  # type: ignore[operator]
+    tools["Write"](path="page.html", content="<html><body>hi</body></html>")  # type: ignore[operator]
+    tools["Write"](path="plan.md", content=DOC + "\nMore.\n")  # type: ignore[operator]
 
     assert (workspace / "notes.md").is_file() and (workspace / "page.html").is_file()
     assert "More." in (workspace / "plan.md").read_text(encoding="utf-8")

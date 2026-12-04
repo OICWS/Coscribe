@@ -53,9 +53,9 @@ _FOUND = [
     ("execute code", "run_python_script"),
     ("javascript", "run_node_script"),
     ("shell command", "run_background_command"),
-    ("delete file", "delete_file"),
-    ("rename file", "move_file"),
-    ("remove file", "delete_file"),
+    ("delete file", "DeleteFile"),
+    ("rename file", "MoveFile"),
+    ("remove file", "DeleteFile"),
     ("schedule", "create_scheduled_task"),
     ("recurring task every morning", "create_scheduled_task"),
     ("reminder", "sleep_until"),
@@ -95,9 +95,9 @@ _FOUND = [
     ("node", "run_node_script"),
     ("data analysis script", "run_python_script"),
     ("long running command", "run_background_command"),
-    ("copy a file", "copy_file"),
-    ("move files into folder", "move_file"),
-    ("batch edit", "edit_file_batch"),
+    ("copy a file", "CopyFile"),
+    ("move files into folder", "MoveFile"),
+    ("batch edit", "MultiEdit"),
     ("every monday", "create_scheduled_task"),
     ("pause schedule", "pause_scheduled_task"),
     ("background agent", "spawn_agent_background"),
@@ -161,6 +161,23 @@ def test_every_hidden_tool_comes_back_first_and_in_full_by_its_name(
     # The ranking holds for every name; one real search checks that first means in full.
     first = json.loads(build_search_tools_tool(hidden)(entries[0].name))[0]
     assert "parameters" in first
+
+
+# A renamed tool (decision 0063) leads for its own words, as its old id did.
+_FIRST = [
+    ("delete", "DeleteFile"),
+    ("delete file", "DeleteFile"),
+    ("move file", "MoveFile"),
+    ("copy file", "CopyFile"),
+    ("batch edit", "MultiEdit"),
+]
+
+
+@pytest.mark.parametrize(("query", "tool"), _FIRST, ids=[query for query, _ in _FIRST])
+def test_a_renamed_tool_comes_first_for_its_own_words(
+    search: Callable[[str], list[str]], query: str, tool: str
+) -> None:
+    assert search(query)[0] == tool, search(query)
 
 
 @pytest.mark.parametrize(("query", "tool"), _NOT_FOUND, ids=[query for query, _ in _NOT_FOUND])

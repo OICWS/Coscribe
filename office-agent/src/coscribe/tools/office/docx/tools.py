@@ -583,7 +583,7 @@ def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         return (
             cap_read_output(
                 toolkit.read_docx(path=path, view=view),
-                "search_files or a script (python-docx) reaches the rest without reading it all",
+                "Grep or a script (python-docx) reaches the rest without reading it all",
             )
             + _SCOPE_NOTE
         )

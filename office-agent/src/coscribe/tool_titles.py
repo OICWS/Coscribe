@@ -21,17 +21,17 @@ from __future__ import annotations
 
 TOOL_TITLES: dict[str, str] = {
     # Files and folders
-    "list_files": "Glob",
-    "search_files": "Grep",
+    "Glob": "Glob",
+    "Grep": "Grep",
     "search_documents": "SearchDocuments",
-    "read_file": "Read",
-    "write_file": "Write",
-    "edit_file": "Edit",
-    "edit_file_batch": "MultiEdit",
-    "copy_file": "CopyFile",
-    "move_file": "MoveFile",
-    "delete_file": "DeleteFile",
-    "get_file_info": "FileInfo",
+    "Read": "Read",
+    "Write": "Write",
+    "Edit": "Edit",
+    "MultiEdit": "MultiEdit",
+    "CopyFile": "CopyFile",
+    "MoveFile": "MoveFile",
+    "DeleteFile": "DeleteFile",
+    "FileInfo": "FileInfo",
     "convert_office_file": "ConvertFile",
     "request_folder_access": "RequestFolderAccess",
     "list_artifacts": "ListArtifacts",
@@ -200,7 +200,18 @@ TOOL_TITLES: dict[str, str] = {
 
 # Old id -> the id the tool has now. An entry is never removed: a name stored before the rename
 # still has to reach the tool.
-RENAMED: dict[str, str] = {}
+RENAMED: dict[str, str] = {
+    "list_files": "Glob",
+    "search_files": "Grep",
+    "read_file": "Read",
+    "write_file": "Write",
+    "edit_file": "Edit",
+    "edit_file_batch": "MultiEdit",
+    "copy_file": "CopyFile",
+    "move_file": "MoveFile",
+    "delete_file": "DeleteFile",
+    "get_file_info": "FileInfo",
+}
 
 
 def current_tool_name(name: str) -> str:

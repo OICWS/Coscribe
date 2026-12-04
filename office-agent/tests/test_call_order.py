@@ -109,7 +109,7 @@ def _request(call_id: str, name: str, calls: list[dict[str, Any]]) -> SimpleName
 async def test_other_tools_of_the_answer_do_not_wait() -> None:
     calls = [
         {"name": "task_create", "args": {}, "id": "a"},
-        {"name": "read_file", "args": {}, "id": "b"},
+        {"name": "Read", "args": {}, "id": "b"},
     ]
     order = CallOrderMiddleware()
     held = asyncio.Event()
@@ -122,7 +122,7 @@ async def test_other_tools_of_the_answer_do_not_wait() -> None:
         return "read"
 
     first = asyncio.create_task(order.awrap_tool_call(_request("a", "task_create", calls), slow))
-    assert await order.awrap_tool_call(_request("b", "read_file", calls), fast) == "read"
+    assert await order.awrap_tool_call(_request("b", "Read", calls), fast) == "read"
     held.set()
     assert await first == "created"
 

@@ -24,7 +24,7 @@ from .test_workflow_engine import Harness, _files_harness
 
 
 def _tool(step_id: str, save_as: str, path: str = "x.txt") -> dict[str, Any]:
-    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "read_file",
+    return {"id": step_id, "kind": "tool", "title": step_id.title(), "tool": "Read",
             "args": {"path": path}, "save_as": save_as}  # fmt: skip
 
 
@@ -185,7 +185,7 @@ def test_a_choice_takes_the_first_path_its_value_equals_ignoring_case() -> None:
 
 
 def test_a_name_every_path_of_a_choice_makes_is_read_after_it() -> None:
-    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "write_file",
+    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
              "args": {"path": "out.txt", "content": "{{text}}"}}  # fmt: skip
     parse_workflow(_with_choice(after))
 
@@ -211,7 +211,7 @@ def test_a_problem_inside_a_choice_path_names_its_step_number() -> None:
 
 
 async def test_a_choice_runs_the_path_for_its_value(tmp_path: Path) -> None:
-    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "write_file",
+    after = {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
              "args": {"path": "out.txt", "content": "{{text}}"}}  # fmt: skip
     workflow = parse_workflow(_with_choice(after))
     h, files = _files_harness(tmp_path)
@@ -261,7 +261,7 @@ async def test_a_branch_on_any_condition_and_an_approval_only_when_they_hold(
     has_b = {"left": {"ref": "files.1.path"}, "op": "eq", "right": {"value": "b.txt"}}
     workflow = parse_workflow({
         "steps": [
-            {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files", "args": {},
+            {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob", "args": {},
              "save_as": "files"},
             {"id": "big", "kind": "branch", "title": "Big?", "conditions": [many, has_b],
              "match": "any", "then": [_tool("yes", "text", "yes.txt")],
@@ -302,7 +302,7 @@ async def test_a_loop_stops_after_the_pass_its_until_holds_and_keeps_what_it_col
     found = {"left": {"ref": "text"}, "op": "contains", "right": {"value": "b.txt"}}
     workflow = parse_workflow({
         "steps": [
-            {"id": "ls", "kind": "tool", "title": "List", "tool": "list_files", "args": {},
+            {"id": "ls", "kind": "tool", "title": "List", "tool": "Glob", "args": {},
              "save_as": "files"},
             {"id": "each", "kind": "loop", "title": "Each", "over": "files", "item": "file",
              "collect": "text", "save_as": "texts", "until": [found],

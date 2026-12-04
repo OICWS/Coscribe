@@ -8,7 +8,7 @@ const workflow = {
   inputs: [],
   steps: [
     { kind: "llm", id: "draft", title: "Draft", prompt: "", fields: [] },
-    { kind: "tool", id: "read", title: "Read", tool: "read_file", args: {} },
+    { kind: "tool", id: "read", title: "Read", tool: "Read", args: {} },
     { kind: "llm", id: "brief", title: "Brief", prompt: "", fields: [] },
   ],
 } as unknown as Workflow;

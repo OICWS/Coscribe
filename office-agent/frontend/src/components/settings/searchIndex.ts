@@ -30,6 +30,8 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "general", label: "Proxy", keywords: "network internet address do not use for bypass user name password" },
   { category: "workspace", label: "Workspaces", keywords: "folder environment internet access new edit sites allowed browser websites" },
   { category: "workspace", label: "Allowed folders", keywords: "directory read write" },
+  { category: "browser", label: "Browsing data", keywords: "clear cookies sign out cache site data" },
+  { category: "browser", label: "Saved logins", keywords: "password manager sign in autofill account" },
   { category: "capabilities", label: "Create and edit files", keywords: "write read only word excel powerpoint pdf" },
   { category: "capabilities", label: "Artifacts", keywords: "docs design dashboard panel" },
   { category: "capabilities", label: "Run scripts", keywords: "python sandbox isolation" },

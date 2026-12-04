@@ -8,7 +8,7 @@ describe("ruleSentence", () => {
     expect(ruleSentence("run_background_command(npm test)")).toBe("Run “npm test”");
     expect(ruleSentence("github_delete_*")).toBe("Any Github delete action");
     expect(ruleSentence("fetch_*")).toBe("Any fetch action");
-    expect(ruleSentence("read_file")).toBe("Read");
+    expect(ruleSentence("Read")).toBe("Read");
   });
 
   it("leaves what it can't say better as written", () => {

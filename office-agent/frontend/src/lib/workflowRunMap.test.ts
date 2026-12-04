@@ -7,7 +7,7 @@ const workflow: Workflow = {
   version: 1,
   inputs: [],
   steps: [
-    { kind: "tool", id: "list", title: "List", tool: "list_files", args: {}, save_as: "files" },
+    { kind: "tool", id: "list", title: "List", tool: "Glob", args: {}, save_as: "files" },
     {
       kind: "loop",
       id: "each",
@@ -21,7 +21,7 @@ const workflow: Workflow = {
           id: "big",
           title: "Big?",
           condition: { left: { ref: "file" }, op: "not_empty", right: null },
-          then: [{ kind: "tool", id: "read", title: "Read", tool: "read_file", args: {} }],
+          then: [{ kind: "tool", id: "read", title: "Read", tool: "Read", args: {} }],
           otherwise: [{ kind: "approval", id: "ask", title: "Ask", message: "" }],
         },
       ],
@@ -31,8 +31,8 @@ const workflow: Workflow = {
       id: "any",
       title: "Any?",
       condition: { left: { ref: "files" }, op: "not_empty", right: null },
-      then: [{ kind: "tool", id: "sum", title: "Sum", tool: "read_file", args: {} }],
-      otherwise: [{ kind: "tool", id: "none", title: "None", tool: "read_file", args: {} }],
+      then: [{ kind: "tool", id: "sum", title: "Sum", tool: "Read", args: {} }],
+      otherwise: [{ kind: "tool", id: "none", title: "None", tool: "Read", args: {} }],
     },
   ],
 } as unknown as Workflow;
@@ -155,7 +155,7 @@ it("tracks simultaneous active steps and branch decisions inside parallel lanes"
   const nested = {
     version: 1, inputs: [], steps: [{ kind: "parallel", id: "p", title: "Parallel", lanes: [
       { label: "One", steps: [workflow.steps[2]] },
-      { label: "Two", steps: [{ kind: "tool", id: "other", title: "Other", tool: "read_file", args: {} }] },
+      { label: "Two", steps: [{ kind: "tool", id: "other", title: "Other", tool: "Read", args: {} }] },
     ] }],
   } as unknown as Workflow;
   const states = runMap(nested, run("running", [record("p", "running"), record("any", "done", [], { arm: "then" }), record("sum", "running"), record("other", "running")]));

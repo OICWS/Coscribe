@@ -23,7 +23,7 @@ def _costs(message: AIMessage, tokens: int = 600) -> AIMessage:
 
 
 def _read() -> AIMessage:
-    return _costs(_calls(("read_file", {"path": "in.txt"})))
+    return _costs(_calls(("Read", {"path": "in.txt"})))
 
 
 def _run(env: Env, steps: list[dict[str, Any]], step_tokens: int = 1000, **ctx: Any) -> WorkflowRun:
@@ -82,7 +82,7 @@ async def test_stop_ends_the_step_as_a_persons_no(tmp_path: Path) -> None:
 
 
 async def test_an_answer_is_never_taken_for_another_pause_in_the_step(tmp_path: Path) -> None:
-    write = _costs(_calls(("write_file", {"path": "out.txt", "content": "x"})))
+    write = _costs(_calls(("Write", {"path": "out.txt", "content": "x"})))
     env = Env(tmp_path, [_read(), _read(), write, _costs(_says("Wrote it."))])
     run = _run(env, [_agent(autonomy="high")])
 
@@ -90,7 +90,7 @@ async def test_an_answer_is_never_taken_for_another_pause_in_the_step(tmp_path: 
     call = await run.answer(True)
 
     assert call.status == "waiting"
-    assert call.request is not None and call.request["pending"]["tool"] == "write_file"
+    assert call.request is not None and call.request["pending"]["tool"] == "Write"
     done = await run.answer(True)
     assert done.status == "completed"
     assert env.ran == ["read in.txt", "read in.txt", "write out.txt"]
@@ -98,7 +98,7 @@ async def test_an_answer_is_never_taken_for_another_pause_in_the_step(tmp_path: 
 
 
 async def test_a_call_answered_before_the_question_is_not_asked_again(tmp_path: Path) -> None:
-    write = _costs(_calls(("write_file", {"path": "out.txt", "content": "x"})))
+    write = _costs(_calls(("Write", {"path": "out.txt", "content": "x"})))
     env = Env(tmp_path, [write, _read(), _costs(_says("Done."))])
     run = _run(env, [_agent(autonomy="high")])
 

@@ -194,11 +194,11 @@ function toolSentence(tool: string, args: Record<string, unknown>, inputs: Workf
       return tabsSentence(args) ?? toolLabel(tool);
     case "browser_snapshot":
       return Array.isArray(args.tab_ids) ? `Reads ${pages(args.tab_ids.length)} at once` : toolLabel(tool);
-    case "read_file":
+    case "Read":
       return `Reads ${value("path")}`;
-    case "write_file":
+    case "Write":
       return `Saves ${value("path")}`;
-    case "list_files":
+    case "Glob":
       return `Lists the files in ${value("path")}`;
     default:
       return toolLabel(tool);
@@ -295,12 +295,15 @@ export function plainDetail(
   }
 }
 
+// A file tool's id in Claude Code's style (decision 0063).
+const FILE_TOOL = /^(Read|Write|Edit|MultiEdit|Glob|Grep)$|(File|Document|Spreadsheet|Presentation|Pdf)/;
+
 /** What kind of thing a step is, in a word or two. */
 export function plainKind(step: WorkflowStep): string {
   switch (step.kind) {
     case "tool":
       if (step.tool.startsWith("browser_")) return "Website";
-      if (/(file|xlsx|docx|pptx|pdf)/.test(step.tool)) return "File";
+      if (/(file|xlsx|docx|pptx|pdf)/.test(step.tool) || FILE_TOOL.test(step.tool)) return "File";
       return "Action";
     case "script":
       return "Program";

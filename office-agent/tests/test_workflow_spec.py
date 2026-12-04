@@ -197,7 +197,7 @@ def test_a_saved_workflow_loads_back_unchanged() -> None:
 
 def _tool(step_id: str, save_as: str | None = None, **args: Any) -> dict[str, Any]:
     return {
-        "id": step_id, "kind": "tool", "title": step_id.title(), "tool": "read_file",
+        "id": step_id, "kind": "tool", "title": step_id.title(), "tool": "Read",
         "args": args, "save_as": save_as,
     }  # fmt: skip
 
@@ -663,7 +663,7 @@ def test_an_agent_step_parses_in_a_version_2_workflow() -> None:
             "steps": [
                 _agent(
                     goal="Sort {{inbox}}",
-                    tools=["read_file", "write_file"],
+                    tools=["Read", "Write"],
                     folders=["D:\\mail"],
                     fields=[{"name": "urgent", "type": "list"}],
                     save_as="sorted",
@@ -677,20 +677,20 @@ def test_an_agent_step_parses_in_a_version_2_workflow() -> None:
 
     step = workflow.steps[0]
     assert (step.kind, step.autonomy, step.max_steps) == ("agent", "bounded", 20)
-    assert workflow.model_dump(mode="json")["steps"][0]["tools"] == ["read_file", "write_file"]
+    assert workflow.model_dump(mode="json")["steps"][0]["tools"] == ["Read", "Write"]
 
 
 def test_an_agent_step_needs_version_2() -> None:
     with pytest.raises(ValidationError, match="agent steps need a version 2 workflow"):
-        parse_workflow({"steps": [_agent(tools=["read_file"])]})
+        parse_workflow({"steps": [_agent(tools=["Read"])]})
 
 
 @pytest.mark.parametrize(
     ("step", "message"),
     [
         ({}, "a bounded agent step lists the tools it may call"),
-        ({"autonomy": "high", "tools": ["read_file"]}, "list tools only for a bounded one"),
-        ({"tools": ["read_file", "read_file"]}, "each tool is listed once"),
+        ({"autonomy": "high", "tools": ["Read"]}, "list tools only for a bounded one"),
+        ({"tools": ["Read", "Read"]}, "each tool is listed once"),
         ({"autonomy": "full", "fields": [{"name": "x"}]}, "reports in prose"),
         ({"tools": ["a"], "fields": [{"name": "x"}, {"name": "x"}]}, "field names must be unique"),
         ({"tools": ["a"], "max_steps": 61}, "less than or equal to 60"),

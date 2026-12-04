@@ -39,15 +39,15 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
                 content="",
                 tool_calls=[
                     _tool_call("c1", "task_create", {"content": "Read the input"}),
-                    _tool_call("c2", "read_file", {"path": "input.txt"}),
-                    _tool_call("c3", "list_files", {"path": "."}),
+                    _tool_call("c2", "Read", {"path": "input.txt"}),
+                    _tool_call("c3", "Glob", {"path": "."}),
                 ],
             ),
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c4", "write_file", {"path": "report.md", "content": "# R"}),
-                    _tool_call("c5", "write_file", {"path": "../outside.md", "content": "x"}),
+                    _tool_call("c4", "Write", {"path": "report.md", "content": "# R"}),
+                    _tool_call("c5", "Write", {"path": "../outside.md", "content": "x"}),
                 ],
             ),
             # Its own turn: a script's files_written is a before/after
@@ -74,9 +74,9 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
     assert all(o["exists"] and o["openable"] for o in activity["outputs"])
     assert [r["path"] for r in activity["references"]] == ["input.txt"]
     assert {t["name"]: t["count"] for t in activity["tools"]} == {
-        "read_file": 1,
-        "list_files": 1,
-        "write_file": 1,
+        "Read": 1,
+        "Glob": 1,
+        "Write": 1,
         "run_python_script": 1,
     }
     assert activity["connectors"] == [] and activity["skills"] == []
@@ -94,14 +94,14 @@ def test_conversation_files_keep_the_forks_shared_path_and_local_edit(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c1", "write_file", {"path": "report.md", "content": "# First"}),
+                    _tool_call("c1", "Write", {"path": "report.md", "content": "# First"}),
                 ],
             ),
             AIMessage(content="done"),
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c2", "write_file", {"path": "report.md", "content": "# Second"}),
+                    _tool_call("c2", "Write", {"path": "report.md", "content": "# Second"}),
                 ],
             ),
             AIMessage(content="done"),
@@ -149,8 +149,8 @@ def test_activity_marks_only_svg_pages_used_by_the_build(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("p1", "write_file", {"path": "pages/01.svg", "content": COVER}),
-                    _tool_call("p2", "write_file", {"path": "standalone.svg", "content": COVER}),
+                    _tool_call("p1", "Write", {"path": "pages/01.svg", "content": COVER}),
+                    _tool_call("p2", "Write", {"path": "standalone.svg", "content": COVER}),
                 ],
             ),
             AIMessage(
@@ -191,25 +191,23 @@ def test_thread_activity_marks_files_created_edited_and_read_lg(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c1", "read_file", {"path": "notes.txt"}),
-                    _tool_call("c2", "read_file", {"path": "plan.md"}),
+                    _tool_call("c1", "Read", {"path": "notes.txt"}),
+                    _tool_call("c2", "Read", {"path": "plan.md"}),
                 ],
             ),
             AIMessage(
                 content="",
                 tool_calls=[
                     _tool_call(
-                        "c3", "edit_file", {"path": "plan.md", "old_text": "old", "new_text": "new"}
+                        "c3", "Edit", {"path": "plan.md", "old_text": "old", "new_text": "new"}
                     ),
-                    _tool_call("c4", "write_file", {"path": "draft.md", "content": "replaced"}),
-                    _tool_call("c5", "write_file", {"path": "summary.md", "content": "# S"}),
+                    _tool_call("c4", "Write", {"path": "draft.md", "content": "replaced"}),
+                    _tool_call("c5", "Write", {"path": "summary.md", "content": "# S"}),
                 ],
             ),
             AIMessage(
                 content="",
-                tool_calls=[
-                    _tool_call("c6", "write_file", {"path": "summary.md", "content": "# S2"})
-                ],
+                tool_calls=[_tool_call("c6", "Write", {"path": "summary.md", "content": "# S2"})],
             ),
             AIMessage(content="done"),
         ]
@@ -239,10 +237,10 @@ def test_thread_activity_leaves_scratch_folders_out_of_the_outputs_lg(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c1", "write_file", {"path": "report.md", "content": "# R"}),
-                    _tool_call("c2", "write_file", {"path": "qa/page-1.md", "content": "x"}),
-                    _tool_call("c3", "write_file", {"path": ".cache/x.md", "content": "x"}),
-                    _tool_call("c4", "write_file", {"path": "out/qa.md", "content": "x"}),
+                    _tool_call("c1", "Write", {"path": "report.md", "content": "# R"}),
+                    _tool_call("c2", "Write", {"path": "qa/page-1.md", "content": "x"}),
+                    _tool_call("c3", "Write", {"path": ".cache/x.md", "content": "x"}),
+                    _tool_call("c4", "Write", {"path": "out/qa.md", "content": "x"}),
                 ],
             ),
             AIMessage(content="done"),
@@ -264,12 +262,12 @@ def test_thread_activity_leaves_out_files_the_assistant_made_and_removed_lg(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c1", "write_file", {"path": "report.md", "content": "# R"}),
-                    _tool_call("c2", "write_file", {"path": "check.png", "content": "x"}),
+                    _tool_call("c1", "Write", {"path": "report.md", "content": "# R"}),
+                    _tool_call("c2", "Write", {"path": "check.png", "content": "x"}),
                 ],
             ),
             AIMessage(
-                content="", tool_calls=[_tool_call("c3", "delete_file", {"path": "check.png"})]
+                content="", tool_calls=[_tool_call("c3", "DeleteFile", {"path": "check.png"})]
             ),
             AIMessage(content="done"),
         ]
@@ -484,7 +482,7 @@ def test_a_saved_run_waits_for_a_folder_it_hasnt_been_allowed_then_carries_on_lg
     workflow = {
         "inputs": [{"name": "dest"}],
         "steps": [
-            {"id": "save", "kind": "tool", "title": "Save the report", "tool": "write_file",
+            {"id": "save", "kind": "tool", "title": "Save the report", "tool": "Write",
              "args": {"path": "{{dest}}", "content": "report"}},
         ],
     }  # fmt: skip

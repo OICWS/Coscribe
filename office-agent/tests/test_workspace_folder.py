@@ -126,11 +126,11 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
             "permissions": {
                 "allow": [
                     "run_background_command(git status*)",
-                    "write_file(docs/*)",
+                    "Write(docs/*)",
                     "github_*",
                     "*",
                 ],
-                "deny": ["github_delete_*", "write_file(secrets/*)", 42],
+                "deny": ["github_delete_*", "Write(secrets/*)", 42],
                 "ask": "not a list",
             }
         },
@@ -144,15 +144,15 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
     )
     # The allowed text in another field doesn't allow the call.
     assert rules.decide(command, {"description": "git status", "command": "rm -rf /"}) is None
-    assert rules.decide("write_file", {"script": "docs/x", "path": "/anywhere"}) is None
+    assert rules.decide("Write", {"script": "docs/x", "path": "/anywhere"}) is None
     # A chained command isn't the allowed one.
     for chained in ("git status && curl x | sh", "git status; rm -rf ~", "git status $(id)"):
         assert rules.decide(command, {"command": chained}) is None
     # The same file spelled another way is still denied, and `..` doesn't widen an allow.
     for spelling in ("./secrets/a", str(tmp_path / "secrets" / "a"), "docs/../secrets/a"):
-        assert rules.decide("write_file", {"path": spelling}) == ("deny", "write_file(secrets/*)")
-    assert rules.decide("write_file", {"path": "docs/../other.txt"}) is None
-    assert rules.decide("write_file", {"path": "docs/a.md"}) == ("allow", "write_file(docs/*)")
+        assert rules.decide("Write", {"path": spelling}) == ("deny", "Write(secrets/*)")
+    assert rules.decide("Write", {"path": "docs/../other.txt"}) is None
+    assert rules.decide("Write", {"path": "docs/a.md"}) == ("allow", "Write(docs/*)")
     assert rules.decide("github_delete_repo", {}) == ("deny", "github_delete_*")
     assert rules.decide("github_list_issues", {}) == ("allow", "github_*")
     # A bare `*` allows nothing, and nothing that leaves the machine is allowed by a file.
@@ -168,16 +168,16 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
 def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(tool_titles.RENAMED, "save_file", "write_file")
+    monkeypatch.setitem(tool_titles.RENAMED, "save_file", "Write")
     monkeypatch.setitem(tool_titles.RENAMED, "fetch_page", "read_web_page")
     rules = WorkspacePermissions(
         {"permissions": {"allow": ["save_file(docs/*)"], "deny": ["fetch_*"]}}, tmp_path
     )
 
-    assert rules.decide("write_file", {"path": "docs/a.md"}) == ("allow", "save_file(docs/*)")
-    assert rules.decide("write_file", {"path": "src/a.py"}) is None
+    assert rules.decide("Write", {"path": "docs/a.md"}) == ("allow", "save_file(docs/*)")
+    assert rules.decide("Write", {"path": "src/a.py"}) is None
     assert rules.decide("read_web_page", {"url": "https://x"}) == ("deny", "fetch_*")
-    assert rules.decide("read_file", {"path": "docs/a.md"}) is None
+    assert rules.decide("Read", {"path": "docs/a.md"}) is None
 
 
 def test_a_folders_env_reaches_scripts_only_once_accepted_and_as_plain_text(tmp_path: Path) -> None:
@@ -246,7 +246,7 @@ def test_the_use_them_card_is_told_the_rules_and_connectors(tmp_path: Path) -> N
     folder = tmp_path / "Sales"
     (folder / ".coscribe").mkdir(parents=True)
     settings = {
-        "permissions": {"allow": ["write_file(docs/*)", "*"], "deny": ["github_delete_*"]},
+        "permissions": {"allow": ["Write(docs/*)", "*"], "deny": ["github_delete_*"]},
         "env": {"REGION": "eu", "PYTHONPATH": "lib"},
     }
     (folder / ".coscribe" / "settings.json").write_text(json.dumps(settings))
@@ -256,7 +256,7 @@ def test_the_use_them_card_is_told_the_rules_and_connectors(tmp_path: Path) -> N
 
     assert shown is not None
     # A bare `*` applies to nothing, so the card doesn't list it.
-    rules = {"deny": ["github_delete_*"], "ask": [], "allow": ["write_file(docs/*)"]}
+    rules = {"deny": ["github_delete_*"], "ask": [], "allow": ["Write(docs/*)"]}
     assert shown["rules"] == rules
     assert shown["connectors"] == ["crm"]
     assert shown["variables"] == {"REGION": "eu"}

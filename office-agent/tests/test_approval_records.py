@@ -395,7 +395,7 @@ async def test_a_stop_and_an_ungated_call_leave_no_record(
     session = _session(tmp_path, monkeypatch)
     _veto(monkeypatch, session, None)
 
-    await _decide(session, "read_file", _Socket(True), args={"path": "a.txt"})
+    await _decide(session, "Read", _Socket(True), args={"path": "a.txt"})
     session._stop_requested = True
     await _decide(session, LOCAL, _Socket(True), args={"path": "a.txt"})
 

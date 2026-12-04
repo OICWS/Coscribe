@@ -119,8 +119,8 @@ class Env:
             return "done"
 
         self.tools = [
-            tool_metadata(read_file, risk_category="READ", category="files"),
-            tool_metadata(write_file, risk_category="WRITE_LOCAL", category="files"),
+            tool_metadata(read_file, name="Read", risk_category="READ", category="files"),
+            tool_metadata(write_file, name="Write", risk_category="WRITE_LOCAL", category="files"),
             tool_metadata(send_mail, risk_category="EXTERNAL", category="mcp:mail"),
             tool_metadata(browser_snapshot, risk_category="READ", category="browser"),
             tool_metadata(run_code_task, risk_category="EXEC", category="code"),
@@ -174,37 +174,37 @@ async def test_a_bounded_step_asks_before_a_call_beyond_its_allowlist(tmp_path: 
     env = Env(
         tmp_path,
         [
-            _calls(("read_file", {"path": "in.txt"})),
-            _calls(("write_file", {"path": "out.txt", "content": "x"})),
+            _calls(("Read", {"path": "in.txt"})),
+            _calls(("Write", {"path": "out.txt", "content": "x"})),
             _says('Done. {"outcome": "done", "urgent": 3}'),
         ],
     )
-    step = _agent(tools=["read_file"], fields=[{"name": "urgent", "type": "number"}])
+    step = _agent(tools=["Read"], fields=[{"name": "urgent", "type": "number"}])
 
     run = env.run([step])
 
     # A call beyond the allowlist parks the run for a person (decision 0028).
     first = await run.start({})
     assert first.status == "waiting"
-    assert first.request is not None and first.request["pending"]["tool"] == "write_file"
+    assert first.request is not None and first.request["pending"]["tool"] == "Write"
     outcome = await run.answer(False)
 
     assert outcome.status == "completed"
     assert outcome.values["sorted"] == {"urgent": 3}
     assert env.ran == ["read in.txt"]
     assert [(e["tool_name"], e["decision"], e["reason"]) for e in env.audit()] == [
-        ("write_file", "reject", "human")
+        ("Write", "reject", "human")
     ]
     done = next(r for r in env.records if r.status == "done")
-    assert done.agent == {"tool_calls": 2, "tokens": 0, "tools_used": ["read_file", "write_file"]}
+    assert done.agent == {"tool_calls": 2, "tokens": 0, "tools_used": ["Read", "Write"]}
 
 
 async def test_a_call_for_a_person_pauses_the_run_and_resumes_it_once(tmp_path: Path) -> None:
     env = Env(
         tmp_path,
         [
-            _calls(("read_file", {"path": "in.txt"})),
-            _calls(("write_file", {"path": "out.txt", "content": "x"})),
+            _calls(("Read", {"path": "in.txt"})),
+            _calls(("Write", {"path": "out.txt", "content": "x"})),
             _calls(("send_mail", {"to": "boss"})),
             _says("Wrote it; the mail was declined."),
         ],
@@ -213,7 +213,7 @@ async def test_a_call_for_a_person_pauses_the_run_and_resumes_it_once(tmp_path: 
 
     first = await run.start({})
     assert first.status == "waiting"
-    assert first.request is not None and first.request["pending"]["tool"] == "write_file"
+    assert first.request is not None and first.request["pending"]["tool"] == "Write"
     assert env.ran == ["read in.txt"]
 
     second = await run.answer(True)
@@ -228,13 +228,13 @@ async def test_a_call_for_a_person_pauses_the_run_and_resumes_it_once(tmp_path: 
     assert env.model.i == 4
     assert "not today" in env.tool_results()[-1]
     reasons = [(e["tool_name"], e["decision"], e["reason"]) for e in env.audit()]
-    assert reasons == [("write_file", "approve", "human"), ("send_mail", "reject", "human")]
+    assert reasons == [("Write", "approve", "human"), ("send_mail", "reject", "human")]
 
 
 async def test_a_paused_agent_survives_a_restart(tmp_path: Path) -> None:
     env = Env(
         tmp_path,
-        [_calls(("write_file", {"path": "out.txt", "content": "x"})), _says("Done.")],
+        [_calls(("Write", {"path": "out.txt", "content": "x"})), _says("Done.")],
     )
     await env.run([_agent(autonomy="high")]).start({})
 
@@ -250,14 +250,14 @@ async def test_two_calls_in_one_message_are_asked_one_at_a_time(tmp_path: Path) 
     env = Env(
         tmp_path,
         [
-            _calls(("write_file", {"path": "a.txt", "content": "x"}), ("send_mail", {"to": "b"})),
+            _calls(("Write", {"path": "a.txt", "content": "x"}), ("send_mail", {"to": "b"})),
             _says("Done."),
         ],
     )
     run = env.run([_agent(autonomy="high")])
 
     first = await run.start({})
-    assert first.request is not None and first.request["pending"]["tool"] == "write_file"
+    assert first.request is not None and first.request["pending"]["tool"] == "Write"
     second = await run.answer(True)
     assert second.request is not None and second.request["pending"]["tool"] == "send_mail"
     third = await run.answer(True)
@@ -269,7 +269,7 @@ async def test_two_calls_in_one_message_are_asked_one_at_a_time(tmp_path: Path) 
 async def test_the_tasks_approval_mode_decides_without_asking(tmp_path: Path) -> None:
     env = Env(
         tmp_path,
-        [_calls(("write_file", {"path": "out.txt", "content": "x"})), _says("Done.")],
+        [_calls(("Write", {"path": "out.txt", "content": "x"})), _says("Done.")],
     )
 
     outcome = await env.run([_agent(autonomy="full")], mode="auto").start({})
@@ -282,7 +282,7 @@ async def test_the_tasks_approval_mode_decides_without_asking(tmp_path: Path) ->
 async def test_an_agent_reading_outside_content_may_only_read(tmp_path: Path) -> None:
     env = Env(
         tmp_path,
-        [_calls(("write_file", {"path": "x.txt", "content": "x"})), _says("I couldn't write.")],
+        [_calls(("Write", {"path": "x.txt", "content": "x"})), _says("I couldn't write.")],
     )
     page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "browser_snapshot",
             "save_as": "page"}  # fmt: skip
@@ -301,15 +301,15 @@ def test_the_code_module_is_never_given_to_an_agent_step(tmp_path: Path) -> None
     names = [t.__name__ for t in workflow_agent_tools(env.tools)]
 
     assert "run_code_task" not in names
-    assert names == ["read_file", "write_file", "send_mail", "browser_snapshot"]
+    assert names == ["Read", "Write", "send_mail", "browser_snapshot"]
 
 
 async def test_an_agent_out_of_steps_still_reports(tmp_path: Path) -> None:
     env = Env(
         tmp_path,
         [
-            _calls(("read_file", {"path": "a"})),
-            _calls(("read_file", {"path": "b"})),
+            _calls(("Read", {"path": "a"})),
+            _calls(("Read", {"path": "b"})),
             _says("I read a and b, and didn't get further."),
         ],
     )
@@ -338,7 +338,7 @@ async def test_an_agent_that_ends_with_nothing_to_say_is_asked_once_where_it_sta
     env = Env(
         tmp_path,
         [
-            _calls(("read_file", {"path": "a"})),
+            _calls(("Read", {"path": "a"})),
             _says(""),
             _says("I read a; writing the summary isn't done: the tool refused it."),
         ],
@@ -352,7 +352,7 @@ async def test_an_agent_that_ends_with_nothing_to_say_is_asked_once_where_it_sta
 
 
 async def test_an_agent_silent_after_being_asked_fails_its_step(tmp_path: Path) -> None:
-    env = Env(tmp_path, [_calls(("read_file", {"path": "a"})), _says(""), _says("")])
+    env = Env(tmp_path, [_calls(("Read", {"path": "a"})), _says(""), _says("")])
 
     outcome = await env.run([_agent(autonomy="high")]).start({})
 
@@ -366,7 +366,7 @@ def _turn_lines(env: Env) -> list[dict[str, Any]]:
 
 
 async def test_an_agent_step_leaves_a_line_on_how_it_went(tmp_path: Path) -> None:
-    env = Env(tmp_path, [_calls(("read_file", {"path": "in.txt"})), _says("Three urgent.")])
+    env = Env(tmp_path, [_calls(("Read", {"path": "in.txt"})), _says("Three urgent.")])
 
     outcome = await env.run([_agent(autonomy="full")], mode="auto").start({})
 
@@ -377,13 +377,13 @@ async def test_an_agent_step_leaves_a_line_on_how_it_went(tmp_path: Path) -> Non
     assert line["model"] == "fake:model"
     assert line["outcome"] == "completed"
     assert line["model_calls"] == 2
-    assert line["tools"] == {"read_file": {"calls": 1, "errors": 0}}
+    assert line["tools"] == {"Read": {"calls": 1, "errors": 0}}
 
 
 async def test_a_step_that_waits_for_a_person_leaves_a_line_per_pass(tmp_path: Path) -> None:
     env = Env(
         tmp_path,
-        [_calls(("write_file", {"path": "out.txt", "content": "x"})), _says("Wrote it.")],
+        [_calls(("Write", {"path": "out.txt", "content": "x"})), _says("Wrote it.")],
     )
     run = env.run([_agent(autonomy="high")])
 
@@ -393,7 +393,7 @@ async def test_a_step_that_waits_for_a_person_leaves_a_line_per_pass(tmp_path: P
     first, second = _turn_lines(env)
     assert first["model_calls"] == 1 and first["tools"] == {}
     assert second["model_calls"] == 1
-    assert second["tools"] == {"write_file": {"calls": 1, "errors": 0}}
+    assert second["tools"] == {"Write": {"calls": 1, "errors": 0}}
 
 
 # A high or full step's sub-agents (decision 0051).
@@ -409,7 +409,7 @@ async def test_a_high_step_hands_part_of_its_task_to_a_sub_agent(tmp_path: Path)
         [
             _spawn(),
             # The sub-agent's own calls, then its report.
-            _calls(("read_file", {"path": "in.txt"})),
+            _calls(("Read", {"path": "in.txt"})),
             _says("Three urgent mails."),
             # The step's agent again, with the report.
             _says("The sub-agent found three."),
@@ -428,7 +428,7 @@ async def test_a_high_step_hands_part_of_its_task_to_a_sub_agent(tmp_path: Path)
     ]
     done = next(r for r in env.records if r.status == "done")
     assert done.agent == {"tool_calls": 2, "tokens": 0,
-                          "tools_used": ["read_file", "spawn_agent"], "sub_agents": 1}  # fmt: skip
+                          "tools_used": ["Read", "spawn_agent"], "sub_agents": 1}  # fmt: skip
 
 
 async def test_a_sub_agents_call_that_needs_a_person_is_refused_not_waited_on(
@@ -438,10 +438,10 @@ async def test_a_sub_agents_call_that_needs_a_person_is_refused_not_waited_on(
         tmp_path,
         [
             _spawn("Write the summary to out.txt"),
-            _calls(("write_file", {"path": "out.txt", "content": "x"})),
+            _calls(("Write", {"path": "out.txt", "content": "x"})),
             _says("I couldn't write out.txt: it needs approval."),
             # The step's agent makes the call itself, which a person is asked about.
-            _calls(("write_file", {"path": "out.txt", "content": "x"})),
+            _calls(("Write", {"path": "out.txt", "content": "x"})),
             _says("Wrote it."),
         ],
     )
@@ -450,7 +450,7 @@ async def test_a_sub_agents_call_that_needs_a_person_is_refused_not_waited_on(
     first = await run.start({})
 
     assert first.status == "waiting"
-    assert first.request is not None and first.request["pending"]["tool"] == "write_file"
+    assert first.request is not None and first.request["pending"]["tool"] == "Write"
     assert env.ran == []
     assert "A sub-agent can't wait" in str(env.model.seen[2][-1].content)
     second = await run.answer(True)
@@ -458,8 +458,8 @@ async def test_a_sub_agents_call_that_needs_a_person_is_refused_not_waited_on(
     assert env.ran == ["write out.txt"]
     reasons = [(e["tool_name"], e["decision"], e["reason"]) for e in env.audit()]
     assert reasons == [
-        ("write_file", "reject", "workflow_step"),
-        ("write_file", "approve", "human"),
+        ("Write", "reject", "workflow_step"),
+        ("Write", "approve", "human"),
     ]
 
 
@@ -468,7 +468,7 @@ async def test_a_sub_agent_keeps_the_steps_approval_mode(tmp_path: Path) -> None
         tmp_path,
         [
             _spawn("Write the summary to out.txt"),
-            _calls(("write_file", {"path": "out.txt", "content": "x"})),
+            _calls(("Write", {"path": "out.txt", "content": "x"})),
             _says("Wrote it."),
             _says("Done."),
         ],
@@ -484,7 +484,7 @@ async def test_a_sub_agent_keeps_the_steps_approval_mode(tmp_path: Path) -> None
 async def test_a_bounded_step_starts_no_sub_agent(tmp_path: Path) -> None:
     env = Env(tmp_path, [_spawn(), _says('Done. {"outcome": "done"}')])
 
-    outcome = await env.run([_agent(tools=["read_file"])]).start({})
+    outcome = await env.run([_agent(tools=["Read"])]).start({})
 
     assert outcome.status == "completed"
     assert env.model.i == 2
@@ -612,7 +612,7 @@ async def test_the_reviewer_stays_out_of_a_manual_task_and_a_bounded_step(
         return Verdict(True, "fine")
 
     env.review = review
-    step = _agent(autonomy=autonomy, tools=["read_file"]) if autonomy == "bounded" else _agent()
+    step = _agent(autonomy=autonomy, tools=["Read"]) if autonomy == "bounded" else _agent()
     step["autonomy"] = autonomy
 
     outcome = await env.run([step], mode).start({})

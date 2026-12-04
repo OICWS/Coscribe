@@ -9,7 +9,7 @@ is condensed in part from ppt-master's design references (MIT licence, copyright
 
 ## Workflow
 
-1. **Read the material** the user gave (read_docx / read_xlsx / read_pdf / read_file). Every
+1. **Read the material** the user gave (read_docx / read_xlsx / read_pdf / Read). Every
    number, name and date on a slide comes from it; a figure you compute (a sum, a share) must be
    exact. Never add a year, a version number or a statistic the material does not have: no date
    on the cover or in a footer unless the material gives one. Write a figure with its unit as the
@@ -23,7 +23,7 @@ is condensed in part from ppt-master's design references (MIT licence, copyright
    about one slide per two minutes of talk.
 3. **Write the design spec** (section "Design spec" below) into `design.md` in the deck folder,
    after reading the one visual-style file it picks. Every slide follows it.
-4. **Write the slides** with write_file into a folder next to the deck, e.g. `q3-review.slides/`,
+4. **Write the slides** with Write into a folder next to the deck, e.g. `q3-review.slides/`,
    named so they sort in order: `01-cover.html`, `02-agenda.html`, ... Write every slide before
    the first build, and write each one carefully once: every extra round trip costs the user
    money. Speaker notes for a talk deck, or when the user asks for them (讲稿, 演讲者备注): what
@@ -43,7 +43,7 @@ every slide's text, tables, chart data and pictures; keep all of it, the picture
 deck folder, pass the old deck in `sources` so the number check holds the new slides to it, and
 write the new deck under a new name.
 
-To edit a deck built this way: edit the slide's `.html` (edit_file) and build again; for a change
+To edit a deck built this way: edit the slide's `.html` (Edit) and build again; for a change
 that touches every slide (a colour, a font), edit each slide. If the build refuses because the
 .pptx was changed after it was built (in PowerPoint, or with the edit_pptx_* tools), do not pass
 replace_changes on your own: either make the change with the edit_pptx_* tools on the .pptx, or
@@ -331,7 +331,7 @@ into the deck folder with run_python_script: a python-pptx picture's `image.blob
 Without them, and only when the deck's style is built on photographs, search_licensed_images (an
 English query, orientation "landscape") returns openly licensed images; download_image the chosen
 one into the deck folder. Never search_images for a deck: its results carry no licence. When the
-first message lists a design system's pictures (`brand/...`), copy_file its logo into the deck
+first message lists a design system's pictures (`brand/...`), CopyFile its logo into the deck
 folder and place the file itself with `<img src="logo.svg" style="...; object-fit:contain"/>`
 where its note says (a cover, a closing slide, a small mark in a corner), never redrawn,
 recoloured or stretched; the build warns when no slide places it. Place a photo with `<img src="store.jpg" style="...; object-fit:cover"/>`, text over it only on a dark

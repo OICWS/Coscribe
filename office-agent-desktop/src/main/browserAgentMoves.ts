@@ -15,6 +15,7 @@ import type { PageActions } from "./browserAgentForms";
 import { locate, splitRef } from "./browserAgentLocate";
 import type { TabCdp } from "./browserCdp";
 import { pageText } from "./browserAgentLook";
+import { typeSecret } from "./browserAgentSecret";
 
 type Point = { x: number; y: number };
 
@@ -102,6 +103,7 @@ export function pageClipboard(action: string, args: Record<string, unknown>): un
 
 /** drag, a click by position, copy and paste; null for any other action. */
 export async function runMove(page: PageActions, command: Command, wc: WebContents, cdp: TabCdp, args: Record<string, unknown>, waitS: number): Promise<Record<string, unknown> | null> {
+  if (command.action === "type_secret") return typeSecret(page, wc, cdp, args);
   if (command.action === "drag") {
     const from = await locate(cdp, args.ref);
     let to = { x: from.x + Number(args.by_x || 0), y: from.y + Number(args.by_y || 0) };

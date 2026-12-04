@@ -623,7 +623,7 @@ def build_background_task_tools(
         coscribe's isolation check, the script runs isolated: it can read the
         workspace and the folders added to this conversation, and write in the
         workspace and the read-write ones, but cannot delete, rename or move
-        files there, nor reach any other folder; use delete_file or move_file
+        files there, nor reach any other folder; use DeleteFile or MoveFile
         for those. If the check failed, the run is refused unless the user allowed
         it; unisolated, only writes outside those folders are refused. Runs with
         its working directory set to the workspace root and against the exact

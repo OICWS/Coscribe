@@ -1,4 +1,4 @@
-delete_file
+DeleteFile
 found through search_tools
 WRITE_LOCAL | filesystem
 parameters: path:string

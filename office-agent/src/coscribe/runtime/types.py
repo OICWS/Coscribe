@@ -25,10 +25,10 @@ from typing import Any, Literal
 # separate, driftable axes needing to agree with each other by hand at
 # every one of this package's ~25 tool_metadata(...) call sites.
 #
-# READ: no side effects, whether the data read is local (read_file) or
+# READ: no side effects, whether the data read is local (Read) or
 #   external (web_search, search_images -- reaching out to the internet
 #   isn't itself a side effect, since nothing is written anywhere).
-# WRITE_LOCAL: side effects confined to this machine (write_file,
+# WRITE_LOCAL: side effects confined to this machine (Write,
 #   write_pptx, task_create, ...).
 # EXEC: arbitrary code execution -- run_python_script/run_node_script (see
 #   tools/exec/scripts.py's docstring for the "no sandbox, the approval prompt
@@ -79,8 +79,14 @@ def tool_metadata(
     category: str | None = None,
     description: str | None = None,
     ends_turn: bool = False,
+    name: str | None = None,
 ) -> Callable[..., Any]:
-    """Attach a ToolMetadata to a callable, returning it unchanged (for use as a wrapper)."""
+    """Attach a ToolMetadata to a callable, returning it unchanged (for use as a wrapper).
+
+    `name` is the id the model calls the tool by, when it is not the function's name: a
+    PascalCase id such as `Glob` (decision 0063) would break Python's naming as a `def`."""
+    if name is not None:
+        func.__name__ = name
     setattr(
         func,
         TOOL_METADATA_ATTR,

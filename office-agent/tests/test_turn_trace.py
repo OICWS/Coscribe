@@ -30,8 +30,8 @@ def test_a_turn_is_one_line_with_its_calls_tokens_and_tools(tmp_path: Path) -> N
         {"input_tokens": 100, "output_tokens": 20, "input_token_details": {"cache_read": 60}}
     )
     recorder.model_call()
-    recorder.tool("read_file", is_error=False, result="the file's text")
-    recorder.tool("read_file", is_error=True, result="No such file: plan.docx")
+    recorder.tool("Read", is_error=False, result="the file's text")
+    recorder.tool("Read", is_error=True, result="No such file: plan.docx")
     recorder.usage({"input_tokens": 150, "output_tokens": 5})
     recorder.model_call()
     recorder.finish(stopped=False)
@@ -47,8 +47,8 @@ def test_a_turn_is_one_line_with_its_calls_tokens_and_tools(tmp_path: Path) -> N
     assert line["outcome"] == "completed" and line["error"] is None
     assert line["model_calls"] == 2
     assert (line["input_tokens"], line["cached_tokens"], line["output_tokens"]) == (250, 60, 25)
-    assert line["tools"] == {"read_file": {"calls": 2, "errors": 1}}
-    assert line["tool_errors"] == [{"tool": "read_file", "text": "No such file: plan.docx"}]
+    assert line["tools"] == {"Read": {"calls": 2, "errors": 1}}
+    assert line["tool_errors"] == [{"tool": "Read", "text": "No such file: plan.docx"}]
     assert line["seconds"] >= 0
     assert line["started"].endswith("+00:00")
 
@@ -65,7 +65,7 @@ def test_a_provider_that_reports_no_usage_adds_no_tokens(tmp_path: Path) -> None
 
 def test_a_successful_result_is_never_written(tmp_path: Path) -> None:
     recorder = _recorder(tmp_path)
-    recorder.tool("read_file", is_error=False, result="salary of Ana: 5000")
+    recorder.tool("Read", is_error=False, result="salary of Ana: 5000")
     recorder.finish(stopped=False)
     assert "salary" not in turns_path(tmp_path).read_text(encoding="utf-8")
 

@@ -131,7 +131,7 @@
       "id": "write_report",
       "kind": "tool",
       "title": "Write the report",
-      "tool": "write_file",
+      "tool": "Write",
       "args": {
         "path": "reports/error-audit.md",
         "content": "# Error code audit\n\nFile: {{pdf_path}} ({{page_count.pages}} pages)\n\nError lines: {{summary.error_count}}\n\nAccounts: {{summary.accounts}}\n\n{{summary.summary}}\n",
