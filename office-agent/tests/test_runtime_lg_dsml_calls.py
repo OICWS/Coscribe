@@ -26,13 +26,13 @@ def test_a_use_tool_call_with_its_arguments_inside_the_name_is_split_back() -> N
 
 def test_a_string_parameter_inside_the_name_becomes_the_inner_tools_argument() -> None:
     name = f'search_tools">\n<{_DSML} parameter name="query" string="true">'
-    name += "delete_file move_file copy_file"
+    name += "DeleteFile MoveFile CopyFile"
 
     fixed = repaired_call("use_tool", {"name": name})
 
     assert fixed == {
         "name": "search_tools",
-        "arguments": {"query": "delete_file move_file copy_file"},
+        "arguments": {"query": "DeleteFile MoveFile CopyFile"},
     }
 
 

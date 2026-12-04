@@ -33,7 +33,7 @@ def test_doc_draft_streams_partial_writes_and_rolls_back_without_writing(tmp_pat
         drafts = doc_drafts.DocDrafts(sink)
         scope = WorkspaceScope(tmp_path)
         prefix = (
-            '{"name":"write_file","arguments":{"path":"report.md",'
+            '{"name":"Write","arguments":{"path":"report.md",'
             r'"content":"---\ncoscribe: doc\n---\n\n'
         )
         await drafts.update(_chunk(prefix + "# Hello"), lambda: scope)
@@ -57,6 +57,21 @@ def test_doc_draft_streams_partial_writes_and_rolls_back_without_writing(tmp_pat
     asyncio.run(run())
 
 
+def test_a_write_under_its_old_id_is_drafted_too(tmp_path: Path) -> None:
+    async def run() -> None:
+        sink = Events()
+        drafts = doc_drafts.DocDrafts(sink)
+        scope = WorkspaceScope(tmp_path)
+        old = (
+            '{"name":"write_file","arguments":{"path":"report.md",'
+            r'"content":"---\ncoscribe: doc\n---\n\n# Hello'
+        )
+        await drafts.update(_chunk(old), lambda: scope)
+        assert [block["text"] for block in sink.sent[-1]["blocks"]] == ["# Hello"]
+
+    asyncio.run(run())
+
+
 def test_doc_draft_shows_exact_replacement_and_respects_workspace_scope(tmp_path: Path) -> None:
     async def run() -> None:
         file = tmp_path / "report.md"
@@ -66,7 +81,7 @@ def test_doc_draft_shows_exact_replacement_and_respects_workspace_scope(tmp_path
         drafts = doc_drafts.DocDrafts(sink)
         scope = WorkspaceScope(tmp_path)
         prefix = (
-            '{"name":"edit_file","arguments":{"path":"report.md",'
+            '{"name":"Edit","arguments":{"path":"report.md",'
             '"old_text":"Remove this paragraph.","new_text":"'
         )
         await drafts.update(_chunk(prefix + "New"), lambda: scope)
@@ -96,7 +111,7 @@ def test_doc_draft_sends_the_tail_the_throttle_held_back(tmp_path: Path) -> None
         drafts = doc_drafts.DocDrafts(sink)
         scope = WorkspaceScope(tmp_path)
         prefix = (
-            '{"name":"write_file","arguments":{"path":"report.md",'
+            '{"name":"Write","arguments":{"path":"report.md",'
             r'"content":"---\ncoscribe: doc\n---\n\n# Hello'
         )
         await drafts.update(_chunk(prefix), lambda: scope)
@@ -120,7 +135,7 @@ def test_a_failing_draft_does_not_reach_the_turn(tmp_path: Path) -> None:
         sink = Events()
         drafts = doc_drafts.DocDrafts(sink)
         await drafts.update(
-            _chunk('{"name":"write_file","arguments":{"path":"report.md","content":"x'), broken
+            _chunk('{"name":"Write","arguments":{"path":"report.md","content":"x'), broken
         )
         assert sink.sent == []
 
@@ -132,36 +147,36 @@ _DOC = "---\ncoscribe: doc\n---\n\n# Report\n\nFirst.\n\nSecond.\n"
 
 def test_batch_edits_apply_only_complete_pairs_that_match_once() -> None:
     edits = "First.\n---\nOne.\n---\nSecond.\n---\nTw"
-    shown = doc_drafts._candidate("edit_file_batch", {"edits": edits}, "", _DOC)
+    shown = doc_drafts._candidate("MultiEdit", {"edits": edits}, "", _DOC)
     assert shown == _DOC.replace("First.", "One.").replace("Second.", "Tw")
-    assert doc_drafts._candidate("edit_file_batch", {"edits": "First."}, "", _DOC) is None
-    assert doc_drafts._candidate("edit_file_batch", {"edits": "c\n---\nx"}, "", _DOC) is None
-    assert doc_drafts._candidate("edit_file_batch", {"edits": 3}, "", _DOC) is None
+    assert doc_drafts._candidate("MultiEdit", {"edits": "First."}, "", _DOC) is None
+    assert doc_drafts._candidate("MultiEdit", {"edits": "c\n---\nx"}, "", _DOC) is None
+    assert doc_drafts._candidate("MultiEdit", {"edits": 3}, "", _DOC) is None
 
 
 def test_a_draft_never_shows_what_the_tool_would_refuse() -> None:
     write = {"content": "new", "overwrite": False}
-    assert doc_drafts._candidate("write_file", write, "", _DOC) is None
-    assert doc_drafts._candidate("edit_file", {"old_text": "First."}, "", None) is None
+    assert doc_drafts._candidate("Write", write, "", _DOC) is None
+    assert doc_drafts._candidate("Edit", {"old_text": "First."}, "", None) is None
     partial = '{"old_text":"Firs'
     args = {"old_text": "Firs", "new_text": "x"}
-    assert doc_drafts._candidate("edit_file", args, partial, _DOC) is None
-    assert doc_drafts._candidate("edit_file", {"old_text": "", "new_text": "x"}, "", _DOC) is None
+    assert doc_drafts._candidate("Edit", args, partial, _DOC) is None
+    assert doc_drafts._candidate("Edit", {"old_text": "", "new_text": "x"}, "", _DOC) is None
     whole = '{"old_text":"."}'
     many = {"old_text": ".", "new_text": "!", "replace_all": True}
-    assert doc_drafts._candidate("edit_file", many, whole, _DOC) == _DOC.replace(".", "!")
+    assert doc_drafts._candidate("Edit", many, whole, _DOC) == _DOC.replace(".", "!")
     assert not doc_drafts._complete_field('{"path":"a', "path")
     assert not doc_drafts._complete_field("{}", "path")
 
 
 def test_arguments_unwrap_a_string_payload_and_skip_noise() -> None:
     inner = '{"path":"r.md","content":"x"}'
-    args = {"name": "write_file", "arguments": inner}
+    args = {"name": "Write", "arguments": inner}
     import json
 
     name, parsed, raw = doc_drafts._arguments({"name": "use_tool", "args": json.dumps(args)})
-    assert (name, parsed["path"], raw) == ("write_file", "r.md", inner)
-    assert doc_drafts._arguments({"name": "write_file", "args": "[1"}) == ("", {}, "")
+    assert (name, parsed["path"], raw) == ("Write", "r.md", inner)
+    assert doc_drafts._arguments({"name": "Write", "args": "[1"}) == ("", {}, "")
     assert doc_drafts._arguments({"name": "x", "args": "{" * (5 * 128_000)}) == ("", {}, "")
 
 

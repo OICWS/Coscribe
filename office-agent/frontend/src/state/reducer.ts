@@ -361,7 +361,7 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
     // a *second* item for the same action left both it and the
     // still-present approval item describing the same edit, so a
     // collapsed tool-run group summarized both -- "Wrote notes.txt,
-    // Wrote notes.txt" for one write_file call.
+    // Wrote notes.txt" for one Write call.
     if (item.kind === "approval" && item.toolName === action.tool_name && item.status === "approved") {
       items[i] = {
         ...item,

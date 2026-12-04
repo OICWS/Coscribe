@@ -132,7 +132,7 @@ def sheet(slug: str, *, extra_column: bool) -> str:
 
 def _read_steps(path: str) -> list[dict[str, Any]]:
     return [
-        {"id": "read", "kind": "tool", "title": "Read the sheet", "tool": "read_file",
+        {"id": "read", "kind": "tool", "title": "Read the sheet", "tool": "Read",
          "args": {"path": path}, "save_as": "raw"},
         {"id": "parse", "kind": "script", "title": "Turn the sheet into rows",
          "code": "import csv, io, json\n"

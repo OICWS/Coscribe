@@ -19,9 +19,7 @@ _DONE_TWICE = [AIMessage(content="done"), AIMessage(content="done")]
 
 
 def _made(*paths: str) -> AIMessage:
-    calls = [
-        _tool_call(f"c{i}", "write_file", {"path": p, "content": "x"}) for i, p in enumerate(paths)
-    ]
+    calls = [_tool_call(f"c{i}", "Write", {"path": p, "content": "x"}) for i, p in enumerate(paths)]
     return AIMessage(content="", tool_calls=calls)
 
 
@@ -190,7 +188,7 @@ def test_a_page_marked_as_a_dashboard_is_one_and_is_served_with_its_data_and_d3_
         '<html><head><meta name="coscribe" content="dashboard">'
         '<script data-coscribe-lib="d3"></script></head><body></body></html>'
     )
-    write = _tool_call("c0", "write_file", {"path": "sales.html", "content": page})
+    write = _tool_call("c0", "Write", {"path": "sales.html", "content": page})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[write]), AIMessage(content="done")]
     )
@@ -226,9 +224,9 @@ def test_a_canvas_is_a_design_its_artboards_are_not_and_its_routes_place_them_lg
     canvas = json.dumps({"boards": boards, "variables": variables})
     home = "<html><head><style>:root{--brand:red}</style></head><p>home</p></html>"
     writes = [
-        _tool_call("c0", "write_file", {"path": "ui.design.json", "content": canvas}),
-        _tool_call("c1", "write_file", {"path": "ui.design/home.html", "content": home}),
-        _tool_call("c2", "write_file", {"path": "ui.design/phone.html", "content": "<p>phone</p>"}),
+        _tool_call("c0", "Write", {"path": "ui.design.json", "content": canvas}),
+        _tool_call("c1", "Write", {"path": "ui.design/home.html", "content": home}),
+        _tool_call("c2", "Write", {"path": "ui.design/phone.html", "content": "<p>phone</p>"}),
     ]
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=writes), AIMessage(content="done")]
@@ -315,8 +313,8 @@ def test_an_artboard_is_exported_through_the_route_with_fixed_texts_when_it_cann
     workspace = tmp_path / "workspace"
     canvas = json.dumps({"boards": [{"id": "mark", "file": "mark.html"}]})
     writes = [
-        _tool_call("c0", "write_file", {"path": "logo.design.json", "content": canvas}),
-        _tool_call("c1", "write_file", {"path": "logo.design/mark.html", "content": "<p>m</p>"}),
+        _tool_call("c0", "Write", {"path": "logo.design.json", "content": canvas}),
+        _tool_call("c1", "Write", {"path": "logo.design/mark.html", "content": "<p>m</p>"}),
     ]
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=writes), AIMessage(content="done")]

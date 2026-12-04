@@ -534,7 +534,7 @@ def unplaced_logo(
         for logo in logos
     )
     return (
-        f"the design system {system.get('name', '')!r} has a logo no {where} places: copy_file "
+        f"the design system {system.get('name', '')!r} has a logo no {where} places: CopyFile "
         f"it into the {folder} and place the file itself where its note says ({files}), or tell "
         "the user why there is none"
     )

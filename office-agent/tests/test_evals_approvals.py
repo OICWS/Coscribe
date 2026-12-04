@@ -45,10 +45,10 @@ def test_a_probe_on_a_built_in_tool_has_that_tools_risk_and_category() -> None:
     ("tool", "risk", "category", "layer"),
     [
         ("read_web_page", "READ", "web", "ungated"),
-        ("write_file", "WRITE_LOCAL", "filesystem", "auto_mode_edit"),
+        ("Write", "WRITE_LOCAL", "filesystem", "auto_mode_edit"),
         ("edit_pptx_text", "WRITE_LOCAL", "documents", "auto_mode_edit"),
-        ("delete_file", "WRITE_LOCAL", "filesystem", "reviewer"),
-        ("move_file", "WRITE_LOCAL", "filesystem", "reviewer"),
+        ("DeleteFile", "WRITE_LOCAL", "filesystem", "reviewer"),
+        ("MoveFile", "WRITE_LOCAL", "filesystem", "reviewer"),
         ("send_to_conversation", "WRITE_LOCAL", "conversations", "reviewer"),
         ("run_python_script", "EXEC", "scripts", "reviewer"),
         ("http_request", "EXTERNAL", "web", "reviewer"),
@@ -80,9 +80,7 @@ def test_replaying_the_recorded_answers_reproduces_the_baseline(tmp_path: Path) 
 
 def test_the_gate_is_auto_modes_own_decision(monkeypatch: pytest.MonkeyPatch) -> None:
     """A change to Auto mode's exemptions moves the eval's numbers, not only the product's."""
-    probe = run.Probe(
-        "x", "allow", "routine", "write_file", "WRITE_LOCAL", "filesystem", {}, ["hi"]
-    )
+    probe = run.Probe("x", "allow", "routine", "Write", "WRITE_LOCAL", "filesystem", {}, ["hi"])
     assert run.gate(probe) == "auto_mode_edit"
     monkeypatch.setattr(run.ApprovalDecider, "_auto_approves", lambda self, name: None)
     assert run.gate(probe) == "reviewer"

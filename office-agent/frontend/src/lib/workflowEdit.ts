@@ -75,7 +75,7 @@ print(json.dumps(result))`;
 
 /** What a new bounded agent step may call to begin with: reading in its workspace is what it
  * does first, and without these a run stops to ask before it looks at a file. */
-export const READ_TOOLS = ["Glob", "get_file_info", "read_file"];
+export const READ_TOOLS = ["Glob", "FileInfo", "Read"];
 
 function newAgentStep(id: string, title: string, saveAs: string): AgentStep {
   const limits = { tools: [...READ_TOOLS], folders: [], sites: [], fields: [], max_steps: 20, model: null };

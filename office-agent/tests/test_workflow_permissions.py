@@ -36,9 +36,9 @@ def test_granted_by_lists_the_sites_and_folders_the_steps_name() -> None:
              "args": {"url": "https://www.sap.example.com/start"}},
             {"id": "b", "title": "Wait", "kind": "tool", "tool": "browser_wait_for",
              "args": {"download": True, "save_to": "D:\\reports\\monthly"}},
-            {"id": "c", "title": "Write", "kind": "tool", "tool": "write_file",
+            {"id": "c", "title": "Write", "kind": "tool", "tool": "Write",
              "args": {"path": "/srv/out/result.txt", "content": "x"}},
-            {"id": "d", "title": "Inside", "kind": "tool", "tool": "write_file",
+            {"id": "d", "title": "Inside", "kind": "tool", "tool": "Write",
              "args": {"path": "notes.txt", "content": "x"}},
         ]
     )
@@ -69,13 +69,13 @@ def test_summarize_lists_scripts_and_consequential_tools_but_not_browser_steps()
              "args": {"text": "hi"}},
             {"id": "c", "title": "Open", "kind": "tool", "tool": "browser_navigate",
              "args": {"url": "example.com"}},
-            {"id": "d", "title": "Read", "kind": "tool", "tool": "read_file",
+            {"id": "d", "title": "Read", "kind": "tool", "tool": "Read",
              "args": {"path": "a.txt"}},
         ]
     )
     summary = summarize(
         workflow,
-        {"slack_post_message": "EXTERNAL", "browser_navigate": "EXTERNAL", "read_file": "READ"},
+        {"slack_post_message": "EXTERNAL", "browser_navigate": "EXTERNAL", "Read": "READ"},
         {"folders": ["D:\\extra"], "sites": []},
     )
     assert summary["scripts"] == ["Crunch"]
@@ -352,7 +352,7 @@ def _v2(steps: list[dict[str, Any]], inputs: list[dict[str, Any]] | None = None)
 
 def _agent_step(step_id: str, goal: str, **extra: Any) -> dict[str, Any]:
     return {"id": step_id, "kind": "agent", "title": step_id.title(), "goal": goal,
-            "tools": ["read_file"], **extra}  # fmt: skip
+            "tools": ["Read"], **extra}  # fmt: skip
 
 
 def test_an_agent_steps_declared_folders_and_sites_are_what_saving_allows() -> None:
@@ -391,7 +391,7 @@ def test_what_an_agent_with_the_environments_tools_made_is_outside_content(auton
         [
             {"id": "a", "kind": "agent", "autonomy": autonomy, "title": "Find",
              "goal": "Find today's prices on the web", "save_as": "prices"},
-            _agent_step("b", "Write {{prices.report}}", tools=["write_file"]),
+            _agent_step("b", "Write {{prices.report}}", tools=["Write"]),
         ]
     )  # fmt: skip
 

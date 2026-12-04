@@ -12,6 +12,6 @@ describe("savedSystems", () => {
   });
 
   it("ignores failed, pending and other calls", () => {
-    expect(savedSystems([{ ...saved("a1", "Acme"), isError: true }, { toolName: "save_design_system" }, { toolName: "write_file", result: "{}" }, { toolName: "save_design_system", result: "not json" }])).toEqual([]);
+    expect(savedSystems([{ ...saved("a1", "Acme"), isError: true }, { toolName: "save_design_system" }, { toolName: "Write", result: "{}" }, { toolName: "save_design_system", result: "not json" }])).toEqual([]);
   });
 });

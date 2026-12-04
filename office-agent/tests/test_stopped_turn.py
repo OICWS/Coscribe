@@ -18,8 +18,8 @@ def _turn() -> list[Any]:
     wrapped = {"name": "run_python_script", "arguments": {"script": "..."}}
     return [
         HumanMessage(content="earlier request"),
-        AIMessage(content="", tool_calls=[{"id": "c0", "name": "read_file", "args": {}}]),
-        ToolMessage(content=ORPHANED_TOOL_CALL_NOTE, tool_call_id="c0", name="read_file"),
+        AIMessage(content="", tool_calls=[{"id": "c0", "name": "Read", "args": {}}]),
+        ToolMessage(content=ORPHANED_TOOL_CALL_NOTE, tool_call_id="c0", name="Read"),
         HumanMessage(content="count the rows"),
         AIMessage(content="", tool_calls=[{"id": "c1", "name": "use_tool", "args": wrapped}]),
         ToolMessage(content=ORPHANED_TOOL_CALL_NOTE, tool_call_id="c1", name="use_tool"),
@@ -33,7 +33,7 @@ def test_the_reply_so_far_is_kept_and_the_note_names_this_turns_cut_calls() -> N
     assert reply.content == "Counting now.\n\n[stopped]"
     assert is_plan_check(note) and not starts_a_turn(note)
     assert "cut off and did not finish: run_python_script." in note.content
-    assert "read_file" not in note.content  # an earlier turn's
+    assert "Read" not in note.content  # an earlier turn's
     assert 'not stopped: "sync the folder"' in note.content
 
 

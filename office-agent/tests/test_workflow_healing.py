@@ -162,8 +162,8 @@ async def test_an_agent_that_cant_heal_the_step_fails_it_with_both_reasons(
 
 async def test_a_step_that_isnt_a_browser_step_is_not_healed(tmp_path: Path) -> None:
     runner = ScriptedRunner([_done("wrote it")])
-    write = {"id": "write", "kind": "tool", "title": "Write", "tool": "write_file", "args": {}}
-    h = Harness(tmp_path, runner, write_file=_fails)
+    write = {"id": "write", "kind": "tool", "title": "Write", "tool": "Write", "args": {}}
+    h = Harness(tmp_path, runner, Write=_fails)
 
     outcome = await h.run([write], autonomy="self_healing").start({})
 

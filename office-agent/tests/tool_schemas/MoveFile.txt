@@ -1,6 +1,6 @@
-copy_file
+MoveFile
 found through search_tools
 WRITE_LOCAL | filesystem
 parameters: destination:string, overwrite?:boolean, source:string
-parameter schema: 424 chars, sha256 0560bd5bac
-description: 305 chars, sha256 f6cdbcce8c
+parameter schema: 471 chars, sha256 7b69cb096d
+description: 430 chars, sha256 75892076be

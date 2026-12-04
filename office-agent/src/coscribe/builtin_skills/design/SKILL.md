@@ -33,7 +33,7 @@ For a design named `launch`:
       ]
     }
 
-- Write the pages first, then the canvas, each with `write_file`.
+- Write the pages first, then the canvas, each with `Write`.
 - Leave out `x` and `y`: the app puts each board to the right of the one before it. Give them only
   to lay boards out in rows (the same `y` for a row, about 80 apart).
 - Ids are letters, digits, `-` and `_`; a `file` is a plain `.html` name in the folder.
@@ -79,7 +79,7 @@ after the page's own styles, and the person can change them on the canvas, so:
 - Self-contained: styles in `<style>`, scripts inline. Fonts are local stacks (`'Segoe UI',
   system-ui, sans-serif`; `Georgia, serif`). Draw illustrations, icons and charts as inline SVG.
 - A picture file (a logo, a photo the person gave) is copied into the canvas folder with
-  `copy_file` and named by its file name, `<img src="logo.svg" alt="Acme">`; the app puts it
+  `CopyFile` and named by its file name, `<img src="logo.svg" alt="Acme">`; the app puts it
   in. Nothing loads from outside the canvas folder.
 - When the first message lists a design system's pictures (`brand/...`), use its logo on the
   artboards where a brand belongs (a header, a cover, a footer), the variant its note asks for;

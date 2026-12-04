@@ -152,7 +152,7 @@ def test_a_tool_call_is_announced_before_it_runs_lg(
 def test_a_call_waiting_for_approval_is_shown_only_as_its_approval_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -171,7 +171,7 @@ def test_a_call_waiting_for_approval_is_shown_only_as_its_approval_lg(
 def test_an_auto_approved_call_is_announced_before_it_runs_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -187,7 +187,7 @@ def test_an_auto_approved_call_is_announced_before_it_runs_lg(
     types = [m["type"] for m in messages]
     assert "approval_required" not in types
     assert types.index("tool_started") < types.index("tool_result")
-    assert messages[types.index("tool_started")]["tool_name"] == "write_file"
+    assert messages[types.index("tool_started")]["tool_name"] == "Write"
 
 
 class _IndexedToolCallModel(FakeToolCallingChatModel):
@@ -223,8 +223,8 @@ def test_each_tool_result_carries_its_own_arguments_across_responses_lg(
     (tmp_path / "workspace" / "b.txt").write_text("B", encoding="utf-8")
     fake_model = _IndexedToolCallModel(
         responses=[
-            AIMessage(content="", tool_calls=[_tool_call("c1", "read_file", {"path": "a.txt"})]),
-            AIMessage(content="", tool_calls=[_tool_call("c2", "read_file", {"path": "b.txt"})]),
+            AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": "a.txt"})]),
+            AIMessage(content="", tool_calls=[_tool_call("c2", "Read", {"path": "b.txt"})]),
             AIMessage(content="done"),
         ]
     )
@@ -377,7 +377,7 @@ def test_a_compaction_mid_turn_is_not_shown_as_a_reply_or_as_calls_starting_agai
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
     (workspace / "big.txt").write_text("word " * 1500, encoding="utf-8")
-    calls = [_tool_call(f"call_{i}", "read_file", {"path": "big.txt"}) for i in range(5)]
+    calls = [_tool_call(f"call_{i}", "Read", {"path": "big.txt"}) for i in range(5)]
     fake_model = _SummarizingModel(
         responses=[AIMessage(content="", tool_calls=[call]) for call in calls]
         + [AIMessage(content="done")]

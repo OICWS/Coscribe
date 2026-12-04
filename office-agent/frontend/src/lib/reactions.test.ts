@@ -43,7 +43,7 @@ describe("takeReaction", () => {
   });
 
   it("keeps a lone emoji that follows other work, or that is still streaming, as a reply", () => {
-    const tool = react({ toolName: "read_file", arguments: {}, result: "x" });
+    const tool = react({ toolName: "Read", arguments: {}, result: "x" });
     expect(takeReaction([user, tool, reply("👍")]).reaction).toBeNull();
     expect(takeReaction([user, reply("👍", true)]).reaction).toBeNull();
   });

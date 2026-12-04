@@ -53,7 +53,7 @@ class Run:
         self.written: list[str] = []
         self.records: list[StepRecord] = []
         self.ctx = StepContext(
-            tools={"write_file": self.write_file},
+            tools={"Write": self.write_file},
             workspace_root=tmp_path,
             state_dir=tmp_path,
             make_model=lambda _name: None,
@@ -83,7 +83,7 @@ def _ask(**overrides: Any) -> dict[str, Any]:
 
 
 def _write(text: str) -> dict[str, Any]:
-    return {"id": "write", "kind": "tool", "title": "Write", "tool": "write_file",
+    return {"id": "write", "kind": "tool", "title": "Write", "tool": "Write",
             "args": {"path": "out.txt", "content": text}}  # fmt: skip
 
 

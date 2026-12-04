@@ -5,7 +5,7 @@ description: Interview the user and write a new Skill (a SKILL.md coscribe can l
 Mirrors Claude Code's own bundled skill-creator: turns a capability worth
 repeating into a new Skill, written to your local skills directory (its
 exact path is in your base instructions, right after the "Available
-skills" listing) via `write_file` -- the same tool, same approval gate,
+skills" listing) via `Write` -- the same tool, same approval gate,
 you'd use for any other file. This skill's own job is to run the
 interview and produce good frontmatter/content, not to invent new
 machinery.
@@ -31,8 +31,8 @@ visible) already names every existing skill and when to use it -- both
 built-in (Word/Excel/PowerPoint) and the user's own. Read it before
 writing anything new:
 - A close match already exists → prefer *editing* that skill instead of
-  creating a near-duplicate (`read_file` its `SKILL.md`, then
-  `write_file` the revised content back over it). Two skills with
+  creating a near-duplicate (`Read` its `SKILL.md`, then
+  `Write` the revised content back over it). Two skills with
   overlapping trigger conditions just make it more likely the wrong one
   loads, or neither does.
 - Genuinely new territory → continue below.
@@ -77,7 +77,7 @@ the body by relative path.
 ## 5. Save it
 
 Pick a kebab-case directory slug from the skill's name (e.g. "weekly-
-report-format"), then `write_file` the full frontmatter+body to
+report-format"), then `Write` the full frontmatter+body to
 `<skills directory>/<slug>/SKILL.md` -- the exact skills-directory path
 is in your base instructions. Show the user the actual content before
 (or as) you write it; this is exactly the kind of thing worth a plain-
@@ -87,7 +87,7 @@ language summary of what you're about to save, same as any other write.
 
 Tell the user it's saved and will show up in "Available skills" starting
 next turn (skills are loaded once per agent build, not hot-reloaded mid-
-turn). If they want to remove a skill later, `delete_file` its `SKILL.md`
+turn). If they want to remove a skill later, `DeleteFile` its `SKILL.md`
 (it only removes single files, not the directory itself -- deleting the
 `SKILL.md` is enough, since a directory without one isn't recognized as a
 skill at all) -- mention it if asked, don't do it unprompted.

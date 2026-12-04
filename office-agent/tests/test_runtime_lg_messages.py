@@ -184,10 +184,10 @@ def test_the_note_naming_attached_files_becomes_the_entrys_files_not_its_text() 
 def test_a_replayed_call_names_a_renamed_tool_by_its_current_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(tool_titles.RENAMED, "old_read", "read_file")
+    monkeypatch.setitem(tool_titles.RENAMED, "old_read", "Read")
     messages = [
         AIMessage(content="", tool_calls=[{"name": "old_read", "args": {"path": "a"}, "id": "c1"}]),
         ToolMessage(content="text", tool_call_id="c1", name="old_read"),
     ]
     [entry] = serialize_history_for_ws_lg(messages)
-    assert entry["tool_name"] == "read_file"
+    assert entry["tool_name"] == "Read"

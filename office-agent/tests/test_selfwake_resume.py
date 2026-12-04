@@ -181,7 +181,7 @@ async def test_wake_hitting_a_gated_tool_call_resolves_promptly_not_hangs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Regression test for a real bug found via live testing: a wake-
-    triggered turn that hits an approval-gated tool call (write_file is
+    triggered turn that hits an approval-gated tool call (Write is
     WRITE_LOCAL, requires approval) used to hang the calling coroutine
     forever -- _resolve_pending_approvals would create a real
     asyncio.Future and await it, resolved only by a genuine incoming WS
@@ -198,7 +198,7 @@ async def test_wake_hitting_a_gated_tool_call_resolves_promptly_not_hangs(
     from langchain_core.messages import ToolCall
 
     settings = _settings(tmp_path)
-    call = ToolCall(name="write_file", args={"path": "note.txt", "content": "hi"}, id="call_1")
+    call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="", tool_calls=[call])])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
     async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
@@ -219,7 +219,7 @@ async def test_wake_hitting_a_gated_tool_call_resolves_promptly_not_hangs(
         fired = await asyncio.wait_for(poll_due_wakes(settings.state_dir, get_session), timeout=30)
 
     assert [w.wake_id for w in fired] == ["wake-5"]
-    # The gated write_file call was never approved -- the file must not exist.
+    # The gated Write call was never approved -- the file must not exist.
     assert not (tmp_path / "workspace" / "note.txt").exists()
 
 
@@ -235,7 +235,7 @@ async def test_unattended_wake_in_auto_mode_lets_the_reviewer_decide(
     # A file edit goes ahead in Auto mode without its reviewer; a delete still goes to it.
     (tmp_path / "workspace").mkdir(exist_ok=True)
     (tmp_path / "workspace" / "note.txt").write_text("hi", encoding="utf-8")
-    call = ToolCall(name="delete_file", args={"path": "note.txt"}, id="call_1")
+    call = ToolCall(name="DeleteFile", args={"path": "note.txt"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),

@@ -187,18 +187,18 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["duplicate_pptx_slide"]["requires_approval"] is True
     assert tools["reorder_pptx_slide"]["category"] == "documents"
     assert tools["reorder_pptx_slide"]["requires_approval"] is True
-    assert tools["edit_file"]["category"] == "filesystem"
-    assert tools["edit_file"]["requires_approval"] is True
-    assert tools["edit_file_batch"]["category"] == "filesystem"
-    assert tools["edit_file_batch"]["requires_approval"] is True
-    assert tools["get_file_info"]["category"] == "filesystem"
-    assert tools["get_file_info"]["requires_approval"] is False
-    assert tools["delete_file"]["category"] == "filesystem"
-    assert tools["delete_file"]["requires_approval"] is True
-    assert tools["move_file"]["category"] == "filesystem"
-    assert tools["move_file"]["requires_approval"] is True
-    assert tools["copy_file"]["category"] == "filesystem"
-    assert tools["copy_file"]["requires_approval"] is True
+    assert tools["Edit"]["category"] == "filesystem"
+    assert tools["Edit"]["requires_approval"] is True
+    assert tools["MultiEdit"]["category"] == "filesystem"
+    assert tools["MultiEdit"]["requires_approval"] is True
+    assert tools["FileInfo"]["category"] == "filesystem"
+    assert tools["FileInfo"]["requires_approval"] is False
+    assert tools["DeleteFile"]["category"] == "filesystem"
+    assert tools["DeleteFile"]["requires_approval"] is True
+    assert tools["MoveFile"]["category"] == "filesystem"
+    assert tools["MoveFile"]["requires_approval"] is True
+    assert tools["CopyFile"]["category"] == "filesystem"
+    assert tools["CopyFile"]["requires_approval"] is True
     assert tools["list_pptx_shapes"]["category"] == "documents"
     assert tools["list_pptx_shapes"]["requires_approval"] is False
     assert tools["edit_pptx_shape"]["category"] == "documents"
@@ -387,7 +387,7 @@ def test_deleting_the_open_conversation_stops_its_turn_first(
 ) -> None:
     """A turn still waiting on an approval would write its checkpoint after the delete and bring
     the conversation back."""
-    call = _tool_call("call_1", "write_file", {"path": "note.txt", "content": "hi"})
+    call = _tool_call("call_1", "Write", {"path": "note.txt", "content": "hi"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="stopped")]
     )

@@ -2,7 +2,7 @@
 
 Decision 0001 keeps the tool list fixed and small, so the engine adds this tool only: the pages
 are written and edited with the file tools the agent already has, and a page is read back with
-`read_file`. The page contract lives in this tool's description, which is static.
+`Read`. The page contract lives in this tool's description, which is static.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def build_engine_tools(
     ) -> dict[str, Any]:
         """Build a PowerPoint deck from a folder of SVG pages, one page per slide, and check it.
 
-        Write the pages with write_file first (`01-cover.svg`, `02-agenda.svg`, ...; slides follow
+        Write the pages with Write first (`01-cover.svg`, `02-agenda.svg`, ...; slides follow
         the file names) and call this again after any page changes: the pages are the deck's
         source. Every shape and text becomes a native, editable PowerPoint object.
 

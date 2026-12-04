@@ -38,10 +38,10 @@ def test_payload_is_delivered_as_json_on_stdin() -> None:
     command = (
         f"{PY} -c \"import sys, json; "
         "d = json.load(sys.stdin); "
-        "sys.exit(0 if d['tool_name'] == 'write_file' else 1)\""
+        "sys.exit(0 if d['tool_name'] == 'Write' else 1)\""
     )
-    allowed = run_hook(command, {"tool_name": "write_file"})
-    denied = run_hook(command, {"tool_name": "read_file"})
+    allowed = run_hook(command, {"tool_name": "Write"})
+    denied = run_hook(command, {"tool_name": "Read"})
     assert allowed.allowed is True
     assert denied.allowed is False
 
