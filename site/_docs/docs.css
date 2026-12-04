@@ -541,11 +541,12 @@ body:has(dialog[open]) { overflow: hidden; }
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 1px 14px;
-  padding: 12px 10px;
+  padding-block: 12px;
+  padding-inline-end: 10px;
   border-radius: 4px;
   color: var(--fg);
 }
-.overview-links a:hover { background: var(--accent-soft); text-decoration: none; color: var(--accent-ink); }
+.overview-links a:hover { color: var(--accent-ink); }
 .overview-links a::after { content: "→"; grid-area: 1 / 2 / span 2 / 3; color: var(--accent-ink); }
 .overview-links span { color: var(--fg-2); font-size: 14px; }
 
