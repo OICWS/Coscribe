@@ -2,6 +2,7 @@ import type { ArtifactKind } from "./artifacts";
 import { isPptx } from "./slides";
 import { isDesignCanvas } from "./designCanvas";
 import { isDesign, isViewable } from "./viewers";
+import { originalToolId } from "./toolLabels";
 
 /** What a message can mention: a file the app opens, or a Word file, which the person still names. */
 const isMentionable = (path: string) => isViewable(path);
@@ -14,10 +15,10 @@ interface Call {
 }
 
 // Tools that only look at a file. Listing the shapes of a deck says nothing about it being made.
-const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_|^(Read|List|Inspect|Check|Render|Preview|Search|Find|Describe|Count)([A-Z]|$)|^(FileInfo|Glob|Grep)$/;
+const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_/;
 
 /** Whether a call of this tool only looks at the file it names. */
-export const looksOnly = (toolName: string) => LOOKS_ONLY.test(toolName);
+export const looksOnly = (toolName: string) => LOOKS_ONLY.test(originalToolId(toolName));
 
 /** The files a script reported writing: scripts name no path of their own. */
 function scriptFiles(result: unknown): string[] {

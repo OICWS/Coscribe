@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { LogItem } from "../state/reducer";
 import { WAITING_ON_PERSON } from "./sessionSignals";
+import { originalToolId } from "./toolLabels";
 
 /** What a sent message's own Rewind and Edit do, and whether they can run now. */
 export interface MessageActions {
@@ -16,9 +17,6 @@ export interface MessageActions {
 // A rewind only cuts the conversation: what these calls did to files, the computer or a connected
 // service stays. Matched by verb because connector tools are named per service.
 const CHANGES = /_(write|edit|modify|add|set|format|recalc|delete|remove|move|rename|copy|apply|run|download|install|uninstall|duplicate|reorder|insert|replace|send|create|update|post|upload|spawn)_/;
-// A built-in tool's id in Claude Code's style (decision 0063) starts with the verb: `Write`,
-// `MultiEdit`, `DeleteFile`.
-const CHANGES_PASCAL = /^(Multi)?(Write|Edit|Modify|Add|Set|Format|Recalculate|Delete|Remove|Move|Rename|Copy|Apply|Run|Download|Install|Uninstall|Duplicate|Reorder|Insert|Replace|Send|Create|Update|Post|Upload|Spawn)(?![a-z])/;
 // Changes to the conversation's own task list, which the rewind takes back with it.
 const CONVERSATION_ONLY = /^task_/;
 
@@ -31,7 +29,7 @@ function leftAChange(item: LogItem): boolean {
   if (item.kind !== "tool" && item.kind !== "approval") return false;
   if (item.result === undefined || item.isError) return false;
   const name = realName(item);
-  return !CONVERSATION_ONLY.test(name) && (CHANGES.test(`_${name}`) || CHANGES_PASCAL.test(name));
+  return !CONVERSATION_ONLY.test(name) && CHANGES.test(`_${originalToolId(name)}`);
 }
 
 /** The turnIndex of every user message from which on some call changed a file, ran code or acted
