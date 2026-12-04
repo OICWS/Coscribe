@@ -212,9 +212,11 @@ class StaticLayer:
         self.written: set[Path] = set()
 
     def _resolve(self, path: str) -> Path | None:
+        # Bookkeeping must never fail an approval: a path the scope can't resolve (Office's
+        # `~$deck.pptx` lock file reads as a user's home) is one this layer knows nothing of.
         try:
             resolved: Path = self._decider._host.workspace_scope().resolve(path)
-        except (ValueError, OSError):
+        except Exception:
             return None
         return resolved
 

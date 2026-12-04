@@ -287,3 +287,14 @@ async def test_a_scheduled_auto_run_sends_a_write_over_the_persons_file_to_the_r
     assert len(reviewer.asked) == 2
     reasons = [e.reason for e in AuditLog(session.settings.state_dir).read_all()]
     assert reasons == ["auto_review", "auto_review", "approval_mode_auto"]
+
+
+def test_a_path_the_workspace_cannot_resolve_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    static = session._approvals.static
+    static.remember("Write", {"path": "~$deck2.pptx"})
+
+    assert static.written == set()
+    assert not static.existed("~$deck2.pptx")
