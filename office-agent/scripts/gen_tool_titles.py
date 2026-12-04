@@ -1,4 +1,5 @@
-"""Writes frontend/src/lib/toolTitles.gen.json from src/coscribe/tool_titles.py.
+"""Writes frontend/src/lib/toolTitles.gen.json and toolOrigins.gen.json from
+src/coscribe/tool_titles.py.
 
     python scripts/gen_tool_titles.py            # rewrite the file
     python scripts/gen_tool_titles.py --check    # exit 1 if the checked-in file is stale
@@ -16,9 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from coscribe.tool_titles import RENAMED, TOOL_TITLES, tool_title  # noqa: E402
+from coscribe.tool_titles import RENAMED, TOOL_TITLES, original_tool_id, tool_title  # noqa: E402
 
 OUTPUT = ROOT / "frontend" / "src" / "lib" / "toolTitles.gen.json"
+ORIGINS = OUTPUT.with_name("toolOrigins.gen.json")
 REGENERATE = "python scripts/gen_tool_titles.py"
 
 
@@ -30,16 +32,24 @@ def render() -> str:
     return json.dumps(dict(sorted(titles.items())), indent=2, ensure_ascii=False) + "\n"
 
 
+def render_origins() -> str:
+    """Each renamed tool's original snake_case id, which the UI reads a tool's kind from
+    (`original_tool_id`)."""
+    origins = {new: original_tool_id(new) for new in set(RENAMED.values())}
+    kept = {new: old for new, old in sorted(origins.items()) if old != new}
+    return json.dumps(kept, indent=2, ensure_ascii=False) + "\n"
+
+
 def main(argv: list[str]) -> int:
-    text = render()
-    if "--check" in argv:
-        current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
-        if current != text:
-            print(f"{OUTPUT} is out of date; run `{REGENERATE}`", file=sys.stderr)
-            return 1
-        return 0
-    OUTPUT.write_text(text, encoding="utf-8", newline="\n")
-    return 0
+    stale = False
+    for output, text in ((OUTPUT, render()), (ORIGINS, render_origins())):
+        if "--check" in argv:
+            if (output.read_text(encoding="utf-8") if output.exists() else "") != text:
+                print(f"{output} is out of date; run `{REGENERATE}`", file=sys.stderr)
+                stale = True
+        else:
+            output.write_text(text, encoding="utf-8", newline="\n")
+    return 1 if stale else 0
 
 
 if __name__ == "__main__":

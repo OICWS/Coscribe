@@ -2,6 +2,7 @@ import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
 import { taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import { originalToolId } from "./toolLabels";
 
 type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
 type UserItem = Extract<LogItem, { kind: "user" }>;
@@ -533,17 +534,15 @@ const PREFIX_VERBS: [prefix: string, verb: string][] = [
   ["run_", "Ran"],
 ];
 
-/** Generic fallback for any tool not in TOOL_SUMMARIES -- a small prefix
- * table (covers most naming conventions used across this codebase's
- * ~35+ built-ins) plus a safe last resort: the bare tool name, with no
- * object to emphasize. Also handles MCP connector tools, whose names are
- * dynamic (server-provided) and can't be enumerated ahead of time. */
+/** Fallback for a tool not in TOOL_SUMMARIES, MCP connector tools included (their names can't
+ * be listed ahead of time): a prefix table of the built-ins' ids, else the bare tool name. */
 function summarizeToolNameParts(toolName: string, args: ArgRecord): SummaryParts {
+  const id = originalToolId(toolName);
   for (const [prefix, verb] of PREFIX_VERBS) {
-    if (toolName.startsWith(prefix)) {
+    if (id.startsWith(prefix)) {
       const object = fileArg(args) ?? str(args, "query") ?? str(args, "name");
       if (object) return { verb, object };
-      const suffix = toolName.slice(prefix.length).replace(/_/g, " ");
+      const suffix = id.slice(prefix.length).replace(/_/g, " ");
       return { verb: `${verb} ${suffix}`, object: null };
     }
   }
@@ -663,9 +662,9 @@ type Category = "command" | "write" | "edit" | "read" | "search" | "fetch" | "su
 const SUBAGENT_TOOL_NAMES = new Set(["spawn_agent", "review_work", "run_code_task"]);
 const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_navigate"]);
 // The office-document tools that change a file; their reading, listing and checking
-// siblings share the _docx/_pptx/_xlsx infix, or a PascalCase id's format word.
-const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)|[a-z](Document|Spreadsheet|Presentation|Pdf)|TrackedChanges/;
-const NOT_AN_EDIT = /^(read|write|list|check|render|extract)_|^(Read|Write|List|Check|Render|Extract|Search)[A-Z]/;
+// siblings share the _docx/_pptx/_xlsx infix.
+const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)/;
+const NOT_AN_EDIT = /^(read|write|list|check|render|extract)_/;
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
@@ -673,12 +672,12 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   if (FETCH_TOOL_NAMES.has(toolName)) return "fetch";
-  if (toolName === "web_search" || toolName === "Grep" || (toolName.startsWith("search_") && toolName !== "search_tools")) return "search";
-  if (/^Write([A-Z]|$)/.test(toolName) || toolName.startsWith("write_") || toolName === "convert_office_file") return "write";
-  if (toolName === "Edit" || toolName === "MultiEdit" || toolName === "apply_code_change") return "edit";
-  if (OFFICE_FILE.test(toolName) && !NOT_AN_EDIT.test(toolName)) return "edit";
-  if (toolName === "Glob" || toolName === "FileInfo" || toolName === "Read") return "read";
-  if (/^Read[A-Z]/.test(toolName) || (toolName.startsWith("read_") && toolName !== "read_skill_file")) return "read";
+  const id = originalToolId(toolName);
+  if (id === "web_search" || (id.startsWith("search_") && id !== "search_tools")) return "search";
+  if (id.startsWith("write_") || id === "convert_office_file") return "write";
+  if (id === "edit_file" || id === "edit_file_batch" || id === "apply_code_change") return "edit";
+  if (OFFICE_FILE.test(id) && !NOT_AN_EDIT.test(id)) return "edit";
+  if (id === "list_files" || id === "get_file_info" || (id.startsWith("read_") && id !== "read_skill_file")) return "read";
   return "other";
 }
 

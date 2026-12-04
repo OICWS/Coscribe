@@ -1,6 +1,7 @@
 import { capitalize, connectorLabel } from "./runLabels";
 // Generated from src/coscribe/tool_titles.py by scripts/gen_tool_titles.py.
 import TOOL_TITLES from "./toolTitles.gen.json";
+import TOOL_ORIGINS from "./toolOrigins.gen.json";
 
 const WORD_LABELS: Record<string, string> = {
   pdf: "PDF",
@@ -24,6 +25,11 @@ export function toolLabel(name: string): string {
   const words = name.split("_").filter(Boolean);
   return capitalize(words.map((w) => (Object.hasOwn(WORD_LABELS, w) ? WORD_LABELS[w] : w)).join(" "));
 }
+
+const ORIGINS: Record<string, string> = TOOL_ORIGINS;
+/** The snake_case id a renamed tool had (decision 0063): rules that read a tool's kind from the
+ * shape of its id ("read_", "_docx_") read this one, which does not move when the tool does. */
+export const originalToolId = (name: string) => (Object.hasOwn(ORIGINS, name) ? ORIGINS[name] : name);
 
 /** The connector a connector tool came from: its tools are named "<connector>_<tool>". */
 export function connectorOfTool(tool: string): string {
