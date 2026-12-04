@@ -13,7 +13,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 |---|---|
 | [0001](0001-fixed-cached-tool-list.md) | The agent's tool list is fixed; tools are deferred |
 | [0002](0002-approvals-not-a-sandbox.md) | Approvals and risk tiers, not an OS sandbox (sandbox part superseded by 0021) |
-| [0003](0003-secrets-promise.md) | Secrets: the model cannot see a value; nothing more is promised |
+| [0003](0003-secrets-promise.md) | Secrets: the model cannot see a value; nothing more is promised (narrowed by 0064) |
 | [0004](0004-connectors-sign-in-once-in-the-browser.md) | Connectors sign in once, in the user's own browser |
 | [0005](0005-code-is-a-second-runtime.md) | Code is a second runtime, never inside a fixed workflow (agent part superseded by 0028) |
 | [0006](0006-changes-reach-main-through-pull-requests.md) | Changes reach `main` only through pull requests |
@@ -71,6 +71,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0059](0059-a-pull-request-runs-the-tests-its-change-can-reach.md) | A pull request runs the tests its change can reach; main runs them all (proposed) |
 | [0060](0060-a-question-card-waits-in-the-conversation-not-the-turn.md) | A question card waits in the conversation, not the turn (proposed) |
 | [0061](0061-versioned-azure-openai.md) | Custom providers can use versioned Azure OpenAI deployments (proposed) |
-| [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed; narrowed by 0064) |
+| [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed; narrowed by 0065) |
 | [0063](0063-tool-ids-move-to-claude-code-style-names.md) | Tool ids move to Claude Code style names, and an old id keeps working (proposed) |
-| [0064](0064-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed) |
+| [0064](0064-a-saved-login-is-typed-into-its-own-site.md) | A saved login is a secret that the browser types into its own site (proposed; narrows 0003) |
+| [0065](0065-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed) |

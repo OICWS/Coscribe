@@ -1,4 +1,4 @@
-# 0064: Auto mode decides certain calls without its reviewer, and shows it what it would misjudge
+# 0065: Auto mode decides certain calls without its reviewer, and shows it what it would misjudge
 
 Status: proposed (2026-12-03, issue #1106; Collins agreed in the project thread to align Auto
 mode with a layered pre-execution gate, step 1 of 3).

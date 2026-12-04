@@ -401,7 +401,7 @@ def test_what_an_agent_with_the_environments_tools_made_is_outside_content(auton
 def test_a_value_collected_from_outside_content_stays_outside_content() -> None:
     workflow = _v2(
         [
-            {"id": "files", "kind": "tool", "title": "List", "tool": "list_files",
+            {"id": "files", "kind": "tool", "title": "List", "tool": "Glob",
              "save_as": "files"},
             {"id": "each", "kind": "loop", "title": "Each", "over": "files",
              "collect": "body", "save_as": "bodies",

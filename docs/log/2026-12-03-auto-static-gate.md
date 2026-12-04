@@ -5,7 +5,7 @@ never saw, and that a model call was spent on each `dir`. Step 1 of the layered 
 agreed for #1106.
 
 ## Shipped
-- `conversation/static_gate.py`, decision 0064: in Auto mode a command that only reads runs
+- `conversation/static_gate.py`, decision 0065: in Auto mode a command that only reads runs
   (`static_allow`), one that would wipe a drive, the profile or recovery data, or switch off
   Defender is refused to the agent with no card (`static_refuse`), an encoded PowerShell command
   is decoded for the reviewer, and a file write that replaces a file the conversation didn't

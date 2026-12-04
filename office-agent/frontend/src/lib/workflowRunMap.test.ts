@@ -7,7 +7,7 @@ const workflow: Workflow = {
   version: 1,
   inputs: [],
   steps: [
-    { kind: "tool", id: "list", title: "List", tool: "list_files", args: {}, save_as: "files" },
+    { kind: "tool", id: "list", title: "List", tool: "Glob", args: {}, save_as: "files" },
     {
       kind: "loop",
       id: "each",

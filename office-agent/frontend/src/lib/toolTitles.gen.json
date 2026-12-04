@@ -1,4 +1,6 @@
 {
+  "Glob": "Glob",
+  "Grep": "Grep",
   "accept_docx_tracked_changes": "AcceptTrackedChanges",
   "add_docx_chart": "AddDocumentChart",
   "add_docx_image": "AddDocumentImage",

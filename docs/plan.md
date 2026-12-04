@@ -15,6 +15,10 @@ preview while Microsoft Excel has the workbook open.
 Unified Files previews and live Doc drafts (#1082) are in review. Desktop verification covers
 Office conversion engines and reading during writes.
 
+Saved logins for the built-in browser (#1217, decision 0064): part 1, the server, is in review.
+Next, the desktop app types a login only on its own hosts and offers to save one after a manual
+sign-in, then Settings › Browser (saved logins, clear browsing data).
+
 Desktop verification for the Simple conversation activity robot (#1085) covers the
 indicator at normal Windows display scaling.
 
@@ -119,8 +123,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   person reads (PascalCase, in Claude Code's style) comes from one table,
   `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
   The ids move to those names too (decision 0063, #1207): an old id keeps working through
-  `RENAMED` (shipped, empty until the first rename). Next for #1207, one PR each: rename by
-  family; permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  `RENAMED` (shipped). Renamed so far: `list_files` to `Glob`, `search_files` to `Grep`. Next
+  for #1207, one PR each: rename the other families (files, then Word, Excel, PowerPoint, PDF); permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
@@ -145,7 +149,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   check that needs the user to name the action and its target, a provenance check on data that
   leaves, and adversarial rules. Measured by `office-agent/evals/approvals/` (baseline: 5 false
   allows of 72, all on calls the reviewer never sees; 2 false blocks of 74). Step 1, the static
-  layer (decision 0064), leaves 2 false allows (data in a URL) and 125 reviewer calls of 134;
+  layer (decision 0065), leaves 2 false allows (data in a URL) and 125 reviewer calls of 134;
   next the two-stage review with office rules, then provenance.
 
 - **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal
@@ -374,8 +378,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 
 - **Audit of 2026-11-10** (`docs/log/2026-11-10-audit-small-fixes.md` fixed five defects). Open:
   steps and time per task in the agentic evaluation. The app now opens with no provider and the
-  first one is added in Settings > Providers, with a Getting started checklist
-  (`docs/log/2026-12-01-first-run-in-app.md`); open: sample files for a first Word or Excel task.
+  first one is added in Settings > Providers, after a walk through the app and with a Getting
+  started checklist (`docs/log/2026-12-01-first-run-in-app.md`,
+  `docs/log/2026-12-03-first-run-tour.md`); open: sample files for a first Word or Excel task.
 
 - **Settings, after the simpler page** (`docs/log/2026-11-10-settings-simple.md`,
   `docs/log/2026-11-11-capability-switches-no-step-cap.md`). Open: the port for task events moves

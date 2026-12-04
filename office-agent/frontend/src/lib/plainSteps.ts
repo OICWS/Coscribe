@@ -198,7 +198,7 @@ function toolSentence(tool: string, args: Record<string, unknown>, inputs: Workf
       return `Reads ${value("path")}`;
     case "write_file":
       return `Saves ${value("path")}`;
-    case "list_files":
+    case "Glob":
       return `Lists the files in ${value("path")}`;
     default:
       return toolLabel(tool);

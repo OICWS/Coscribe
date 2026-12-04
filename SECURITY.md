@@ -24,7 +24,7 @@ coscribe runs on your own computer.
   or, in Auto mode or a scheduled task set to "Automatically approve", after its reviewer
   model allowed it (decision 0062); there a command that only reads, such as `dir`, runs
   without the reviewer, and one that would wipe a drive or switch off Defender is refused
-  (decision 0064).
+  (decision 0065).
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the
   workspace's deny and ask rules and the sandbox still hold, and the audit log keeps every call.
@@ -46,7 +46,9 @@ coscribe runs on your own computer.
   cards or logs. It is **not** a promise against code that goes digging, since
   such code runs as you and could read the keychain itself. Redaction of
   responses covers common encodings only, and a host you allow a secret to be
-  sent to could echo it back.
+  sent to could echo it back. A saved login's password is typed into a page only
+  when that page is https on one of the login's sites (decision 0064), and the
+  page itself can read what is typed there, as it can for anything you type.
 - **The built-in browser** (desktop app) uses the sign-ins kept in its own profile, separate
   from your everyday browser. Each site has a level in the conversation's workspace (decision
   0050): a site set to "Use without asking" gets no prompt, one set to "Not in the browser" is

@@ -96,7 +96,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
   );
 
   return (
-    <div className="relative min-w-0 max-w-[9rem]" ref={rootRef}>
+    <div data-tour="model" className="relative min-w-0 max-w-[9rem]" ref={rootRef}>
       <button
         type="button"
         data-testid="model-pill"

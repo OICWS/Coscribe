@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from coscribe.tool_titles import current_tool_name
 from coscribe.tools import TaskToolkit
 
 from .. import run as office
@@ -227,7 +228,9 @@ async def run_task(
         result["tape"] = {
             "answers_left": tape.left(),
             "answers_missing": tape.missed,
-            "calls_as_recorded": called == tape.calls,
+            # A tape recorded before a tool was renamed names its old id (decision 0063).
+            "calls_as_recorded": called
+            == [[current_tool_name(name) for name in turn] for turn in tape.calls],
         }
     elif tape is not None and record is not None and result["completed"] and not result["errors"]:
         tape.calls = called

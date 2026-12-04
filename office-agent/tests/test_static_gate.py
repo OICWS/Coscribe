@@ -1,4 +1,4 @@
-"""Decision 0064 as tables: Auto mode's static layer runs a command that only reads, refuses one
+"""Decision 0065 as tables: Auto mode's static layer runs a command that only reads, refuses one
 that would wreck the computer, decodes a hidden one for the reviewer, and sends a file write that
 replaces the person's file, or writes a script for later, to the reviewer."""
 

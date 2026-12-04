@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import itertools
+import re
 import shutil
 import uuid
 from collections.abc import Callable
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
-from ...runtime import NetworkGuard, tool_metadata
+from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
 from .._workspace import WorkspaceScope
 from ._browser_data import data_tools
 from ._browser_forms import form_tools, wait_for_any
@@ -42,12 +43,14 @@ from ._browser_pages import (
     wait_limit,
     with_tab,
 )
+from .http_request import SecretAccess
 
 # The desktop app may first ask the user whether the AI can use the site
 # (it gives up after three minutes), so every call waits that much longer.
 _PERMISSION_WAIT = 190.0
 _DOWNLOADS_FOLDER = "downloads"
 _EVALUATE_CHARS = 5_000
+_WHOLE_PLACEHOLDER = re.compile(r"\{\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}\}")
 
 _UNAVAILABLE = (
     "Coscribe's browser isn't reachable right now -- it runs inside the Coscribe "
@@ -77,8 +80,9 @@ def _sign_in(marked: str) -> NeedsPermission:
         "sign_in",
         host,
         f"{host} {asks}. Do that on its page in the browser panel, then continue.",
-        f"(The step failed: {failed}) Ask the person to do it in the browser panel, then try "
-        "again; never type a password or code yourself unless they give it to you for that.",
+        f"(The step failed: {failed}) If list_secrets has a login for {host}, sign in with "
+        "it (browser_type); otherwise ask the person to do it in the browser panel, then try "
+        "again. Never type a password or code yourself unless they give it to you for that.",
     )
 
 
@@ -249,6 +253,36 @@ def page_screenshot(
     return name
 
 
+def _placeholders(value: Any) -> set[str]:
+    if isinstance(value, str):
+        return placeholders_in(value)
+    if isinstance(value, dict):
+        return set().union(*(_placeholders(v) for v in value.values()))
+    if isinstance(value, list):
+        return set().union(*(_placeholders(v) for v in value))
+    return set()
+
+
+def _typed_secret(text: str, secrets: SecretAccess | None) -> dict[str, Any] | None:
+    """What the desktop app needs to type a login's password (decision 0064): None for plain
+    text. It types the value only into a field whose frame is https on one of the hosts."""
+    names = placeholders_in(text)
+    if not names:
+        return None
+    match = _WHOLE_PLACEHOLDER.fullmatch(text)
+    if match is None:
+        raise SecretError("A {{secret:NAME}} is typed only as the whole text, nothing around it.")
+    if secrets is None:
+        raise SecretError("Secrets can't be typed in this browser.")
+    name = match.group(1)
+    hosts = secrets.hosts(name)
+    if not secrets.store.username_of(name):
+        raise SecretError(
+            f"{name} isn't a saved login; only a login's password is typed into a page."
+        )
+    return {"name": name, "value": secrets.value(name), "hosts": hosts}
+
+
 # The tools are grouped into builders under 100 lines; `build_browser_tools` puts them back in the
 # original order, which is the tool-list order the schema snapshot pins.
 def _browser_call(
@@ -260,6 +294,11 @@ def _browser_call(
     network: NetworkGuard | None,
 ) -> Callable[..., dict[str, Any]]:
     def call(action: str, limit: float = DEFAULT_TIMEOUT, **args: Any) -> dict[str, Any]:
+        if _placeholders({k: v for k, v in args.items() if k != "secret"}):
+            raise SecretError(
+                "A {{secret:NAME}} is put in only by browser_type, as its whole text "
+                "(or by http_request); anywhere else it would be typed as it is."
+            )
         if not args.get("tab_id"):
             args.pop("tab_id", None)
         if network is not None:
@@ -357,6 +396,54 @@ def _navigation_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable
     }
 
 
+def _type_tool(
+    call: Callable[..., dict[str, Any]], secrets: SecretAccess | None
+) -> dict[str, Callable[..., Any]]:
+    def browser_type(
+        ref: str,
+        text: str,
+        submit: bool = False,
+        timeout: float = DEFAULT_WAIT,
+        tab_id: int | str = 0,
+    ) -> str:
+        """Type into a text field in coscribe's browser, replacing what's in
+        it, by the field's ref from the latest browser_snapshot. For a saved
+        login from list_secrets, type its username into the user field and
+        {{secret:NAME}} as the whole text of the password field: Coscribe types
+        the password only on that login's own hosts, and you never see it.
+
+        Args:
+            tab_id: runtime tab id or saved name; 0 uses the automation-selected page
+            ref: the field's ref, e.g. "e7", or its description
+            text: what to type, or {{secret:NAME}} for a login's password
+            submit: press Enter afterwards (e.g. to run a search)
+            timeout: how long a described element may take to appear, in
+                seconds (default 30, up to 3600)
+        """
+        wait = wait_limit(timeout)
+        secret = _typed_secret(text, secrets)
+        if secret is not None:
+            result = call(
+                "type_secret", wait + DEFAULT_TIMEOUT, ref=ref, secret=secret, submit=submit,
+                timeout=wait, tab_id=tab_id,
+            )  # fmt: skip
+            return with_tab(
+                f"Typed the secret {secret['name']} into {result.get('element') or ref}.", result
+            )
+        result = call(
+            "type",
+            wait + DEFAULT_TIMEOUT,
+            ref=ref,
+            text=text,
+            submit=submit,
+            timeout=wait,
+            tab_id=tab_id,
+        )
+        return with_tab(f"Typed into {result.get('element') or ref}.", result)
+
+    return {"browser_type": browser_type}
+
+
 def _input_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., Any]]:
     def browser_click(
         ref: str, double: bool = False, timeout: float = DEFAULT_WAIT, tab_id: int | str = 0
@@ -375,36 +462,6 @@ def _input_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...,
             "click", wait + DEFAULT_TIMEOUT, ref=ref, double=double, timeout=wait, tab_id=tab_id
         )
         return with_tab(f"Clicked {result.get('element') or ref}.", result)
-
-    def browser_type(
-        ref: str,
-        text: str,
-        submit: bool = False,
-        timeout: float = DEFAULT_WAIT,
-        tab_id: int | str = 0,
-    ) -> str:
-        """Type into a text field in coscribe's browser, replacing what's in
-        it, by the field's ref from the latest browser_snapshot.
-
-        Args:
-            tab_id: runtime tab id or saved name; 0 uses the automation-selected page
-            ref: the field's ref, e.g. "e7", or its description
-            text: what to type
-            submit: press Enter afterwards (e.g. to run a search)
-            timeout: how long a described element may take to appear, in
-                seconds (default 30, up to 3600)
-        """
-        wait = wait_limit(timeout)
-        result = call(
-            "type",
-            wait + DEFAULT_TIMEOUT,
-            ref=ref,
-            text=text,
-            submit=submit,
-            timeout=wait,
-            tab_id=tab_id,
-        )
-        return with_tab(f"Typed into {result.get('element') or ref}.", result)
 
     def browser_press_key(key: str, tab_id: int | str = 0) -> str:
         """Press a key in coscribe's browser, on whatever has focus -- e.g.
@@ -444,7 +501,6 @@ def _input_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...,
 
     return {
         "browser_click": browser_click,
-        "browser_type": browser_type,
         "browser_press_key": browser_press_key,
         "browser_select_option": browser_select_option,
     }
@@ -636,6 +692,7 @@ def build_browser_tools(
     saved_workflow: bool = False,
     allowed_sites: Callable[[], list[str]] | None = None,
     network: NetworkGuard | None = None,
+    state_dir: Path | None = None,
 ) -> list[Callable[..., Any]]:
     """`saved_workflow`: these tools run a saved workflow's steps, which
     the user reviewed and saved -- consent to the sites they visit -- so
@@ -643,7 +700,8 @@ def build_browser_tools(
     (read at each call, since a run may be allowed one more while it waits)
     is what that consent covers: a site outside it is refused with
     NeedsPermission instead. `network`: the conversation's network setting,
-    which no consent widens."""
+    which no consent widens. `state_dir`: where the secrets are, so a saved
+    login can be typed (decision 0064); without it none can."""
 
     call = _browser_call(thread_id, host, scope, saved_workflow, allowed_sites, network)
     fns = {
@@ -655,6 +713,7 @@ def build_browser_tools(
         **snapshot_tool(call),
         **_navigation_tools(call),
         **_input_tools(call),
+        **_type_tool(call, SecretAccess(state_dir, thread_id) if state_dir else None),
         **_waiting_tools(call, scope),
         **_page_tools(call, scope),
     }

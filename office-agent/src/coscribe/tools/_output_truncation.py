@@ -46,7 +46,7 @@ def truncate_script_output(text: str, save_dir: Path | None = None, stream: str 
             saved.write_text(text, encoding="utf-8")
             where = (
                 f"; the whole output is in {saved}: read_file it with head/tail, or "
-                "search_files that folder for what you need"
+                "Grep that folder for what you need"
             )
         except OSError:
             where = ""

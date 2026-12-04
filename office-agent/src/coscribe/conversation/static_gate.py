@@ -1,5 +1,5 @@
 """Auto mode's static layer: rules that decide a call without a model, ahead of the reviewer
-(decision 0064). Only what is certain is decided here: a command line that only reads goes
+(decision 0065). Only what is certain is decided here: a command line that only reads goes
 ahead, one that would wreck the computer is refused, and a few calls the reviewer would
 otherwise misjudge (a hidden PowerShell command, a file write that replaces a file the person
 had, a script file written for later) are sent to it with what it needs to see."""

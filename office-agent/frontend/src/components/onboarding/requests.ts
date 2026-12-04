@@ -19,17 +19,18 @@ export function refreshGettingStarted(): void {
   window.dispatchEvent(new Event(REFRESH_EVENT));
 }
 
-let conversationHasModel = false;
+let conversationModel: string | null = null;
 
-/** Whether the open conversation has a model, which App knows and the checklist does not. */
-export function reportConversationModel(model: string): void {
-  if (conversationHasModel === Boolean(model)) return;
-  conversationHasModel = Boolean(model);
+/** The open conversation's model, which App knows and the checklist and tour do not; `null`
+ * until the server said. */
+export function reportConversationModel(model: string | null): void {
+  if (conversationModel === model) return;
+  conversationModel = model;
   refreshGettingStarted();
 }
 
-export function hasConversationModel(): boolean {
-  return conversationHasModel;
+export function currentConversationModel(): string | null {
+  return conversationModel;
 }
 
 export function onGettingStartedRefresh(handler: () => void): () => void {
