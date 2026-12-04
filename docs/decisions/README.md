@@ -71,6 +71,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0059](0059-a-pull-request-runs-the-tests-its-change-can-reach.md) | A pull request runs the tests its change can reach; main runs them all (proposed) |
 | [0060](0060-a-question-card-waits-in-the-conversation-not-the-turn.md) | A question card waits in the conversation, not the turn (proposed) |
 | [0061](0061-versioned-azure-openai.md) | Custom providers can use versioned Azure OpenAI deployments (proposed) |
-| [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed) |
+| [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed; narrowed by 0065) |
 | [0063](0063-tool-ids-move-to-claude-code-style-names.md) | Tool ids move to Claude Code style names, and an old id keeps working (proposed) |
 | [0064](0064-a-saved-login-is-typed-into-its-own-site.md) | A saved login is a secret that the browser types into its own site (proposed; narrows 0003) |
+| [0065](0065-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed) |

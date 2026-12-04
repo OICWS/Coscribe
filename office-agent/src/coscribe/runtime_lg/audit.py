@@ -40,6 +40,8 @@ AutoApproveReason = Literal[
     "auto_review",
     # Auto mode let a file or document edit in the conversation's folders through unreviewed.
     "auto_mode_edit",
+    # Auto mode's static layer let a command that only reads through without the reviewer (0065).
+    "static_allow",
     # The person allowed calls like this one on an earlier card, or Bypass mode (decision 0062).
     "allowed_similar",
     "bypass",
@@ -51,6 +53,8 @@ Reason = Literal[
     # The tool's switch is off in Settings › Capabilities.
     "capability_off",
     "auto_review_block",
+    # Auto mode's static layer refused a command that would wreck the computer (decision 0065).
+    "static_refuse",
     "exec_policy",
     # A rule in the workspace's accepted `.coscribe/settings.json` (decision 0048).
     "workspace_settings",
@@ -154,6 +158,8 @@ _DECIDED_WITHOUT_A_PERSON = frozenset(
         "approval_mode_skip",
         "auto_review",
         "auto_mode_edit",
+        "static_allow",
+        "static_refuse",
         "allowed_similar",
         "bypass",
         "preapproved",
