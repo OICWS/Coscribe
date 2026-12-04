@@ -73,7 +73,7 @@ function StepIcon({ step, className }: { step: WorkflowStep; className: string }
   if (step.kind === "parallel") return <ParallelIcon className={className} />;
   const id = originalToolId(step.tool);
   if (id.startsWith("search")) return <SearchIcon className={className} />;
-  if (/^(write|edit|fill|add|format)_/.test(id)) return <FileTextIcon className={className} />;
+  if (/^(write|edit|fill|add|insert|replace|format)_/.test(id)) return <FileTextIcon className={className} />;
   return <ToolIcon className={className} />;
 }
 
