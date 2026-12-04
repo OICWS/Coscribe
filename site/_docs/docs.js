@@ -57,14 +57,16 @@
   drawerThemes.forEach(function (radio) {
     radio.addEventListener("change", function () { setTheme(radio.value); });
   });
+  /* Use the generated routes in option order so editable labels and values never become URLs. */
   document.getElementById("drawer-language").addEventListener("change", function () {
-    var href = new URL(this.value, location.href).href;
-    var code = href.slice(root.length).split("/")[0];
-    try { localStorage.setItem("coscribe-docs-lang", code); } catch (e) {}
-    location.href = href;
+    var target = docsDrawerNavigation.languages[this.selectedIndex];
+    if (!target) return;
+    try { localStorage.setItem("coscribe-docs-lang", target.code); } catch (e) {}
+    location.assign(target.href);
   });
   document.getElementById("drawer-topic").addEventListener("change", function () {
-    location.href = this.value;
+    var href = docsDrawerNavigation.topics[this.selectedIndex];
+    if (href) location.assign(href);
   });
   narrow.addEventListener("change", function () {
     if (drawer.open) drawer.close();

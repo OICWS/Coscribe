@@ -338,8 +338,8 @@ def topic_menu(
 
 def drawer_options(options: list[tuple[str, str, bool]]) -> str:
     return "".join(
-        f'<option value="{esc(href)}"{" selected" if active else ""}>{esc(label)}</option>'
-        for href, label, active in options
+        f"<option{' selected' if active else ''}>{esc(label)}</option>"
+        for _, label, active in options
     )
 
 
@@ -428,6 +428,10 @@ def build_language(
                     topic is active_topic,
                 )
             )
+        language_choices = [
+            (translated_url(page.slug, code), info["name"], code == lang)
+            for code, info in langs.items()
+        ]
         source = page.source.relative_to(CONTENT).as_posix()
         md_name = f"{page.slug}.md" if page.slug else "index.md"
         notice = ""
@@ -438,12 +442,18 @@ def build_language(
             "topics": topic_menu(topics, pages, page, words),
             "group_title": esc(words["groups"][group_id]["title"]),
             "drawer_topics": drawer_options(topic_choices),
-            "drawer_languages": drawer_options(
-                [
-                    (translated_url(page.slug, code), info["name"], code == lang)
-                    for code, info in langs.items()
-                ]
-            ),
+            "drawer_languages": drawer_options(language_choices),
+            "drawer_navigation": json.dumps(
+                {
+                    "topics": [href for href, _, _ in topic_choices],
+                    "languages": [
+                        {"href": href, "code": code}
+                        for code, (href, _, _) in zip(
+                            langs, language_choices, strict=True
+                        )
+                    ],
+                }
+            ).replace("</", "<\\/"),
             "install_url": url(page.slug, "get-started/install"),
             "install_title": esc(pages["get-started/install"].title),
             "lang": langs[lang]["html_lang"],
