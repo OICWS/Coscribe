@@ -14,6 +14,7 @@ from langgraph.types import Command
 from ..runtime_lg import extract_text as _extract_text
 from ..runtime_lg import tool_result_value as _tool_result_value
 from ..runtime_lg import unwrap_use_tool_call
+from ..tool_titles import current_tool_name
 from ..tools import QUESTION_TOOL_NAMES, TASK_DRAFT_TOOL_NAMES, WorkspaceScope
 from .doc_drafts import DocDrafts
 from .events import EventSink
@@ -156,10 +157,10 @@ class TurnStreamer:
             for call in accumulated.tool_calls:
                 call_id = call["id"]
                 if call_id is not None and call_id not in registered_ids:
-                    # The stream carries the model's own use_tool call; the tool's result
-                    # comes back under the real name.
+                    # The stream carries the model's own use_tool call, and a call by an old
+                    # id (decision 0063); the tool's result comes back under the current name.
                     name, args = unwrap_use_tool_call(call["name"], call["args"])
-                    host._pending_tool_args[name].append((call_id, args))
+                    host._pending_tool_args[current_tool_name(name)].append((call_id, args))
                     registered_ids.add(call_id)
             # Providers number each response's tool calls from index 0 and send a call's
             # later argument pieces without its id, so adding chunks joins such a piece to

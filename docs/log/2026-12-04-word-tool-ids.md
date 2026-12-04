@@ -18,6 +18,10 @@ Why: #1207 step 2, the Word family after the file tools (#1224); decision 0063.
   step's icon. They give the Word family the same results as before; for the later families they
   are not enough on their own (see Follow-ups).
 
+- A call the model makes by an old id now brings its arguments to its result in the live stream
+  (`turn_stream.py`), so a file it wrote shows as a chip and a card; since #1224 such a call ran
+  but its live row lost its path. The Simple robot's e2e spec sends the file tools' new ids.
+
 ## Not verified
 - On Windows (no platform-specific code). A real model run with the new names.
 
