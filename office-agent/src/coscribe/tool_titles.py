@@ -1,7 +1,7 @@
 """The name a person reads for each built-in tool, kept apart from the id the model calls.
 
-The id (`read_xlsx`) stays fixed: providers cache the tool list, and saved workflows, approval
-rules and plugins name tools by it. The title ("ReadSpreadsheet") is what the workflow editor,
+Providers cache the tool list, and saved workflows, approval rules and plugins name tools by
+their id (`read_pdf`). The title ("ReadPdf") is what the workflow editor,
 the task panel and the permission pages show (`/api/tools`, and the UI's generated copy), and
 what a tool exported to another agent carries as its MCP `title`, so the app and a plugin built
 on the same engine name a tool alike.
