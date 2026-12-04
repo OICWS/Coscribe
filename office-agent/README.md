@@ -1271,6 +1271,11 @@ unavailable for any other reason) and it can't read a secret back, it
 tells you plainly rather than silently breaking; just re-enter that key/
 token via Settings.
 
+Saved logins for the built-in browser are secrets with a user name
+([decision 0064](../docs/decisions/0064-a-saved-login-is-typed-into-its-own-site.md)): Settings ›
+Browser adds, changes and deletes them, and clears the browser's cookies and site data; Settings ›
+Secrets lists only the secrets for web requests.
+
 ## Hooks
 
 Set `COSCRIBE_HOOKS_CONFIG_PATH` in `.env` to a JSON file listing shell

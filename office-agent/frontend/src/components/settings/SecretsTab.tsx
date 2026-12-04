@@ -9,6 +9,12 @@ import { fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingR
 
 const EMPTY: SecretsResponse = { keychain: true, secrets: [] };
 
+/** Saved logins are secrets too, kept in Settings > Browser. */
+async function getPlainSecrets(): Promise<SecretsResponse> {
+  const response = await getSecrets();
+  return { ...response, secrets: response.secrets.filter((secret) => !secret.username) };
+}
+
 /** What the form is doing: adding a secret, replacing a value, or changing where one may be sent. */
 type FormMode = { kind: "add" } | { kind: "replace"; secret: SecretInfo } | { kind: "hosts"; secret: SecretInfo };
 
@@ -132,7 +138,7 @@ function SecretForm({
 
 /** Settings > Secrets: keys and tokens the assistant can use in a request without ever seeing them. */
 export function SecretsTab({ active }: { active: boolean }) {
-  const { data, status, error, retry } = useFetchOnActive(active, getSecrets, EMPTY);
+  const { data, status, error, retry } = useFetchOnActive(active, getPlainSecrets, EMPTY);
   const [form, setForm] = useState<FormMode | null>(null);
   const [removing, setRemoving] = useState<SecretInfo | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -171,7 +177,7 @@ export function SecretsTab({ active }: { active: boolean }) {
         <p>
           Add a key or token once, then give it to the conversations that need it (right-click a conversation &gt; Edit
           workspace). The assistant can use it in a web request only for the hosts you allow here, and never sees its
-          value.
+          value. Passwords for signing in to sites are in Settings &gt; Browser.
         </p>
         <p className="mt-2 text-[var(--muted)]">
           This keeps a value out of what the assistant reads: its messages, tool results and logs. It is not a defence
