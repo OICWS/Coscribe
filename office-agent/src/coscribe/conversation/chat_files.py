@@ -36,7 +36,13 @@ class MadeFiles:
     """One conversation's record: per file it created or was given, its size and time then."""
 
     def __init__(self, state_dir: str | Path, thread_id: str) -> None:
-        self._path = thread_file(state_dir, thread_id, ".made.json", quoted=True)
+        # `thread_file` already refuses a name outside the folder; the check is repeated here in
+        # the normalized-prefix form that code scanning recognizes.
+        root = os.path.normpath(os.path.abspath(state_dir))
+        full = os.path.normpath(str(thread_file(root, thread_id, ".made.json", quoted=True)))
+        if not full.startswith(root + os.sep):
+            raise InvalidThreadId("Conversation file is outside its state directory")
+        self._path = Path(full)
 
     def entries(self) -> dict[str, dict[str, Any]]:
         try:
