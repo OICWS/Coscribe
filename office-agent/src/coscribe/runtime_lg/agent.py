@@ -429,9 +429,12 @@ def _writer_names(
 
 
 def _edit_guard(
-    resolve_file: Callable[[str], Path], tools: Sequence[Callable[..., Any] | BaseTool]
+    resolve_file: Callable[[str], Path],
+    tools: Sequence[Callable[..., Any] | BaseTool],
+    on_write: Callable[[Path, bool], None] | None = None,
 ) -> EditGuardMiddleware:
-    return EditGuardMiddleware(resolve_file, _writer_names(tools), _writer_names(tools, "EXEC"))
+    writes, scripts = _writer_names(tools), _writer_names(tools, "EXEC")
+    return EditGuardMiddleware(resolve_file, writes, scripts, on_write)
 
 
 def build_langgraph_agent(
@@ -451,6 +454,7 @@ def build_langgraph_agent(
     redact: Callable[[str], str] | None = None,
     resolve_file: Callable[[str], Path] | None = None,
     open_tasks: Callable[[], str] | None = None,
+    on_write: Callable[[Path, bool], None] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -544,8 +548,7 @@ def build_langgraph_agent(
         # genuinely safe on a BaseTool too, this cast isn't hiding a real
         # type mismatch, just widening for a helper runtime_lg reuses as-is.
         if get_tool_metadata(cast(Callable[..., Any], t)).requires_approval
-    }
-    approval_tool_names.update(extra_interrupt_tool_names)
+    } | set(extra_interrupt_tool_names)
     question_tool_names_set = set(question_tool_names)
     # _CatchToolErrorsMiddleware always runs, regardless of approval gating: every graph built
     # here feeds a tool's own raised exception back to the model instead of crashing the turn.
@@ -554,7 +557,7 @@ def build_langgraph_agent(
     middleware: list[Any] = [_CatchToolErrorsMiddleware(after=repeat_note(tools))]
     middleware.append(CallOrderMiddleware())
     if resolve_file is not None:
-        middleware.append(_edit_guard(resolve_file, tools))
+        middleware.append(_edit_guard(resolve_file, tools, on_write))
     if redact is not None:
         middleware.insert(0, _RedactToolResultsMiddleware(redact))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the

@@ -276,13 +276,18 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
     _delete_thread_data = state.delete_thread_data
     adoption = ArtifactAdoption(settings, state.thread_files, state.sessions, checkpointer_holder)
     chat_files = ChatFiles(
-        adoption.registry, state.thread_files.workspace_scope, state.sessions, checkpointer_holder
+        settings.state_dir,
+        adoption.registry,
+        state.thread_files.workspace_scope,
+        state.sessions,
+        checkpointer_holder,
     )
 
-    @router.get("/api/threads/{thread_id}/own-files")
     async def own_files(thread_id: str) -> JSONResponse:
         """What deleting the conversation with `files=trash` would move to the Recycle Bin."""
         return JSONResponse({"files": await chat_files.of(thread_id)})
+
+    router.add_api_route("/api/threads/{thread_id}/own-files", own_files, methods=["GET"])
 
     @router.delete("/api/threads/{thread_id}")
     async def delete_thread(

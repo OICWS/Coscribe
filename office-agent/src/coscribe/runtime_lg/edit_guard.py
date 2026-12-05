@@ -15,6 +15,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 
+from .made_files import MadeFiles
 from .tool_deferral import unwrap_use_tool_call
 
 GUARDED_SUFFIXES = frozenset({".docx", ".pptx", ".xlsx"})
@@ -30,19 +31,26 @@ def _digest(path: Path) -> str | None:
 class EditGuardMiddleware(AgentMiddleware):
     """`resolve` turns a tool's `path` argument into the file it names (and raises for one outside
     the workspace); `write_tools` are the names of the tools that change a file; `script_tools`
-    run the model's own code, which may change any file without naming it."""
+    run the model's own code, which may change any file without naming it. `on_write`, when
+    given, hears each file a call wrote and whether the call created it (`made_files.py`)."""
 
     def __init__(
         self,
         resolve: Callable[[str], Path],
         write_tools: Iterable[str],
         script_tools: Iterable[str] = (),
+        on_write: Callable[[Path, bool], None] | None = None,
     ) -> None:
         super().__init__()
         self._resolve = resolve
         self._writes = frozenset(write_tools)
         self._scripts = frozenset(script_tools)
         self._seen: dict[Path, str] = {}
+        self._made = (
+            MadeFiles(resolve, self._writes, self._scripts, on_write)
+            if on_write is not None
+            else None
+        )
 
     def _target(self, request: Any) -> tuple[str, Path | None, str]:
         call = request.tool_call
@@ -95,16 +103,22 @@ class EditGuardMiddleware(AgentMiddleware):
         name, path, given = self._target(request)
         if self._stale(name, path):
             return self._refusal(request, given)
+        before = self._made.before(request) if self._made is not None else None
         result = handler(request)
         self._remember(path, result)
         self._after_script(name)
+        if self._made is not None:
+            self._made.after(before, result)
         return result
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
         name, path, given = self._target(request)
         if self._stale(name, path):
             return self._refusal(request, given)
+        before = self._made.before(request) if self._made is not None else None
         result = await handler(request)
         self._remember(path, result)
         self._after_script(name)
+        if self._made is not None:
+            self._made.after(before, result)
         return result

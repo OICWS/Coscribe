@@ -1,25 +1,22 @@
 """The files a conversation brought into being, offered for the Recycle Bin when the conversation
-is deleted: what it created and what was uploaded into it.
+is deleted: what its own tool calls created and what was uploaded into it.
 
-A workspace is the person's own folder, so a file is offered only when nothing says it is
-anyone else's: the conversation created it (an edit of a file that was there is not), or it is
-an upload under `.coscribe/uploads/` (decision 0044; a workspace file mentioned in a message is
-not), no other conversation touched it, and it has not changed since the conversation last ran."""
+A workspace is the person's own folder, so a file is offered only on evidence: the conversation
+recorded creating it as it happened (a write that found a file there is not), the file is still
+as the conversation last left it (a change since, the person's or a program's, makes it theirs),
+and no other conversation touched it or mentions it."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import os
-import sys
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langchain_core.messages import ToolMessage
-
 from ..runtime import ToolMetadata
+from ..thread_paths import InvalidThreadId, thread_file
 from ..tools import WorkspaceScope
 from .activity import summarize_activity
 from .artifacts import ArtifactRegistry
@@ -29,12 +26,67 @@ if TYPE_CHECKING:
 
 CREATED = "created"
 UPLOADED = "uploaded"
-# File times and checkpoint times come from different clocks' rounding.
-_SLACK = timedelta(seconds=2)
 
 
 def file_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
+
+
+class MadeFiles:
+    """One conversation's record: per file it created or was given, its size and time then."""
+
+    def __init__(self, state_dir: str | Path, thread_id: str) -> None:
+        self._path = thread_file(state_dir, thread_id, ".made.json", quoted=True)
+
+    def entries(self) -> dict[str, dict[str, Any]]:
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def wrote(self, path: Path, created: bool) -> None:
+        """After a write: a file it created is recorded, and one it recorded is brought up to
+        date; a write over a file that was already there records nothing."""
+        known = self.entries()
+        key = file_key(str(path))
+        if created or key in known:
+            self._record(known, key, path, known.get(key, {}).get("origin", CREATED))
+
+    def uploaded(self, path: Path) -> None:
+        known = self.entries()
+        self._record(known, file_key(str(path)), path, UPLOADED)
+
+    def _record(self, known: dict[str, Any], key: str, path: Path, origin: str) -> None:
+        try:
+            info = path.stat()
+        except OSError:
+            return
+        known[key] = {
+            "location": str(path),
+            "origin": origin,
+            "mtime_ns": info.st_mtime_ns,
+            "size": info.st_size,
+        }
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self._path)
+
+    def unchanged(self) -> list[dict[str, Any]]:
+        """The recorded files still exactly as the conversation left them."""
+        found = []
+        for entry in self.entries().values():
+            try:
+                info = Path(entry["location"]).stat()
+            except (OSError, KeyError, TypeError):
+                continue
+            if (info.st_mtime_ns, info.st_size) == (entry.get("mtime_ns"), entry.get("size")):
+                found.append(entry)
+        return found
+
+    def forget(self) -> None:
+        self._path.unlink(missing_ok=True)
 
 
 def touched_files(activity: dict[str, Any]) -> set[str]:
@@ -46,53 +98,12 @@ def touched_files(activity: dict[str, Any]) -> set[str]:
     }
 
 
-async def conversation_activity(
+async def latest_activity(
     checkpointer: Any, thread_id: str, catalog: dict[str, ToolMetadata], scope: WorkspaceScope
-) -> tuple[dict[str, Any], datetime, datetime] | None:
-    """The conversation's activity, when it began and when it last ran; None when it has none."""
-    cursor = await checkpointer.conn.execute(
-        "SELECT MIN(checkpoint_id), MAX(checkpoint_id) FROM checkpoints"
-        " WHERE thread_id = ? AND checkpoint_ns = ''",
-        (thread_id,),
-    )
-    row = await cursor.fetchone()
-    if row is None or row[0] is None:
-        return None
-    first, last = [
-        await checkpointer.aget_tuple(
-            {"configurable": {"thread_id": thread_id, "checkpoint_ns": "", "checkpoint_id": i}}
-        )
-        for i in row
-    ]
-    messages = list(last.checkpoint["channel_values"].get("messages", []))
-    activity = summarize_activity(messages, catalog, scope)
-    activity["not_created"] = _reported_not_created(messages, scope)
-    return activity, _when(first.checkpoint), _when(last.checkpoint)
-
-
-def _reported_not_created(messages: list[Any], scope: WorkspaceScope) -> set[str]:
-    """The files a script or a download reported writing without reporting creating them: the
-    activity panel counts a first write as made, and these may have been the person's."""
-    found: set[str] = set()
-    for message in messages:
-        if not isinstance(message, ToolMessage) or not isinstance(message.content, str):
-            continue
-        try:
-            result = json.loads(message.content)
-        except ValueError:
-            continue
-        written = result.get("files_written") if isinstance(result, dict) else None
-        if not isinstance(written, list):
-            continue
-        created = result.get("files_created")
-        made = set(created) if isinstance(created, list) else set()
-        for path in written:
-            if isinstance(path, str) and path not in made:
-                try:
-                    found.add(file_key(str(scope.resolve(path))))
-                except (PermissionError, OSError, ValueError):
-                    continue
-    return found
+) -> dict[str, Any]:
+    state = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+    messages = list(state.checkpoint["channel_values"].get("messages", [])) if state else []
+    return summarize_activity(messages, catalog, scope)
 
 
 async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) -> set[str]:
@@ -113,80 +124,18 @@ async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) ->
     return found
 
 
-def _when(checkpoint: dict[str, Any]) -> datetime:
-    # Checkpoint times are UTC; a file's times are compared in local time.
-    return datetime.fromisoformat(checkpoint["ts"]).astimezone().replace(tzinfo=None)
-
-
-def own_files(
-    activity: dict[str, Any],
-    *,
-    started: datetime,
-    last_run: datetime,
-    elsewhere: set[str],
-) -> list[dict[str, Any]]:
-    """The files that are this conversation's alone; `elsewhere` holds `file_key`s of files
-    another conversation touched or registered."""
-    candidates = [
-        *((CREATED, f) for f in activity["outputs"] if f["action"] == CREATED),
-        *((UPLOADED, f) for f in activity["attachments"] if _is_upload(f["path"])),
-    ]
-    found: dict[str, dict[str, Any]] = {}
-    for origin, file in candidates:
-        key = file_key(file["absolute_path"])
-        if key in found or key in elsewhere or not file["exists"] or file.get("inherited"):
-            continue
-        path = Path(file["absolute_path"])
-        if not _unchanged_since(path, last_run):
-            continue
-        # A first write is counted as made, though a script may have rewritten a file that was
-        # there: it must say it created the file, and on Windows the file be younger than the
-        # conversation.
-        if origin == CREATED and (
-            key in activity.get("not_created", set()) or not _born_after(path, started)
-        ):
-            continue
-        found[key] = {
-            "path": file["path"],
-            "absolute_path": file["absolute_path"],
-            "name": file["name"],
-            "origin": origin,
-        }
-    return list(found.values())
-
-
-def _is_upload(relative: str) -> bool:
-    return Path(relative.replace("\\", "/")).parts[:2] == (".coscribe", "uploads")
-
-
-def _unchanged_since(path: Path, last_run: datetime) -> bool:
-    try:
-        modified = datetime.fromtimestamp(path.stat().st_mtime)
-    except OSError:
-        return False
-    return modified <= last_run + _SLACK
-
-
-def _born_after(path: Path, started: datetime) -> bool:
-    try:
-        info = path.stat()
-    except OSError:
-        return False
-    # Windows keeps a file's creation time in st_ctime; elsewhere only some systems keep one.
-    born = info.st_ctime if sys.platform == "win32" else getattr(info, "st_birthtime", None)
-    return born is None or datetime.fromtimestamp(born) >= started - _SLACK
-
-
 class ChatFiles:
     """A conversation's own files, read for the delete dialog and moved by the delete."""
 
     def __init__(
         self,
+        state_dir: str | Path,
         registry: ArtifactRegistry,
         scope_of: Callable[[str], WorkspaceScope],
         sessions: Mapping[str, ChatSessionLG],
         checkpointer_holder: dict[str, Any],
     ) -> None:
+        self._state_dir = state_dir
         self._registry = registry
         self._scope_of = scope_of
         self._sessions = sessions
@@ -195,28 +144,44 @@ class ChatFiles:
         # all the others, and most of them have not moved on since the last one.
         self._touched: dict[str, tuple[str, set[str]]] = {}
 
+    @staticmethod
+    def record(state_dir: str | Path, thread_id: str) -> MadeFiles | None:
+        """The conversation's record, None for an id no record can be kept under."""
+        try:
+            return MadeFiles(state_dir, thread_id)
+        except InvalidThreadId:
+            return None
+
     async def of(self, thread_id: str) -> list[dict[str, Any]]:
+        record = self.record(self._state_dir, thread_id)
+        made = record.unchanged() if record is not None else []
+        if not made:
+            return []
         checkpointer = self._checkpointer_holder["checkpointer"]
         await checkpointer.setup()
         # Which tools write a file is known to the sessions; one of them is enough, and a read
-        # must not start one.
+        # must not start one. With none, nothing can be shown to be this conversation's alone.
         session = next(iter(self._sessions.values()), None)
         if session is None:
             return []
-        catalog = session.tool_catalog()
-        found = await conversation_activity(
-            checkpointer, thread_id, catalog, self._scope_of(thread_id)
-        )
-        if found is None:
-            return []
-        activity, started, last_run = found
-        elsewhere = await self._elsewhere(thread_id, catalog)
+        elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
         elsewhere.update(
             file_key(e["location"]) for e in self._registry.entries() if e["thread_id"] != thread_id
         )
-        candidates = own_files(activity, started=started, last_run=last_run, elsewhere=elsewhere)
-        named = await named_elsewhere(checkpointer, thread_id, {f["name"] for f in candidates})
-        return [f for f in candidates if f["name"] not in named]
+        candidates = [e for e in made if file_key(e["location"]) not in elsewhere]
+        names = {Path(e["location"]).name for e in candidates}
+        named = await named_elsewhere(checkpointer, thread_id, names)
+        scope = self._scope_of(thread_id)
+        return [
+            {
+                "path": scope.relative(Path(e["location"])),
+                "absolute_path": e["location"],
+                "name": Path(e["location"]).name,
+                "origin": e["origin"],
+            }
+            for e in candidates
+            if Path(e["location"]).name not in named
+        ]
 
     async def _elsewhere(self, thread_id: str, catalog: dict[str, Any]) -> set[str]:
         checkpointer = self._checkpointer_holder["checkpointer"]
@@ -229,10 +194,10 @@ class ChatFiles:
                 continue
             cached = self._touched.get(other)
             if cached is None or cached[0] != latest:
-                found = await conversation_activity(
+                activity = await latest_activity(
                     checkpointer, other, catalog, self._scope_of(other)
                 )
-                cached = (latest, touched_files(found[0]) if found else set())
+                cached = (latest, touched_files(activity))
                 self._touched[other] = cached
             touched |= cached[1]
         return touched

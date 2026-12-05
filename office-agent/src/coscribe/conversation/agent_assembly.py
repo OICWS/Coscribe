@@ -50,6 +50,7 @@ from ..tools import (
 from ..tools.web import build_http_tools
 from .artifact_tools import build_artifact_tools
 from .capability_guard import held_plugin_tools, hold_to_capabilities, hold_to_plugins
+from .chat_files import MadeFiles
 from .connector_files import ConnectorFiles
 from .connector_offer import ConnectorDirectory as ConnectorDirectory
 from .connector_offer import build_connector_offer_tools
@@ -310,6 +311,7 @@ class AgentAssembly:
             take_steers=self._host._take_steers,
             redact=redactor(self._host.settings.state_dir),
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
+            on_write=MadeFiles(self._host.settings.state_dir, self._host.thread_id).wrote,
             open_tasks=lambda: TaskToolkit(
                 self._host.thread_id, self._host.settings.state_dir
             ).open_tasks_note(),

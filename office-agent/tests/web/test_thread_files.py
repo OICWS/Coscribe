@@ -142,19 +142,16 @@ def _writes(*files: tuple[str, str]) -> AIMessage:
     return AIMessage(content="", tool_calls=calls)
 
 
-_UPLOAD_NOTE = "\n\n(Attached files, now in the workspace: .coscribe/uploads/documents/{})"
+_UPLOAD_NOTE = "\n\n(Attached files, now in the workspace: {})"
 
 
 def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_recycle_bin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = tmp_path / "workspace"
-    uploads = project / ".coscribe" / "uploads" / "documents"
-    uploads.mkdir(parents=True)
-    for name in ("brief.txt", "shared.txt"):
-        (uploads / name).write_text(name, encoding="utf-8")
-    # The person's own file, which the chat changes, and one they mention without uploading.
-    (project / "budget.md").write_text("old\nlines\n", encoding="utf-8")
+    project.mkdir()
+    # The person's own file, which the chat appends to without removing a line.
+    (project / "budget.md").write_text("old\n", encoding="utf-8")
     trashed: list[str] = []
     monkeypatch.setattr("send2trash.send2trash", lambda path: trashed.append(path))
     fake_model = FakeToolCallingChatModel(
@@ -162,7 +159,7 @@ def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_re
             _writes(
                 ("deck.pptx", "x"),
                 ("notes.md", "# Notes"),
-                ("budget.md", "new"),
+                ("budget.md", "old\nmore\n"),
                 ("later.md", "x"),
                 ("read-elsewhere.md", "x"),
             ),
@@ -177,12 +174,21 @@ def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_re
         ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        _run_turn(client, "t_mine", "Make things" + _UPLOAD_NOTE.format("brief.txt"))
-        _run_turn(client, "t_other", "Look" + _UPLOAD_NOTE.format("shared.txt"))
-        _run_turn(client, "t_mine", "And this" + _UPLOAD_NOTE.format("shared.txt"))
-        # Changed after the chat last ran: someone else's now.
+
+        def upload(name: str) -> str:
+            sent = client.post(
+                "/api/upload", files={"file": (name, b"x")}, data={"thread_id": "t_mine"}
+            )
+            return str(sent.json()["path"])
+
+        brief, shared = upload("brief.txt"), upload("shared.txt")
+        _run_turn(client, "t_mine", "Make things" + _UPLOAD_NOTE.format(brief))
+        _run_turn(client, "t_other", "Look" + _UPLOAD_NOTE.format(shared))
+        # Changed by the person after the chat wrote it: a later turn does not make it the
+        # chat's again.
         later = project / "later.md"
-        os.utime(later, (later.stat().st_atime, later.stat().st_mtime + 3600))
+        os.utime(later, ns=(later.stat().st_atime_ns, later.stat().st_mtime_ns + 10**9))
+        _run_turn(client, "t_mine", "Thanks")
 
         listed = client.get("/api/threads/t_mine/own-files").json()["files"]
         response = client.delete("/api/threads/t_mine", params={"files": "trash"})
@@ -200,78 +206,44 @@ def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_re
     # Deleted without its files, a chat leaves them; its Artifacts entry goes with a trashed one.
     assert kept.json() == {"deleted": "t_other", "trashed": []}
     assert [a["name"] for a in artifacts] == []
+    assert not (tmp_path / "state" / "t_mine.made.json").exists()
 
 
-def test_a_file_is_not_the_chats_when_a_fork_has_it_or_it_was_there_before_the_chat(
-    tmp_path: Path,
-) -> None:
-    from datetime import datetime, timedelta
-
-    from coscribe.conversation.chat_files import file_key, own_files
-
-    def entry(name: str, **extra: object) -> dict[str, object]:
-        path = tmp_path / name
-        path.write_text("x", encoding="utf-8")
-        return {"path": name, "absolute_path": str(path), "name": name, "exists": True, **extra}
-
-    activity = {
-        "outputs": [
-            entry("made.md", action="created"),
-            entry("forked.md", action="created", inherited=True),
-            entry("shared.md", action="created"),
-            entry("gone.md", action="created", exists=False),
-        ],
-        "attachments": [entry("mentioned.txt")],
-    }
-    now = datetime.now()
-    elsewhere = {file_key(str(tmp_path / "shared.md"))}
-
-    found = own_files(activity, started=now - timedelta(hours=1), last_run=now, elsewhere=elsewhere)
-    assert [f["name"] for f in found] == ["made.md"]
-    # On a system that keeps a creation time, a file older than the chat was the person's.
-    if hasattr(os.stat(tmp_path / "made.md"), "st_birthtime") or os.name == "nt":
-        later = own_files(activity, started=now + timedelta(hours=1), last_run=now, elsewhere=set())
-        assert later == []
-
-
-def test_a_script_must_say_it_created_a_file_for_the_chat_to_own_it(tmp_path: Path) -> None:
-    from datetime import datetime, timedelta
+def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
+    from types import SimpleNamespace
 
     from langchain_core.messages import ToolMessage
 
-    from coscribe.conversation.chat_files import _reported_not_created, file_key, own_files
-    from coscribe.tools import WorkspaceScope
+    from coscribe.conversation.chat_files import MadeFiles
+    from coscribe.runtime_lg.edit_guard import EditGuardMiddleware
 
-    for name in ("new.xlsx", "theirs.xlsx", "download.pdf"):
-        (tmp_path / name).write_text("x", encoding="utf-8")
-    results = [
-        {"files_written": ["new.xlsx", "theirs.xlsx"], "files_created": ["new.xlsx"]},
-        {"files_written": ["download.pdf"], "bytes_written": 1},
-    ]
-    messages = [
-        ToolMessage(content=json.dumps(r), tool_call_id=f"c{i}") for i, r in enumerate(results)
-    ]
-    not_created = _reported_not_created(messages, WorkspaceScope(tmp_path))
-    assert not_created == {file_key(str(tmp_path / n)) for n in ("theirs.xlsx", "download.pdf")}
-
-    outputs = [
-        {
-            "path": n,
-            "absolute_path": str(tmp_path / n),
-            "name": n,
-            "exists": True,
-            "action": "created",
-        }
-        for n in ("new.xlsx", "theirs.xlsx", "download.pdf")
-    ]
-    now = datetime.now()
-    found = own_files(
-        {"outputs": outputs, "attachments": [], "not_created": not_created},
-        started=now - timedelta(hours=1),
-        last_run=now,
-        elsewhere=set(),
+    record = MadeFiles(tmp_path / "state", "t1")
+    middleware = EditGuardMiddleware(
+        lambda p: tmp_path / p, {"Write"}, {"run_python_script"}, record.wrote
     )
-    assert [f["name"] for f in found] == ["new.xlsx"]
+    (tmp_path / "theirs.md").write_text("old", encoding="utf-8")
+    (tmp_path / "rewritten.xlsx").write_text("old", encoding="utf-8")
+
+    def call(name: str, args: dict[str, object], content: str = "{}", effect: str = "") -> None:
+        def handler(_: object) -> ToolMessage:
+            if effect:
+                (tmp_path / effect).write_text("new", encoding="utf-8")
+            return ToolMessage(content=content, tool_call_id="c")
+
+        request = SimpleNamespace(tool_call={"name": name, "args": args, "id": "c"})
+        middleware.wrap_tool_call(request, handler)
+
+    call("Write", {"path": "mine.md"}, effect="mine.md")
+    call("Write", {"path": "theirs.md"}, effect="theirs.md")
+    (tmp_path / "made.xlsx").write_text("new", encoding="utf-8")
+    script = {"files_written": ["made.xlsx", "rewritten.xlsx"], "files_created": ["made.xlsx"]}
+    call("run_python_script", {}, json.dumps(script))
+
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md", "made.xlsx"}
+    # A later write by the conversation keeps the record up to date; anyone else's does not.
+    call("Write", {"path": "mine.md"}, effect="mine.md")
+    (tmp_path / "made.xlsx").write_text("edited by the person", encoding="utf-8")
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md"}
 
 
 async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offered(
