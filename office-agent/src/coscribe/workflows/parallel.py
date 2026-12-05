@@ -20,6 +20,7 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 
+from ..tool_titles import is_browser_tool
 from ..workflow_spec import (
     AgentStep,
     Lane,
@@ -42,9 +43,9 @@ def _lane_workflow(caller: Workflow, lane: Lane) -> Workflow:
 
 def _may_browse(step: Step) -> bool:
     if isinstance(step, ToolStep):
-        return step.tool.startswith("browser_") and not step.args.get("tab_id")
+        return is_browser_tool(step.tool) and not step.args.get("tab_id")
     if isinstance(step, AgentStep):
-        browses = step.sites or any(t.startswith("browser_") for t in step.tools)
+        browses = step.sites or any(is_browser_tool(t) for t in step.tools)
         return bool(browses) or step.autonomy != "bounded"
     # What a called task does is known only once it is loaded.
     return isinstance(step, RunTaskStep)

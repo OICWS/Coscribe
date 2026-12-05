@@ -25,7 +25,7 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 ## Invariants
 - A secret's value never reaches the model: `http_request` substitutes it after the model's call
   and blanks it in the output (`docs/decisions/0003-secrets-promise.md`). A saved login's password
-  goes only through `browser_type`, as the action `type_secret` with the login's hosts, which the
+  goes only through `Type`, as the action `type_secret` with the login's hosts, which the
   desktop app checks against the field's frame; every other browser tool refuses a placeholder
   (decision 0064).
 - Browser commands go to the desktop app's own browser through the internal route; there is no

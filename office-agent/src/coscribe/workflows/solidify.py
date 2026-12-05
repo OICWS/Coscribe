@@ -18,6 +18,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.constants import TAG_NOSTREAM
 from pydantic import ValidationError
 
+from ..tool_titles import current_tool_name, is_browser_tool
 from ..workflow_spec import (
     AgentStep,
     LLMStep,
@@ -185,7 +186,7 @@ a failed run keeps nothing. A "list" that grows too long keeps its newest \
 items. The usual shape: read {{memory.seen}}, work out what is new in a \
 script, end with a check "otherwise": "end" when nothing is, do the work, \
 then remember what was handled. A task that watches a page for a change \
-(a price, a status, a notice) reads it with browser_read_text, checks \
+(a price, a status, a notice) reads it with ReadPageText, checks \
 {"ref": "<its save_as>.text"} "ne" {"ref": "memory.<name>"} with \
 "otherwise": "end", and remembers {{<its save_as>.text}} under a memory \
 with a label: the person's notification shows the label and the new \
@@ -224,18 +225,18 @@ page snapshot printed it -- the conversation's calls already show it so, e.g. \
 "ref": "checkbox \\"All items\\"" -- and never as a bare ref. Such a step \
 waits for its element to appear, so leave out snapshot calls that only \
 looked at the page. Navigate by URL. Where the page took long (a report, \
-an export), keep a browser_wait_for step and give it a timeout well above \
+an export), keep a WaitForPage step and give it a timeout well above \
 what the conversation needed, for a slow day. A downloaded file's name \
 changes from run to run: read it from the download wait's result, \
 {{<its save_as>.file}}, never from the name the conversation saw; the \
-same goes for a file browser_save_table or browser_save_pdf wrote, which \
+same goes for a file SaveTable or SavePageAsPdf wrote, which \
 gets a new name when one is already there. Give \
 a workflow that downloads files an input for the folder to keep them in \
 (default: the folder the user named in the conversation, else \
 "downloads") and pass it to the download wait as save_to. A run's pages \
 stay open afterwards so the person can check them; end with a \
-browser_tabs "close_all" step only where the conversation closed them or \
-the person asked for that. Keep a browser_click_at step only where the \
+Tabs "close_all" step only where the conversation closed them or \
+the person asked for that. Keep a ClickAt step only where the \
 conversation found nothing to name; its position depends on the page's \
 layout, so say so in "notes".
 - "notes" lists what you weren't sure about: guesses, values you turned \
@@ -376,11 +377,11 @@ def describe_browser_refs(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
     names: dict[str, str] = {}
     out = []
     for entry in entries:
-        if entry["kind"] != "tool" or not str(entry.get("tool_name", "")).startswith("browser_"):
+        if entry["kind"] != "tool" or not is_browser_tool(str(entry.get("tool_name", ""))):
             out.append(entry)
             continue
         result = _as_json(entry.get("result") or "")
-        if entry["tool_name"] == "browser_snapshot":
+        if current_tool_name(entry["tool_name"]) == "ReadPage":
             names.update(_element_names(result))
         args = entry.get("arguments")
         if isinstance(args, dict):
@@ -490,7 +491,7 @@ def check_draft(workflow: Workflow, tools: dict[str, Any]) -> list[str]:
         if step.tool in UNAVAILABLE_TOOLS or step.tool not in tools:
             problems.append(f"step {index}: there's no tool called {step.tool!r} to use")
             continue
-        for key in _ELEMENT_ARGS if step.tool.startswith("browser_") else ():
+        for key in _ELEMENT_ARGS if is_browser_tool(step.tool) else ():
             ref = step.args.get(key)
             if isinstance(ref, str) and _BARE_REF.fullmatch(ref):
                 problems.append(

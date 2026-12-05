@@ -12,6 +12,7 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from coscribe.tool_titles import current_tool_name
 from coscribe.workflow_spec import parse_workflow
 from coscribe.workflows import run_report
 from coscribe.workflows.engine import StepContext, StepRecord, WorkflowRun
@@ -20,11 +21,11 @@ from .test_workflow_agent_step import FakeModel, ScriptedRunner
 
 GONE = 'No textbox "Company name" appeared on the page within 30s'
 
-OPEN = {"id": "open", "kind": "tool", "title": "Open the form", "tool": "browser_navigate",
+OPEN = {"id": "open", "kind": "tool", "title": "Open the form", "tool": "OpenPage",
         "args": {"url": "https://forms.example.com/suppliers"}}  # fmt: skip
-NAME = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+NAME = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
         "args": {"label": "Company name", "text": "{{company}}"}}  # fmt: skip
-SUBMIT = {"id": "submit", "kind": "tool", "title": "Click Submit", "tool": "browser_click",
+SUBMIT = {"id": "submit", "kind": "tool", "title": "Click Submit", "tool": "Click",
           "args": {"label": "Submit"}, "irreversible": True}  # fmt: skip
 
 
@@ -34,10 +35,12 @@ def _fails(**_: Any) -> Any:
 
 class Harness:
     def __init__(self, tmp_path: Path, runner: ScriptedRunner, **tools: Any) -> None:
+        # The keyword names the tool by its old id, which is a Python identifier.
+        tools = {current_tool_name(name): tool for name, tool in tools.items()}
         self.records: list[StepRecord] = []
         self.runner = runner
         self.ctx = StepContext(
-            tools={"browser_navigate": lambda url="": {"url": url}, **tools},
+            tools={"OpenPage": lambda url="": {"url": url}, **tools},
             workspace_root=tmp_path,
             state_dir=tmp_path / "state",
             make_model=lambda name: FakeModel(results=[]),
@@ -82,7 +85,7 @@ async def test_a_fixed_task_fails_a_browser_step_as_it_always_did(tmp_path: Path
 async def test_a_self_healing_task_has_an_agent_do_what_the_step_meant(tmp_path: Path) -> None:
     did = 'Typed "Acme" into "Legal name", the field that replaced "Company name".'
     runner = ScriptedRunner(
-        [("call", "browser_snapshot", "READ"), ("call", "browser_type", "EXTERNAL"), _done(did)]
+        [("call", "ReadPage", "READ"), ("call", "Type", "EXTERNAL"), _done(did)]
     )
     h = Harness(tmp_path, runner, browser_type=_fails)
 
@@ -90,10 +93,10 @@ async def test_a_self_healing_task_has_an_agent_do_what_the_step_meant(tmp_path:
 
     assert outcome.status == "completed"
     # Inside what saving allowed (the page tools, the workflow's own site): nobody was asked.
-    assert runner.log() == ["ran browser_snapshot", "ran browser_type"]
+    assert runner.log() == ["ran ReadPage", "ran Type"]
     request = runner.requests[0]
-    assert request.tools is not None and "browser_type" in request.tools
-    assert "browser_evaluate" not in request.tools and "browser_navigate" not in request.tools
+    assert request.tools is not None and "Type" in request.tools
+    assert "RunPageScript" not in request.tools and "OpenPage" not in request.tools
     assert "Sites you may open: forms.example.com." in request.task
     assert GONE in request.task and '"text": "Acme"' in request.task
     done = next(r for r in h.records if r.step_id == "name" and r.status == "done")
@@ -111,7 +114,7 @@ async def test_a_self_healing_task_has_an_agent_do_what_the_step_meant(tmp_path:
 async def test_a_healed_step_that_saves_its_output_gives_what_its_tool_would_have(
     tmp_path: Path,
 ) -> None:
-    read = {"id": "ref", "kind": "tool", "title": "Read the reference", "tool": "browser_wait_for",
+    read = {"id": "ref", "kind": "tool", "title": "Read the reference", "tool": "WaitForPage",
             "args": {"text": "Your reference is"}, "save_as": "ref"}  # fmt: skip
     runner = ScriptedRunner([_done('The page now says "Reference:"', "Reference: SUP-0042")])
     h = Harness(tmp_path, runner, browser_wait_for=_fails)
@@ -128,7 +131,7 @@ async def test_healing_a_step_that_cant_be_taken_back_waits_for_a_person(
     """The maintainer's choice on #754: every change the agent would make on such a step waits
     for a yes, even with no one watching."""
     runner = ScriptedRunner(
-        [("call", "browser_snapshot", "READ"), ("call", "browser_click", "EXTERNAL"),
+        [("call", "ReadPage", "READ"), ("call", "Click", "EXTERNAL"),
          _done('Clicked "Send application", the button that replaced "Submit".')]
     )  # fmt: skip
     h = Harness(tmp_path, runner, browser_click=_fails)
@@ -137,11 +140,11 @@ async def test_healing_a_step_that_cant_be_taken_back_waits_for_a_person(
     first = await run.start({})
 
     assert first.status == "waiting"
-    assert first.request is not None and first.request["pending"]["tool"] == "browser_click"
-    assert runner.log() == ["ran browser_snapshot"]
+    assert first.request is not None and first.request["pending"]["tool"] == "Click"
+    assert runner.log() == ["ran ReadPage"]
     second = await run.answer(True)
     assert second.status == "completed"
-    assert runner.log() == ["ran browser_snapshot", "ran browser_click"]
+    assert runner.log() == ["ran ReadPage", "ran Click"]
     assert [i["step_id"] for i in h.report()["irreversible"]] == ["submit"]
 
 
@@ -190,7 +193,7 @@ async def test_a_later_pass_tries_what_healed_the_step_before_healing_again(
         typed.append(args)
         return "typed"
 
-    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
             "args": {"ref": 'textbox "Company name"', "text": "{{row}}"}}  # fmt: skip
     changed = ['ref: textbox "Legal name"', "text: Acme", "ref2: e12"]
     report = {"outcome": "done", "assumed": [], "did": 'Typed into "Legal name".', "result": "",
@@ -219,7 +222,7 @@ async def test_a_step_that_cant_be_taken_back_heals_with_the_person_on_every_pas
 ) -> None:
     report = {"outcome": "done", "assumed": [], "did": 'Clicked "Send".', "result": "",
               "changed": ['ref: button "Send"'], "prepared": ""}  # fmt: skip
-    runner = ScriptedRunner([("call", "browser_click", "EXTERNAL"), ("done", json.dumps(report))])
+    runner = ScriptedRunner([("call", "Click", "EXTERNAL"), ("done", json.dumps(report))])
     submit = {**SUBMIT, "args": {"ref": 'button "Submit"'}}
     h = Harness(tmp_path, runner, browser_click=_fails, rows=lambda: ["a", "b"])
     run = h.run([OPEN, ROWS, _each(submit)], autonomy="self_healing")
@@ -240,7 +243,7 @@ async def test_a_step_that_cant_be_taken_back_heals_with_the_person_on_every_pas
 async def test_a_heal_may_bring_the_page_to_its_step_from_the_item_but_not_send(
     tmp_path: Path,
 ) -> None:
-    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
             "args": {"ref": 'textbox "Company name"', "text": "{{row.company}}"}}  # fmt: skip
     prepared = 'Filled "Cost centre" with CC-12 and clicked Next.'
     report = {"outcome": "done", "assumed": [], "did": 'Typed into "Company name".', "result": "",
@@ -267,17 +270,17 @@ async def test_a_heal_may_bring_the_page_to_its_step_from_the_item_but_not_send(
 
 
 async def test_a_heal_enters_only_values_the_run_has(tmp_path: Path) -> None:
-    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
             "args": {"ref": 'textbox "Company name"', "text": "{{row.company}}"}}  # fmt: skip
     runner = ScriptedRunner(
         [
             # A required choice the row has no value for: guessed, it would be filed.
-            ("call", "browser_select_option", "EXTERNAL", {"values": ["Logistics"]}),
-            ("call", "browser_type", "EXTERNAL", {"text": "Acme"}),
+            ("call", "SelectOption", "EXTERNAL", {"values": ["Logistics"]}),
+            ("call", "Type", "EXTERNAL", {"text": "Acme"}),
             # The row's date, in the form the page asks for.
-            ("call", "browser_type", "EXTERNAL", {"text": "03/10/2026"}),
-            ("call", "browser_press_key", "EXTERNAL", {"key": "L"}),
-            ("call", "browser_press_key", "EXTERNAL", {"key": "Enter"}),
+            ("call", "Type", "EXTERNAL", {"text": "03/10/2026"}),
+            ("call", "PressKey", "EXTERNAL", {"key": "L"}),
+            ("call", "PressKey", "EXTERNAL", {"key": "Enter"}),
             _done("typed"),
         ]
     )
@@ -288,28 +291,28 @@ async def test_a_heal_enters_only_values_the_run_has(tmp_path: Path) -> None:
 
     assert outcome.status == "completed"
     assert runner.log() == [
-        "refused browser_select_option",
-        "ran browser_type",
-        "ran browser_type",
-        "refused browser_press_key",
-        "ran browser_press_key",
+        "refused SelectOption",
+        "ran Type",
+        "ran Type",
+        "refused PressKey",
+        "ran PressKey",
     ]
 
 
 async def test_a_heal_fills_a_form_or_runs_steps_only_with_values_the_run_has(
     tmp_path: Path,
 ) -> None:
-    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
             "args": {"ref": 'textbox "Company name"', "text": "{{row.company}}"}}  # fmt: skip
     known = {"fields": [{"ref": "Company", "text": "Acme"}]}
     guessed = {"fields": [*known["fields"], {"ref": "Sector", "text": "Retail"}]}
     runner = ScriptedRunner(
         [
-            ("call", "browser_fill_form", "EXTERNAL", guessed),
-            ("call", "browser_fill_form", "EXTERNAL", known),
-            ("call", "browser_steps", "EXTERNAL", {"steps": [{"type": "Name", "text": "Globex"}]}),
-            ("call", "browser_steps", "EXTERNAL", {"steps": [{"press_key": "x"}]}),
-            ("call", "browser_steps", "EXTERNAL",
+            ("call", "FillForm", "EXTERNAL", guessed),
+            ("call", "FillForm", "EXTERNAL", known),
+            ("call", "PageSteps", "EXTERNAL", {"steps": [{"type": "Name", "text": "Globex"}]}),
+            ("call", "PageSteps", "EXTERNAL", {"steps": [{"press_key": "x"}]}),
+            ("call", "PageSteps", "EXTERNAL",
              {"steps": [{"select": "Company", "values": ["Acme"]}, {"press_key": "Enter"}]}),
             _done("filled"),
         ]
@@ -321,19 +324,19 @@ async def test_a_heal_fills_a_form_or_runs_steps_only_with_values_the_run_has(
 
     assert outcome.status == "completed"
     assert runner.log() == [
-        "refused browser_fill_form",
-        "ran browser_fill_form",
-        "refused browser_steps",
-        "refused browser_steps",
-        "ran browser_steps",
+        "refused FillForm",
+        "ran FillForm",
+        "refused PageSteps",
+        "refused PageSteps",
+        "ran PageSteps",
     ]
 
 
 async def test_a_heal_after_a_send_may_send_again_only_with_a_person(tmp_path: Path) -> None:
     wait = {"id": "wait", "kind": "tool", "title": "Wait for the reference",
-            "tool": "browser_wait_for", "args": {"text": "Your reference is"}}  # fmt: skip
+            "tool": "WaitForPage", "args": {"text": "Your reference is"}}  # fmt: skip
     runner = ScriptedRunner(
-        [("call", "browser_snapshot", "READ"), ("call", "browser_click", "EXTERNAL"), _done("ok")]
+        [("call", "ReadPage", "READ"), ("call", "Click", "EXTERNAL"), _done("ok")]
     )
     h = Harness(tmp_path, runner, browser_click=lambda **_: "ok", browser_wait_for=_fails)
     run = h.run([OPEN, SUBMIT, wait], autonomy="self_healing")
@@ -344,7 +347,7 @@ async def test_a_heal_after_a_send_may_send_again_only_with_a_person(tmp_path: P
 
     assert outcome.status == "completed"
     # Reading the page is free; the click that may send again waited for the person's yes.
-    assert runner.log() == ["ran browser_snapshot", "ran browser_click"]
+    assert runner.log() == ["ran ReadPage", "ran Click"]
     assert 'if the page refused what "Click Submit" sent' in runner.requests[0].task
 
 
@@ -358,9 +361,9 @@ def test_a_heal_drags_and_copies_but_pastes_or_saves_only_for_its_own_step() -> 
         assert agent is not None
         return list(agent.tools or [])
 
-    clicking = tools_for("browser_click")
-    seeing = {"browser_drag", "browser_copy", "browser_screenshot", "browser_click_at"}
+    clicking = tools_for("Click")
+    seeing = {"Drag", "Copy", "Screenshot", "ClickAt"}
     assert seeing <= set(clicking)
-    assert not {"browser_paste", "browser_save_table", "browser_save_pdf"} & set(clicking)
-    for own in ("browser_paste", "browser_save_table", "browser_save_pdf"):
+    assert not {"Paste", "SaveTable", "SavePageAsPdf"} & set(clicking)
+    for own in ("Paste", "SaveTable", "SavePageAsPdf"):
         assert own in tools_for(own)

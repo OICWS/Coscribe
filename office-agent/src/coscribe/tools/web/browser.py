@@ -24,7 +24,7 @@ import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
@@ -81,7 +81,7 @@ def _sign_in(marked: str) -> NeedsPermission:
         host,
         f"{host} {asks}. Do that on its page in the browser panel, then continue.",
         f"(The step failed: {failed}) If list_secrets has a login for {host}, sign in with "
-        "it (browser_type); otherwise ask the person to do it in the browser panel, then try "
+        "it (Type); otherwise ask the person to do it in the browser panel, then try "
         "again. Never type a password or code yourself unless they give it to you for that.",
     )
 
@@ -296,7 +296,7 @@ def _browser_call(
     def call(action: str, limit: float = DEFAULT_TIMEOUT, **args: Any) -> dict[str, Any]:
         if _placeholders({k: v for k, v in args.items() if k != "secret"}):
             raise SecretError(
-                "A {{secret:NAME}} is put in only by browser_type, as its whole text "
+                "A {{secret:NAME}} is put in only by Type, as its whole text "
                 "(or by http_request); anywhere else it would be typed as it is."
             )
         if not args.get("tab_id"):
@@ -334,7 +334,7 @@ def _browser_call(
 def _navigation_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., Any]]:
     def browser_navigate(url: str, tab_id: int | str = 0) -> str:
         """Navigate coscribe's browser for pages needing login, JavaScript or interaction.
-        Reuses the target tab; call browser_snapshot afterwards.
+        Reuses the target tab; call ReadPage afterwards.
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
@@ -357,7 +357,7 @@ def _navigation_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
-            ref: the element's ref from the latest browser_snapshot, or its
+            ref: the element's ref from the latest ReadPage, or its
                 description
             timeout: how long a described element may take to appear, in
                 seconds (default 30, up to 3600)
@@ -377,7 +377,7 @@ def _navigation_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
             direction: "down", "up", "left" or "right"
-            ref: scroll this element into view instead (from browser_snapshot)
+            ref: scroll this element into view instead (from ReadPage)
             within: scroll the list, table or pane this element is in (any
                 ref inside it) rather than the one in the middle of the view
         """
@@ -389,10 +389,10 @@ def _navigation_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable
         return with_tab(str(result.get("note") or "Scrolled."), result)
 
     return {
-        "browser_navigate": browser_navigate,
-        "browser_navigate_back": browser_navigate_back,
-        "browser_hover": browser_hover,
-        "browser_scroll": browser_scroll,
+        "OpenPage": browser_navigate,
+        "GoBack": browser_navigate_back,
+        "Hover": browser_hover,
+        "Scroll": browser_scroll,
     }
 
 
@@ -407,7 +407,7 @@ def _type_tool(
         tab_id: int | str = 0,
     ) -> str:
         """Type into a text field in coscribe's browser, replacing what's in
-        it, by the field's ref from the latest browser_snapshot. For a saved
+        it, by the field's ref from the latest ReadPage. For a saved
         login from list_secrets, type its username into the user field and
         {{secret:NAME}} as the whole text of the password field: Coscribe types
         the password only on that login's own hosts, and you never see it.
@@ -441,7 +441,7 @@ def _type_tool(
         )
         return with_tab(f"Typed into {result.get('element') or ref}.", result)
 
-    return {"browser_type": browser_type}
+    return {"Type": browser_type}
 
 
 def _input_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., Any]]:
@@ -481,7 +481,7 @@ def _input_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...,
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
-            ref: the dropdown's ref from the latest browser_snapshot, or
+            ref: the dropdown's ref from the latest ReadPage, or
                 its description
             values: the options to choose, by their visible text or value
             timeout: how long a described element may take to appear, in
@@ -500,9 +500,9 @@ def _input_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...,
         return with_tab(f"Selected {chosen}.", result)
 
     return {
-        "browser_click": browser_click,
-        "browser_press_key": browser_press_key,
-        "browser_select_option": browser_select_option,
+        "Click": browser_click,
+        "PressKey": browser_press_key,
+        "SelectOption": browser_select_option,
     }
 
 
@@ -601,7 +601,7 @@ def _waiting_tools(
         return with_tab(message, result)
 
     return {
-        "browser_wait_for": browser_wait_for,
+        "WaitForPage": browser_wait_for,
     }
 
 
@@ -634,7 +634,7 @@ def _page_tools(
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
             paths: the files, relative to the workspace or absolute under a
                 folder you can read
-            ref: the upload button or file field from browser_snapshot
+            ref: the upload button or file field from ReadPage
             drop: drag the files onto ref instead, for an area that says
                 "drop files here" and has no button
         """
@@ -678,9 +678,9 @@ def _page_tools(
         return with_tab(value, result)
 
     return {
-        "browser_handle_dialog": browser_handle_dialog,
-        "browser_file_upload": browser_file_upload,
-        "browser_evaluate": browser_evaluate,
+        "AnswerDialog": browser_handle_dialog,
+        "UploadFile": browser_file_upload,
+        "RunPageScript": browser_evaluate,
     }
 
 
@@ -717,38 +717,40 @@ def build_browser_tools(
         **_waiting_tools(call, scope),
         **_page_tools(call, scope),
     }
-    read = [
-        fns["browser_navigate"],
-        fns["browser_navigate_back"],
-        fns["browser_snapshot"],
-        fns["browser_hover"],
-        fns["browser_scroll"],
-        fns["browser_wait_for"],
-        fns["browser_tabs"],
-        fns["browser_copy"],
-        fns["browser_screenshot"],
-        fns["browser_read_text"],
-    ]
-    act = [
-        fns["browser_click"],
-        fns["browser_type"],
-        fns["browser_fill_form"],
-        fns["browser_steps"],
-        fns["browser_drag"],
-        fns["browser_click_at"],
-        fns["browser_paste"],
-        fns["browser_press_key"],
-        fns["browser_select_option"],
-        fns["browser_handle_dialog"],
-        fns["browser_file_upload"],
-    ]
-    return (
-        [tool_metadata(f, risk_category="READ", category="browser") for f in read]
-        + [tool_metadata(f, risk_category="EXTERNAL", category="browser") for f in act]
-        + [
-            tool_metadata(fns[name], risk_category="WRITE_LOCAL", category="browser")
-            for name in ("browser_save_table", "browser_save_pdf")
-        ]
-        # Arbitrary script with the user's logins behind it.
-        + [tool_metadata(fns["browser_evaluate"], risk_category="EXEC", category="browser")]
+    read = (
+        "OpenPage",
+        "GoBack",
+        "ReadPage",
+        "Hover",
+        "Scroll",
+        "WaitForPage",
+        "Tabs",
+        "Copy",
+        "Screenshot",
+        "ReadPageText",
     )
+    act = (
+        "Click",
+        "Type",
+        "FillForm",
+        "PageSteps",
+        "Drag",
+        "ClickAt",
+        "Paste",
+        "PressKey",
+        "SelectOption",
+        "AnswerDialog",
+        "UploadFile",
+    )
+    risks: dict[str, Literal["READ", "EXTERNAL", "WRITE_LOCAL", "EXEC"]] = {
+        **dict.fromkeys(read, "READ"),
+        **dict.fromkeys(act, "EXTERNAL"),
+        "SaveTable": "WRITE_LOCAL",
+        "SavePageAsPdf": "WRITE_LOCAL",
+        # Arbitrary script with the user's logins behind it.
+        "RunPageScript": "EXEC",
+    }
+    return [
+        tool_metadata(fns[name], name=name, risk_category=risk, category="browser")
+        for name, risk in risks.items()
+    ]

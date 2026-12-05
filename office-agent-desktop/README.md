@@ -98,7 +98,7 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   beyond its edge. Where the AI clicks and what a scroll moves is
   `browserAgentLocate.ts`. Popups preserve Electron's opener and POST semantics,
   stay in the background during AI work, and are reported with their source
-  tab. The AI can select or close them with `browser_tabs`, several at once
+  tab. The AI can select or close them with `Tabs`, several at once
   (`close` with `tab_ids`, or `close_all`), which skips pages the person used or controls and
   busy ones and reports why; closing a popup prefers its source. Automation selection is separate from the visible tab; targeted
   commands run concurrently across tabs, serially within each. The panel reports per-tab

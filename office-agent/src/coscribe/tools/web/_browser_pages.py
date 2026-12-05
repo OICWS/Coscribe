@@ -54,7 +54,7 @@ def with_tab(message: str, result: dict[str, Any]) -> str:
         lines.append(str(result["dialog"]))
     if result.get("file_chooser"):
         lines.append(
-            "That opened a file chooser -- choose the files with browser_file_upload(paths=[...])."
+            "That opened a file chooser -- choose the files with UploadFile(paths=[...])."
         )
     for download in result.get("downloads") or []:
         path, state = download.get("path"), download.get("state")
@@ -62,7 +62,7 @@ def with_tab(message: str, result: dict[str, Any]) -> str:
             lines.append(f"Downloaded {path}")
         elif state == "progressing":
             lines.append(
-                f"Downloading {path} -- browser_wait_for(download=True) waits until it's done."
+                f"Downloading {path} -- WaitForPage(download=True) waits until it's done."
             )
         else:
             lines.append(f"Download of {path}: {state}")
@@ -73,7 +73,7 @@ def with_tab(message: str, result: dict[str, Any]) -> str:
                 opener = f" (opened by Tab {tab['opener_id']})" if tab.get("opener_id") else ""
                 lines.append(f"{'* ' if tab.get('active') else '  '}{tab_line(tab)}{opener}")
         lines.append(
-            'Use browser_tabs("select", tab_id=...) to work in another page, '
+            'Use Tabs("select", tab_id=...) to work in another page, '
             'or "close" to close it.'
         )
     if result.get("current_tab"):
@@ -95,7 +95,7 @@ def snapshot_tool(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...
             more = f"tab_id={tab_id!r}, start={end}" if tab_id else f"start={end}"
             text += (
                 f"\n\n[Page continues: {end} of {total} characters shown. "
-                f"Call browser_snapshot({more}) for more.]"
+                f"Call ReadPage({more}) for more.]"
             )
         return f"{header}\n\n{text}" if header else text
 
@@ -134,7 +134,7 @@ def snapshot_tool(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[...
             pages = list(pool.map(one, targets))
         return "\n\n----\n\n".join(pages)
 
-    return {"browser_snapshot": browser_snapshot}
+    return {"ReadPage": browser_snapshot}
 
 
 def tab_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., Any]]:
@@ -149,7 +149,7 @@ def tab_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., An
     ) -> str | dict[str, Any]:
         """Manage up to 16 tabs. Automation selection leaves the user's visible tab alone.
         Other tools use tab_id or that selection. Popups list their opener; close them
-        when finished. Use browser_navigate to reuse a tab with a different URL.
+        when finished. Use OpenPage to reuse a tab with a different URL.
         Closing several pages leaves open the ones the user used or took over and
         the ones another step is working in, and says which.
 
@@ -194,7 +194,7 @@ def tab_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., An
             lines.append(f"{'* ' if tab.get('active') else '  '}{tab_line(tab)}{opener}")
         return "\n".join(lines) if lines else "No tabs are open."
 
-    return {"browser_tabs": browser_tabs}
+    return {"Tabs": browser_tabs}
 
 
 def _closing_lines(result: dict[str, Any]) -> list[str]:

@@ -353,17 +353,17 @@ SNAPSHOT = """Tab 1: FBL5N -- https://poe.example/sap
 
 BROWSER_CONVERSATION = [
     HumanMessage("Tick All items and fill the dates."),
-    _call("s1", "browser_snapshot", {}),
+    _call("s1", "ReadPage", {}),
     ToolMessage(SNAPSHOT, tool_call_id="s1"),
-    _call("c1", "browser_click", {"ref": "e322"}),
+    _call("c1", "Click", {"ref": "e322"}),
     ToolMessage('Clicked checkbox "All items".', tool_call_id="c1"),
-    _call("c2", "browser_type", {"ref": "e331", "text": "2026.09.10"}),
+    _call("c2", "Type", {"ref": "e331", "text": "2026.09.10"}),
     ToolMessage('Typed into textbox "Posting date".', tool_call_id="c2"),
-    _call("c3", "browser_click", {"ref": "f1e2"}),
+    _call("c3", "Click", {"ref": "f1e2"}),
     ToolMessage('Clicked button "Close".', tool_call_id="c3"),
-    _call("c4", "browser_click", {"ref": "e999"}),
+    _call("c4", "Click", {"ref": "e999"}),
     ToolMessage('Clicked button "Execute".', tool_call_id="c4"),
-    _call("c5", "browser_save_table", {"table": "Invoice", "next_page": "e320", "path": "a.csv"}),
+    _call("c5", "SaveTable", {"table": "Invoice", "next_page": "e320", "path": "a.csv"}),
     ToolMessage("Saved 30 rows from 3 pages to a.csv.", tool_call_id="c5"),
 ]
 
@@ -394,20 +394,20 @@ def test_check_draft_refuses_a_bare_page_ref_in_a_browser_step() -> None:
                     "id": "a",
                     "kind": "tool",
                     "title": "A",
-                    "tool": "browser_click",
+                    "tool": "Click",
                     "args": {"ref": "e322"},
                 },
                 {
                     "id": "b",
                     "kind": "tool",
                     "title": "B",
-                    "tool": "browser_click",
+                    "tool": "Click",
                     "args": {"ref": 'checkbox "All items"'},
                 },
             ]
         }
     )
-    problems = check_draft(workflow, {"browser_click": browser_click})
+    problems = check_draft(workflow, {"Click": browser_click})
     assert len(problems) == 1 and problems[0].startswith("step 1: ref 'e322'")
 
 
@@ -417,10 +417,10 @@ def test_check_draft_refuses_a_bare_page_ref_for_a_next_button() -> None:
         return ""
 
     workflow = parse_workflow(
-        {"steps": [{"id": "a", "kind": "tool", "title": "A", "tool": "browser_save_table",
+        {"steps": [{"id": "a", "kind": "tool", "title": "A", "tool": "SaveTable",
                     "args": {"table": "Invoice", "next_page": "e12"}}]}
     )  # fmt: skip
-    problems = check_draft(workflow, {"browser_save_table": browser_save_table})
+    problems = check_draft(workflow, {"SaveTable": browser_save_table})
     assert len(problems) == 1 and problems[0].startswith("step 1: next_page 'e12'")
 
 

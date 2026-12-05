@@ -660,7 +660,7 @@ const SUMMARY_CAP = 3;
 type Category = "command" | "write" | "edit" | "read" | "search" | "fetch" | "subagent" | "connector" | "other";
 
 const SUBAGENT_TOOL_NAMES = new Set(["spawn_agent", "review_work", "run_code_task"]);
-const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_navigate"]);
+const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "OpenPage"]);
 // The office-document tools that change a file; their reading, listing and checking
 // siblings share the _docx/_pptx/_xlsx infix.
 const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)/;
@@ -712,7 +712,7 @@ export function activityOf(item: ToolOrApprovalItem, connectorTools: ReadonlySet
   // A deferred tool arrives as use_tool; its own name says what it does.
   const inner = item.toolName === "use_tool" ? item.arguments.name : undefined;
   const toolName = typeof inner === "string" ? inner : item.toolName;
-  if (toolName.startsWith("browser_")) return "Browsing";
+  if (originalToolId(toolName).startsWith("browser_")) return "Browsing";
   return ACTIVITY_WORDS[categoryOf(toolName, connectorTools)] ?? "Working";
 }
 

@@ -339,7 +339,7 @@ async def _record_failure_page(
     screenshot = await asyncio.to_thread(
         page_screenshot, run.thread_id, Path(session.settings.state_dir), saved_workflow=True
     )
-    snapshot = session.workflow_context(trigger.model).tools.get("browser_snapshot")
+    snapshot = session.workflow_context(trigger.model).tools.get("ReadPage")
     page = None
     if snapshot is not None:
         try:

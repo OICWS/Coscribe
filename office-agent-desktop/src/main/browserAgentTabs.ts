@@ -106,7 +106,7 @@ export async function runTabCommand(command: Command, load: (wc: WebContents, ur
   const op = String(args.op);
   if (op === "new") {
     if (tabLimitReached(command.thread_id)) {
-      throw new Error(`All ${MAX_TABS} tabs are in use -- close one with browser_tabs("close") or reuse the current tab.`);
+      throw new Error(`All ${MAX_TABS} tabs are in use -- close one with Tabs("close") or reuse the current tab.`);
     }
     const name = String(args.name ?? "");
     if (name && allTabs(command.thread_id).some(t => t.name === name)) throw new Error(`Tab name ${name} is already in use.`);

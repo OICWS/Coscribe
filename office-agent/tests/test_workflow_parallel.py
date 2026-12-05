@@ -212,12 +212,12 @@ async def test_browser_lanes_overlap_only_with_explicit_targets(
     async def browser_evaluate(expression: str, tab_id: str = "") -> dict[str, Any]:
         return await world.slow(expression)
 
-    world.ctx.tools["browser_evaluate"] = browser_evaluate
+    world.ctx.tools["RunPageScript"] = browser_evaluate
     lanes = []
     for name in ("left", "right"):
         args = {"expression": name, **({"tab_id": name} if targeted else {})}
         lanes.append(
-            [{"id": name, "title": name, "kind": "tool", "tool": "browser_evaluate", "args": args}]
+            [{"id": name, "title": name, "kind": "tool", "tool": "RunPageScript", "args": args}]
         )
     outcome = await world.run({"version": 1, "steps": [_parallel(*lanes)]}).start({})
     assert outcome.status == "completed", outcome.error

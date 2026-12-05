@@ -122,7 +122,9 @@ class Env:
             tool_metadata(read_file, name="Read", risk_category="READ", category="files"),
             tool_metadata(write_file, name="Write", risk_category="WRITE_LOCAL", category="files"),
             tool_metadata(send_mail, risk_category="EXTERNAL", category="mcp:mail"),
-            tool_metadata(browser_snapshot, risk_category="READ", category="browser"),
+            tool_metadata(
+                browser_snapshot, name="ReadPage", risk_category="READ", category="browser"
+            ),
             tool_metadata(run_code_task, risk_category="EXEC", category="code"),
         ]
 
@@ -147,7 +149,7 @@ class Env:
             make_model=lambda _name: self.model,
             run_agent=self.runner(),
             approval_mode=mode,
-            outside_tools=frozenset({"browser_snapshot", "send_mail"}),
+            outside_tools=frozenset({"ReadPage", "send_mail"}),
             allow_bypass=lambda: self.bypass,
         )
         parsed = parse_workflow({"version": 2, "steps": steps, **workflow})
@@ -284,7 +286,7 @@ async def test_an_agent_reading_outside_content_may_only_read(tmp_path: Path) ->
         tmp_path,
         [_calls(("Write", {"path": "x.txt", "content": "x"})), _says("I couldn't write.")],
     )
-    page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "browser_snapshot",
+    page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "ReadPage",
             "save_as": "page"}  # fmt: skip
 
     outcome = await env.run([page, _agent(autonomy="high", goal="{{page}}")], "skip").start({})
@@ -301,7 +303,7 @@ def test_the_code_module_is_never_given_to_an_agent_step(tmp_path: Path) -> None
     names = [t.__name__ for t in workflow_agent_tools(env.tools)]
 
     assert "run_code_task" not in names
-    assert names == ["Read", "Write", "send_mail", "browser_snapshot"]
+    assert names == ["Read", "Write", "send_mail", "ReadPage"]
 
 
 async def test_an_agent_out_of_steps_still_reports(tmp_path: Path) -> None:

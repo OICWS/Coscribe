@@ -42,7 +42,7 @@ def _tools(host: BrowserHost, root: Path | None = None) -> dict[str, Any]:
 
 def test_a_table_without_a_path_comes_back_as_rows(tmp_path: Path) -> None:
     host = _Host({"save_table": {**_TABLE, "pages": 1}})
-    text = _tools(host, tmp_path)["browser_save_table"]("Invoice No.")
+    text = _tools(host, tmp_path)["SaveTable"]("Invoice No.")
     assert text.startswith("Read 2 rows:\nInvoice No.\tAmount\tNote\nINV-1\t-12.5")
     action, args, _ = host.calls[0]
     assert action == "save_table"
@@ -53,7 +53,7 @@ def test_a_table_without_a_path_comes_back_as_rows(tmp_path: Path) -> None:
 def test_a_table_across_pages_is_saved_as_a_csv_excel_reads(tmp_path: Path) -> None:
     host = _Host({"save_table": _TABLE})
     tools = _tools(host, tmp_path)
-    result = tools["browser_save_table"](
+    result = tools["SaveTable"](
         "Invoice No.", path="data/invoices", next_page='button "Next"', max_pages=5
     )
 
@@ -71,13 +71,13 @@ def test_a_table_across_pages_is_saved_as_a_csv_excel_reads(tmp_path: Path) -> N
     assert host.calls[0][1]["next_page"] == 'button "Next"'
     assert host.calls[0][2] > 30 * 5
 
-    again = tools["browser_save_table"]("Invoice No.", path="data/invoices.csv")
+    again = tools["SaveTable"]("Invoice No.", path="data/invoices.csv")
     assert again["file"] == "data/invoices (1).csv"
 
 
 def test_stopping_at_max_pages_says_there_may_be_more(tmp_path: Path) -> None:
     host = _Host({"save_table": {**_TABLE, "stopped": "max_pages"}})
-    text = _tools(host, tmp_path)["browser_save_table"](scroll=True, max_pages=3)
+    text = _tools(host, tmp_path)["SaveTable"](scroll=True, max_pages=3)
     assert "stopped at max_pages=3, so there may be more" in text
 
 
@@ -86,15 +86,15 @@ def test_save_table_refuses_unclear_arguments(tmp_path: Path) -> None:
     tools = _tools(host, tmp_path)
     for kwargs in ({"next_page": "Next", "scroll": True}, {"max_pages": 0}, {"max_pages": 101}):
         with pytest.raises(ValueError):
-            tools["browser_save_table"](**kwargs)
+            tools["SaveTable"](**kwargs)
     with pytest.raises(ValueError, match="Saving files"):
-        _tools(host)["browser_save_table"](path="a.csv")
+        _tools(host)["SaveTable"](path="a.csv")
     assert not host.calls
 
 
 def test_the_page_is_saved_as_a_pdf(tmp_path: Path) -> None:
     host = _Host({"save_pdf": {"pdf": base64.b64encode(b"%PDF-1.7").decode()}})
-    result = _tools(host, tmp_path)["browser_save_pdf"]("reports/page", landscape=True)
+    result = _tools(host, tmp_path)["SavePageAsPdf"]("reports/page", landscape=True)
     assert result["file"] == "reports/page.pdf"
     assert (tmp_path / "reports" / "page.pdf").read_bytes() == b"%PDF-1.7"
     assert host.calls[0][1]["landscape"] is True
@@ -103,7 +103,7 @@ def test_the_page_is_saved_as_a_pdf(tmp_path: Path) -> None:
 def test_saving_writes_local_files_only() -> None:
     tools = _tools(_Host({}))
     risks = {name: get_tool_metadata(tools[name]).risk_category for name in tools}
-    assert risks["browser_save_table"] == risks["browser_save_pdf"] == "WRITE_LOCAL"
+    assert risks["SaveTable"] == risks["SavePageAsPdf"] == "WRITE_LOCAL"
 
 
 async def test_a_saved_workflow_collects_a_table_and_uses_the_file(tmp_path: Path) -> None:
@@ -128,7 +128,7 @@ async def test_a_saved_workflow_collects_a_table_and_uses_the_file(tmp_path: Pat
         {
             "steps": [
                 {"id": "collect", "kind": "tool", "title": "Collect the invoices",
-                 "tool": "browser_save_table", "save_as": "invoices",
+                 "tool": "SaveTable", "save_as": "invoices",
                  "args": {"table": "Invoice No.", "next_page": 'button "Next"',
                           "path": "invoices.csv"}},
                 {"id": "use", "kind": "tool", "title": "Read them", "tool": "Read",

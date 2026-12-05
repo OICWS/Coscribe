@@ -12,9 +12,9 @@ from ._browser_pages import DEFAULT_TIMEOUT, DEFAULT_WAIT, tab_line, wait_limit,
 
 def look_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., Any]]:
     def browser_screenshot(tab_id: int | str = 0) -> list[dict[str, Any]]:
-        """See the visible part of the page as a picture. For what browser_snapshot
+        """See the visible part of the page as a picture. For what ReadPage
         doesn't name -- a canvas, a chart, a map, an icon without a label -- then click
-        it with browser_click_at. Prefer the snapshot's refs wherever they exist.
+        it with ClickAt. Prefer the snapshot's refs wherever they exist.
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
@@ -22,7 +22,7 @@ def look_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
         result = call("look", tab_id=tab_id)
         text = (
             f"The page's visible part, {result.get('width')}x{result.get('height')} pixels; "
-            "browser_click_at takes x and y in this picture's pixels from its top left."
+            "ClickAt takes x and y in this picture's pixels from its top left."
         )
         line = tab_line(result.get("tab"))
         picture = {
@@ -32,7 +32,7 @@ def look_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
         return [{"type": "text", "text": f"{line}\n{text}" if line else text}, picture]
 
     def browser_click_at(x: int, y: int, double: bool = False, tab_id: int | str = 0) -> str:
-        """Click a point of the page as the last browser_screenshot showed it, for what has
+        """Click a point of the page as the last Screenshot showed it, for what has
         no ref. Take a new screenshot after the page changes, scrolls or resizes.
 
         Args:
@@ -64,7 +64,7 @@ def look_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
         return {"text": text, "message": with_tab(text or "(no text)", result)}
 
     return {
-        "browser_screenshot": browser_screenshot,
-        "browser_click_at": browser_click_at,
-        "browser_read_text": browser_read_text,
+        "Screenshot": browser_screenshot,
+        "ClickAt": browser_click_at,
+        "ReadPageText": browser_read_text,
     }

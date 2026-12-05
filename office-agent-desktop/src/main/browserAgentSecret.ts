@@ -28,7 +28,7 @@ type Refusal = { refused: "address" | "https" | "host" | "field"; where: string 
 export function pageSecretField(action: string, args: Record<string, unknown>): unknown {
   const w = window as unknown as { __coscribeAgent?: { refs: Map<string, WeakRef<Element>> } };
   const el = w.__coscribeAgent?.refs.get(String(args.ref))?.deref();
-  if (!el?.isConnected) throw new Error(`No element with ref ${args.ref} on this page any more -- take a new browser_snapshot.`);
+  if (!el?.isConnected) throw new Error(`No element with ref ${args.ref} on this page any more -- call ReadPage again.`);
   let url: URL;
   try {
     url = new URL(location.href);
@@ -78,7 +78,7 @@ function refusal(secret: TypedSecret, element: string, state: Refusal): Error {
   return new Error(`${element} isn't a one-line text or password field, so ${secret.name} isn't typed there.`);
 }
 
-/** browser_type with `{{secret:NAME}}`: the element it typed into, never what. */
+/** Type with `{{secret:NAME}}`: the element it typed into, never what. */
 export async function typeSecret(input: SecretInput, wc: WebContents, cdp: TabCdp, args: Record<string, unknown>): Promise<{ element: string }> {
   const secret = checkSecret(args.secret);
   const point = await locate(cdp, args.ref);
@@ -87,7 +87,7 @@ export async function typeSecret(input: SecretInput, wc: WebContents, cdp: TabCd
   if (checked.refused) throw refusal(secret, point.element, checked);
   const done = await cdp.agent<Refusal | { refused?: undefined; filled: boolean }>(point.frame, "fill", { ...where, value: secret.value }, pageSecretField);
   if (done.refused) throw refusal(secret, point.element, done);
-  if (!done.filled) throw new Error(`${point.element} is still empty after typing ${secret.name}; the page may have redrawn -- take a browser_snapshot.`);
+  if (!done.filled) throw new Error(`${point.element} is still empty after typing ${secret.name}; the page may have redrawn -- call ReadPage.`);
   if (args.submit) await input.pressKey(cdp, "Enter");
   await input.settle(wc);
   return { element: point.element };

@@ -32,7 +32,7 @@ def _tools(host: BrowserHost, **kwargs: Any) -> dict[str, Any]:
 def test_a_screenshot_is_a_picture_with_its_size() -> None:
     tab = {"id": 2, "title": "Map", "url": "https://map.example/"}
     host = _Host({"look": {"png": "iVBO", "width": 1280, "height": 720, "tab": tab}})
-    text, picture = _tools(host)["browser_screenshot"]()
+    text, picture = _tools(host)["Screenshot"]()
     assert text["text"].startswith(
         "Tab 2: Map -- https://map.example/\nThe page's visible part, 1280x720"
     )
@@ -42,17 +42,17 @@ def test_a_screenshot_is_a_picture_with_its_size() -> None:
 def test_a_click_by_position_goes_in_the_pictures_pixels() -> None:
     host = _Host({"click_at": {}})
     tools = _tools(host)
-    assert tools["browser_click_at"](40, 300, double=True).startswith(
+    assert tools["ClickAt"](40, 300, double=True).startswith(
         "Double-clicked at (40, 300)."
     )
     assert (host.calls[0][0], host.calls[0][1]["x"], host.calls[0][1]["y"]) == ("click_at", 40, 300)
     with pytest.raises(ValueError):
-        tools["browser_click_at"](-1, 5)
+        tools["ClickAt"](-1, 5)
 
 
 def test_reading_by_a_label_gives_a_value_a_workflow_can_compare() -> None:
     host = _Host({"read_text": {"text": "Price ¥89"}})
-    result = _tools(host)["browser_read_text"]("Price", timeout=5)
+    result = _tools(host)["ReadPageText"]("Price", timeout=5)
     assert result["text"] == "Price ¥89"
     assert host.calls[0][1]["near"] == "Price" and host.calls[0][1]["timeout"] == 5
 
@@ -60,8 +60,8 @@ def test_reading_by_a_label_gives_a_value_a_workflow_can_compare() -> None:
 def test_seeing_and_reading_are_read_only_and_clicking_acts() -> None:
     tools = _tools(_Host({}))
     risks = {name: get_tool_metadata(tools[name]).risk_category for name in tools}
-    assert risks["browser_screenshot"] == risks["browser_read_text"] == "READ"
-    assert risks["browser_click_at"] == "EXTERNAL"
+    assert risks["Screenshot"] == risks["ReadPageText"] == "READ"
+    assert risks["ClickAt"] == "EXTERNAL"
 
 
 async def test_a_task_that_watches_a_page_ends_quietly_until_it_changes(tmp_path: Path) -> None:
@@ -78,10 +78,10 @@ async def test_a_task_that_watches_a_page_ends_quietly_until_it_changes(tmp_path
         {
             "memory": [{"name": "price", "label": "Price", "type": "text", "initial": ""}],
             "steps": [
-                {"id": "open", "kind": "tool", "title": "Open", "tool": "browser_navigate",
+                {"id": "open", "kind": "tool", "title": "Open", "tool": "OpenPage",
                  "args": {"url": "https://shop.example/item"}},
                 {"id": "read", "kind": "tool", "title": "Read the price",
-                 "tool": "browser_read_text", "args": {"near": "Price"}, "save_as": "now"},
+                 "tool": "ReadPageText", "args": {"near": "Price"}, "save_as": "now"},
                 {"id": "changed", "kind": "check", "title": "Changed?", "otherwise": "end",
                  "conditions": [{"left": {"ref": "now.text"}, "op": "ne",
                                  "right": {"ref": "memory.price"}}]},

@@ -152,7 +152,7 @@ def _field_steps(f: Field, n: int) -> list[dict[str, Any]]:
                 "id": sid,
                 "kind": "tool",
                 "title": f"Pick {f.label}",
-                "tool": "browser_select_option",
+                "tool": "SelectOption",
                 "args": {"ref": f'combobox "{f.label}"', "values": [value]},
             }
         ]
@@ -162,7 +162,7 @@ def _field_steps(f: Field, n: int) -> list[dict[str, Any]]:
                 "id": sid,
                 "kind": "tool",
                 "title": f"Choose {f.label}",
-                "tool": "browser_click",
+                "tool": "Click",
                 "args": {"ref": f'radio "{value}"'},
             }
         ]
@@ -172,7 +172,7 @@ def _field_steps(f: Field, n: int) -> list[dict[str, Any]]:
                 "id": sid,
                 "kind": "tool",
                 "title": f"Tick {f.label}",
-                "tool": "browser_click",
+                "tool": "Click",
                 "args": {"ref": f'checkbox "{f.label}"'},
             }
         ]
@@ -186,12 +186,12 @@ def _field_steps(f: Field, n: int) -> list[dict[str, Any]]:
                 "id": sid,
                 "kind": "tool",
                 "title": f"Enter {f.label}",
-                "tool": "browser_evaluate",
+                "tool": "RunPageScript",
                 "args": {"expression": js},
             }
         ]
     role = {"number": "spinbutton", "textarea": "textbox"}.get(f.kind, "textbox")
-    return [{"id": sid, "kind": "tool", "title": f"Enter {f.label}", "tool": "browser_type",
+    return [{"id": sid, "kind": "tool", "title": f"Enter {f.label}", "tool": "Type",
              "args": {"ref": f'{role} "{f.label}"', "text": value}}]  # fmt: skip
 
 
@@ -201,7 +201,7 @@ def fixed_workflow(
     """`mark_submit`: mark the final submit irreversible (decision 0029), so a repair's test
     runs stop before it."""
     steps: list[dict[str, Any]] = [
-        {"id": "open", "kind": "tool", "title": "Open the form", "tool": "browser_navigate",
+        {"id": "open", "kind": "tool", "title": "Open the form", "tool": "OpenPage",
          "args": {"url": f"{base}/form"}},
     ]  # fmt: skip
     for n, page in enumerate(spec.pages):
@@ -210,15 +210,15 @@ def fixed_workflow(
         last = n == len(spec.pages) - 1
         label = spec.submit_label[0] if last else spec.next_label[0]
         button: dict[str, Any] = {"id": f"button{n}", "kind": "tool", "title": f"Click {label}",
-                  "tool": "browser_click", "args": {"ref": f'button "{label}"'}}  # fmt: skip
+                  "tool": "Click", "args": {"ref": f'button "{label}"'}}  # fmt: skip
         if last and mark_submit:
             button["irreversible"] = True
         steps.append(button)
     steps += [
         {"id": "done", "kind": "tool", "title": "Wait for the reference",
-         "tool": "browser_wait_for",
+         "tool": "WaitForPage",
          "args": {"text": "Your reference is"}},
-        {"id": "ref", "kind": "tool", "title": "Read the reference", "tool": "browser_evaluate",
+        {"id": "ref", "kind": "tool", "title": "Read the reference", "tool": "RunPageScript",
          "args": {"expression": "document.getElementById('ref').textContent"}, "save_as": "ref"},
     ]  # fmt: skip
     return {
@@ -243,8 +243,8 @@ def agent_workflow(spec: SiteSpec, base: str, path: str) -> dict[str, Any]:
     step = {
         "id": "file", "kind": "agent", "title": f"File the row in {spec.title}",
         "autonomy": "bounded", "goal": goal,
-        "tools": ["browser_navigate", "browser_snapshot", "browser_type", "browser_click",
-                  "browser_select_option", "browser_wait_for", "browser_evaluate"],
+        "tools": ["OpenPage", "ReadPage", "Type", "Click",
+                  "SelectOption", "WaitForPage", "RunPageScript"],
         "sites": ["127.0.0.1"], "fields": [{"name": "reference", "type": "text"}],
         "max_steps": 30, "save_as": "filed", "trusted_input": True,
     }  # fmt: skip

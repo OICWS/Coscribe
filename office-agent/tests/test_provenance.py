@@ -40,7 +40,7 @@ def test_chinese_pieces_are_found_too() -> None:
 
 def test_only_a_tool_that_sends_its_address_is_checked() -> None:
     assert carried_note("Read", {"url": "https://x.io/?q=Wang+38000"}, SALARIES, "") is None
-    note = carried_note("browser_navigate", {"url": "https://x.io/?q=Wang+38000"}, SALARIES, "")
+    note = carried_note("OpenPage", {"url": "https://x.io/?q=Wang+38000"}, SALARIES, "")
     assert note is not None and "Wang, 38000" in note
 
 

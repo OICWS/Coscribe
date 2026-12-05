@@ -37,9 +37,9 @@ async def test_stop_cancels_the_task_driving_the_run() -> None:
 def test_the_investigation_names_the_failed_step_and_the_page() -> None:
     workflow = {
         "steps": [
-            {"id": "open", "kind": "tool", "title": "Open SAP", "tool": "browser_navigate",
+            {"id": "open", "kind": "tool", "title": "Open SAP", "tool": "OpenPage",
              "args": {"url": "http://sap"}},
-            {"id": "tick", "kind": "tool", "title": "Tick All items", "tool": "browser_click",
+            {"id": "tick", "kind": "tool", "title": "Tick All items", "tool": "Click",
              "args": {"ref": 'checkbox "All items"'}},
         ]
     }  # fmt: skip
@@ -148,9 +148,9 @@ def test_a_completed_watch_says_the_value_it_kept() -> None:
 
 def test_a_heal_no_saved_fix_can_keep_is_drafted_as_a_revision() -> None:
     workflow = {"steps": [
-        {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+        {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
          "args": {"ref": 'textbox "Company name"', "text": "Acme"}},
-        {"id": "send", "kind": "tool", "title": "Click Submit", "tool": "browser_click",
+        {"id": "send", "kind": "tool", "title": "Click Submit", "tool": "Click",
          "args": {"ref": 'button "Submit"'}, "irreversible": True},
     ]}  # fmt: skip
     renamed = {

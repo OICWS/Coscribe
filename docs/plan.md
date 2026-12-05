@@ -129,8 +129,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`) and the 43 PowerPoint tools
   (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest), the
   PDF tools (`ReadPdf`, `SearchPdf`, `WritePdf`, `EditPdf`) with `SearchDocuments` and
-  `ConvertFile`. Next for #1207, one PR each: rename the other families (the web and browser
-  tools, then the rest; a tool's kind is read from
+  `ConvertFile`, and the 24 browser tools (`OpenPage`, `ReadPage`, `Click`, `Type` and the
+  rest). Next for #1207, one PR each: rename the other families (the web tools, then the rest;
+  a tool's kind is read from
   its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED` rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
@@ -332,7 +333,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   across pages and pages to PDF, `docs/log/2026-11-16-browser-data-out.md`; part 4a, healing for the
   newer tools and the sign-in handover, `docs/log/2026-11-17-browser-sign-in-handover.md`; part
   4b, acting from a picture and watching a page, `docs/log/2026-11-17-browser-look-and-watch.md`.
-  Open: which configured models take images (a text-only one refuses browser_screenshot's
+  Open: which configured models take images (a text-only one refuses Screenshot's
   picture, as it does look_at_page's and look_at_image's).
 
 - **Docs:** a Doc still writes plans the brief did not give (a proposal's migration phases;

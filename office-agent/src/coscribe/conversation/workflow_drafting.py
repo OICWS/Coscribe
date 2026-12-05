@@ -78,7 +78,7 @@ def _draft_from(messages: list[Any], draft_id: str) -> dict[str, Any]:
 
 
 async def _page_now(ctx: StepContext) -> str | None:
-    snapshot = ctx.tools.get("browser_snapshot")
+    snapshot = ctx.tools.get("ReadPage")
     if snapshot is None:
         return None
     try:

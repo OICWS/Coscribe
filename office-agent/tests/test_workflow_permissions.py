@@ -32,9 +32,9 @@ def test_site_of_names_a_site_as_the_desktop_app_does() -> None:
 def test_granted_by_lists_the_sites_and_folders_the_steps_name() -> None:
     workflow = _workflow(
         [
-            {"id": "a", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+            {"id": "a", "title": "Open", "kind": "tool", "tool": "OpenPage",
              "args": {"url": "https://www.sap.example.com/start"}},
-            {"id": "b", "title": "Wait", "kind": "tool", "tool": "browser_wait_for",
+            {"id": "b", "title": "Wait", "kind": "tool", "tool": "WaitForPage",
              "args": {"download": True, "save_to": "D:\\reports\\monthly"}},
             {"id": "c", "title": "Write", "kind": "tool", "tool": "Write",
              "args": {"path": "/srv/out/result.txt", "content": "x"}},
@@ -51,7 +51,7 @@ def test_granted_by_lists_the_sites_and_folders_the_steps_name() -> None:
 
 def test_a_site_from_an_input_counts_through_its_default_or_is_left_for_run_time() -> None:
     steps = [
-        {"id": "a", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+        {"id": "a", "title": "Open", "kind": "tool", "tool": "OpenPage",
          "args": {"url": "{{site}}"}}
     ]
     with_default = _workflow(steps, [{"name": "site", "default": "https://erp.example.com"}])
@@ -67,7 +67,7 @@ def test_summarize_lists_scripts_and_consequential_tools_but_not_browser_steps()
             {"id": "a", "title": "Crunch", "kind": "script", "code": "print('{}')"},
             {"id": "b", "title": "Tell the team", "kind": "tool", "tool": "slack_post_message",
              "args": {"text": "hi"}},
-            {"id": "c", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+            {"id": "c", "title": "Open", "kind": "tool", "tool": "OpenPage",
              "args": {"url": "example.com"}},
             {"id": "d", "title": "Read", "kind": "tool", "tool": "Read",
              "args": {"path": "a.txt"}},
@@ -75,7 +75,7 @@ def test_summarize_lists_scripts_and_consequential_tools_but_not_browser_steps()
     )
     summary = summarize(
         workflow,
-        {"slack_post_message": "EXTERNAL", "browser_navigate": "EXTERNAL", "Read": "READ"},
+        {"slack_post_message": "EXTERNAL", "OpenPage": "EXTERNAL", "Read": "READ"},
         {"folders": ["D:\\extra"], "sites": []},
     )
     assert summary["scripts"] == ["Crunch"]
@@ -168,7 +168,7 @@ async def test_a_browser_step_on_a_sign_in_form_waits_for_the_person_not_a_heal(
     records: list[StepRecord] = []
     workflow = parse_workflow(
         {"autonomy": "self_healing", "steps": [
-            {"id": "export", "kind": "tool", "title": "Export", "tool": "browser_click",
+            {"id": "export", "kind": "tool", "title": "Export", "tool": "Click",
              "args": {"ref": 'button "Export"'}}]}
     )  # fmt: skip
     ctx = StepContext(
@@ -366,20 +366,20 @@ def test_an_agent_steps_declared_folders_and_sites_are_what_saving_allows() -> N
 def test_an_agent_step_that_reads_outside_content_is_marked_read_only() -> None:
     workflow = _v2(
         [
-            {"id": "page", "kind": "tool", "title": "Read the page", "tool": "browser_snapshot",
+            {"id": "page", "kind": "tool", "title": "Read the page", "tool": "ReadPage",
              "save_as": "page"},
             {"id": "gist", "kind": "llm", "title": "Gist", "prompt": "{{page}}",
              "fields": [{"name": "rows", "type": "list"}], "save_as": "gist"},
             {"id": "each", "kind": "loop", "title": "Each row", "over": "gist.rows",
              "steps": [_agent_step("act", "Handle {{item}}")]},
             _agent_step("clean", "Tidy the workspace"),
-            _agent_step("browse", "Look around", tools=["browser_snapshot"], save_as="seen"),
+            _agent_step("browse", "Look around", tools=["ReadPage"], save_as="seen"),
             _agent_step("after", "Use {{seen.report}}"),
         ]
     )  # fmt: skip
 
-    assert untrusted_agent_steps(workflow, {"browser_snapshot"}) == ["act", "after"]
-    agents = summarize(workflow, {}, None, {"browser_snapshot"})["agents"]
+    assert untrusted_agent_steps(workflow, {"ReadPage"}) == ["act", "after"]
+    agents = summarize(workflow, {}, None, {"ReadPage"})["agents"]
     assert [(a["title"], a["read_only"]) for a in agents] == [
         ("Act", True), ("Clean", False), ("Browse", False), ("After", True),
     ]  # fmt: skip

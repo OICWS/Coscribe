@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from ._browser_pages import DEFAULT_TIMEOUT, DEFAULT_WAIT, wait_limit, with_tab
 
-# What each action of browser_steps may carry besides its target.
+# What each action of PageSteps may carry besides its target.
 _STEP_EXTRAS = {
     "click": set(),
     "type": {"text", "submit"},
@@ -112,7 +112,7 @@ def form_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
         done = result.get("done") or []
         return with_tab(f"Did {len(done)} step{'s' if len(done) != 1 else ''}.", result)
 
-    return {"browser_fill_form": browser_fill_form, "browser_steps": browser_steps}
+    return {"FillForm": browser_fill_form, "PageSteps": browser_steps}
 
 
 def wait_for_any(
@@ -122,7 +122,7 @@ def wait_for_any(
     timeout: float,
     tab_id: int | str,
 ) -> dict[str, Any]:
-    """browser_wait_for(any_of=...): a value a saved workflow's next step can branch on."""
+    """WaitForPage(any_of=...): a value a saved workflow's next step can branch on."""
     if any(others):
         raise ValueError("Wait for one thing at a time: any_of goes alone.")
     if not texts or any(not isinstance(t, str) or not t for t in texts):

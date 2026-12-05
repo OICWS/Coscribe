@@ -64,7 +64,7 @@ describe("currentActivity", () => {
   });
 
   it("reads a deferred tool by its own name", () => {
-    const viaUseTool = call("t1", "use_tool", { arguments: { name: "browser_click", arguments: {} } });
+    const viaUseTool = call("t1", "use_tool", { arguments: { name: "Click", arguments: {} } });
     expect(currentActivity([user, viaUseTool], new Set())).toBe("Browsing");
   });
 

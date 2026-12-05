@@ -21,7 +21,7 @@ def move_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
     ) -> str:
         """Drag an element with the mouse: onto another element (a card to a column, a
         row to a new place), or by some pixels (a slider, a splitter). Files from the
-        user's folders are dropped with browser_file_upload(drop=True) instead.
+        user's folders are dropped with UploadFile(drop=True) instead.
 
         Args:
             ref: what to drag, as a snapshot ref or description
@@ -41,7 +41,7 @@ def move_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
 
     def browser_copy(ref: str = "", tab_id: int | str = 0) -> str:
         """Copy an element's text (and its formatting) to the AI's own clipboard, or the
-        page's selection when ref is empty; browser_paste puts it into a field on any
+        page's selection when ref is empty; Paste puts it into a field on any
         page of this conversation. The user's own clipboard is never read or changed.
 
         Args:
@@ -54,7 +54,7 @@ def move_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
         return with_tab(f'Copied {result.get("chars")} characters: "{preview}{more}"', result)
 
     def browser_paste(ref: str, plain: bool = False, tab_id: int | str = 0) -> str:
-        """Paste what browser_copy copied into a field, replacing what it holds. A rich
+        """Paste what Copy copied into a field, replacing what it holds. A rich
         text editor keeps the formatting unless plain is true.
 
         Args:
@@ -67,7 +67,7 @@ def move_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., A
         return with_tab(f"Pasted into {result.get('element') or ref}{how}.", result)
 
     return {
-        "browser_drag": browser_drag,
-        "browser_copy": browser_copy,
-        "browser_paste": browser_paste,
+        "Drag": browser_drag,
+        "Copy": browser_copy,
+        "Paste": browser_paste,
     }

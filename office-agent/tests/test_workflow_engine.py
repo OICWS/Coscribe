@@ -741,10 +741,10 @@ async def test_a_saved_workflow_reads_several_pages_and_closes_its_own(tmp_path:
         {
             "steps": [
                 {"id": "read", "kind": "tool", "title": "Read the exports",
-                 "tool": "browser_snapshot", "args": {"tab_ids": ["north", "south"]},
+                 "tool": "ReadPage", "args": {"tab_ids": ["north", "south"]},
                  "save_as": "exports"},
                 {"id": "close", "kind": "tool", "title": "Close the pages",
-                 "tool": "browser_tabs", "args": {"action": "close_all"}},
+                 "tool": "Tabs", "args": {"action": "close_all"}},
             ]
         }
     )  # fmt: skip
@@ -778,11 +778,11 @@ async def test_a_saved_workflow_drags_and_copies_between_pages(tmp_path: Path) -
     workflow = parse_workflow(
         {
             "steps": [
-                {"id": "move", "kind": "tool", "title": "Move the card", "tool": "browser_drag",
+                {"id": "move", "kind": "tool", "title": "Move the card", "tool": "Drag",
                  "args": {"ref": 'button "PO-7"', "target": 'region "Approved"'}},
-                {"id": "copy", "kind": "tool", "title": "Copy the number", "tool": "browser_copy",
+                {"id": "copy", "kind": "tool", "title": "Copy the number", "tool": "Copy",
                  "args": {"ref": 'text "PO-7"', "tab_id": "orders"}},
-                {"id": "paste", "kind": "tool", "title": "Paste it", "tool": "browser_paste",
+                {"id": "paste", "kind": "tool", "title": "Paste it", "tool": "Paste",
                  "args": {"ref": 'textbox "Reference"', "tab_id": "invoice"}},
             ]
         }

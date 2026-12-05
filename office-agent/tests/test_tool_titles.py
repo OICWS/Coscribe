@@ -9,6 +9,7 @@ from coscribe.tool_titles import (
     TOOL_TITLES,
     current_tool_name,
     former_tool_names,
+    is_browser_tool,
     original_tool_id,
     tool_title,
 )
@@ -98,3 +99,9 @@ def test_the_evidence_log_reads_a_renamed_tool_by_its_original_id(
 
     assert _is_evidence("RunPython") and _is_evidence("WebFetch") and _is_evidence("Glob")
     assert not _is_evidence("Write")
+
+
+def test_a_browser_tool_is_known_by_its_new_id_and_its_old_one() -> None:
+    assert is_browser_tool("Click") and is_browser_tool("browser_click")
+    assert is_browser_tool("ReadPage") and is_browser_tool("RunPageScript")
+    assert not is_browser_tool("Read") and not is_browser_tool("read_web_page")

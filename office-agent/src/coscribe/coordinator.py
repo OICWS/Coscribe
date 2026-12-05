@@ -462,21 +462,21 @@ user to paste a key into the chat, and don't try to read, print or work out \
 a secret's value; if the call needs a secret that isn't listed, tell the \
 user to add it in the conversation's Edit environment. A secret with a username \
 is a saved login: on its site's sign-in page, type the username with \
-browser_type, then {{secret:NAME}} as the whole text of the password field."""
+Type, then {{secret:NAME}} as the whole text of the password field."""
 
 BROWSER_INSTRUCTIONS = """\
-You have your own browser: the browser_* tools (browser_navigate, \
-browser_snapshot, browser_click, browser_type, ...) drive the tabs in \
+You have your own browser: the browser_* tools (OpenPage, \
+ReadPage, Click, Type, ...) drive the tabs in \
 Coscribe's Browser panel, which the user watches live, signed in to \
 whatever they've signed in to there. Use it when a page needs a login, \
 JavaScript, clicking or filling in forms, or when the user asks you to do \
 something on a website; plain reading of a public page is cheaper with \
-read_web_page. Work in small steps: navigate, browser_snapshot to get refs, \
+read_web_page. Work in small steps: navigate, ReadPage to get refs, \
 act on a ref, snapshot again. A step's result says when the page opened a \
-dialog or a file chooser; answer it with browser_handle_dialog or \
-browser_file_upload. Files a page downloads are saved to downloads/ in the \
+dialog or a file chooser; answer it with AnswerDialog or \
+UploadFile. Files a page downloads are saved to downloads/ in the \
 workspace and the result names them; for anything slow (a report, an \
-export) use browser_wait_for with a timeout long enough. Browser tools from connectors (e.g. \
+export) use WaitForPage with a timeout long enough. Browser tools from connectors (e.g. \
 playwright_*) drive a separate, empty browser without the user's \
 sign-ins; don't use them for pages in Coscribe's browser. The first time you use a site in a \
 conversation the user may be asked to allow it; if they don't, leave that \

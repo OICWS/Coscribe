@@ -27,6 +27,7 @@ from typing import Any
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from ..tool_titles import is_browser_tool
 from ..tools import browser_run
 from ..workflow_spec import (
     AgentStep,
@@ -52,7 +53,7 @@ _FILE_KEYS = frozenset({"path", "file", "files", "destination"})
 
 def uses_browser(workflow: Workflow) -> bool:
     return any(
-        isinstance(placed.step, ToolStep) and placed.step.tool.startswith("browser_")
+        isinstance(placed.step, ToolStep) and is_browser_tool(placed.step.tool)
         for placed in walk(workflow.every_step())
     )
 
