@@ -438,7 +438,7 @@ def test_the_code_modules_codex_shares_the_sandboxs_home_and_config(tmp_path: Pa
     caps = Capabilities(tmp_path)
     caps.set("commands", True)
     caps.set("commands_hide_private_folders", False)
-    base = 'WebSearch = "disabled"\n\n[analytics]\nenabled = false\n'
+    base = 'web_search = "disabled"\n\n[analytics]\nenabled = false\n'
     assert code_command_profile(tmp_path, "t1", work, []) is None
     assert codex_home(tmp_path) != sandbox_home(tmp_path)
 
@@ -453,7 +453,7 @@ def test_the_code_modules_codex_shares_the_sandboxs_home_and_config(tmp_path: Pa
     config = (home / "config.toml").read_text(encoding="utf-8")
     parsed = tomllib.loads(config)
     assert parsed["default_permissions"] == "coscribe-default"
-    assert parsed["WebSearch"] == "disabled" and parsed["analytics"] == {"enabled": False}
+    assert parsed["web_search"] == "disabled" and parsed["analytics"] == {"enabled": False}
     assert parsed["windows"] == {"sandbox": "elevated"}
     temp = env["TEMP"]
     assert env == {"TEMP": temp, "TMP": temp}
