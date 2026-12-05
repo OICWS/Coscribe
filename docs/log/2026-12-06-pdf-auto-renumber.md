@@ -18,6 +18,9 @@ before the page went in (学习结构说明 2, where it is now page 3).
 - 017's own run, its contents page inserted again by the new code: the checker's footer
   renumbering and contents-page footer items now hit, 16 to 24 of 65, and the report names the
   stale contents numbers.
+- Live on `opencode:deepseek-v4.1-flash`, one run of 017: 0.28 (0.25 before). The agent sent
+  `"renumber": false` itself, twice, to keep the numbers its sample picture shows, so the footer
+  items still missed; the score turns on that reading, as on 2026-11-30.
 
 ## Not verified
 - A PDF made by Word or WPS on Windows; the tests build theirs with reportlab.
