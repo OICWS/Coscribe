@@ -3,7 +3,6 @@ import { deleteScheduledTask } from "../lib/rest";
 import { useThreadDeletion } from "../lib/useThreadDeletion";
 import { useClickOutside } from "../lib/useClickOutside";
 import { showArtifacts, startNewThread } from "../lib/nav";
-import { threadLabel } from "../lib/threadStatus";
 import { latestRun, RUN_STATUS_LABEL } from "../lib/runLabels";
 import { scheduleKindLabel } from "../lib/scheduleLabels";
 import type { RunStatus, ScheduledTask } from "../types/settings";
@@ -12,6 +11,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { EnvironmentDialog } from "./EnvironmentDialog";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { ThreadList } from "./ThreadList";
+import { DeleteChatsDialog } from "./sessions";
 import { ArtifactsIcon } from "./artifacts";
 import { GettingStarted } from "./onboarding";
 import { COLLAPSED_CLUSTER_WIDTH, DRAWS_TITLE_BAR, TITLE_BAR_ICON } from "../lib/titleBar";
@@ -230,34 +230,6 @@ interface NavRailProps {
   onNewScheduledTask: () => void;
 }
 
-function DeleteChatsDialog({
-  targets,
-  onCancel,
-  onConfirm,
-}: {
-  targets: ThreadSummary[];
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const many = targets.length > 1;
-  return (
-    <ConfirmDialog
-      title={many ? `Delete ${targets.length} chats?` : "Delete chat?"}
-      description={
-        many ? (
-          <span className="block">{targets.length} chats and their history will be permanently removed.</span>
-        ) : (
-          <span className="block truncate" title={threadLabel(targets[0])}>
-            "{threadLabel(targets[0])}" and its history will be permanently removed.
-          </span>
-        )
-      }
-      onCancel={onCancel}
-      onConfirm={onConfirm}
-    />
-  );
-}
-
 /** A narrow icon-only rail that expands into a full nav panel on hover
  * or when pinned. Collapsed, it shows
  * the pin toggle and the two mode icons (chat / scheduled); expanded, it
@@ -323,9 +295,9 @@ export function NavRail({
   }, [expanded, onThreadsChanged]);
 
   const deletion = useThreadDeletion(threads, onThreadsChanged);
-  const confirmDelete = () => {
+  const confirmDelete = (trashFiles: boolean) => {
     setDeleteTargets([]);
-    deletion.remove(deleteTargets.map((t) => t.thread_id), threadId);
+    deletion.remove(deleteTargets.map((t) => t.thread_id), threadId, trashFiles);
   };
 
   return (

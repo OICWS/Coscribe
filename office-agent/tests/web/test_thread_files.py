@@ -2,6 +2,7 @@
 """Web tests: the thread-files service without the app."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -9,13 +10,19 @@ import pytest
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
 
+from langchain_core.messages import AIMessage
+
 from coscribe.runtime import DEFAULT_ENVIRONMENT, Environments
 from coscribe.tools import TaskToolkit
 from coscribe.web.thread_files import ThreadFiles
 from tests.environment_helpers import in_environment
 
 from .helpers import (
+    FakeToolCallingChatModel,
+    _client_lg,
+    _run_turn,
     _settings,
+    _tool_call,
 )
 
 
@@ -125,3 +132,170 @@ def test_a_task_saved_with_a_folder_moves_into_an_environment_with_it(tmp_path: 
     assert first.legacy_workspace is None and "workspace" not in first.to_dict()
     environment = Environments(settings.state_dir).get(first.environment)
     assert environment is not None and environment["folders"] == [str(folder)]
+
+
+def _writes(*files: tuple[str, str]) -> AIMessage:
+    calls = [
+        _tool_call(f"w{i}", "Write", {"path": path, "content": content})
+        for i, (path, content) in enumerate(files)
+    ]
+    return AIMessage(content="", tool_calls=calls)
+
+
+_UPLOAD_NOTE = "\n\n(Attached files, now in the workspace: {})"
+
+
+def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_recycle_bin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "workspace"
+    project.mkdir()
+    # The person's own file, which the chat appends to without removing a line.
+    (project / "budget.md").write_text("old\n", encoding="utf-8")
+    trashed: list[str] = []
+    monkeypatch.setattr("send2trash.send2trash", lambda path: trashed.append(path))
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            _writes(
+                ("deck.pptx", "x"),
+                ("notes.md", "# Notes"),
+                ("budget.md", "old\nmore\n"),
+                ("later.md", "x"),
+                ("read-elsewhere.md", "x"),
+            ),
+            AIMessage(content="done"),
+            AIMessage(content="done"),
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("r1", "Read", {"path": "read-elsewhere.md"})],
+            ),
+            AIMessage(content="done"),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+
+        def upload(name: str) -> str:
+            sent = client.post(
+                "/api/upload", files={"file": (name, b"x")}, data={"thread_id": "t_mine"}
+            )
+            return str(sent.json()["path"])
+
+        brief, shared = upload("brief.txt"), upload("shared.txt")
+        _run_turn(client, "t_mine", "Make things" + _UPLOAD_NOTE.format(brief))
+        _run_turn(client, "t_other", "Look" + _UPLOAD_NOTE.format(shared))
+        # Changed by the person after the chat wrote it: a later turn does not make it the
+        # chat's again.
+        later = project / "later.md"
+        os.utime(later, ns=(later.stat().st_atime_ns, later.stat().st_mtime_ns + 10**9))
+        _run_turn(client, "t_mine", "Thanks")
+
+        listed = client.get("/api/threads/t_mine/own-files").json()["files"]
+        response = client.delete("/api/threads/t_mine", params={"files": "trash"})
+        kept = client.delete("/api/threads/t_other")
+        artifacts = client.get("/api/artifacts").json()
+
+    assert {f["name"]: f["origin"] for f in listed} == {
+        "deck.pptx": "created",
+        "notes.md": "created",
+        "brief.txt": "uploaded",
+    }
+    assert response.status_code == 200
+    assert sorted(response.json()["trashed"]) == sorted(f["absolute_path"] for f in listed)
+    assert sorted(trashed) == sorted(f["absolute_path"] for f in listed)
+    # Deleted without its files, a chat leaves them; its Artifacts entry goes with a trashed one.
+    assert kept.json() == {"deleted": "t_other", "trashed": []}
+    assert [a["name"] for a in artifacts] == []
+    assert not (tmp_path / "state" / "t_mine.made.json").exists()
+
+
+def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from langchain_core.messages import ToolMessage
+
+    from coscribe.conversation.chat_files import MadeFiles
+    from coscribe.runtime_lg.edit_guard import EditGuardMiddleware
+
+    record = MadeFiles(tmp_path / "state", "t1")
+    middleware = EditGuardMiddleware(
+        lambda p: tmp_path / p, {"Write"}, {"run_python_script"}, record.wrote
+    )
+    (tmp_path / "theirs.md").write_text("old", encoding="utf-8")
+    (tmp_path / "rewritten.xlsx").write_text("old", encoding="utf-8")
+
+    def call(name: str, args: dict[str, object], content: str = "{}", effect: str = "") -> None:
+        def handler(_: object) -> ToolMessage:
+            if effect:
+                (tmp_path / effect).write_text("new", encoding="utf-8")
+            return ToolMessage(content=content, tool_call_id="c")
+
+        request = SimpleNamespace(tool_call={"name": name, "args": args, "id": "c"})
+        middleware.wrap_tool_call(request, handler)
+
+    call("Write", {"path": "mine.md"}, effect="mine.md")
+    call("Write", {"path": "theirs.md"}, effect="theirs.md")
+    (tmp_path / "made.xlsx").write_text("new", encoding="utf-8")
+    script = {"files_written": ["made.xlsx", "rewritten.xlsx"], "files_created": ["made.xlsx"]}
+    call("run_python_script", {}, json.dumps(script))
+
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md", "made.xlsx"}
+    # A write tool whose `path` it only reads (a conversion) does not refresh the record.
+    (tmp_path / "made.xlsx").write_text("edited", encoding="utf-8")
+    call("Write", {"path": "made.xlsx"})
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md"}
+    # A later write by the conversation keeps the record up to date; anyone else's does not.
+    call("Write", {"path": "mine.md"}, effect="mine.md")
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md"}
+
+
+async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offered(
+    tmp_path: Path,
+) -> None:
+    from langchain_core.messages import HumanMessage
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    from coscribe.conversation.chat_files import named_elsewhere
+
+    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "c.db")) as saver:
+        await saver.setup()
+        config = {"configurable": {"thread_id": "other", "checkpoint_ns": "", "checkpoint_id": "1"}}
+        await saver.aput_writes(
+            config, [("messages", [HumanMessage("Summarize 季度 DECK.pptx")])], "task"
+        )
+        found = await named_elsewhere(saver, "mine", {"季度 deck.pptx", "notes.md"})
+        own = await named_elsewhere(saver, "other", {"季度 deck.pptx"})
+
+    assert found == {"季度 deck.pptx"}
+    assert own == set()
+
+
+async def test_a_file_changed_while_the_delete_runs_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.conversation import ChatFiles
+    from coscribe.conversation import chat_files as chat_files_module
+    from coscribe.conversation.chat_files import MadeFiles
+
+    first, second = tmp_path / "a.md", tmp_path / "b.md"
+    record = MadeFiles(tmp_path / "state", "t1")
+    for path in (first, second):
+        path.write_text("x", encoding="utf-8")
+        record.wrote(path, True)
+    files = ChatFiles(tmp_path / "state", None, None, {}, {})  # type: ignore[arg-type]
+    listed = [{"absolute_path": str(first)}, {"absolute_path": str(second)}]
+
+    async def of(_: str) -> list[dict[str, str]]:
+        return listed
+
+    def trash(location: str) -> None:
+        trashed.append(location)
+        second.write_text("saved by the person meanwhile", encoding="utf-8")
+
+    trashed: list[str] = []
+    monkeypatch.setattr(files, "of", of)
+    monkeypatch.setattr(chat_files_module, "_trash_one", trash)
+    files._registry = type("R", (), {"entries": staticmethod(list)})()  # type: ignore[assignment]
+
+    assert await files.trash("t1") == [str(first)]
+    assert trashed == [str(first)]

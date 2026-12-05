@@ -119,6 +119,13 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 
 ## Open, smaller
 
+- **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
+  move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
+  Wanted: select several there, and filter by the chat that made them. Also open: a file another
+  chat only read is kept, but a chat deleted earlier no longer counts, and a scheduled run's
+  files are never offered. Trashing a deck or a Doc this way leaves its pages or side folder,
+  whose files would each need the same checks.
+
 - **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). The title a
   person reads (PascalCase, in Claude Code's style) comes from one table,
   `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
@@ -431,6 +438,10 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   when the run ends" setting is offered, not started (`docs/log/2026-11-16-browser-self-close-crash.md`).
 
 ## Needs the maintainer's testing (could not be verified here)
+
+- Deleting a chat with "Also move the files ... to the Recycle Bin" on Windows: the files land in
+  the Recycle Bin, and a file that existed before the chat and was rewritten by a script is not
+  offered (it rests on Windows' creation time, #1247).
 
 - DOCX preview with Microsoft Word on Windows, including a document open in Word and a
   mixed-orientation file compared with Word's print layout (#1070).

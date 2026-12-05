@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 
 from ..config import Settings
-from ..conversation import OfferLog
+from ..conversation import ChatFiles, OfferLog
 from ..runtime import Environments
 from ..thread_paths import thread_file
 from ..tools import (
@@ -104,6 +104,8 @@ class ThreadFiles:
         WakeStore(self._settings.state_dir).cancel_for_thread(thread_id)
         MessagingStore(self._settings.state_dir).delete(thread_id)
         OfferLog(self._settings.state_dir).forget(thread_id)
+        if record := ChatFiles.record(self._settings.state_dir, thread_id):
+            record.forget()
 
     def copy_for_fork(self, source: str, target: str, title: str) -> None:
         """What a fork keeps besides the messages: the task list, the environment (and with it

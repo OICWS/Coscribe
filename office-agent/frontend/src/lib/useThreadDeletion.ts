@@ -21,11 +21,11 @@ export function useThreadDeletion(threads: ThreadSummary[], onDone: () => void) 
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
 
   const remove = useCallback(
-    (ids: string[], currentId: string) => {
+    (ids: string[], currentId: string, trashFiles = false) => {
       if (ids.includes(currentId)) startNewThread(); // leave it before it is gone
       setStates((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, "deleting" as const])) }));
       const each = ids.map((id) =>
-        deleteThread(id).then(
+        deleteThread(id, trashFiles).then(
           () => {
             setGone((current) => new Set([...current, id]));
             setStates((current) => without(current, id));
