@@ -1,5 +1,5 @@
 AddVideo
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: height_in:number, left_in:number, path:string, poster_path?:string, rounded?:boolean, slide:integer, start?:string, top_in:number, video_path:string, width_in:number
 parameter schema: 1013 chars, sha256 5e84a1a3e4

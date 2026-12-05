@@ -53,7 +53,7 @@ def test_the_cleared_boundary_holds_until_a_full_step_more_results_arrive() -> N
 
 
 def test_the_plan_and_skills_are_never_cleared() -> None:
-    edited = clear_old_tool_results(_thread(KEEP + 2 * STEP, name="load_skill"), 100)
+    edited = clear_old_tool_results(_thread(KEEP + 2 * STEP, name="Skill"), 100)
 
     assert _cleared(edited) == 0
 

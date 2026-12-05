@@ -1,6 +1,6 @@
-search_tools
+ToolSearch
 bound to the model
 built into the agent
 parameters: query:string
 parameter schema: 86 chars, sha256 3bfb5523db
-description: 656 chars, sha256 6d7de206de
+description: 655 chars, sha256 011b390f06

@@ -1,5 +1,5 @@
 MultiEdit
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | filesystem
 parameters: edits:string, path:string
 parameter schema: 122 chars, sha256 14ea41c802

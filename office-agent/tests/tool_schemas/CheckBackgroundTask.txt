@@ -1,5 +1,5 @@
 CheckBackgroundTask
-found through search_tools
+found through ToolSearch
 READ | background_tasks
 parameters: tail_bytes?:integer, task_id:string
 parameter schema: 425 chars, sha256 3eaeb966d7

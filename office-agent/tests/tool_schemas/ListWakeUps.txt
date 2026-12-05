@@ -1,5 +1,5 @@
 ListWakeUps
-found through search_tools
+found through ToolSearch
 READ | selfwake
 parameters: -
 parameter schema: 36 chars, sha256 9e2fcd061b

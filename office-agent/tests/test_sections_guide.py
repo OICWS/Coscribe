@@ -45,7 +45,7 @@ def test_the_runner_swaps_the_new_deck_paragraph_and_puts_it_back() -> None:
 
     original = coordinator.NEW_DECK_INSTRUCTIONS
     with deck_language("sections"):
-        assert 'load_skill("Slides")' in coordinator.NEW_DECK_INSTRUCTIONS
+        assert 'Skill("Slides")' in coordinator.NEW_DECK_INSTRUCTIONS
     assert coordinator.NEW_DECK_INSTRUCTIONS == original
     with deck_language("pages"):
         assert coordinator.NEW_DECK_INSTRUCTIONS == original

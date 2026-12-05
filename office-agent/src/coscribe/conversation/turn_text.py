@@ -57,7 +57,7 @@ def format_reply(text: str) -> str:
 
 def build_instructions(agent_instructions: str | None, *, defer_tools: bool) -> str:
     """Appends _SEARCH_TOOLS_NOTE (only when some tools are actually left
-    for search_tools to find) to whatever build_coordinator_agent
+    for ToolSearch to find) to whatever build_coordinator_agent
     assembled. Called where the agent is built and where its context is
     measured, from the same _tool_binding answer, so the note and the
     tool can't disagree."""
@@ -105,20 +105,20 @@ def usage_event(usage: UsageMetadata) -> dict[str, Any]:
 
 
 # Only appended when Settings.defer_tools is on (see build_instructions
-# below) -- the model has no other way to learn search_tools exists or
+# below) -- the model has no other way to learn ToolSearch exists or
 # when to reach for it, since most tools are hidden from its own tool
 # list by default in that mode (see runtime_lg/tool_deferral.py).
 _SEARCH_TOOLS_NOTE = (
     "Most tools beyond the basics aren't in your tool list -- this keeps "
     "this conversation's context small. If what you need isn't there (a "
     "PPTX/XLSX edit tool, a background script, a scheduled-task tool, "
-    'etc.), call search_tools(query) first -- e.g. search_tools("pptx '
+    'etc.), call ToolSearch(query) first -- e.g. ToolSearch("pptx '
     'chart") -- it returns each match with its parameters. Run one with '
-    "use_tool(name, arguments). Don't assume something can't be done "
+    "UseTool(name, arguments). Don't assume something can't be done "
     "just because you don't see a tool for it; search before giving up "
     "or falling back to a workaround. If the work needs a service no tool "
-    "reaches (Notion, Jira, a CRM), call find_connector and offer what it "
-    "finds with offer_connector rather than asking the user to set it up."
+    "reaches (Notion, Jira, a CRM), call FindConnector and offer what it "
+    "finds with OfferConnector rather than asking the user to set it up."
 )
 
 

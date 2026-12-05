@@ -129,9 +129,9 @@ A deck looks designed when one decision runs through every page. Before any page
      sources are fine; body 18-22 px, annotations 14-16. Still one idea per page, and room
      between blocks.
 2. **A visual style**: how the deck looks. Pick one from the list by the content and audience, read
-   its file with read_skill_file("PPTX Pages", "visual-styles/<id>.md"), and no other style file.
+   its file with ReadSkillFile("PPTX Pages", "visual-styles/<id>.md"), and no other style file.
 3. **A method** (optional): how the deck argues, for a kind of deck the list names; read
-   read_skill_file("PPTX Pages", "methods/<id>.md"). Its fallback colours and typography are
+   ReadSkillFile("PPTX Pages", "methods/<id>.md"). Its fallback colours and typography are
    defaults the spec may take.
 
 Then write `design.md` in the pages folder, short, with exactly these parts:
@@ -308,7 +308,7 @@ its data in PowerPoint, and its JSON is shorter than drawing it. The group holds
 An icon is one line: `<use data-icon="ship" x="100" y="200" width="48" height="48"
 stroke="#0E3A66"/>` (an `id` names it for the edit tools). The build draws the icon at that box
 in the colour given, with the deck's other icons' line weight. The names are listed in
-read_skill_file("PPTX Pages", "icons.md"): trending-up, users, building-factory, ship, target,
+ReadSkillFile("PPTX Pages", "icons.md"): trending-up, users, building-factory, ship, target,
 shield-check, calendar, coin, bolt, leaf, rocket and about 280 more; a wrong name is reported
 with the nearest ones. Use them where they carry meaning (a category, a step, a status), one
 size per role, never drawn from scratch.

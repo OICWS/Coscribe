@@ -1,5 +1,5 @@
 Agent
-found through search_tools
+found through ToolSearch
 READ | subagents
 parameters: description:string, instructions?:string, kind?:string, model?:string, prompt:string, tool_names?:string
 parameter schema: 1240 chars, sha256 aaf9af4a95

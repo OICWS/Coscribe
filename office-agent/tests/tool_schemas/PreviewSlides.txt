@@ -1,5 +1,5 @@
 PreviewSlides
-found through search_tools
+found through ToolSearch
 READ | documents
 parameters: max_slides?:integer, path:string
 parameter schema: 350 chars, sha256 9da98a2844

@@ -1,5 +1,5 @@
 EditThemeColors
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: colors:string, path:string
 parameter schema: 281 chars, sha256 3277431030

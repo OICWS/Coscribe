@@ -1,5 +1,5 @@
 AddDocumentChart
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: after_text?:string, caption?:string, chart_type:string, data:string, height?:number, path:string, title?:string, width?:number
 parameter schema: 887 chars, sha256 511fb2791b

@@ -1,5 +1,5 @@
 AddSlideChart
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: chart_type:string, data:string, path:string, slide:integer, title?:string
 parameter schema: 515 chars, sha256 665c77ff96

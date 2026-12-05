@@ -88,7 +88,7 @@ async def test_connector_result_raw_pdf_and_output_card(delivery, monkeypatch, c
             AIMessage(
                 content="",
                 tool_calls=[
-                    {"name": "save_connector_file", "args": {"file_ref": ref}, "id": "saved"}
+                    {"name": "SaveConnectorFile", "args": {"file_ref": ref}, "id": "saved"}
                 ],
             ),
             ToolMessage(first, tool_call_id="saved"),

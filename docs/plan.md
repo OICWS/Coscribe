@@ -144,8 +144,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `RunNode`, `InstallPackage`, `DelegateToCode`, `Agent`, `BackgroundAgent`, `ReviewWork`,
   `Wait`, `WaitUntil` and the rest), and the task, question, memory and conversation tools
   (`TaskCreate`, `AskUserQuestion`, `ExitPlanMode`, `Remember`, `React`, `ListConversations` and
-  the rest). Next for #1207, one PR each: rename the rest (skills, connectors and the deferral
-  pair `search_tools`/`use_tool`, then scheduled tasks and workflows; a tool's kind is
+  the rest), and the skill, connector and deferral tools (`Skill`, `ReadSkillFile`, `ToolSearch`,
+  `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`). Next for #1207: rename the
+  scheduled task and workflow tools, the last family (a tool's kind is
   read from its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED`
   rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
@@ -240,7 +241,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
   - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
     same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
-  - A `use_tool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
+  - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).

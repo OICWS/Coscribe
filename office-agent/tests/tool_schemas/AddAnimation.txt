@@ -1,5 +1,5 @@
 AddAnimation
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: animation:string, by_paragraph?:boolean, delay?:number, duration?:number, path:string, shape_index:string, slide:integer, trigger?:string
 parameter schema: 1148 chars, sha256 ea258453d4

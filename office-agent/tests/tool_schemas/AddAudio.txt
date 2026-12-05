@@ -1,5 +1,5 @@
 AddAudio
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: audio_path:string, hidden?:boolean, left_in?:number, path:string, slide:integer, start_delay?:number, top_in?:number, trigger?:string
 parameter schema: 1059 chars, sha256 e438ec2104

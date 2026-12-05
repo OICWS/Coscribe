@@ -1,5 +1,5 @@
 EditSlideXml
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: new_text?:string|null, part?:string, path:string, set_attributes?:string|null, shape_index:string, slide:integer, xpath:string
 parameter schema: 424 chars, sha256 16dd4c9576

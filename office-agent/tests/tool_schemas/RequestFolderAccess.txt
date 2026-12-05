@@ -1,5 +1,5 @@
 RequestFolderAccess
-found through search_tools
+found through ToolSearch
 READ | interaction
 parameters: access:string, folder:string, reason:string
 parameter schema: 481 chars, sha256 43f777967e

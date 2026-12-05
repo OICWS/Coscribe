@@ -241,8 +241,8 @@ class Settings(BaseSettings):
     """When True, only `coordinator.CORE_TOOL_NAMES` stay bound to the
     top-level conversation's model by default -- everything else (most
     of Coscribe's own 95 built-in tools, all MCP tools) is hidden until
-    the model calls `search_tools(query)` to find it, and it runs the
-    tool with `use_tool(name, arguments)`, so the tool list the provider
+    the model calls `ToolSearch(query)` to find it, and it runs the
+    tool with `UseTool(name, arguments)`, so the tool list the provider
     caches never changes. See runtime_lg/
     tool_deferral.py's own module docstring for the full design and
     ROADMAP.md's Phase 8ap for the measured cost this addresses (~27k
@@ -252,7 +252,7 @@ class Settings(BaseSettings):
     a first "hello" with Playwright, Office 365 and a few more connected
     measured 393.8k tokens of context. The risk it trades against is a
     *capability regression*: a model that doesn't search for a tool it
-    needed just silently doesn't use it. search_tools' own description
+    needed just silently doesn't use it. ToolSearch's own description
     carries an index of what's hidden (each group, a count, a few names)
     so the model knows what there is to search for. Wired in via web/session.py's
     ChatSessionLG._build_lg_agent, which passes this straight through to

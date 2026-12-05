@@ -1,5 +1,5 @@
 SetTransition
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: duration?:number, path:string, slide:integer, transition:string
 parameter schema: 458 chars, sha256 8f21cc6a58

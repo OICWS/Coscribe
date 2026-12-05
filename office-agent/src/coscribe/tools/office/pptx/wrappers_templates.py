@@ -110,7 +110,7 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
 
         Reach for this instead of WritePresentation when the user wants a deck
         that looks like one of coscribe's own pre-designed templates, not
-        one generated from scratch -- call load_skill("PPTX Slides") first
+        one generated from scratch -- call Skill("PPTX Slides") first
         to see the available template ids and each one's exact slide-by-
         slide shape.
 
@@ -127,7 +127,7 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
 
         Args:
             path: file to write, relative to the workspace root
-            template_id: id of a bundled template (see load_skill("PPTX Slides"))
+            template_id: id of a bundled template (see Skill("PPTX Slides"))
             content: deck content in the slide-separated markdown described above
             overwrite: whether to replace the file if it already exists
         """

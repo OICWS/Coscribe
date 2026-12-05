@@ -1,5 +1,5 @@
 StopAgent
-found through search_tools
+found through ToolSearch
 READ | subagent_tasks
 parameters: task_id:string
 parameter schema: 140 chars, sha256 121b856de8

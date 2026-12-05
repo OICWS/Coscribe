@@ -1,5 +1,5 @@
 EmbedDocumentFile
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: after_text?:string, file_path:string, in_cell_beside?:string, path:string
 parameter schema: 682 chars, sha256 6f4d37ca80

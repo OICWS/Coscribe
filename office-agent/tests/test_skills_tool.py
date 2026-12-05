@@ -78,11 +78,11 @@ def test_load_skill_returns_body_and_raises_for_unknown(tmp_path: Path) -> None:
     skills = load_skills(tmp_path)
     tools = {tool.__name__: tool for tool in build_skill_tools(skills)}  # type: ignore[attr-defined]
 
-    loaded = tools["load_skill"](name="demo")
+    loaded = tools["Skill"](name="demo")
     assert loaded.endswith("# Demo Skill\n\nDo the demo thing.")
     assert str((tmp_path / "demo").resolve()) in loaded
     with pytest.raises(ValueError, match="Unknown skill"):
-        tools["load_skill"](name="nope")
+        tools["Skill"](name="nope")
 
 
 def test_read_skill_file_reads_bundled_reference(tmp_path: Path) -> None:
@@ -92,7 +92,7 @@ def test_read_skill_file_reads_bundled_reference(tmp_path: Path) -> None:
     skills = load_skills(tmp_path)
     tools = {tool.__name__: tool for tool in build_skill_tools(skills)}  # type: ignore[attr-defined]
 
-    content = tools["read_skill_file"](name="demo", path="references/notes.md")
+    content = tools["ReadSkillFile"](name="demo", path="references/notes.md")
 
     assert content == "extra detail"
 
@@ -104,7 +104,7 @@ def test_read_skill_file_rejects_path_escape(tmp_path: Path) -> None:
     tools = {tool.__name__: tool for tool in build_skill_tools(skills)}  # type: ignore[attr-defined]
 
     with pytest.raises(PermissionError):
-        tools["read_skill_file"](name="demo", path="../secret.txt")
+        tools["ReadSkillFile"](name="demo", path="../secret.txt")
 
 
 def test_read_skill_file_raises_for_unknown_skill_or_missing_file(tmp_path: Path) -> None:
@@ -113,9 +113,9 @@ def test_read_skill_file_raises_for_unknown_skill_or_missing_file(tmp_path: Path
     tools = {tool.__name__: tool for tool in build_skill_tools(skills)}  # type: ignore[attr-defined]
 
     with pytest.raises(ValueError, match="Unknown skill"):
-        tools["read_skill_file"](name="nope", path="notes.md")
+        tools["ReadSkillFile"](name="nope", path="notes.md")
     with pytest.raises(ValueError, match="does not exist"):
-        tools["read_skill_file"](name="demo", path="notes.md")
+        tools["ReadSkillFile"](name="demo", path="notes.md")
 
 
 def test_skill_tools_are_low_risk_no_approval(tmp_path: Path) -> None:
@@ -123,7 +123,7 @@ def test_skill_tools_are_low_risk_no_approval(tmp_path: Path) -> None:
     skills = load_skills(tmp_path)
     tools = {tool.__name__: tool for tool in build_skill_tools(skills)}  # type: ignore[attr-defined]
 
-    for name in ("load_skill", "read_skill_file"):
+    for name in ("Skill", "ReadSkillFile"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "READ"
         assert metadata.requires_approval is False
@@ -135,7 +135,7 @@ def test_format_skill_listing(tmp_path: Path) -> None:
 
     listing = format_skill_listing(skills)
 
-    assert "load_skill(name)" in listing
+    assert "Skill(name)" in listing
     assert "- demo: A demo skill for testing." in listing
 
 
@@ -351,9 +351,9 @@ def test_load_skill_names_the_services_of_a_plugins_servers_and_the_connector_to
     loaded = load_skill("s")
 
     assert "these services: notion (mcp.notion.com), local." in loaded
-    assert "find_connector" in loaded and "offer_connector" in loaded
+    assert "FindConnector" in loaded and "OfferConnector" in loaded
     assert "Delete" not in loaded
-    assert "find_connector" not in load_skill("alone")
+    assert "FindConnector" not in load_skill("alone")
 
 
 def test_a_plugin_manifests_own_servers_are_read_and_a_broken_file_gives_no_hint(
@@ -372,7 +372,7 @@ def test_a_plugin_manifests_own_servers_are_read_and_a_broken_file_gives_no_hint
     load_skill, _ = build_skill_tools(load_skills(tmp_path))
 
     assert "jira (mcp.atlassian.com)" in load_skill("a")
-    assert "find_connector" not in load_skill("b")
+    assert "FindConnector" not in load_skill("b")
 
 
 def test_upload_a_plugin_archive_keeps_the_whole_plugin(tmp_path: Path) -> None:
@@ -446,4 +446,4 @@ def test_pptx_pages_is_a_built_in_plugin_that_brings_its_build_tool() -> None:
     assert skill.plugin == "pptx-pages"
     assert skill.builtin_tools() == ["BuildPresentation"]
     tools = {t.__name__: t for t in build_skill_tools([skill])}
-    assert tools["read_skill_file"](name="PPTX Pages", path="methods/academic-research.md")
+    assert tools["ReadSkillFile"](name="PPTX Pages", path="methods/academic-research.md")

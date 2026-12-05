@@ -78,7 +78,7 @@ class _Turns:
 
     def call(self, tool: str, arguments: dict[str, Any], via_use_tool: bool = False) -> Any:
         if via_use_tool:
-            tool, arguments = "use_tool", {"name": tool, "arguments": arguments}
+            tool, arguments = "UseTool", {"name": tool, "arguments": arguments}
         self.ws.send(
             json.dumps(
                 {"type": "user_message", "text": f"[[stub-tool {tool} {json.dumps(arguments)}]]"}
@@ -100,7 +100,7 @@ class _Turns:
                 break
         else:
             raise RuntimeError(f"{tool}: the turn did not finish")
-        (result,) = [r for r in results if r["tool_name"] != "use_tool"] or results[-1:]
+        (result,) = [r for r in results if r["tool_name"] != "UseTool"] or results[-1:]
         if result["is_error"]:
             raise RuntimeError(f"{tool} failed: {str(result['result'])[:500]}")
         return result["result"]

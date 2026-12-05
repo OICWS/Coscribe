@@ -201,9 +201,9 @@ describe("groupToolRuns", () => {
 
   it("shows an offered connector as a card and leaves any other answer a tool call", () => {
     const offer = { status: "offered", name: "notion", title: "Notion", description: "Pages.", state: "signed_out", why: "To read it.", tool_count: 4 };
-    const offered = tool("offer_connector", { result: JSON.stringify(offer) });
-    const refused = tool("offer_connector", { result: { status: "declined", error: "no" } });
-    const entries = groupToolRuns([tool("find_connector"), offered, refused]);
+    const offered = tool("OfferConnector", { result: JSON.stringify(offer) });
+    const refused = tool("OfferConnector", { result: { status: "declined", error: "no" } });
+    const entries = groupToolRuns([tool("FindConnector"), offered, refused]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "connector_offer", "tool_run"]);
     expect(entries[1]).toEqual({
       kind: "connector_offer",

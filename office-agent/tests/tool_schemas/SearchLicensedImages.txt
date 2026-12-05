@@ -1,5 +1,5 @@
 SearchLicensedImages
-found through search_tools
+found through ToolSearch
 READ | web
 parameters: max_results?:integer, min_height?:integer, min_width?:integer, orientation?:string, query:string, required_terms?:string
 parameter schema: 1194 chars, sha256 602211f491

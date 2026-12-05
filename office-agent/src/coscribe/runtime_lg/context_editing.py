@@ -34,12 +34,12 @@ KEPT_TOOLS = frozenset(
         "AskUserQuestion",
         "AnswerQuestion",
         "Remember",
-        "load_skill",
-        "read_skill_file",
+        "Skill",
+        "ReadSkillFile",
         "Agent",
         "BackgroundAgent",
         "ReviewWork",
-        "search_tools",
+        "ToolSearch",
     }
 )
 

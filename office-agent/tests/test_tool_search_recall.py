@@ -1,4 +1,4 @@
-"""`search_tools` finds a hidden tool from the words a model would ask with.
+"""`ToolSearch` finds a hidden tool from the words a model would ask with.
 
 The queries run against the real catalog: every tool a conversation registers that is not bound
 to the model. A tool that cannot be found does not exist for the model, which then tells the

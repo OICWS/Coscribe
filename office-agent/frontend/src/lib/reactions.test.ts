@@ -21,7 +21,7 @@ describe("takeReaction", () => {
   });
 
   it("finds one made through use_tool", () => {
-    const viaUseTool = react({ result: "Reacted.", toolName: "use_tool",
+    const viaUseTool = react({ result: "Reacted.", toolName: "UseTool",
       arguments: { name: "React", arguments: { emoji: "🙏" } } });
     expect(takeReaction([user, viaUseTool]).reaction).toBe("🙏");
   });

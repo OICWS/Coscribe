@@ -1,6 +1,6 @@
 """Deferred tool loading for the top-level coordinator graph: a small,
-always-bound "core" tool set plus a `search_tools(query)` gateway and a
-`use_tool(name, arguments)` runner for the rest -- the fix for the real,
+always-bound "core" tool set plus a `ToolSearch(query)` gateway and a
+`UseTool(name, arguments)` runner for the rest -- the fix for the real,
 measured cost `runtime_lg/README.md`'s "Tool-loading context cost" section
 found (~27k tokens of tool JSON schema alone, out of coscribe's own 95
 built-in tools). The two-tier shape follows Anthropic's Tool Search Tool,
@@ -9,20 +9,20 @@ this environment's own `ToolSearch`, and `claude-code-best/claude-code`'s
 
 **Why the tool list never changes mid-conversation.** Providers cache the
 prompt by prefix and the tool list comes before the messages, so binding a
-tool that `search_tools` found made the provider re-read the whole
+tool that `ToolSearch` found made the provider re-read the whole
 conversation uncached (22-56% of a long DeepSeek task, ROADMAP Phase 8cj).
-So `search_tools` returns the best matches' descriptions *and parameter
+So `ToolSearch` returns the best matches' descriptions *and parameter
 schemas* as its result (the weaker ones as a name and a line, fetched in
-full by searching that name), and the model runs one through `use_tool`. What a
+full by searching that name), and the model runs one through `UseTool`. What a
 request sends is the core set plus those two tools, always.
 
 **Why every other layer still sees the real tool name.** Approvals, hooks,
 the audit log and the chat's tool rows are all keyed on the name of the
 call that ends up in the message history. The middleware therefore does
-two translations around each model call: the model's `use_tool(name, args)`
+two translations around each model call: the model's `UseTool(name, args)`
 becomes `name(args)` as it comes back (before the approval middleware
 reads it), and a stored call to a tool that isn't bound is shown to the
-model as `use_tool(name, args)` again, so what it reads back matches what
+model as `UseTool(name, args)` again, so what it reads back matches what
 it wrote. Both are pure functions of the message list, so they hold across
 replays, resumes and reconnects with no new state to checkpoint.
 
@@ -64,8 +64,8 @@ from .search_words import query_words, tokenize
 
 # Always sent, alongside the caller's core tools: without them nothing
 # deferred could be found or run.
-SEARCH_TOOLS_NAME = "search_tools"
-USE_TOOL_NAME = "use_tool"
+SEARCH_TOOLS_NAME = "ToolSearch"
+USE_TOOL_NAME = "UseTool"
 
 # Name tokens count 3x a description token's weight -- same ratio
 # `claude-code-best`'s own real `SearchExtraToolsTool` search index uses
@@ -210,7 +210,7 @@ def _parameters_schema(tool: Callable[..., Any] | BaseTool) -> dict[str, Any]:
 def build_search_tools_tool(
     deferred_tools: Sequence[Callable[..., Any] | BaseTool],
 ) -> Callable[..., Any]:
-    """Return the `search_tools` tool, indexed once over `deferred_tools`
+    """Return the `ToolSearch` tool, indexed once over `deferred_tools`
     (everything *not* in `CORE_TOOL_NAMES` -- see `build_langgraph_agent`'s
     own `defer_tools` wiring for how the split is made). The index is
     built once per call, not per search -- cheap either way at this
@@ -224,7 +224,7 @@ def build_search_tools_tool(
         """Find a tool that isn't in your tool list by keyword -- most
         tools start hidden to keep this conversation's context small. The
         best matches come back with their description and parameter schema;
-        run one with use_tool(name, arguments). Weaker matches come back as
+        run one with UseTool(name, arguments). Weaker matches come back as
         a name and a line: search for that name to get its schema. Always try this before assuming
         something can't be done -- it almost certainly has a tool, just
         not one listed yet.
@@ -255,28 +255,30 @@ def build_search_tools_tool(
         # The model can't search for what it doesn't know exists; a short
         # map of what's hidden (not the schemas) costs little context.
         search_tools.__doc__ = (search_tools.__doc__ or "") + "\n\n" + index
+    search_tools.__name__ = SEARCH_TOOLS_NAME
     return search_tools
 
 
 def build_use_tool_tool() -> Callable[..., Any]:
-    """The `use_tool` tool. A call to a known tool never runs this body --
+    """The `UseTool` tool. A call to a known tool never runs this body --
     the middleware rewrites it to the real call as it leaves the model -- so
     only a mistaken name reaches it."""
 
     def use_tool(name: str, arguments: dict[str, Any]) -> str:
-        """Run a tool that search_tools found, by its exact name, with the
+        """Run a tool that ToolSearch found, by its exact name, with the
         arguments its parameter schema describes.
 
         Args:
-            name: the tool's name, as search_tools returned it.
+            name: the tool's name, as ToolSearch returned it.
             arguments: the tool's arguments as an object, matching its
                 parameter schema.
         """
         return (
-            f"There is no tool named {name!r}. Use search_tools to find the exact name "
+            f"There is no tool named {name!r}. Use ToolSearch to find the exact name "
             "of what you need."
         )
 
+    use_tool.__name__ = USE_TOOL_NAME
     return use_tool
 
 
@@ -311,9 +313,10 @@ def bound_tool_names(core_tool_names: Iterable[str]) -> set[str]:
 
 
 def unwrap_use_tool_call(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """The (name, args) a `use_tool` call stands for; any other call, or a
-    malformed `use_tool` one, comes back unchanged."""
-    if name != USE_TOOL_NAME:
+    """The (name, args) a `UseTool` call stands for; any other call, or a
+    malformed `UseTool` one, comes back unchanged. A history saved before the rename (decision
+    0063) still calls it `use_tool`."""
+    if current_tool_name(name) != USE_TOOL_NAME:
         return name, args
     inner = args.get("name")
     inner_args = args.get("arguments")
@@ -323,7 +326,8 @@ def unwrap_use_tool_call(name: str, args: dict[str, Any]) -> tuple[str, dict[str
             inner_args = json.loads(inner_args)
         except json.JSONDecodeError:
             return name, args
-    if isinstance(inner, str) and inner != USE_TOOL_NAME and isinstance(inner_args, dict):
+    nested = isinstance(inner, str) and current_tool_name(inner) == USE_TOOL_NAME
+    if isinstance(inner, str) and not nested and isinstance(inner_args, dict):
         return inner, inner_args
     return name, args
 
@@ -375,10 +379,10 @@ def _retarget_calls(
 
 
 def run_found_tools_directly(message: AIMessage, known_names: set[str]) -> AIMessage:
-    """Turns the model's `use_tool(name, arguments)` calls into `name(arguments)`
+    """Turns the model's `UseTool(name, arguments)` calls into `name(arguments)`
     for tools that exist, so everything after the model sees the real call.
-    An unknown name stays a `use_tool` call and gets its error from the tool. A tool's old id,
-    called directly or through `use_tool`, runs the tool under its current one (decision 0063):
+    An unknown name stays a `UseTool` call and gets its error from the tool. A tool's old id,
+    called directly or through `UseTool`, runs the tool under its current one (decision 0063):
     a skill, a recorded eval or the model's own memory can still name it."""
     targets: dict[str, tuple[str, dict[str, Any]]] = {}
     for call in message.tool_calls:
@@ -436,7 +440,7 @@ def show_unbound_calls_as_use_tool(
     messages: Sequence[AnyMessage], bound_names: set[str]
 ) -> list[AnyMessage]:
     """The history as the model should read it: calls to tools that aren't in
-    the request's tool list, and their results, as the `use_tool` calls it
+    the request's tool list, and their results, as the `UseTool` calls it
     made them with."""
     shown: list[AnyMessage] = []
     proxied: set[str] = set()
@@ -469,8 +473,8 @@ def _request_tool_allowed(tool: Any, allowed_names: set[str]) -> bool:
 
 
 class DeferredToolMiddleware(AgentMiddleware):
-    """Narrows `request.tools` to `core_tool_names` plus `search_tools` and
-    `use_tool`, and translates between the model's `use_tool` calls and the
+    """Narrows `request.tools` to `core_tool_names` plus `ToolSearch` and
+    `UseTool`, and translates between the model's `UseTool` calls and the
     real tool calls everything else sees -- see this module's own docstring.
     Filters whatever `request.tools` already contains rather than holding its
     own copy of the full tool list, so it can never drift from what

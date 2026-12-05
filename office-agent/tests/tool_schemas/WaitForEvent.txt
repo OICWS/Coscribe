@@ -1,5 +1,5 @@
 WaitForEvent
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | selfwake
 parameters: event_key:string, reason:string
 parameter schema: 316 chars, sha256 2cdc30e4e6

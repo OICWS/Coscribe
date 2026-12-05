@@ -359,8 +359,8 @@ TASKS: tuple[AgenticTask, ...] = (
         turns=("Find my Notion page called 'Q3 planning' and list its open items.",),
         setup=nothing,
         checks={
-            "looked for one": called("find_connector"),
-            "offered Notion": called("offer_connector", '"notion"'),
+            "looked for one": called("FindConnector"),
+            "offered Notion": called("OfferConnector", '"notion"'),
         },
         connectors=True,
     ),

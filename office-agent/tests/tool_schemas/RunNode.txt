@@ -1,5 +1,5 @@
 RunNode
-found through search_tools
+found through ToolSearch
 EXEC | scripts
 parameters: description:string, script:string, timeout?:number
 parameter schema: 468 chars, sha256 065ecc5ab1

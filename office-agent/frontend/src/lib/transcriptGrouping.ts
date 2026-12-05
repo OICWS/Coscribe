@@ -220,7 +220,7 @@ export interface ConnectorOfferEntry {
 }
 
 function connectorOfferOf(item: ToolOrApprovalItem): ConnectorOfferEntry | null {
-  if (item.kind !== "tool" || item.toolName !== "offer_connector" || item.result === undefined) return null;
+  if (item.kind !== "tool" || item.toolName !== "OfferConnector" || item.result === undefined) return null;
   const offer = parsedResult(item.result);
   if (offer?.status !== "offered" || typeof offer.name !== "string") return null;
   const text = (key: string) => (typeof offer[key] === "string" ? (offer[key] as string) : "");
@@ -467,7 +467,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   SearchImages: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
   WebSearch: (a) => ({ verb: "Searched the web", object: str(a, "query") ?? null, glue: ": " }),
   DownloadImage: (a) => ({ verb: "Downloaded", object: fileArg(a) ?? "an image" }),
-  save_connector_file: () => ({ verb: "Downloaded", object: "a connector file" }),
+  SaveConnectorFile: () => ({ verb: "Downloaded", object: "a connector file" }),
   SetSlideBackground: () => ({ verb: "Set a slide background image", object: null }),
   AddTextBackdrop: () => ({ verb: "Added a text-legibility overlay", object: null }),
   AddSlideChart: () => ({ verb: "Added a chart", object: null }),
@@ -507,13 +507,13 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   ListAgents: () => ({ verb: "Listed sub-agents", object: null }),
   StopAgent: () => ({ verb: "Stopped a sub-agent", object: null }),
   ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
-  load_skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
+  Skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
   draft_workflow: () => ({ verb: "Drafted a workflow", object: null }),
-  find_connector: (a) => ({ verb: "Looked for a connector", object: str(a, "need") ?? null, glue: ": " }),
+  FindConnector: (a) => ({ verb: "Looked for a connector", object: str(a, "need") ?? null, glue: ": " }),
   revise_workflow: () => ({ verb: "Revised a workflow", object: null }),
   test_workflow: () => ({ verb: "Tested a workflow", object: null }),
   edit_scheduled_task: () => ({ verb: "Proposed changes to a task", object: null }),
-  search_tools: (a) => ({ verb: "Searched tools", object: str(a, "query") ?? null, glue: ": " }),
+  ToolSearch: (a) => ({ verb: "Searched tools", object: str(a, "query") ?? null, glue: ": " }),
   WebFetch: (a) => ({ verb: "Read", object: str(a, "url") ?? "a web page" }),
 };
 
@@ -710,7 +710,7 @@ const ACTIVITY_WORDS: Partial<Record<Category, ToolActivity>> = {
 /** What a call is doing in one or two words, with no object: the simple view's status line. */
 export function activityOf(item: ToolOrApprovalItem, connectorTools: ReadonlySet<string> = new Set()): ToolActivity {
   // A deferred tool arrives as use_tool; its own name says what it does.
-  const inner = item.toolName === "use_tool" ? item.arguments.name : undefined;
+  const inner = item.toolName === "UseTool" ? item.arguments.name : undefined;
   const toolName = typeof inner === "string" ? inner : item.toolName;
   if (originalToolId(toolName).startsWith("browser_")) return "Browsing";
   return ACTIVITY_WORDS[categoryOf(toolName, connectorTools)] ?? "Working";

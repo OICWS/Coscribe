@@ -1,5 +1,5 @@
 DownloadImage
-found through search_tools
+found through ToolSearch
 EXTERNAL | web
 parameters: overwrite?:boolean, path:string, url:string
 parameter schema: 362 chars, sha256 a2a6a31037

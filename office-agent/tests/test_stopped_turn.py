@@ -21,8 +21,8 @@ def _turn() -> list[Any]:
         AIMessage(content="", tool_calls=[{"id": "c0", "name": "Read", "args": {}}]),
         ToolMessage(content=ORPHANED_TOOL_CALL_NOTE, tool_call_id="c0", name="Read"),
         HumanMessage(content="count the rows"),
-        AIMessage(content="", tool_calls=[{"id": "c1", "name": "use_tool", "args": wrapped}]),
-        ToolMessage(content=ORPHANED_TOOL_CALL_NOTE, tool_call_id="c1", name="use_tool"),
+        AIMessage(content="", tool_calls=[{"id": "c1", "name": "UseTool", "args": wrapped}]),
+        ToolMessage(content=ORPHANED_TOOL_CALL_NOTE, tool_call_id="c1", name="UseTool"),
     ]
 
 

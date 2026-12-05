@@ -243,7 +243,7 @@ class ConnectorFiles:
         if _signed(url):
             suffix = Path(name).suffix.lower()
             name = "connector-download" + (suffix if suffix in _FILE_EXTENSIONS else "")
-        return {"file_ref": ref, "name": name, "save_with": "save_connector_file"}
+        return {"file_ref": ref, "name": name, "save_with": "SaveConnectorFile"}
 
     def offer_links(self, result: Any, *, export: bool = False) -> Any:
         """Replace recognizable file links before the model and transcript see the tool result."""
@@ -367,7 +367,7 @@ class ConnectorFiles:
             """Save a file offered by a connector into the workspace, using its file_ref.
             Use this after an export or download instead of opening the link in a browser."""
             refusal = capability_refusal(
-                self._state_dir, "save_connector_file", metadata, {}, self._scope
+                self._state_dir, "SaveConnectorFile", metadata, {}, self._scope
             )
             if refusal is not None:
                 raise TurnedOff(refusal)
@@ -384,5 +384,8 @@ class ConnectorFiles:
             return json.dumps({"files_written": [scope.relative(path)], "bytes_written": size})
 
         return tool_metadata(
-            save_connector_file, risk_category=metadata.risk_category, category=metadata.category
+            save_connector_file,
+            name="SaveConnectorFile",
+            risk_category=metadata.risk_category,
+            category=metadata.category,
         )

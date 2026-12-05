@@ -432,11 +432,11 @@ async def test_the_recorder_sees_a_deferred_tool_by_its_own_name() -> None:
     recorder = run.Recorder(session=_FakeSession())
     called = {"name": "BuildPresentation", "arguments": {}}
 
-    await recorder.send_json({"type": "tool_started", "tool_name": "use_tool", "arguments": called})
+    await recorder.send_json({"type": "tool_started", "tool_name": "UseTool", "arguments": called})
     await recorder.send_json(
         {
             "type": "tool_result",
-            "tool_name": "use_tool",
+            "tool_name": "UseTool",
             "arguments": called,
             "is_error": False,
             "result": {"ok": True, "pages": []},
@@ -455,7 +455,7 @@ async def test_the_recorder_counts_calls_and_answers_what_would_wait_for_a_perso
         {"type": "tool_started", "tool_name": "WritePresentation", "arguments": {}}
     )
     await recorder.send_json(
-        {"type": "tool_started", "tool_name": "use_tool", "arguments": {"name": "AddSlideChart"}}
+        {"type": "tool_started", "tool_name": "UseTool", "arguments": {"name": "AddSlideChart"}}
     )
     await recorder.send_json(
         {
@@ -471,7 +471,7 @@ async def test_the_recorder_counts_calls_and_answers_what_would_wait_for_a_perso
     await recorder.send_json({"type": "agent_message", "text": "done"})
     await recorder.send_json({"type": "error", "message": "bad"})
 
-    assert dict(recorder.tool_calls) == {"WritePresentation": 1, "use_tool:AddSlideChart": 1}
+    assert dict(recorder.tool_calls) == {"WritePresentation": 1, "UseTool:AddSlideChart": 1}
     assert recorder.tool_errors == ["WritePresentation: boom"]
     assert len(session.answers["q1"]) == 2 and isinstance(session.answers["q2"], str)
     assert recorder.questions == 2 and session.approvals == {"a1": True}

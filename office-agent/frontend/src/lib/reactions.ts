@@ -6,7 +6,7 @@ function reactionOf(item: LogItem): string | null {
   // Only once it worked: a call that fails stays a row, and the model is told why.
   if (item.kind !== "tool" || item.result === undefined || item.isError) return null;
   const inner = item.arguments.name;
-  const viaUseTool = item.toolName === "use_tool" && inner === REACTION_TOOL;
+  const viaUseTool = item.toolName === "UseTool" && inner === REACTION_TOOL;
   if (item.toolName !== REACTION_TOOL && !viaUseTool) return null;
   const args = viaUseTool ? item.arguments.arguments : item.arguments;
   const emoji = args && typeof args === "object" ? (args as Record<string, unknown>).emoji : undefined;

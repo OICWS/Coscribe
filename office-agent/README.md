@@ -218,7 +218,7 @@ task's run follows the task's own approval setting instead.
 - `/<skill-name>` -- invoke a loaded skill directly by its name (e.g.
   `/pdf-extract summarize report.pdf`), splicing its full instructions
   straight into that turn instead of relying on the model to notice it's
-  relevant and call `load_skill` itself. Anything typed after the name is
+  relevant and call `Skill` itself. Anything typed after the name is
   passed along as the request. A `/word` that matches neither a built-in
   command nor a skill name is rejected locally with no LLM call, rather than
   sent through as plain text.
@@ -604,7 +604,7 @@ conversation's folder.
 
 Each tool's parameters and contract live in its own docstring, which is also what the model reads:
 `tests/tool_schemas/` holds one file per tool with its risk tier and whether it is bound or found
-through `search_tools` (decision 0001). How coscribe should go about a kind of work lives in the built-in
+through `ToolSearch` (decision 0001). How coscribe should go about a kind of work lives in the built-in
 skills (`src/coscribe/builtin_skills/<name>/SKILL.md`). This section only says what exists and
 where to read more.
 
@@ -893,7 +893,7 @@ agents, hooks, MCP servers, apps, LSP servers). No connector is listed on a
 plugin: when a skill needs an outside service, the model offers one of
 Coscribe's own connectors in the conversation. A plugin's MCP servers are never added or
 started; loading one of its skills tells the model their names and hosts and points it to
-`find_connector` and `offer_connector`. On/off, Remove and Export act on
+`FindConnector` and `OfferConnector`. On/off, Remove and Export act on
 the whole plugin. Clicking a skill opens it: **Overview** (description, the
 Coscribe tools it mentions) and **Contents** (its file tree; Markdown
 renders with a preview/source toggle, other text files show with line
@@ -907,14 +907,14 @@ conversation, and the change applies from the next message, including in
 conversations already open. Every skill is on until switched off; the
 off-set lives in `<COSCRIBE_STATE_DIR>/skills.json`. Being on only means a
 skill is *offered*: the Coordinator still decides for itself whether a
-turn calls `load_skill(name)`. A skill never narrows the *tool* set.
+turn calls `Skill(name)`. A skill never narrows the *tool* set.
 
 Every enabled skill's name and description are always visible to the
 Coordinator (so it knows what's on offer and when to reach for one); the
-full body is loaded on demand via `load_skill(name)`, and
-`read_skill_file(name, path)` reads any bundled reference/asset file the
+full body is loaded on demand via `Skill(name)`, and
+`ReadSkillFile(name, path)` reads any bundled reference/asset file the
 instructions point to. Both are low risk, no approval needed — same tier as
-`Read`. Whether to actually call `load_skill` (and, later,
+`Read`. Whether to actually call `Skill` (and, later,
 `ReviewWork`) is left to the model's judgment, the same "instructed, not
 enforced" philosophy the [Subagent delegation and
 review](#subagent-delegation-and-review) section below explains for
@@ -973,7 +973,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   conversation's own. When more than one is configured, the Coordinator asks
   the user which to use the first time it delegates.
 - **Tools and folders**: by default the sub-agent gets the Coordinator's own
-  tools (found through `search_tools` when tool deferral is on), bound to the
+  tools (found through `ToolSearch` when tool deferral is on), bound to the
   conversation's folders; a kind or `tool_names` narrows that. Tools bound
   to the parent's own conversation stay with the parent: the sub-agent
   list/check/stop tools (a sub-agent listing them finds itself "running"
@@ -1148,7 +1148,7 @@ the permissions.
 
 A file a connector hands back as an HTTPS link (an export, a download) never reaches the model
 as that link: the result carries a reference valid for 15 minutes instead, and
-`save_connector_file` streams the original bytes into the workspace's `downloads/` folder
+`SaveConnectorFile` streams the original bytes into the workspace's `downloads/` folder
 (at most 100 MB, `conversation/connector_files.py`). Each redirect is checked against the
 workspace's network rules, an existing file is never overwritten (the new one takes another name), and a failed transfer
 leaves no partial file. The saved file shows in Outputs and above the message box.

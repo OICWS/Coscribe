@@ -1,5 +1,5 @@
 WriteCells
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: blocks:array, overwrite?:boolean, path:string, styles?:object|null
 parameter schema: 576 chars, sha256 79999f3d9a

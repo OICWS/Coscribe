@@ -1,5 +1,5 @@
 AddDocumentImage
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: after_text?:string, caption?:string, image_path:string, path:string, width?:number
 parameter schema: 686 chars, sha256 d618fd94b8

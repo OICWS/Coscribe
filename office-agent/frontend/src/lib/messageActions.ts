@@ -22,7 +22,7 @@ const CONVERSATION_ONLY = /^task_/;
 
 function realName(item: { toolName: string; arguments: Record<string, unknown> }): string {
   const inner = item.arguments.name;
-  return item.toolName === "use_tool" && typeof inner === "string" ? inner : item.toolName;
+  return item.toolName === "UseTool" && typeof inner === "string" ? inner : item.toolName;
 }
 
 function leftAChange(item: LogItem): boolean {

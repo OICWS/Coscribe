@@ -51,7 +51,7 @@ Never read a file over 1,500 lines whole, and never read `docs/history/`, the fr
 ## Invariants that are easy to break
 
 - **The agent's tool list is fixed and provider-cached.** Tools are deferred
-  through `search_tools` / `use_tool`. Never put per-session or changing data
+  through `ToolSearch` / `UseTool`. Never put per-session or changing data
   (names, hosts, settings) into a tool schema or the system prompt; deliver it
   through a tool result or a message.
 - **Scripts run in an AppContainer only where the self-test passed** (decision 0021).

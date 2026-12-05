@@ -1,5 +1,5 @@
 DeleteDocumentText
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: author?:string, context_after?:string, context_before?:string, ignore_case?:boolean, path:string, text:string, track_changes?:boolean
 parameter schema: 954 chars, sha256 b79ee54c1b

@@ -22,7 +22,7 @@ def _chunk(args: str) -> AIMessageChunk:
     return AIMessageChunk(
         content="",
         tool_call_chunks=[
-            {"id": "call", "index": 0, "name": "use_tool", "args": args},
+            {"id": "call", "index": 0, "name": "UseTool", "args": args},
         ],
     )
 
@@ -174,7 +174,7 @@ def test_arguments_unwrap_a_string_payload_and_skip_noise() -> None:
     args = {"name": "Write", "arguments": inner}
     import json
 
-    name, parsed, raw = doc_drafts._arguments({"name": "use_tool", "args": json.dumps(args)})
+    name, parsed, raw = doc_drafts._arguments({"name": "UseTool", "args": json.dumps(args)})
     assert (name, parsed["path"], raw) == ("Write", "r.md", inner)
     assert doc_drafts._arguments({"name": "Write", "args": "[1"}) == ("", {}, "")
     assert doc_drafts._arguments({"name": "x", "args": "{" * (5 * 128_000)}) == ("", {}, "")

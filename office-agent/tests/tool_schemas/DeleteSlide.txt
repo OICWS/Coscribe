@@ -1,5 +1,5 @@
 DeleteSlide
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: path:string, slide:integer
 parameter schema: 240 chars, sha256 820a1dd55c

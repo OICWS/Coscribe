@@ -1,5 +1,5 @@
 DuplicateSlide
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: insert_at?:integer|null, path:string, slide:integer
 parameter schema: 432 chars, sha256 cdd1c2aaa3

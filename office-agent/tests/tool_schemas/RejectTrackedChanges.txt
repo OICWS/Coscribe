@@ -1,5 +1,5 @@
 RejectTrackedChanges
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: author?:string, path:string
 parameter schema: 277 chars, sha256 ff0adddde7

@@ -1,5 +1,5 @@
 HttpRequest
-found through search_tools
+found through ToolSearch
 EXTERNAL | web
 parameters: body?:string|null, headers?:object|null, method:string, timeout?:number, url:string
 parameter schema: 709 chars, sha256 572a167acb

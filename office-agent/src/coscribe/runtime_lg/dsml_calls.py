@@ -3,7 +3,7 @@
 DeepSeek writes a call as `<｜DSML｜invoke name="...">` with one `<｜DSML｜parameter name="..."
 string="true|false">` per argument. A provider that converts this to an OpenAI tool call
 sometimes stops at the first argument and leaves the rest of the markup inside its value:
-`use_tool` arrives as `{"name": 'RunPython">\\n<｜DSML｜parameter name="arguments"
+`UseTool` arrives as `{"name": 'RunPython">\\n<｜DSML｜parameter name="arguments"
 string="false">{...}'}`, fails for lack of `arguments`, and the model's step is lost. The
 arguments are all there, so they are read back out of the value before anything runs the call.
 """
@@ -17,6 +17,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
+from ..tool_titles import current_tool_name
 from .tool_deferral import USE_TOOL_NAME, _retarget_calls
 
 # The leak always starts right after the tool's name: `">`, then the provider's markup for the
@@ -43,7 +44,7 @@ def _value(text: str, is_string: bool) -> Any:
 
 
 def _leaked(value: str) -> tuple[str, dict[str, Any]] | None:
-    """The tool name and the parameters a `use_tool` name holds, or None when it is a plain
+    """The tool name and the parameters a `UseTool` name holds, or None when it is a plain
     name (only a leak that starts with `">` right after a tool's name is read)."""
     markers = list(_PARAMETER.finditer(value))
     head = value[: markers[0].start()] if markers else ""
@@ -59,10 +60,10 @@ def _leaked(value: str) -> tuple[str, dict[str, Any]] | None:
 
 
 def repaired_call(name: str, args: dict[str, Any]) -> dict[str, Any] | None:
-    """The arguments a `use_tool` call meant, or None when it needs no repair: the inner tool's
+    """The arguments a `UseTool` call meant, or None when it needs no repair: the inner tool's
     arguments read out of markup left in `name`, or sent beside `name` instead of in
     `arguments`."""
-    if name != USE_TOOL_NAME or not isinstance(args.get("name"), str):
+    if current_tool_name(name) != USE_TOOL_NAME or not isinstance(args.get("name"), str):
         return None
     inner, extra = args["name"], {k: v for k, v in args.items() if k != "name"}
     if (leak := _leaked(inner)) is not None:

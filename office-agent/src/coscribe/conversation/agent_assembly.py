@@ -1,5 +1,5 @@
 """Putting a conversation's agent together: which tools it is bound with, which of them
-are approval-gated, how many are deferred behind search_tools, and what the context panel
+are approval-gated, how many are deferred behind ToolSearch, and what the context panel
 measures. The session keeps the live state; this reads it and builds from it."""
 
 from __future__ import annotations
@@ -337,7 +337,7 @@ class AgentAssembly:
         self, model_string: str, tools: Sequence[Callable[..., Any] | BaseTool]
     ) -> tuple[frozenset[str], bool]:
         """(the tools bound from the first request, whether any are left
-        for search_tools). Connector tools stay deferred everywhere: four
+        for ToolSearch). Connector tools stay deferred everywhere: four
         connectors were 394k tokens of schemas."""
         core = CORE_TOOL_NAMES
         if keeps_tool_list_fixed(model_string, self._host._custom_providers):
@@ -380,7 +380,7 @@ class AgentAssembly:
         core_names, defer = self.tool_binding(self._host._model_string, [*base_tools, *mcp_tools])
         if defer:
             # Only what a request sends counts; the rest waits behind
-            # search_tools.
+            # ToolSearch.
             bound = bound_tool_names(core_names)
             deferred = [t for t in [*base_tools, *mcp_tools] if tool_name(t) not in bound]
             base_tools = [t for t in base_tools if tool_name(t) in bound]

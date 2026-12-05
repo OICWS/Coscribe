@@ -328,15 +328,15 @@ def test_builtin_skills_are_enabled_by_default(
     (commit 5c397cf) to offer the 3 built-in skills, but cli.py's own
     ChatSessionLG(...) construction was never updated to match -- it fell
     straight through to ChatSessionLG's own default, an *empty* set, so
-    load_skill was never even in the CLI's tool list. Confirmed against a
-    real DeepSeek run: it called load_skill("PPTX Slides") and got back
+    Skill was never even in the CLI's tool list. Confirmed against a
+    real DeepSeek run: it called Skill("PPTX Slides") and got back
     "Unknown skill" (paraphrased by the model as "the tool is
     unavailable"), then recovered by guessing from list_files instead.
 
     Asserts directly on the enabled_skill_names ChatSessionLG was actually
     constructed with, rather than routing through FakeToolCallingChatModel
     (which cycles its canned `responses` regardless of what a tool call
-    actually returned, so it can't distinguish load_skill succeeding from
+    actually returned, so it can't distinguish Skill succeeding from
     it raising -- a weaker assertion here would pass either way)."""
     import coscribe.cli as cli_module
 

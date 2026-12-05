@@ -12,7 +12,7 @@ is missing says so.
 | Path | What it holds | Guarded by |
 |---|---|---|
 | `office-agent/src/coscribe/runtime/secrets.py`, `secret_store.py` | keychain access, secret names and allowed hosts | `tests/test_secrets.py`, `tests/test_secret_store.py`, `tests/test_secret_redaction_properties.py`, `tests/test_connector_secrets.py`; mutation testing (`.github/workflows/mutation.yml`, `scripts/mutation.py`) |
-| `office-agent/src/coscribe/runtime_lg/tool_deferral.py` | the fixed, cached tool list and `search_tools` / `use_tool` | `tests/test_tool_deferral.py`, `tests/test_tool_schema_snapshot.py` |
+| `office-agent/src/coscribe/runtime_lg/tool_deferral.py` | the fixed, cached tool list and `ToolSearch` / `UseTool` | `tests/test_tool_deferral.py`, `tests/test_tool_schema_snapshot.py` |
 | `office-agent/src/coscribe/runtime_lg/mcp_oauth.py` | connector sign-in, the loopback callback | `tests/web/test_connectors.py` (the OAuth flows against `tests/oauth_mcp_server.py`) |
 | `office-agent/src/coscribe/code_runtime/permissions.py` | what Codex may do without asking | `tests/test_code_permissions.py` |
 | `office-agent/src/coscribe/coordinator.py` | the instructions and the core tool names | `tests/test_tool_schema_snapshot.py` |
