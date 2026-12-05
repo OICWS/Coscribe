@@ -370,7 +370,7 @@ def test_auto_mode_asks_after_three_blocks_in_a_row_lg(
 def test_approving_a_plan_leaves_plan_mode_for_auto_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    exit_plan = _tool_call("c1", "exit_plan_mode", {"plan": "1. Write note.txt"})
+    exit_plan = _tool_call("c1", "ExitPlanMode", {"plan": "1. Write note.txt"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[exit_plan]), AIMessage(content="On it.")]
     )
@@ -393,10 +393,10 @@ def test_a_plan_outside_plan_mode_is_carried_out_with_the_edited_task_list_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     steps = [
-        _tool_call("c1", "task_create", {"content": "Read the notes"}),
-        _tool_call("c2", "task_create", {"content": "Write a summary"}),
+        _tool_call("c1", "TaskCreate", {"content": "Read the notes"}),
+        _tool_call("c2", "TaskCreate", {"content": "Write a summary"}),
     ]
-    exit_plan = _tool_call("c3", "exit_plan_mode", {"plan": "1. Read\n2. Write"})
+    exit_plan = _tool_call("c3", "ExitPlanMode", {"plan": "1. Read\n2. Write"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=steps),

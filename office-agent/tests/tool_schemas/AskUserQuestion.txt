@@ -1,4 +1,4 @@
-ask_user_question
+AskUserQuestion
 bound to the model
 READ | interaction
 parameters: questions:array

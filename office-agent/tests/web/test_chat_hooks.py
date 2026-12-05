@@ -72,7 +72,7 @@ def test_pretool_use_hook_gates_a_low_risk_tool_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """When PreToolUse hooks are configured, even a tool that never
-    required approval (task_create, risk_category="READ") is routed through the
+    required approval (TaskCreate, risk_category="READ") is routed through the
     same interrupt point so the hook can veto it -- see agent.py's
     extra_interrupt_tool_names. It's still auto-approved (no
     approval_required sent) since the hook allows it and it was never
@@ -90,7 +90,7 @@ def test_pretool_use_hook_gates_a_low_risk_tool_too(
     hooks_path.write_text(
         json.dumps({"PreToolUse": [f"{sys.executable} {hook_script}"]}), encoding="utf-8"
     )
-    call = _tool_call("call_1", "task_create", {"content": "write the report"})
+    call = _tool_call("call_1", "TaskCreate", {"content": "write the report"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -110,7 +110,7 @@ def test_pretool_use_hook_gates_a_low_risk_tool_too(
     assert "approval_required" not in types
     agent_message = next(m for m in messages if m["type"] == "agent_message")
     assert agent_message["text"] == "tracked it"
-    assert log_path.read_text(encoding="utf-8").strip() == "task_create"
+    assert log_path.read_text(encoding="utf-8").strip() == "TaskCreate"
 
 
 def test_post_tool_use_hook_receives_the_tool_result(

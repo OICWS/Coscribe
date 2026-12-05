@@ -168,8 +168,8 @@ def test_the_model_reaches_the_global_instructions_only_through_a_question(tmp_p
     agent = build_coordinator_agent(_settings(tmp_path), "thread-1")
 
     tool_names = [tool.__name__ for tool in agent.tools]  # type: ignore[attr-defined]
-    assert "remember" in tool_names
-    assert "remember" in QUESTION_TOOL_NAMES
+    assert "Remember" in tool_names
+    assert "Remember" in QUESTION_TOOL_NAMES
     assert agent.instructions is not None
     assert "remember(" not in agent.instructions
     assert "global instructions" not in agent.instructions

@@ -93,7 +93,7 @@ def test_threads_can_be_grouped_archived_and_their_groups_renamed_and_deleted_lg
 def test_task_list_endpoint_reflects_task_create(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "task_create", {"content": "write the report"})
+    call = _tool_call("call_1", "TaskCreate", {"content": "write the report"})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[call]),
@@ -150,7 +150,7 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     tools = {tool["name"]: tool for tool in response.json()["tools"]}
     assert tools["ReadDocument"]["category"] == "documents"
     assert tools["WriteCells"]["requires_approval"] is True
-    assert tools["task_create"]["category"] == "tasks"
+    assert tools["TaskCreate"]["category"] == "tasks"
     assert tools["WebSearch"]["category"] == "web"
     assert tools["WebSearch"]["requires_approval"] is False
     assert tools["EditSpreadsheet"]["category"] == "documents"

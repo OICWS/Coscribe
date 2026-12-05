@@ -219,7 +219,7 @@ def test_check_draft_catches_what_the_spec_cant() -> None:
             "steps": [
                 {"id": "a", "kind": "tool", "title": "A", "tool": "SearchPdf", "args": {}},
                 {"id": "b", "kind": "tool", "title": "B", "tool": "RunPython"},
-                {"id": "c", "kind": "tool", "title": "C", "tool": "ask_user_question"},
+                {"id": "c", "kind": "tool", "title": "C", "tool": "AskUserQuestion"},
             ]
         }
     )
@@ -227,7 +227,7 @@ def test_check_draft_catches_what_the_spec_cant() -> None:
     assert problems == [
         "step 1: SearchPdf needs path, query",
         "step 2: use a script step instead of calling RunPython",
-        "step 3: there's no tool called 'ask_user_question' to use",
+        "step 3: there's no tool called 'AskUserQuestion' to use",
     ]
     assert check_draft(parse_workflow({"steps": []}), TOOLS) == ["the workflow has no steps"]
 

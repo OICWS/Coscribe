@@ -6,7 +6,7 @@ const user: LogItem = { id: "u", kind: "user", text: "no need", turnIndex: 0 };
 const react = (extra: Partial<Extract<LogItem, { kind: "tool" }>> = {}): LogItem => ({
   id: "r",
   kind: "tool",
-  toolName: "react_to_message",
+  toolName: "React",
   arguments: { emoji: "👍" },
   ...extra,
 });
@@ -22,7 +22,7 @@ describe("takeReaction", () => {
 
   it("finds one made through use_tool", () => {
     const viaUseTool = react({ result: "Reacted.", toolName: "use_tool",
-      arguments: { name: "react_to_message", arguments: { emoji: "🙏" } } });
+      arguments: { name: "React", arguments: { emoji: "🙏" } } });
     expect(takeReaction([user, viaUseTool]).reaction).toBe("🙏");
   });
 

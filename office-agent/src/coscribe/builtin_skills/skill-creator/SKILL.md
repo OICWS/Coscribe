@@ -20,7 +20,7 @@ Don't start writing a SKILL.md from a one-line request. Get clear on:
 
 If the shape of it is genuinely ambiguous -- multiple plausible triggers,
 or unclear how narrow/broad it should be -- ask, including with
-`ask_user_question` if a short list of concrete options would resolve it
+`AskUserQuestion` if a short list of concrete options would resolve it
 faster than an open-ended question. Don't invent scope the user didn't
 ask for.
 

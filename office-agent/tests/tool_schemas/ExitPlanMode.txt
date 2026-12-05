@@ -1,6 +1,6 @@
-exit_plan_mode
+ExitPlanMode
 bound to the model
 READ | interaction
 parameters: plan:string
 parameter schema: 84 chars, sha256 8a7e814b5c
-description: 769 chars, sha256 0bec5fb72d
+description: 768 chars, sha256 80c83e7479

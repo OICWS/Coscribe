@@ -1,6 +1,6 @@
 import type { LogItem } from "../state/reducer";
 
-const REACTION_TOOL = "react_to_message";
+const REACTION_TOOL = "React";
 
 function reactionOf(item: LogItem): string | null {
   // Only once it worked: a call that fails stays a row, and the model is told why.

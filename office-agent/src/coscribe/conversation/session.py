@@ -565,7 +565,7 @@ class ChatSessionLG(PermissionModes):
         behind an approval prompt no one is going to answer -- the stop-flag checks
         elsewhere
         run between chunks/decisions, which a pending approval wait would
-        otherwise never reach. A pending ask_user_question gets the same
+        otherwise never reach. A pending AskUserQuestion gets the same
         treatment, resolved with a placeholder answer rather than a bool --
         it's a "respond" decision, not approve/reject (see
         _decide_action_request's own docstring).

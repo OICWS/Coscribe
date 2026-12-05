@@ -1,7 +1,7 @@
 """Calls one answer makes to an order-keeping tool run in the order the model wrote them.
 
 LangGraph runs the tool calls of one answer at the same time, a plain function in a thread each.
-For `task_create` that left the plan's order, and which task got which id, to thread scheduling:
+For `TaskCreate` that left the plan's order, and which task got which id, to thread scheduling:
 eight tasks written as 1 to 8 could be listed 6, 4, 2, 7, and the ids the model then updates by
 were not the ones it expected. Each such call here waits for the one before it in the answer.
 """
@@ -16,7 +16,7 @@ from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
 
-IN_ORDER = frozenset({"task_create"})
+IN_ORDER = frozenset({"TaskCreate"})
 # A call that never gets here (its graph was cancelled, another middleware answered for it)
 # must not hold the ones after it for good.
 _WAIT_SECONDS = 30.0

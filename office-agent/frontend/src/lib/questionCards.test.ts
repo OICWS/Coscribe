@@ -8,7 +8,7 @@ const SHOWN = "The questions are on a card in the conversation; the person answe
 const ask = (id: string, questions: unknown[], result: unknown = SHOWN): LogItem => ({
   id,
   kind: "tool",
-  toolName: "ask_user_question",
+  toolName: "AskUserQuestion",
   arguments: { questions },
   result,
 });
@@ -16,7 +16,7 @@ const user = (text: string): LogItem => ({ id: `u-${text}`, kind: "user", text, 
 const recorded = (answers: string[]): LogItem => ({
   id: "rec",
   kind: "tool",
-  toolName: "answer_question_card",
+  toolName: "AnswerQuestion",
   arguments: { answers },
   result: "The card is closed and shows their answers.",
 });

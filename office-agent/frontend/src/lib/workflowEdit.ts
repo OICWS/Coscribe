@@ -9,7 +9,7 @@ export const IDENTIFIER = /^[a-z][a-z0-9_]{0,39}$/;
 
 // A workflow asks through an approval step instead (engine.py's
 // UNAVAILABLE_TOOLS).
-export const UNAVAILABLE_TOOLS = new Set(["ask_user_question", "create_scheduled_task"]);
+export const UNAVAILABLE_TOOLS = new Set(["AskUserQuestion", "create_scheduled_task"]);
 
 export function toIdentifier(text: string, fallback: string): string {
   const slug = text

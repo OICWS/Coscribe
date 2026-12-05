@@ -37,9 +37,9 @@ EMPTY_END = (
     "You ended your turn without a word to the user. If the work isn't finished, continue it "
     "now; if it is, tell the user what you did."
 )
-_PLAN_TOOLS = frozenset({"task_create", "task_update"})
-_ASK_TOOL = "ask_user_question"
-_ANSWER_TOOL = "answer_question_card"
+_PLAN_TOOLS = frozenset({"TaskCreate", "TaskUpdate"})
+_ASK_TOOL = "AskUserQuestion"
+_ANSWER_TOOL = "AnswerQuestion"
 _SHOWN = "The questions are on a card"
 REPEAT_NOTE = (
     "\n\n[You already made this same call earlier in this turn. If nothing it reads has "
@@ -211,7 +211,7 @@ def _card_size(messages: Sequence[Any]) -> int:
 
 
 def _check_card_answer(args: dict[str, Any], messages: Sequence[Any]) -> None:
-    """answer_question_card can't see the card, so the count of answers is checked here: a short
+    """AnswerQuestion can't see the card, so the count of answers is checked here: a short
     list would close the card with questions the person never answered."""
     size = _card_size(messages)
     answers = args.get("answers")

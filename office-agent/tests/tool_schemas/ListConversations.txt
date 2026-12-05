@@ -1,4 +1,4 @@
-list_conversations
+ListConversations
 found through search_tools
 READ | conversations
 parameters: -

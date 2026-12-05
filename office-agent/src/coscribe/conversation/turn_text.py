@@ -177,17 +177,17 @@ def _fit_title(title: str) -> str:
 # Whether the conversation has a question card still waiting, and the note that tells the model
 # so on the person's next message (decision 0060).
 #
-# ask_user_question doesn't wait for its answer: the card stays in the conversation and the person
+# AskUserQuestion doesn't wait for its answer: the card stays in the conversation and the person
 # answers whenever they like. A click arrives as a message starting with QUESTION_ANSWER_PREFIX;
 # words of their own arrive as an ordinary message, and only the model can tell whether those
 # words answer the card, so it is told the card is open and records an answer with
-# answer_question_card. A card is open from its call until either of those, and a newer card
+# AnswerQuestion. A card is open from its call until either of those, and a newer card
 # replaces it. The page draws a click's message as the answered card, not as a bubble
 # (frontend/src/lib/questionCards.ts).
 QUESTION_ANSWER_PREFIX = "[Answers to your question card]"
-ASK_TOOL = "ask_user_question"
-ANSWER_TOOL = "answer_question_card"
-# How ask_user_question's result starts; a conversation from before cards stopped waiting has the
+ASK_TOOL = "AskUserQuestion"
+ANSWER_TOOL = "AnswerQuestion"
+# How AskUserQuestion's result starts; a conversation from before cards stopped waiting has the
 # person's answer there instead, and that card is answered.
 SHOWN_PREFIX = "The questions are on a card"
 
@@ -195,7 +195,7 @@ OPEN_QUESTION_NOTE = (
     "[Open question card]\n"
     "Your question card is still unanswered:\n{questions}\n"
     "If this message, with what they said before, settles every question, call "
-    'answer_question_card first, before any other work. Leaving a question to you ("anything", '
+    'AnswerQuestion first, before any other work. Leaving a question to you ("anything", '
     '"you decide", "随便") settles it: record the choice you make. If it settles only some, '
     "ask about the rest in a sentence of your reply, not with a new card: this card closes, "
     "with every answer, once their later words settle the rest. If it is about something else, "

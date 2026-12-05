@@ -70,7 +70,7 @@ async def test_a_dropped_socket_keeps_nothing() -> None:
 def test_a_question_left_open_by_the_stop_is_not_asked_again_first_thing() -> None:
     messages = [
         HumanMessage(content="tidy the folder"),
-        AIMessage(content="", tool_calls=[{"id": "q1", "name": "ask_user_question", "args": {}}]),
+        AIMessage(content="", tool_calls=[{"id": "q1", "name": "AskUserQuestion", "args": {}}]),
         ToolMessage(content="(Stopped by user before answering.)", tool_call_id="q1"),
     ]
 

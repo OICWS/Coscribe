@@ -284,7 +284,7 @@ async def test_the_code_module_is_refused_inside_a_workflow(tmp_path: Path) -> N
     [
         ({"tools": ["delete_everything"]}, "no tool called 'delete_everything'"),
         ({"tools": ["DelegateToCode"]}, "DelegateToCode can't be used in a workflow"),
-        ({"tools": ["ask_user_question"]}, "ask_user_question can't be used in a workflow"),
+        ({"tools": ["AskUserQuestion"]}, "AskUserQuestion can't be used in a workflow"),
     ],
 )
 async def test_preflight_refuses_an_agent_step_that_cant_run_here(

@@ -5,8 +5,8 @@ import type { QuestionSpec } from "../types/wire";
  * answered by a later message. A click sends a message starting with QUESTION_ANSWER_PREFIX; words
  * of the person's own are matched to the card by the model, which records them with ANSWER_TOOL.
  * Both strings are the backend's (tools/bookkeeping/interaction.py). */
-const ASK_TOOL = "ask_user_question";
-const ANSWER_TOOL = "answer_question_card";
+const ASK_TOOL = "AskUserQuestion";
+const ANSWER_TOOL = "AnswerQuestion";
 const QUESTION_ANSWER_PREFIX = "[Answers to your question card]";
 const SHOWN_PREFIX = "The questions are on a card";
 const SKIPPED = "(skipped)";

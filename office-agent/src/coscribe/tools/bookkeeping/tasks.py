@@ -44,7 +44,7 @@ class TaskToolkit:
     def _load_state(self) -> tuple[list[dict[str, Any]], int]:
         """The list and the next free id. The id is kept in the file because the list alone
         can't give it once the person removed the last task: max+1 would hand that removed
-        task's id to the next new one, and a stale task_update would land on it."""
+        task's id to the next new one, and a stale TaskUpdate would land on it."""
         if not self._path.exists():
             return [], 1
         data = json.loads(read_text_with_retry(self._path))
@@ -62,7 +62,7 @@ class TaskToolkit:
         Another TaskToolkit on the same thread (the person's edits to a plan under review are
         written by the approval code, not the tool's own instance) may have written since this
         one last looked, so a change starts from the file, never from a list kept in memory.
-        task_create is READ and ungated, so several calls of one answer run in threads at once;
+        TaskCreate is READ and ungated, so several calls of one answer run in threads at once;
         the per-file lock, shared by every instance, keeps them from computing the same next id
         or racing on the tmp file's name."""
         with file_lock(self._path.resolve()):
@@ -82,7 +82,7 @@ class TaskToolkit:
         def add(tasks: list[dict[str, Any]], ids: _NextId) -> dict[str, Any]:
             # A list whose every task is done was a request that is over; a new task starts the
             # next request's list, so the two don't show as one plan. Ids keep counting, so a
-            # stale task_update can't land on the new list.
+            # stale TaskUpdate can't land on the new list.
             if tasks and all(task["status"] == "completed" for task in tasks):
                 tasks.clear()
             task = {"id": ids.take(), "content": content, "status": "pending"}
@@ -108,7 +108,7 @@ class TaskToolkit:
         """The list as the person left it when reviewing a plan, in their order: an item with
         the id of a task keeps that task's status, one without (or with an id no task has) is
         a new pending task, and a task the list leaves out is gone. Ids are never reused, so a
-        task_update aimed at a removed task fails instead of landing on a newer one."""
+        TaskUpdate aimed at a removed task fails instead of landing on a newer one."""
 
         def rebuild(tasks: list[dict[str, Any]], ids: _NextId) -> list[dict[str, Any]]:
             by_id = {task["id"]: task for task in tasks}
@@ -140,7 +140,7 @@ class TaskToolkit:
         ]
         if not lines:
             return ""
-        return "Open tasks in your plan (task_update them as you go):\n" + "\n".join(lines)
+        return "Open tasks in your plan (TaskUpdate them as you go):\n" + "\n".join(lines)
 
 
 def build_task_tools(thread_id: str, state_dir: str | Path) -> list[Callable[..., Any]]:
@@ -160,7 +160,7 @@ def build_task_tools(thread_id: str, state_dir: str | Path) -> list[Callable[...
         as soon as it's done; don't batch updates.
 
         Args:
-            task_id: id of the task to update, as returned by task_create/task_list
+            task_id: id of the task to update, as returned by TaskCreate/TaskList
             status: one of "pending", "in_progress", "completed"
         """
         return toolkit.update(task_id, status)
@@ -175,11 +175,11 @@ def build_task_tools(thread_id: str, state_dir: str | Path) -> list[Callable[...
         # thread-scoped, disposable bookkeeping the model uses constantly as
         # part of ordinary multi-step work (visible throughout this
         # project's own live-verification sessions as routine
-        # task_create/task_update calls), unlike a tool that persists
+        # TaskCreate/TaskUpdate calls), unlike a tool that persists
         # something durable -- gating this the same way would make approval-fatigue the
         # normal state of using the tool at all, for something with no
         # real externally-visible consequence.
-        tool_metadata(task_create, risk_category="READ", category="tasks"),
-        tool_metadata(task_update, risk_category="READ", category="tasks"),
-        tool_metadata(task_list, risk_category="READ", category="tasks"),
+        tool_metadata(task_create, name="TaskCreate", risk_category="READ", category="tasks"),
+        tool_metadata(task_update, name="TaskUpdate", risk_category="READ", category="tasks"),
+        tool_metadata(task_list, name="TaskList", risk_category="READ", category="tasks"),
     ]

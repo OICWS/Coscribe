@@ -1,4 +1,4 @@
-task_create
+TaskCreate
 bound to the model
 READ | tasks
 parameters: content:string

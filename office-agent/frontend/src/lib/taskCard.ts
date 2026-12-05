@@ -62,12 +62,12 @@ function startedTaskId(item: ToolOrApprovalItem): string | null {
 
 const allDone = (tasks: ProgressItem[]) => tasks.length > 0 && tasks.every((task) => task.status === "completed");
 
-const isTaskTool = (name: string) => name === "task_create" || name === "task_update" || name === "task_list";
+const isTaskTool = (name: string) => name === "TaskCreate" || name === "TaskUpdate" || name === "TaskList";
 
 /** One task call applied to the list. A call still running counts from its
  * arguments, so the card moves as soon as the model acts. */
 function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): ProgressItem[] {
-  if (item.toolName === "task_create") {
+  if (item.toolName === "TaskCreate") {
     const created = taskOf(item.result) ?? (typeof item.arguments.content === "string"
       ? { id: `pending-${item.id}`, content: item.arguments.content, status: "pending" as const }
       : null);
@@ -77,13 +77,13 @@ function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): Progres
     const kept = allDone(tasks) ? [] : tasks.filter((task) => task.id !== created.id);
     return [...kept, created];
   }
-  if (item.toolName === "task_update") {
+  if (item.toolName === "TaskUpdate") {
     const updated = taskOf(item.result);
     const id = updated?.id ?? String(item.arguments.task_id ?? "");
     const status = updated?.status ?? (STATUSES.includes(String(item.arguments.status)) ? (item.arguments.status as ProgressStatus) : null);
     return status ? tasks.map((task) => (task.id === id ? { ...task, status } : task)) : tasks;
   }
-  if (item.toolName === "task_list" && Array.isArray(item.result)) {
+  if (item.toolName === "TaskList" && Array.isArray(item.result)) {
     const listed = item.result.map(taskOf).filter((task): task is ProgressItem => task !== null);
     return listed.length > 0 ? listed : tasks;
   }

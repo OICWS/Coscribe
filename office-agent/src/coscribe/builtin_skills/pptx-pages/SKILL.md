@@ -119,7 +119,7 @@ A deck looks designed when one decision runs through every page. Before any page
 1. **Talk or read**: whether someone presents the deck or people read it on their own. The user
    decides, not the style: take it from the request ("汇报", "演讲", "听众", a talk → talk; "发给",
    "阅读", "读者", a report to send round → read). When the request does not say and you can ask,
-   ask once with ask_user_question, the two choices in one line each; a deck made with no one to
+   ask once with AskUserQuestion, the two choices in one line each; a deck made with no one to
    ask is read.
    - **Talk**: the speaker carries the content, the page carries one point. A claim title, then
      one figure, chart or picture, or at most three short lines; body 24-28 px. What the speaker

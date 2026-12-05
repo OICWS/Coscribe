@@ -309,7 +309,7 @@ async def test_a_script_that_prints_no_json_fails_clearly(tmp_path: Path) -> Non
     ("tool", "message"),
     [
         ("delete_everything", "no tool called 'delete_everything'"),
-        ("ask_user_question", "can't be used"),
+        ("AskUserQuestion", "can't be used"),
     ],
 )
 async def test_preflight_refuses_a_workflow_that_cant_run(
@@ -317,7 +317,7 @@ async def test_preflight_refuses_a_workflow_that_cant_run(
 ) -> None:
     workflow = parse_workflow({"steps": [{"id": "a", "kind": "tool", "title": "A", "tool": tool}]})
     h = Harness(tmp_path, [])
-    h.ctx.tools["ask_user_question"] = lambda **kw: None
+    h.ctx.tools["AskUserQuestion"] = lambda **kw: None
 
     with pytest.raises(WorkflowNotRunnable, match=message):
         await h.run(InMemorySaver(), workflow).start({})

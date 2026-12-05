@@ -294,7 +294,7 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
       return { id: genId(), kind: "steer", text: entry.text, status: "delivered", images: entry.images, files: entry.files, sentAt: entry.sent_at };
     }
     if (entry.kind === "system") return { id: genId(), kind: "system", text: entry.text };
-    if (entry.tool_name === "exit_plan_mode") {
+    if (entry.tool_name === "ExitPlanMode") {
       const result = typeof entry.result === "string" ? entry.result : "";
       const plan = String(entry.arguments.plan ?? "");
       const previous = lastPlan;

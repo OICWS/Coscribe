@@ -16,9 +16,9 @@ const tool = (toolName: string, args: Record<string, unknown> = {}, result?: unk
   ...(result !== undefined && { result }),
   ...(isError && { isError }),
 });
-const create = (taskId: string, content: string) => tool("task_create", { content }, { id: taskId, content, status: "pending" });
+const create = (taskId: string, content: string) => tool("TaskCreate", { content }, { id: taskId, content, status: "pending" });
 const update = (taskId: string, content: string, status: string) =>
-  tool("task_update", { task_id: taskId, status }, { id: taskId, content, status });
+  tool("TaskUpdate", { task_id: taskId, status }, { id: taskId, content, status });
 
 const fold = (items: LogItem[]) => foldTaskCard(groupToolRuns(items), taskCardPlaces(items));
 const cardsOf = (entries: ReturnType<typeof fold>) => entries.filter((e): e is TaskCardEntry => e.kind === "task_card");
@@ -33,21 +33,21 @@ describe("taskListOf", () => {
   });
 
   it("moves as soon as a call is made, before its result is back", () => {
-    const items = [create("1", "Read"), tool("task_update", { task_id: "1", status: "in_progress" })];
+    const items = [create("1", "Read"), tool("TaskUpdate", { task_id: "1", status: "in_progress" })];
     expect(taskListOf(items)[0].status).toBe("in_progress");
-    expect(taskListOf([tool("task_create", { content: "Draft" })])).toEqual([
+    expect(taskListOf([tool("TaskCreate", { content: "Draft" })])).toEqual([
       expect.objectContaining({ content: "Draft", status: "pending" }),
     ]);
   });
 
   it("takes a listed set of tasks as the whole list", () => {
     const listed = [{ id: "7", content: "Only", status: "in_progress" }];
-    expect(taskListOf([create("1", "Old"), tool("task_list", {}, listed)])).toEqual(listed);
+    expect(taskListOf([create("1", "Old"), tool("TaskList", {}, listed)])).toEqual(listed);
   });
 
   it("reads a result that arrives as a JSON string", () => {
     const text = JSON.stringify({ id: "3", content: "Text", status: "pending" });
-    expect(taskListOf([tool("task_create", { content: "Text" }, text)])).toEqual([{ id: "3", content: "Text", status: "pending" }]);
+    expect(taskListOf([tool("TaskCreate", { content: "Text" }, text)])).toEqual([{ id: "3", content: "Text", status: "pending" }]);
   });
 });
 
@@ -93,7 +93,7 @@ describe("foldTaskCard", () => {
 
   it("does not move for a call that leaves the list as it was", () => {
     const listed = [{ id: "1", content: "A", status: "in_progress" }];
-    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Read"), tool("task_list", {}, listed), agent("still on it")];
+    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Read"), tool("TaskList", {}, listed), agent("still on it")];
     const entries = fold(items);
     expect(entries.map((e) => e.kind)).toEqual(["task_card", "tool_run", "agent"]);
   });

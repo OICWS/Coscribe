@@ -404,13 +404,13 @@ def test_a_turn_that_stops_with_its_plan_open_goes_on_once_and_the_note_stays_hi
         responses=[
             AIMessage(
                 content="",
-                tool_calls=[_tool_call("c1", "task_create", {"content": "Write the memo"})],
+                tool_calls=[_tool_call("c1", "TaskCreate", {"content": "Write the memo"})],
             ),
             AIMessage(content="I made a plan."),
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c2", "task_update", {"task_id": "1", "status": "completed"})
+                    _tool_call("c2", "TaskUpdate", {"task_id": "1", "status": "completed"})
                 ],
             ),
             AIMessage(content="The memo is written."),
@@ -445,7 +445,7 @@ def test_a_reply_after_the_plan_check_is_a_new_paragraph_of_the_same_reply_lg(
         responses=[
             AIMessage(
                 content="",
-                tool_calls=[_tool_call("c1", "task_create", {"content": "Write the memo"})],
+                tool_calls=[_tool_call("c1", "TaskCreate", {"content": "Write the memo"})],
             ),
             AIMessage(content="I made a plan."),
             AIMessage(content="The memo needs your figures first."),
@@ -467,7 +467,7 @@ def test_a_reply_after_the_plan_check_is_a_new_paragraph_of_the_same_reply_lg(
 def test_a_turn_a_reaction_ends_sends_no_words_and_no_no_reply_note_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    react = _tool_call("call_1", "react_to_message", {"emoji": "👍"})
+    react = _tool_call("call_1", "React", {"emoji": "👍"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[react]), AIMessage(content="")]
     )
