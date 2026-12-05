@@ -242,7 +242,9 @@ def apply_edits(
         except ValueError as exc:
             raise ValueError(f"ops[{index}] (running_text): {exc}") from None
     if label and [id(page) for page in order] != before[: len(order)]:
-        texts.insert(0, apply_running_text(writer, list(range(len(order))), label, 1))
+        # A page of the file without the label (a cover) keeps going without it.
+        put_in = {i for i, page in enumerate(order) if id(page) not in set(before)}
+        texts.insert(0, apply_running_text(writer, list(range(len(order))), label, 1, put_in))
     repaired = repair_text(writer)
     with target.open("wb") as handle:
         writer.write(handle)

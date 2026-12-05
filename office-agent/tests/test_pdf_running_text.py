@@ -224,6 +224,23 @@ def test_pages_that_went_in_renumber_the_labels_unless_the_op_keeps_them(tmp_pat
     assert "running_text" not in kept and "note" not in renumbered
 
 
+def test_a_page_of_the_file_without_the_label_stays_without_it(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "book.pdf"), pagesize=(595, 842))
+    for number in range(1, 5):
+        sheet.setFont("Helvetica", 9)
+        if number > 1:
+            sheet.drawCentredString(297.5, 30, f"Page {number}")
+        sheet.drawString(60, 500, "Cover" if number == 1 else f"Chapter {number}")
+        sheet.showPage()
+    sheet.save()
+    _cover(tmp_path / "toc.pdf", "Contents")
+
+    _tools(tmp_path)["EditPdf"](path="book.pdf", ops=[{"op": "insert", "from": "toc.pdf", "at": 2}])
+
+    footers = [[t for t, _, y in page if y < 100] for page in _lines(tmp_path / "book.pdf")]
+    assert footers == [[], ["Page 2"], ["Page 3"], ["Page 4"], ["Page 5"]]
+
+
 def _contents(path: Path, numbers: list[int]) -> None:
     sheet = canvas.Canvas(str(path), pagesize=(595, 842))
     for line, number in enumerate(numbers):
