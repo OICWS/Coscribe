@@ -85,7 +85,8 @@ $propertyOf = @{
   company = 'company'; manager = 'manager'; address = 'companyaddress';
   email = 'companyemail'; phone = 'companyphone'; fax = 'companyfax'; abstract = 'abstract';
   date = 'publishdate'; year = 'publishdate'; status = 'contentstatus'; category = 'category';
-  keywords = 'keywords'; comments = 'description'; school = 'company'
+  keywords = 'keywords'; comments = 'description'; school = 'company';
+  course = 'category'
 }
 """
 
@@ -116,10 +117,13 @@ foreach ($story in $doc.StoryRanges) {
   $range = $story
   while ($null -ne $range) { Fill $range; $range = $range.NextStoryRange }
 }
-# A design's text box in a header or footer is a shape of that story, outside every story range.
-foreach ($shape in $doc.Sections.Item(1).Headers.Item(1).Shapes) {
+# A design's text box in a header or footer is a shape of that story, outside every story range,
+# and often one item of a group (msoGroup, 6) whose own text frame is empty.
+function FillShape($shape) {
+  if ($shape.Type -eq 6) { foreach ($item in $shape.GroupItems) { FillShape $item }; return }
   try { if ($shape.TextFrame.HasText) { Fill $shape.TextFrame.TextRange } } catch { }
 }
+foreach ($shape in $doc.Sections.Item(1).Headers.Item(1).Shapes) { FillShape $shape }
 $json = ConvertTo-Json -InputObject @($filled.Keys) -Compress
 [IO.File]::WriteAllText($env:COSCRIBE_TARGET, $json, (New-Object Text.UTF8Encoding $false))
 """
