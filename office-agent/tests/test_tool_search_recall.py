@@ -39,6 +39,8 @@ _FOUND = [
     ("attach file to word document", "EmbedDocumentFile"),
     ("create presentation", "WritePresentation"),
     ("make slides", "WritePresentation"),
+    ("make a chart", "AddDocumentChart"),
+    ("make a chart", "AddSlideChart"),
     ("powerpoint", "WritePresentation"),
     ("slide deck", "WritePresentation"),
     ("speaker notes", "SetSpeakerNotes"),

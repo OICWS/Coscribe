@@ -426,6 +426,14 @@ describe("summarizeItem for the file tools", () => {
     expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
   });
 
+  it("keeps the PowerPoint tools' own wording under their new ids", () => {
+    const deck = { arguments: { path: "deck.pptx" } };
+    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background image");
+    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text-legibility overlay");
+    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart");
+    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image");
+  });
+
   it("distinguishes finding names from searching text, documents and the web", () => {
     const arguments_ = { query: "renewal" };
     expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");

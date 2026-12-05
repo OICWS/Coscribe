@@ -37,7 +37,7 @@ _SAME_AS: dict[str, tuple[str, ...]] = {
     "js": ("node",),
     "code": ("script",),
     "execute": ("run",),
-    "make": ("write",),
+    "make": ("write", "add"),
     "shell": ("command",),
     "terminal": ("command",),
     "reminder": ("wake", "sleep"),
