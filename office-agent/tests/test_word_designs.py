@@ -87,6 +87,7 @@ def test_the_named_design_goes_into_a_copy_with_its_fields_then_replaces_the_fil
     assert run["env"]["COSCRIBE_PLACE"] == "footer-replace"
     assert "Remove-Item" not in run["script"] and "Remove-Item" in run["env"]["COSCRIBE_NAME"]
     assert "XMLMapping" in run["script"]
+    assert "BuildingBlockType -eq 2" in run["script"]
     assert result["inserted"] is True and result["footer"] == "QUARTERLY REVIEW"
     assert result["fields_not_in_design"] == ["School"]
     assert Document(str(report)).paragraphs[0].text == "Alpha TARGET Omega."

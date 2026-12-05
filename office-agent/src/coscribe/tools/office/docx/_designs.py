@@ -29,7 +29,9 @@ GALLERIES = {
 }
 # Where Word's own gallery puts each design: "replace" fills the first section's main header or
 # footer, as the ribbon gallery does; a margin page number and a watermark are shapes anchored in
-# the header, beside what it holds.
+# the header, beside what it holds. A cover page replaces the gallery cover already there (a
+# building block gallery control, type 5, of cover pages), as the ribbon does: the object model
+# runs none of the ribbon's placement for us.
 _PLACES = {
     "header": "header-replace",
     "page_number_top": "header-replace",
@@ -134,7 +136,17 @@ try {
       'header-replace' { $where = $doc.Sections.Item(1).Headers.Item(1).Range }
       'header-keep' { $where = $doc.Sections.Item(1).Headers.Item(1).Range; $where.Collapse(1) }
       'footer-replace' { $where = $doc.Sections.Item(1).Footers.Item(1).Range }
-      'start' { $where = $doc.Range(0, 0) }
+      'start' {
+        $where = $doc.Range(0, 0)
+        foreach ($control in $doc.ContentControls) {
+          if ($control.Type -eq 5 -and $control.BuildingBlockType -eq 2) {
+            $at = [Math]::Max($control.Range.Start - 1, 0)
+            $control.Delete($true)
+            $where = $doc.Range($at, $at)
+            break
+          }
+        }
+      }
       'paragraph' {
         $where = $doc.Range(0, 0)
         if ($env:COSCRIBE_NEAR) {
