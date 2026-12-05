@@ -175,6 +175,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   The README shows the current scores from `docs/scores/scores.toml`; a new score goes there first
   (`docs/log/2026-12-03-readme-scores.md`). Open: DocOps beyond the 10-task trial.
   Open from the dev tasks:
+  - WordEval gallery designs: grade `InsertWordDesign` on the 45 gallery cases in an English
+    Word (a Chinese Word passes 4: the references are English)
+    (`docs/log/2026-12-05-word-gallery-designs.md`).
   - WordEval (Word on Windows): crops and rotation pass in Word; grade the footnote rerun
     (`docs/log/2026-12-05-word-note-anchor.md`).
   - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
