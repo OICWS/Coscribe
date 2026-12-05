@@ -19,9 +19,16 @@ Why: #1207 step 2, after the file, Office, PDF, browser and web tools (#1224, #1
 - Names that only look like a tool id kept theirs: the route functions `install_package` and
   the Python names the tools package exports.
 
+- A sub-agent asked for a tool by its old id (`tool_names="run_python_script"`) gets it: the
+  requested names go through `current_tool_name`.
+
 ## Not verified
 - On Windows (no platform-specific code). A real model run with the new names.
+- A person's own PreToolUse hook that tests for an old id (`tool_name == "run_python_script"`)
+  no longer matches and stops vetoing without a sign, as decision 0063 accepts.
 
 ## Follow-ups
+- Several e2e specs (approval, run in background, plan panel, slash menu) still stub the old ids;
+  they pass through the rename, which keeps an end-to-end check of old ids.
 - The rest (tasks, questions, conversations, skills, connectors, scheduled tasks, workflows), in
   `docs/plan.md`.

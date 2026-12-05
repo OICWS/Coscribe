@@ -24,7 +24,7 @@ ChatSession in one documented way: Hooks configured on a top-level
 session don't propagate into Agent's/ReviewWork's own nested
 sub-agent graphs -- a sub-agent's own tool calls run without PreToolUse/
 PostToolUse checks. Agent/ReviewWork delegation *is* wired in
-(see runtime_lg/README.md's "Agent's nested-interrupt bridge" section --
+(see runtime_lg/README.md's "spawn_agent's nested-interrupt bridge" section --
 live-verified against Gemini before being added here, including that a
 nested approval bridges up through _resolve_pending_approvals below with
 zero changes needed, since the bridged interrupt's payload shape matches
