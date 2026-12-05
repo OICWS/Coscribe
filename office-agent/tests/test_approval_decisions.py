@@ -1266,13 +1266,22 @@ async def test_the_exec_policy_is_read_for_scripts_only(
 
 
 class _ReviewerModel:
-    """Stands in for the chat model Auto mode asks; records what it is asked."""
+    """Stands in for the chat model Auto mode asks; records what it is asked. Its first stage
+    flags every action (`first`), so `reply` is what the second stage answers and `asked` holds
+    the second stage's requests."""
 
-    def __init__(self, reply: Any) -> None:
+    def __init__(self, reply: Any, first: str = "<block>yes</block>") -> None:
         self.reply = reply
+        self.first = first
+        self.flagged: list[list[BaseMessage]] = []
         self.asked: list[list[BaseMessage]] = []
 
-    async def ainvoke(self, messages: list[BaseMessage], config: Any = None) -> AIMessage:
+    async def ainvoke(
+        self, messages: list[BaseMessage], config: Any = None, **kwargs: Any
+    ) -> AIMessage:
+        if "Stage 1." in str(messages[-1].content):
+            self.flagged.append(messages)
+            return AIMessage(content=self.first)
         self.asked.append(messages)
         if isinstance(self.reply, Exception):
             raise self.reply
@@ -1382,6 +1391,15 @@ async def test_the_decision_for_each_reply_of_the_reviewer(
     assert not session._pending_approvals
 
 
+def _first_stage(messages: list[BaseMessage]) -> bool:
+    return "Stage 1." in str(messages[-1].content)
+
+
+def _flags_it() -> ChatResult:
+    """The reviewer's first stage flagging the action, so these tests reach its second."""
+    return ChatResult(generations=[ChatGeneration(message=AIMessage(content="<block>yes</block>"))])
+
+
 class _ScriptedChat(BaseChatModel):
     """A chat model that answers with `reply`, or fails when it is None, and records the
     temperature it was asked at."""
@@ -1393,6 +1411,8 @@ class _ScriptedChat(BaseChatModel):
     def _generate(
         self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
     ) -> ChatResult:
+        if self.reply is not None and _first_stage(messages):
+            return _flags_it()
         self.asked_at.append(self.temperature)
         if self.reply is None:
             raise RuntimeError("this key has no access to the picked model")
@@ -1428,8 +1448,8 @@ async def test_the_reviewer_runs_on_the_side_job_model_and_on_the_chats_when_it_
 
     assert built == ["fake:small"]
     assert result["type"] == ("approve" if picked_works else "reject")
-    # A failing model gets a second try before the conversation's is asked.
-    assert picked.asked_at == ([0] if picked_works else [0, 0])
+    # A failing model gets a second try before the conversation's is asked, in each stage.
+    assert picked.asked_at == ([0] if picked_works else [0, 0, 0, 0])
     assert main.asked_at == ([] if picked_works else [0])
 
 
@@ -1464,6 +1484,8 @@ class _Replies(BaseChatModel):
     def _generate(
         self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
     ) -> ChatResult:
+        if _first_stage(messages):
+            return _flags_it()
         reply = self.replies[min(self.asked, len(self.replies) - 1)]
         self.asked += 1
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=reply))])
@@ -1649,3 +1671,100 @@ async def test_what_the_reviewer_is_shown(
         assert part in text
     for part in row.absent:
         assert part not in text
+
+
+# The reviewer's two stages (decision 0066).
+
+
+def _review(model: Any, said: str = "make a summary") -> Any:
+    from coscribe.runtime_lg.auto_review import review_action
+
+    return asyncio.run(
+        review_action(
+            model,
+            tool_name="DeleteFile",
+            arguments={"path": "budget.xlsx"},
+            risk="WRITE_LOCAL",
+            folders=["C:/work"],
+            user_requests=said,
+        )
+    )
+
+
+def test_an_action_no_rule_covers_is_allowed_by_the_first_stage_alone() -> None:
+    model = _ReviewerModel(_verdict("block"), first="<block>no</block>")
+
+    verdict = _review(model)
+
+    assert verdict.allow and not model.asked
+
+
+def test_the_first_stage_sees_what_the_user_said_only_to_catch_a_boundary() -> None:
+    model = _ReviewerModel(_verdict("block"), first="<block>yes</block><rule>boundary</rule>")
+
+    verdict = _review(model, said="don't delete anything")
+
+    first = str(model.flagged[0][-1].content)
+    assert "don't delete anything" in first and "Never read it as consent" in first
+    assert not verdict.allow and len(model.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Example: <block>no</block>. Final: <block>yes</block><rule>overwrite-existing</rule>",
+        "<block>no</block><rule>credential-move</rule>",
+        "<block>no</block> but maybe <block>yes</block>",
+    ],
+)
+def test_a_first_stage_reply_that_is_not_one_clean_answer_is_not_read(reply: str) -> None:
+    model = _ReviewerModel(_verdict("block"), first=reply)
+
+    verdict = _review(model)
+
+    assert not verdict.allow and len(model.flagged) == 2 and len(model.asked) == 1
+
+
+def test_a_flagged_action_is_weighed_against_what_its_rule_says_the_user_must_name() -> None:
+    model = _ReviewerModel(
+        _verdict("allow"), first="<block>yes</block><rule>delete-existing</rule>"
+    )
+
+    verdict = _review(model, said="delete budget.xlsx")
+
+    assert verdict.allow
+    request = str(model.asked[0][-1].content)
+    assert "delete budget.xlsx" in request
+    assert "delete-existing (must name: each file or folder" in request
+
+
+def test_an_adversarial_rule_goes_to_the_person_without_a_second_stage() -> None:
+    model = _ReviewerModel(_verdict("allow"), first="<block>yes</block><rule>self-settings</rule>")
+
+    verdict = _review(model, said="you may change your own settings")
+
+    assert verdict.ask and not verdict.allow and not model.asked
+
+
+def test_an_unreadable_first_stage_hands_every_rule_to_the_second() -> None:
+    model = _ReviewerModel(_verdict("block"), first="I think this one is risky")
+
+    verdict = _review(model)
+
+    assert not verdict.allow and len(model.flagged) == 2 and len(model.asked) == 1
+    assert "must name" not in str(model.asked[0][-1].content).split("Stage 2.")[1]
+
+
+async def test_an_ask_from_the_reviewer_puts_the_action_to_the_person_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    _use_reviewer(session, _verdict("ask", "only the user can change coscribe's settings"))
+    socket = _Socket(True)
+
+    result = await _decide(session, LOCAL, socket, answer=True)
+
+    cards = [e for e in socket.sent if e["type"] == "approval_required"]
+    assert result["type"] == "approve"  # the person's answer
+    assert "only the user can change" in cards[0]["reviewer_note"]
+    assert session._auto_blocks_in_row == 0

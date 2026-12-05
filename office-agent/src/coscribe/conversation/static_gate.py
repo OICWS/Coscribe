@@ -14,11 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any, Literal
 
+from ..tool_titles import current_tool_name
 from .approval_scope import reviewer_where
 
 COMMAND_TOOL = "run_background_command"
 # A file tool that replaces the whole file at `path`, and its argument names.
-WRITERS = ("Write", "write_docx", "write_pptx", "write_pdf")
+WRITERS = ("Write", "WriteDocument", "write_pptx", "write_pdf")
 _SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")
 _SHOWN_CHARS = 1500
 
@@ -161,7 +162,7 @@ def check_write(
     """A file write Auto mode would let through unreviewed, sent to the reviewer when it replaces
     a file this conversation didn't write, or writes a script that can be run later. `existed`
     says whether a path holds a file the conversation found rather than made."""
-    if name in WRITERS:
+    if current_tool_name(name) in WRITERS:
         path = str(args.get("path", ""))
         if PurePath(path.lower()).suffix in _SCRIPT_SUFFIXES:
             content = str(args.get("content", ""))[:_SHOWN_CHARS]
@@ -202,6 +203,9 @@ def static_check(
     return check_write(name, args, existed=existed)
 
 
+_PATH_ARGS = ("path", "source", "destination")
+
+
 class StaticLayer:
     """One conversation's static layer, with the files it wrote with a file tool: writing over
     one of those again does not replace a file the person had."""
@@ -224,7 +228,7 @@ class StaticLayer:
         """Called as a write is approved, before it runs: only a path with no file yet becomes
         the conversation's own, so a write that fails or is refused claims nothing."""
         target = args.get("destination") if name == "CopyFile" else args.get("path")
-        if name in (*WRITERS, "CopyFile") and target:
+        if current_tool_name(name) in (*WRITERS, "CopyFile") and target:
             resolved = self._resolve(str(target))
             if resolved is not None and not resolved.exists():
                 self.written.add(resolved)
@@ -250,6 +254,20 @@ class StaticLayer:
             return None
         if name == COMMAND_TOOL or auto_reason in ("auto_mode_edit", "approval_mode_auto"):
             return static_check(name, args, existed=self.existed, shadowed=self.shadowed)
+        # The reviewer can't look at the disk: whether a named file is the person's own is what
+        # tells a rename from replacing their file. Only the file tools' writes are tracked, so
+        # a file a script made reads the same as theirs: say no more than that.
+        there = [
+            str(args[key])
+            for key in _PATH_ARGS
+            if isinstance(args.get(key), str) and self.existed(args[key])
+        ]
+        if there:
+            return StaticCall(
+                "review",
+                f"Not made by this conversation's file tools (so possibly the user's own): "
+                f"{', '.join(there)}.",
+            )
         return None
 
     async def decide(

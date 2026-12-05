@@ -6,11 +6,11 @@ const call = (toolName: string, path: string, extra: object = {}) => ({ toolName
 describe("touchedFiles", () => {
   it("lists the documents, workbooks and decks a finished call made or changed, once each, and not reads or failures", () => {
     const calls = [
-      call("write_docx", "a.docx"),
-      call("read_docx", "b.docx"),
+      call("WriteDocument", "a.docx"),
+      call("ReadDocument", "b.docx"),
       call("edit_docx", "a.docx"),
-      call("write_docx", "c.docx", { isError: true }),
-      call("write_docx", "d.docx", { result: undefined }),
+      call("WriteDocument", "c.docx", { isError: true }),
+      call("WriteDocument", "d.docx", { result: undefined }),
       call("write_xlsx", "e.xlsx"),
       call("build_pptx", "deck.pptx"),
     ];
@@ -24,6 +24,8 @@ describe("touchedFiles", () => {
       call("Read", "notes.md"),
       call("FileInfo", "deck.pptx"),
       call("Grep", "report.docx"),
+      call("ReadDocument", "report.docx"),
+      call("ReadDocumentReview", "report.docx"),
       { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ files_written: ["out/deck.pptx", "notes.txt"] }) },
       { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ stdout: "hi" }) },
     ];
@@ -31,7 +33,7 @@ describe("touchedFiles", () => {
   });
 
   it("maps a file name to its path", () => {
-    expect([...filesByName([call("write_docx", "reports/SDD.docx")])]).toEqual([["SDD.docx", "reports/SDD.docx"]]);
+    expect([...filesByName([call("WriteDocument", "reports/SDD.docx")])]).toEqual([["SDD.docx", "reports/SDD.docx"]]);
   });
 });
 

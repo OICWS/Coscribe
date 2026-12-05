@@ -91,6 +91,17 @@ def with_effort(
     return model.model_copy(update={"reasoning_effort": effective}), effective, supported
 
 
+def without_thinking(model: Any) -> tuple[Any, bool]:
+    """A copy of `model` asked not to think, and whether that could be asked. Only where the
+    provider documents a switch: DeepSeek takes `thinking: {"type": "disabled"}` (checked
+    2026-12-04; a thinking model given a short cap spends it all thinking and answers nothing).
+    Any other model comes back unchanged."""
+    if type(model).__name__ != "ChatDeepSeek":
+        return model, False
+    extra = {**(getattr(model, "extra_body", None) or {}), "thinking": {"type": "disabled"}}
+    return model.model_copy(update={"extra_body": extra, "reasoning_effort": None}), True
+
+
 def _ordered(levels: Any) -> tuple[str, ...]:
     known = {str(level) for level in levels}
     return tuple(level for level in _API_ORDER if level in known)

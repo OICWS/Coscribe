@@ -2,7 +2,7 @@
 
 Each check returns a plain dict so a run can be written as JSON and two runs compared.
 `check_workbook` runs the ones a task's `expect.json` asks for. Values are read from a copy
-that LibreOffice recalculated (the path `recalc_xlsx` takes), formulas and styles from the file
+that LibreOffice recalculated (the path `RecalculateSpreadsheet` takes), formulas and styles from the file
 the agent made, so a workbook of pasted numbers and one of formulas look different.
 """
 

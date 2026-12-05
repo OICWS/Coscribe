@@ -51,7 +51,7 @@ dependencies = [
     # artifact delete: to the recycle bin, never a permanent removal; pure Python.
     "send2trash>=1.8.3,<3",
     "reportlab>=4.0.0",
-    # read_docx/read_pdf reuse the same well-established libraries
+    # ReadDocument/read_pdf reuse the same well-established libraries
     # microsoft/markitdown itself builds on for docx/pdf -> markdown
     # conversion, without markitdown's own mandatory magika dependency
     # (which drags in onnxruntime + numpy, 100+MB, just for file-type

@@ -1,6 +1,6 @@
 """Golden (characterization) tests of the workbooks the xlsx tools write.
 
-Each workbook is built through the public tools (`write_xlsx_cells`, `modify_xlsx`), reduced to
+Each workbook is built through the public tools (`WriteCells`, `EditSpreadsheet`), reduced to
 canonical text (`tests/xlsx_canonical.py`: every cell resolved to its value, formula and look,
 then each XML part pretty-printed with sorted attributes and no build times), and compared with
 a checked-in golden under `tests/golden/xlsx/`. A change in what the tools write, a style, a
@@ -46,7 +46,7 @@ def _tools(root: Path) -> Tools:
 
 
 def _styled_table(tools: Tools) -> None:
-    tools["write_xlsx_cells"](
+    tools["WriteCells"](
         path="book.xlsx",
         blocks=[
             {
@@ -61,7 +61,7 @@ def _styled_table(tools: Tools) -> None:
 
 
 def _dates_notes_and_text(tools: Tools) -> None:
-    tools["write_xlsx_cells"](
+    tools["WriteCells"](
         path="book.xlsx",
         blocks=[
             {
@@ -82,7 +82,7 @@ def _dates_notes_and_text(tools: Tools) -> None:
 def _grown_table(tools: Tools) -> None:
     _styled_table(tools)
     # Adds to a table that exists: the new row takes the look of its own columns.
-    tools["write_xlsx_cells"](
+    tools["WriteCells"](
         path="book.xlsx",
         blocks=[{"sheet": "Sales", "at": "A5", "rows": [["East", 300, 0.0]], "like_row": 3}],
         overwrite=True,
@@ -90,7 +90,7 @@ def _grown_table(tools: Tools) -> None:
 
 
 def _fill_down(tools: Tools) -> None:
-    tools["write_xlsx_cells"](
+    tools["WriteCells"](
         path="book.xlsx",
         blocks=[
             {"sheet": "Calc", "rows": [["n", "double"], [1, "=A2*2"]], "fill_down_to": 5},
@@ -100,11 +100,11 @@ def _fill_down(tools: Tools) -> None:
 
 def _from_csv(tools: Tools) -> None:
     Path("data.csv").write_text("Region,Sales\nEast,1200\nWest,980.5\n", encoding="utf-8")
-    tools["write_xlsx_cells"](path="book.xlsx", blocks=[{"sheet": "Data", "from_csv": "data.csv"}])
+    tools["WriteCells"](path="book.xlsx", blocks=[{"sheet": "Data", "from_csv": "data.csv"}])
 
 
 def _cjk(tools: Tools) -> None:
-    tools["write_xlsx_cells"](
+    tools["WriteCells"](
         path="book.xlsx",
         blocks=[
             {
@@ -119,7 +119,7 @@ def _cjk(tools: Tools) -> None:
 
 def _layout(tools: Tools) -> None:
     _styled_table(tools)
-    tools["modify_xlsx"](
+    tools["EditSpreadsheet"](
         path="book.xlsx",
         ops=[
             {"op": "cols", "sheet": "Sales", "cols": "A:C", "width": 18},
@@ -141,7 +141,7 @@ def _layout(tools: Tools) -> None:
 
 def _sheets(tools: Tools) -> None:
     _styled_table(tools)
-    tools["modify_xlsx"](
+    tools["EditSpreadsheet"](
         path="book.xlsx",
         ops=[
             {"op": "add_sheet", "name": "Scratch"},
@@ -156,7 +156,7 @@ def _sheets(tools: Tools) -> None:
 def _chart(kind: str) -> Callable[[Tools], None]:
     def build(tools: Tools) -> None:
         _styled_table(tools)
-        tools["modify_xlsx"](
+        tools["EditSpreadsheet"](
             path="book.xlsx",
             ops=[
                 {
@@ -176,7 +176,7 @@ def _chart(kind: str) -> Callable[[Tools], None]:
 
 
 def _rules(tools: Tools) -> None:
-    tools["write_xlsx_cells"](
+    tools["WriteCells"](
         path="book.xlsx",
         blocks=[
             {
@@ -191,7 +191,7 @@ def _rules(tools: Tools) -> None:
             }
         ],
     )
-    tools["modify_xlsx"](
+    tools["EditSpreadsheet"](
         path="book.xlsx",
         ops=[
             {"op": "conditional", "sheet": "Tasks", "range": "C2:C4", "rule": "color_scale"},

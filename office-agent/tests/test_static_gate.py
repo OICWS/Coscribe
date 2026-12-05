@@ -143,6 +143,8 @@ def test_decoding_and_running_text_is_flagged() -> None:
         ("Write", {"path": "run.bat", "content": "rd /s /q x"}, set(), True),
         ("Write", {"path": "Clean.PS1", "content": "x"}, set(), True),
         ("write_pptx", {"path": "deck.pptx", "content": "x"}, {"deck.pptx"}, True),
+        ("WriteDocument", {"path": "memo.docx", "content": "x"}, {"memo.docx"}, True),
+        ("write_docx", {"path": "memo.docx", "content": "x"}, {"memo.docx"}, True),
         (
             "CopyFile",
             {"source": "a", "destination": "b.potx", "overwrite": True},
@@ -298,3 +300,22 @@ def test_a_path_the_workspace_cannot_resolve_is_left_alone(
 
     assert static.written == set()
     assert not static.existed("~$deck2.pptx")
+
+
+async def test_the_reviewer_is_told_which_named_files_the_person_had(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks["MoveFile"] = "WRITE_LOCAL"
+    workspace = Path(session.workspace_root)
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "final.docx").write_text("signed", encoding="utf-8")
+    reviewer = _use_reviewer(session, _verdict("block"))
+    move = {"source": "draft.docx", "destination": "final.docx", "overwrite": True}
+
+    await _decide(session, "MoveFile", _Socket(True), args=move)
+    await _decide(session, "MoveFile", _Socket(True), args={**move, "destination": "v2.docx"})
+
+    first, second = (str(asked[-1].content) for asked in reviewer.flagged)
+    assert "(so possibly the user's own): final.docx." in first
+    assert "Not made by" not in second

@@ -42,9 +42,9 @@ test("the Simple activity robot finishes each gesture before using the latest ac
 
   const activities = [
     ["run_python_script", "Running commands"],
-    ["read_xlsx", "Reading"],
-    ["write_file", "Writing"],
-    ["edit_file", "Editing"],
+    ["ReadSpreadsheet", "Reading"],
+    ["Write", "Writing"],
+    ["Edit", "Editing"],
     ["web_search", "Searching"],
     ["browser_navigate", "Browsing"],
     ["remember", "Working"],

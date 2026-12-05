@@ -13,7 +13,7 @@ const call = (toolName: string, args: Record<string, unknown> = {}, extra: Parti
 
 describe("which messages a rewind would leave changes after", () => {
   it("marks every message before a call that wrote a file, and none after it", () => {
-    const items = [user(0), call("Read"), user(1), call("write_docx"), user(2), call("Grep")];
+    const items = [user(0), call("Read"), user(1), call("WriteDocument"), user(2), call("Grep")];
     expect([...messagesLeavingChanges(items)].sort()).toEqual([0, 1]);
   });
 
@@ -24,7 +24,7 @@ describe("which messages a rewind would leave changes after", () => {
   });
 
   it("ignores reads, the task list, failed calls and calls still waiting", () => {
-    const items = [user(0), call("read_xlsx"), call("task_create"), call("Write", {}, { isError: true, result: "x" }), call("Edit", {}, {})];
+    const items = [user(0), call("ReadSpreadsheet"), call("task_create"), call("Write", {}, { isError: true, result: "x" }), call("Edit", {}, {})];
     expect(messagesLeavingChanges(items).size).toBe(0);
   });
 });

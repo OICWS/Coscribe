@@ -1,7 +1,7 @@
 """The name a person reads for each built-in tool, kept apart from the id the model calls.
 
-The id (`read_xlsx`) stays fixed: providers cache the tool list, and saved workflows, approval
-rules and plugins name tools by it. The title ("ReadSpreadsheet") is what the workflow editor,
+Providers cache the tool list, and saved workflows, approval rules and plugins name tools by
+their id (`read_pdf`). The title ("ReadPdf") is what the workflow editor,
 the task panel and the permission pages show (`/api/tools`, and the UI's generated copy), and
 what a tool exported to another agent carries as its MCP `title`, so the app and a plugin built
 on the same engine name a tool alike.
@@ -18,6 +18,8 @@ checkpointed conversation, a recorded eval) asks `current_tool_name` first.
 """
 
 from __future__ import annotations
+
+import re
 
 TOOL_TITLES: dict[str, str] = {
     # Files and folders
@@ -36,24 +38,24 @@ TOOL_TITLES: dict[str, str] = {
     "request_folder_access": "RequestFolderAccess",
     "list_artifacts": "ListArtifacts",
     # Word
-    "read_docx": "ReadDocument",
-    "write_docx": "WriteDocument",
-    "insert_docx_text": "InsertDocumentText",
-    "replace_docx_text": "ReplaceDocumentText",
-    "delete_docx_text": "DeleteDocumentText",
-    "edit_docx_structure": "EditDocumentStructure",
-    "add_docx_chart": "AddDocumentChart",
-    "add_docx_image": "AddDocumentImage",
-    "embed_docx_file": "EmbedDocumentFile",
-    "read_docx_review": "ReadDocumentReview",
-    "edit_docx_review": "EditDocumentReview",
-    "accept_docx_tracked_changes": "AcceptTrackedChanges",
-    "reject_docx_tracked_changes": "RejectTrackedChanges",
+    "ReadDocument": "ReadDocument",
+    "WriteDocument": "WriteDocument",
+    "InsertDocumentText": "InsertDocumentText",
+    "ReplaceDocumentText": "ReplaceDocumentText",
+    "DeleteDocumentText": "DeleteDocumentText",
+    "EditDocumentStructure": "EditDocumentStructure",
+    "AddDocumentChart": "AddDocumentChart",
+    "AddDocumentImage": "AddDocumentImage",
+    "EmbedDocumentFile": "EmbedDocumentFile",
+    "ReadDocumentReview": "ReadDocumentReview",
+    "EditDocumentReview": "EditDocumentReview",
+    "AcceptTrackedChanges": "AcceptTrackedChanges",
+    "RejectTrackedChanges": "RejectTrackedChanges",
     # Excel
-    "read_xlsx": "ReadSpreadsheet",
-    "write_xlsx_cells": "WriteCells",
-    "modify_xlsx": "EditSpreadsheet",
-    "recalc_xlsx": "RecalculateSpreadsheet",
+    "ReadSpreadsheet": "ReadSpreadsheet",
+    "WriteCells": "WriteCells",
+    "EditSpreadsheet": "EditSpreadsheet",
+    "RecalculateSpreadsheet": "RecalculateSpreadsheet",
     # PDF
     "read_pdf": "ReadPdf",
     "search_pdf": "SearchPdf",
@@ -211,6 +213,23 @@ RENAMED: dict[str, str] = {
     "move_file": "MoveFile",
     "delete_file": "DeleteFile",
     "get_file_info": "FileInfo",
+    "read_docx": "ReadDocument",
+    "write_docx": "WriteDocument",
+    "insert_docx_text": "InsertDocumentText",
+    "replace_docx_text": "ReplaceDocumentText",
+    "delete_docx_text": "DeleteDocumentText",
+    "edit_docx_structure": "EditDocumentStructure",
+    "add_docx_chart": "AddDocumentChart",
+    "add_docx_image": "AddDocumentImage",
+    "embed_docx_file": "EmbedDocumentFile",
+    "read_docx_review": "ReadDocumentReview",
+    "edit_docx_review": "EditDocumentReview",
+    "accept_docx_tracked_changes": "AcceptTrackedChanges",
+    "reject_docx_tracked_changes": "RejectTrackedChanges",
+    "read_xlsx": "ReadSpreadsheet",
+    "write_xlsx_cells": "WriteCells",
+    "modify_xlsx": "EditSpreadsheet",
+    "recalc_xlsx": "RecalculateSpreadsheet",
 }
 
 
@@ -227,6 +246,21 @@ def former_tool_names(name: str) -> list[str]:
     """Every id that now stands for `name`, so a pattern written against an old id still
     matches the tool."""
     return [old for old in RENAMED if old != name and current_tool_name(old) == name]
+
+
+_SNAKE = re.compile(r"[a-z0-9_]+")
+
+
+def original_tool_id(name: str) -> str:
+    """The snake_case id a tool had before it was named like Claude Code's (decision 0063).
+
+    What reads a tool's kind from the shape of its id (`read_`, `search_`, `_docx_`) reads it
+    from this one: those rules were written for it, and it does not move when the tool does.
+    A tool never renamed is its own original."""
+    current = current_tool_name(name)
+    if _SNAKE.fullmatch(current):
+        return current
+    return next((old for old in former_tool_names(current) if _SNAKE.fullmatch(old)), current)
 
 
 # The words toolLabels.ts spells out too, so an id without a title reads alike in both.

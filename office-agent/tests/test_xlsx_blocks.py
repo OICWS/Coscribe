@@ -432,7 +432,7 @@ def _block_tools(root: Path) -> dict[str, Any]:
 def test_a_csv_is_copied_into_a_block_with_numbers_as_numbers(tmp_path: Path) -> None:
     (tmp_path / "data.csv").write_text("Region,Sales\nEast,1200\nWest,980.5\n", encoding="utf-8")
 
-    report = _block_tools(tmp_path)["write_xlsx_cells"](
+    report = _block_tools(tmp_path)["WriteCells"](
         path="out/book.xlsx", blocks=[{"sheet": "Data", "from_csv": "data.csv"}]
     )
 
@@ -449,9 +449,9 @@ def test_the_tools_stay_inside_the_workspace(tmp_path: Path) -> None:
     tools = _block_tools(tmp_path / "ws")
 
     with pytest.raises(Exception, match="outside|not allowed|workspace"):
-        tools["write_xlsx_cells"](path="../escape.xlsx", blocks=[{"sheet": "S", "rows": [[1]]}])
+        tools["WriteCells"](path="../escape.xlsx", blocks=[{"sheet": "S", "rows": [[1]]}])
     with pytest.raises(Exception, match="outside|not allowed|workspace"):
-        tools["write_xlsx_cells"](path="a.xlsx", blocks=[{"sheet": "S", "from_csv": "../x.csv"}])
+        tools["WriteCells"](path="a.xlsx", blocks=[{"sheet": "S", "from_csv": "../x.csv"}])
 
 
 def test_every_series_of_a_chart_gets_a_colour_so_none_is_drawn_invisibly(tmp_path: Path) -> None:
@@ -650,7 +650,7 @@ def test_a_pie_takes_the_callers_colours_slice_by_slice(tmp_path: Path) -> None:
 def test_a_csv_keeps_its_blank_lines_reads_gbk_and_never_runs_a_formula(tmp_path: Path) -> None:
     (tmp_path / "d.csv").write_bytes('区域,备注\n华东,=HYPERLINK("x")\n\n华南,1\n'.encode("gbk"))
 
-    _block_tools(tmp_path)["write_xlsx_cells"](
+    _block_tools(tmp_path)["WriteCells"](
         path="b.xlsx", blocks=[{"sheet": "S", "from_csv": "d.csv"}]
     )
 
@@ -663,7 +663,7 @@ def test_a_block_gives_rows_or_a_csv_not_both(tmp_path: Path) -> None:
     (tmp_path / "d.csv").write_text("a\n1\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="not both"):
-        _block_tools(tmp_path)["write_xlsx_cells"](
+        _block_tools(tmp_path)["WriteCells"](
             path="b.xlsx", blocks=[{"sheet": "S", "from_csv": "d.csv", "rows": [["a"]]}]
         )
 
@@ -1072,3 +1072,26 @@ def test_a_chart_over_numbers_written_as_text_makes_them_numbers(tmp_path: Path)
     assert [sheet[f"C{r}"].value for r in (2, 3)] == [0.2867, 0.05]
     assert [sheet[f"C{r}"].number_format for r in (2, 3)] == ["0.00%", "0%"]
     assert sheet["A2"].value == "A"
+
+
+def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -> None:
+    chart = {"op": "chart", "sheet": "Data", "kind": "column", "source": "A1:B4"}
+
+    close = modify_workbook(
+        _table(tmp_path / "close.xlsx"), [{**chart, "at": "E2"}, {**chart, "at": "E8"}]
+    )
+    apart = modify_workbook(
+        _table(tmp_path / "apart.xlsx"),
+        [{**chart, "at": "E2", "size": [16, 2]}, {**chart, "at": "E8"}],
+    )
+
+    tall = _table(tmp_path / "tall.xlsx")
+    book = load_workbook(tall)
+    for row in range(2, 8):
+        book["Data"].row_dimensions[row].height = 60
+    book.save(tall)
+    spaced = modify_workbook(tall, [{**chart, "at": "E2"}, {**chart, "at": "E8"}])
+
+    assert any("E2 and E8 overlap" in f for f in close["findings"])
+    assert not any("overlap" in f for f in spaced["findings"])
+    assert not any("overlap" in f for f in apart["findings"])

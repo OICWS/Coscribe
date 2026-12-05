@@ -9,7 +9,7 @@ import type {
   WorkflowInput,
   WorkflowStep,
 } from "../types/workflow";
-import { toolLabel } from "./toolLabels";
+import { originalToolId, toolLabel } from "./toolLabels";
 import { shortPlace, splitTemplate, wholeReference } from "./workflowLabels";
 
 // The simple view says what a step does in words a person would use: no tool names, no variable
@@ -295,15 +295,12 @@ export function plainDetail(
   }
 }
 
-// A file tool's id in Claude Code's style (decision 0063).
-const FILE_TOOL = /^(Read|Write|Edit|MultiEdit|Glob|Grep)$|(File|Document|Spreadsheet|Presentation|Pdf)/;
-
 /** What kind of thing a step is, in a word or two. */
 export function plainKind(step: WorkflowStep): string {
   switch (step.kind) {
     case "tool":
       if (step.tool.startsWith("browser_")) return "Website";
-      if (/(file|xlsx|docx|pptx|pdf)/.test(step.tool) || FILE_TOOL.test(step.tool)) return "File";
+      if (/(file|xlsx|docx|pptx|pdf)/.test(originalToolId(step.tool))) return "File";
       return "Action";
     case "script":
       return "Program";

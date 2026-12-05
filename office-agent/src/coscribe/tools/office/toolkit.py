@@ -42,7 +42,7 @@ class WorkspaceToolkit:
     def _check_editable(self, path: str) -> Path:
         """Like `_check_readable`, but resolved through the write-permitted
         scope -- the tracked-change tools edit an existing file in place, so
-        they need both: the file must already exist (unlike `write_docx`,
+        they need both: the file must already exist (unlike `WriteDocument`,
         these tools have nothing to write if it doesn't), and the location
         must be one the caller is allowed to write back to."""
         file_path = self._scope.resolve(path, write=True)

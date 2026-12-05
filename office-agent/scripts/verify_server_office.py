@@ -198,24 +198,24 @@ def main() -> None:
             )
 
             turns.call(
-                "write_xlsx_cells",
+                "WriteCells",
                 {
                     "path": "out.xlsx",
                     "blocks": [{"sheet": "S", "at": "A1", "rows": [["a", 1], ["b", 2]]}],
                 },
                 via_use_tool=True,
             )
-            read = turns.call("read_xlsx", {"path": "out.xlsx"})
+            read = turns.call("ReadSpreadsheet", {"path": "out.xlsx"})
             checks.append(
                 ("workbook written and read", "b" in json.dumps(read, ensure_ascii=False))
             )
 
-            read = turns.call("read_docx", {"path": "in.docx"})
+            read = turns.call("ReadDocument", {"path": "in.docx"})
             checks.append(
                 ("Word read", "A paragraph of text." in json.dumps(read, ensure_ascii=False))
             )
             turns.call(
-                "write_docx", {"path": "out.docx", "content": "# Title\n\n- one"}, via_use_tool=True
+                "WriteDocument", {"path": "out.docx", "content": "# Title\n\n- one"}, via_use_tool=True
             )
             checks.append(("Word written", (workspace / "out.docx").exists()))
 

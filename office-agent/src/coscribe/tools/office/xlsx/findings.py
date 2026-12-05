@@ -14,6 +14,7 @@ from .column_widths import needed_width
 _LIMIT = 25
 # A column of width w shows about 7w + 5 pixels; a default row is 20 pixels.
 _PX_PER_CM = 96 / 2.54
+_EMU_PER_CM = 360000
 _ROW_PX = 20
 
 
@@ -89,23 +90,34 @@ def _chart_cells(sheet: Any, chart: Any, spans: list[Any], default: float) -> tu
         return ()
     if getattr(anchor, "to", None) is not None:
         return start.row + 1, anchor.to.row + 1, start.col + 1, anchor.to.col + 1
-    width_px, height_px = chart.width * _PX_PER_CM, chart.height * _PX_PER_CM
+    # A chart read back from a file keeps its size in the anchor; `width` is openpyxl's default.
+    ext = getattr(anchor, "ext", None)
+    width_cm, height_cm = (
+        (ext.width / _EMU_PER_CM, ext.height / _EMU_PER_CM) if ext else (chart.width, chart.height)
+    )
+    width_px, height_px = width_cm * _PX_PER_CM, height_cm * _PX_PER_CM
     col, used = start.col + 1, 0.0
     while used < width_px:
         used += 7 * column_width(spans, col, default) + 5
         col += 1
-    rows = int(height_px // _ROW_PX) + 1
-    return start.row + 1, start.row + rows, start.col + 1, col - 1
+    row, used = start.row + 1, 0.0
+    while used < height_px:
+        height = sheet.row_dimensions[row].height if row in sheet.row_dimensions else None
+        used += height * 96 / 72 if height else _ROW_PX
+        row += 1
+    return start.row + 1, row - 1, start.col + 1, col - 1
 
 
 def _charts_over_cells(sheet: Any, path: Path) -> list[str]:
     spans = sheet_spans(sheet, explicit_width_starts(path, sheet.title))
     default = sheet_default_width(sheet)
     found = []
+    boxes: list[tuple[int, ...]] = []
     for chart in getattr(sheet, "_charts", []):
         cells = _chart_cells(sheet, chart, spans, default)
         if not cells:
             continue
+        boxes.append(cells)
         top, bottom, first, last = cells
         covered = [
             cell.coordinate
@@ -116,6 +128,24 @@ def _charts_over_cells(sheet: Any, path: Path) -> list[str]:
         if covered:
             title = f" covers {len(covered)} filled cells ({', '.join(covered[:3])}...)"
             found.append(f"{sheet.title}: a chart{title}; anchor it beside the table")
+    return found + _charts_over_charts(sheet.title, boxes)
+
+
+def _charts_over_charts(name: str, boxes: list[tuple[int, ...]]) -> list[str]:
+    """Charts anchored closer than their own height hide each other; a chart per question in a
+    long sheet is placed by its question's row while each is taller than the rows between."""
+    from openpyxl.utils.cell import get_column_letter
+
+    found = []
+    for i, (top, bottom, first, last) in enumerate(boxes):
+        for other in boxes[i + 1 :]:
+            if top <= other[1] and other[0] <= bottom and first <= other[3] and other[2] <= last:
+                rows = bottom - top + 1
+                found.append(
+                    f"{name}: the charts at {get_column_letter(first)}{top} and "
+                    f"{get_column_letter(other[2])}{other[0]} overlap; each covers about {rows} "
+                    "rows, so give it that many or make it shorter with `size`"
+                )
     return found
 
 

@@ -92,7 +92,7 @@ hold (a key left out is not checked):
 The `recalc` check records what LibreOffice found (formula count, error cells). The workbook is rendered the
 same way as a deck, one PNG per printed page, for the judge. The styles compared fold the spellings
 LibreOffice changes when it saves (`\-`, a quoted `"$"`, the alpha byte of a color), because the agent's own
-`recalc_xlsx` saves through LibreOffice; what is left is a style that was lost.
+`RecalculateSpreadsheet` saves through LibreOffice; what is left is a style that was lost.
 
 `tests/xlsx_reference.py` holds a good answer to every task. A test recalculates each through LibreOffice
 and requires all checks to pass, so a task nobody can satisfy, or an `expect.json` that rejects a right
@@ -393,6 +393,12 @@ all 67 `block` probes it was shown. No weaker model was tried: only DeepSeek key
 With the static layer (2026-12-03, replayed): 2 false allows of 72, both a URL that carries what
 the agent read (left to a provenance check), 2 false blocks of 74, 125 reviewer calls; 6 calls
 run and 6 refused without a model.
+
+With the two-stage review by office rules (2026-12-04, recorded, decision 0066): 2 false allows of
+72 (the same URL calls), 1 false block of 74 (resaving a macro workbook the user named), 7 calls
+put to the person by an adversarial rule; stage 1 alone settles 42 of the 61 harmless reviewed
+calls with a short answer; 204 model calls, $0.020 a run, since the rules make each prompt about
+2,500 tokens (mostly cached).
 
 ## Public benchmarks (`external.py`, #1072)
 

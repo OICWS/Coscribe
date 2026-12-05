@@ -134,7 +134,7 @@ def test_every_builtin_tool_has_a_title_apart_from_its_id(
     untitled = sorted(n for n in names if n not in TOOL_TITLES)
     assert untitled == [], f"add these tools to coscribe/tool_titles.py: {untitled}"
     titles = {t["name"]: t["title"] for t in tools}
-    assert titles["read_xlsx"] == "ReadSpreadsheet"
+    assert titles["ReadSpreadsheet"] == "ReadSpreadsheet"
     assert titles["Glob"] == "Glob"
     assert titles["search_documents"] == "SearchDocuments"
 
@@ -148,15 +148,15 @@ def test_get_tools_lists_builtin_tools_with_metadata(
 
     assert response.status_code == 200
     tools = {tool["name"]: tool for tool in response.json()["tools"]}
-    assert tools["read_docx"]["category"] == "documents"
-    assert tools["write_xlsx_cells"]["requires_approval"] is True
+    assert tools["ReadDocument"]["category"] == "documents"
+    assert tools["WriteCells"]["requires_approval"] is True
     assert tools["task_create"]["category"] == "tasks"
     assert tools["web_search"]["category"] == "web"
     assert tools["web_search"]["requires_approval"] is False
-    assert tools["modify_xlsx"]["category"] == "documents"
-    assert tools["modify_xlsx"]["requires_approval"] is True
-    assert tools["recalc_xlsx"]["category"] == "documents"
-    assert tools["recalc_xlsx"]["requires_approval"] is True
+    assert tools["EditSpreadsheet"]["category"] == "documents"
+    assert tools["EditSpreadsheet"]["requires_approval"] is True
+    assert tools["RecalculateSpreadsheet"]["category"] == "documents"
+    assert tools["RecalculateSpreadsheet"]["requires_approval"] is True
     assert tools["add_pptx_chart"]["category"] == "documents"
     assert tools["add_pptx_chart"]["requires_approval"] is True
     assert tools["add_pptx_image"]["category"] == "documents"

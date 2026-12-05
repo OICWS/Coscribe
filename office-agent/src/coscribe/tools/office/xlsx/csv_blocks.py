@@ -1,4 +1,4 @@
-"""`write_xlsx_cells`' `from_csv`: a CSV file of the workspace copied into a block, so a large
+"""`WriteCells`' `from_csv`: a CSV file of the workspace copied into a block, so a large
 table is never retyped by the model."""
 
 from __future__ import annotations

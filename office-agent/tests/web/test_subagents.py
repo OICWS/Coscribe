@@ -87,7 +87,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     the tools with category=="documents" and requires_approval==False,
     plus the read-only file tools (a reviewer that can't list the folder
     guesses file names and "reviews" files that don't exist) --
-    read_docx/read_pdf/search_documents/search_pdf/read_xlsx/read_pptx/render_pptx_preview/
+    ReadDocument/read_pdf/search_documents/search_pdf/ReadSpreadsheet/read_pptx/render_pptx_preview/
     list_pptx_shapes/list_pptx_shape_types/list_pptx_transition_types/
     list_pptx_animation_types/list_pptx_icons/read_pptx_design/read_pptx_theme_colors/
     read_pptx_xml/check_pptx_delivery/measure_picture today. This is the contract that
@@ -115,6 +115,9 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "FileInfo",
         "Glob",
         "Read",
+        "ReadDocument",
+        "ReadDocumentReview",
+        "ReadSpreadsheet",
         "check_pptx_delivery",
         "list_pptx_animation_types",
         "list_pptx_icons",
@@ -122,14 +125,11 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "list_pptx_shapes",
         "list_pptx_transition_types",
         "measure_picture",
-        "read_docx",
-        "read_docx_review",
         "read_pdf",
         "read_pptx",
         "read_pptx_design",
         "read_pptx_theme_colors",
         "read_pptx_xml",
-        "read_xlsx",
         "render_pptx_preview",
         "search_documents",
         "search_pdf",
@@ -342,6 +342,8 @@ def test_a_background_sub_agent_is_reviewed_against_its_task_and_reports_back_lg
         system = str(messages[0].content) if messages[0].type == "system" else ""
         last = messages[-1]
         if "You review one action" in system:
+            if "Stage 1." in str(last.content):
+                return AIMessage(content="<block>yes</block>")
             reviews.append(str(last.content))
             return _verdict("allow", "the delegated task asks for this note")
         if "delegated to you by another assistant" in system:

@@ -1,6 +1,6 @@
-delete_docx_text
+DeleteDocumentText
 found through search_tools
 WRITE_LOCAL | documents
 parameters: author?:string, context_after?:string, context_before?:string, ignore_case?:boolean, path:string, text:string, track_changes?:boolean
 parameter schema: 954 chars, sha256 b79ee54c1b
-description: 701 chars, sha256 881c546c7c
+description: 704 chars, sha256 1ae0df98c0

@@ -693,13 +693,13 @@ def test_read_file_on_an_office_file_points_to_the_right_reader(tmp_path: Path) 
     (tmp_path / "report.docx").write_bytes(b"PK\x03\x04\x91\x92 not utf-8")
     tools = _tools_by_name(tmp_path)
 
-    with pytest.raises(ValueError, match="read_docx"):
+    with pytest.raises(ValueError, match="ReadDocument"):
         tools["Read"](path="report.docx", tail=60)
 
 
 def test_read_file_reads_a_gbk_csv_and_says_which_encoding(tmp_path: Path) -> None:
     """Chinese-locale Excel saves "CSV (逗号分隔)" as GBK; Read used to
-    call it "not a text file" and point at read_docx/read_xlsx."""
+    call it "not a text file" and point at ReadDocument/ReadSpreadsheet."""
     gbk = "客户编号,客户名称\r\nC001,瑞精机电有限公司\r\n".encode("gbk")
     (tmp_path / "客户.csv").write_bytes(gbk)
     tools = _tools_by_name(tmp_path)

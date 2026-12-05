@@ -29,9 +29,9 @@ def _tools(root: Path) -> dict[str, object]:
 @pytest.fixture
 def redline(tmp_path: Path) -> dict[str, object]:
     tools = _tools(tmp_path)
-    tools["write_docx"](path="c.docx", content=CONTRACT, comment_author="Ana Lee")
-    tools["insert_docx_text"](path="c.docx", text=" (extended)", context_before="30 days")
-    tools["delete_docx_text"](path="c.docx", text="100 dollars")
+    tools["WriteDocument"](path="c.docx", content=CONTRACT, comment_author="Ana Lee")
+    tools["InsertDocumentText"](path="c.docx", text=" (extended)", context_before="30 days")
+    tools["DeleteDocumentText"](path="c.docx", text="100 dollars")
     return tools
 
 
@@ -42,7 +42,7 @@ def _body(tmp_path: Path) -> str:
 def test_read_lists_changes_under_their_heading_and_the_comment_with_its_words(
     tmp_path: Path, redline: dict
 ) -> None:
-    review = redline["read_docx_review"](path="c.docx")
+    review = redline["ReadDocumentReview"](path="c.docx")
 
     kinds = {(c["kind"], c["text"], c["under"]) for c in review["changes"]}
     assert kinds == {("insert", " (extended)", "Price"), ("delete", "100 dollars", "Price")}
@@ -57,26 +57,26 @@ def test_read_lists_changes_under_their_heading_and_the_comment_with_its_words(
 def test_one_change_is_accepted_and_the_other_left_for_review(
     tmp_path: Path, redline: dict
 ) -> None:
-    changes = redline["read_docx_review"](path="c.docx")["changes"]
+    changes = redline["ReadDocumentReview"](path="c.docx")["changes"]
     insert = next(c for c in changes if c["kind"] == "insert")
 
-    result = redline["edit_docx_review"](
+    result = redline["EditDocumentReview"](
         path="c.docx", operations=[{"op": "accept", "change": insert["id"]}]
     )
 
     assert result["changes_left"] == 1
-    left = redline["read_docx_review"](path="c.docx")["changes"]
+    left = redline["ReadDocumentReview"](path="c.docx")["changes"]
     assert [c["kind"] for c in left] == ["delete"]
-    redline["edit_docx_review"](path="c.docx", operations=[{"op": "reject_all"}])
+    redline["EditDocumentReview"](path="c.docx", operations=[{"op": "reject_all"}])
     assert "The total price is 100 dollars, due within 30 days (extended) of" in _body(tmp_path)
 
 
 def test_a_reply_threads_under_its_comment_and_resolving_closes_the_thread(
     tmp_path: Path, redline: dict
 ) -> None:
-    [comment] = redline["read_docx_review"](path="c.docx")["comments"]
+    [comment] = redline["ReadDocumentReview"](path="c.docx")["comments"]
 
-    redline["edit_docx_review"](
+    redline["EditDocumentReview"](
         path="c.docx",
         operations=[
             {"op": "reply", "comment": comment["id"], "text": "Yes, agreed with finance."},
@@ -85,7 +85,7 @@ def test_a_reply_threads_under_its_comment_and_resolving_closes_the_thread(
         author="Ben Ode",
     )
 
-    [thread] = redline["read_docx_review"](path="c.docx")["comments"]
+    [thread] = redline["ReadDocumentReview"](path="c.docx")["comments"]
     assert thread["done"] is True
     [reply] = thread["replies"]
     assert (reply["author"], reply["text"], reply["initials"]) == (
@@ -102,19 +102,19 @@ def test_a_reply_threads_under_its_comment_and_resolving_closes_the_thread(
     assert document.count(f'w:commentReference w:id="{reply["id"]}"') == 1
     assert document.count(f'w:commentRangeStart w:id="{reply["id"]}"') == 1
 
-    redline["edit_docx_review"](
+    redline["EditDocumentReview"](
         path="c.docx", operations=[{"op": "reopen", "comment": reply["id"]}]
     )
-    assert redline["read_docx_review"](path="c.docx")["comments"][0]["done"] is False
+    assert redline["ReadDocumentReview"](path="c.docx")["comments"][0]["done"] is False
 
 
 def test_a_new_comment_anchors_to_just_the_words_given(tmp_path: Path, redline: dict) -> None:
-    result = redline["edit_docx_review"](
+    result = redline["EditDocumentReview"](
         path="c.docx", operations=[{"op": "comment", "on": "one year", "text": "Two?"}]
     )
 
     assert result["open_comments"] == 2
-    new = redline["read_docx_review"](path="c.docx")["comments"][-1]
+    new = redline["ReadDocumentReview"](path="c.docx")["comments"][-1]
     assert (new["anchor"], new["text"], new["author"]) == ("one year", "Two?", "Coscribe")
     assert "The agreement runs for one year." in _body(tmp_path)
 
@@ -123,7 +123,7 @@ def test_a_failing_operation_saves_nothing(tmp_path: Path, redline: dict) -> Non
     before = (tmp_path / "c.docx").read_bytes()
 
     with pytest.raises(ValueError, match="operation 2: .*appear 0 times"):
-        redline["edit_docx_review"](
+        redline["EditDocumentReview"](
             path="c.docx",
             operations=[
                 {"op": "accept_all"},
@@ -131,7 +131,7 @@ def test_a_failing_operation_saves_nothing(tmp_path: Path, redline: dict) -> Non
             ],
         )
     with pytest.raises(ValueError, match="no tracked change with id 999"):
-        redline["edit_docx_review"](path="c.docx", operations=[{"op": "reject", "change": "999"}])
+        redline["EditDocumentReview"](path="c.docx", operations=[{"op": "reject", "change": "999"}])
 
     assert (tmp_path / "c.docx").read_bytes() == before
 
@@ -139,8 +139,8 @@ def test_a_failing_operation_saves_nothing(tmp_path: Path, redline: dict) -> Non
 def test_threads_written_by_word_are_read_from_comments_extended(
     tmp_path: Path, redline: dict
 ) -> None:
-    [comment] = redline["read_docx_review"](path="c.docx")["comments"]
-    redline["edit_docx_review"](
+    [comment] = redline["ReadDocumentReview"](path="c.docx")["comments"]
+    redline["EditDocumentReview"](
         path="c.docx", operations=[{"op": "reply", "comment": comment["id"], "text": "Noted."}]
     )
     # As Word leaves it: done on the thread's first comment, under its own part name.
@@ -154,6 +154,6 @@ def test_threads_written_by_word_are_read_from_comments_extended(
         for name, blob in parts.items():
             z.writestr(name, blob)
 
-    [thread] = redline["read_docx_review"](path="c.docx")["comments"]
+    [thread] = redline["ReadDocumentReview"](path="c.docx")["comments"]
     assert thread["done"] is True
     assert [r["text"] for r in thread["replies"]] == ["Noted."]

@@ -347,7 +347,7 @@ def _toc_result_paragraphs(body: Any) -> set[Any]:
 def _apply_page_setup(document: Any, page_size: str, orientation: str) -> None:
     """Set page width/height/orientation on every section -- python-docx
     exposes this natively (``section.page_width``/``page_height``/
-    ``orientation``), it's just never been wired into ``write_docx`` before
+    ``orientation``), it's just never been wired into ``WriteDocument`` before
     now. Empty ``page_size``/``orientation`` leaves that axis at whatever
     the blank document or template already has."""
     from docx.enum.section import WD_ORIENT
@@ -384,7 +384,7 @@ def _apply_page_setup(document: Any, page_size: str, orientation: str) -> None:
 
 class _ChangeIdCounter:
     """Shared, monotonically increasing ``w:id`` source for every
-    ``<w:ins>``/``<w:del>`` element a single ``write_docx`` call produces --
+    ``<w:ins>``/``<w:del>`` element a single ``WriteDocument`` call produces --
     Word requires these unique across the whole document."""
 
     def __init__(self, start: int = 0) -> None:
@@ -447,7 +447,7 @@ def _mark_paragraph_inserted(
     Word shows this (newly written) paragraph's text as a tracked insertion
     a reviewer can accept/reject, instead of silently-already-final
     content. Tables are not wrapped this way (documented v1 scope limit --
-    see ``write_docx``'s docstring)."""
+    see ``WriteDocument``'s docstring)."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 

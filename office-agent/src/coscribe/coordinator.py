@@ -93,10 +93,10 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "react_to_message",
         "web_search",
         "read_web_page",
-        "read_docx",
+        "ReadDocument",
         "read_pdf",
         "read_pptx",
-        "read_xlsx",
+        "ReadSpreadsheet",
         "draft_workflow",
         "revise_workflow",
         "test_workflow",
@@ -141,30 +141,30 @@ outright; MoveFile handles a whole directory but never merges into or \
 replaces an existing one) -- reach for run_python_script instead for a \
 whole-directory delete/copy. CopyFile, unlike Read/Write/ \
 Edit, works on binary files too (images, pdfs, anything), since it \
-copies bytes rather than decoding/encoding UTF-8 text. Use read_docx/write_docx and \
+copies bytes rather than decoding/encoding UTF-8 text. Use ReadDocument/WriteDocument and \
 read_pdf/write_pdf for Word and PDF files -- both writers take the same \
 lightweight markdown subset (# / ## / ### headings, - or * bullets, 1. \
 numbered items, and | cell | cell | table rows; plain lines become \
-paragraphs), and read_docx renders a document back into that same shape. \
+paragraphs), and ReadDocument renders a document back into that same shape. \
 A PDF can't be edited in place: read it, produce the modified full \
 text, and write it back with overwrite=True. An existing Word file is \
-different -- write_docx would regenerate it and lose anything the markdown \
+different -- WriteDocument would regenerate it and lose anything the markdown \
 subset can't express (headers, images, styles), so change one with \
-insert_docx_text/replace_docx_text/delete_docx_text (reviewable tracked \
-changes by default) and put a chart or picture in with add_docx_chart \
+InsertDocumentText/ReplaceDocumentText/DeleteDocumentText (reviewable tracked \
+changes by default) and put a chart or picture in with AddDocumentChart \
 (native, editable, from a pipe-table; no plotting library needed) or \
-add_docx_image -- call those after write_docx, since writing the file \
+AddDocumentImage -- call those after WriteDocument, since writing the file \
 again discards them. The readers take only .docx/.xlsx/.pptx: for an old .doc/.xls/.ppt, \
 convert_office_file it first (it also exports Word/Excel/PowerPoint files \
 as PDF). For a specific term inside one or more \
 PDFs, use search_pdf instead of read_pdf on the whole document -- it \
 returns matching page numbers without spending context on pages you don't \
-need. Excel: read with read_xlsx; build or change a workbook with \
-write_xlsx_cells (blocks of cells with their formulas and styles, a whole \
-table or workbook per call) and modify_xlsx (charts, layout, rules, print \
+need. Excel: read with ReadSpreadsheet; build or change a workbook with \
+WriteCells (blocks of cells with their formulas and styles, a whole \
+table or workbook per call) and EditSpreadsheet (charts, layout, rules, print \
 setup), after loading the "Excel Spreadsheets" skill. A chart of data \
 that lives in a workbook goes into that workbook as a native chart from \
-modify_xlsx, never a picture drawn in a script. Analysis over large \
+EditSpreadsheet, never a picture drawn in a script. Analysis over large \
 or messy data (groupby, pivots, joins) goes through run_python_script, \
 whose environment has pandas and openpyxl; its results go into the \
 workbook as formulas through those two tools. \

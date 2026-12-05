@@ -11,7 +11,7 @@ for "a file to send, print or submit" is not a reason to write .docx.
 - A Doc: documents, reports, proposals, plans, specs, guides, letters, resumes, manuals, notes
   to keep. The person did not name a format, or named only what they will do with it.
 - Chat, no file: a question, or a short comparison or summary.
-- A Word file (`write_docx`, "Word Documents" skill): the person says Word or .docx, gives a
+- A Word file (`WriteDocument`, "Word Documents" skill): the person says Word or .docx, gives a
   .docx to change or use as a template, or wants tracked changes.
 
 ## The file

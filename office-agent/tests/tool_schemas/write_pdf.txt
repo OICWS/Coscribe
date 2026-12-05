@@ -3,4 +3,4 @@ found through search_tools
 WRITE_LOCAL | documents
 parameters: content:string, overwrite?:boolean, path:string
 parameter schema: 382 chars, sha256 df6bf35bba
-description: 358 chars, sha256 468c6374f7
+description: 361 chars, sha256 1981abc166

@@ -204,13 +204,13 @@ def test_searching_a_tools_exact_name_brings_it_back_first_and_only_it_in_full()
 
 def test_a_tool_named_like_a_word_does_not_crowd_out_the_others() -> None:
     # "spreadsheet" also searches for "xlsx"; an exact name in the score raised the floor
-    # above what write_xlsx_cells scores on that word.
+    # above what WriteCells scores on that word.
     tools = [
         _FakeTool("spreadsheet", "A spreadsheet connector."),
-        _FakeTool("write_xlsx_cells", "Write cells to an xlsx workbook."),
+        _FakeTool("WriteCells", "Write cells to an xlsx workbook."),
     ]
     names = [m["name"] for m in json.loads(build_search_tools_tool(tools)("spreadsheet"))]
-    assert names == ["spreadsheet", "write_xlsx_cells"]
+    assert names == ["spreadsheet", "WriteCells"]
 
 
 def test_equal_scores_go_to_the_shorter_name() -> None:
@@ -665,7 +665,7 @@ async def test_deepseek_binds_every_built_in_tool_from_the_first_request(
     uncached -- 22-56% of a long task's cost."""
     tools = await _first_request_tools(tmp_path, monkeypatch, "deepseek:deepseek-flash", [])
 
-    assert {"write_pptx", "add_pptx_chart", "run_python_script", "write_docx"} <= set(tools)
+    assert {"write_pptx", "add_pptx_chart", "run_python_script", "WriteDocument"} <= set(tools)
     assert SEARCH_TOOLS_NAME not in tools
 
 

@@ -26,7 +26,7 @@ SCRIPT_SECTION = """\
 ## A new document
 
 Write a new document whole in one `run_python_script` with python-docx, then check it with
-`read_docx` and `review_work`; if it looks crowded or plain, fix it and run the script again.
+`ReadDocument` and `review_work`; if it looks crowded or plain, fix it and run the script again.
 
 - Styles before text: the Normal font and size once (for Chinese also the East Asian font), line
   and paragraph spacing; Title, Heading 1 and Heading 2 defined and used for every heading.
@@ -36,7 +36,7 @@ Write a new document whole in one `run_python_script` with python-docx, then che
 - Tables: header row shaded and bold, numbers right-aligned with thousands separators, column
   widths set, a total row bold.
 - Lists in the List Bullet / List Number styles; one accent colour; black body text.
-- Charts: a native chart with `add_docx_chart` after the script, or a picture.
+- Charts: a native chart with `AddDocumentChart` after the script, or a picture.
 - Every figure and date exactly as in the sources; add nothing that is not in them.
 
 """

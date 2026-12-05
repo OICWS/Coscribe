@@ -32,7 +32,7 @@ from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor, tool_metadata
-from ..tool_titles import current_tool_name
+from ..tool_titles import original_tool_id
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
@@ -102,7 +102,6 @@ _NOT_FOR_SUBAGENTS = frozenset(
 # finds itself running and takes the task as someone else's, its to-do
 # list would fill the parent's, and a wake it set would resume the parent.
 _PARENT_ONLY_CATEGORIES = frozenset({"subagent_tasks", "selfwake", "tasks"})
-
 
 
 def for_subagents(tool: Callable[..., Any] | BaseTool) -> bool:
@@ -569,13 +568,13 @@ def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
 # What the work observed: script output and what was read or searched.
 # Bookkeeping tools (tasks, tool search, skills) show nothing about the data.
 _EVIDENCE_EXCLUDED = frozenset({"search_tools", "use_tool", "read_skill_file"})
-_EVIDENCE_EXTRA = frozenset({"Glob", "Grep", "Read", "FileInfo", "web_search", "read_web_page"})
+_EVIDENCE_EXTRA = frozenset({"list_files", "get_file_info", "web_search", "read_web_page"})
 _EVIDENCE_CHARS = 24_000
 _EVIDENCE_MIN_ENTRY_CHARS = 300
 
 
 def _is_evidence(name: str) -> bool:
-    name = current_tool_name(name)
+    name = original_tool_id(name)
     if name in _EVIDENCE_EXCLUDED:
         return False
     return name in _EVIDENCE_EXTRA or name.startswith(("read_", "search_", "run_"))

@@ -9,6 +9,7 @@ from coscribe.tool_titles import (
     TOOL_TITLES,
     current_tool_name,
     former_tool_names,
+    original_tool_id,
     tool_title,
 )
 
@@ -25,9 +26,11 @@ def _generator():
 
 def test_the_checked_in_ui_titles_match_the_table() -> None:
     generator = _generator()
-    assert generator.OUTPUT.read_text(encoding="utf-8") == generator.render(), (
-        f"{generator.OUTPUT.name} is out of date; run `{generator.REGENERATE}` from office-agent/"
-    )
+    for output, text in ((generator.OUTPUT, generator.render()),
+                         (generator.ORIGINS, generator.render_origins())):  # fmt: skip
+        assert output.read_text(encoding="utf-8") == text, (
+            f"{output.name} is out of date; run `{generator.REGENERATE}` from office-agent/"
+        )
 
 
 def test_a_title_is_one_pascal_case_word() -> None:
@@ -51,21 +54,47 @@ def test_an_unknown_tool_is_spelled_out_from_its_id() -> None:
 
 
 def test_an_old_id_stands_for_the_tool_it_was_renamed_to(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "read_xlsx")
+    monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "read_pdf")
     monkeypatch.setitem(tool_titles.RENAMED, "sheet_reader", "read_sheet")
     monkeypatch.setitem(tool_titles.RENAMED, "loop_a", "loop_b")
     monkeypatch.setitem(tool_titles.RENAMED, "loop_b", "loop_a")
 
-    assert current_tool_name("sheet_reader") == "read_xlsx", "a renamed id follows every rename"
-    assert current_tool_name("read_xlsx") == "read_xlsx"
+    assert current_tool_name("sheet_reader") == "read_pdf", "a renamed id follows every rename"
+    assert current_tool_name("read_pdf") == "read_pdf"
     assert current_tool_name("gmail_search") == "gmail_search"
     assert current_tool_name("loop_a") in {"loop_a", "loop_b"}, "a mistaken cycle ends"
-    assert sorted(former_tool_names("read_xlsx")) == ["read_sheet", "sheet_reader"]
-    assert former_tool_names("read_docx") == []
-    assert tool_title("sheet_reader") == "ReadSpreadsheet"
+    assert sorted(former_tool_names("read_pdf")) == ["read_sheet", "sheet_reader"]
+    assert former_tool_names("gmail_search") == []
+    assert tool_title("sheet_reader") == "ReadPdf"
 
 
 def test_the_ui_titles_carry_old_ids_too(monkeypatch: pytest.MonkeyPatch) -> None:
     generator = _generator()
     monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "read_xlsx")
     assert '"read_sheet": "ReadSpreadsheet"' in generator.render()
+
+
+def test_a_tool_keeps_the_snake_case_id_its_kind_is_read_from(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(tool_titles.RENAMED, "read_xlsx", "ReadSpreadsheet")
+    monkeypatch.setitem(tool_titles.RENAMED, "ReadSheet", "ReadSpreadsheet")
+
+    assert original_tool_id("ReadSpreadsheet") == "read_xlsx"
+    assert original_tool_id("ReadSheet") == "read_xlsx", "an id between renames finds it too"
+    assert original_tool_id("read_xlsx") == "read_xlsx"
+    assert original_tool_id("Grep") == "search_files"
+    assert original_tool_id("gmail_search") == "gmail_search"
+    assert '"ReadSpreadsheet": "read_xlsx"' in _generator().render_origins()
+
+
+def test_the_evidence_log_reads_a_renamed_tool_by_its_original_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from coscribe.runtime_lg.subagents import _is_evidence
+
+    monkeypatch.setitem(tool_titles.RENAMED, "run_python_script", "RunPython")
+    monkeypatch.setitem(tool_titles.RENAMED, "read_web_page", "WebFetch")
+
+    assert _is_evidence("RunPython") and _is_evidence("WebFetch") and _is_evidence("Glob")
+    assert not _is_evidence("Write")

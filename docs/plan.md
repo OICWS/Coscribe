@@ -124,8 +124,12 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
   The ids move to those names too (decision 0063, #1207): an old id keeps working through
   `RENAMED` (shipped). Renamed so far: the file tools (`Glob`, `Grep`, `Read`, `Write`, `Edit`,
-  `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`). Next for #1207, one PR each:
-  rename the other families (Word, Excel, PowerPoint, PDF, then the rest); permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`), the Word tools (`ReadDocument`,
+  `WriteDocument`, `ReplaceDocumentText` and the rest) and the Excel tools (`ReadSpreadsheet`,
+  `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`). Next for #1207, one PR each:
+  rename the other families (PowerPoint, PDF, then the rest; a tool's kind is read from
+  its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED` rows);
+  permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
@@ -151,7 +155,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   leaves, and adversarial rules. Measured by `office-agent/evals/approvals/` (baseline: 5 false
   allows of 72, all on calls the reviewer never sees; 2 false blocks of 74). Step 1, the static
   layer (decision 0065), leaves 2 false allows (data in a URL) and 125 reviewer calls of 134;
-  next the two-stage review with office rules, then provenance.
+  step 2, the two-stage review by office rules (decision 0066), takes false blocks to 1 and puts
+  7 adversarial calls to the person. Next: provenance on data that leaves, and checking what a
+  sub-agent is handed and what it reports back.
 
 - **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal
   and SpreadsheetBench Verified (`docs/log/2026-11-25-external-benchmarks.md`). OfficeVal: 93
@@ -164,9 +170,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   The README shows the current scores from `docs/scores/scores.toml`; a new score goes there first
   (`docs/log/2026-12-03-readme-scores.md`). Open: DocOps beyond the 10-task trial.
   Open from the dev tasks:
-  - Excel pie of pie: `modify_xlsx` draws one (086 had two separate pies)
+  - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
-  - Excel check boxes: `modify_xlsx` adds real ones linked to cells (082 had none)
+  - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
   - PDF page labels: `modify_pdf` renumbers them and copies the header onto an inserted page; on
     017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
@@ -198,7 +204,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     wants the same font family; matching the document's font needs a PDF library we do not ship.
   - Boxes to tick with the ticked items listed beside them: the `checkboxes` op's `list` writes
     the list from the labels themselves; 082 0.5 to 0.8-0.88 (`docs/log/2026-12-01-xlsx-ticked-list.md`).
-  - New figures for a row a sheet already has: `read_xlsx` says they go into that row, not a row a
+  - New figures for a row a sheet already has: `ReadSpreadsheet` says they go into that row, not a row a
     script inserts (091 0 to 0.91) (`docs/log/2026-11-30-xlsx-existing-rows.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
@@ -342,7 +348,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   the fresh-session samples found no wrong turn without it.
 - **Structure leftovers** (closing report `docs/metrics/2026-10-19-structure-period-close.md`): the
   office formats' layers contract still ignores 3 imports (the pptx engine); golden files next for
-  pptx templates and SmartArt edits, audio and CJK text, then `pdf` and `recalc_xlsx`; the layout
+  pptx templates and SmartArt edits, audio and CJK text, then `pdf` and `RecalculateSpreadsheet`; the layout
   of the Word open tasks 09 and 10.
 - **PowerPoint, only when a real case asks:** checking names (people, companies) against the
   sources, not only numbers; lifting a slide back to SVG; a group's own rotate and scale.

@@ -171,7 +171,7 @@ class FileToolkit:
         if decoded is None:
             raise ValueError(
                 f"{path} is not a text file, so Read can't show it. "
-                "Use read_docx, read_xlsx, read_pptx or read_pdf for an Office/PDF file."
+                "Use ReadDocument, ReadSpreadsheet, read_pptx or read_pdf for an Office/PDF file."
             )
         content, encoding = decoded
         note = "" if encoding == "utf-8" else _legacy_encoding_note(path)

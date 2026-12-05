@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from ..tool_titles import former_tool_names
 from ..tools import (
     DocumentToolkit,
     PresentationToolkit,
@@ -35,6 +36,12 @@ PREVIEWABLE_TOOLKITS_BY_EXTENSION: dict[str, type[Any]] = {
     ".xlsm": SpreadsheetToolkit,
     ".xltx": SpreadsheetToolkit,
 }
+
+
+def _toolkit_method(toolkit_cls: type, tool_name_: str) -> str | None:
+    """The toolkit method behind a tool: it keeps the tool's old id as its name (decision 0063)."""
+    names = (tool_name_, *former_tool_names(tool_name_))
+    return next((n for n in names if not n.startswith("_") and hasattr(toolkit_cls, n)), None)
 
 
 async def build_document_edit_preview(
@@ -71,7 +78,7 @@ async def build_document_edit_preview(
     tool across all three formats with zero maintenance here, and
     naturally excludes a pure-create tool like `fill_pptx_template`
     (no existing file to diff against) without needing a denylist --
-    `write_pptx`/`write_docx`/`write_xlsx` *do* get previewed when
+    `write_pptx`/`WriteDocument`/`write_xlsx` *do* get previewed when
     they're actually overwriting something that already exists,
     which is exactly the case worth previewing.
 
@@ -87,7 +94,8 @@ async def build_document_edit_preview(
     toolkit_cls = PREVIEWABLE_TOOLKITS_BY_EXTENSION.get(Path(path_arg.lower()).suffix)
     if toolkit_cls is None:
         return None, None
-    if tool_name_.startswith("_") or not hasattr(toolkit_cls, tool_name_):
+    method_name = _toolkit_method(toolkit_cls, tool_name_)
+    if method_name is None:
         return None, None
     try:
         real_scope = WorkspaceScope(
@@ -114,7 +122,7 @@ async def build_document_edit_preview(
         preview_path = Path(tmp_dir) / real_path.name
         shutil.copyfile(real_path, preview_path)
         preview_toolkit = toolkit_cls(tmp_dir)
-        method = getattr(preview_toolkit, tool_name_)
+        method = getattr(preview_toolkit, method_name)
         dry_run_args = {**args, "path": preview_path.name}
         try:
             await asyncio.to_thread(lambda: method(**dry_run_args))
