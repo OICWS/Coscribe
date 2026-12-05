@@ -41,7 +41,7 @@ test("an agent step added in the editor is saved, and makes the workflow version
       name: "e2e add agent step",
       kind: "manual",
       at: "",
-      workflow: { inputs: [], steps: [{ id: "list", kind: "tool", title: "List files", tool: "list_files", args: { path: "." }, save_as: "files" }] },
+      workflow: { inputs: [], steps: [{ id: "list", kind: "tool", title: "List files", tool: "Glob", args: { path: "." }, save_as: "files" }] },
     },
   });
   const task = await created.json();
@@ -51,7 +51,7 @@ test("an agent step added in the editor is saved, and makes the workflow version
     await page.getByRole("button", { name: "Add step" }).last().click();
     await page.getByRole("dialog", { name: "Add a step" }).getByText("Agent", { exact: true }).click();
     await page.getByLabel("Goal").fill("Summarise {{files}}");
-    await pickOption(page.locator('button[id$="-add-tool"]'), "Write file");
+    await pickOption(page.locator('button[id$="-add-tool"]'), "Write");
     await page.getByRole("button", { name: "Add step" }).first().click();
 
     await expect(page.locator('[data-step="agent"]')).toContainText("4 tools");
@@ -61,7 +61,7 @@ test("an agent step added in the editor is saved, and makes the workflow version
     expect(saved.workflow.steps[1]).toMatchObject({
       kind: "agent",
       autonomy: "bounded",
-      tools: ["list_files", "get_file_info", "read_file", "write_file"],
+      tools: ["Glob", "FileInfo", "Read", "Write"],
     });
   } finally {
     await page.request.delete(`/api/scheduled-tasks/${task.trigger_id}`);

@@ -134,6 +134,8 @@ test("a card opens its conversation, and a kind starts a new one with a chip and
 test("the first message of a kind is sent as what to make, and the replayed history shows only what was typed", async ({ page }) => {
   await openPage(page);
   await page.getByRole("button", { name: /^Docs/ }).click();
+  // The new conversation refuses a message until its history is in, and keeps it in the box.
+  await waitForConnected(page);
   await page.getByPlaceholder("What should this document be about?").fill("a one-page note on tea");
   await page.keyboard.press("Enter");
   await expect(page.getByText("a one-page note on tea")).toBeVisible();

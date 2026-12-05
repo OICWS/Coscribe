@@ -31,6 +31,7 @@ export function freshThreadPath(prefix: string): string {
 export async function waitForConnected(page: Page): Promise<void> {
   await page.getByRole("button", { name: /navigation/i }).waitFor();
   await expect(page.getByTestId("model-pill")).not.toHaveText("Select model", { timeout: 10_000 });
+  await expect(page.getByText("Loading conversation…")).toHaveCount(0, { timeout: 10_000 });
 }
 
 /** Makes an environment from the picker below the message box; the conversation then uses it. */
