@@ -66,7 +66,7 @@ from .workflows import allowed_to_run
 # usage data (no per-tool call-frequency log exists yet to measure it
 # from -- AuditLog only records approval *decisions* for gated tools,
 # not every call): the plain file primitives and task tracking are
-# INSTRUCTIONS' own first things mentioned, ask_user_question is the
+# INSTRUCTIONS' own first things mentioned, AskUserQuestion is the
 # one interaction primitive nothing else can substitute for, WebSearch
 # is the single most common "go find out" tool, and the four format
 # readers (docx/pdf/pptx/xlsx) are as foundational to a *document*
@@ -84,13 +84,13 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "Glob",
         "Grep",
         "FileInfo",
-        "task_create",
-        "task_update",
-        "task_list",
-        "ask_user_question",
-        "answer_question_card",
-        "exit_plan_mode",
-        "react_to_message",
+        "TaskCreate",
+        "TaskUpdate",
+        "TaskList",
+        "AskUserQuestion",
+        "AnswerQuestion",
+        "ExitPlanMode",
+        "React",
         "WebSearch",
         "WebFetch",
         "ReadDocument",
@@ -266,13 +266,13 @@ overflow_warnings. Once those are clear, pass its preview_paths_csv into \
 ReviewWork(..., preview_name=...) so a reviewer who can see the images \
 checks the whole deck, not just the text, before you consider it done. \
 For multi-step requests, use \
-task_create/task_update/task_list to plan and track your progress -- mark \
+TaskCreate/TaskUpdate/TaskList to plan and track your progress -- mark \
 each task completed as soon as it's done, don't batch updates. Before a \
 large task -- many steps, many files changed, or hard to undo -- record its \
-steps with task_create and call exit_plan_mode so the user approves the plan \
+steps with TaskCreate and call ExitPlanMode so the user approves the plan \
 first, even outside plan mode; just do a small one. If the user \
 has turned on plan mode, tools beyond reading and task-tracking will be \
-denied -- use task_create to record the steps you'd take instead of trying \
+denied -- use TaskCreate to record the steps you'd take instead of trying \
 to run them, and wait for the user to turn plan mode off. When skills are \
 available, they're listed below with a name and description; call \
 load_skill(name) to read a skill's full instructions before following them, \
@@ -438,7 +438,7 @@ Ask before doing anything destructive or irreversible; explain what you're \
 about to do before doing it. \
 A message that's just an image/attachment with no accompanying text at all \
 is about as ambiguous as a request gets -- describe what the image shows \
-and ask what to do with it (ask_user_question, or plainly in your reply) \
+and ask what to do with it (AskUserQuestion, or plainly in your reply) \
 rather than exploring the workspace for an existing file to build a guess \
 around. A file that happens to already be sitting in the workspace is not \
 evidence of what a fresh, wordless attachment is about. \

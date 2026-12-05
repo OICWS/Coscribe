@@ -74,7 +74,7 @@ tools, and repeat work on a schedule. It needs only a model API key.
 Specialist behavior comes from Skills and from delegation, not from a
 standing roster of agents.
 
-- **Planning** is the coordinator's own task list (`task_create`/`update`)
+- **Planning** is the coordinator's own task list (`TaskCreate`/`update`)
   plus Plan mode, where it can only read until the user approves a plan; a
   large task outside Plan mode is also put to the user as a plan first. A
   turn that worked on the list and stops with tasks open gets them back once.
@@ -306,7 +306,7 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   bound, so the tool list keeps its shape (`conversation/capability_guard.py`).
 - **Hooks**: scripts on lifecycle events (above).
 - **Global instructions**: one `MEMORY.md` the user edits in Settings, read into
-  every conversation. The model cannot write to it: it can offer a line (`remember`), and only
+  every conversation. The model cannot write to it: it can offer a line (`Remember`), and only
   the person's Save on that card writes it. A folder can keep its own notes and skills in
   `.coscribe/`, read into conversations there once the person accepted them (decision 0044).
   The same acceptance covers its `settings.json`, whose `deny`, `ask` and `allow` rules decide

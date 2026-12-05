@@ -480,7 +480,7 @@ def test_a_sub_agent_gets_none_of_its_parents_conversation_tools(tmp_path: Path)
     ]
     spawn, _ = build_delegation_tools(_host(tmp_path, None), [*_tools(), *parent_only])
 
-    for name in ("ListAgents", "task_create", "Wait"):
+    for name in ("ListAgents", "TaskCreate", "Wait"):
         with pytest.raises(ValueError, match="Unknown tool"):
             asyncio.run(spawn(description="x", prompt="y", tool_names=name))
 

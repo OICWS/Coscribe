@@ -44,7 +44,7 @@ def test_a_question_shows_its_card_and_lets_the_turn_go_on(
 ) -> None:
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)]),
+            AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)]),
             AIMessage(content="I'll wait for your answer."),
         ]
     )
@@ -58,7 +58,7 @@ def test_a_question_shows_its_card_and_lets_the_turn_go_on(
     assert "question_required" not in types
     assert "approval_required" not in types
     shown = next(m for m in messages if m["type"] == "tool_result")
-    assert shown["tool_name"] == "ask_user_question"
+    assert shown["tool_name"] == "AskUserQuestion"
     assert shown["arguments"] == _CARD
     assert "on a card in the conversation" in str(shown["result"])
     agent_message = next(m for m in messages if m["type"] == "agent_message")
@@ -70,7 +70,7 @@ def test_a_question_is_not_blocked_by_plan_mode_lg(
 ) -> None:
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)]),
+            AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)]),
             AIMessage(content="done"),
         ]
     )
@@ -93,8 +93,8 @@ def _note_in(message: Any) -> bool:
 def test_the_next_message_tells_the_model_a_card_is_open_until_it_is_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ask = _tool_call("call_1", "ask_user_question", _CARD)
-    answered = _tool_call("call_2", "answer_question_card", {"answers": ["Management"]})
+    ask = _tool_call("call_1", "AskUserQuestion", _CARD)
+    answered = _tool_call("call_2", "AnswerQuestion", {"answers": ["Management"]})
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[ask]),
@@ -129,7 +129,7 @@ def test_a_click_on_the_card_is_the_answer_and_carries_no_note(
 ) -> None:
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)]),
+            AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)]),
             AIMessage(content="waiting"),
             AIMessage(content="Management it is."),
             AIMessage(content="ok"),
@@ -161,9 +161,9 @@ def test_a_click_behind_a_note_about_edits_in_the_app_still_answers_the_card() -
     from coscribe.conversation.turn_text import OPEN_QUESTION_NOTE, open_question
     from coscribe.runtime_lg import strip_mode_note
 
-    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)])
+    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)])
     shown = ToolMessage(
-        content="The questions are on a card", tool_call_id="call_1", name="ask_user_question"
+        content="The questions are on a card", tool_call_id="call_1", name="AskUserQuestion"
     )
     edits = "The user edited slide 2 of deck.pptx since your last turn.\n\n"
     click = edits + "[Answers to your question card]\n1. Who is the deck for? -> Team"
@@ -174,11 +174,24 @@ def test_a_click_behind_a_note_about_edits_in_the_app_still_answers_the_card() -
     assert strip_mode_note(note + edits + "hello") == edits + "hello"
 
 
+def test_a_card_saved_under_the_old_id_is_still_open_and_answerable() -> None:
+    from coscribe.conversation.turn_text import open_question
+    from coscribe.runtime_lg.turn_checks import _check_card_answer
+
+    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)])
+    shown = ToolMessage(
+        content="The questions are on a card", tool_call_id="call_1", name="ask_user_question"
+    )
+
+    assert open_question([ask, shown]) == ["Who is the deck for?"]
+    _check_card_answer({"answers": ["Team"]}, [ask, shown])
+
+
 def test_a_card_answered_before_cards_stopped_waiting_is_not_open() -> None:
     from coscribe.conversation.turn_text import open_question
 
-    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)])
-    answered = ToolMessage(content="Team", tool_call_id="call_1", name="ask_user_question")
+    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)])
+    answered = ToolMessage(content="Team", tool_call_id="call_1", name="AskUserQuestion")
 
     assert open_question([ask, answered]) == []
 
@@ -188,9 +201,9 @@ def test_the_note_counts_a_question_left_to_the_model_as_answered() -> None:
     # left the card open.
     from coscribe.conversation.turn_text import open_question_note
 
-    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)])
+    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)])
     shown = ToolMessage(
-        content="The questions are on a card", tool_call_id="call_1", name="ask_user_question"
+        content="The questions are on a card", tool_call_id="call_1", name="AskUserQuestion"
     )
 
     note = open_question_note([ask, shown], "随便什么内容")
@@ -204,9 +217,9 @@ def test_the_note_counts_a_question_left_to_the_model_as_answered() -> None:
 def test_a_failed_question_call_opens_no_card() -> None:
     from coscribe.conversation.turn_text import open_question
 
-    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)])
+    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "AskUserQuestion", _CARD)])
     failed = ToolMessage(
-        content="bad arguments", tool_call_id="call_1", name="ask_user_question", status="error"
+        content="bad arguments", tool_call_id="call_1", name="AskUserQuestion", status="error"
     )
 
     assert open_question([ask, failed]) == []
@@ -259,7 +272,7 @@ def test_a_pending_question_is_redelivered_every_time_the_conversation_is_reopen
     # Leaving a conversation and coming back again and again, never answering:
     # a redelivered question that outlives its connection must not keep the
     # turn lock, or the next reconnect finds nothing to answer.
-    call = _tool_call("call_1", "remember", {"line": "Write in English."})
+    call = _tool_call("call_1", "Remember", {"line": "Write in English."})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
@@ -293,7 +306,7 @@ def test_remember_writes_the_line_only_when_the_user_saves_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str
 ) -> None:
     line = "Use Templates/brand.pptx for every deck."
-    call = _tool_call("call_1", "remember", {"line": line})
+    call = _tool_call("call_1", "Remember", {"line": line})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

@@ -1,4 +1,4 @@
-react_to_message
+React
 bound to the model
 READ | interaction
 parameters: emoji:string

@@ -758,8 +758,8 @@ def test_a_question_the_investigation_asks_reaches_a_tab_opened_after_it_lg(
     # leave it waiting on an answer nobody can give.
     (tmp_path / "workspace").mkdir()
     (tmp_path / "workspace" / "notes.txt").write_text("one two", encoding="utf-8")
-    # remember waits for its answer; ask_user_question no longer does (decision 0060).
-    ask = _tool_call("q1", "remember", {"line": "Count words in notes.txt only."})
+    # remember waits for its answer; AskUserQuestion no longer does (decision 0060).
+    ask = _tool_call("q1", "Remember", {"line": "Count words in notes.txt only."})
     fake_model = FakeToolCallingChatModel(
         responses=[
             _structured({"words": 0}),

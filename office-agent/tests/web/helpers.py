@@ -560,9 +560,9 @@ class _FixedConversations:
 
 
 def _send_between(client: Any, state_dir: Path, sender: str, receiver: str, text: str) -> None:
-    """The sender's send_to_conversation, run on the server's event loop as it is in a turn."""
+    """The sender's SendToConversation, run on the server's event loop as it is in a turn."""
     from coscribe.tools.bookkeeping.conversations import build_conversation_tools
 
     tools = build_conversation_tools(sender, state_dir, _FixedConversations(sender, receiver))
-    send = next(t for t in tools if t.__name__ == "send_to_conversation")  # type: ignore[attr-defined]
+    send = next(t for t in tools if t.__name__ == "SendToConversation")  # type: ignore[attr-defined]
     client.portal.call(send, receiver, text)

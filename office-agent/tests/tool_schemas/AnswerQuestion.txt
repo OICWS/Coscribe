@@ -1,4 +1,4 @@
-answer_question_card
+AnswerQuestion
 bound to the model
 READ | interaction
 parameters: answers:array

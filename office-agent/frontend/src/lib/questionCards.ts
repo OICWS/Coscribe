@@ -1,12 +1,12 @@
 import type { LogItem } from "../state/reducer";
 import type { QuestionSpec } from "../types/wire";
 
-/** ask_user_question doesn't wait (decision 0060): its card stays in the conversation and is
+/** AskUserQuestion doesn't wait (decision 0060): its card stays in the conversation and is
  * answered by a later message. A click sends a message starting with QUESTION_ANSWER_PREFIX; words
  * of the person's own are matched to the card by the model, which records them with ANSWER_TOOL.
  * Both strings are the backend's (tools/bookkeeping/interaction.py). */
-const ASK_TOOL = "ask_user_question";
-const ANSWER_TOOL = "answer_question_card";
+const ASK_TOOL = "AskUserQuestion";
+const ANSWER_TOOL = "AnswerQuestion";
 const QUESTION_ANSWER_PREFIX = "[Answers to your question card]";
 const SHOWN_PREFIX = "The questions are on a card";
 const SKIPPED = "(skipped)";
@@ -21,7 +21,7 @@ export type CardState =
 
 type ToolItem = Extract<LogItem, { kind: "tool" }>;
 
-/** An ask_user_question call, drawn as its card rather than as a tool row. */
+/** An AskUserQuestion call, drawn as its card rather than as a tool row. */
 export interface AskCardEntry {
   kind: "ask_card";
   id: string;

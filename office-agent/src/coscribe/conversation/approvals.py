@@ -59,7 +59,7 @@ _COMMAND_TOOL = "RunCommandInBackground"
 _MEMORY_HERE = "Save for this folder"
 _MEMORY_SAVE = "Save everywhere"
 
-# The line before the approved task list in exit_plan_mode's result; the frontend finds the list
+# The line before the approved task list in ExitPlanMode's result; the frontend finds the list
 # after it, live and in a replayed history (frontend/src/lib/planTasksResult.ts).
 PLAN_TASKS_MARKER = "Task list as approved:"
 
@@ -98,7 +98,7 @@ def _unattended_answer(name: str, is_draft: bool, *, plan_mode: bool) -> str:
             "No one is available to review this draft -- this is an unattended run, "
             "so no task was created."
         )
-    if name == "exit_plan_mode" and not plan_mode:
+    if name == "ExitPlanMode" and not plan_mode:
         # The instructions ask for a review before a large task, and a scheduled run must
         # still do its work when no one can give one.
         return (
@@ -291,7 +291,7 @@ class ApprovalDecider:
                 return self._denied(name, message)
             if is_draft:
                 return await self._decide_task_draft_request(name, args, websocket)
-            if name == "exit_plan_mode":
+            if name == "ExitPlanMode":
                 return await self._decide_plan_request(args, websocket)
             if name == "RequestFolderAccess":
                 return await decide_folder_request(
@@ -299,7 +299,7 @@ class ApprovalDecider:
                 )
             if name == "InstallPackage":
                 return await decide_package_install(self, args, websocket)
-            if name == "remember":
+            if name == "Remember":
                 line = str(args.get("line", "")).strip()
                 folder = Path(self._host.workspace_root)
                 question = _memory_question(line, folder)
@@ -384,7 +384,7 @@ class ApprovalDecider:
         if self._host.plan_mode:
             message = (
                 "Plan mode is active (read-only). Note this step with "
-                "task_create instead; the user needs to turn plan mode "
+                "TaskCreate instead; the user needs to turn plan mode "
                 "off before it can run."
             )
             self._audit(audit_log, name, args, "reject", "plan_mode", message)
@@ -582,7 +582,7 @@ class ApprovalDecider:
     async def _decide_question_request(
         self, args: dict[str, Any], websocket: EventSink
     ) -> dict[str, Any]:
-        """The ask_user_question flow: send question_required, wait for a
+        """The AskUserQuestion flow: send question_required, wait for a
         real person's answer, and return it as a "respond" decision --
         HumanInTheLoopMiddleware substitutes this message directly as the
         tool's own result, the tool's Python body never actually running
@@ -609,7 +609,7 @@ class ApprovalDecider:
     async def _decide_plan_request(
         self, args: dict[str, Any], websocket: EventSink
     ) -> dict[str, Any]:
-        """exit_plan_mode: the user approves the plan -- in auto mode, or approving changes
+        """ExitPlanMode: the user approves the plan -- in auto mode, or approving changes
         as before (leaving plan mode for Manual when it was on) -- or keeps planning with
         feedback. Outside plan mode the model asks for this review itself before a large task.
         The task list the person edited meanwhile becomes the plan's list when they approve."""
@@ -662,7 +662,7 @@ class ApprovalDecider:
                 approved = await to_thread(toolkit.replace, edits)
                 message += (
                     " They edited your task list: carry out this one, in this order, and "
-                    "task_update these ids; a step they removed is not to be done.\n"
+                    "TaskUpdate these ids; a step they removed is not to be done.\n"
                     f"{PLAN_TASKS_MARKER}\n{json.dumps(approved, ensure_ascii=False)}"
                 )
             return {"type": "respond", "message": message}
@@ -680,7 +680,7 @@ class ApprovalDecider:
             return {
                 "type": "respond",
                 "message": f"The user wants to keep planning: {feedback}. Revise the plan "
-                "and call exit_plan_mode again.",
+                "and call ExitPlanMode again.",
             }
         return {"type": "respond", "message": answer}
 

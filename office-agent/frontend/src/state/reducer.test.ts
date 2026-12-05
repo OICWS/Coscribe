@@ -133,10 +133,10 @@ describe("history and older messages", () => {
     expect(run(stateWith(), { type: "history", entries: [], has_older: false }).olderStatus).toBe("none");
   });
 
-  it("restores a plan from exit_plan_mode with the answer the user gave", () => {
+  it("restores a plan from ExitPlanMode with the answer the user gave", () => {
     const planEntry = (result: string): HistoryEntry => ({
       kind: "tool",
-      tool_name: "exit_plan_mode",
+      tool_name: "ExitPlanMode",
       arguments: { plan: "Do it" },
       result,
       is_error: false,
@@ -153,7 +153,7 @@ describe("history and older messages", () => {
     const result =
       'The user approved the plan and will approve each change as you go. Carry it out now. They edited your task list.\nTask list as approved:\n' +
       '[{"id": "2", "content": "Write", "status": "pending"}, {"id": "1", "content": "Read", "status": "completed"}]';
-    const [item] = historyToItems([{ kind: "tool", tool_name: "exit_plan_mode", arguments: { plan: "p" }, result, is_error: false }]);
+    const [item] = historyToItems([{ kind: "tool", tool_name: "ExitPlanMode", arguments: { plan: "p" }, result, is_error: false }]);
     expect(item).toMatchObject({
       status: "manual",
       tasks: [
@@ -161,7 +161,7 @@ describe("history and older messages", () => {
         { id: "1", content: "Read", status: "completed" },
       ],
     });
-    expect(historyToItems([{ kind: "tool", tool_name: "exit_plan_mode", arguments: { plan: "p" }, result: "The user approved the plan", is_error: false }])[0]).not.toHaveProperty("tasks");
+    expect(historyToItems([{ kind: "tool", tool_name: "ExitPlanMode", arguments: { plan: "p" }, result: "The user approved the plan", is_error: false }])[0]).not.toHaveProperty("tasks");
 
     const tasks = [{ id: "3", content: "Send", status: "pending" as const }];
     const live = run(stateWith(), { type: "plan_ready", id: "a", plan: "p" }, { type: "local_plan_answered", id: "a", status: "auto", tasks });
@@ -171,7 +171,7 @@ describe("history and older messages", () => {
   it("remembers the plan before each one, so a revision can be shown as a diff", () => {
     const entry = (plan: string): HistoryEntry => ({
       kind: "tool",
-      tool_name: "exit_plan_mode",
+      tool_name: "ExitPlanMode",
       arguments: { plan },
       result: "The user wants changes",
       is_error: false,
@@ -454,8 +454,8 @@ describe("tool results", () => {
   });
 
   it("fills in the parallel call that has the same arguments", () => {
-    const started = stateWith({ items: [toolItem("t1", "task_create", { arguments: { content: "a" } }), toolItem("t2", "task_create", { arguments: { content: "b" } })] });
-    const next = run(started, { type: "tool_result", tool_name: "task_create", arguments: { content: "a" }, result: { id: "1" }, is_error: false });
+    const started = stateWith({ items: [toolItem("t1", "TaskCreate", { arguments: { content: "a" } }), toolItem("t2", "TaskCreate", { arguments: { content: "b" } })] });
+    const next = run(started, { type: "tool_result", tool_name: "TaskCreate", arguments: { content: "a" }, result: { id: "1" }, is_error: false });
     expect(next.items[0]).toMatchObject({ id: "t1", result: { id: "1" } });
     expect(next.items[1]).not.toHaveProperty("result");
   });

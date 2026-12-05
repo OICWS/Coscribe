@@ -1,6 +1,6 @@
 """The user's global instructions: one file they edit in Settings, read into
 every conversation. The model only reads it; it can propose a line with the
-`remember` tool, which the person's Save writes (conversation/approvals.py),
+`Remember` tool, which the person's Save writes (conversation/approvals.py),
 so what it holds is what the user put or accepted there.
 """
 

@@ -953,8 +953,8 @@ async def test_the_decision_for_a_code_module_call(
 # ---------------------------------------------------------------------------
 
 REMEMBER, PLAN, CREATE_TASK, EDIT_TASK = (
-    "remember",
-    "exit_plan_mode",
+    "Remember",
+    "ExitPlanMode",
     "create_scheduled_task",
     "edit_scheduled_task",
 )
@@ -1014,7 +1014,7 @@ QUESTION_ROWS: dict[str, QuestionRow] = {
     "unattended_answers_an_edit_draft": QuestionRow(
         EDIT_TASK, NO_ONE_DRAFT, reasons=["unattended"], attended=False
     ),
-    # -- exit_plan_mode
+    # -- ExitPlanMode
     "a_plan_outside_plan_mode_is_reviewed_too": QuestionRow(
         PLAN,
         "will approve each change as you go",

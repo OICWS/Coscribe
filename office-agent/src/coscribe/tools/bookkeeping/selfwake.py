@@ -356,7 +356,7 @@ def build_selfwake_tools(thread_id: str, state_dir: str | Path) -> list[Callable
         return wake.to_dict()
 
     # WRITE_LOCAL: each of these persists a durable record that changes this thread's future
-    # unattended behavior -- not a disposable, thread-scoped bookkeeping tool like task_create.
+    # unattended behavior -- not a disposable, thread-scoped bookkeeping tool like TaskCreate.
     table: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL"]], ...] = (
         (sleep_until, "WaitUntil", "WRITE_LOCAL"),
         (sleep_for, "Wait", "WRITE_LOCAL"),

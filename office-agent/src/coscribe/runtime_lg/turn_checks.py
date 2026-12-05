@@ -20,6 +20,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 from ..runtime import get_tool_metadata
+from ..tool_titles import current_tool_name
 from .delivery_check import broken_office_files
 from .messages import extract_text, is_plan_check, plan_check_message, starts_a_turn
 from .tool_deferral import unwrap_use_tool_call
@@ -37,9 +38,9 @@ EMPTY_END = (
     "You ended your turn without a word to the user. If the work isn't finished, continue it "
     "now; if it is, tell the user what you did."
 )
-_PLAN_TOOLS = frozenset({"task_create", "task_update"})
-_ASK_TOOL = "ask_user_question"
-_ANSWER_TOOL = "answer_question_card"
+_PLAN_TOOLS = frozenset({"TaskCreate", "TaskUpdate"})
+_ASK_TOOL = "AskUserQuestion"
+_ANSWER_TOOL = "AnswerQuestion"
 _SHOWN = "The questions are on a card"
 REPEAT_NOTE = (
     "\n\n[You already made this same call earlier in this turn. If nothing it reads has "
@@ -58,14 +59,16 @@ def _this_turn(messages: Sequence[Any]) -> list[Any]:
 def _worked_on_plan(turn: Sequence[Any]) -> bool:
     # Tasks left from work the user moved on from are not this turn's business.
     return any(
-        call["name"] in _PLAN_TOOLS
+        current_tool_name(call["name"]) in _PLAN_TOOLS
         for message in turn
         for call in getattr(message, "tool_calls", None) or []
     )
 
 
 def _asked(turn: Sequence[Any]) -> bool:
-    return any(isinstance(m, ToolMessage) and m.name == _ASK_TOOL for m in turn)
+    return any(
+        isinstance(m, ToolMessage) and current_tool_name(m.name or "") == _ASK_TOOL for m in turn
+    )
 
 
 def _end_notes(
@@ -200,8 +203,9 @@ def _card_size(messages: Sequence[Any]) -> int:
         elif isinstance(message, ToolMessage) and str(message.content).startswith(_SHOWN):
             shown.add(message.tool_call_id)
         for call in reversed(getattr(message, "tool_calls", None) or []):
-            name, args = unwrap_use_tool_call(call["name"], call.get("args") or {})
-            if name == _ASK_TOOL and call.get("id") not in failed:
+            # A conversation saved before the rename (decision 0063) still holds the old ids.
+            name, args = unwrap_use_tool_call(current_tool_name(call["name"]), call.get("args", {}))
+            if current_tool_name(name) == _ASK_TOOL and call.get("id") not in failed:
                 questions = args.get("questions")
                 # A conversation from before cards stopped waiting has the answer as the result.
                 if call.get("id") not in shown or not isinstance(questions, list):
@@ -211,7 +215,7 @@ def _card_size(messages: Sequence[Any]) -> int:
 
 
 def _check_card_answer(args: dict[str, Any], messages: Sequence[Any]) -> None:
-    """answer_question_card can't see the card, so the count of answers is checked here: a short
+    """AnswerQuestion can't see the card, so the count of answers is checked here: a short
     list would close the card with questions the person never answered."""
     size = _card_size(messages)
     answers = args.get("answers")

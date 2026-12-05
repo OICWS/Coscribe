@@ -486,7 +486,7 @@ def build_langgraph_agent(
 
     `question_tool_names`: tool names that always interrupt with only
     `"respond"` as an allowed decision (`tools/bookkeeping/interaction.py`'s
-    `ask_user_question`, today) -- unlike an approval-gated tool, which
+    `AskUserQuestion`, today) -- unlike an approval-gated tool, which
     the human approves/rejects/edits and then the tool itself actually
     runs, a "respond"-only tool's own Python body never executes at all:
     the human's answer is substituted directly as the tool's result. See

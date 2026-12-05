@@ -296,7 +296,7 @@ class RecordCase:
 
 UNATTENDED = "No one is available to approve this -- this is an unattended run."
 PLAN = (
-    "Plan mode is active (read-only). Note this step with task_create instead; the user needs "
+    "Plan mode is active (read-only). Note this step with TaskCreate instead; the user needs "
     "to turn plan mode off before it can run."
 )
 

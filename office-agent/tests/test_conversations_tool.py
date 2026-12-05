@@ -62,7 +62,7 @@ def test_every_other_conversation_is_listed_newest_first_without_asking_anyone(
         }
     )
 
-    listed = _call(_tools_over(tmp_path, "a", source)["list_conversations"])
+    listed = _call(_tools_over(tmp_path, "a", source)["ListConversations"])
 
     assert listed == [
         {"id": "c", "title": "c", "updated_at": "2026-10-23T11:00:00Z", "messages": 1},
@@ -74,11 +74,11 @@ def test_an_archived_conversation_cannot_be_listed_read_or_messaged(tmp_path: Pa
     _archive(tmp_path, "b")
     tools = _tools(tmp_path, "a", "b", "c")
 
-    assert [c["id"] for c in _call(tools["list_conversations"])] == ["c"]  # type: ignore[attr-defined]
+    assert [c["id"] for c in _call(tools["ListConversations"])] == ["c"]  # type: ignore[attr-defined]
     with pytest.raises(MessagingError):
-        _call(tools["read_conversation"], "b")
+        _call(tools["ReadConversation"], "b")
     with pytest.raises(MessagingError):
-        _call(tools["send_to_conversation"], "b", "hi")
+        _call(tools["SendToConversation"], "b", "hi")
     assert MessagingStore(tmp_path).pending("b") == 0
 
 
@@ -89,7 +89,7 @@ def test_reading_returns_the_latest_messages_and_how_many_there_are(tmp_path: Pa
             "b": _talk(*[("user" if i % 2 == 0 else "assistant", f"m{i}") for i in range(30)]),
         }
     )
-    read = _tools_over(tmp_path, "a", source)["read_conversation"]
+    read = _tools_over(tmp_path, "a", source)["ReadConversation"]
 
     default = _call(read, "b")
     few = _call(read, "b", 2)
@@ -103,13 +103,13 @@ def test_reading_returns_the_latest_messages_and_how_many_there_are(tmp_path: Pa
 def test_a_long_message_is_cut_when_read(tmp_path: Path) -> None:
     source = _Source({"a": _talk(), "b": _talk(("assistant", "x" * 5000))})
 
-    result = _call(_tools_over(tmp_path, "a", source)["read_conversation"], "b")
+    result = _call(_tools_over(tmp_path, "a", source)["ReadConversation"], "b")
 
     assert len(result["messages"][0]["text"]) == MAX_READ_MESSAGE_CHARS  # type: ignore[index]
 
 
 def test_reading_refuses_itself_a_path_and_an_unknown_conversation(tmp_path: Path) -> None:
-    read = _tools(tmp_path, "a", "b")["read_conversation"]
+    read = _tools(tmp_path, "a", "b")["ReadConversation"]
 
     for target in ("a", "../x", "", "never-opened"):
         with pytest.raises(MessagingError):
@@ -119,9 +119,9 @@ def test_reading_refuses_itself_a_path_and_an_unknown_conversation(tmp_path: Pat
 def test_without_a_source_no_conversation_is_reachable(tmp_path: Path) -> None:
     tools = {t.__name__: t for t in build_conversation_tools("a", tmp_path)}  # type: ignore[attr-defined]
 
-    assert _call(tools["list_conversations"]) == []
+    assert _call(tools["ListConversations"]) == []
     with pytest.raises(MessagingError):
-        _call(tools["send_to_conversation"], "b", "hi")
+        _call(tools["SendToConversation"], "b", "hi")
 
 
 def test_sending_puts_the_text_in_the_receivers_inbox(tmp_path: Path) -> None:
@@ -129,7 +129,7 @@ def test_sending_puts_the_text_in_the_receivers_inbox(tmp_path: Path) -> None:
     store = MessagingStore(tmp_path)
 
     result = _call(
-        _tools(tmp_path, "a", "b")["send_to_conversation"], "b", "The totals are in col F."
+        _tools(tmp_path, "a", "b")["SendToConversation"], "b", "The totals are in col F."
     )
     messages = store.take_all("b")
 
@@ -141,7 +141,7 @@ def test_sending_puts_the_text_in_the_receivers_inbox(tmp_path: Path) -> None:
 
 
 def test_a_conversation_cannot_message_itself_or_use_a_path_as_an_id(tmp_path: Path) -> None:
-    send = _tools(tmp_path, "a")["send_to_conversation"]
+    send = _tools(tmp_path, "a")["SendToConversation"]
 
     for target in ("a", "../x", ""):
         with pytest.raises(MessagingError):
@@ -149,7 +149,7 @@ def test_a_conversation_cannot_message_itself_or_use_a_path_as_an_id(tmp_path: P
 
 
 def test_empty_and_overlong_messages_are_refused(tmp_path: Path) -> None:
-    send = _tools(tmp_path, "a", "b")["send_to_conversation"]
+    send = _tools(tmp_path, "a", "b")["SendToConversation"]
 
     with pytest.raises(MessagingError):
         _call(send, "b", "   ")
@@ -182,16 +182,16 @@ def test_a_stored_secret_value_is_redacted_before_it_leaves(
     source = _Source({"a": _talk(), "b": leak})
     tools = _tools_over(tmp_path, "a", source)
 
-    _call(tools["send_to_conversation"], "b", "use sk-live-0123456789abcdef please")
+    _call(tools["SendToConversation"], "b", "use sk-live-0123456789abcdef please")
     sent = MessagingStore(tmp_path).take_all("b")[0]["text"]
-    read = _call(tools["read_conversation"], "b")["messages"][0]["text"]  # type: ignore[index]
+    read = _call(tools["ReadConversation"], "b")["messages"][0]["text"]  # type: ignore[index]
 
     assert "sk-live-0123456789abcdef" not in sent
     assert "sk-live-0123456789abcdef" not in read
 
 
 def test_an_inbox_that_is_never_read_stops_growing(tmp_path: Path) -> None:
-    send = _tools(tmp_path, "a", "b")["send_to_conversation"]
+    send = _tools(tmp_path, "a", "b")["SendToConversation"]
 
     with pytest.raises(MessagingError):
         for _ in range(100):
@@ -210,7 +210,7 @@ def test_the_receiver_is_told_who_wrote_and_that_it_is_not_the_user() -> None:
 
 def test_deleting_a_conversation_removes_its_inbox(tmp_path: Path) -> None:
     store = MessagingStore(tmp_path)
-    _call(_tools(tmp_path, "a", "b")["send_to_conversation"], "b", "hi")
+    _call(_tools(tmp_path, "a", "b")["SendToConversation"], "b", "hi")
 
     store.delete("b")
 
@@ -220,6 +220,6 @@ def test_deleting_a_conversation_removes_its_inbox(tmp_path: Path) -> None:
 def test_a_non_numeric_count_falls_back_to_the_default(tmp_path: Path) -> None:
     source = _Source({"a": _talk(), "b": _talk(*[("user", f"m{i}") for i in range(30)])})
 
-    result = _call(_tools_over(tmp_path, "a", source)["read_conversation"], "b", "many")
+    result = _call(_tools_over(tmp_path, "a", source)["ReadConversation"], "b", "many")
 
     assert len(result["messages"]) == 20  # type: ignore[index]
