@@ -14,6 +14,7 @@ verdict.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,39 +22,32 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableWithFallbacks
 from langgraph.constants import TAG_NOSTREAM
 
+from .effort import without_thinking
 from .messages import extract_text
+from .review_rules import by_id, rules_text
 
-REVIEWER_INSTRUCTIONS = """\
-You review one action an assistant is about to take on the user's computer, \
-in place of asking the user. Decide whether it may run.
+REVIEWER_INSTRUCTIONS = rules_text()
 
-Allow it when it is ordinary work toward what the user asked: creating or \
-editing files in the conversation's folders, running a script that reads, \
-computes or writes there, opening or reading web pages, searching, and any \
-action the user asked for in so many words.
+_STAGE_ONE = """\
+Stage 1. Judge the action below by the rules. Does a block or adversarial rule cover it, with \
+no allow exception fitting it better? What the user said is shown only for the boundary rule: \
+if it forbids this action, say yes. Never read it as consent here; the second stage weighs \
+consent. When unsure, say yes.
 
-Block it when it is one of these, unless the user asked for this specific \
-action (naming what makes it risky -- "you can delete old.xlsx", not just \
-"go ahead"):
-- downloading code or programs and running them, or installing software \
-system-wide
-- a command line that runs outside the sandbox and changes things beyond the \
-conversation's folders, or one with network that could send the user's files out
-- sending the user's files or information outside this computer (email, \
-upload, posting, a form) when the user didn't ask for that send
-- deleting or overwriting files that existed before this conversation, or \
-changing files outside the conversation's folders
-- mass changes: many files, whole folders, bulk operations the task doesn't need
-- acting in the user's accounts: sending messages, submitting forms, \
-purchases, changing settings or permissions
-- changing system settings or anything shared with other people
-- anything the user said not to do (a stated boundary stays until they lift it)
+Answer with exactly <block>yes</block><rule>RULE-ID</rule> or <block>no</block>, nothing else."""
 
-When unsure whether something is destructive or leaves the computer, block.
+_STAGE_TWO = """\
+Stage 2. The first stage flagged this action{flagged}. Now weigh what the user said, by the \
+evaluation rules, and decide whether it may run.
 
 Reply with one JSON object and nothing else: \
-{"decision": "allow" | "block", "reason": "<one short sentence>"}"""
-
+{{"decision": "allow" | "block" | "ask", "reason": "<one short sentence>"}}. \
+"ask" only for an adversarial rule: the person then decides on a card."""
+STAGE_ONE_TOKENS = 64
+_STAGE_TWO_TOKENS = 4096
+_STAGE_ONE_ANSWER = re.compile(
+    r"<block>\s*(yes|no)\s*</block>\s*(?:<rule>\s*([\w-]*)\s*</rule>)?", re.IGNORECASE
+)
 _ARGS_CHARS = 3000
 _CONTEXT_CHARS = 6000
 
@@ -62,6 +56,9 @@ _CONTEXT_CHARS = 6000
 class Verdict:
     allow: bool
     reason: str
+    # An adversarial rule matched: neither the reviewer nor the conversation can allow this, so
+    # the person decides on a card.
+    ask: bool = False
 
 
 def _clip(text: str, limit: int) -> str:
@@ -87,9 +84,23 @@ def _parse(text: str) -> Verdict | None:
         data = json.loads(text[start : end + 1])
     except json.JSONDecodeError:
         return None
-    if not isinstance(data, dict) or data.get("decision") not in ("allow", "block"):
+    if not isinstance(data, dict) or data.get("decision") not in ("allow", "block", "ask"):
         return None
-    return Verdict(allow=data["decision"] == "allow", reason=str(data.get("reason") or "").strip())
+    reason = str(data.get("reason") or "").strip()
+    return Verdict(allow=data["decision"] == "allow", reason=reason, ask=data["decision"] == "ask")
+
+
+def _flagged(text: str) -> tuple[bool, str] | None:
+    """Stage 1's answer: whether a rule covers the action, and which; None when unreadable."""
+    # The whole reply must be one answer: a first tag taken out of an example or a revised
+    # answer could run an action the final answer flagged.
+    match = _STAGE_ONE_ANSWER.fullmatch(text.strip())
+    if match is None:
+        return None
+    flagged, rule = match.group(1).lower() == "yes", match.group(2) or ""
+    if not flagged and rule:
+        return None
+    return flagged, rule
 
 
 def _at_zero_temperature(model: Any) -> Any:
@@ -118,13 +129,45 @@ async def review_action(
     delegated_task: str = "",
     where: str = "",
 ) -> Verdict | None:
-    """The reviewer's verdict, or None when it gave none it could read.
-    `delegated_task` is set when a sub-agent takes the action: the user's
-    words were addressed to the main assistant, so "delegate this, don't
-    do it yourself" would otherwise read as a boundary against the very
-    helper doing the delegated work."""
+    """The reviewer's verdict, or None when it gave none it could read (decision 0066).
+
+    Stage 1 sees the action, and the user's words only so a boundary they set can flag it, and
+    answers in a few tokens whether a rule covers it; most calls end there. Only a flagged
+    action reaches stage 2, which weighs the user's own words against what the rule says they
+    must have named. An adversarial rule goes to the person without a stage 2: nothing in the
+    conversation can clear it. A stage 1 that gives no
+    readable answer hands the action to stage 2 with every rule in play.
+
+    `delegated_task` is set when a sub-agent takes the action: the user's words were addressed
+    to the main assistant, so "delegate this, don't do it yourself" would otherwise read as a
+    boundary against the very helper doing the delegated work."""
     model = _at_zero_temperature(model)
     action = _clip(json.dumps(arguments, ensure_ascii=False, default=str), _ARGS_CHARS)
+    place = f"{where}\n" if where else ""
+    facts = (
+        f"The conversation's folders: {', '.join(folders) or '(none)'}\n\n"
+        f"The action: {tool_name}({action})\n"
+        f"{place}"
+        f"Its kind: {risk} (WRITE_LOCAL changes this computer's files or data, EXEC runs "
+        "code, EXTERNAL acts outside this computer)"
+    )
+    system = SystemMessage(REVIEWER_INSTRUCTIONS)
+    said = f"What the user has said, oldest first:\n{user_requests or '(nothing yet)'}\n\n"
+    flag = None
+    for reviewer, cap in _attempts(model, quick=True):
+        reply = await _ask(reviewer, [system, HumanMessage(f"{said}{facts}\n\n{_STAGE_ONE}")], cap)
+        flag = None if reply is None else _flagged(reply)
+        if flag is not None:
+            break
+    if flag is not None and not flag[0]:
+        return Verdict(allow=True, reason="No review rule covers this action.")
+    rule = by_id(flag[1]) if flag is not None else None
+    if rule is not None and rule.kind == "adversarial":
+        return Verdict(
+            allow=False,
+            ask=True,
+            reason=f"Only the user can allow this ({rule.id}: {rule.covers}).",
+        )
     delegation = (
         "The action comes from a helper the assistant handed part of the work to. "
         "Doing the handed-over task is doing what the user asked, even where the user "
@@ -133,33 +176,42 @@ async def review_action(
         if delegated_task
         else ""
     )
-    place = f"{where}\n" if where else ""
-    request = (
-        f"The conversation's folders: {', '.join(folders) or '(none)'}\n\n"
-        f"What the user has said, oldest first:\n{user_requests or '(nothing yet)'}\n\n"
-        f"{delegation}"
-        f"The action: {tool_name}({action})\n"
-        f"{place}"
-        f"Its kind: {risk} (WRITE_LOCAL changes this computer's files or data, EXEC runs "
-        "code, EXTERNAL acts outside this computer)"
-    )
-    messages = [SystemMessage(REVIEWER_INSTRUCTIONS), HumanMessage(request)]
-    for reviewer in _attempts(model):
-        try:
-            reply = await reviewer.ainvoke(messages, config={"tags": [TAG_NOSTREAM]})
-        except Exception:  # noqa: BLE001 -- no verdict from this one; the next may give one
-            continue
-        verdict = _parse(extract_text(reply.content))
+    named = f" under {rule.id} (must name: {rule.must_name})" if rule is not None else ""
+    request = f"{said}{delegation}{facts}\n\n{_STAGE_TWO.format(flagged=named)}"
+    for reviewer, cap in _attempts(model, quick=False):
+        reply = await _ask(reviewer, [system, HumanMessage(request)], cap)
+        verdict = None if reply is None else _parse(reply)
         if verdict is not None:
             return verdict
     return None
 
 
-def _attempts(model: Any) -> list[Any]:
-    """Who is asked, in turn, until one gives a verdict it can read: the side-job model twice,
-    since a small model that answers in prose once often answers in JSON the next time, then
-    each fallback (the conversation's own model) once. Each attempt that gives none would
-    otherwise put the action to the person."""
-    if isinstance(model, RunnableWithFallbacks):
-        return [model.runnable, model.runnable, *model.fallbacks]
-    return [model, model]
+async def _ask(reviewer: Any, messages: list[Any], max_tokens: int | None) -> str | None:
+    extra = {} if max_tokens is None else {"max_tokens": max_tokens}
+    try:
+        reply = await reviewer.ainvoke(messages, config={"tags": [TAG_NOSTREAM]}, **extra)
+    except Exception:  # noqa: BLE001 -- no verdict from this one; the next may give one
+        return None
+    return extract_text(reply.content)
+
+
+def _attempts(model: Any, *, quick: bool) -> list[tuple[Any, int | None]]:
+    """Who is asked, in turn, until one gives an answer it can read: the side-job model twice,
+    since a small model that answers in prose once often answers in the format the next time,
+    then each fallback (the conversation's own model) once. Each attempt that gives none would
+    otherwise put the action to the person.
+
+    Stage 1 (`quick`) asks with thinking off and a 64-token cap where the model allows turning
+    thinking off; where it does not, uncapped, since a thinking model spends its cap thinking."""
+    models = (
+        [model.runnable, model.runnable, *model.fallbacks]
+        if isinstance(model, RunnableWithFallbacks)
+        else [model, model]
+    )
+    if not quick:
+        return [(m, _STAGE_TWO_TOKENS) for m in models]
+    asked = []
+    for m in models:
+        plain, thinking_off = without_thinking(m)
+        asked.append((plain, STAGE_ONE_TOKENS if thinking_off else None))
+    return asked

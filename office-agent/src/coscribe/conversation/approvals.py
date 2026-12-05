@@ -490,8 +490,8 @@ class ApprovalDecider:
         to fall through to a person, with the note that explains why."""
         task = getattr(websocket, "delegated_task", "")
         verdict = await self._host._auto_review(name, args, delegated_task=task, where=where)
-        if verdict is None:
-            return None, "Auto mode's reviewer gave no answer for this, so it's asking you."
+        if verdict is None or verdict.ask:
+            return None, verdict.reason if verdict else "Auto mode's reviewer gave no answer."
         if verdict.allow:
             self._host._auto_blocks_in_row = 0
             return (

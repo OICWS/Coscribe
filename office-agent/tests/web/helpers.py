@@ -514,6 +514,11 @@ def _move_call(call_id: str, source: str, destination: str) -> Any:
     return _tool_call(call_id, "MoveFile", {"source": source, "destination": destination})
 
 
+def _flagged() -> AIMessage:
+    """The reviewer's first stage saying a rule may cover the action, so its second stage runs."""
+    return AIMessage(content="<block>yes</block>")
+
+
 def _verdict(decision: str, reason: str) -> AIMessage:
     return AIMessage(content=json.dumps({"decision": decision, "reason": reason}))
 

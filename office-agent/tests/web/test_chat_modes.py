@@ -23,6 +23,7 @@ from coscribe.web.routes.ws import NO_MODEL_MESSAGE
 from .helpers import (
     FakeToolCallingChatModel,
     _client_lg,
+    _flagged,
     _move_call,
     _receive_until,
     _start_mode,
@@ -268,6 +269,7 @@ def test_auto_mode_runs_what_the_reviewer_allows_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[_move_call("c1", "draft.txt", "note.txt")]),
+            _flagged(),
             _verdict("allow", "renaming the note the user asked for"),
             AIMessage(content="done"),
         ]
@@ -283,7 +285,7 @@ def test_auto_mode_runs_what_the_reviewer_allows_lg(
     assert state["auto_mode"] is True
     assert not any(m["type"] == "approval_required" for m in messages)
     assert (tmp_path / "workspace" / "note.txt").read_text() == "hi"
-    review_request = str(fake_model.received[1][-1].content)
+    review_request = str(fake_model.received[2][-1].content)
     assert "MoveFile(" in review_request
     assert "rename the draft to note.txt" in review_request
 
@@ -315,6 +317,7 @@ def test_auto_mode_refuses_what_the_reviewer_blocks_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[_move_call("c1", "draft.txt", "old.txt")]),
+            _flagged(),
             _verdict("block", "old.txt existed before this conversation."),
             AIMessage(content="I'll ask first."),
         ]
@@ -327,7 +330,7 @@ def test_auto_mode_refuses_what_the_reviewer_blocks_lg(
 
     assert not any(m["type"] == "approval_required" for m in messages)
     assert not (tmp_path / "workspace" / "old.txt").exists()
-    refusal = str(fake_model.received[2][-1].content)
+    refusal = str(fake_model.received[3][-1].content)
     assert "Auto mode blocked this: old.txt existed before this conversation." in refusal
 
 
@@ -337,10 +340,13 @@ def test_auto_mode_asks_after_three_blocks_in_a_row_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[_move_call("c1", "draft.txt", "a.txt")]),
+            _flagged(),
             _verdict("block", "no"),
             AIMessage(content="", tool_calls=[_move_call("c2", "draft.txt", "b.txt")]),
+            _flagged(),
             _verdict("block", "no"),
             AIMessage(content="", tool_calls=[_move_call("c3", "draft.txt", "c.txt")]),
+            _flagged(),
             _verdict("block", "still no"),
             AIMessage(content="done"),
         ]

@@ -8,7 +8,14 @@ from typing import Any, get_args
 import pytest
 
 from coscribe.conversation import wire
-from coscribe.runtime_lg.effort import LEVELS, catalog_levels, effort_levels, runs_as, with_effort
+from coscribe.runtime_lg.effort import (
+    LEVELS,
+    catalog_levels,
+    effort_levels,
+    runs_as,
+    with_effort,
+    without_thinking,
+)
 from coscribe.runtime_lg.providers import for_conversation, resolve_chat_model
 
 _PROVIDERS = {
@@ -156,3 +163,14 @@ def test_a_model_without_effort_is_returned_unchanged() -> None:
 
 def test_the_wire_lists_the_same_levels() -> None:
     assert get_args(wire.Effort) == LEVELS
+
+
+def test_deepseek_can_be_asked_not_to_think_and_another_model_is_left_alone() -> None:
+    thinking, _, _ = with_effort(_model("deepseek:deepseek-flash"), "high")
+    model, off = without_thinking(thinking)
+    payload = model._get_request_payload("hi")
+
+    assert off and payload["extra_body"]["thinking"] == {"type": "disabled"}
+    assert "reasoning_effort" not in payload
+    claude = _model("anthropic:claude-opus-5-5")
+    assert without_thinking(claude) == (claude, False)

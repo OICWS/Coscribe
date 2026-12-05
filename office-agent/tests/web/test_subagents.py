@@ -342,6 +342,8 @@ def test_a_background_sub_agent_is_reviewed_against_its_task_and_reports_back_lg
         system = str(messages[0].content) if messages[0].type == "system" else ""
         last = messages[-1]
         if "You review one action" in system:
+            if "Stage 1." in str(last.content):
+                return AIMessage(content="<block>yes</block>")
             reviews.append(str(last.content))
             return _verdict("allow", "the delegated task asks for this note")
         if "delegated to you by another assistant" in system:

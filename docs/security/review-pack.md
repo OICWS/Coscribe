@@ -54,7 +54,9 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
 9. Anything else asks the person, and refuses when nobody can answer.
 
 Every decision is written to the audit log (`runtime_lg/audit.py`, `tests/test_audit_log.py`) with
-its reason. Auto mode adds a reviewer model (`runtime_lg/auto_review.py`); its three-blocks-in-a-row
+its reason. Auto mode adds a reviewer model (`runtime_lg/auto_review.py`), which judges by the office rules in
+`runtime_lg/review_rules.py` in two stages and puts an adversarial rule's action to the person
+(decision 0066); its three-blocks-in-a-row
 rule falls back to asking, and so does a reviewer that gives no verdict it can read after two tries
 and one of the conversation's own model. Risk tiers (`READ`, `WRITE_LOCAL`, `EXEC`, `EXTERNAL`) come from tool
 metadata, so a new tool without one is not gated: check this on every new tool.

@@ -104,8 +104,8 @@ the tool came from, decides whether it is gated:
 - `EXTERNAL` -- reaches other services (connectors, downloads).
 
 The user picks a permission mode per conversation: Manual, Accept Edits,
-Plan, or Auto, where a reviewer model decides on gated calls and hands the
-unclear ones to the user; Bypass, a fifth mode offered only while Settings allows
+Plan, or Auto, where a reviewer model decides on gated calls by fixed office rules
+in two stages (decision 0066) and hands the unclear ones to the user; Bypass, a fifth mode offered only while Settings allows
 it, approves every gated call. In every mode hooks, the workspace's deny and ask
 rules and the sandbox still hold, and a card can allow similar calls (a command's
 program, another tool's name) for the rest of the conversation (decision 0062).

@@ -8,7 +8,7 @@ from .agent import build_langgraph_agent, tool_name
 from .audit import AuditLog, AutoApproveReason, record_decision, redact_secrets
 from .audit import Decision as AuditDecision
 from .audit import Reason as AuditReason
-from .auto_review import Verdict, recent_user_requests, review_action
+from .auto_review import STAGE_ONE_TOKENS, Verdict, recent_user_requests, review_action
 from .code_agent import (
     CODE_APPROVAL_RISKS,
     CODE_COMMAND_TOOL,
@@ -17,6 +17,7 @@ from .code_agent import (
     build_code_task_tool,
 )
 from .conversation_source import CheckpointConversations
+from .effort import without_thinking
 from .exec_policy import EXEC_POLICY_TOOL_NAMES, ExecPolicy, load_exec_policy
 from .mcp_oauth import (
     APP_REDIRECT_URI,
@@ -112,6 +113,7 @@ __all__ = [
     "SubAgentHost",
     "WorkflowAgentRunner",
     "Verdict",
+    "STAGE_ONE_TOKENS",
     "build_delegation_tools",
     "build_review_work_tool",
     "select_reviewer_tools",
@@ -135,6 +137,7 @@ __all__ = [
     "render_transcript_lg",
     "for_conversation",
     "keeps_tool_list_fixed",
+    "without_thinking",
     "resolve_chat_model",
     "subagent_report",
     "review_action",
