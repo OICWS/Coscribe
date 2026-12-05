@@ -19,6 +19,7 @@ from ..runtime_lg import (
     strip_mode_note,
     unwrap_use_tool_call,
 )
+from ..tool_titles import current_tool_name
 from ..tools import DesignSystemStore, WorkspaceScope
 
 
@@ -220,10 +221,11 @@ def open_question(messages: Sequence[Any]) -> list[str]:
         for call in reversed(getattr(message, "tool_calls", None) or []):
             if call.get("id") in failed:
                 continue
-            name, args = unwrap_use_tool_call(call["name"], call.get("args") or {})
-            if name == ANSWER_TOOL:
+            # A conversation saved before the rename (decision 0063) still holds the old ids.
+            name, args = unwrap_use_tool_call(current_tool_name(call["name"]), call.get("args", {}))
+            if current_tool_name(name) == ANSWER_TOOL:
                 return []
-            if name == ASK_TOOL:
+            if current_tool_name(name) == ASK_TOOL:
                 questions = args.get("questions")
                 shown = results.get(call.get("id", ""), "").startswith(SHOWN_PREFIX)
                 if not shown or not isinstance(questions, list):
