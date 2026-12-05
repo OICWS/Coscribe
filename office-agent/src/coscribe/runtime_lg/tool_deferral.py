@@ -326,7 +326,8 @@ def unwrap_use_tool_call(name: str, args: dict[str, Any]) -> tuple[str, dict[str
             inner_args = json.loads(inner_args)
         except json.JSONDecodeError:
             return name, args
-    if isinstance(inner, str) and inner != USE_TOOL_NAME and isinstance(inner_args, dict):
+    nested = isinstance(inner, str) and current_tool_name(inner) == USE_TOOL_NAME
+    if isinstance(inner, str) and not nested and isinstance(inner_args, dict):
         return inner, inner_args
     return name, args
 

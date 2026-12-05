@@ -295,7 +295,9 @@ def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any
         and _MARKER.search(p.read_text(encoding="utf-8", errors="replace")[:8192])
     )
     report: dict[str, Any] = {
-        "skill_loaded": any(name.startswith("Skill") for name in calls),
+        "skill_loaded": any(
+            current_tool_name(name.rsplit(":", 1)[-1]) == "Skill" for name in calls
+        ),
         "looked": sum(n for name, n in calls.items() if _is_view_page(name)),
         "pages": [str(p.relative_to(workspace)) for p in pages],
         "made": bool(pages),

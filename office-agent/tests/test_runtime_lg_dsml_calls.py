@@ -22,6 +22,8 @@ def test_a_use_tool_call_with_its_arguments_inside_the_name_is_split_back() -> N
         "name": "PreviewSlides",
         "arguments": {"max_slides": 17, "path": "海岚清齿声波护理品牌汇报.pptx"},
     }
+    # The id from before the rename (decision 0063) is repaired the same way.
+    assert repaired_call("use_tool", {"name": name}) == fixed
 
 
 def test_a_string_parameter_inside_the_name_becomes_the_inner_tools_argument() -> None:

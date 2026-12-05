@@ -68,6 +68,8 @@ def test_a_route_is_right_only_when_it_is_the_expected_one(tmp_path: Path) -> No
 
     assert right["route_ok"] and right["skill_loaded"] and right["valid"]
     assert not wrong["route_ok"] and not wrong["skill_loaded"]
+    # A result recorded before the rename, re-judged with --check-only.
+    assert judge(brief, tmp_path, {}, {"load_skill": 1})["skill_loaded"]
 
 
 def test_an_answer_in_chat_is_the_right_route_when_no_file_was_left(tmp_path: Path) -> None:

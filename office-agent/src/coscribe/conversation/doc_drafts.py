@@ -47,7 +47,8 @@ def _arguments(chunk: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
         args = parse_partial_json(raw)
         if not isinstance(args, dict):
             return "", {}, ""
-        if chunk.get("name") == "UseTool" and isinstance(args.get("arguments"), str):
+        wrapped = current_tool_name(chunk.get("name") or "") == "UseTool"
+        if wrapped and isinstance(args.get("arguments"), str):
             raw = args["arguments"]
             args["arguments"] = parse_partial_json(raw)
         name, args = unwrap_use_tool_call(chunk.get("name") or "", args)

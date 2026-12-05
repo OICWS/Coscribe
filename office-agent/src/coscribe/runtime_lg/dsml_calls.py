@@ -17,6 +17,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
+from ..tool_titles import current_tool_name
 from .tool_deferral import USE_TOOL_NAME, _retarget_calls
 
 # The leak always starts right after the tool's name: `">`, then the provider's markup for the
@@ -62,7 +63,7 @@ def repaired_call(name: str, args: dict[str, Any]) -> dict[str, Any] | None:
     """The arguments a `UseTool` call meant, or None when it needs no repair: the inner tool's
     arguments read out of markup left in `name`, or sent beside `name` instead of in
     `arguments`."""
-    if name != USE_TOOL_NAME or not isinstance(args.get("name"), str):
+    if current_tool_name(name) != USE_TOOL_NAME or not isinstance(args.get("name"), str):
         return None
     inner, extra = args["name"], {k: v for k, v in args.items() if k != "name"}
     if (leak := _leaked(inner)) is not None:
