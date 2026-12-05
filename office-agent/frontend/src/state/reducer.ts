@@ -270,7 +270,7 @@ function lastPlanOf(items: LogItem[]): string {
   return last ? last.plan : "";
 }
 
-/** How the user answered a plan, read back from the sentences of exit_plan_mode's result (conversation/approvals.py). */
+/** How the user answered a plan, read back from the sentences of ExitPlanMode's result (conversation/approvals.py). */
 function planStatusOf(result: string): "auto" | "manual" | "revise" | "reject" {
   if (result.includes("rejected the plan")) return "reject";
   if (result.includes("switched to auto mode") || result.includes("kept auto mode on")) return "auto";

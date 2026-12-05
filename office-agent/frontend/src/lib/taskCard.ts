@@ -1,4 +1,4 @@
-/** The task list the model keeps (task_create / task_update / task_list), and
+/** The task list the model keeps (TaskCreate / TaskUpdate / TaskList), and
  * where the conversation shows it: one card, under the latest call that changed
  * the list, so it moves to the bottom each time the list changes. Once every
  * item is done it folds into one line. Render time only: the calls stay in the
@@ -72,7 +72,7 @@ function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): Progres
       ? { id: `pending-${item.id}`, content: item.arguments.content, status: "pending" as const }
       : null);
     if (!created) return tasks;
-    // As task_create does on the server: a list whose every item is done is over, and a new
+    // As TaskCreate does on the server: a list whose every item is done is over, and a new
     // item starts the next one.
     const kept = allDone(tasks) ? [] : tasks.filter((task) => task.id !== created.id);
     return [...kept, created];

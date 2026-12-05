@@ -14,8 +14,13 @@ Why: #1207 step 2, after the file, Office, PDF, browser, web and script/agent to
 - Names that only look like a tool id kept theirs: a workflow's `remember` step kind, and the
   words `search_tools` matches on (`search_words.py` holds lowercase words, not ids).
 
+- A question card left open in a conversation saved before the update is still seen as open and
+  can be answered: the two readers of the saved history compare through `current_tool_name`.
+
 ## Not verified
 - On Windows (no platform-specific code). A real model run with the new names.
+- A person's own PreToolUse hook that tests for an old id (`tool_name == "task_create"`) no
+  longer matches, as decision 0063 accepts for every renamed family.
 
 ## Follow-ups
 - Skills, connectors and `search_tools`/`use_tool` (an invariant path), then scheduled tasks and
