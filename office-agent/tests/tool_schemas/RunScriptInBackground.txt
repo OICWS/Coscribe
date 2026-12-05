@@ -1,5 +1,5 @@
 RunScriptInBackground
-found through search_tools
+found through ToolSearch
 EXEC | background_tasks
 parameters: description:string, language:string, script:string, timeout_seconds?:number
 parameter schema: 741 chars, sha256 a553e68d81

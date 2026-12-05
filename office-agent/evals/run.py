@@ -101,8 +101,8 @@ def _usage_callback(usage: Usage) -> Any:
 
 
 def _inner_name(event: dict[str, Any]) -> str | None:
-    """The deferred tool a use_tool call ran."""
-    if event.get("tool_name") != "use_tool":
+    """The deferred tool a UseTool call ran."""
+    if event.get("tool_name") != "UseTool":
         return None
     return (event.get("arguments") or {}).get("name")
 

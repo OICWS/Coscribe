@@ -1,5 +1,5 @@
 ListShapes
-found through search_tools
+found through ToolSearch
 READ | documents
 parameters: path:string, slide:integer
 parameter schema: 256 chars, sha256 ff1135548a

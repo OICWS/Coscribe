@@ -63,7 +63,7 @@ def test_the_files_named_by_writing_calls_and_by_a_scripts_result_are_collected(
             tool_calls=[
                 {
                     "id": "c3",
-                    "name": "use_tool",
+                    "name": "UseTool",
                     "args": {"name": "Write", "arguments": {"path": "c.PPTX"}},
                 }
             ],

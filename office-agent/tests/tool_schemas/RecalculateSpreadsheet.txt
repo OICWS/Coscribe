@@ -1,5 +1,5 @@
 RecalculateSpreadsheet
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: path:string
 parameter schema: 154 chars, sha256 96f00acdb0

@@ -112,7 +112,7 @@ def test_score_rewards_a_name_substring_match() -> None:
     assert off_topic == 0
 
 
-# -- search_tools tool ---------------------------------------------------
+# -- ToolSearch tool ---------------------------------------------------
 
 
 def test_search_tools_returns_ranked_json_matches() -> None:
@@ -225,7 +225,7 @@ def test_equal_scores_go_to_the_shorter_name() -> None:
     assert names == ["make_chart", "make_chart_now"]
 
 
-# -- use_tool translation -------------------------------------------------
+# -- UseTool translation -------------------------------------------------
 
 
 def test_search_tools_returns_each_matchs_parameter_schema() -> None:
@@ -332,7 +332,7 @@ def test_stored_calls_to_unbound_tools_read_back_as_use_tool() -> None:
 
 def test_provider_payloads_carry_the_use_tool_form() -> None:
     """The adapters read a call from more than one field; every one of them
-    must say use_tool, or the request contradicts itself."""
+    must say UseTool, or the request contradicts itself."""
     from langchain_anthropic import ChatAnthropic
     from langchain_openai import ChatOpenAI
 
@@ -374,7 +374,7 @@ def test_provider_payloads_carry_the_use_tool_form() -> None:
 
 
 async def test_the_tool_list_never_changes_and_a_found_tool_runs_under_its_real_name() -> None:
-    search_call = ToolCall(name="search_tools", args={"query": "pptx chart"}, id="c1")
+    search_call = ToolCall(name="ToolSearch", args={"query": "pptx chart"}, id="c1")
     use_call = ToolCall(
         name=USE_TOOL_NAME,
         args={"name": "write_pptx_chart", "arguments": {"text": "hi"}},
@@ -454,7 +454,7 @@ async def test_deferred_and_approval_gated_tool_still_pauses_once_discovered() -
         return write_pptx_chart(text)
 
     risky_tool = tool_metadata(risky_chart, risk_category="WRITE_LOCAL")
-    search_call = ToolCall(name="search_tools", args={"query": "chart"}, id="c1")
+    search_call = ToolCall(name="ToolSearch", args={"query": "chart"}, id="c1")
     write_call = ToolCall(
         name=USE_TOOL_NAME,
         args={"name": "risky_chart", "arguments": {"text": "hi"}},

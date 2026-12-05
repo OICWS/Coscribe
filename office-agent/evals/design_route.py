@@ -218,7 +218,7 @@ def draw(page: Path, width: float, height: float, shot: Path) -> dict[str, Any]:
 
 
 def _is_view_page(name: str) -> bool:
-    """A recorded call, possibly `use_tool:<id>` and possibly an id from before a rename."""
+    """A recorded call, possibly `UseTool:<id>` and possibly an id from before a rename."""
     return current_tool_name(name.rsplit(":", 1)[-1]) == "ViewPage"
 
 def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any]:
@@ -226,7 +226,7 @@ def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any
 
     canvases = sorted(workspace.rglob("*.design.json"))
     report: dict[str, Any] = {
-        "skill_loaded": any(name.startswith("load_skill") for name in calls),
+        "skill_loaded": any(name.startswith("Skill") for name in calls),
         "looked": sum(n for name, n in calls.items() if _is_view_page(name)),
         "canvases": [str(c.relative_to(workspace)) for c in canvases],
         "loose_html": sorted(

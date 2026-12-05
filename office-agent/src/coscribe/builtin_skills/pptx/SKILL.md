@@ -393,7 +393,7 @@ placeholders that already exist on the template's own slides.
   rather than silently discarding it.
 
 Available templates are listed in your system instructions (also visible
-via `load_skill("PPTX Slides")`'s caller context). As of this writing,
+via `Skill("PPTX Slides")`'s caller context). As of this writing,
 coscribe ships three, all 4 slides (title, content, content, closing) so
 they're interchangeable on shape -- pick by tone:
 - **`modern-block`**: solid color blocks and left-aligned typography (no

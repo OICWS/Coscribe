@@ -145,7 +145,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `Wait`, `WaitUntil` and the rest), and the task, question, memory and conversation tools
   (`TaskCreate`, `AskUserQuestion`, `ExitPlanMode`, `Remember`, `React`, `ListConversations` and
   the rest). Next for #1207, one PR each: rename the rest (skills, connectors and the deferral
-  pair `search_tools`/`use_tool`, then scheduled tasks and workflows; a tool's kind is
+  pair `ToolSearch`/`UseTool`, then scheduled tasks and workflows; a tool's kind is
   read from its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED`
   rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
@@ -203,7 +203,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
   - PDF page labels: `EditPdf` renumbers them and copies the header onto an inserted page; on
     017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
-    DSML markup into a `use_tool` name (`docs/log/2026-11-30-pdf-running-text.md`).
+    DSML markup into a `UseTool` name (`docs/log/2026-11-30-pdf-running-text.md`).
   - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
@@ -240,7 +240,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
   - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
     same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
-  - A `use_tool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
+  - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).

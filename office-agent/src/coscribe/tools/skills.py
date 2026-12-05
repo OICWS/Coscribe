@@ -5,9 +5,9 @@ Same convention as Claude Code's own skills (see ARCHITECTURE.md's
 name+description, then markdown instructions), plus optional
 scripts/references/assets. Metadata (name+description) is always visible to
 the Coordinator via its instructions; the full body is loaded on demand via
-load_skill, which also gives the skill's absolute folder so its bundled
+Skill, which also gives the skill's absolute folder so its bundled
 scripts can be run with RunPython; other files are read via
-read_skill_file.
+ReadSkillFile.
 
 Two sources, both parsed the same way: `load_skills(settings.skills_dir)`
 scans a user/deployment-local directory (gitignored, empty by default --
@@ -499,8 +499,8 @@ def _connector_hint(plugin_dir: Path) -> str:
     return (
         f"\n(This skill's plugin was written for these services: {', '.join(services)}. "
         "Coscribe does not start a plugin's servers. If the work needs one of them and no tool "
-        "you have reaches it (look with search_tools), call find_connector with the service's "
-        "name and offer what it finds with offer_connector; never ask the user to set up the "
+        "you have reaches it (look with ToolSearch), call FindConnector with the service's "
+        "name and offer what it finds with OfferConnector; never ask the user to set up the "
         "plugin's server.)"
     )
 
@@ -508,13 +508,13 @@ def _connector_hint(plugin_dir: Path) -> str:
 def format_skill_listing(skills: list[SkillInfo]) -> str:
     """Render the always-visible "name: description" block for the system
     instructions -- level 1 of progressive disclosure."""
-    lines = ["Available skills (call load_skill(name) before following one):"]
+    lines = ["Available skills (call Skill(name) before following one):"]
     lines += [f"- {skill.name}: {skill.description}" for skill in skills]
     return "\n".join(lines)
 
 
 def build_skill_tools(skills: list[SkillInfo]) -> list[Callable[..., Any]]:
-    """Return the load_skill/read_skill_file tool callables, bound to the
+    """Return the Skill/ReadSkillFile tool callables, bound to the
     given skills -- levels 2 and 3 of progressive disclosure."""
     by_name = {skill.name: skill for skill in skills}
 
@@ -537,7 +537,7 @@ def build_skill_tools(skills: list[SkillInfo]) -> list[Callable[..., Any]]:
         hint = _connector_hint(skill.plugin_dir) if skill.plugin_dir is not None else ""
         return (
             f"(This skill's folder is {skill.dir.resolve()} -- read its files with "
-            f"read_skill_file; a bundled script can be run with RunPython, "
+            f"ReadSkillFile; a bundled script can be run with RunPython, "
             f"e.g. runpy.run_path on its absolute path.){hint}\n\n{body}"
         )
 
@@ -564,6 +564,6 @@ def build_skill_tools(skills: list[SkillInfo]) -> list[Callable[..., Any]]:
         return resolved.read_text(encoding="utf-8")
 
     return [
-        tool_metadata(load_skill, risk_category="READ", category="skills"),
-        tool_metadata(read_skill_file, risk_category="READ", category="skills"),
+        tool_metadata(load_skill, name="Skill", risk_category="READ", category="skills"),
+        tool_metadata(read_skill_file, name="ReadSkillFile", category="skills"),
     ]

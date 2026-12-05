@@ -1,5 +1,5 @@
 StopBackgroundTask
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | background_tasks
 parameters: task_id:string
 parameter schema: 146 chars, sha256 14ddf8b108

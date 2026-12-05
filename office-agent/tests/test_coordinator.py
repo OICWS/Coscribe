@@ -62,8 +62,8 @@ def test_empty_local_skills_dir_still_gets_the_builtin_skills(tmp_path: Path) ->
     agent = build_coordinator_agent(_settings(tmp_path), "thread-1")
 
     tool_names = [tool.__name__ for tool in agent.tools]  # type: ignore[attr-defined]
-    assert "load_skill" in tool_names
-    assert "read_skill_file" in tool_names
+    assert "Skill" in tool_names
+    assert "ReadSkillFile" in tool_names
     assert agent.instructions is not None
     assert "PPTX Slides:" in agent.instructions
     assert "Excel Spreadsheets:" in agent.instructions
@@ -79,8 +79,8 @@ def test_skills_dir_with_a_skill_adds_it_alongside_the_builtin_ones(tmp_path: Pa
     agent = build_coordinator_agent(_settings(tmp_path), "thread-1")
 
     tool_names = [tool.__name__ for tool in agent.tools]  # type: ignore[attr-defined]
-    assert "load_skill" in tool_names
-    assert "read_skill_file" in tool_names
+    assert "Skill" in tool_names
+    assert "ReadSkillFile" in tool_names
     assert agent.instructions is not None
     assert "demo: A demo skill for testing." in agent.instructions
     assert "PPTX Slides:" in agent.instructions
@@ -147,15 +147,15 @@ def test_skill_names_subset_only_splices_those(tmp_path: Path) -> None:
     assert "Excel Spreadsheets:" not in agent.instructions
     assert "Word Documents:" not in agent.instructions
     tool_names = [tool.__name__ for tool in agent.tools]  # type: ignore[attr-defined]
-    assert "load_skill" in tool_names
+    assert "Skill" in tool_names
 
 
 def test_skill_names_empty_set_splices_no_skills_at_all(tmp_path: Path) -> None:
     agent = build_coordinator_agent(_settings(tmp_path), "thread-1", skill_names=set())
 
     tool_names = [tool.__name__ for tool in agent.tools]  # type: ignore[attr-defined]
-    assert "load_skill" not in tool_names
-    assert "read_skill_file" not in tool_names
+    assert "Skill" not in tool_names
+    assert "ReadSkillFile" not in tool_names
     assert "Available skills" not in (agent.instructions or "")
 
 

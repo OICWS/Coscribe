@@ -1,5 +1,5 @@
 ReadSlideXml
-found through search_tools
+found through ToolSearch
 READ | documents
 parameters: part?:string, path:string, shape_index:string, slide:integer
 parameter schema: 907 chars, sha256 4435112f9c

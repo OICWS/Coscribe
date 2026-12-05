@@ -1,7 +1,7 @@
 """The tools that let a conversation suggest a connector when the work needs a service it can't
 reach, and what each conversation was offered (decision 0046). The catalog belongs to the
 server, so it comes in as a `ConnectorDirectory`; the card the person answers is drawn from
-`offer_connector`'s result, so it survives a reload like any other tool call."""
+`OfferConnector`'s result, so it survives a reload like any other tool call."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def connected_note(title: str) -> str:
     """The message a conversation that offered a connector gets once it is connected."""
     return (
         f"{CONNECTED_NOTE_PREFIX} The user connected {title}, which you offered. Its "
-        "tools are available now: find them with search_tools and carry on with what the user "
+        "tools are available now: find them with ToolSearch and carry on with what the user "
         "asked for."
     )
 
@@ -89,16 +89,16 @@ def build_connector_offer_tools(
     thread_id: str,
     is_workflow_run: Callable[[], bool],
 ) -> list[Callable[..., Any]]:
-    """`find_connector` and `offer_connector`, both deferred, so the fixed tool list (0001)
+    """`FindConnector` and `OfferConnector`, both deferred, so the fixed tool list (0001)
     keeps its shape."""
     log = OfferLog(state_dir)
 
     def find_connector(need: str) -> list[dict[str, Any]]:
         """Find connectors that would give you a service this conversation can't reach yet,
         such as Notion, Jira or a CRM. Call it when the user's request needs one and no tool
-        you have reaches it (look with search_tools first). Each result has "name", "title",
+        you have reaches it (look with ToolSearch first). Each result has "name", "title",
         "description" and "state": "connected" means its tools already exist (find them with
-        search_tools); otherwise suggest it to the user with offer_connector. An empty list
+        ToolSearch); otherwise suggest it to the user with OfferConnector. An empty list
         means the built-in list has nothing for it: say the user can add it as a custom
         connector in Settings > Connectors, and never make up an address for it.
 
@@ -109,14 +109,14 @@ def build_connector_offer_tools(
         return directory.search(need, _MAX_FOUND)
 
     def offer_connector(name: str, why: str) -> dict[str, Any]:
-        """Show the user a card that offers to connect a connector find_connector returned.
+        """Show the user a card that offers to connect a connector FindConnector returned.
         The user signs in on their own; nothing is connected until they do. After calling it,
         say in one sentence what you will do once it is connected and end your turn without
         doing the work another way: when the user connects it you get a new message and carry
         on then, so don't ask them to tell you.
 
         Args:
-            name: the connector's "name" from find_connector.
+            name: the connector's "name" from FindConnector.
             why: one sentence, in the language the user writes in, on what it lets you do
                 for this request.
         """
@@ -130,12 +130,12 @@ def build_connector_offer_tools(
         if card is None:
             return {
                 "status": "refused",
-                "error": f"No connector is named {name!r}; use a name find_connector returned.",
+                "error": f"No connector is named {name!r}; use a name FindConnector returned.",
             }
         if card["state"] == "connected":
             return {
                 "status": "connected",
-                "note": f"{card['title']} is connected already; find its tools with search_tools.",
+                "note": f"{card['title']} is connected already; find its tools with ToolSearch.",
             }
         if log.state(thread_id, name) == "declined":
             return {
@@ -147,6 +147,6 @@ def build_connector_offer_tools(
         return {"status": "offered", **card, "why": why.strip()[:300]}
 
     return [
-        tool_metadata(find_connector, risk_category="READ", category="connectors"),
-        tool_metadata(offer_connector, risk_category="READ", category="connectors"),
+        tool_metadata(find_connector, name="FindConnector", category="connectors"),
+        tool_metadata(offer_connector, name="OfferConnector", category="connectors"),
     ]

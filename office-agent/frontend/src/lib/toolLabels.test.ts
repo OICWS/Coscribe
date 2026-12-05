@@ -26,7 +26,7 @@ describe("originalToolId", () => {
     expect(originalToolId("WebSearch")).toBe("web_search");
     expect(originalToolId("RunPython")).toBe("run_python_script");
     expect(originalToolId("TaskCreate")).toBe("task_create");
-    expect(originalToolId("load_skill")).toBe("load_skill");
+    expect(originalToolId("Skill")).toBe("load_skill");
     expect(originalToolId("gmail_search")).toBe("gmail_search");
   });
 });

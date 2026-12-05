@@ -68,7 +68,7 @@ async def _conversation(host: Any) -> tuple[str, str]:
     state = await host.lg_agent.aget_state(host.config)
     messages = list(state.values.get("messages", [])) if state.values else []
     catalog = host.tool_catalog()
-    # A result is named by the call it answers, which `use_tool` wraps around the real tool.
+    # A result is named by the call it answers, which `UseTool` wraps around the real tool.
     called = {
         call["id"]: unwrap_use_tool_call(call["name"], call["args"])[0]
         for message in messages

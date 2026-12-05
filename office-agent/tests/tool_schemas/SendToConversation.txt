@@ -1,5 +1,5 @@
 SendToConversation
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | conversations
 parameters: conversation_id:string, text:string
 parameter schema: 244 chars, sha256 5c8aee1b5f

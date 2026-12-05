@@ -29,7 +29,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
 - `tool_deferral.py` and `mcp_oauth.py` are invariant paths (`office-agent/CLAUDE.md`): a change
   needs an independent review.
 - The tool list bound to the model is the same for every conversation: the core tools plus
-  `search_tools` and `use_tool`. Per-conversation data arrives in a tool result or a note on the
+  `ToolSearch` and `UseTool`. Per-conversation data arrives in a tool result or a note on the
   user's message, never in a schema or the system prompt (`docs/decisions/0001-fixed-cached-tool-list.md`,
   `tests/test_tool_deferral.py`). Approvals, hooks and the audit log see the real tool name.
 - A workflow's agent step gets a sub-agent's tool list minus the code module and the tools that need a person, plus its own `Agent`;

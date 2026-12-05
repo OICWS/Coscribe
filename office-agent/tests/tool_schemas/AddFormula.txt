@@ -1,5 +1,5 @@
 AddFormula
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: display?:boolean, height_in:number, latex:string, left_in:number, path:string, slide:integer, top_in:number, width_in:number
 parameter schema: 965 chars, sha256 86d658365f

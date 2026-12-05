@@ -157,7 +157,7 @@ class TurnStreamer:
             for call in accumulated.tool_calls:
                 call_id = call["id"]
                 if call_id is not None and call_id not in registered_ids:
-                    # The stream carries the model's own use_tool call, and a call by an old
+                    # The stream carries the model's own UseTool call, and a call by an old
                     # id (decision 0063); the tool's result comes back under the current name.
                     name, args = unwrap_use_tool_call(call["name"], call["args"])
                     host._pending_tool_args[current_tool_name(name)].append((call_id, args))

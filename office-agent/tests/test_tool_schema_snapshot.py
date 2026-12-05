@@ -4,7 +4,7 @@ Decision 0001: the tool list bound to the model and the system prompt are the sa
 every conversation, and providers cache them by prefix. `tests/test_prompt_cache.py` pins
 that two conversations get the same ones. This pins what they are: a checked-in snapshot,
 `tests/tool_schemas/`, holds one file per tool (bound to the model or found through
-search_tools, its risk tier, its parameters, its description's size and hash) and
+ToolSearch, its risk tier, its parameters, its description's size and hash) and
 `_system_prompt.txt` (the system prompt's size and hash). Changing a tool's name, parameters
 or description, or the system prompt, edits the snapshot in the same pull request, so a
 reviewer sees which tools changed and by how much.
@@ -12,7 +12,7 @@ reviewer sees which tools changed and by how much.
 before committing it.
 
 One file per tool and no totals in any file: two pull requests that change different tools
-then change different files and never conflict. For the same reason search_tools is pinned
+then change different files and never conflict. For the same reason ToolSearch is pinned
 without the index of hidden tools appended to its description, which changes with every tool
 added; the test checks instead that the index counts every hidden tool in its group.
 
@@ -78,8 +78,8 @@ def _parameters(function: dict[str, Any]) -> str:
 
 def _description(function: dict[str, Any]) -> str:
     description = str(function.get("description", ""))
-    if function["name"] == "search_tools":
-        assert INDEX_MARKER in description, "search_tools' index of hidden tools moved"
+    if function["name"] == "ToolSearch":
+        assert INDEX_MARKER in description, "ToolSearch' index of hidden tools moved"
         description = description.split(INDEX_MARKER, 1)[0]
     return inspect.cleandoc(description)
 
@@ -147,9 +147,9 @@ async def _describe(
             files[f"{name}.txt"] = _tool_file(bound[name], "bound to the model", kind)
         else:
             function = convert_to_openai_tool(tool)["function"]
-            files[f"{name}.txt"] = _tool_file(function, "found through search_tools", kind)
+            files[f"{name}.txt"] = _tool_file(function, "found through ToolSearch", kind)
 
-    _check_the_index(bound["search_tools"], files)
+    _check_the_index(bound["ToolSearch"], files)
 
     bound_chars = sum(
         len(f.get("description", "")) + len(str(f.get("parameters"))) for f in bound.values()
@@ -171,7 +171,7 @@ def _check_the_index(search_tools: dict[str, Any], files: dict[str, str]) -> Non
     hidden: dict[str, set[str]] = {}
     for name, text in files.items():
         lines = text.splitlines()
-        if len(lines) > 2 and lines[1] == "found through search_tools":
+        if len(lines) > 2 and lines[1] == "found through ToolSearch":
             group = lines[2].split(" | ", 1)[1]
             label = "other" if group == "-" else group.replace("mcp:", "connector ", 1)
             hidden.setdefault(label, set()).add(name.removesuffix(".txt"))
@@ -179,7 +179,7 @@ def _check_the_index(search_tools: dict[str, Any], files: dict[str, str]) -> Non
     listed: dict[str, int] = {}
     for line in index.strip("\n").splitlines():
         entry = re.fullmatch(INDEX_LINE, line)
-        assert entry, f"search_tools' index has a line that is not a group: {line!r}"
+        assert entry, f"ToolSearch' index has a line that is not a group: {line!r}"
         label, count, examples = entry.groups()
         assert set(examples.split(", ")) <= hidden.get(label, set()), line
         listed[label] = int(count)

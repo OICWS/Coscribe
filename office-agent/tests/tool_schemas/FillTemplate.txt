@@ -1,6 +1,6 @@
 FillTemplate
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: content:string, overwrite?:boolean, path:string, template_id:string
-parameter schema: 514 chars, sha256 bdad761c7c
-description: 1311 chars, sha256 67bf53c520
+parameter schema: 509 chars, sha256 2a0ade6b67
+description: 1306 chars, sha256 9c9a5f0373

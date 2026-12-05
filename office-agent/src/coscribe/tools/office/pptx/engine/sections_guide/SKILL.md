@@ -103,7 +103,7 @@ A slide is one `<section>` of well-formed XHTML on a 1920 x 1080 canvas. Close e
   filter), drawn into its box whole. Presentation attributes only (`fill="#..."`), no `style` or
   `class` inside it.
 - **Tables** and **charts** (below) and **icons**: `<x-icon data-icon="ship" style="...;
-  color:#0E3A66"/>`, the names in read_skill_file("PPTX Pages", "icons.md").
+  color:#0E3A66"/>`, the names in ReadSkillFile("PPTX Pages", "icons.md").
 - **Containers**: `<x-stack data-layout="row|column" style="left;top;width;height; gap:24px;
   padding:32px; align:stretch; justify:start">` holds elements and places them, so a row of
   cards or a column of points needs no coordinates and survives an edit. Its children have no
@@ -142,10 +142,10 @@ A deck looks designed when one decision runs through every slide. Before any sli
      sources are fine; body 27-33 px, annotations 21-24. Still one idea per slide, and room
      between blocks.
 2. **A visual style**: how the deck looks. Pick one from the list by the content and audience, read
-   its file with read_skill_file("PPTX Pages", "visual-styles/<id>.md"), and no other style file.
+   its file with ReadSkillFile("PPTX Pages", "visual-styles/<id>.md"), and no other style file.
    Its sizes are for a 1280-wide page: multiply them by 1.5.
 3. **A method** (optional): how the deck argues, for a kind of deck the list names; read
-   read_skill_file("PPTX Pages", "methods/<id>.md"). Its fallback colours and typography are
+   ReadSkillFile("PPTX Pages", "methods/<id>.md"). Its fallback colours and typography are
    defaults the spec may take.
 
 Then write `design.md` in the deck folder, short, with exactly these parts:
@@ -306,7 +306,7 @@ its data in PowerPoint.
 
 An icon is one element: `<x-icon data-icon="ship" style="left:150px;top:300px;width:72px;
 height:72px;color:#0E3A66"/>` (an `id` names it for the edit tools). The names are listed in
-read_skill_file("PPTX Pages", "icons.md"): trending-up, users, building-factory, ship, target,
+ReadSkillFile("PPTX Pages", "icons.md"): trending-up, users, building-factory, ship, target,
 shield-check, calendar, coin, bolt, leaf, rocket and about 280 more; a wrong name is reported with
 the nearest ones. Use them where they carry meaning (a category, a step, a status), one size per
 role, never drawn from scratch.

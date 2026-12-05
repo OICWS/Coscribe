@@ -180,7 +180,7 @@ def for_conversation(
 
 def keeps_tool_list_fixed(model: str, custom_providers: dict[str, dict[str, str]]) -> bool:
     """Whether every built-in tool should be bound from the first request
-    instead of found through search_tools.
+    instead of found through ToolSearch.
 
     Binding all ~115 built-ins up front costs ~35k more tokens per request,
     which only pays off where a cache hit is nearly free and the window is

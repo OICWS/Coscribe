@@ -251,7 +251,7 @@ def judge(
     # A chat answer leaves no file behind.
     wanted = "none" if brief.expect == "chat" else brief.expect
     report: dict[str, Any] = {**found, "route_ok": found["got"] == wanted}
-    report["skill_loaded"] = any(name.startswith("load_skill") for name in calls)
+    report["skill_loaded"] = any(name.startswith("Skill") for name in calls)
     if found["got"] == "doc":
         source = (workspace / found["docs"][0]).read_text(encoding="utf-8")
         report["doc"] = doc_report(source, brief.facts)

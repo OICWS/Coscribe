@@ -38,7 +38,7 @@ from .token_limit import tokens_used as _tokens_used
 
 logger = logging.getLogger(__name__)
 
-_DEFERRAL_TOOLS = frozenset({"search_tools", "use_tool"})
+_DEFERRAL_TOOLS = frozenset({"ToolSearch", "UseTool"})
 
 _WORKFLOW_NOTE = (
     "\n\nYou work for one step of a workflow that runs on its own, with no one to ask. A call "

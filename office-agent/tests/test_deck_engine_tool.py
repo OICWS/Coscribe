@@ -215,14 +215,14 @@ def test_a_deck_changed_after_its_build_is_refused_with_the_way_out(tmp_path: Pa
 def test_the_instructions_send_new_decks_to_the_skill_and_the_tool_that_exist() -> None:
     (skill,) = [s for s in load_builtin_skills() if "BuildPresentation" in s.description]
 
-    assert f'load_skill("{skill.name}")' in NEW_DECK_INSTRUCTIONS
+    assert f'Skill("{skill.name}")' in NEW_DECK_INSTRUCTIONS
     assert build_engine_tools(Path("."))[0].__name__ in NEW_DECK_INSTRUCTIONS
 
 
 def test_a_picture_to_redraw_goes_to_the_pages_skill_and_not_to_a_script() -> None:
     # A run drew a flowchart picture with a python-pptx script, unmeasured and with no pages.
     (skill,) = [s for s in load_builtin_skills() if "BuildPresentation" in s.description]
-    route = NEW_DECK_INSTRUCTIONS.split("load_skill")[0]
+    route = NEW_DECK_INSTRUCTIONS.split("Skill")[0]
 
     assert "picture" in route and "editable slide" in route
     assert "python-pptx script" in NEW_DECK_INSTRUCTIONS

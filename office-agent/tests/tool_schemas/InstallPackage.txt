@@ -1,5 +1,5 @@
 InstallPackage
-found through search_tools
+found through ToolSearch
 READ | interaction
 parameters: package:string, reason:string, runtime:string
 parameter schema: 597 chars, sha256 eed9eedc21

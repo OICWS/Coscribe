@@ -1,5 +1,5 @@
 MoveSlide
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: new_position:integer, path:string, slide:integer
 parameter schema: 340 chars, sha256 19b2f6e830

@@ -1,5 +1,5 @@
 DeleteFile
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | filesystem
 parameters: path:string
 parameter schema: 188 chars, sha256 c5d4ef93a6

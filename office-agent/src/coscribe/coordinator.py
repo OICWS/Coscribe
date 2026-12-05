@@ -62,7 +62,7 @@ from .workflows import allowed_to_run
 # The always-bound tool set when Settings.defer_tools is on (see
 # conversation/session.py's _build_lg_agent and runtime_lg/tool_deferral.py) --
 # everything else among this module's own tools stays hidden until the
-# model calls search_tools for it. A reasoned starting set, not measured
+# model calls ToolSearch for it. A reasoned starting set, not measured
 # usage data (no per-tool call-frequency log exists yet to measure it
 # from -- AuditLog only records approval *decisions* for gated tools,
 # not every call): the plain file primitives and task tracking are
@@ -187,7 +187,7 @@ Use ReadPresentation to read a PowerPoint file. A new deck is built from pages \
 (the paragraph on new decks at the end says how). WritePresentation and \
 FillTemplate build a deck's content from scratch and discard an \
 existing file's slides: use them only when the user asks for that kind \
-of plain deck, and call load_skill("PPTX Slides") first if it is listed -- \
+of plain deck, and call Skill("PPTX Slides") first if it is listed -- \
 it documents WritePresentation's markdown, its layouts and FillTemplate's \
 content. WritePresentation, FillTemplate, AddSlideChart and \
 EditSlideText return overflow_warnings, placeholder_warnings (text that \
@@ -236,7 +236,7 @@ To change an existing .pptx beyond one slide's text -- delete, copy or \
 reorder slides; move, recolor or delete a shape (SmartArt included); build a \
 diagram shape by shape; add a formula, icon or hyperlink; replace or crop a \
 picture; edit a table cell; read or change theme colors -- call \
-load_skill("PPTX Editing") first if it is listed: it says which tool does \
+Skill("PPTX Editing") first if it is listed: it says which tool does \
 each and what to avoid (if it is not, ListShapes before any shape edit \
 and read each tool's description). A plain arrow or box is AddShape, \
 never AddIcon, and \
@@ -247,7 +247,7 @@ To change an existing .docx beyond its text, styles and tables -- crop, \
 rotate or wrap a picture or shape, give it or a word an effect (shadow, \
 glow, reflection, bevel, artistic), add an equation accent, insert or \
 resize SmartArt, add a footnote, lay out a header, footer or cover page -- \
-call load_skill("Word Documents") first if it is listed: it says how Word \
+call Skill("Word Documents") first if it is listed: it says how Word \
 stores each, which a script must match for Word to show it. \
 \
 Unlike \
@@ -275,8 +275,8 @@ has turned on plan mode, tools beyond reading and task-tracking will be \
 denied -- use TaskCreate to record the steps you'd take instead of trying \
 to run them, and wait for the user to turn plan mode off. When skills are \
 available, they're listed below with a name and description; call \
-load_skill(name) to read a skill's full instructions before following them, \
-and read_skill_file(name, path) for any reference files it points you to. \
+Skill(name) to read a skill's full instructions before following them, \
+and ReadSkillFile(name, path) for any reference files it points you to. \
 For a focused, self-contained sub-task, delegate it: \
 Agent(description, prompt, ...) waits for the sub-agent's report, \
 BackgroundAgent(...) returns a task_id at once so this \

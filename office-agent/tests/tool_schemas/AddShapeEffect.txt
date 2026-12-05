@@ -1,5 +1,5 @@
 AddShapeEffect
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: color?:string, direction?:number, distance_pt?:number, effect:string, opacity?:number, path:string, shape_index:string, size_pt?:number, slide:integer
 parameter schema: 1294 chars, sha256 687d4bde21

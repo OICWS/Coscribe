@@ -1,5 +1,5 @@
 AddLink
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: path:string, shape_index:string, slide:integer, text?:string|null, url:string
 parameter schema: 689 chars, sha256 6ed1b8e9c3

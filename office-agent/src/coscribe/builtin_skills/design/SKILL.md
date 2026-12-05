@@ -153,7 +153,7 @@ detail at small sizes instead of shrinking it.
 
 ## Before you say it is done
 
-Look at the canvas with `ViewPage` (find it with `search_tools`): it draws every artboard as
+Look at the canvas with `ViewPage` (find it with `ToolSearch`): it draws every artboard as
 the app does and reports script errors, blocked loads, a page wider than its board, text over text
 and text past a board's edge. Fix what it reports and what you see in the pictures (text that runs
 into other text, a block crowding the footer, a colour that hides text), then look again; two rounds

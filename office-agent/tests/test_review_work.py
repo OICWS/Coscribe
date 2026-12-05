@@ -464,7 +464,7 @@ def test_evidence_log_leaves_out_bookkeeping_and_fits_its_budget() -> None:
     calls = [
         {"name": name, "args": {"path": f"f{i}"}, "id": f"c{i}"}
         for i, name in enumerate(
-            ["TaskCreate", "search_tools", "ReadSpreadsheet", "ReadSpreadsheet"]
+            ["TaskCreate", "ToolSearch", "ReadSpreadsheet", "ReadSpreadsheet"]
         )
     ]
     messages = [
@@ -477,7 +477,7 @@ def test_evidence_log_leaves_out_bookkeeping_and_fits_its_budget() -> None:
 
     log = evidence_log(messages)
 
-    assert "TaskCreate" not in log and "search_tools" not in log
+    assert "TaskCreate" not in log and "ToolSearch" not in log
     assert "[1] ReadSpreadsheet(f2)" in log and "[2] ReadSpreadsheet(f3)" in log
     assert len(log) < _EVIDENCE_CHARS + 200
     assert evidence_log([]) == ""

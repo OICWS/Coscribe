@@ -180,13 +180,13 @@ TOOL_TITLES: dict[str, str] = {
     "ReadConversation": "ReadConversation",
     "SendToConversation": "SendToConversation",
     # Skills, tools and connectors
-    "load_skill": "Skill",
-    "read_skill_file": "ReadSkillFile",
-    "search_tools": "ToolSearch",
-    "use_tool": "UseTool",
-    "find_connector": "FindConnector",
-    "offer_connector": "OfferConnector",
-    "save_connector_file": "SaveConnectorFile",
+    "Skill": "Skill",
+    "ReadSkillFile": "ReadSkillFile",
+    "ToolSearch": "ToolSearch",
+    "UseTool": "UseTool",
+    "FindConnector": "FindConnector",
+    "OfferConnector": "OfferConnector",
+    "SaveConnectorFile": "SaveConnectorFile",
     "ListSecrets": "ListSecrets",
     # Scheduled tasks and workflows
     "list_scheduled_tasks": "ListScheduledTasks",
@@ -349,6 +349,13 @@ RENAMED: dict[str, str] = {
     "list_conversations": "ListConversations",
     "read_conversation": "ReadConversation",
     "send_to_conversation": "SendToConversation",
+    "load_skill": "Skill",
+    "read_skill_file": "ReadSkillFile",
+    "search_tools": "ToolSearch",
+    "use_tool": "UseTool",
+    "find_connector": "FindConnector",
+    "offer_connector": "OfferConnector",
+    "save_connector_file": "SaveConnectorFile",
 }
 
 

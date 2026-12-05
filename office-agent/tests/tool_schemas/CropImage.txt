@@ -1,5 +1,5 @@
 CropImage
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: crop_bottom?:number, crop_left?:number, crop_right?:number, crop_top?:number, path:string, shape_index:string, slide:integer
 parameter schema: 1033 chars, sha256 db4a53797f

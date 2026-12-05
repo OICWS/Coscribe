@@ -63,7 +63,7 @@ def test_a_route_is_right_only_when_it_is_the_expected_one(tmp_path: Path) -> No
     (tmp_path / "plan.md").write_text(GOOD, encoding="utf-8")
     brief = Brief("x", "write", "doc", ("15 March",))
 
-    right = judge(brief, tmp_path, {}, {"load_skill": 1})
+    right = judge(brief, tmp_path, {}, {"Skill": 1})
     wrong = judge(Brief("y", "write", "docx"), tmp_path, {}, {})
 
     assert right["route_ok"] and right["skill_loaded"] and right["valid"]

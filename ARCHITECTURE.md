@@ -248,8 +248,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   conversations goes into the system prompt: folders and the global instructions
   are a note on the user's message, sent again only when they change.
 - The tool list is fixed for the whole conversation: most tools start
-  hidden, `search_tools` returns the ones the model asks for with their
-  parameters, and it runs them through `use_tool`, so finding a tool never
+  hidden, `ToolSearch` returns the ones the model asks for with their
+  parameters, and it runs them through `UseTool`, so finding a tool never
   changes the cached prefix.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up

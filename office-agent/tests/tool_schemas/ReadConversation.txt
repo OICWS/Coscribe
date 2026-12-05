@@ -1,5 +1,5 @@
 ReadConversation
-found through search_tools
+found through ToolSearch
 READ | conversations
 parameters: conversation_id:string, last_messages?:integer
 parameter schema: 278 chars, sha256 8a237a2692

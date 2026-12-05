@@ -46,7 +46,7 @@ Two fields, both required, both plain YAML strings (no nested structure):
   This is a label, not a sentence.
 - `description`: the field that actually matters. It's the *only* thing
   visible to you before this skill is loaded (progressive disclosure --
-  full body loads on demand via `load_skill`), so it has to describe
+  full body loads on demand via `Skill`), so it has to describe
   *when to use this skill* clearly enough that a future you, reading only
   this one line among a dozen others, reliably picks it at the right
   moment and skips it otherwise. State the trigger condition plainly --
@@ -70,7 +70,7 @@ future self.
 
 If the skill genuinely needs bundled reference material (not something to
 *run* -- you have no code-execution tool, so a script placed here can be
-read via `read_skill_file` but never executed), additional files can go
+read via `ReadSkillFile` but never executed), additional files can go
 in the same skill directory alongside `SKILL.md` and be referenced from
 the body by relative path.
 

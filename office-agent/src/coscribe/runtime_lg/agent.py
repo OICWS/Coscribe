@@ -515,7 +515,7 @@ def build_langgraph_agent(
 
     `defer_tools`/`core_tool_names`: when `defer_tools` is True, every tool
     not named in `core_tool_names` is hidden from the model by default --
-    a `search_tools` tool (see `tool_deferral.py`) is added so the model
+    a `ToolSearch` tool (see `tool_deferral.py`) is added so the model
     can discover and start calling any of them on demand. `tools` itself
     is unaffected either way (the full set is always given to
     `create_agent`, so `ToolNode` can execute anything once called --
@@ -603,7 +603,7 @@ def build_langgraph_agent(
         # Appended to the *full* tools list passed to create_agent (ToolNode must recognize a
         # deferred tool when the model runs it); DeferredToolMiddleware's wrap_model_call, inside
         # every middleware but the DSML repair, narrows what a request advertises and rewrites
-        # use_tool calls before the approval middleware reads them.
+        # UseTool calls before the approval middleware reads them.
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))

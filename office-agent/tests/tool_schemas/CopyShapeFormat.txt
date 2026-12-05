@@ -1,5 +1,5 @@
 CopyShapeFormat
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: parts?:array|null, path:string, slide:integer, source:string, targets:array
 parameter schema: 938 chars, sha256 807cb078cf

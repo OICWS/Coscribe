@@ -1,5 +1,5 @@
 SaveDesignSystem
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: assets?:array|null, colors?:array|null, fonts?:array|null, name?:string|null, overview?:string|null, radius?:array|null, spacing?:array|null, system_id?:string|null, text_styles?:array|null
 parameter schema: 2454 chars, sha256 e31ad4903b

@@ -1,5 +1,5 @@
 ReadPresentationDesign
-found through search_tools
+found through ToolSearch
 READ | documents
 parameters: path:string
 parameter schema: 147 chars, sha256 30a45558a2

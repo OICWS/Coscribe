@@ -1,5 +1,5 @@
 EditDocumentStructure
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: author?:string, operations:array, output_path?:string, path:string, track_changes?:boolean
 parameter schema: 721 chars, sha256 a5ddf28570

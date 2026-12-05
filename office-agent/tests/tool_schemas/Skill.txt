@@ -1,5 +1,5 @@
-load_skill
-found through search_tools
+Skill
+found through ToolSearch
 READ | skills
 parameters: name:string
 parameter schema: 148 chars, sha256 3216a56cec

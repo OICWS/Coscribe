@@ -1,5 +1,5 @@
 delete_scheduled_task
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | scheduled_tasks
 parameters: trigger_id:string
 parameter schema: 192 chars, sha256 e524325995

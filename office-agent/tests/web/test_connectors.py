@@ -1583,7 +1583,7 @@ def test_connector_download_survives_chat_replay_without_exposing_signed_url(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("save", "save_connector_file", {"file_ref": file_ref}),
+                    _tool_call("save", "SaveConnectorFile", {"file_ref": file_ref}),
                 ],
             ),
             AIMessage(content="Saved the original PDF."),
@@ -1606,7 +1606,7 @@ def test_connector_download_survives_chat_replay_without_exposing_signed_url(
             ws.send_json({"type": "user_message", "text": "Export and save the PDF"})
             events = _receive_until(ws, "approval_required")
             approval = events[-1]
-            assert approval["tool_name"] == "save_connector_file"
+            assert approval["tool_name"] == "SaveConnectorFile"
             assert not (tmp_path / "workspace" / "downloads").exists()
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             events.extend(_receive_until(ws, "tasks_changed"))

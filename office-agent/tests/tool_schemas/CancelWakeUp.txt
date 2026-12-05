@@ -1,5 +1,5 @@
 CancelWakeUp
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | selfwake
 parameters: wake_id:string
 parameter schema: 194 chars, sha256 c730b0c5d6

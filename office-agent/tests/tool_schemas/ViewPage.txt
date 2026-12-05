@@ -1,5 +1,5 @@
 ViewPage
-found through search_tools
+found through ToolSearch
 READ | documents
 parameters: board?:string|null, path:string, scheme?:string|null
 parameter schema: 436 chars, sha256 c033db05d2

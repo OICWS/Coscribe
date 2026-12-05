@@ -1,5 +1,5 @@
-read_skill_file
-found through search_tools
+ReadSkillFile
+found through ToolSearch
 READ | skills
 parameters: name:string, path:string
 parameter schema: 215 chars, sha256 4d5d8b1b44

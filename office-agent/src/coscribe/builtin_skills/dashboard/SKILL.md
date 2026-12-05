@@ -88,7 +88,7 @@ To refresh, read the sources again and write the data files and `datasets.json` 
 
 ## Before you say it is done
 
-Look at the page with `ViewPage` (find it with `search_tools`): it draws the page with its data
+Look at the page with `ViewPage` (find it with `ToolSearch`): it draws the page with its data
 as the app does and reports script errors, blocked loads, text over text and a page wider than the
 panel. Fix what it reports and what you see in the picture (labels over each other, an empty chart,
 a figure that reads wrong against its data), then look again. If it says there is no browser to

@@ -144,7 +144,7 @@ _ARTIFACTS = {
         "tone, who it is for), read what they attached with the file and image tools (for a "
         ".pptx template, ReadPresentationDesign gives its colors, fonts, text sizes and the "
         "pictures its master draws), say the system you propose in words, and when they agree "
-        "save it with SaveDesignSystem (find it with search_tools), with the logos and icons "
+        "save it with SaveDesignSystem (find it with ToolSearch), with the logos and icons "
         "they attached or the template holds as its assets"
     ),
 }

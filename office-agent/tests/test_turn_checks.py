@@ -192,7 +192,7 @@ def test_a_use_tool_call_is_compared_by_the_tool_it_runs() -> None:
     messages: list[Any] = [HumanMessage(content="go"), _call("c1", "Read", path="a.txt")]
     wrapped = {
         "id": "c2",
-        "name": "use_tool",
+        "name": "UseTool",
         "args": {"name": "Read", "arguments": '{"path": "a.txt"}'},
     }
 

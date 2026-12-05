@@ -1,5 +1,5 @@
 ReplaceDocumentText
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: author?:string, context_after?:string, context_before?:string, find:string, ignore_case?:boolean, path:string, replace:string, track_changes?:boolean
 parameter schema: 1036 chars, sha256 ae9ac65335

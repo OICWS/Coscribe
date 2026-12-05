@@ -29,8 +29,8 @@ _OUTPUT_RISKS = frozenset({"WRITE_LOCAL", "EXTERNAL"})
 # Arguments naming a file the call reads, whichever tool takes them.
 _INPUT_PATH_ARGS = ("source_path", "template_path", "image_path", "audio_path")
 _SCRIPT_TOOLS = frozenset({"RunPython", "RunNode"})
-_FILE_REPORTING_TOOLS = _SCRIPT_TOOLS | {"save_connector_file"}
-_SKILL_TOOLS = frozenset({"load_skill", "read_skill_file"})
+_FILE_REPORTING_TOOLS = _SCRIPT_TOOLS | {"SaveConnectorFile"}
+_SKILL_TOOLS = frozenset({"Skill", "ReadSkillFile"})
 # Plumbing the model uses on nearly every turn -- listing them as "tools
 # used" would bury the ones that say something about the work.
 _UNLISTED_TOOLS = frozenset(
@@ -251,7 +251,7 @@ def summarize_activity(
         if name in _FILE_REPORTING_TOOLS:
             paths = _script_files(call["result"])
             touches.extend((p, "write", inherited) for p in paths)
-            if name == "save_connector_file":
+            if name == "SaveConnectorFile":
                 connector_downloads.update(paths)
         written_whole.update(_written_whole(call, metadata))
         path = args.get("path")

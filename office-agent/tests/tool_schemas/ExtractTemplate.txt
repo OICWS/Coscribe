@@ -1,5 +1,5 @@
 ExtractTemplate
-found through search_tools
+found through ToolSearch
 WRITE_LOCAL | documents
 parameters: description:string, name:string, overwrite?:boolean, source_path:string, template_id:string
 parameter schema: 716 chars, sha256 3f3a5ebd51

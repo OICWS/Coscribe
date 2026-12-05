@@ -1,5 +1,5 @@
 SearchImages
-found through search_tools
+found through ToolSearch
 READ | web
 parameters: max_results?:integer, query:string
 parameter schema: 266 chars, sha256 8c463e72f4
