@@ -43,7 +43,7 @@ conversation (about 100k tokens). Splitting the bill of 20 dev task runs by toke
 
 Don't retry these without a new reason.
 
-- **Prompting the agent to check once and in full, plus a zoom `region` for `look_at_image`**
+- **Prompting the agent to check once and in full, plus a zoom `region` for `ViewImage`**
   (#1112, closed). On the same 10 dev tasks, score went from 0.382 to 0.384, cost from $0.84 to
   $0.87 and calls from 772 to 796. The model never used the region. Single tasks swung by up to
   0.7 between runs, so one run of 10 tasks can't detect a change this small.

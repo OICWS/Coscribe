@@ -1,4 +1,4 @@
-save_design_system
+SaveDesignSystem
 found through search_tools
 WRITE_LOCAL | documents
 parameters: assets?:array|null, colors?:array|null, fonts?:array|null, name?:string|null, overview?:string|null, radius?:array|null, spacing?:array|null, system_id?:string|null, text_styles?:array|null

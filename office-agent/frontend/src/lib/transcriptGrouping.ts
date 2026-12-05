@@ -464,9 +464,9 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   Grep: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
   SearchDocuments: (a) => ({ verb: "Searched documents", object: str(a, "query") ?? null, glue: ": " }),
   SearchPdf: (a) => ({ verb: "Searched PDF", object: str(a, "query") ?? null, glue: ": " }),
-  search_images: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
-  web_search: (a) => ({ verb: "Searched the web", object: str(a, "query") ?? null, glue: ": " }),
-  download_image: (a) => ({ verb: "Downloaded", object: fileArg(a) ?? "an image" }),
+  SearchImages: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
+  WebSearch: (a) => ({ verb: "Searched the web", object: str(a, "query") ?? null, glue: ": " }),
+  DownloadImage: (a) => ({ verb: "Downloaded", object: fileArg(a) ?? "an image" }),
   save_connector_file: () => ({ verb: "Downloaded", object: "a connector file" }),
   SetSlideBackground: () => ({ verb: "Set a slide background image", object: null }),
   AddTextBackdrop: () => ({ verb: "Added a text-legibility overlay", object: null }),
@@ -514,7 +514,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   test_workflow: () => ({ verb: "Tested a workflow", object: null }),
   edit_scheduled_task: () => ({ verb: "Proposed changes to a task", object: null }),
   search_tools: (a) => ({ verb: "Searched tools", object: str(a, "query") ?? null, glue: ": " }),
-  read_web_page: (a) => ({ verb: "Read", object: str(a, "url") ?? "a web page" }),
+  WebFetch: (a) => ({ verb: "Read", object: str(a, "url") ?? "a web page" }),
 };
 
 const PREFIX_VERBS: [prefix: string, verb: string][] = [

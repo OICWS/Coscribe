@@ -1,9 +1,9 @@
 """Web image search + download, scoped to a single workspace root.
 
-``search_images`` is read-only grounding for `WritePresentation`/
-`SetSlideBackground`, the same way ``websearch.py``'s ``web_search``
+``SearchImages`` is read-only grounding for `WritePresentation`/
+`SetSlideBackground`, the same way ``websearch.py``'s ``WebSearch``
 is grounding for everything else -- it only returns candidate URLs,
-nothing is fetched or written until ``download_image`` is called on one of
+nothing is fetched or written until ``DownloadImage`` is called on one of
 them.
 
 Unlike ``.text()``'s multi-engine ``"auto"`` fallback (see
@@ -13,12 +13,12 @@ a soft block on that one path fails the whole search, there's no fallback
 engine to retry through. That's a real, accepted limitation, documented in
 ``ARCHITECTURE.md`` rather than papered over with a fake retry loop.
 
-**Images found this way are not license-filtered.** ``search_images``
+**Images found this way are not license-filtered.** ``SearchImages``
 returns whatever DuckDuckGo's image index surfaces -- there is no "free to
 use" / "commercial use OK" check anywhere in this pipeline (unlike a
 curated stock-photo API such as Unsplash/Pexels, which was considered and
 explicitly not chosen for this feature). A deck built with a
-``download_image``-sourced picture should be treated as a draft, not
+``DownloadImage``-sourced picture should be treated as a draft, not
 something safe to publish or send externally without the user separately
 checking the image's actual rights -- ``coordinator.py``'s instructions
 tell the model to say so, not silently treat it as clear.
@@ -71,9 +71,9 @@ def search_images(query: str, max_results: int = _DEFAULT_MAX_RESULTS) -> list[d
     """Search the live web for images -- candidate backgrounds/decorative
     pictures for a deck, or anything else that needs a real photo/graphic
     rather than a hand-drawn shape. Returns candidate URLs only; nothing is
-    downloaded until you call download_image on one of them.
+    downloaded until you call DownloadImage on one of them.
 
-    Results are NOT filtered by license -- see download_image's docstring.
+    Results are NOT filtered by license -- see DownloadImage's docstring.
 
     Args:
         query: what to search for, e.g. "mountain landscape sunset"
@@ -107,7 +107,7 @@ def search_licensed_images(
 ) -> list[dict[str, object]]:
     """Search Openverse and Wikimedia Commons (both real, zero-API-key
     providers -- no signup, no key to configure) for openly licensed
-    images, unlike search_images above: every result here is already
+    images, unlike SearchImages above: every result here is already
     classified into exactly one license tier, "no-attribution" (CC0/
     Public Domain -- use freely, no on-slide credit needed) or
     "attribution-required" (CC BY/CC BY-SA -- add attribution_text as a
@@ -118,7 +118,7 @@ def search_licensed_images(
     deduplicated across both providers, best first.
 
     Returns candidate metadata only -- nothing is downloaded until you
-    call download_image on one result's download_url. Wikimedia Commons
+    call DownloadImage on one result's download_url. Wikimedia Commons
     skews educational/scientific/geographic/historical; Openverse
     aggregates more broadly (Flickr, museums, and others) -- both are
     tried and merged, not one preferred over the other.
@@ -273,7 +273,7 @@ def build_image_tools(
     )
 
     def download_image(url: str, path: str, overwrite: bool = True) -> dict[str, object]:
-        """Download an image from a URL (e.g. one returned by search_images)
+        """Download an image from a URL (e.g. one returned by SearchImages)
         into the workspace. Validates the response is actually a decodable
         image (rejects HTML error pages, non-image content, oversized
         responses) before writing anything.
@@ -286,9 +286,19 @@ def build_image_tools(
         return toolkit.download_image(url=url, path=path, overwrite=overwrite)
 
     return [
-        tool_metadata(online_only(search_images, network), risk_category="READ", category="web"),
         tool_metadata(
-            online_only(search_licensed_images, network), risk_category="READ", category="web"
+            online_only(search_images, network),
+            name="SearchImages",
+            risk_category="READ",
+            category="web",
         ),
-        tool_metadata(download_image, risk_category="EXTERNAL", category="web"),
+        tool_metadata(
+            online_only(search_licensed_images, network),
+            name="SearchLicensedImages",
+            risk_category="READ",
+            category="web",
+        ),
+        tool_metadata(
+            download_image, name="DownloadImage", risk_category="EXTERNAL", category="web"
+        ),
     ]

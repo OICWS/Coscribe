@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { savedSystems } from "./savedSystems";
 
-const saved = (id: string, name: string) => ({ toolName: "save_design_system", result: JSON.stringify({ id, name, summary: "4 colors" }) });
+const saved = (id: string, name: string) => ({ toolName: "SaveDesignSystem", result: JSON.stringify({ id, name, summary: "4 colors" }) });
 
 describe("savedSystems", () => {
   it("lists a saved system once, the later save winning", () => {
@@ -12,6 +12,6 @@ describe("savedSystems", () => {
   });
 
   it("ignores failed, pending and other calls", () => {
-    expect(savedSystems([{ ...saved("a1", "Acme"), isError: true }, { toolName: "save_design_system" }, { toolName: "Write", result: "{}" }, { toolName: "save_design_system", result: "not json" }])).toEqual([]);
+    expect(savedSystems([{ ...saved("a1", "Acme"), isError: true }, { toolName: "SaveDesignSystem" }, { toolName: "Write", result: "{}" }, { toolName: "SaveDesignSystem", result: "not json" }])).toEqual([]);
   });
 });

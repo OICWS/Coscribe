@@ -293,7 +293,7 @@ class ApprovalDecider:
                 return await self._decide_task_draft_request(name, args, websocket)
             if name == "exit_plan_mode":
                 return await self._decide_plan_request(args, websocket)
-            if name == "request_folder_access":
+            if name == "RequestFolderAccess":
                 return await decide_folder_request(
                     self._host, args, websocket, self._ask, self.open_prompts
                 )

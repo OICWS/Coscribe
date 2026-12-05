@@ -1,4 +1,4 @@
-"""measure_picture reads a drawn flowchart back in page coordinates."""
+"""MeasurePicture reads a drawn flowchart back in page coordinates."""
 
 from __future__ import annotations
 

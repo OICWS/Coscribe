@@ -90,7 +90,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     ReadDocument/ReadPdf/SearchDocuments/SearchPdf/ReadSpreadsheet/ReadPresentation/PreviewSlides/
     ListShapes/ListShapeTypes/ListTransitions/
     ListAnimations/ListIcons/ReadPresentationDesign/ReadThemeColors/
-    ReadSlideXml/CheckPresentation/measure_picture today. This is the contract that
+    ReadSlideXml/CheckPresentation/MeasurePicture today. This is the contract that
     filter depends on: if a future "documents" tool is added without
     requires_approval=True, it would silently become reviewer-callable
     too (fine if read-only, a real bug if not) -- and if one of these
@@ -120,6 +120,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "ListShapeTypes",
         "ListShapes",
         "ListTransitions",
+        "MeasurePicture",
         "PreviewSlides",
         "Read",
         "ReadDocument",
@@ -132,7 +133,6 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "ReadThemeColors",
         "SearchDocuments",
         "SearchPdf",
-        "measure_picture",
     ]
 
 

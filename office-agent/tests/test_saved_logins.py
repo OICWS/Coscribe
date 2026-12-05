@@ -65,7 +65,7 @@ def test_list_secrets_shows_a_logins_user_name_never_its_password(tmp_path: Path
     _setup(tmp_path)
     tools = {fn.__name__: fn for fn in build_http_tools(tmp_path, "t1")}
 
-    listed = tools["list_secrets"]()
+    listed = tools["ListSecrets"]()
 
     assert listed == [
         {"name": "OA_LOGIN", "hosts": ["oa.example.com"], "username": "collins"},

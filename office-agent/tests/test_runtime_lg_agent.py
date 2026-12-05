@@ -547,7 +547,8 @@ def test_a_picture_a_tool_returns_reaches_the_model_as_a_user_message_after_its_
         """Look at a page."""
         return [{"type": "text", "text": '{"path": "a.html"}'}, picture]
 
-    call = {"name": "look_at_page", "args": {"path": "a.html"}, "id": "c1"}
+    look_at_page.__name__ = "ViewPage"
+    call = {"name": "ViewPage", "args": {"path": "a.html"}, "id": "c1"}
     model = _RecordingModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="looks fine")],
         seen=[],

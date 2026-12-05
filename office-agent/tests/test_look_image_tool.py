@@ -1,4 +1,4 @@
-"""look_at_image: a picture file reaches the model as a picture it reads itself."""
+"""ViewImage: a picture file reaches the model as a picture it reads itself."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _picture(block: dict[str, object]) -> Image.Image:
 def test_a_large_scan_is_shown_shrunk_with_its_real_size(tmp_path: Path):
     Image.new("RGB", (3000, 1500), "orange").save(tmp_path / "scan.jpg")
 
-    note, picture = _tools(tmp_path)["look_at_image"]("scan.jpg")
+    note, picture = _tools(tmp_path)["ViewImage"]("scan.jpg")
 
     assert json.loads(note["text"]) == {
         "path": "scan.jpg",
@@ -46,7 +46,7 @@ def test_a_phone_photo_is_shown_the_right_way_up(tmp_path: Path):
     exif[0x0112] = 6  # stored sideways: turn 90 degrees clockwise to view
     photo.save(tmp_path / "photo.jpg", exif=exif)
 
-    _, picture = _tools(tmp_path)["look_at_image"]("photo.jpg")
+    _, picture = _tools(tmp_path)["ViewImage"]("photo.jpg")
 
     assert _picture(picture).size == (20, 40)
 
@@ -59,7 +59,7 @@ def test_a_preview_a_render_tool_returned_opens_by_its_name(tmp_path: Path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
 
-    note, picture = _tools(workspace, state)["look_at_image"]("deck-1.png")
+    note, picture = _tools(workspace, state)["ViewImage"]("deck-1.png")
 
     assert json.loads(note["text"])["path"] == "deck-1.png"
     assert _picture(picture).mode == "RGBA"
@@ -71,7 +71,7 @@ def test_a_palette_picture_keeps_its_transparency(tmp_path: Path):
     logo.putpixel((0, 0), 1)
     logo.save(tmp_path / "logo.png", transparency=0)
 
-    _, picture = _tools(tmp_path)["look_at_image"]("logo.png")
+    _, picture = _tools(tmp_path)["ViewImage"]("logo.png")
 
     shown = _picture(picture)
     assert shown.mode == "RGBA"
@@ -82,7 +82,7 @@ def test_a_palette_picture_keeps_its_transparency(tmp_path: Path):
 def test_what_is_not_a_picture_is_refused(tmp_path: Path):
     (tmp_path / "notes.txt").write_text("hello", encoding="utf-8")
     (tmp_path / "fake.png").write_bytes(b"not a picture")
-    look = _tools(tmp_path)["look_at_image"]
+    look = _tools(tmp_path)["ViewImage"]
 
     with pytest.raises(ValueError, match="is not a picture"):
         look("notes.txt")
@@ -98,13 +98,13 @@ def test_a_picture_outside_the_workspace_asks_the_person_first(tmp_path: Path):
     Image.new("RGB", (4, 4)).save(tmp_path / "outside.png")
 
     with pytest.raises(NeedsPermission):
-        _tools(workspace)["look_at_image"]("../outside.png")
+        _tools(workspace)["ViewImage"]("../outside.png")
 
 
 def test_read_file_on_a_picture_points_to_look_at_image(tmp_path: Path):
     Image.new("RGB", (4, 4)).save(tmp_path / "chart.png")
 
-    with pytest.raises(ValueError, match="look_at_image"):
+    with pytest.raises(ValueError, match="ViewImage"):
         _tools(tmp_path)["Read"]("chart.png")
 
 

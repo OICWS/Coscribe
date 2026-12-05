@@ -1,5 +1,5 @@
 """Standalone (not pytest) live verification of tools/web/websearch.py's
-web_search -- a real DuckDuckGo query, no LLM involved at all (the tool
+WebSearch -- a real DuckDuckGo query, no LLM involved at all (the tool
 itself is a pure function, nothing about it needs a model).
 
 Not runnable from this project's own development sandbox: that
@@ -33,7 +33,7 @@ def main() -> None:
     assert all({"title", "url", "snippet"} <= r.keys() for r in results), (
         "every result should have title/url/snippet"
     )
-    print("PASS: web_search returned real, well-shaped results from DuckDuckGo.")
+    print("PASS: WebSearch returned real, well-shaped results from DuckDuckGo.")
 
 
 if __name__ == "__main__":

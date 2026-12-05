@@ -131,7 +131,7 @@ def _unreachable_page(url: str, proxy: str | None, exc: Exception) -> str:
 
 def read_web_page(url: str, start: int = 0, max_chars: int = DEFAULT_PAGE_CHARS) -> dict[str, Any]:
     """Read a web page's text, as markdown -- an article, documentation, a
-    result from web_search. For a page you need to log in to, click
+    result from WebSearch. For a page you need to log in to, click
     through, or that only renders in a browser, use the browser connector
     instead, if one is connected.
 
@@ -231,6 +231,11 @@ def build_websearch_tools(
         return _read_web_page(url, start, max_chars, network, custom_providers)
 
     return [
-        tool_metadata(online_only(web_search_with, network), risk_category="READ", category="web"),
-        tool_metadata(read_web_page_within, risk_category="READ", category="web"),
+        tool_metadata(
+            online_only(web_search_with, network),
+            name="WebSearch",
+            risk_category="READ",
+            category="web",
+        ),
+        tool_metadata(read_web_page_within, name="WebFetch", risk_category="READ", category="web"),
     ]

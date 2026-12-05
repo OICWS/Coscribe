@@ -1,6 +1,6 @@
-search_licensed_images
+SearchLicensedImages
 found through search_tools
 READ | web
 parameters: max_results?:integer, min_height?:integer, min_width?:integer, orientation?:string, query:string, required_terms?:string
 parameter schema: 1194 chars, sha256 602211f491
-description: 1013 chars, sha256 fce3f66d14
+description: 1011 chars, sha256 56d1b4f48b

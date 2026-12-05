@@ -17,9 +17,9 @@ from ..tool_titles import current_tool_name
 CARRIERS = {
     current_tool_name(name): argument
     for name, argument in (
-        ("read_web_page", "url"),
+        ("WebFetch", "url"),
         ("OpenPage", "url"),
-        ("web_search", "query"),
+        ("WebSearch", "query"),
     )
 }
 # What a tool's result counts as public: a page or search result is not the person's data.

@@ -19,7 +19,7 @@ _PICTURE = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAA
 
 
 def test_a_tool_results_pictures_move_into_one_user_message_after_that_steps_results() -> None:
-    calls = [{"name": "look_at_page", "args": {}, "id": "a"}, {"name": "x", "args": {}, "id": "b"}]
+    calls = [{"name": "ViewPage", "args": {}, "id": "a"}, {"name": "x", "args": {}, "id": "b"}]
     messages = [
         HumanMessage(content="make a poster"),
         AIMessage(content="", tool_calls=calls),
