@@ -49,6 +49,7 @@ from .capability_guard import capability_refusal, plugin_refusal
 from .events import EventSink
 from .folder_access import decide_folder_request
 from .package_install import decide_package_install
+from .provenance import decide_ungated
 from .static_gate import StaticLayer
 from .wire import AskReason
 from .workspace_folder import WorkspaceFolders
@@ -260,9 +261,8 @@ class ApprovalDecider:
         """Decide one pending action request. A configured PreToolUse hook can veto it outright
         (it runs before the approval policy it would otherwise reach); a tool in
         self._gated_tool_risks then goes through `_decide_gated_request`, which holds the
-        precedence. Any other tool reached here only because PreToolUse hooks are configured
-        (__init__'s extra_interrupt_tool_names) and passed them, so it's approved, plan mode or
-        not: it never needed approval.
+        precedence. Any other tool is held for hooks or the provenance check (`provenance.py`),
+        and runs unless Auto mode finds its address carries the person's data.
 
         A name in QUESTION_TOOL_NAMES is answered, never approved: its interrupt allows only a
         "respond" decision (runtime_lg/agent.py's `question_tool_names`), so each early exit below
@@ -309,7 +309,7 @@ class ApprovalDecider:
                 return _saved_to_memory(memory, notes, folder, line, answer)
             return await self._decide_question_request(args, websocket)
         if name not in self._host._gated_tool_risks:
-            return {"type": "approve"}
+            return await decide_ungated(self, audit_log, name, args, websocket)
         return await self._decide_gated_request(name, args, websocket, audit_log)
 
     def _denied(self, name: str, message: str) -> dict[str, Any]:

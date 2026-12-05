@@ -34,6 +34,7 @@ from ..runtime_lg import (
     select_reviewer_tools,
     tool_name,
 )
+from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
     SCHEDULED_THREAD_PREFIX,
@@ -55,6 +56,7 @@ from .connector_offer import build_connector_offer_tools
 from .context_usage import build_context_breakdown
 from .folder_brief import FolderBriefKeeper
 from .page_tools import build_page_tools
+from .provenance import CARRIERS
 from .save_offer import SaveOffer
 from .turn_text import build_instructions
 from .workspace_folder import WorkspaceFolders, under_own_variables
@@ -265,9 +267,13 @@ class AgentAssembly:
         # through the same interrupt point -- not just the ones that
         # already require human approval -- so a hook gets the chance to
         # veto a low-risk tool too, not just a gated one.
-        extra_interrupt_names = (
-            [tool_name(t) for t in lg_tools] if self._host.hooks_config["PreToolUse"] else []
-        )
+        # A read whose address can carry data out is held too, for Auto mode's provenance check.
+        extra_interrupt_names = [
+            tool_name(t)
+            for t in lg_tools
+            if self._host.hooks_config["PreToolUse"]
+            or current_tool_name(tool_name(t)) in CARRIERS
+        ]
         # `model_string` is taken as its own parameter rather than read from
         # self._host._model_string -- switch_model (below) calls this *before*
         # updating self._host._model_string (so a failed switch can revert
