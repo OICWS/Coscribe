@@ -85,7 +85,7 @@ $propertyOf = @{
   company = 'company'; manager = 'manager'; address = 'companyaddress';
   email = 'companyemail'; phone = 'companyphone'; fax = 'companyfax'; abstract = 'abstract';
   date = 'publishdate'; year = 'publishdate'; status = 'contentstatus'; category = 'category';
-  keywords = 'keywords'; comments = 'description'
+  keywords = 'keywords'; comments = 'description'; school = 'company'
 }
 """
 
@@ -96,23 +96,29 @@ $fields = @{}
 ($env:COSCRIBE_FIELDS | ConvertFrom-Json).PSObject.Properties |
   ForEach-Object { $fields[$_.Name.ToLower()] = [string]$_.Value }
 $filled = @{}
+function Fill($range) {
+  foreach ($control in $range.ContentControls) {
+    $key = $null
+    if ($control.XMLMapping.IsMapped) {
+      $leaf = ($control.XMLMapping.XPath -split '/')[-1]
+      $leaf = ($leaf -replace '\\[\\d+\\]$', '' -replace '^.*:', '').ToLower()
+      foreach ($k in $fields.Keys) { if ($propertyOf[$k] -eq $leaf) { $key = $k } }
+    }
+    if ($null -eq $key) {
+      foreach ($k in $fields.Keys) {
+        if ([string]$control.Title -ieq $k -or [string]$control.Tag -ieq $k) { $key = $k }
+      }
+    }
+    if ($null -ne $key) { $control.Range.Text = $fields[$key]; $filled[$key] = $true }
+  }
+}
 foreach ($story in $doc.StoryRanges) {
   $range = $story
-  while ($null -ne $range) {
-    foreach ($control in $range.ContentControls) {
-      $key = $null
-      if ($control.XMLMapping.IsMapped) {
-        $leaf = ($control.XMLMapping.XPath -split '/')[-1]
-        $leaf = ($leaf -replace '\\[\\d+\\]$', '' -replace '^.*:', '').ToLower()
-        foreach ($k in $fields.Keys) { if ($propertyOf[$k] -eq $leaf) { $key = $k } }
-      }
-      if ($null -eq $key) {
-        foreach ($k in $fields.Keys) { if ([string]$control.Title -ieq $k) { $key = $k } }
-      }
-      if ($null -ne $key) { $control.Range.Text = $fields[$key]; $filled[$key] = $true }
-    }
-    $range = $range.NextStoryRange
-  }
+  while ($null -ne $range) { Fill $range; $range = $range.NextStoryRange }
+}
+# A design's text box in a header or footer is a shape of that story, outside every story range.
+foreach ($shape in $doc.Sections.Item(1).Headers.Item(1).Shapes) {
+  try { if ($shape.TextFrame.HasText) { Fill $shape.TextFrame.TextRange } } catch { }
 }
 $json = ConvertTo-Json -InputObject @($filled.Keys) -Compress
 [IO.File]::WriteAllText($env:COSCRIBE_TARGET, $json, (New-Object Text.UTF8Encoding $false))
@@ -128,7 +134,8 @@ try {
     + _FIND_TYPE
     + """
   $entry = $null
-  foreach ($row in $found) { if ($row[0].Name -eq $env:COSCRIBE_NAME) { $entry = $row[0]; break } }
+  $wanted = $env:COSCRIBE_NAME.Trim()
+  foreach ($row in $found) { if ($row[0].Name.Trim() -eq $wanted) { $entry = $row[0]; break } }
   if ($null -eq $entry) { throw "Word has no design of that name in this gallery." }
   $doc = $app.Documents.Open($env:COSCRIBE_SOURCE, $false, $false, $false)
   try {
