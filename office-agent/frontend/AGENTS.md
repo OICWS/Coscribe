@@ -77,3 +77,5 @@ restarts.
 2026-10-17 (first card).
 2026-11-26: read against the code with the unified file previews (#1083); the paths, the wire
 contract, the launch-token rule and the feature-index rule still hold.
+2026-12-05: read against the code after the tool id renames (#1207); the paths, the files and
+tests it names, the wire contract and the launch-token rule still hold.

@@ -27,6 +27,7 @@ from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from ..runtime import redactor, tool_metadata
+from ..tool_titles import current_tool_name
 from ..workflows import SUB_AGENT_TOOL, AgentCall, AgentRequest
 from .agent import build_langgraph_agent, tool_name
 from .agent_stream import RunRecord, stream_turn
@@ -87,7 +88,7 @@ def activity(messages: Sequence[Any]) -> Activity:
         tokens += int(usage.get("total_tokens", 0) or 0)
         cached += int((usage.get("input_token_details") or {}).get("cache_read", 0) or 0)
         for call in message.tool_calls:
-            if call["name"] not in _DEFERRAL_TOOLS:
+            if current_tool_name(call["name"]) not in _DEFERRAL_TOOLS:
                 calls += 1
                 used.add(call["name"])
     return Activity(calls, tokens, cached, tuple(sorted(used)), children)

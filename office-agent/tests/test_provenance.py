@@ -93,8 +93,9 @@ async def test_a_read_that_carries_nothing_runs_without_the_reviewer(
         _history(read_by="WebFetch"),
         _history(read_by="WebFetch", wrapped=True),
         _history(read_by="ToolSearch"),
+        _history(read_by="search_tools"),
     ],
-    ids=["a page", "a page through UseTool", "a tool's description"],
+    ids=["a page", "a page through UseTool", "a tool's description", "the same, saved earlier"],
 )
 async def test_what_a_web_page_or_tool_search_said_is_not_the_persons_data(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, history: list[BaseMessage]

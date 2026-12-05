@@ -78,7 +78,7 @@ async def _conversation(host: Any) -> tuple[str, str]:
     reads, said = [], []
     for message in messages:
         if message.type == "tool":
-            tool = called.get(message.tool_call_id) or message.name or ""
+            tool = current_tool_name(called.get(message.tool_call_id) or message.name or "")
             category = getattr(catalog.get(tool), "category", None)
             if tool not in _NOT_READS and category not in _PUBLIC_CATEGORIES:
                 reads.append(str(message.content))
