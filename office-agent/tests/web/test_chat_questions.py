@@ -174,6 +174,19 @@ def test_a_click_behind_a_note_about_edits_in_the_app_still_answers_the_card() -
     assert strip_mode_note(note + edits + "hello") == edits + "hello"
 
 
+def test_a_card_saved_under_the_old_id_is_still_open_and_answerable() -> None:
+    from coscribe.conversation.turn_text import open_question
+    from coscribe.runtime_lg.turn_checks import _check_card_answer
+
+    ask = AIMessage(content="", tool_calls=[_tool_call("call_1", "ask_user_question", _CARD)])
+    shown = ToolMessage(
+        content="The questions are on a card", tool_call_id="call_1", name="ask_user_question"
+    )
+
+    assert open_question([ask, shown]) == ["Who is the deck for?"]
+    _check_card_answer({"answers": ["Team"]}, [ask, shown])
+
+
 def test_a_card_answered_before_cards_stopped_waiting_is_not_open() -> None:
     from coscribe.conversation.turn_text import open_question
 
