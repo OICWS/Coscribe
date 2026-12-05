@@ -326,7 +326,7 @@ def build_delegation_tools(
         background: bool,
         kind: str,
     ) -> tuple[SubAgentTask, asyncio.Task[None]]:
-        requested = [n.strip() for n in tool_names.split(",") if n.strip()]
+        requested = [current_tool_name(n.strip()) for n in tool_names.split(",") if n.strip()]
         unknown = [n for n in requested if n not in tools_by_name]
         if unknown:
             raise ValueError(f"Unknown tool for a sub-agent: {', '.join(unknown)}")

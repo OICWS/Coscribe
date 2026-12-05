@@ -247,6 +247,20 @@ async def test_spawn_agent_waits_for_the_report(tmp_path: Path) -> None:
     assert task.background is False
 
 
+async def test_a_tool_asked_for_by_its_old_id_is_given(tmp_path: Path) -> None:
+    def run_python_script(script: str) -> str:
+        """Run."""
+        return script
+
+    renamed = tool_metadata(run_python_script, name="RunPython", risk_category="READ")
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="ran it")])
+    spawn, _ = build_delegation_tools(_host(tmp_path, model), [*_tools(), renamed])
+
+    report = await spawn(description="run", prompt="run it", tool_names="run_python_script")
+
+    assert report == "ran it"
+
+
 async def test_a_gated_call_waits_for_the_hosts_decision(tmp_path: Path) -> None:
     model = FakeToolCallingChatModel(
         responses=[
