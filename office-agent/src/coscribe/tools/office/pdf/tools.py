@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from ....runtime import tool_metadata
 from ..._output_truncation import cap_read_output
@@ -13,7 +13,7 @@ from .toolkit import PdfToolkit
 _FORMAT_NOTE = (
     "\n\nWhen the person asks you to change this PDF, what they get back is a PDF: if you "
     "rebuild it in Word or another format, export that to PDF and give them the PDF. "
-    "modify_pdf puts pages in (a new page made as its own PDF), takes them out or moves them, "
+    "EditPdf puts pages in (a new page made as its own PDF), takes them out or moves them, "
     "and keeps the file's properties."
 )
 
@@ -24,7 +24,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
     def read_pdf(path: str, start_page: int = 1, end_page: int = 0) -> str:
         """Extract the text contents of a PDF file under the workspace, page by page.
 
-        For a long PDF, find the relevant pages with `search_pdf` first and
+        For a long PDF, find the relevant pages with `SearchPdf` first and
         read only that range, rather than the whole document.
 
         Args:
@@ -35,7 +35,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         return (
             cap_read_output(
                 toolkit.read_pdf(path=path, start_page=start_page, end_page=end_page),
-                "read fewer pages at a time with start_page and end_page, or use search_pdf",
+                "read fewer pages at a time with start_page and end_page, or use SearchPdf",
             )
             + _FORMAT_NOTE
         )
@@ -93,7 +93,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         """Search PDF files under the workspace line by line, returning each
         matching line with its page number (at most 100 matches).
 
-        Finds matches without needing to read_pdf an entire (possibly large)
+        Finds matches without needing to ReadPdf an entire (possibly large)
         document into context first.
 
         Args:
@@ -104,9 +104,12 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         """
         return toolkit.search_pdf(query=query, path=path, pattern=pattern, regex=regex)
 
+    def _pdf(func: Callable[..., Any], name: str, risk: Literal["READ", "WRITE_LOCAL"]) -> Any:
+        return tool_metadata(func, name=name, risk_category=risk, category="documents")
+
     return [
-        tool_metadata(read_pdf, risk_category="READ", category="documents"),
-        tool_metadata(write_pdf, risk_category="WRITE_LOCAL", category="documents"),
-        tool_metadata(modify_pdf, risk_category="WRITE_LOCAL", category="documents"),
-        tool_metadata(search_pdf, risk_category="READ", category="documents"),
+        _pdf(read_pdf, "ReadPdf", "READ"),
+        _pdf(write_pdf, "WritePdf", "WRITE_LOCAL"),
+        _pdf(modify_pdf, "EditPdf", "WRITE_LOCAL"),
+        _pdf(search_pdf, "SearchPdf", "READ"),
     ]

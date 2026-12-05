@@ -1,4 +1,4 @@
-search_documents
+SearchDocuments
 found through search_tools
 READ | documents
 parameters: path?:string, pattern?:string, query:string

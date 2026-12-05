@@ -499,10 +499,10 @@ def test_a_file_that_will_not_open_says_what_to_do_instead_of_a_library_error() 
         return str(_tool_error_message(request, exc).content)
 
     legacy = message("old.xls", zipfile.BadZipFile("File is not a zip file"))
-    assert "convert_office_file" in legacy and "xlsx" in legacy
+    assert "ConvertFile" in legacy and "xlsx" in legacy
     assert "pptx" in message("deck.ppt", PackageNotFoundError("Package not found at 'deck.ppt'"))
     damaged = message("report.docx", zipfile.BadZipFile("File is not a zip file"))
-    assert "damaged" in damaged and "convert_office_file" not in damaged
+    assert "damaged" in damaged and "ConvertFile" not in damaged
     other = ValueError("File does not exist: a.txt")
     assert message("a.txt", other) == "File does not exist: a.txt"
 

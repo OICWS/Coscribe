@@ -68,7 +68,7 @@ class Settings(BaseSettings):
 
     extra_readable_dirs: Annotated[list[Path], NoDecode] = []
     """Directories outside workspace_root the built-in file tools (Glob/
-    Read/Grep/ReadDocument/ReadSpreadsheet/ReadPresentation/search_pdf/...) may
+    Read/Grep/ReadDocument/ReadSpreadsheet/ReadPresentation/SearchPdf/...) may
     also read from -- e.g. your Downloads folder, so a file a browser-
     automation MCP server just downloaded doesn't need to be copied into the
     workspace first. Comma-separated in .env. Read-only: writing still fails

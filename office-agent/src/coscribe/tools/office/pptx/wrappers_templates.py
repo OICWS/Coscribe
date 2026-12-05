@@ -24,7 +24,7 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
         paragraphs become the slide body. A slide may have a `| a | b |`
         pipe-table instead of bullets, but not both -- put a table on its
         own slide. This is whole-file overwrite, same contract as
-        WriteDocument/write_pdf.
+        WriteDocument/WritePdf.
 
         Good slide design (apply when writing `content`): short titles,
         one idea per slide, left-align body text (never centered), no

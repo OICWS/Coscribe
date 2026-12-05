@@ -18,8 +18,8 @@ need, since each tool already knows its own format). Its output is real
 markdown -- a superset of the writers' subset (arbitrary heading depth,
 links, bold/italic) -- rather than an exact mirror of what the writers
 accept, so round-tripping a generated file through ReadDocument won't be
-byte-for-byte identical, just semantically equivalent. ``read_pdf``/
-``search_pdf`` (``office/pdf/``) extract text with ``pypdfium2``.
+byte-for-byte identical, just semantically equivalent. ``ReadPdf``/
+``SearchPdf`` (``office/pdf/``) extract text with ``pypdfium2``.
 
 ``mammoth``/``pypdfium2``/``docx``/``markdownify``/``reportlab`` are all
 imported lazily, inside each method that actually needs them, rather than

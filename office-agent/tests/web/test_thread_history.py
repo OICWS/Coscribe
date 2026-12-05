@@ -72,7 +72,7 @@ def test_stop_mid_tool_closes_the_orphaned_tool_call_instead_of_breaking_the_thr
         return []
 
     monkeypatch.setattr(DocumentToolkit, "search_pdf", slow_search_pdf)
-    call = ToolCall(name="search_pdf", args={"query": "Error code"}, id="call_1")
+    call = ToolCall(name="SearchPdf", args={"query": "Error code"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="hi")]
     )

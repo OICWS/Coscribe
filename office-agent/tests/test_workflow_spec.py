@@ -744,7 +744,7 @@ def test_a_problem_inside_an_agent_step_is_located_by_its_number() -> None:
 def test_a_workflow_saved_before_a_rename_names_the_current_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(tool_titles.RENAMED, "find_in_pdf", "search_pdf")
+    monkeypatch.setitem(tool_titles.RENAMED, "find_in_pdf", "SearchPdf")
     data = _audit()
     data["steps"][0]["tool"] = "find_in_pdf"
     data["version"] = 2
@@ -754,11 +754,11 @@ def test_a_workflow_saved_before_a_rename_names_the_current_tools(
             "kind": "agent",
             "title": "Look",
             "goal": "Look",
-            "tools": ["find_in_pdf", "read_pdf"],
+            "tools": ["find_in_pdf", "ReadPdf"],
         }
     )
 
     workflow = parse_workflow(data)
 
-    assert workflow.steps[0].tool == "search_pdf"  # type: ignore[union-attr]
-    assert workflow.steps[-1].tools == ["search_pdf", "read_pdf"]  # type: ignore[union-attr]
+    assert workflow.steps[0].tool == "SearchPdf"  # type: ignore[union-attr]
+    assert workflow.steps[-1].tools == ["SearchPdf", "ReadPdf"]  # type: ignore[union-attr]

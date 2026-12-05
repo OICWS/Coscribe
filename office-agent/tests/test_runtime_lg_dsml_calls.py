@@ -38,11 +38,11 @@ def test_a_string_parameter_inside_the_name_becomes_the_inner_tools_argument() -
 
 def test_arguments_sent_beside_the_name_go_into_arguments() -> None:
     fixed = repaired_call(
-        "use_tool", {"name": "read_pdf", "path": "七年级地理导学案.pdf", "start_page": "1"}
+        "use_tool", {"name": "ReadPdf", "path": "七年级地理导学案.pdf", "start_page": "1"}
     )
 
     assert fixed == {
-        "name": "read_pdf",
+        "name": "ReadPdf",
         "arguments": {"path": "七年级地理导学案.pdf", "start_page": "1"},
     }
 
@@ -83,8 +83,8 @@ def test_plain_parameter_tags_without_dsml_are_read_too() -> None:
 
 
 def test_a_sound_call_is_left_alone() -> None:
-    assert repaired_call("use_tool", {"name": "read_pdf", "arguments": {"path": "a.pdf"}}) is None
-    assert repaired_call("use_tool", {"name": "read_pdf", "arguments": '{"path": "a.pdf"}'}) is None
+    assert repaired_call("use_tool", {"name": "ReadPdf", "arguments": {"path": "a.pdf"}}) is None
+    assert repaired_call("use_tool", {"name": "ReadPdf", "arguments": '{"path": "a.pdf"}'}) is None
     script = f'<a href="x">\n<{_DSML} parameter name="y" string="true">z'
     assert repaired_call("run_python_script", {"script": script}) is None
     assert repaired_call("use_tool", {"name": f"two words{script}"}) is None
@@ -108,7 +108,7 @@ def test_the_message_carries_the_repaired_call_everywhere_an_adapter_reads_it() 
 
 
 def test_a_model_response_has_its_calls_repaired_and_keeps_its_other_messages() -> None:
-    name = f'read_pdf">\n<{_DSML} parameter name="arguments" string="false">{{"path": "a.pdf"}}'
+    name = f'ReadPdf">\n<{_DSML} parameter name="arguments" string="false">{{"path": "a.pdf"}}'
     call = AIMessage(
         content="", tool_calls=[{"name": "use_tool", "args": {"name": name}, "id": "c"}]
     )
@@ -117,8 +117,8 @@ def test_a_model_response_has_its_calls_repaired_and_keeps_its_other_messages() 
     fixed = repair_model_response(ModelResponse(result=[call, note]))
 
     assert fixed.result[0].tool_calls[0]["args"] == {
-        "name": "read_pdf",
+        "name": "ReadPdf",
         "arguments": {"path": "a.pdf"},
     }
     assert fixed.result[1] is note
-    assert repair_model_response(call).tool_calls[0]["args"]["name"] == "read_pdf"
+    assert repair_model_response(call).tool_calls[0]["args"]["name"] == "ReadPdf"

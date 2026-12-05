@@ -73,7 +73,7 @@ class Harness:
         self.model = FakeModel(results=model_results)
         self.ctx = StepContext(
             tools={
-                "search_pdf": self.search_pdf,
+                "SearchPdf": self.search_pdf,
                 "Write": self.write_file,
                 "Read": lambda path: "",
             },
@@ -84,7 +84,7 @@ class Harness:
         )
 
     def search_pdf(self, query: str, path: str = ".", regex: bool = False) -> list[dict[str, Any]]:
-        self.calls.append(("search_pdf", {"query": query, "path": path, "regex": regex}))
+        self.calls.append(("SearchPdf", {"query": query, "path": path, "regex": regex}))
         return list(MATCHES)
 
     def write_file(self, path: str, content: str, overwrite: bool = True) -> dict[str, Any]:
@@ -140,7 +140,7 @@ async def test_the_audit_runs_end_to_end(tmp_path: Path) -> None:
         "write_report": "done",
     }
     assert h.calls[1] == (
-        "search_pdf",
+        "SearchPdf",
         {"query": "(?i)error\\s*code", "path": "big.pdf", "regex": True},
     )
     report = h.calls[-1][1]["content"]
@@ -175,7 +175,7 @@ async def test_a_failed_check_stops_the_run_and_retrying_from_an_earlier_step_fi
 
     assert retried.status == "completed"
     # Only the model step onward ran again; the searches and script did not.
-    assert _tool_names(h) == ["search_pdf", "search_pdf", "Write"]
+    assert _tool_names(h) == ["SearchPdf", "SearchPdf", "Write"]
     assert len(h.scripts) == 1
     assert h.model.i == 2
 
@@ -192,7 +192,7 @@ async def test_resume_reruns_only_the_step_that_failed(tmp_path: Path) -> None:
     resumed = await run.resume()
 
     assert resumed.status == "completed"
-    assert _tool_names(h) == ["search_pdf", "search_pdf", "Write", "Write"]
+    assert _tool_names(h) == ["SearchPdf", "SearchPdf", "Write", "Write"]
     assert h.model.i == 1
 
 
