@@ -859,11 +859,10 @@ def build_scheduled_task_tools(
             store.write_notes(own_trigger_id, notes.strip())
             return {"saved": True, "characters": len(notes.strip())}
 
-        # READ tier: the notes are the task's own bookkeeping, not user
-        # content -- gating them would park every "ask first" run on an
-        # approval nobody is there to give.
+        # READ tier: the notes are the task's own bookkeeping, not user content -- gating them
+        # would park every "ask first" run on an approval nobody is there to give.
         extra.append(tool_metadata(update_task_notes, name="UpdateTaskNotes", category=category))
-    named: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL"]], ...] = (
+    t: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL"]], ...] = (
         (create_scheduled_task, "CreateScheduledTask", "WRITE_LOCAL"),
         (edit_scheduled_task, "EditScheduledTask", "WRITE_LOCAL"),
         (list_scheduled_tasks, "ListScheduledTasks", "READ"),
@@ -871,6 +870,4 @@ def build_scheduled_task_tools(
         (resume_scheduled_task, "ResumeScheduledTask", "WRITE_LOCAL"),
         (delete_scheduled_task, "DeleteScheduledTask", "WRITE_LOCAL"),
     )
-    return extra + [
-        tool_metadata(f, name=n, risk_category=r, category=category) for f, n, r in named
-    ]
+    return extra + [tool_metadata(f, name=n, risk_category=r, category=category) for f, n, r in t]
