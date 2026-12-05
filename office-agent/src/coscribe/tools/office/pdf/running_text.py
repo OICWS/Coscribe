@@ -541,9 +541,12 @@ class _Pages:
         return True, "" if self.found[index][0] is not None else "the copy could not be read back"
 
 
-def apply_running_text(writer: Any, chosen: list[int], text: str, first: int) -> dict[str, Any]:
+def apply_running_text(
+    writer: Any, chosen: list[int], text: str, first: int, copy_to: set[int] | None = None
+) -> dict[str, Any]:
     """`text` on each chosen page (0-based) found and, where it holds `{n}`, set to that page's
-    number (`first` for page 1); a chosen page that lacks it gets the nearest page's copy."""
+    number (`first` for page 1); a chosen page that lacks it gets the nearest page's copy, when
+    it is in `copy_to` (any chosen page when that is None)."""
     if not text.strip():
         raise ValueError("text is empty")
     if text.count(_NUMBER) > 1:
@@ -556,7 +559,8 @@ def apply_running_text(writer: Any, chosen: list[int], text: str, first: int) ->
         report["not_changed"] = {"all": "no page draws this text"}
         return report
     # Every copy is made before any page is renumbered, so a copy reads its source as it was.
-    for index in [i for i in chosen if state.found[i][0] is None]:
+    lacking = [i for i in chosen if state.found[i][0] is None]
+    for index in [i for i in lacking if copy_to is None or i in copy_to]:
         source = min(holders, key=lambda h: (abs(h - index), h < index))
         copied, missing = state.copy(source, index)
         if copied:
