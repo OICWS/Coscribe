@@ -9,7 +9,7 @@ references (MIT licence, copyright Hugo He).
 
 ## Workflow
 
-1. **Read the material** the user gave (ReadDocument / ReadSpreadsheet / read_pdf / Read). Every
+1. **Read the material** the user gave (ReadDocument / ReadSpreadsheet / ReadPdf / Read). Every
    number, name and date on a slide comes from it; a figure you compute (a sum, a share) must be
    exact. Never add a year, a version number or a statistic the material does not have: no date
    on the cover or in a footer unless the material gives one. Write a figure with its unit as the

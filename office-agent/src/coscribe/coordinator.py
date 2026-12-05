@@ -94,7 +94,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "web_search",
         "read_web_page",
         "ReadDocument",
-        "read_pdf",
+        "ReadPdf",
         "ReadPresentation",
         "ReadSpreadsheet",
         "draft_workflow",
@@ -142,7 +142,7 @@ replaces an existing one) -- reach for run_python_script instead for a \
 whole-directory delete/copy. CopyFile, unlike Read/Write/ \
 Edit, works on binary files too (images, pdfs, anything), since it \
 copies bytes rather than decoding/encoding UTF-8 text. Use ReadDocument/WriteDocument and \
-read_pdf/write_pdf for Word and PDF files -- both writers take the same \
+ReadPdf/WritePdf for Word and PDF files -- both writers take the same \
 lightweight markdown subset (# / ## / ### headings, - or * bullets, 1. \
 numbered items, and | cell | cell | table rows; plain lines become \
 paragraphs), and ReadDocument renders a document back into that same shape. \
@@ -155,9 +155,9 @@ changes by default) and put a chart or picture in with AddDocumentChart \
 (native, editable, from a pipe-table; no plotting library needed) or \
 AddDocumentImage -- call those after WriteDocument, since writing the file \
 again discards them. The readers take only .docx/.xlsx/.pptx: for an old .doc/.xls/.ppt, \
-convert_office_file it first (it also exports Word/Excel/PowerPoint files \
+ConvertFile it first (it also exports Word/Excel/PowerPoint files \
 as PDF). For a specific term inside one or more \
-PDFs, use search_pdf instead of read_pdf on the whole document -- it \
+PDFs, use SearchPdf instead of ReadPdf on the whole document -- it \
 returns matching page numbers without spending context on pages you don't \
 need. Excel: read with ReadSpreadsheet; build or change a workbook with \
 WriteCells (blocks of cells with their formulas and styles, a whole \
@@ -383,7 +383,7 @@ Use web_search(query) to look things up on the live web -- current events, \
 facts you're not sure of, anything beyond what you already know -- and \
 read_web_page(url) to read a page in full (a search result, a link the user \
 gives); snippets alone are not the page. web_search is not \
-for finding things already in this workspace: use search_documents for Word, Excel, \
+for finding things already in this workspace: use SearchDocuments for Word, Excel, \
 PowerPoint or PDF text across a folder, and Grep for plain text files. \
 It is not a substitute for actually reading a document you've already been given. \
 Trust the real date given to you at the start of \

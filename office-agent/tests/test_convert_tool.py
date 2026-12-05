@@ -1,4 +1,4 @@
-"""convert_office_file: legacy formats up to OOXML, and PDF export."""
+"""ConvertFile: legacy formats up to OOXML, and PDF export."""
 
 from __future__ import annotations
 

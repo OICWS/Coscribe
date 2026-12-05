@@ -1,5 +1,5 @@
 """Check, on a Windows machine, what coscribe does through Microsoft Office or WPS (decision 0012):
-every conversion `convert_office_file` offers, the first-page previews of a Word, Excel and
+every conversion `ConvertFile` offers, the first-page previews of a Word, Excel and
 PowerPoint file, and that a file the user has open in the program stays open.
 
 CI's Windows runners have neither program, so these paths are faked in the tests; this script is

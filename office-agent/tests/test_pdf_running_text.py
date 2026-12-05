@@ -1,4 +1,4 @@
-"""modify_pdf's running_text: a page-number label rewritten in each page's own content after pages
+"""EditPdf's running_text: a page-number label rewritten in each page's own content after pages
 went in, and a header and label copied onto a page that came from another PDF."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def test_labels_take_their_new_numbers_and_an_inserted_page_gets_the_header_and_
     _book(tmp_path / "book.pdf", 3)
     _cover(tmp_path / "toc.pdf", "Contents")
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="book.pdf",
         ops=[
             {"op": "insert", "from": "toc.pdf", "at": 2},
@@ -139,7 +139,7 @@ def test_a_wider_number_keeps_the_label_centred(tmp_path: Path):
     _book(tmp_path / "book.pdf", 9)
     _cover(tmp_path / "toc.pdf", "Contents")
 
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="book.pdf",
         ops=[
             {"op": "insert", "from": "toc.pdf", "at": 2},
@@ -159,7 +159,7 @@ def test_the_label_in_the_footer_changes_and_the_same_words_in_the_body_do_not(t
     _book(tmp_path / "book.pdf", 2, body="see Page 1")
     _cover(tmp_path / "toc.pdf", "Contents")
 
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="book.pdf",
         ops=[
             {"op": "insert", "from": "toc.pdf", "at": 1},
@@ -179,7 +179,7 @@ def test_a_digit_missing_from_the_pages_subset_comes_from_another_subset_of_the_
     _book(tmp_path / "book.pdf", 6, without="7")
     _cover(tmp_path / "toc.pdf", "Contents")
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="book.pdf",
         ops=[
             {"op": "insert", "from": "toc.pdf", "at": 2},
@@ -195,7 +195,7 @@ def test_a_digit_missing_from_the_pages_subset_comes_from_another_subset_of_the_
 def test_text_no_page_draws_is_reported_not_invented(tmp_path: Path):
     _book(tmp_path / "book.pdf", 2)
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="book.pdf", ops=[{"op": "running_text", "text": "第 {n} 页"}]
     )
 
@@ -212,11 +212,11 @@ def test_an_insert_that_leaves_the_labels_out_of_order_says_how_to_renumber(tmp_
     tools = _tools(tmp_path)
     insert = {"op": "insert", "from": "toc.pdf", "at": 2}
 
-    told = tools["modify_pdf"](path="book.pdf", ops=[insert], save_as="a.pdf")
-    renumbered = tools["modify_pdf"](
+    told = tools["EditPdf"](path="book.pdf", ops=[insert], save_as="a.pdf")
+    renumbered = tools["EditPdf"](
         path="book.pdf", ops=[insert, {"op": "running_text", "text": "Page {n}"}], save_as="b.pdf"
     )
-    unmoved = tools["modify_pdf"](
+    unmoved = tools["EditPdf"](
         path="book.pdf", ops=[{"op": "properties", "title": "Guide"}], save_as="c.pdf"
     )
 
@@ -253,7 +253,7 @@ def _raw_pages(path: Path, streams: list[bytes], indirect_fonts: bool = False) -
 
 def _renumber(tmp_path: Path, streams: list[bytes], **op: Any) -> list[Any]:
     _raw_pages(tmp_path / "raw.pdf", streams)
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", **op}]
     )
     return _lines(tmp_path / "raw.pdf")
@@ -298,7 +298,7 @@ def test_a_copy_reads_its_source_before_the_source_is_renumbered(tmp_path: Path)
         tmp_path / "raw.pdf", [b"BT /F1 9 Tf 280 30 Td (Page 1) Tj ET", b""], indirect_fonts=True
     )
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 10}]
     )
 
@@ -332,7 +332,7 @@ def test_a_font_set_inside_q_is_gone_after_q_and_the_label_is_read_in_its_own(tm
     with (tmp_path / "raw.pdf").open("wb") as handle:
         writer.write(handle)
 
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 10}]
     )
 
@@ -371,7 +371,7 @@ def test_a_font_whose_widths_are_an_indirect_array_is_read(tmp_path: Path):
     with (tmp_path / "raw.pdf").open("wb") as handle:
         writer.write(handle)
 
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 10}]
     )
 
@@ -383,7 +383,7 @@ def test_a_page_that_names_the_label_only_in_its_body_gets_the_footer(tmp_path: 
     body = b"BT /F1 9 Tf 60 500 Td (See Page 1) Tj ET"
     _raw_pages(tmp_path / "raw.pdf", [footer, body])
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}]
     )
 
@@ -395,7 +395,7 @@ def test_a_label_drawn_with_other_text_is_not_copied_with_it(tmp_path: Path):
     shared = b"BT /F1 9 Tf 100 30 Td [(Confidential) -2000 (Page 1)] TJ ET"
     _raw_pages(tmp_path / "raw.pdf", [shared, b""])
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}]
     )
 
@@ -410,7 +410,7 @@ def test_a_copied_label_keeps_the_colour_last_set_before_it(tmp_path: Path):
     footer = b"0 g 1 0 0 rg 0.4 g BT /F1 9 Tf 280 30 Td (Page 1) Tj ET"
     _raw_pages(tmp_path / "raw.pdf", [footer, b""])
 
-    _tools(tmp_path)["modify_pdf"](path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}])
+    _tools(tmp_path)["EditPdf"](path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}])
 
     reader = PdfReader(str(tmp_path / "raw.pdf"))
     ops = ContentStream(reader.pages[1].get_contents(), reader).operations
@@ -447,7 +447,7 @@ def test_a_ligature_in_the_body_does_not_throw_the_label_off(tmp_path: Path):
     with (tmp_path / "raw.pdf").open("wb") as handle:
         writer.write(handle)
 
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 7}]
     )
 
@@ -468,7 +468,7 @@ def test_a_label_whose_pieces_are_not_all_in_the_margin_is_not_taken(tmp_path: P
     split = b"BT /F1 9 Tf 280 30 Td (Page ) Tj ET BT /F1 9 Tf 60 500 Td (9) Tj ET"
     _raw_pages(tmp_path / "raw.pdf", [split])
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 4}]
     )
 
@@ -481,7 +481,7 @@ def test_a_copied_label_undoes_a_state_set_inside_a_saved_scope_as_its_source_do
     scoped = b"BT /F1 9 Tf q /F1 20 Tf Q 280 30 Td (Page 1) Tj ET"
     _raw_pages(tmp_path / "raw.pdf", [scoped, b""])
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}]
     )
 
@@ -496,7 +496,7 @@ def test_a_copied_label_undoes_a_state_set_inside_a_saved_scope_as_its_source_do
 def test_words_after_the_number_that_belong_to_the_label_move_with_it(tmp_path: Path):
     _raw_pages(tmp_path / "raw.pdf", [b"BT /F1 9 Tf 100 30 Td (Page 9 of 20) Tj ET"])
 
-    _tools(tmp_path)["modify_pdf"](
+    _tools(tmp_path)["EditPdf"](
         path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n} of 20", "first": 10}]
     )
 
@@ -522,7 +522,7 @@ def test_a_copied_label_keeps_every_graphics_state_set_before_it(tmp_path: Path)
     with (tmp_path / "raw.pdf").open("wb") as handle:
         writer.write(handle)
 
-    _tools(tmp_path)["modify_pdf"](path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}])
+    _tools(tmp_path)["EditPdf"](path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}"}])
 
     reader = PdfReader(str(tmp_path / "raw.pdf"))
     ops = ContentStream(reader.pages[1].get_contents(), reader).operations

@@ -207,4 +207,6 @@ def build_office_search_tool(scope: WorkspaceScope) -> Callable[..., Any]:
         """
         return search_office(scope, query, path, pattern)
 
-    return tool_metadata(search_documents, risk_category="READ", category="documents")
+    return tool_metadata(
+        search_documents, name="SearchDocuments", risk_category="READ", category="documents"
+    )

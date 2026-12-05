@@ -171,7 +171,7 @@ class FileToolkit:
         if decoded is None:
             raise ValueError(
                 f"{path} is not a text file, so Read can't show it. "
-                "Use ReadDocument, ReadSpreadsheet, ReadPresentation or read_pdf for an "
+                "Use ReadDocument, ReadSpreadsheet, ReadPresentation or ReadPdf for an "
                 "Office/PDF file."
             )
         content, encoding = decoded

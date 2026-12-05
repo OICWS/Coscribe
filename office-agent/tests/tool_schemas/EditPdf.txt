@@ -1,4 +1,4 @@
-modify_pdf
+EditPdf
 found through search_tools
 WRITE_LOCAL | documents
 parameters: ops:array, path:string, save_as?:string

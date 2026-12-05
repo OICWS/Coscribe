@@ -25,7 +25,7 @@ TOOL_TITLES: dict[str, str] = {
     # Files and folders
     "Glob": "Glob",
     "Grep": "Grep",
-    "search_documents": "SearchDocuments",
+    "SearchDocuments": "SearchDocuments",
     "Read": "Read",
     "Write": "Write",
     "Edit": "Edit",
@@ -34,7 +34,7 @@ TOOL_TITLES: dict[str, str] = {
     "MoveFile": "MoveFile",
     "DeleteFile": "DeleteFile",
     "FileInfo": "FileInfo",
-    "convert_office_file": "ConvertFile",
+    "ConvertFile": "ConvertFile",
     "request_folder_access": "RequestFolderAccess",
     "list_artifacts": "ListArtifacts",
     # Word
@@ -57,10 +57,10 @@ TOOL_TITLES: dict[str, str] = {
     "EditSpreadsheet": "EditSpreadsheet",
     "RecalculateSpreadsheet": "RecalculateSpreadsheet",
     # PDF
-    "read_pdf": "ReadPdf",
-    "search_pdf": "SearchPdf",
-    "write_pdf": "WritePdf",
-    "modify_pdf": "EditPdf",
+    "ReadPdf": "ReadPdf",
+    "SearchPdf": "SearchPdf",
+    "WritePdf": "WritePdf",
+    "EditPdf": "EditPdf",
     # PowerPoint
     "ReadPresentation": "ReadPresentation",
     "WritePresentation": "WritePresentation",
@@ -273,6 +273,12 @@ RENAMED: dict[str, str] = {
     "add_pptx_video": "AddVideo",
     "add_pptx_animation": "AddAnimation",
     "list_pptx_animation_types": "ListAnimations",
+    "read_pdf": "ReadPdf",
+    "search_pdf": "SearchPdf",
+    "write_pdf": "WritePdf",
+    "modify_pdf": "EditPdf",
+    "search_documents": "SearchDocuments",
+    "convert_office_file": "ConvertFile",
 }
 
 

@@ -1,4 +1,4 @@
-"""A reportlab font with Chinese glyphs, for write_pdf."""
+"""A reportlab font with Chinese glyphs, for WritePdf."""
 
 from __future__ import annotations
 

@@ -63,7 +63,7 @@ class ConvertToolkit:
         allowed = _TARGETS.get(source.suffix.lower())
         if allowed is None:
             raise ValueError(
-                f"{source.suffix or 'This file'} isn't a type convert_office_file handles "
+                f"{source.suffix or 'This file'} isn't a type ConvertFile handles "
                 f"({', '.join(sorted(_TARGETS))})."
             )
         if target_format not in allowed:
@@ -158,5 +158,10 @@ def build_convert_tools(
         return toolkit.convert_office_file(path=path, to_format=to_format, output_path=output_path)
 
     return [
-        tool_metadata(convert_office_file, risk_category="WRITE_LOCAL", category="documents"),
+        tool_metadata(
+            convert_office_file,
+            name="ConvertFile",
+            risk_category="WRITE_LOCAL",
+            category="documents",
+        ),
     ]

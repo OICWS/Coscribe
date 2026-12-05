@@ -1,6 +1,6 @@
 """PDF read, search and write tools, scoped to a single workspace root.
 
-Text comes from `pypdfium2` (see `text._pdf_page_texts` for why not `pdfplumber`); `write_pdf`
+Text comes from `pypdfium2` (see `text._pdf_page_texts` for why not `pdfplumber`); `WritePdf`
 uses the same markdown subset as `WriteDocument` and renders it with `reportlab`, imported
 lazily like every other heavy library here."""
 

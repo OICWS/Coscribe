@@ -182,9 +182,9 @@ def test_read_docx_names_a_picture_instead_of_inlining_its_bytes(tmp_path: Path)
 
 def test_write_pdf_then_read_pdf_recovers_text_content(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pdf"](path="report.pdf", content=DOCUMENT_CONTENT)
+    tools["WritePdf"](path="report.pdf", content=DOCUMENT_CONTENT)
 
-    text = tools["read_pdf"](path="report.pdf")
+    text = tools["ReadPdf"](path="report.pdf")
 
     assert "Report" in text
     assert "Findings" in text
@@ -209,12 +209,12 @@ def test_write_docx_does_not_overwrite_when_disabled(tmp_path: Path) -> None:
 
 def test_write_pdf_does_not_overwrite_when_disabled(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pdf"](path="a.pdf", content="Original")
+    tools["WritePdf"](path="a.pdf", content="Original")
 
     with pytest.raises(FileExistsError):
-        tools["write_pdf"](path="a.pdf", content="Replacement", overwrite=False)
+        tools["WritePdf"](path="a.pdf", content="Replacement", overwrite=False)
 
-    assert "Original" in tools["read_pdf"](path="a.pdf")
+    assert "Original" in tools["ReadPdf"](path="a.pdf")
 
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -411,9 +411,9 @@ def test_a_pagebreak_before_a_table_gets_a_paragraph_to_start_the_page(tmp_path:
 
 def test_a_pagebreak_in_a_pdf_starts_a_new_page(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pdf"](path="two.pdf", content="First page.\n\n[PAGEBREAK]\n\nSecond page.")
+    tools["WritePdf"](path="two.pdf", content="First page.\n\n[PAGEBREAK]\n\nSecond page.")
 
-    second = tools["read_pdf"](path="two.pdf", start_page=2, end_page=2)
+    second = tools["ReadPdf"](path="two.pdf", start_page=2, end_page=2)
     assert "Second page." in second and "First page." not in second
 
 
@@ -589,7 +589,7 @@ def test_write_docx_toc_renders_as_a_contents_list_in_libreoffice(tmp_path: Path
     (convert,) = build_convert_tools(tmp_path, state_dir=tmp_path / "state")
     convert(path="report.docx", to_format="pdf", output_path="report.pdf")
 
-    text = tools["read_pdf"](path="report.pdf")
+    text = tools["ReadPdf"](path="report.pdf")
 
     contents = text[text.index("Handbook") : text.index("Install it.")]
     # The contents list, then the "Setup" heading itself, come before its body.
@@ -1030,22 +1030,22 @@ def test_document_paths_cannot_escape_workspace_root(tmp_path: Path) -> None:
     with pytest.raises(PermissionError):
         tools["WriteDocument"](path="../outside.docx", content="# Hi")
     with pytest.raises(PermissionError):
-        tools["read_pdf"](path="../outside.pdf")
+        tools["ReadPdf"](path="../outside.pdf")
     with pytest.raises(PermissionError):
-        tools["write_pdf"](path="../outside.pdf", content="Hi")
+        tools["WritePdf"](path="../outside.pdf", content="Hi")
 
 
 def test_read_tools_are_low_risk_write_tools_require_approval(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    for name in ("ReadDocument", "read_pdf"):
+    for name in ("ReadDocument", "ReadPdf"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "READ"
         assert metadata.requires_approval is False
 
     for name in (
         "WriteDocument",
-        "write_pdf",
+        "WritePdf",
         "InsertDocumentText",
         "DeleteDocumentText",
         "ReplaceDocumentText",
@@ -1056,7 +1056,7 @@ def test_read_tools_are_low_risk_write_tools_require_approval(tmp_path: Path) ->
         assert metadata.risk_category == "WRITE_LOCAL"
         assert metadata.requires_approval is True
 
-    search_metadata = get_tool_metadata(tools["search_pdf"])
+    search_metadata = get_tool_metadata(tools["SearchPdf"])
     assert search_metadata.risk_category == "READ"
     assert search_metadata.requires_approval is False
 
@@ -1078,7 +1078,7 @@ def test_search_pdf_finds_match_with_correct_page_number(tmp_path: Path) -> None
     )
     tools = _tools_by_name(tmp_path)
 
-    results = tools["search_pdf"](query="quarterly total")
+    results = tools["SearchPdf"](query="quarterly total")
 
     assert len(results) == 1
     assert results[0]["path"] == "report.pdf"
@@ -1091,7 +1091,7 @@ def test_search_pdf_scans_multiple_files_and_reports_the_matching_one(tmp_path: 
     _write_two_page_pdf(tmp_path / "b.pdf", "bananas", "the target phrase is here")
     tools = _tools_by_name(tmp_path)
 
-    results = tools["search_pdf"](query="target phrase")
+    results = tools["SearchPdf"](query="target phrase")
 
     assert [r["path"] for r in results] == ["b.pdf"]
 
@@ -1100,7 +1100,7 @@ def test_search_pdf_returns_empty_list_when_nothing_matches(tmp_path: Path) -> N
     _write_two_page_pdf(tmp_path / "report.pdf", "one", "two")
     tools = _tools_by_name(tmp_path)
 
-    assert tools["search_pdf"](query="not present anywhere") == []
+    assert tools["SearchPdf"](query="not present anywhere") == []
 
 
 def test_search_pdf_regex_mode_on_a_single_file(tmp_path: Path) -> None:
@@ -1108,19 +1108,19 @@ def test_search_pdf_regex_mode_on_a_single_file(tmp_path: Path) -> None:
     _write_two_page_pdf(tmp_path / "b.pdf", "code E-0001 elsewhere", "nothing")
     tools = _tools_by_name(tmp_path)
 
-    results = tools["search_pdf"](query=r"E-\d{4}\b", path="a.pdf", regex=True)
+    results = tools["SearchPdf"](query=r"E-\d{4}\b", path="a.pdf", regex=True)
 
     assert [(r["path"], r["page"]) for r in results] == [("a.pdf", 1), ("a.pdf", 2)]
-    assert tools["search_pdf"](query=r"E-\d{4}\b", path="a.pdf") == []
+    assert tools["SearchPdf"](query=r"E-\d{4}\b", path="a.pdf") == []
     with pytest.raises(ValueError, match="Invalid regular expression"):
-        tools["search_pdf"](query="(unclosed", regex=True)
+        tools["SearchPdf"](query="(unclosed", regex=True)
 
 
 def test_read_pdf_reads_only_the_requested_page_range(tmp_path: Path) -> None:
     _write_two_page_pdf(tmp_path / "report.pdf", "first page text", "second page text")
     tools = _tools_by_name(tmp_path)
 
-    text = tools["read_pdf"](path="report.pdf", start_page=2, end_page=2)
+    text = tools["ReadPdf"](path="report.pdf", start_page=2, end_page=2)
 
     assert text.split("\n\n")[0] == "--- Page 2 ---\nsecond page text"
 
@@ -1129,14 +1129,14 @@ def test_search_pdf_path_cannot_escape_workspace_root(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(PermissionError):
-        tools["search_pdf"](query="x", path="../outside")
+        tools["SearchPdf"](query="x", path="../outside")
 
 
 def test_write_docx_and_write_pdf_skip_preview_without_state_dir(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)  # no state_dir passed
 
     docx_result = tools["WriteDocument"](path="report.docx", content="# Title")
-    pdf_result = tools["write_pdf"](path="report.pdf", content="Title")
+    pdf_result = tools["WritePdf"](path="report.pdf", content="Title")
 
     for result in (docx_result, pdf_result):
         assert result["preview_path"] is None
@@ -1156,7 +1156,7 @@ def test_write_docx_and_write_pdf_generate_real_previews_via_libreoffice(tmp_pat
     }
 
     docx_result = tools["WriteDocument"](path="report.docx", content="# Title")
-    pdf_result = tools["write_pdf"](path="report.pdf", content="Title")
+    pdf_result = tools["WritePdf"](path="report.pdf", content="Title")
 
     for result in (docx_result, pdf_result):
         assert result["preview_skipped_reason"] is None
@@ -1207,7 +1207,7 @@ def test_write_pdf_renders_chinese_text_instead_of_black_boxes(tmp_path: Path) -
     if documents._pdf_cjk_font() is None:  # no Chinese-capable font on this machine
         pytest.skip("no CJK font available")
     tools = {t.__name__: t for t in build_document_tools(tmp_path)}
-    tools["write_pdf"](
+    tools["WritePdf"](
         path="季度 报告.pdf",
         content=(
             "# 季度分析\n\n本季度**销售额**增长。\n\n"
@@ -1217,13 +1217,13 @@ def test_write_pdf_renders_chinese_text_instead_of_black_boxes(tmp_path: Path) -
 
     fonts = _fonts_in(tmp_path / "季度 报告.pdf")
     assert fonts - {"Helvetica", "Helvetica-Bold", "ZapfDingbats"}, fonts
-    text = tools["read_pdf"](path="季度 报告.pdf")
+    text = tools["ReadPdf"](path="季度 报告.pdf")
     assert "季度分析" in text and "销售额" in text and "华东" in text
 
 
 def test_write_pdf_keeps_helvetica_for_text_without_chinese(tmp_path: Path) -> None:
     tools = {t.__name__: t for t in build_document_tools(tmp_path)}
-    tools["write_pdf"](path="plain.pdf", content="# Title\n\nSome **bold** text.\n")
+    tools["WritePdf"](path="plain.pdf", content="# Title\n\nSome **bold** text.\n")
 
     assert _fonts_in(tmp_path / "plain.pdf") <= {"Helvetica", "Helvetica-Bold", "ZapfDingbats"}
 
@@ -1361,7 +1361,7 @@ def test_write_docx_amounts_stay_on_one_line_when_rendered(tmp_path: Path) -> No
     tools = _tools_by_name(tmp_path)
     tools["WriteDocument"](path="r.docx", content=_REGION_TABLE)
     convert_with_libreoffice(tmp_path / "r.docx", tmp_path)
-    text = tools["read_pdf"](path="r.pdf")
+    text = tools["ReadPdf"](path="r.pdf")
 
     for amount in ("6,985,328.30", "23,457,888.42", "24,350,000.00", "112.09%"):
         assert amount in text
