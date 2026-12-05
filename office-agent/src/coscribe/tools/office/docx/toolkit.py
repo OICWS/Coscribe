@@ -48,6 +48,20 @@ def _title_first_heading(document: Any, written: Any) -> None:
     written.headings.pop(0)
 
 
+def _story_text(story: Any) -> str:
+    """A header's or footer's text, content controls included (python-docx's paragraph text
+    leaves out what sits in a content control, which is where Word's designs keep theirs). A
+    text box is written twice, as a drawing and as its VML fallback; the fallback is skipped."""
+    from docx.oxml.ns import qn
+
+    fallback = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+    return "".join(
+        t.text or ""
+        for t in story.part.element.iter(qn("w:t"))
+        if not any(a.tag == fallback for a in t.iterancestors())
+    )
+
+
 def docx_from_markdown(content: str) -> bytes:
     """A Word file made of `content` (the markdown subset `WriteDocument` takes) in the house
     style, as bytes and without touching the workspace: for an export."""
@@ -320,6 +334,56 @@ class DocxToolkit(WorkspaceToolkit):
         document = Document(str(target))
         placed = embed_file(document, source.name, source.read_bytes(), after_text, in_cell_beside)
         return {**self._save_tracked_edit(target, document), **placed}
+
+    @locked_by_path
+    def insert_word_design(
+        self,
+        path: str,
+        gallery: str,
+        name: str = "",
+        fields: dict[str, str] | None = None,
+        near_text: str = "",
+    ) -> dict[str, object]:
+        import tempfile
+
+        from docx import Document
+
+        from . import _designs
+
+        if gallery not in _designs.GALLERIES:
+            raise ValueError(f"gallery is one of {', '.join(_designs.GALLERIES)}, not {gallery!r}")
+        target = self._check_editable(path)
+        if not _designs.word_installed():
+            return {
+                "inserted": False,
+                "reason": "Word's gallery designs come from Microsoft Word, which is not "
+                "installed here. Build the header or footer by hand (the Word Documents skill) "
+                "and tell the person it is not Word's own design.",
+            }
+        with tempfile.TemporaryDirectory() as scratch:
+            if not name:
+                designs = _designs.list_designs(gallery, Path(scratch))
+                return {"gallery": gallery, "designs": designs}
+            work = Path(scratch) / f"edit{target.suffix}"
+            work.write_bytes(target.read_bytes())
+            unfilled = _designs.insert_design(
+                work, gallery, name, near_text, dict(fields or {}), Path(scratch)
+            )
+            write_atomically(target, work.read_bytes())
+        edited = Document(str(target))
+        section = edited.sections[0]
+        check: dict[str, Any] = {}
+        preview_path, preview_skipped_reason = render_thumbnail(target, self._state_dir, check)
+        return {
+            "inserted": True,
+            "path": self._scope.relative(target),
+            "header": _story_text(section.header),
+            "footer": _story_text(section.footer),
+            "fields_not_in_design": unfilled,
+            "preview_path": preview_path,
+            "preview_skipped_reason": preview_skipped_reason,
+            "page_check": checked_pages(check, preview_skipped_reason),
+        }
 
     @staticmethod
     def _place_after(document: Any, paragraph: Any, after_text: str, caption: str) -> None:

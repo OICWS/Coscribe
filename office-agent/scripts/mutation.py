@@ -19,8 +19,9 @@ Running the whole suite is wrong here: mutmut wraps every function in a trampoli
 
 `changed` is the pull request's run (`.github/workflows/mutation-changes.yml`): for each
 module under `src/coscribe` whose functions the pull request changed (at most `CHANGED_MODULES`),
-it picks the tests with `ci_scope`'s import graph and runs only the mutants of the changed
-functions, so the report is about the lines the pull request wrote.
+it picks the nearest tests in `ci_scope`'s import graph and runs only the mutants of the changed
+functions, so the report is about the lines the pull request wrote. A module whose run passes
+`CHANGED_BUDGET_S` is stopped and listed in the notes.
 
 mutmut forks, so this runs on Linux only (the product is not affected). It is a report:
 a survivor is a gap to turn into an issue, not a failure, and the exit code is 0 unless
@@ -36,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -73,6 +75,9 @@ MODULES: dict[str, tuple[str, list[str]]] = {
 
 
 CHANGED_MODULES = 5  # a pull request's run stays inside one job's time limit
+# A changed module's mutmut run stops here, inside the job's `timeout-minutes` (60), so a slow
+# one still ends with a note in the table instead of a killed job with no output.
+CHANGED_BUDGET_S = 40 * 60
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
 
 
@@ -199,18 +204,37 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
         shutil.copy(readme, work / "README.md")
 
 
-def _mutmut(work: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _mutmut(
+    work: Path, *args: str, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run mutmut in `work`; past `timeout` seconds its whole process group is killed (mutmut
+    forks a worker per CPU) and the result's return code is None."""
     # mutmut hands pytest its tests as a set of strings, so their order follows the string
     # hash. A fixed seed runs them in the same order on every run, so a test that leaks state
     # into the next fails every time and the same command reproduces it.
-    return subprocess.run(
-        [sys.executable, "-m", "mutmut", *args],
+    command = [sys.executable, "-m", "mutmut", *args]
+    env = {**os.environ, "PYTHONHASHSEED": "0"}
+    if timeout is None:
+        return subprocess.run(
+            command, cwd=work, env=env, text=True, capture_output=True, check=False
+        )
+    with subprocess.Popen(
+        command,
         cwd=work,
-        env={**os.environ, "PYTHONHASHSEED": "0"},
+        env=env,
         text=True,
-        capture_output=True,
-        check=False,
-    )
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+            code: int | None = process.returncode
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            stdout, stderr = process.communicate()
+            code = None
+    return subprocess.CompletedProcess(command, code, stdout, stderr)
 
 
 def run(key: str, out: Path) -> int:
@@ -274,19 +298,39 @@ def run(key: str, out: Path) -> int:
 
 
 def _own_tests(graph: Any, ci_scope: Any, path: str) -> list[str]:
-    """The tests that import the module itself, or else every test that reaches it.
+    """The tests nearest the module in the import graph: those that import it, or else those
+    that import a module that imports it, and so on outwards, stopping at the first ring that
+    has a test.
 
-    mutmut first runs all the tests it is given once, so the module's own tests keep a run
-    inside the job's time; the tests that read the whole tree (`ALWAYS`) can't run in the
-    scratch copy."""
-    module = ci_scope.module_of(path)
-    own = sorted(
-        test.replace(".", "/") + ".py"
-        for test, imported in graph.imports.items()
-        if test.startswith("tests.") and module in imported
-    )
-    always = {*ci_scope.ALWAYS, *ci_scope.DOCS_TESTS}
-    return [test for test in own or graph.select([path]) or [] if test not in always]
+    mutmut first runs every test it is given once, with tracing, in one process. Every test
+    that reaches a module only through a long chain (a hundred files for a tool module, with
+    the web app's) ran that step past the runner's memory and time, so the job died with no
+    result; the nearest tests are the ones that call the changed functions. The tests that
+    read the whole tree (`ALWAYS`) can't run in the scratch copy."""
+    start = ci_scope.module_of(path)
+    always = {
+        ci_scope.module_of(ci_scope.PREFIX + t) for t in (*ci_scope.ALWAYS, *ci_scope.DOCS_TESTS)
+    }
+    users: dict[str, set[str]] = {}
+    for module, edges in graph.imports.items():
+        for name in edges:
+            if not name.startswith("conftest:"):
+                users.setdefault(name, set()).add(module)
+    seen, ring = {start}, {start}
+    while ring:
+        ring = {user for name in ring for user in users.get(name, ()) if user not in seen}
+        seen |= ring
+        tests = sorted(
+            graph.files[module][len(ci_scope.PREFIX) :]
+            for module in ring
+            if module.startswith("tests.")
+            and module.rpartition(".")[2].startswith("test_")
+            and module not in always
+            and module in graph.files
+        )
+        if tests:
+            return tests
+    return []
 
 
 def _git(*args: str) -> str:
@@ -336,8 +380,19 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="mutation-changed-") as tmp:
             work = Path(tmp)
             _prepare_module(work, module, tests)
-            result = _mutmut(work, "run", *(f"{dotted}.{prefix}*" for prefix in prefixes))
+            result = _mutmut(
+                work,
+                "run",
+                *(f"{dotted}.{prefix}*" for prefix in prefixes),
+                timeout=CHANGED_BUDGET_S,
+            )
             sys.stdout.write(result.stdout[-2000:])
+            if result.returncode is None:
+                # Too slow to finish here is a property of the tests, not a broken change.
+                minutes = CHANGED_BUDGET_S // 60
+                notes.append(f"`{PACKAGE}/{module}`: stopped after {minutes} minutes, no result")
+                print(f"::warning::{PACKAGE}/{module}: mutmut stopped after {minutes} minutes")
+                continue
             if result.returncode or "failed to" in (result.stdout + result.stderr).lower():
                 status = 1
                 notes.append(f"`{PACKAGE}/{module}`: mutmut exited before producing results")
