@@ -248,7 +248,7 @@ def test_accept_edits_auto_approves_without_asking(
 def test_accept_edits_still_asks_before_running_code_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = _tool_call("c1", "run_python_script", {"script": "print(1)", "description": "print"})
+    run = _tool_call("c1", "RunPython", {"script": "print(1)", "description": "print"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[run]), AIMessage(content="done")]
     )
@@ -260,7 +260,7 @@ def test_accept_edits_still_asks_before_running_code_lg(
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": False})
             _receive_until(ws, "tasks_changed")
 
-    assert approval["tool_name"] == "run_python_script"
+    assert approval["tool_name"] == "RunPython"
 
 
 def test_auto_mode_runs_what_the_reviewer_allows_lg(

@@ -1,10 +1,10 @@
 """Tests for runtime_lg/subagents.py's build_review_work_tool -- the
 reviewer's real read-only tools and its multimodal (text + rendered-
-preview-image) content construction, added to give review_work real
+preview-image) content construction, added to give ReviewWork real
 teeth (previously: empty tool list, text-only, see subagents.py's own
 docstring for the full "why" and the live-Gemini verification this
 session that found and fixed the pre-existing checkpointer/thread_id bug
-review_work had never actually been exercised against before).
+ReviewWork had never actually been exercised against before).
 
 Needs the langgraph_spike extra installed -- skips cleanly via
 importorskip rather than failing collection when it isn't present.
@@ -29,7 +29,7 @@ from coscribe.runtime_lg.subagents import build_review_work_tool
 
 
 class _FakeModel(BaseChatModel):
-    """Minimal scripted chat model -- review_work always goes through a
+    """Minimal scripted chat model -- ReviewWork always goes through a
     single sync `.invoke()`, so only `_generate` is needed. Records every
     call's messages so a test can inspect exactly what the reviewer saw."""
 
@@ -229,7 +229,7 @@ def test_review_work_extracts_plain_text_from_a_thinking_style_reply(tmp_path: P
     """A real Gemini "thinking" reply's .content is a list of blocks
     including a large opaque signature blob, not a plain string -- this
     session's live testing confirmed returning that raw would leak the
-    whole blob into the caller. review_work must return clean text."""
+    whole blob into the caller. ReviewWork must return clean text."""
     model = _FakeModel(
         responses=[
             AIMessage(
@@ -288,6 +288,7 @@ def test_the_reviewer_sees_what_the_work_actually_observed(tmp_path: Path) -> No
         """A fake script runner."""
         return "{'exit_code': 0, 'stdout': 'orders with a padded region: 10'}"
 
+    run_python_script.__name__ = "RunPython"
     reviewer_model = _FakeModel(responses=[AIMessage(content="ok")])
     review_work = build_review_work_tool(reviewer_model, [], tmp_path)
     worker = _FakeModel(
@@ -296,7 +297,7 @@ def test_the_reviewer_sees_what_the_work_actually_observed(tmp_path: Path) -> No
                 content="",
                 tool_calls=[
                     {
-                        "name": "run_python_script",
+                        "name": "RunPython",
                         "args": {"description": "find data problems", "script": "..."},
                         "id": "s1",
                     }
@@ -306,7 +307,7 @@ def test_the_reviewer_sees_what_the_work_actually_observed(tmp_path: Path) -> No
                 content="",
                 tool_calls=[
                     {
-                        "name": "review_work",
+                        "name": "ReviewWork",
                         "args": {"original_request": "clean it", "summary_of_work": "done"},
                         "id": "r1",
                     }
@@ -322,7 +323,7 @@ def test_the_reviewer_sees_what_the_work_actually_observed(tmp_path: Path) -> No
     )
 
     prompt = _last_human_message(reviewer_model.calls[0]).content
-    assert "run_python_script(find data problems)" in prompt
+    assert "RunPython(find data problems)" in prompt
     assert "orders with a padded region: 10" in prompt
     tool_results = [m for m in result["messages"] if isinstance(m, ToolMessage)]
     assert tool_results[-1].content == "ok"
@@ -342,7 +343,7 @@ async def test_the_reviewer_streams_nothing_into_the_parents_chat(tmp_path: Path
                 content="",
                 tool_calls=[
                     {
-                        "name": "review_work",
+                        "name": "ReviewWork",
                         "args": {"original_request": "clean it", "summary_of_work": "done"},
                         "id": "r1",
                     }
@@ -372,7 +373,7 @@ def _review_call(call_id: str, file_path: str) -> AIMessage:
         content="",
         tool_calls=[
             {
-                "name": "review_work",
+                "name": "ReviewWork",
                 "args": {"original_request": "r", "summary_of_work": "s", "file_path": file_path},
                 "id": call_id,
             }
@@ -421,12 +422,12 @@ def test_reviews_are_capped_per_turn_and_counted_from_the_users_last_message(
     reviewer_model = _FakeModel(responses=[AIMessage(content="ok")] * 2)
     review_work = build_review_work_tool(reviewer_model, [], tmp_path)
     earlier = [HumanMessage("first"), _review_call("old", "a.docx")]
-    earlier.append(ToolMessage("ok", name="review_work", tool_call_id="old"))
+    earlier.append(ToolMessage("ok", name="ReviewWork", tool_call_id="old"))
     this_turn: list[BaseMessage] = [HumanMessage("again")]
     for i in range(6):
         this_turn += [
             _review_call(f"c{i}", f"f{i}.docx"),
-            ToolMessage("ok", name="review_work", tool_call_id=f"c{i}"),
+            ToolMessage("ok", name="ReviewWork", tool_call_id=f"c{i}"),
         ]
 
     assert reviews_this_turn([*earlier, HumanMessage("again")]) == []

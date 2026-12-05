@@ -3,4 +3,4 @@ bound to the model
 READ | filesystem
 parameters: path?:string, pattern?:string, query:string, regex?:boolean
 parameter schema: 225 chars, sha256 2e6afc9d37
-description: 1607 chars, sha256 f19963ade2
+description: 1599 chars, sha256 8ef19602c4

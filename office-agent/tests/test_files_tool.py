@@ -459,7 +459,7 @@ def test_delete_file_rejects_a_directory(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     (tmp_path / "adir").mkdir()
 
-    with pytest.raises(ValueError, match="run_python_script"):
+    with pytest.raises(ValueError, match="RunPython"):
         tools["DeleteFile"](path="adir")
 
 
@@ -520,7 +520,7 @@ def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite
     tools["Write"](path="a.txt", content="hi")
     (tmp_path / "adir").mkdir()
 
-    with pytest.raises(ValueError, match="run_python_script"):
+    with pytest.raises(ValueError, match="RunPython"):
         tools["MoveFile"](source="a.txt", destination="adir", overwrite=True)
 
 
@@ -565,7 +565,7 @@ def test_copy_file_rejects_a_directory_source(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     (tmp_path / "adir").mkdir()
 
-    with pytest.raises(ValueError, match="run_python_script"):
+    with pytest.raises(ValueError, match="RunPython"):
         tools["CopyFile"](source="adir", destination="bdir")
 
 

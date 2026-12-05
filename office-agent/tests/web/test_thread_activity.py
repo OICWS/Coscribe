@@ -56,7 +56,7 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c6", "run_python_script", {"script": script, "description": "d"}),
+                    _tool_call("c6", "RunPython", {"script": script, "description": "d"}),
                 ],
             ),
             AIMessage(content="done"),
@@ -77,7 +77,7 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
         "Read": 1,
         "Glob": 1,
         "Write": 1,
-        "run_python_script": 1,
+        "RunPython": 1,
     }
     assert activity["connectors"] == [] and activity["skills"] == []
 
@@ -587,7 +587,7 @@ def test_thread_activity_counts_the_approvals_of_that_conversation_only_lg(
         record_decision(
             log,
             thread_id=thread_id,
-            tool_name="run_background_command",
+            tool_name="RunCommandInBackground",
             arguments={},
             decision="approve",
             reason=reason,  # type: ignore[arg-type]

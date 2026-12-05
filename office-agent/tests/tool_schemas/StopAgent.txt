@@ -1,6 +1,6 @@
-stop_subagent
+StopAgent
 found through search_tools
 READ | subagent_tasks
 parameters: task_id:string
-parameter schema: 147 chars, sha256 9ca11f54e4
+parameter schema: 140 chars, sha256 121b856de8
 description: 92 chars, sha256 29c04637a3

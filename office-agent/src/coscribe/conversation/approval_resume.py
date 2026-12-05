@@ -87,7 +87,7 @@ class ApprovalResumer:
         can tell "nothing to resolve, keep your text" from "resolved, and the model said
         nothing further".
 
-        Several tasks can be pending at once (two spawn_agent calls in one model message).
+        Several tasks can be pending at once (two Agent calls in one model message).
         LangGraph then requires `Command(resume={interrupt_id: value})` per interrupt; one
         shared value raises. They are decided one after another, so a client must answer the
         first approval before the second is sent.

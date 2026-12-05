@@ -2,7 +2,7 @@
 like Claude Code's `.claude/settings.json`: `deny`, `ask` and `allow` lists of rules.
 
 A rule is a coscribe tool name, a `*` pattern of names (`fetch_*`, a connector's `github_*`),
-or either with a pattern of its main argument in brackets: `run_background_command(git status*)`,
+or either with a pattern of its main argument in brackets: `RunCommandInBackground(git status*)`,
 `Write(docs/*)`. Claude Code's own tool names (`Bash`, `Read`) and its `:*` prefix syntax
 mean nothing here. They decide only the calls that would otherwise wait for an approval. Deny
 wins over ask, ask over allow.

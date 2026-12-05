@@ -55,7 +55,7 @@ from .wire import AskReason
 from .workspace_folder import WorkspaceFolders
 from .workspace_permissions import FolderVerdict, WorkspacePermissions
 
-_COMMAND_TOOL = "run_background_command"
+_COMMAND_TOOL = "RunCommandInBackground"
 _MEMORY_HERE = "Save for this folder"
 _MEMORY_SAVE = "Save everywhere"
 
@@ -297,7 +297,7 @@ class ApprovalDecider:
                 return await decide_folder_request(
                     self._host, args, websocket, self._ask, self.open_prompts
                 )
-            if name == "install_package":
+            if name == "InstallPackage":
                 return await decide_package_install(self, args, websocket)
             if name == "remember":
                 line = str(args.get("line", "")).strip()

@@ -30,7 +30,7 @@ from typing import Any, Literal
 #   isn't itself a side effect, since nothing is written anywhere).
 # WRITE_LOCAL: side effects confined to this machine (Write,
 #   WritePresentation, task_create, ...).
-# EXEC: arbitrary code execution -- run_python_script/run_node_script (see
+# EXEC: arbitrary code execution -- RunPython/RunNode (see
 #   tools/exec/scripts.py's docstring for the "no sandbox, the approval prompt
 #   IS the safety mechanism" posture this implies). Real tools exist here
 #   today -- this was added deliberately for the pptx skill work, reversing

@@ -36,8 +36,8 @@ from ..workflow_spec import (
 from .catalog import describe_params, tool_description
 from .preflight import UNAVAILABLE_TOOLS
 
-SCRIPT_TOOL = "run_python_script"
-# What a run_node_script tool step holds: the call's own result, not what the script printed.
+SCRIPT_TOOL = "RunPython"
+# What a RunNode tool step holds: the call's own result, not what the script printed.
 _NODE_RESULT = frozenset({"exit_code", "stdout", "stderr", "timed_out"})
 # A bounded agent step may call only its listed tools (decision 0028), so one drafted without
 # these stopped a run to ask before looking at a file in its own workspace.
@@ -70,11 +70,11 @@ Add "irreversible": true to a step that submits, sends, pays or deletes \
 something outside this machine -- a form's final submit, a sent message, \
 a payment -- never to one that only moves on, saves a draft or reads. A \
 test run stops before such a step, so checking the workflow sends nothing. \
-A run_node_script step's save_as holds {"stdout", "stderr", "exit_code"}, \
+A RunNode step's save_as holds {"stdout", "stderr", "exit_code"}, \
 not what the script printed: a script that finds something wrong throws, \
 which stops the run.
 - "script": {"code": "<python>", "inputs": {"pdf": "{{pdf_path}}"}, \
-"save_as": "<name>"} -- for a run_python_script call. The code reads \
+"save_as": "<name>"} -- for a RunPython call. The code reads \
 values from a ready-made `inputs` dict (never paste them into the code) \
 and must print its result as JSON on its last line, e.g. \
 print(json.dumps({"total": total})) -- its save_as then holds that object, \
@@ -465,7 +465,7 @@ def check_draft(workflow: Workflow, tools: dict[str, Any]) -> list[str]:
     node_results = {
         p.step.save_as
         for p in every
-        if isinstance(p.step, ToolStep) and p.step.tool == "run_node_script"
+        if isinstance(p.step, ToolStep) and p.step.tool == "RunNode"
     }
     for placed in every:
         step, index = placed.step, placed.number
@@ -473,7 +473,7 @@ def check_draft(workflow: Workflow, tools: dict[str, Any]) -> list[str]:
             name, _, field = reference.partition(".")
             if name in node_results and field and field.split(".")[0] not in _NODE_RESULT:
                 problems.append(
-                    f"step {index}: {name} holds run_node_script's stdout, stderr and "
+                    f"step {index}: {name} holds RunNode's stdout, stderr and "
                     f"exit_code, not {field}; have the script throw when it is wrong"
                 )
         if isinstance(step, LoopStep) and step.collect in model_results:

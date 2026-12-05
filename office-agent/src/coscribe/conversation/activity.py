@@ -28,7 +28,7 @@ FORKED_ACTIVITY = "coscribe_forked_activity"
 _OUTPUT_RISKS = frozenset({"WRITE_LOCAL", "EXTERNAL"})
 # Arguments naming a file the call reads, whichever tool takes them.
 _INPUT_PATH_ARGS = ("source_path", "template_path", "image_path", "audio_path")
-_SCRIPT_TOOLS = frozenset({"run_python_script", "run_node_script"})
+_SCRIPT_TOOLS = frozenset({"RunPython", "RunNode"})
 _FILE_REPORTING_TOOLS = _SCRIPT_TOOLS | {"save_connector_file"}
 _SKILL_TOOLS = frozenset({"load_skill", "read_skill_file"})
 # Plumbing the model uses on nearly every turn -- listing them as "tools
@@ -389,7 +389,7 @@ def summarize_workflow_run(
         if step is None or record.get("status") != "done":
             continue
         if step.get("kind") == "script":
-            tool_counts["run_python_script"] = tool_counts.get("run_python_script", 0) + 1
+            tool_counts["RunPython"] = tool_counts.get("RunPython", 0) + 1
             continue
         if step.get("kind") != "tool":
             continue

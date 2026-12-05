@@ -54,5 +54,5 @@ def test_a_packages_interface_leaves_out_what_its_sub_components_export() -> Non
     own, reexported = slice_script.public_names(tools)
 
     assert "build_file_tools" in own
-    assert "run_python_script" not in own
+    assert "RunPython" not in own
     assert reexported > len(own)

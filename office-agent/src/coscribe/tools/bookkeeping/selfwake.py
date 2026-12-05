@@ -1,5 +1,5 @@
-"""Suspend/resume primitives (ROADMAP.md Phase 4): sleep_for/sleep_until,
-wake_on_event -- let the model end a turn
+"""Suspend/resume primitives (ROADMAP.md Phase 4): Wait/WaitUntil,
+WaitForEvent -- let the model end a turn
 saying "check back later" instead of the *user* having to schedule
 anything. Distinct from tools/bookkeeping/scheduled_tasks.py: a wake resumes *this*
 conversation once; a scheduled task runs on its own schedule in fresh
@@ -13,17 +13,17 @@ way to construct/reuse a ChatSessionLG -- lives in runtime_lg/selfwake.py.
 
 Kinds of wake, deliberately scoped to backing that's real today, not
 hypothetical:
-- "timer": sleep_for/sleep_until -- wake at a wall-clock time.
+- "timer": Wait/WaitUntil -- wake at a wall-clock time.
 - "task" and "subagent": a tools/bookkeeping/background_tasks.py BackgroundTask.task_id or a
   tools/bookkeeping/subagent_tasks.py SubAgentTask.task_id. No tool creates either -- a
   background script, command or sub-agent reports to its conversation by itself when it ends
   (conversation/subagents.py) -- but a pending one on disk still resolves once the run has
   finished.
-- "event": wake_on_event(event_key) -- resolved by a signal_event call
+- "event": WaitForEvent(event_key) -- resolved by a SignalEvent call
   (this thread, another thread, or -- once ROADMAP.md Phase 5c's Slack/
   webhook work lands -- an external event source calling the same
   SignalStore this module already provides). No webhook receiver exists
-  yet; signal_event is the concrete extension point that future work hangs
+  yet; SignalEvent is the concrete extension point that future work hangs
   off of, not a webhook receiver built prematurely now.
 """
 
@@ -37,7 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from ...runtime import tool_metadata
@@ -183,7 +183,7 @@ class WakeStore:
 
     def list_pending(self) -> list[WakeRequest]:
         """Every "pending" wake across *every* thread -- the poller needs
-        this global view; list_wakes (the model-facing tool below) filters
+        this global view; ListWakeUps (the model-facing tool below) filters
         this down to one thread."""
         return [w for w in self._list_all() if w.status == "pending"]
 
@@ -204,9 +204,9 @@ class WakeStore:
 
 
 class SignalStore:
-    """One JSON file per event *key*, overwritten on every signal_event
+    """One JSON file per event *key*, overwritten on every SignalEvent
     call -- only the most recent firing of a given key matters for
-    resolving a pending wake_on_event."""
+    resolving a pending WaitForEvent."""
 
     def __init__(self, state_dir: str | Path) -> None:
         self.root = Path(state_dir) / "signals"
@@ -226,9 +226,7 @@ class SignalStore:
         os.replace(tmp_path, path)
         return record
 
-    def fired_since(
-        self, event_key: str, since_iso: str, since_seq: int | None = None
-    ) -> bool:
+    def fired_since(self, event_key: str, since_iso: str, since_seq: int | None = None) -> bool:
         path = self._path_for(event_key)
         if not path.exists():
             return False
@@ -292,7 +290,7 @@ def build_selfwake_tools(thread_id: str, state_dir: str | Path) -> list[Callable
 
     def sleep_for(seconds: int, reason: str) -> dict[str, Any]:
         """Pause this conversation and automatically resume it after a given
-        delay -- the relative-time counterpart to sleep_until, for "check
+        delay -- the relative-time counterpart to WaitUntil, for "check
         back in 2 hours" style requests rather than a specific clock time.
 
         Args:
@@ -310,10 +308,10 @@ def build_selfwake_tools(thread_id: str, state_dir: str | Path) -> list[Callable
         event fires -- for waiting on something external to this
         conversation (another thread finishing related work, a future
         webhook/connector signal). Today, the only way an event actually
-        fires is a signal_event call (from this thread, another thread, or
+        fires is a SignalEvent call (from this thread, another thread, or
         a future connector) using the same event_key -- there is no
         automatic webhook wiring yet, so this only helps if something is
-        actually going to call signal_event(event_key) later.
+        actually going to call SignalEvent(event_key) later.
 
         Args:
             event_key: an arbitrary name both sides agree on in advance,
@@ -323,13 +321,13 @@ def build_selfwake_tools(thread_id: str, state_dir: str | Path) -> list[Callable
         return _create("event", reason, event_key=event_key)
 
     def signal_event(event_key: str, payload: str = "") -> dict[str, Any]:
-        """Fire a named event, resolving any pending wake_on_event(event_key)
+        """Fire a named event, resolving any pending WaitForEvent(event_key)
         call -- anywhere, not just in this thread. Use this to tell another,
         possibly-sleeping conversation that something it's waiting on has
         happened.
 
         Args:
-            event_key: must match the event_key a wake_on_event call used.
+            event_key: must match the event_key a WaitForEvent call used.
             payload: optional short note about what happened, surfaced to
                 the woken thread's context.
         """
@@ -338,19 +336,15 @@ def build_selfwake_tools(thread_id: str, state_dir: str | Path) -> list[Callable
     def list_wakes() -> list[dict[str, Any]]:
         """List this conversation's own pending sleep/wake requests -- use this to check what you're
         currently waiting on."""
-        return [
-            w.to_dict()
-            for w in wake_store.list_pending()
-            if w.thread_id == thread_id
-        ]
+        return [w.to_dict() for w in wake_store.list_pending() if w.thread_id == thread_id]
 
     def cancel_wake(wake_id: str) -> dict[str, Any]:
         """Cancel one of this conversation's own pending wakes -- e.g. if
         the thing you were going to check on is no longer relevant.
 
         Args:
-            wake_id: id of the wake to cancel, as returned by sleep_until/
-                a sleep/wake tool or list_wakes.
+            wake_id: id of the wake to cancel, as returned by WaitUntil/
+                a sleep/wake tool or ListWakeUps.
         """
         wake = wake_store.load(wake_id)
         if wake is None or wake.thread_id != thread_id:
@@ -361,14 +355,14 @@ def build_selfwake_tools(thread_id: str, state_dir: str | Path) -> list[Callable
         wake_store.save(wake)
         return wake.to_dict()
 
-    return [
-        # WRITE_LOCAL: each of these persists a durable record that changes
-        # this thread's future unattended behavior -- not a disposable,
-        # thread-scoped bookkeeping tool like task_create.
-        tool_metadata(sleep_until, risk_category="WRITE_LOCAL", category="selfwake"),
-        tool_metadata(sleep_for, risk_category="WRITE_LOCAL", category="selfwake"),
-        tool_metadata(wake_on_event, risk_category="WRITE_LOCAL", category="selfwake"),
-        tool_metadata(signal_event, risk_category="WRITE_LOCAL", category="selfwake"),
-        tool_metadata(list_wakes, risk_category="READ", category="selfwake"),
-        tool_metadata(cancel_wake, risk_category="WRITE_LOCAL", category="selfwake"),
-    ]
+    # WRITE_LOCAL: each of these persists a durable record that changes this thread's future
+    # unattended behavior -- not a disposable, thread-scoped bookkeeping tool like task_create.
+    table: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL"]], ...] = (
+        (sleep_until, "WaitUntil", "WRITE_LOCAL"),
+        (sleep_for, "Wait", "WRITE_LOCAL"),
+        (wake_on_event, "WaitForEvent", "WRITE_LOCAL"),
+        (signal_event, "SignalEvent", "WRITE_LOCAL"),
+        (list_wakes, "ListWakeUps", "READ"),
+        (cancel_wake, "CancelWakeUp", "WRITE_LOCAL"),
+    )
+    return [tool_metadata(f, name=n, risk_category=r, category="selfwake") for f, n, r in table]

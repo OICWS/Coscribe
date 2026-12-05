@@ -17,7 +17,7 @@ from typing import Any, Literal
 from ..tool_titles import current_tool_name
 from .approval_scope import reviewer_where
 
-COMMAND_TOOL = "run_background_command"
+COMMAND_TOOL = "RunCommandInBackground"
 # A file tool that replaces the whole file at `path`, and its argument names.
 WRITERS = ("Write", "WriteDocument", "WritePresentation", "WritePdf")
 _SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")

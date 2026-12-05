@@ -1,8 +1,8 @@
 ---
 name: PPTX Slides
-description: Color palettes, typography, layout rules, WritePresentation's prefab layout directives (icon-list/stat-callout/two-column/svg), and FillTemplate for filling coscribe's own pre-designed templates -- plus when a slide still needs run_node_script's real pptxgenjs scripting instead. Load before filling a template or writing a deck with WritePresentation; a new deck is built from pages (PPTX Pages).
+description: Color palettes, typography, layout rules, WritePresentation's prefab layout directives (icon-list/stat-callout/two-column/svg), and FillTemplate for filling coscribe's own pre-designed templates -- plus when a slide still needs RunNode's real pptxgenjs scripting instead. Load before filling a template or writing a deck with WritePresentation; a new deck is built from pages (PPTX Pages).
 ---
-Deeper design guidance for `WritePresentation`/`run_node_script`/`AddSlideChart`/
+Deeper design guidance for `WritePresentation`/`RunNode`/`AddSlideChart`/
 `AddSlideImage`/`SearchImages`/`DownloadImage`/
 `SetSlideBackground`/`AddTextBackdrop` -- on top of what's already in
 your base instructions (the `---`-slide-separator convention, the
@@ -72,7 +72,7 @@ content slide's visual quality depends on what a search happens to
 return, which is inconsistent and slow compared to just drawing one.
 
 **For a plain feature/point list, this is exactly what `layout: icon-list`
-already is -- use it, not a hand-written `run_node_script` script.** It's
+already is -- use it, not a hand-written `RunNode` script.** It's
 the same "colored circle + glyph" pattern below, except positioned and
 looped over your items by tested Python, not typed out fresh by you on
 every call -- live-tested, this is where a hand-rolled version has actually
@@ -80,7 +80,7 @@ dropped items partway through (a slide meant to have three points
 rendering only one, the rest of the slide left blank) in a way `layout:
 icon-list` cannot, since it always renders exactly as many circles as
 items you gave it. Reach for the pattern below only inside a genuinely
-bespoke `run_node_script` slide `layout: icon-list` can't express --
+bespoke `RunNode` slide `layout: icon-list` can't express --
 combined with a background photo, mixed with other custom elements, or a
 brand icon look via `react-icons` (see below):
 
@@ -106,7 +106,7 @@ If a user asks for a specific brand/icon-font look, or the deck needs
 something a native shape genuinely can't express, `react-icons`+`sharp`
 (render to SVG, rasterize, embed via `addImage`) is the fuller technique
 Anthropic's own pptx Skill uses -- but unlike this project's Python side,
-those packages are **not** installed by default here (`run_node_script`'s
+those packages are **not** installed by default here (`RunNode`'s
 own docstring: "this tool cannot install packages on its own"); the user
 would need to add them from the Environment settings tab first. Don't
 assume they're available -- the native-shape circle above needs nothing
@@ -120,7 +120,7 @@ picked into the workspace, then `SetSlideBackground(path, slide,
 image_path)` to apply it -- cropped to cover the slide automatically.
 
 A background photo very often makes title/body text hard to read. Look at
-the slide's `preview_path` (or ask `review_work` to) before deciding --
+the slide's `preview_path` (or ask `ReviewWork` to) before deciding --
 don't assume every background needs a scrim, and don't skip checking either.
 When text is hard to read, `AddTextBackdrop(path, slide, opacity, color)`
 adds a semi-transparent rectangle behind it, above the photo but below the
@@ -146,14 +146,14 @@ lighter if it's already fairly uniform.
   break or a stat callout is a good place for one; a dense bullet slide
   usually isn't.
 
-## Prefab layouts are the default -- run_node_script is the fallback for what they can't express
+## Prefab layouts are the default -- RunNode is the fallback for what they can't express
 
 `WritePresentation` supports an optional `layout: <id> [ACCENTHEX]` directive as
 the first line of a slide's chunk (right before its `#` heading). Unlike
 its bare title+bullets/table default, each layout id is pre-positioned,
 non-overlapping-by-construction Python code -- not something either you or
-`run_node_script` has to get the coordinates right for on every call. This
-is why they're the default now, not `run_node_script`: live-tested
+`RunNode` has to get the coordinates right for on every call. This
+is why they're the default now, not `RunNode`: live-tested
 repeatedly, the failure mode of "the model recomputes shape positions from
 scratch every call" produced both plain, undesigned bullet-only slides
 *and* a real, reproduced layout bug (a subtitle box landing on top of the
@@ -219,12 +219,12 @@ separately add a chart/image on that slide -- this is intended, don't
 
 **`layout: svg`** -- for a custom composition none of the other three
 layouts can express, but still simple enough to avoid a full
-`run_node_script` script. Unlike the other three, nothing after the
+`RunNode` script. Unlike the other three, nothing after the
 directive line goes through this skill's usual markdown grammar (no `#`
 heading, no `-` bullets, no pipe table) -- the entire rest of the chunk is
 one raw `<svg>...</svg>` document, converted element-for-element into real
 native PowerPoint shapes. Only a small, deliberate subset of SVG is
-supported -- anything else raises `ValueError` naming `run_node_script` as
+supported -- anything else raises `ValueError` naming `RunNode` as
 the real fallback:
 - `<svg width height viewBox?>` root -- establishes the coordinate scale;
   it's uniformly scaled (never stretched) to fit the deck's actual slide
@@ -240,7 +240,7 @@ the real fallback:
 - `<path d fill?>` -- `d` supports `M/L/H/V/C/Q/Z` (absolute uppercase or
   relative lowercase, including SVG's own implicit-repeat grammar: extra
   coordinate pairs after `M`/`L` without a new letter). No arcs (`A`), no
-  shorthand curves (`S`/`T`) -- use `run_node_script` for those. This is
+  shorthand curves (`S`/`T`) -- use `RunNode` for those. This is
   the way to draw an organic/blob shape, a custom icon, or an abstract
   decorative graphic -- reach for it instead of an image-generation
   approach (this project deliberately has none): zero cost per call, zero
@@ -261,7 +261,7 @@ the real fallback:
 - **Not supported at all**: `<line>`/`<polygon>`/`<polyline>`, `<image>`,
   `<g>`/`transform`, filters, clip-paths, `<tspan>`, path arcs/shorthand
   curves, gradient `stop-opacity`, off-center radial gradients. Reach for
-  `run_node_script` for any of these.
+  `RunNode` for any of these.
 ```
 layout: svg
 <svg width="960" height="540" viewBox="0 0 960 540">
@@ -286,7 +286,7 @@ An unrecognized layout id, or a directive line that doesn't parse (bad id,
 malformed 6-hex-digit accent), raises immediately naming the four valid
 ids -- it never silently falls back to plain bullets.
 
-**Reach for these first.** Only fall back to `run_node_script` for a slide
+**Reach for these first.** Only fall back to `RunNode` for a slide
 none of the four can express -- a genuinely custom composition needing a
 real photo, an SVG feature `layout: svg` doesn't support (arcs, filters,
 groups, off-center radial gradients), or anything else its supported-
@@ -295,7 +295,7 @@ and three bullets" talk you into plain `WritePresentation` either -- `layout:
 icon-list` expresses that exact content with a colored icon carrying real
 visual weight, for the same one call.
 
-`run_node_script` runs a real Node.js script against `pptxgenjs`
+`RunNode` runs a real Node.js script against `pptxgenjs`
 (`require("pptxgenjs")`, already installed), the same library Anthropic's
 own pptx Skill is built on, with full control over shape placement, text
 boxes, icons, and colored callouts -- this is what a bespoke slide still
@@ -350,12 +350,12 @@ slide.addShape(pres.ShapeType.line, {
 Verified directly against the installed package's own TypeScript type
 declarations, not assumed from a version-agnostic doc page.
 
-After a `run_node_script` call that writes a `.pptx` file, there's no
+After a `RunNode` call that writes a `.pptx` file, there's no
 `preview_path` the way `WritePresentation` returns one -- call
 `PreviewSlides(path)` to render every slide to an image (needs
 LibreOffice; degrades to `preview_skipped_reason` if
 it is missing, same as every other preview in this codebase). Its
-`preview_paths_csv` can be passed straight through as `review_work`'s
+`preview_paths_csv` can be passed straight through as `ReviewWork`'s
 `preview_name` to have the reviewer look at every slide in one call.
 
 ## Filling an existing template (`FillTemplate`)
@@ -441,7 +441,7 @@ against its resolved background -- computed directly from the colors
 you already picked, not a rendered check, so it only fires when both
 sides have an explicit solid color (text on a photo/gradient isn't
 covered by this -- that's what the scrim guidance above and a
-`review_work` look are for). Treat any hit the same way you already
+`ReviewWork` look are for). Treat any hit the same way you already
 treat `overflow_warnings`: fix it (move the overlapping box; add an icon
 circle per "Icons without a background photo" above to a flagged slide;
 for low contrast, pick a text or fill color further from its
@@ -451,11 +451,11 @@ to confirm, before doing anything else.
 **You cannot see images yourself -- `preview_path`/`preview_paths` are
 filenames, not something you can look at.** `PreviewSlides` (or
 `WritePresentation`'s own `preview_path`) only gets you the rendered file; the
-only way to actually get a visual check done is `review_work`, whose
+only way to actually get a visual check done is `ReviewWork`, whose
 reviewer *can* see an image passed as `preview_name`. For any deck of more
 than one slide, this is not optional the way a `WebSearch` call is --
 call `PreviewSlides(path)` and pass its `preview_paths_csv` as
-`review_work`'s `preview_name` before considering the deck done. A
+`ReviewWork`'s `preview_name` before considering the deck done. A
 single-slide check (just `WritePresentation`'s own `preview_path`, or slide 1
 only) is not enough: a deck can have a genuinely well-designed title slide
 and three plain, undesigned title-and-bullets slides behind it, and title

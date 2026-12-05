@@ -376,7 +376,7 @@ class WorkflowDrafting:
         """What a workflow's steps run with: this thread's own tools and
         workspace scope, and `model` (else this session's) for model steps."""
         # A connector's tools are LangChain tools; the other LangChain tools
-        # here (spawn_agent, review_work) need a running agent around them.
+        # here (Agent, ReviewWork) need a running agent around them.
         tools: dict[str, Any] = {
             tool_name(t): t
             for t in [*self._host._base_tools, *self._host._extra_tools]

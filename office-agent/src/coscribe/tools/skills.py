@@ -6,7 +6,7 @@ name+description, then markdown instructions), plus optional
 scripts/references/assets. Metadata (name+description) is always visible to
 the Coordinator via its instructions; the full body is loaded on demand via
 load_skill, which also gives the skill's absolute folder so its bundled
-scripts can be run with run_python_script; other files are read via
+scripts can be run with RunPython; other files are read via
 read_skill_file.
 
 Two sources, both parsed the same way: `load_skills(settings.skills_dir)`
@@ -529,7 +529,7 @@ def build_skill_tools(skills: list[SkillInfo]) -> list[Callable[..., Any]]:
             raise ValueError(f"Unknown skill: {name!r}. Available: {sorted(by_name)}")
         # Skills written for other agents refer to their own scripts and
         # assets by relative path; the absolute folder lets a script run
-        # through run_python_script find them.
+        # through RunPython find them.
         body = skill.body
         if skill.plugin_dir is not None:
             # Claude's plugins name their own scripts by this variable.
@@ -537,7 +537,7 @@ def build_skill_tools(skills: list[SkillInfo]) -> list[Callable[..., Any]]:
         hint = _connector_hint(skill.plugin_dir) if skill.plugin_dir is not None else ""
         return (
             f"(This skill's folder is {skill.dir.resolve()} -- read its files with "
-            f"read_skill_file; a bundled script can be run with run_python_script, "
+            f"read_skill_file; a bundled script can be run with RunPython, "
             f"e.g. runpy.run_path on its absolute path.){hint}\n\n{body}"
         )
 

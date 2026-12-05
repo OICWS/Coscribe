@@ -1,6 +1,6 @@
 """The words `search_tools` matches on: a query's tokens, plus the words tool names use for them.
 
-Tool names are literal (`WritePresentation`, `run_node_script`), and a model asks in its own words
+Tool names are literal (`WritePresentation`, `RunNode`), and a model asks in its own words
 ("powerpoint", "spreadsheet", "javascript", "幻灯片"). Measured on the real catalog with 52 such
 queries, matching the query's words alone found the tool for 32; the misses returned nothing, and
 the model then concluded the thing could not be done. The table is small on purpose: it holds

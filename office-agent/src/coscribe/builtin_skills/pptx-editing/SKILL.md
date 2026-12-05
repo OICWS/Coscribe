@@ -140,5 +140,5 @@ to avoid -- verify with ReadThemeColors or ListShapes if genuinely unsure, don't
 accent1 governs text just because it sounds like it should. If the user's actual goal is "make this
 text a different color", that is EditShape's own text_color parameter (above), not this tool
 -- and if that still doesn't land as expected, say so plainly rather than reaching for
-run_node_script/ run_python_script to hand-roll a fix; guessing at python-pptx's fill/color API from
+RunNode/ RunPython to hand-roll a fix; guessing at python-pptx's fill/color API from
 memory is exactly how a real mistake compounds into several.

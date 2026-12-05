@@ -17,6 +17,8 @@ from typing import Any
 from langchain.agents.middleware import ContextEditingMiddleware
 from langchain_core.messages import AnyMessage, ToolMessage
 
+from ..tool_titles import current_tool_name
+
 KEEP = 6
 STEP = 8
 PLACEHOLDER = (
@@ -34,9 +36,9 @@ KEPT_TOOLS = frozenset(
         "remember",
         "load_skill",
         "read_skill_file",
-        "spawn_agent",
-        "spawn_agent_background",
-        "review_work",
+        "Agent",
+        "BackgroundAgent",
+        "ReviewWork",
         "search_tools",
     }
 )
@@ -54,7 +56,7 @@ class ClearOldToolResults:
         clearable = [
             i
             for i, m in enumerate(messages)
-            if isinstance(m, ToolMessage) and m.name not in KEPT_TOOLS
+            if isinstance(m, ToolMessage) and current_tool_name(m.name or "") not in KEPT_TOOLS
         ]
         count = (max(0, len(clearable) - KEEP) // STEP) * STEP
         for i in clearable[:count]:

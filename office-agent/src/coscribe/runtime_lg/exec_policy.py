@@ -1,5 +1,5 @@
-"""A declarative rule engine deciding whether a `run_python_script`/
-`run_node_script` call can skip the normal live-approval step -- ROADMAP.md's
+"""A declarative rule engine deciding whether a `RunPython`/
+`RunNode` call can skip the normal live-approval step -- ROADMAP.md's
 Phase 7, item 2, modeled on openai/codex's `execpolicy` crate but scoped
 down for coscribe's actual shape.
 
@@ -21,7 +21,7 @@ Rule file shape (JSON, `{"rules": [...]}`), each rule:
     {"pattern": "<regex>", "decision": "allow"|"forbidden"|"prompt",
      "justification": "<optional human-readable reason>"}
 Rules are evaluated in file order against the tool call's `script`
-argument (the one thing `run_python_script`/`run_node_script` both take);
+argument (the one thing `RunPython`/`RunNode` both take);
 the first pattern that matches (via `re.search`, not full-match) decides.
 No match, no configured file, or a file that fails to parse all mean the
 same thing: "prompt" -- unconfigured/broken behaves exactly like today,
@@ -48,8 +48,8 @@ _VALID_DECISIONS: frozenset[str] = frozenset({"allow", "forbidden", "prompt"})
 
 # The only two tools this applies to -- both take their source under a
 # `script` argument (see tools/exec/scripts.py's and tools/exec/node_scripts.py's own
-# `run_python_script`/`run_node_script`).
-EXEC_POLICY_TOOL_NAMES: frozenset[str] = frozenset({"run_python_script", "run_node_script"})
+# `RunPython`/`RunNode`).
+EXEC_POLICY_TOOL_NAMES: frozenset[str] = frozenset({"RunPython", "RunNode"})
 
 
 @dataclass(frozen=True)

@@ -405,7 +405,7 @@ class FileToolkit:
         if file_path.is_dir():
             raise ValueError(
                 f"Path is a directory: {path} -- DeleteFile only removes a single "
-                "file; use run_python_script for a whole directory."
+                "file; use RunPython for a whole directory."
             )
         # Loaded on first use: only a delete needs it.
         from send2trash import send2trash
@@ -444,7 +444,7 @@ class FileToolkit:
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
                     "-- MoveFile won't merge into or replace an existing "
-                    "directory; use run_python_script for that."
+                    "directory; use RunPython for that."
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
@@ -465,7 +465,7 @@ class FileToolkit:
     ) -> dict[str, object]:
         """Copy one file under the workspace, byte-for-byte (unlike Write's
         UTF-8-text-only shape, this works for binary files too -- images,
-        pdfs, any format). Directories are rejected -- use run_python_script
+        pdfs, any format). Directories are rejected -- use RunPython
         (shutil.copytree) for a whole directory."""
         source_path = self._resolve(source, write=False)
         dest_path = self._resolve(destination, write=True)
@@ -474,7 +474,7 @@ class FileToolkit:
         if source_path.is_dir():
             raise ValueError(
                 f"Source is a directory: {source} -- CopyFile only copies a "
-                "single file; use run_python_script for a whole directory."
+                "single file; use RunPython for a whole directory."
             )
         if dest_path.exists() and not overwrite:
             raise FileExistsError(f"Destination already exists: {destination}")
@@ -592,7 +592,7 @@ def build_file_tools(
         Python `re` syntax), not a separate flag. This tool only finds
         matches -- to change what it finds, follow up with `Edit`
         (exact-text replace) or, for a bulk regex-based rewrite across many
-        matches, `run_python_script` (`re.sub`).
+        matches, `RunPython` (`re.sub`).
 
         Args:
             query: substring to search for, or (regex=True) a regular
@@ -697,7 +697,7 @@ def build_file_tools(
         delete"; the destination in any writable folder. `destination` must not already exist unless
         `overwrite=True` -- and even then, an existing *directory* at
         `destination` is always rejected (moving into vs. replacing it is
-        ambiguous either way overwrite is set); use run_python_script for
+        ambiguous either way overwrite is set); use RunPython for
         that case.
 
         Args:
@@ -713,7 +713,7 @@ def build_file_tools(
         """Copy one file under the workspace (or a configured extra-writable
         directory), byte-for-byte -- unlike Write/Read's UTF-8-
         text-only shape, this works for binary files too (images, pdfs, any
-        format). Directories are rejected -- reach for run_python_script
+        format). Directories are rejected -- reach for RunPython
         (shutil.copytree) for a whole directory.
 
         Args:

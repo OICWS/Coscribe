@@ -21,7 +21,7 @@ TWO_CONTENT_LAYOUT = 3
 # pre-positioned layout instead of the default title+bullets/table shape.
 # Positions for each are computed once by the layout functions below from
 # the deck's own slide_width/slide_height, not re-derived per call the way
-# a run_node_script pptxgenjs script has to -- this is what eliminates the
+# a RunNode pptxgenjs script has to -- this is what eliminates the
 # overlap-bug class by construction rather than hoping the model's ad-hoc
 # positioning math is correct every time.
 LAYOUT_IDS = frozenset({"icon-list", "stat-callout", "two-column", "svg"})

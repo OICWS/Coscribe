@@ -74,7 +74,7 @@ def test_append_is_additive_across_separate_audit_log_instances(tmp_path: Path) 
     record_decision(
         AuditLog(tmp_path),
         thread_id="t2",
-        tool_name="run_python_script",
+        tool_name="RunPython",
         arguments={},
         decision="reject",
         reason="hook_veto",
@@ -179,7 +179,7 @@ def test_for_thread_reads_one_conversation_and_an_old_line_without_a_reason(
         record_decision(
             log,
             thread_id=thread_id,
-            tool_name="run_background_command",
+            tool_name="RunCommandInBackground",
             arguments={"note": "mentions t1"},
             decision="reject",
             reason="human",

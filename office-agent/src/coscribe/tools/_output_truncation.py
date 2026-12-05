@@ -1,5 +1,5 @@
-"""Shared by scripts.py's run_python_script and node_scripts.py's
-run_node_script -- both capture a child process's stdout/stderr via
+"""Shared by scripts.py's RunPython and node_scripts.py's
+RunNode -- both capture a child process's stdout/stderr via
 `subprocess.run(capture_output=True)` and, before this, echoed it back
 into the model's context completely uncapped. Real, live-reported cost
 problem: a real ~9.3M-token PPTX-generation run spent a meaningful,

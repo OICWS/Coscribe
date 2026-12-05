@@ -1,4 +1,4 @@
-"""``run_python_script`` -- one of two tools in this package classified
+"""``RunPython`` -- one of two tools in this package classified
 ``risk_category="EXEC"`` (see ``tools/exec/node_scripts.py`` for the other).
 
 **Isolation where the machine allows it** (decision 0021). On Windows, when
@@ -199,7 +199,7 @@ def build_script_tools(
         package the script needs must be installed in that environment
         first -- `import` a package that isn't there and the script fails
         with the normal Python ModuleNotFoundError; then ask the user to
-        install it with install_package and run the script again.
+        install it with InstallPackage and run the script again.
 
         `description` is a short, plain-language summary of what the
         script does (e.g. "Sum the Revenue column in sales.xlsx and print
@@ -226,5 +226,7 @@ def build_script_tools(
         )
 
     return [
-        tool_metadata(run_python_script, risk_category="EXEC", category="scripts"),
+        tool_metadata(
+            run_python_script, name="RunPython", risk_category="EXEC", category="scripts"
+        ),
     ]

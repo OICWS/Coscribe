@@ -583,7 +583,7 @@ def _script_call(call_id: str, script: str) -> Any:
     from langchain_core.messages import ToolCall
 
     return ToolCall(
-        name="run_python_script", args={"script": script, "description": "test"}, id=call_id
+        name="RunPython", args={"script": script, "description": "test"}, id=call_id
     )
 
 
@@ -633,7 +633,7 @@ async def test_approval_mode_auto_approves_edits_and_hands_code_to_the_reviewer(
     assert (tmp_path / "workspace" / "note.txt").read_text() == "hi"
     assert _audit(settings) == [
         ("Write", "approve", "approval_mode_auto"),
-        ("run_python_script", "reject", "auto_review_block"),
+        ("RunPython", "reject", "auto_review_block"),
     ]
     # The task as saved is the request, not the run's prompt with its header and any notes
     # earlier runs wrote, which are the agent's words.
@@ -662,7 +662,7 @@ async def test_approval_mode_skip_runs_code_without_asking(
         )
 
     assert run is not None and run.status == "completed"
-    assert _audit(settings) == [("run_python_script", "approve", "approval_mode_skip")]
+    assert _audit(settings) == [("RunPython", "approve", "approval_mode_skip")]
     tool_result = fake_model.received[-1][-1]
     assert "ran" in str(tool_result.content)
 
@@ -700,7 +700,7 @@ async def test_approval_mode_skip_still_obeys_a_forbidding_exec_policy(
         )
 
     assert run is not None and run.status == "completed"
-    assert _audit(settings) == [("run_python_script", "reject", "exec_policy")]
+    assert _audit(settings) == [("RunPython", "reject", "exec_policy")]
 
 
 async def test_finishing_a_parked_auto_run_keeps_its_tier(
@@ -756,14 +756,14 @@ async def test_finishing_a_parked_auto_run_keeps_its_tier(
         await asyncio.wait_for(sessions[0]._offer_task, timeout=10)
 
     assert run is not None and run.status == "needs_approval"
-    assert approval["tool_name"] == "run_python_script"
+    assert approval["tool_name"] == "RunPython"
     assert [e["type"] for e in tab.events].count("approval_required") == 1
     assert (tmp_path / "workspace" / "note.txt").read_text() == "hi"
     finished = store.load("trig-resume")
     assert finished is not None
     assert finished.runs[0].status == "completed"
     assert _audit(settings) == [
-        ("run_python_script", "approve", "human"),
+        ("RunPython", "approve", "human"),
         ("Write", "approve", "approval_mode_auto"),
     ]
 

@@ -18,7 +18,7 @@ describe("which messages a rewind would leave changes after", () => {
   });
 
   it("counts commands, connector actions and calls through use_tool", () => {
-    expect(messagesLeavingChanges([user(0), call("run_python_script")]).has(0)).toBe(true);
+    expect(messagesLeavingChanges([user(0), call("RunPython")]).has(0)).toBe(true);
     expect(messagesLeavingChanges([user(0), call("notion_create_page")]).has(0)).toBe(true);
     expect(messagesLeavingChanges([user(0), call("use_tool", { name: "Edit" })]).has(0)).toBe(true);
   });

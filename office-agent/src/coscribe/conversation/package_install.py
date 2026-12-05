@@ -1,6 +1,6 @@
 """A package a script needs, installed from the chat once the person says yes (decision 0057).
 
-The model calls `install_package` after a script failed on a missing module; the person answers
+The model calls `InstallPackage` after a script failed on a missing module; the person answers
 on a card, and Install runs the same installer as Settings › Packages, into the same
 environment. Only a plain name with at most one version reaches the card: pip and npm read a URL,
 a path or an option in that place as something else to install or somewhere else to install
@@ -108,7 +108,7 @@ def _install(state_dir: Any, runtime: str, package: str, name: str) -> dict[str,
 async def decide_package_install(
     decider: Any, args: dict[str, Any], websocket: EventSink
 ) -> dict[str, Any]:
-    """The card for install_package, asked through the conversation's `ApprovalDecider`, whose
+    """The card for InstallPackage, asked through the conversation's `ApprovalDecider`, whose
     `declined_packages` holds what the person turned down there: that is answered without one."""
     host = decider._host
     declined: set[tuple[str, str]] = decider.declined_packages
@@ -170,7 +170,7 @@ async def decide_package_install(
         record_decision(
             audit,
             thread_id=host.thread_id,
-            tool_name="install_package",
+            tool_name="InstallPackage",
             arguments=args,
             decision="reject",
             reason="human",
@@ -182,7 +182,7 @@ async def decide_package_install(
     record_decision(
         audit,
         thread_id=host.thread_id,
-        tool_name="install_package",
+        tool_name="InstallPackage",
         arguments=args,
         decision="approve",
         reason="human",

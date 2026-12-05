@@ -3,7 +3,7 @@
 DeepSeek writes a call as `<｜DSML｜invoke name="...">` with one `<｜DSML｜parameter name="..."
 string="true|false">` per argument. A provider that converts this to an OpenAI tool call
 sometimes stops at the first argument and leaves the rest of the markup inside its value:
-`use_tool` arrives as `{"name": 'run_python_script">\\n<｜DSML｜parameter name="arguments"
+`use_tool` arrives as `{"name": 'RunPython">\\n<｜DSML｜parameter name="arguments"
 string="false">{...}'}`, fails for lack of `arguments`, and the model's step is lost. The
 arguments are all there, so they are read back out of the value before anything runs the call.
 """

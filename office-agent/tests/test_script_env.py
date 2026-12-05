@@ -48,7 +48,7 @@ pytestmark_network = pytest.mark.skipif(
 
 def test_venv_python_uses_scripts_python_exe_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression test for a real, live-reported bug: venv creates
-    Scripts\\python.exe on Windows, not bin/python -- run_python_script and
+    Scripts\\python.exe on Windows, not bin/python -- RunPython and
     the Environment tab's package listing both raised FileNotFoundError on
     a real Windows machine before this platform branch existed."""
     monkeypatch.setattr(script_env.sys, "platform", "win32")
@@ -70,7 +70,7 @@ def test_venv_python_is_absolute_for_a_relative_state_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A script starts in its workspace folder, where the default relative state folder
-    (`.coscribe/state`) names nothing: every run_python_script failed with "No such file"."""
+    (`.coscribe/state`) names nothing: every RunPython failed with "No such file"."""
     monkeypatch.chdir(tmp_path)
 
     result = venv_python(Path(".coscribe/state/script-env"))

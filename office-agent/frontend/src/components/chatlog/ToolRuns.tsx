@@ -280,13 +280,13 @@ function ApprovalDetail({
   onPptxShapePicked: (capture: PptxShapeCapture) => void;
 }) {
   const isScript =
-    item.toolName === "run_python_script" ||
+    item.toolName === "RunPython" ||
     item.toolName === "run_code_command" ||
-    item.toolName === "run_node_script" ||
-    item.toolName === "run_background_script" ||
-    item.toolName === "run_background_command";
+    item.toolName === "RunNode" ||
+    item.toolName === "RunScriptInBackground" ||
+    item.toolName === "RunCommandInBackground";
   const scriptArgs = item.arguments;
-  const isShellCommand = item.toolName === "run_background_command";
+  const isShellCommand = item.toolName === "RunCommandInBackground";
   const scriptText = isShellCommand ? scriptArgs.command : scriptArgs.script;
   const hasPreview = Boolean(item.beforePreview || item.afterPreview);
   const pptxTarget = pptxOverlayTargetOf(item.arguments);

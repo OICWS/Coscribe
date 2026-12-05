@@ -32,7 +32,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
   `search_tools` and `use_tool`. Per-conversation data arrives in a tool result or a note on the
   user's message, never in a schema or the system prompt (`docs/decisions/0001-fixed-cached-tool-list.md`,
   `tests/test_tool_deferral.py`). Approvals, hooks and the audit log see the real tool name.
-- A workflow's agent step gets a sub-agent's tool list minus the code module and the tools that need a person, plus its own `spawn_agent`;
+- A workflow's agent step gets a sub-agent's tool list minus the code module and the tools that need a person, plus its own `Agent`;
   every call, its sub-agents' too, comes to an interrupt, where its allowlist, read-only rule and the task's approval mode are held
   (decision 0028); a sub-agent's call that needs a person is refused, never waited on (decision 0051).
 - A hosted connector signs in once, in the user's own browser (OAuth 2.1 with PKCE); this package

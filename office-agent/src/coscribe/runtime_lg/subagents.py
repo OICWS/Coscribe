@@ -1,5 +1,5 @@
-"""Delegated sub-agents: spawn_agent (the parent waits for the reply) and
-spawn_agent_background (it doesn't). Both run the child as its own
+"""Delegated sub-agents: Agent (the parent waits for the reply) and
+BackgroundAgent (it doesn't). Both run the child as its own
 asyncio task, visible in the Sub Agents panel while it works.
 
 A child's approvals go through its host's decide() -- the session's own
@@ -32,7 +32,7 @@ from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor, tool_metadata
-from ..tool_titles import original_tool_id
+from ..tool_titles import current_tool_name, original_tool_id
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
@@ -85,9 +85,9 @@ _WRAP_UP_TRANSCRIPT_CHARS = 60000
 # would let a child start children of its own.
 _NOT_FOR_SUBAGENTS = frozenset(
     {
-        "spawn_agent",
-        "spawn_agent_background",
-        "run_code_task",
+        "Agent",
+        "BackgroundAgent",
+        "DelegateToCode",
         "draft_workflow",
         "revise_workflow",
         "test_workflow",
@@ -288,7 +288,7 @@ def subagent_report(task: SubAgentTask, reasons: Sequence[str] = ()) -> str:
     else:
         body = f"{head} failed: {task.error or 'unknown error'}"
     if len(body) > _REPORT_CHARS:
-        body = body[:_REPORT_CHARS] + " [...] (check_subagent_task has the whole report)"
+        body = body[:_REPORT_CHARS] + " [...] (CheckAgent has the whole report)"
     for reason in reasons:
         body += f"\n\nYou asked to be woken for it to: {reason}"
     return body
@@ -313,7 +313,7 @@ def _graph_transcript(sub_agent: Any, child_config: dict[str, Any]) -> list[dict
 def build_delegation_tools(
     host: SubAgentHost, available_tools: Sequence[Callable[..., Any] | BaseTool]
 ) -> list[Callable[..., Any]]:
-    """spawn_agent and spawn_agent_background, bound to `host`."""
+    """Agent and BackgroundAgent, bound to `host`."""
     tools_by_name = {_tool_name(t): t for t in available_tools if for_subagents(t)}
     store = SubAgentTaskStore(host.state_dir)
 
@@ -437,15 +437,15 @@ def build_delegation_tools(
         tool_names: str = "",
         kind: str = "",
     ) -> dict[str, Any]:
-        """Like spawn_agent, but returns at once with a task_id instead of
+        """Like Agent, but returns at once with a task_id instead of
         waiting, so this conversation can go on. When it ends -- its report,
         or the error it failed with -- you're told in a message of its own,
-        so there's no need to poll; check_subagent_task(task_id) shows how
-        one is getting on, and stop_subagent(task_id) stops one.
+        so there's no need to poll; CheckAgent(task_id) shows how
+        one is getting on, and StopAgent(task_id) stops one.
         """
         if not host.background_allowed():
             raise ValueError(
-                "Background sub-agents are turned off in Settings > General; use spawn_agent, "
+                "Background sub-agents are turned off in Settings > General; use Agent, "
                 "which waits for the report, or do the work in this conversation."
             )
         task, _runner = start(description, prompt, instructions, model, tool_names, True, kind)
@@ -460,10 +460,8 @@ def build_delegation_tools(
         head = re.split(r"\n *Args:", delegate.__doc__ or "", maxsplit=1)[0].rstrip()
         models = f"{pad}Configured models: {models_note}."
         delegate.__doc__ = f"{head}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"
-    return [
-        tool_metadata(spawn_agent, risk_category="READ", category="subagents"),
-        tool_metadata(spawn_agent_background, risk_category="READ", category="subagents"),
-    ]
+    pairs = ((spawn_agent, "Agent"), (spawn_agent_background, "BackgroundAgent"))
+    return [tool_metadata(f, name=n, risk_category="READ", category="subagents") for f, n in pairs]
 
 
 # build_review_work_tool's fixed Reviewer persona.
@@ -510,7 +508,7 @@ _REVIEWER_FILE_TOOLS = frozenset({"Glob", "Read", "FileInfo"})
 def select_reviewer_tools(
     tools: Sequence[Callable[..., Any] | BaseTool],
 ) -> list[Callable[..., Any] | BaseTool]:
-    """The tools review_work's reviewer gets: read-only document readers
+    """The tools ReviewWork's reviewer gets: read-only document readers
     plus the read-only file tools. requires_approval is the guard, so a
     reviewer can never pause on an approval or change anything."""
     chosen: list[Callable[..., Any] | BaseTool] = []
@@ -534,7 +532,7 @@ _MAX_REVIEWS_PER_FILE = 2
 _MAX_REVIEWS_PER_TURN = 6
 _REVIEW_LIMIT_REPLY = (
     "Not reviewed: this turn has used its reviews ({per_file} per file, {per_turn} in "
-    "all). Don't call review_work again in this turn. Finish now, and tell the user "
+    "all). Don't call ReviewWork again in this turn. Finish now, and tell the user "
     "plainly which problems from the last review are still not fixed."
 )
 
@@ -545,7 +543,7 @@ def _review_key(file_path: str) -> str:
 
 
 def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
-    """The file each finished review_work call since the user's last
+    """The file each finished ReviewWork call since the user's last
     request checked ("" for none), oldest first."""
     start = next(
         (i + 1 for i in range(len(messages) - 1, -1, -1) if starts_a_turn(messages[i])),
@@ -561,7 +559,8 @@ def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
     return [
         _review_key(str(calls.get(message.tool_call_id, {}).get("file_path", "")))
         for message in turn
-        if isinstance(message, ToolMessage) and message.name == "review_work"
+        if isinstance(message, ToolMessage)
+        and current_tool_name(message.name or "") == "ReviewWork"
     ]
 
 
@@ -638,7 +637,7 @@ def _downscale_preview_for_review(image_bytes: bytes) -> bytes:
     a no-op (returns the original bytes untouched) if it's already
     smaller, so a small preview never gets needlessly re-encoded.
     Real, live-reported cost problem this addresses: a real multi-slide
-    review pass (render every slide, call review_work with all of them)
+    review pass (render every slide, call ReviewWork with all of them)
     sent every preview at its full, uncapped resolution,
     a meaningful and entirely avoidable slice of a run that measured
     ~9.3M tokens for one deck.
@@ -647,7 +646,7 @@ def _downscale_preview_for_review(image_bytes: bytes) -> bytes:
     docstring establishes for preview generation -- a corrupt/
     unreadable/unusual-format image falls back to the original bytes
     unchanged (the review still proceeds, just without the token
-    saving) rather than failing the whole review_work call over a
+    saving) rather than failing the whole ReviewWork call over a
     preview-resizing problem that isn't the point of calling it."""
     from io import BytesIO
 
@@ -672,20 +671,20 @@ def build_review_work_tool(
     reviewer_tools: Sequence[Callable[..., Any] | BaseTool],
     state_dir: Path,
 ) -> Callable[..., Any]:
-    """Return a review_work tool bound to `model` -- spawn_agent's fixed-
+    """Return a ReviewWork tool bound to `model` -- Agent's fixed-
     Reviewer sibling (REVIEWER_INSTRUCTIONS above, reused
     unmodified rather than duplicated, same "reuse coscribe's own
     definitions" principle agent.py already follows for ToolMetadata).
 
     `reviewer_tools` should be read-only (the caller is expected to filter
     to exactly that, e.g. by ToolMetadata.requires_approval) -- none of
-    spawn_agent's nested-interrupt machinery is needed here specifically
+    Agent's nested-interrupt machinery is needed here specifically
     *because* of that: a Reviewer with only read-only tools can never
     pause on HumanInTheLoopMiddleware, so a plain single-turn `.invoke()`
     (which itself may loop through several tool calls internally before
     returning) always runs straight to completion without ever raising
     interrupt(). No InjectedToolCallId/thread_id tracking either, for the
-    same reason spawn_agent needs it (surviving the parent node's own
+    same reason Agent needs it (surviving the parent node's own
     resume-replay) never applies: there's nothing to resume.
 
     `state_dir` resolves a bare preview filename (exactly what a write
@@ -781,11 +780,11 @@ def build_review_work_tool(
         # a fresh InMemorySaver()), which requires a thread_id in .invoke()'s
         # config regardless of whether anything actually needs to be
         # resumed later -- a real, previously-latent bug this call
-        # surfaced (review_work had never actually been exercised against
+        # surfaced (ReviewWork had never actually been exercised against
         # a real .invoke() before). Each call is one-shot, so a fresh
         # thread_id per call is correct, not a workaround.
         thread_id = uuid.uuid4().hex
-        # A fresh context, as spawn_agent's runner gets: the parent's run
+        # A fresh context, as Agent's runner gets: the parent's run
         # config lives in contextvars, and inheriting it streams the
         # reviewer's tokens and usage into the parent's chat as its own.
         result = contextvars.Context().run(
@@ -794,9 +793,9 @@ def build_review_work_tool(
             config={"configurable": {"thread_id": thread_id}},
         )
         last = result["messages"][-1]
-        # extract_text, not raw .content: a Gemini "thinking" reply's content
-        # carries a large signature blob (confirmed live).
+        # extract_text, not .content: a Gemini "thinking" reply carries a large signature blob.
         reply = extract_text(getattr(last, "content", None))
         return reply or "(reviewer produced no text reply)"
 
+    review_work.__name__ = "ReviewWork"
     return review_work

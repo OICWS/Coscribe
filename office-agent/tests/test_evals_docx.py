@@ -916,5 +916,5 @@ def test_the_routes_differ_only_in_the_new_document_part() -> None:
 
     assert found["current"] == builtin
     assert found["script"].endswith(routes._END + tail)
-    assert "run_python_script" in found["script"]
+    assert "RunPython" in found["script"]
     assert set(found) == {"current", "script"}

@@ -40,7 +40,7 @@ from ..workflow_spec import (
 )
 
 URL_TOOLS = frozenset({"OpenPage", "Tabs"})
-SCRIPT_TOOLS = frozenset({"run_python_script", "run_node_script", "run_background_script"})
+SCRIPT_TOOLS = frozenset({"RunPython", "RunNode", "RunScriptInBackground"})
 _FOLDER_ARGS = (
     "save_to",
     "path",

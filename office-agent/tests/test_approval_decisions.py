@@ -48,9 +48,9 @@ from tests.environment_helpers import in_environment
 
 from .wire_check import check_event
 
-READ, LOCAL, EXEC, EXTERNAL = "Read", "DeleteFile", "run_python_script", "send_email"
+READ, LOCAL, EXEC, EXTERNAL = "Read", "DeleteFile", "RunPython", "send_email"
 CODE_COMMAND, CODE_CHANGE = "run_code_command", "apply_code_change"
-COMMAND = "run_background_command"
+COMMAND = "RunCommandInBackground"
 RISKS = {
     LOCAL: "WRITE_LOCAL",
     EXEC: "EXEC",
@@ -767,7 +767,7 @@ class CodeRow:
     announced: bool = False
     asked: bool = False
     # A code command reaches here only from a thread held in the sandbox (issue #616); it needs
-    # the person as run_background_command does when the sandbox reads too much to hold it.
+    # the person as RunCommandInBackground does when the sandbox reads too much to hold it.
     online: bool = False
     unelevated: bool = False
 

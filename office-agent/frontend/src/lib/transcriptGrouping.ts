@@ -407,7 +407,7 @@ export function isFailure(item: ToolOrApprovalItem): boolean {
  * "running a command" in the Claude-Code-web sense the reference UI this
  * matches uses -- run_background_script/check_background_task have their
  * own distinct "started"/"checked" semantics and aren't folded in here. */
-const COMMAND_TOOL_NAMES = new Set(["run_python_script", "run_node_script", "run_code_command"]);
+const COMMAND_TOOL_NAMES = new Set(["RunPython", "RunNode", "run_code_command"]);
 
 /** Exact-name handlers for the common built-in tools -- gives Claude-Code-
  * style specificity ("Wrote deck.pptx", "Ran a command") for the tools a
@@ -422,20 +422,20 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   // group read as a bare "Ran a command" with zero way to tell them
   // apart short of expanding each one, unlike the reference UI's own
   // Background Tasks panel, which always shows what a command was for.
-  run_python_script: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
-  run_node_script: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
-  run_background_script: (a) => ({
+  RunPython: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
+  RunNode: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
+  RunScriptInBackground: (a) => ({
     verb: "Started a background script",
     object: str(a, "description") ?? null,
     glue: ": ",
   }),
-  run_background_command: (a) => ({
+  RunCommandInBackground: (a) => ({
     verb: "Started a background command",
     object: str(a, "description") ?? null,
     glue: ": ",
   }),
-  check_background_task: () => ({ verb: "Checked a background task", object: null }),
-  kill_background_task: () => ({ verb: "Killed a background task", object: null }),
+  CheckBackgroundTask: () => ({ verb: "Checked a background task", object: null }),
+  StopBackgroundTask: () => ({ verb: "Killed a background task", object: null }),
   wake_on_task: (a) => ({
     verb: "Waiting on a background task",
     object: str(a, "reason") ?? null,
@@ -482,31 +482,31 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   task_list: () => ({ verb: "Listed tasks", object: null }),
   remember: () => ({ verb: "Saved a memory", object: null }),
   ask_user_question: (a) => ({ verb: "Asked", object: firstQuestion(a) ?? "a question", glue: ": " }),
-  install_package: (a) => ({ verb: "Asked to install", object: str(a, "package") ?? "a package" }),
-  spawn_agent: (a) => ({ verb: "Delegated to a sub-agent", object: str(a, "description") ?? null, glue: ": " }),
-  run_code_task: (a) => ({ verb: "Sent to Code", object: str(a, "description") ?? null, glue: ": " }),
+  InstallPackage: (a) => ({ verb: "Asked to install", object: str(a, "package") ?? "a package" }),
+  Agent: (a) => ({ verb: "Delegated to a sub-agent", object: str(a, "description") ?? null, glue: ": " }),
+  DelegateToCode: (a) => ({ verb: "Sent to Code", object: str(a, "description") ?? null, glue: ": " }),
   // Named like the other commands; the script and its output are inside.
   run_code_command: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
   apply_code_change: (a) => {
     const paths = Array.isArray(a.paths) ? a.paths.filter((p): p is string => typeof p === "string") : [];
     return paths.length > 0 ? { verb: "Changed", object: paths.map(basename).join(", ") } : { verb: "Changed files", object: null };
   },
-  spawn_agent_background: (a) => ({
+  BackgroundAgent: (a) => ({
     verb: "Started a sub-agent",
     object: str(a, "description") ?? null,
     glue: ": ",
   }),
   FileInfo: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a file" }),
   DeleteFile: (a) => ({ verb: "Deleted", object: fileArg(a) ?? "a file" }),
-  sleep_until: () => ({ verb: "Scheduled a wake-up", object: null }),
-  sleep_for: () => ({ verb: "Scheduled a wake-up", object: null }),
+  WaitUntil: () => ({ verb: "Scheduled a wake-up", object: null }),
+  Wait: () => ({ verb: "Scheduled a wake-up", object: null }),
   wake_on_subagent: () => ({ verb: "Set to resume when the sub-agent finishes", object: null }),
-  wake_on_event: (a) => ({ verb: "Set to resume on", object: str(a, "event_key") ?? "an event" }),
-  signal_event: (a) => ({ verb: "Signaled", object: str(a, "event_key") ?? "an event" }),
-  check_subagent_task: () => ({ verb: "Checked on a sub-agent", object: null }),
-  list_subagent_tasks: () => ({ verb: "Listed sub-agents", object: null }),
-  stop_subagent: () => ({ verb: "Stopped a sub-agent", object: null }),
-  review_work: () => ({ verb: "Asked a reviewer to check the work", object: null }),
+  WaitForEvent: (a) => ({ verb: "Set to resume on", object: str(a, "event_key") ?? "an event" }),
+  SignalEvent: (a) => ({ verb: "Signaled", object: str(a, "event_key") ?? "an event" }),
+  CheckAgent: () => ({ verb: "Checked on a sub-agent", object: null }),
+  ListAgents: () => ({ verb: "Listed sub-agents", object: null }),
+  StopAgent: () => ({ verb: "Stopped a sub-agent", object: null }),
+  ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
   load_skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
   draft_workflow: () => ({ verb: "Drafted a workflow", object: null }),
   find_connector: (a) => ({ verb: "Looked for a connector", object: str(a, "need") ?? null, glue: ": " }),
@@ -659,7 +659,7 @@ const SUMMARY_CAP = 3;
 
 type Category = "command" | "write" | "edit" | "read" | "search" | "fetch" | "subagent" | "connector" | "other";
 
-const SUBAGENT_TOOL_NAMES = new Set(["spawn_agent", "review_work", "run_code_task"]);
+const SUBAGENT_TOOL_NAMES = new Set(["Agent", "ReviewWork", "DelegateToCode"]);
 const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_navigate"]);
 // The office-document tools that change a file; their reading, listing and checking
 // siblings share the _docx/_pptx/_xlsx infix.
@@ -668,7 +668,7 @@ const NOT_AN_EDIT = /^(read|write|list|check|render|extract)_/;
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
-  if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "run_background_script" || toolName === "run_background_command")
+  if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   const id = originalToolId(toolName);

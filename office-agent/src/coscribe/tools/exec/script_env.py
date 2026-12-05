@@ -1,4 +1,4 @@
-"""A dedicated, isolated Python virtual environment for `run_python_script`
+"""A dedicated, isolated Python virtual environment for `RunPython`
 to execute user-approved scripts in -- deliberately *not* the same
 interpreter/site-packages coscribe's own process runs on.
 
@@ -84,7 +84,7 @@ def set_interpreter_override(state_dir: Path, python_path: str | None) -> dict[s
     "enter interpreter path" escape hatch.
 
     Validates by actually running `--version` -- same philosophy as
-    install_package below (never raise, return the real, specific failure
+    InstallPackage below (never raise, return the real, specific failure
     the settings panel can show verbatim) rather than trusting a path that
     merely exists on disk. On success, also deletes any existing script-env
     venv so the next ensure_script_env call rebuilds it with the newly
@@ -218,7 +218,7 @@ def venv_python(venv_dir: Path) -> Path:
     # venv's own bin/Scripts layout genuinely differs by platform (unlike
     # e.g. the PowerShell calls elsewhere, which don't need a Windows-only
     # path because "powershell" resolves via PATH) --
-    # a real, live-reported bug: a Windows user's run_python_script and
+    # a real, live-reported bug: a Windows user's RunPython and
     # the Environment tab's package listing both raised
     # FileNotFoundError, since venv creates Scripts\python.exe on Windows,
     # not bin/python.
@@ -252,10 +252,10 @@ def _ensure_script_env(state_dir: Path) -> Path:
     _BASELINE_PACKAGES) it on first use. Never raises for an environment
     that already exists and works; raises RuntimeError with the real
     failure if creation or seeding fails, since a caller (the
-    run_python_script tool, or the settings API) can't do anything useful
+    RunPython tool, or the settings API) can't do anything useful
     without a working venv and shouldn't guess why. Seeding failure is
     intentionally NOT swallowed into a "skipped" state the way e.g.
-    WritePresentation's optional overflow QA is -- run_python_script's own
+    WritePresentation's optional overflow QA is -- RunPython's own
     docstring promises these packages are there, so silently proceeding
     without them would make that promise a lie the model has no way to
     detect until a script's `import pandas` fails confusingly later."""

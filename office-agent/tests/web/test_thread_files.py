@@ -219,7 +219,7 @@ def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
 
     record = MadeFiles(tmp_path / "state", "t1")
     middleware = EditGuardMiddleware(
-        lambda p: tmp_path / p, {"Write"}, {"run_python_script"}, record.wrote
+        lambda p: tmp_path / p, {"Write"}, {"RunPython"}, record.wrote
     )
     (tmp_path / "theirs.md").write_text("old", encoding="utf-8")
     (tmp_path / "rewritten.xlsx").write_text("old", encoding="utf-8")
@@ -237,7 +237,7 @@ def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
     call("Write", {"path": "theirs.md"}, effect="theirs.md")
     (tmp_path / "made.xlsx").write_text("new", encoding="utf-8")
     script = {"files_written": ["made.xlsx", "rewritten.xlsx"], "files_created": ["made.xlsx"]}
-    call("run_python_script", {}, json.dumps(script))
+    call("RunPython", {}, json.dumps(script))
 
     assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md", "made.xlsx"}
     # A write tool whose `path` it only reads (a conversion) does not refresh the record.

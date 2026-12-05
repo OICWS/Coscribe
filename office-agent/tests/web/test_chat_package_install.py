@@ -48,7 +48,7 @@ def _patch(monkeypatch: pytest.MonkeyPatch, env: _FakeEnv) -> None:
 
 def _call(call_id: str, package: str, runtime: str = "python") -> AIMessage:
     args = {"runtime": runtime, "package": package, "reason": "to read the .msg emails"}
-    return AIMessage(content="", tool_calls=[_tool_call(call_id, "install_package", args)])
+    return AIMessage(content="", tool_calls=[_tool_call(call_id, "InstallPackage", args)])
 
 
 def _run(
@@ -101,7 +101,7 @@ def test_install_runs_the_installer_and_tells_the_card_and_the_model(
     }
     assert "Installed extract-msg 0.48.0" in str(messages[0].content)
     audit = AuditLog(tmp_path / "state").read_all()
-    [entry] = [e for e in audit if e.tool_name == "install_package"]
+    [entry] = [e for e in audit if e.tool_name == "InstallPackage"]
     assert (entry.decision, entry.reason, entry.detail) == ("approve", "human", "installed")
 
 

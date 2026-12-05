@@ -78,7 +78,7 @@ def test_a_deck_is_an_artifact_only_when_the_conversation_made_it(tmp_path: Path
     messages = _calls(
         ("ReadPresentation", {"path": "brought.pptx"}, "ok"),
         (
-            "run_python_script",
+            "RunPython",
             script,
             {"exit_code": 0, "files_written": ["brought.pptx", "made.pptx"]},
         ),

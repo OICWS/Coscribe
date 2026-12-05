@@ -14,10 +14,10 @@ producing exactly the reported bare-template look for 3 of 4 slides (only
 the one slide getting a background image looked designed). Fixed by
 coordinator.py's INSTRUCTIONS now explicitly telling the model to
 load_skill("pptx") before writing any deck when that skill is available,
-and by builtin_skills/pptx/SKILL.md reframing run_node_script as the
+and by builtin_skills/pptx/SKILL.md reframing RunNode as the
 default for anything the user will actually look at, not a fallback for
 special cases -- re-running this same script afterward showed
-load_skill + run_node_script actually being called, and the resulting
+load_skill + RunNode actually being called, and the resulting
 .pptx built from real composed shapes (verified via python-pptx) rather
 than stock placeholder layouts. Worth re-running after any future change
 to either file, to catch a regression the same way.

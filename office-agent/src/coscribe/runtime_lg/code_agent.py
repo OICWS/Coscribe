@@ -1,7 +1,7 @@
-"""run_code_task: the conversation hands a programming task to the code
+"""DelegateToCode: the conversation hands a programming task to the code
 module (Codex, see code_runtime/) and gets back its report.
 
-A run is a sub-agent like spawn_agent's -- the same task record, panel,
+A run is a sub-agent like Agent's -- the same task record, panel,
 stop and approval path -- driven by Codex instead of a LangGraph child.
 Codex's approval requests arrive as calls to two tools that exist only for
 this, a command (EXEC) and a file change (WRITE_LOCAL), and are decided by
@@ -45,7 +45,7 @@ from .subagents import SubAgentHost, subagent_outcome
 
 logger = logging.getLogger(__name__)
 
-CODE_TASK_TOOL = "run_code_task"
+CODE_TASK_TOOL = "DelegateToCode"
 CODE_COMMAND_TOOL = "run_code_command"
 CODE_CHANGE_TOOL = "apply_code_change"
 CODE_APPROVAL_RISKS = {CODE_COMMAND_TOOL: "EXEC", CODE_CHANGE_TOOL: "WRITE_LOCAL"}
@@ -105,7 +105,7 @@ class CodeTaskContext:
 
 
 def command_args(command: str, description: str = "") -> dict[str, Any]:
-    # The shape run_python_script's approval card and transcript row show.
+    # The shape RunPython's approval card and transcript row show.
     return {"script": shell_script(command) or command, "description": description}
 
 
@@ -325,7 +325,7 @@ def _report(record: SubAgentTask) -> str:
         return outcome
     return (
         f"{outcome}\n\n(Code task {record.task_id}: to change or fix its work, call "
-        f'run_code_task again with continue_task="{record.task_id}".)'
+        f'DelegateToCode again with continue_task="{record.task_id}".)'
     )
 
 
@@ -388,7 +388,7 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
             codex_thread=previous.codex_thread if previous else "",
         )
         run = _Run(host, store, record, context, previous)
-        # A fresh context, as spawn_agent's runner gets: LangChain keeps the
+        # A fresh context, as Agent's runner gets: LangChain keeps the
         # running call's config in contextvars.
         runner = asyncio.create_task(run.drive(), context=contextvars.Context())
         register_subagent_run(record.task_id, runner, lambda: list(run.entries))
@@ -410,4 +410,6 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
             raise
         return _report(record)
 
-    return tool_metadata(run_code_task, risk_category="READ", category="subagents")
+    return tool_metadata(
+        run_code_task, name="DelegateToCode", risk_category="READ", category="subagents"
+    )

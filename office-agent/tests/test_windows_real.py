@@ -182,7 +182,7 @@ def sandboxed_state(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 async def _finished(tools: dict[str, Any], task_id: str) -> dict[str, Any]:
     for _ in range(600):
-        result: dict[str, Any] = tools["check_background_task"](task_id)
+        result: dict[str, Any] = tools["CheckBackgroundTask"](task_id)
         if result["status"] != "running":
             return result
         await asyncio.sleep(0.1)
@@ -201,7 +201,7 @@ async def test_the_first_sandboxed_command_after_setup_runs(
     tmp_path: Path, sandboxed_state: Path
 ) -> None:
     tools = _tools(tmp_path, sandboxed_state)
-    started = await tools["run_background_command"](command="whoami", description="first")
+    started = await tools["RunCommandInBackground"](command="whoami", description="first")
     result = await _finished(tools, started["task_id"])
     assert "codexsandbox" in result.get("output", "").lower(), result.get("output")
 
@@ -223,21 +223,21 @@ async def test_stopping_a_background_command_ends_its_whole_process_tree(
     )
     command = f'whoami & "{sys.executable}" -c "{parent}"'
 
-    started = await tools["run_background_command"](command=command, description="tree")
+    started = await tools["RunCommandInBackground"](command=command, description="tree")
     # A sandboxed command's first run in a folder waits for Codex to grant it to the sandbox user.
     for _ in range(600):
         if pid_file.exists() and pid_file.read_text().strip():
             break
         await asyncio.sleep(0.1)
-    task = tools["check_background_task"](started["task_id"])
+    task = tools["CheckBackgroundTask"](started["task_id"])
     assert pid_file.exists(), task.get("output")
     grandchild = int(pid_file.read_text())
     assert _alive(grandchild)
-    assert tools["check_background_task"](started["task_id"])["status"] == "running"
+    assert tools["CheckBackgroundTask"](started["task_id"])["status"] == "running"
 
-    await tools["kill_background_task"](started["task_id"])
+    await tools["StopBackgroundTask"](started["task_id"])
     for _ in range(100):
-        if tools["check_background_task"](started["task_id"])["status"] != "running":
+        if tools["CheckBackgroundTask"](started["task_id"])["status"] != "running":
             break
         await asyncio.sleep(0.1)
     for _ in range(100):
@@ -245,7 +245,7 @@ async def test_stopping_a_background_command_ends_its_whole_process_tree(
             break
         await asyncio.sleep(0.1)
 
-    assert tools["check_background_task"](started["task_id"])["status"] == "killed"
+    assert tools["CheckBackgroundTask"](started["task_id"])["status"] == "killed"
     assert not _alive(grandchild), "taskkill /T left the child running"
 
 
@@ -411,7 +411,7 @@ async def test_a_sandboxed_command_writes_only_its_workspace_and_cannot_read_pri
     )
 
     async def run(line: str) -> str:
-        started = await tools["run_background_command"](command=line, description="probe")
+        started = await tools["RunCommandInBackground"](command=line, description="probe")
         return str((await _finished(tools, started["task_id"])).get("output", ""))
 
     try:
@@ -520,7 +520,7 @@ async def test_the_unelevated_sandbox_needs_no_administrator_and_holds_writes(
         f'whoami & echo inside> made.txt & echo outside> "{made}" & '
         f'"{sys.executable}" -c "{connect}"'
     )
-    started = await tools["run_background_command"](command=command, description="probe")
+    started = await tools["RunCommandInBackground"](command=command, description="probe")
     output = str((await _finished(tools, started["task_id"])).get("output", ""))
     print("unelevated sandbox output:", output)
     assert (tmp_path / "workspace" / "made.txt").read_text().strip() == "inside", output
@@ -542,7 +542,7 @@ async def test_a_command_fails_closed_when_the_sandbox_was_removed_behind_the_ap
     )
     assert removed.returncode == 0, removed.stdout + removed.stderr
 
-    started = await tools["run_background_command"](
+    started = await tools["RunCommandInBackground"](
         command="whoami & echo inside> made.txt", description="after removal"
     )
     result = await _finished(tools, started["task_id"])

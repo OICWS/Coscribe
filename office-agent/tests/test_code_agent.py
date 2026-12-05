@@ -1,4 +1,4 @@
-"""run_code_task in a real conversation: the chat hands a task to the code
+"""DelegateToCode in a real conversation: the chat hands a task to the code
 module, Codex (tests/fake_codex_app_server.py) asks for approvals, and they
 go through the conversation's own approval path."""
 

@@ -1,6 +1,6 @@
-cancel_wake
+CancelWakeUp
 found through search_tools
 WRITE_LOCAL | selfwake
 parameters: wake_id:string
-parameter schema: 195 chars, sha256 9661295345
+parameter schema: 194 chars, sha256 c730b0c5d6
 description: 122 chars, sha256 ff3c53d9ec

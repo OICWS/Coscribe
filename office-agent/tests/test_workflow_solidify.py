@@ -195,7 +195,7 @@ async def test_a_conversation_without_tool_calls_is_refused_without_asking() -> 
 async def test_a_bounded_agent_step_is_drafted_with_the_read_tools() -> None:
     # Without them a run stopped to ask before it looked at a file in its own workspace.
     agent = {"id": "do", "kind": "agent", "title": "Do", "goal": "Make the report",
-             "tools": ["Read", "run_python_script"]}
+             "tools": ["Read", "RunPython"]}
     broad = {"id": "more", "kind": "agent", "title": "More", "goal": "Tidy up",
              "autonomy": "high"}
     loop = {"id": "each", "kind": "loop", "title": "Each", "over": "files", "item": "f",
@@ -208,7 +208,7 @@ async def test_a_bounded_agent_step_is_drafted_with_the_read_tools() -> None:
     draft = await draft_workflow(model, HISTORY, tools)
 
     outer, more, each = draft.workflow["steps"]
-    assert outer["tools"] == ["Read", "run_python_script", "Glob", "FileInfo"]
+    assert outer["tools"] == ["Read", "RunPython", "Glob", "FileInfo"]
     assert more["tools"] == []
     assert each["steps"][0]["tools"] == ["SearchPdf", "Glob", "FileInfo", "Read"]
 
@@ -218,22 +218,22 @@ def test_check_draft_catches_what_the_spec_cant() -> None:
         {
             "steps": [
                 {"id": "a", "kind": "tool", "title": "A", "tool": "SearchPdf", "args": {}},
-                {"id": "b", "kind": "tool", "title": "B", "tool": "run_python_script"},
+                {"id": "b", "kind": "tool", "title": "B", "tool": "RunPython"},
                 {"id": "c", "kind": "tool", "title": "C", "tool": "ask_user_question"},
             ]
         }
     )
-    problems = check_draft(workflow, {**TOOLS, "run_python_script": print})
+    problems = check_draft(workflow, {**TOOLS, "RunPython": print})
     assert problems == [
         "step 1: SearchPdf needs path, query",
-        "step 2: use a script step instead of calling run_python_script",
+        "step 2: use a script step instead of calling RunPython",
         "step 3: there's no tool called 'ask_user_question' to use",
     ]
     assert check_draft(parse_workflow({"steps": []}), TOOLS) == ["the workflow has no steps"]
 
 
 def test_check_draft_refuses_a_field_a_node_script_step_cant_hold() -> None:
-    node = {"id": "build", "kind": "tool", "title": "Build", "tool": "run_node_script",
+    node = {"id": "build", "kind": "tool", "title": "Build", "tool": "RunNode",
             "args": {"script": "x", "description": "build"}, "save_as": "build"}
     workflow = parse_workflow(
         {"steps": [node, {"id": "ok", "kind": "check", "title": "OK", "conditions": [
@@ -241,9 +241,9 @@ def test_check_draft_refuses_a_field_a_node_script_step_cant_hold() -> None:
             {"left": {"ref": "build.stdout"}, "op": "contains", "right": {"value": "done"}},
         ]}]}
     )  # fmt: skip
-    problems = check_draft(workflow, {**TOOLS, "run_node_script": run_node_script})
+    problems = check_draft(workflow, {**TOOLS, "RunNode": run_node_script})
     assert problems == [
-        "step 2: build holds run_node_script's stdout, stderr and exit_code, not invoices; "
+        "step 2: build holds RunNode's stdout, stderr and exit_code, not invoices; "
         "have the script throw when it is wrong"
     ]
 
