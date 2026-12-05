@@ -177,7 +177,30 @@ def test_read_docx_names_a_picture_instead_of_inlining_its_bytes(tmp_path: Path)
 
     assert "![picture (image/png)]()" in text
     assert "![Sales by region]()" in text  # a description the document gives is kept
-    assert "base64" not in text and len(text) < 200
+    shown, hint = text.split("\n\nBefore cropping")
+    assert "base64" not in shown and len(shown) < 200
+    assert '"Word Documents" skill' in hint
+
+
+def test_read_docx_names_what_markdown_cannot_show(tmp_path: Path) -> None:
+    from docx.oxml import parse_xml
+
+    document = Document()
+    document.add_paragraph("Plain words.")
+    math = (
+        '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:oMathPara><m:oMath><m:r><m:t>y=</m:t></m:r></m:oMath></m:oMathPara></w:p>"
+    )
+    document.element.body.insert(0, parse_xml(math))
+    document.save(tmp_path / "math.docx")
+    Document().save(tmp_path / "plain.docx")
+
+    text = DocumentToolkit(tmp_path).read_docx("math.docx")
+
+    assert 'Not in the text above: 1 equation ("y=")' in text
+    assert '"Word Documents" skill' in text
+    assert "Not in the text above" not in DocumentToolkit(tmp_path).read_docx("plain.docx")
 
 
 def test_write_pdf_then_read_pdf_recovers_text_content(tmp_path: Path) -> None:

@@ -5,6 +5,7 @@ from typing import Any
 
 from ..._file_locks import locked_by_path
 from ..._ooxml_validate import assert_wml_valid
+from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
@@ -20,6 +21,7 @@ from ._structure import (
 )
 from ._style import EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE, apply_house_style, document_language
 from ._tables import tables_in_two_pieces
+from ._unshown import unshown_objects
 from ._xml import (
     _apply_page_setup,
     _build_comments_xml,
@@ -90,10 +92,12 @@ class DocxToolkit(WorkspaceToolkit):
         from markdownify import markdownify
 
         file_path = self._check_readable(path)
+        # The cap cuts the document's own text, never the notes after it.
+        rest = "Grep or a script (python-docx) reaches the rest without reading it all"
         if view == "structure":
             from docx import Document
 
-            return describe(Document(str(file_path)))
+            return cap_read_output(describe(Document(str(file_path))), rest)
         if view != "text":
             raise ValueError('view is "text" or "structure"')
         with file_path.open("rb") as docx_file:
@@ -111,9 +115,12 @@ class DocxToolkit(WorkspaceToolkit):
                 ),
             ).value
         text = markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()
+        text = cap_read_output(text, rest)
         from docx import Document
 
-        pieces = tables_in_two_pieces(Document(str(file_path)))
+        document = Document(str(file_path))
+        text += unshown_objects(document)
+        pieces = tables_in_two_pieces(document)
         if pieces:
             starts = "; ".join(f'"{start}"' for start in pieces)
             text += (

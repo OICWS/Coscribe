@@ -3,7 +3,7 @@
 ## Purpose
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
-`_style.py`; joining a table shown in two pieces, `_tables.py`), tracked-change edits and the review tools (`_review.py`), a file embedded as an
+`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits and the review tools (`_review.py`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
 own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
@@ -33,7 +33,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Tests
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_evals_docx.py`, `tests/test_docx_embed.py`,
-`tests/test_docx_join_tables.py`, `tests/test_word_designs.py`.
+`tests/test_docx_join_tables.py`, `tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
 
 ## Verify by hand
 A written and an edited document opened in the real Word on Windows, tracked changes shown and
