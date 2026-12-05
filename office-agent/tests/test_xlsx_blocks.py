@@ -1072,3 +1072,26 @@ def test_a_chart_over_numbers_written_as_text_makes_them_numbers(tmp_path: Path)
     assert [sheet[f"C{r}"].value for r in (2, 3)] == [0.2867, 0.05]
     assert [sheet[f"C{r}"].number_format for r in (2, 3)] == ["0.00%", "0%"]
     assert sheet["A2"].value == "A"
+
+
+def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -> None:
+    chart = {"op": "chart", "sheet": "Data", "kind": "column", "source": "A1:B4"}
+
+    close = modify_workbook(
+        _table(tmp_path / "close.xlsx"), [{**chart, "at": "E2"}, {**chart, "at": "E8"}]
+    )
+    apart = modify_workbook(
+        _table(tmp_path / "apart.xlsx"),
+        [{**chart, "at": "E2", "size": [16, 2]}, {**chart, "at": "E8"}],
+    )
+
+    tall = _table(tmp_path / "tall.xlsx")
+    book = load_workbook(tall)
+    for row in range(2, 8):
+        book["Data"].row_dimensions[row].height = 60
+    book.save(tall)
+    spaced = modify_workbook(tall, [{**chart, "at": "E2"}, {**chart, "at": "E8"}])
+
+    assert any("E2 and E8 overlap" in f for f in close["findings"])
+    assert not any("overlap" in f for f in spaced["findings"])
+    assert not any("overlap" in f for f in apart["findings"])
