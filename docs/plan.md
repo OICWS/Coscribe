@@ -123,7 +123,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
   Wanted: select several there, and filter by the chat that made them. Also open: a file another
   chat only read is kept, but a chat deleted earlier no longer counts, and a scheduled run's
-  files are never offered.
+  files are never offered. Trashing a deck or a Doc this way leaves its pages or side folder,
+  whose files would each need the same checks.
 
 - **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). The title a
   person reads (PascalCase, in Claude Code's style) comes from one table,

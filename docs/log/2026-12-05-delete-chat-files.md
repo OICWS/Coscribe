@@ -12,9 +12,13 @@ documents across chats had to find and delete them one by one in Artifacts or th
   page), moves them with `send2trash` and drops their Artifacts entries; a file that can't be
   moved stays and the chat is deleted anyway. The response lists what went.
 - Offered: files the chat created (not ones it edited) and uploads under `.coscribe/uploads/`.
-  Left out: a file another chat created, read, changed or was given (forks included), one changed
-  after the chat last ran, one that existed before the chat began (Windows creation time, against
-  a script that reports rewriting a person's file), scratch files.
+  A script or download must report the file in `files_created`; a first write it only lists in
+  `files_written` may have been the person's file (so a connector download is not offered).
+  Left out: a file another chat created, read, changed or was given (forks included), or whose
+  name any other chat's stored messages mention (they outlive /compact); one changed after the
+  chat last ran; on Windows one older than the chat; scratch files.
+- Only the file itself goes to the Recycle Bin, not a deck's pages folder or a Doc's side folder,
+  whose files were not checked one by one.
   `conversation/chat_files.py` (`ChatFiles`), route in `web/routes/threads.py`.
 - `canvas_of_page` left `conversation`'s `__all__` (nothing outside the package used it), to keep
   the interface at its limit of 50 names.
@@ -25,3 +29,4 @@ documents across chats had to find and delete them one by one in Artifacts or th
 
 ## Follow-ups
 - Multi-select and a per-chat filter on the Artifacts page (in `docs/plan.md`).
+- A deck's pages and a Doc's side folder stay behind when their file is trashed.

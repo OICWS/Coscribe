@@ -232,3 +232,64 @@ def test_a_file_is_not_the_chats_when_a_fork_has_it_or_it_was_there_before_the_c
     if hasattr(os.stat(tmp_path / "made.md"), "st_birthtime") or os.name == "nt":
         later = own_files(activity, started=now + timedelta(hours=1), last_run=now, elsewhere=set())
         assert later == []
+
+
+def test_a_script_must_say_it_created_a_file_for_the_chat_to_own_it(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta
+
+    from langchain_core.messages import ToolMessage
+
+    from coscribe.conversation.chat_files import _reported_not_created, file_key, own_files
+    from coscribe.tools import WorkspaceScope
+
+    for name in ("new.xlsx", "theirs.xlsx", "download.pdf"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    results = [
+        {"files_written": ["new.xlsx", "theirs.xlsx"], "files_created": ["new.xlsx"]},
+        {"files_written": ["download.pdf"], "bytes_written": 1},
+    ]
+    messages = [
+        ToolMessage(content=json.dumps(r), tool_call_id=f"c{i}") for i, r in enumerate(results)
+    ]
+    not_created = _reported_not_created(messages, WorkspaceScope(tmp_path))
+    assert not_created == {file_key(str(tmp_path / n)) for n in ("theirs.xlsx", "download.pdf")}
+
+    outputs = [
+        {
+            "path": n,
+            "absolute_path": str(tmp_path / n),
+            "name": n,
+            "exists": True,
+            "action": "created",
+        }
+        for n in ("new.xlsx", "theirs.xlsx", "download.pdf")
+    ]
+    now = datetime.now()
+    found = own_files(
+        {"outputs": outputs, "attachments": [], "not_created": not_created},
+        started=now - timedelta(hours=1),
+        last_run=now,
+        elsewhere=set(),
+    )
+    assert [f["name"] for f in found] == ["new.xlsx"]
+
+
+async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offered(
+    tmp_path: Path,
+) -> None:
+    from langchain_core.messages import HumanMessage
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    from coscribe.conversation.chat_files import named_elsewhere
+
+    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "c.db")) as saver:
+        await saver.setup()
+        config = {"configurable": {"thread_id": "other", "checkpoint_ns": "", "checkpoint_id": "1"}}
+        await saver.aput_writes(
+            config, [("messages", [HumanMessage("Summarize 季度 deck.pptx")])], "task"
+        )
+        found = await named_elsewhere(saver, "mine", {"季度 deck.pptx", "notes.md"})
+        own = await named_elsewhere(saver, "other", {"季度 deck.pptx"})
+
+    assert found == {"季度 deck.pptx"}
+    assert own == set()

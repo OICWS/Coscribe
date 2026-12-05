@@ -9,6 +9,7 @@ not), no other conversation touched it, and it has not changed since the convers
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from collections.abc import Callable, Mapping
@@ -16,10 +17,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from langchain_core.messages import ToolMessage
+
 from ..runtime import ToolMetadata
 from ..tools import WorkspaceScope
 from .activity import summarize_activity
-from .artifact_files import trash_file
 from .artifacts import ArtifactRegistry
 
 if TYPE_CHECKING:
@@ -64,7 +66,51 @@ async def conversation_activity(
     ]
     messages = list(last.checkpoint["channel_values"].get("messages", []))
     activity = summarize_activity(messages, catalog, scope)
+    activity["not_created"] = _reported_not_created(messages, scope)
     return activity, _when(first.checkpoint), _when(last.checkpoint)
+
+
+def _reported_not_created(messages: list[Any], scope: WorkspaceScope) -> set[str]:
+    """The files a script or a download reported writing without reporting creating them: the
+    activity panel counts a first write as made, and these may have been the person's."""
+    found: set[str] = set()
+    for message in messages:
+        if not isinstance(message, ToolMessage) or not isinstance(message.content, str):
+            continue
+        try:
+            result = json.loads(message.content)
+        except ValueError:
+            continue
+        written = result.get("files_written") if isinstance(result, dict) else None
+        if not isinstance(written, list):
+            continue
+        created = result.get("files_created")
+        made = set(created) if isinstance(created, list) else set()
+        for path in written:
+            if isinstance(path, str) and path not in made:
+                try:
+                    found.add(file_key(str(scope.resolve(path))))
+                except (PermissionError, OSError, ValueError):
+                    continue
+    return found
+
+
+async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) -> set[str]:
+    """Which of `names` another conversation's stored messages mention, at any time: a
+    conversation compacted since keeps its old messages in the store, not in its history."""
+    if not names:
+        return set()
+    wanted = {name: name.encode("utf-8") for name in names}
+    found: set[str] = set()
+    cursor = await checkpointer.conn.execute(
+        "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'", (thread_id,)
+    )
+    async for (value,) in cursor:
+        data = bytes(value) if value is not None else b""
+        found.update(name for name, raw in wanted.items() if name not in found and raw in data)
+        if len(found) == len(wanted):
+            break
+    return found
 
 
 def _when(checkpoint: dict[str, Any]) -> datetime:
@@ -93,9 +139,12 @@ def own_files(
         path = Path(file["absolute_path"])
         if not _unchanged_since(path, last_run):
             continue
-        # A script reports the files it wrote, new or not: one that was there before this
-        # conversation began is the person's.
-        if origin == CREATED and not _born_after(path, started):
+        # A first write is counted as made, though a script may have rewritten a file that was
+        # there: it must say it created the file, and on Windows the file be younger than the
+        # conversation.
+        if origin == CREATED and (
+            key in activity.get("not_created", set()) or not _born_after(path, started)
+        ):
             continue
         found[key] = {
             "path": file["path"],
@@ -165,7 +214,9 @@ class ChatFiles:
         elsewhere.update(
             file_key(e["location"]) for e in self._registry.entries() if e["thread_id"] != thread_id
         )
-        return own_files(activity, started=started, last_run=last_run, elsewhere=elsewhere)
+        candidates = own_files(activity, started=started, last_run=last_run, elsewhere=elsewhere)
+        named = await named_elsewhere(checkpointer, thread_id, {f["name"] for f in candidates})
+        return [f for f in candidates if f["name"] not in named]
 
     async def _elsewhere(self, thread_id: str, catalog: dict[str, Any]) -> set[str]:
         checkpointer = self._checkpointer_holder["checkpointer"]
@@ -193,7 +244,7 @@ class ChatFiles:
         for file in await self.of(thread_id):
             location = file["absolute_path"]
             try:
-                await asyncio.to_thread(trash_file, Path(location))
+                await asyncio.to_thread(_trash_one, location)
             except OSError:
                 continue
             moved.append(location)
@@ -202,3 +253,11 @@ class ChatFiles:
             if file_key(entry["location"]) in gone:
                 self._registry.remove(entry["id"])
         return moved
+
+
+def _trash_one(location: str) -> None:
+    # Not `trash_file`: a deck's pages and a Doc's side folder were not checked one by one, and
+    # may hold the person's own files or another conversation's.
+    from send2trash import send2trash
+
+    send2trash(location)
