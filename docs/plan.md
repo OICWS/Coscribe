@@ -127,8 +127,10 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`), the Word tools (`ReadDocument`,
   `WriteDocument`, `ReplaceDocumentText` and the rest) and the Excel tools (`ReadSpreadsheet`,
   `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`) and the 43 PowerPoint tools
-  (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest). Next for
-  #1207, one PR each: rename the other families (PDF, then the rest; a tool's kind is read from
+  (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest), the
+  PDF tools (`ReadPdf`, `SearchPdf`, `WritePdf`, `EditPdf`) with `SearchDocuments` and
+  `ConvertFile`. Next for #1207, one PR each: rename the other families (the web and browser
+  tools, then the rest; a tool's kind is read from
   its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED` rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
@@ -176,7 +178,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
-  - PDF page labels: `modify_pdf` renumbers them and copies the header onto an inserted page; on
+  - PDF page labels: `EditPdf` renumbers them and copies the header onto an inserted page; on
     017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
     DSML markup into a `use_tool` name (`docs/log/2026-11-30-pdf-running-text.md`).
   - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to

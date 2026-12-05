@@ -16,7 +16,7 @@ const WORD_LABELS: Record<string, string> = {
   mcp: "MCP",
 };
 
-/** A built-in tool's title ("read_pdf" -> "ReadPdf"); any other id spelled out
+/** A built-in tool's title ("web_search" -> "WebSearch"); any other id spelled out
  * ("edit_xlsx_cells" -> "Edit Excel cells"). */
 export function toolLabel(name: string): string {
   const titles: Record<string, string> = TOOL_TITLES;

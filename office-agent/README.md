@@ -627,7 +627,7 @@ where to read more.
   - `look_at_page` lets coscribe see a Design or Dashboard as the app draws it, with a report of
     what a look catches.
 - **Office files the person brings** are read with `ReadDocument`, `ReadSpreadsheet`, `ReadPresentation` and
-  `read_pdf`, and changed with the format's own tools: Word through `WriteDocument`,
+  `ReadPdf`, and changed with the format's own tools: Word through `WriteDocument`,
   `EditDocumentStructure` and the review tools (tracked changes, comments; the Word skill), Excel
   through `WriteCells` and `EditSpreadsheet` with formulas computed by IronCalc (decision 0011;
   the Excel skill), PowerPoint through `WritePresentation` and the template and shape tools for the
@@ -673,7 +673,7 @@ under the permission mode.
 `web_search(query, max_results=5)` queries the live web through the
 `ddgs` package (no API key required) -- for grounding (current events,
 facts to verify, anything beyond training data), not document retrieval.
-It's a separate thing from `Grep`/`search_pdf`, which only ever
+It's a separate thing from `Grep`/`SearchPdf`, which only ever
 look at files already in the workspace; use `web_search` when the answer
 genuinely isn't something already on disk or already known. Returns a
 list of `{"title", "url", "snippet"}` per result. Low risk, no approval
@@ -1000,7 +1000,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   to check a result against what was actually asked, before the Coordinator
   finalizes or acts on it. Unlike `spawn_agent`, the Reviewer isn't given a
   free tool whitelist -- it always gets the same fixed, read-only toolset
-  (`ReadDocument`/`read_pdf`/`search_pdf`/`ReadSpreadsheet`/`ReadPresentation` today, every
+  (`ReadDocument`/`ReadPdf`/`SearchPdf`/`ReadSpreadsheet`/`ReadPresentation` today, every
   tool with `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
   trusting the Coordinator's own summary. Passing `preview_name` (a write
@@ -1426,7 +1426,7 @@ The **+** button next to the message box opens three things:
   documents, data or other, by extension; a pasted picture in `screenshots/`, named by
   date and time; capped at 25MB, name collisions auto-renamed rather than overwritten;
   decision 0044) and referenced by path in your
-  message, so the Coordinator reaches for `ReadDocument`/`read_pdf`/
+  message, so the Coordinator reaches for `ReadDocument`/`ReadPdf`/
   `Read` on it like any other workspace file -- both kinds show up
   as removable chips above the message box while queued.
 - **Add connectors** -- a small curated catalog (`office365`; Slack is

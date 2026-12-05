@@ -106,15 +106,15 @@ def test_outputs_leave_out_working_files_that_are_gone_and_underscore_scratch_fo
         (tmp_path / name).write_bytes(b"x")
     catalog = {
         **_CATALOG,
-        "convert_office_file": ToolMetadata("WRITE_LOCAL"),
+        "ConvertFile": ToolMetadata("WRITE_LOCAL"),
         "ReadDocument": ToolMetadata("READ"),
         "edit_docx": ToolMetadata("WRITE_LOCAL"),
     }
     messages = _calls(
         ("WriteDocument", {"path": "report.docx"}, {"lines_removed": 0}),
         # A render a conversion made, then removed again, in a folder that is not listed.
-        ("convert_office_file", {"path": "cache/v3.pdf"}, {"ok": True}),
-        ("convert_office_file", {"path": "_qa/preview.pdf"}, {"ok": True}),
+        ("ConvertFile", {"path": "cache/v3.pdf"}, {"ok": True}),
+        ("ConvertFile", {"path": "_qa/preview.pdf"}, {"ok": True}),
         # The person's own file: read first, changed, then gone.
         ("ReadDocument", {"path": "mine.docx"}, "ok"),
         ("edit_docx", {"path": "mine.docx"}, {"lines_removed": 1}),

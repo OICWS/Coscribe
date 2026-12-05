@@ -1,4 +1,4 @@
-"""modify_pdf: pages in, out and moved on a PDF the person gave, its properties kept, and CJK text
+"""EditPdf: pages in, out and moved on a PDF the person gave, its properties kept, and CJK text
 a PDF maker mapped to radicals made to read back as the characters on the page."""
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def test_pages_go_in_out_and_move_and_the_files_properties_stay(tmp_path: Path):
     _pdf(tmp_path / "book.pdf", ["p1", "p2", "p3", "p4"], title="Guide", author="Team")
     _pdf(tmp_path / "toc.pdf", ["contents"])
 
-    report = _tools(tmp_path)["modify_pdf"](
+    report = _tools(tmp_path)["EditPdf"](
         path="book.pdf",
         ops=[
             {"op": "insert", "from": "toc.pdf", "at": 2},
@@ -57,11 +57,11 @@ def test_a_wrong_page_or_an_empty_result_is_refused_and_the_file_stays(tmp_path:
     tools = _tools(tmp_path)
 
     with pytest.raises(ValueError, match=r"ops\[0\] \(delete\): pages '3'"):
-        tools["modify_pdf"](path="book.pdf", ops=[{"op": "delete", "pages": "3"}])
+        tools["EditPdf"](path="book.pdf", ops=[{"op": "delete", "pages": "3"}])
     with pytest.raises(ValueError, match="every page"):
-        tools["modify_pdf"](path="book.pdf", ops=[{"op": "delete", "pages": "1-2"}])
+        tools["EditPdf"](path="book.pdf", ops=[{"op": "delete", "pages": "1-2"}])
     with pytest.raises(ValueError, match="insert, delete, move, properties or running_text"):
-        tools["modify_pdf"](path="book.pdf", ops=[{"op": "rotate"}])
+        tools["EditPdf"](path="book.pdf", ops=[{"op": "rotate"}])
     assert _texts(tmp_path / "book.pdf") == ["p1", "p2"]
 
 
@@ -90,9 +90,9 @@ def test_chinese_text_mapped_to_radicals_is_flagged_on_reading_and_repaired_on_s
     _radical_pdf(tmp_path / "toc.pdf")
     tools = _tools(tmp_path)
 
-    before = tools["read_pdf"](path="toc.pdf")
-    report = tools["modify_pdf"](path="toc.pdf", ops=[], save_as="fixed.pdf")
-    after = tools["read_pdf"](path="fixed.pdf")
+    before = tools["ReadPdf"](path="toc.pdf")
+    report = tools["EditPdf"](path="toc.pdf", ops=[], save_as="fixed.pdf")
+    after = tools["ReadPdf"](path="fixed.pdf")
 
     assert "⽬⾦" in before and "radicals" in before
     assert report["fonts_whose_text_was_repaired"] == 1
@@ -124,11 +124,11 @@ def test_a_copy_of_a_pdf_in_a_read_only_folder_needs_no_write_access_there(tmp_p
         for tool in build_document_tools(work, extra_readable=[shared])
     }
 
-    tools["modify_pdf"](
+    tools["EditPdf"](
         path=str(shared / "book.pdf"), ops=[{"op": "delete", "pages": "2"}], save_as="copy.pdf"
     )
 
     assert _texts(work / "copy.pdf") == ["p1"]
     assert _texts(shared / "book.pdf") == ["p1", "p2"]
     with pytest.raises(PermissionError):
-        tools["modify_pdf"](path=str(shared / "book.pdf"), ops=[])
+        tools["EditPdf"](path=str(shared / "book.pdf"), ops=[])

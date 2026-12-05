@@ -27,7 +27,7 @@ class PdfToolkit(WorkspaceToolkit):
         if radicals:
             pages.append(
                 f"(Pages {radicals}: Chinese text here comes out as radicals such as ⽬ for 目, "
-                "so copying or searching it fails. modify_pdf repairs that when it saves.)"
+                "so copying or searching it fails. EditPdf repairs that when it saves.)"
             )
         return "\n\n".join(pages)
 

@@ -48,9 +48,9 @@ _FOUND = [
     ("delete slide", "DeleteSlide"),
     ("slide preview image", "PreviewSlides"),
     ("use template", "FillTemplate"),
-    ("create pdf", "write_pdf"),
-    ("convert to pdf", "convert_office_file"),
-    ("export pdf", "convert_office_file"),
+    ("create pdf", "WritePdf"),
+    ("convert to pdf", "ConvertFile"),
+    ("export pdf", "ConvertFile"),
     ("run python", "run_python_script"),
     ("execute code", "run_python_script"),
     ("javascript", "run_node_script"),
@@ -74,7 +74,7 @@ _FOUND = [
     ("POST request", "http_request"),
     ("previous conversation", "read_conversation"),
     ("chat history", "list_conversations"),
-    ("search inside pdf", "search_pdf"),
+    ("search inside pdf", "SearchPdf"),
     ("screenshot of page", "look_at_page"),
     ("生成PPT", "WritePresentation"),
     ("定时任务", "create_scheduled_task"),
@@ -93,7 +93,7 @@ _FOUND = [
     ("accept revisions", "AcceptTrackedChanges"),
     ("add heading to word file", "EditDocumentStructure"),
     ("docx chart", "AddDocumentChart"),
-    ("pdf report", "write_pdf"),
+    ("pdf report", "WritePdf"),
     ("node", "run_node_script"),
     ("data analysis script", "run_python_script"),
     ("long running command", "run_background_command"),
@@ -112,7 +112,7 @@ _FOUND = [
     ("design system", "save_design_system"),
     ("render slide", "PreviewSlides"),
     ("做一个演示文稿", "WritePresentation"),
-    ("把Word转换成PDF", "convert_office_file"),
+    ("把Word转换成PDF", "ConvertFile"),
     ("每天定时运行", "create_scheduled_task"),
     ("写Excel公式", "WriteCells"),
     ("运行Python脚本", "run_python_script"),
@@ -123,7 +123,7 @@ _FOUND = [
 ]
 
 # Still not found: "to" is dropped as a filler word, and nothing else says a conversion.
-_NOT_FOUND = [("word to pdf", "convert_office_file")]
+_NOT_FOUND = [("word to pdf", "ConvertFile")]
 
 
 @pytest.fixture(scope="module")

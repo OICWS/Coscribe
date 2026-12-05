@@ -11,7 +11,7 @@ def _search(root: Path, *allowed: Path):
     return next(
         tool
         for tool in build_file_tools(root, extra_readable=allowed)
-        if tool.__name__ == "search_documents"
+        if tool.__name__ == "SearchDocuments"
     )
 
 

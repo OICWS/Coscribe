@@ -19,7 +19,7 @@ from .approval_scope import reviewer_where
 
 COMMAND_TOOL = "run_background_command"
 # A file tool that replaces the whole file at `path`, and its argument names.
-WRITERS = ("Write", "WriteDocument", "WritePresentation", "write_pdf")
+WRITERS = ("Write", "WriteDocument", "WritePresentation", "WritePdf")
 _SCRIPT_SUFFIXES = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".sh")
 _SHOWN_CHARS = 1500
 

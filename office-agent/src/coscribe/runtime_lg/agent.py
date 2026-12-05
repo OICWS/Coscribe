@@ -108,7 +108,7 @@ def _unopenable_file_message(request: Any, exc: Exception) -> str | None:
     if legacy is not None:
         return (
             f"{path} is an old-format file ({Path(path).suffix}) this tool can't open. Call "
-            f"convert_office_file with to_format='{legacy}' and work on the converted copy."
+            f"ConvertFile with to_format='{legacy}' and work on the converted copy."
         )
     return (
         f"{path or 'The file'} isn't a valid Office file: it may be damaged, "
