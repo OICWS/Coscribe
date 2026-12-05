@@ -2,6 +2,7 @@
 """Web tests: the thread-files service without the app."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -9,13 +10,19 @@ import pytest
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
 
+from langchain_core.messages import AIMessage
+
 from coscribe.runtime import DEFAULT_ENVIRONMENT, Environments
 from coscribe.tools import TaskToolkit
 from coscribe.web.thread_files import ThreadFiles
 from tests.environment_helpers import in_environment
 
 from .helpers import (
+    FakeToolCallingChatModel,
+    _client_lg,
+    _run_turn,
     _settings,
+    _tool_call,
 )
 
 
@@ -125,3 +132,103 @@ def test_a_task_saved_with_a_folder_moves_into_an_environment_with_it(tmp_path: 
     assert first.legacy_workspace is None and "workspace" not in first.to_dict()
     environment = Environments(settings.state_dir).get(first.environment)
     assert environment is not None and environment["folders"] == [str(folder)]
+
+
+def _writes(*files: tuple[str, str]) -> AIMessage:
+    calls = [
+        _tool_call(f"w{i}", "Write", {"path": path, "content": content})
+        for i, (path, content) in enumerate(files)
+    ]
+    return AIMessage(content="", tool_calls=calls)
+
+
+_UPLOAD_NOTE = "\n\n(Attached files, now in the workspace: .coscribe/uploads/documents/{})"
+
+
+def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_recycle_bin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "workspace"
+    uploads = project / ".coscribe" / "uploads" / "documents"
+    uploads.mkdir(parents=True)
+    for name in ("brief.txt", "shared.txt"):
+        (uploads / name).write_text(name, encoding="utf-8")
+    # The person's own file, which the chat changes, and one they mention without uploading.
+    (project / "budget.md").write_text("old\nlines\n", encoding="utf-8")
+    trashed: list[str] = []
+    monkeypatch.setattr("send2trash.send2trash", lambda path: trashed.append(path))
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            _writes(
+                ("deck.pptx", "x"),
+                ("notes.md", "# Notes"),
+                ("budget.md", "new"),
+                ("later.md", "x"),
+                ("read-elsewhere.md", "x"),
+            ),
+            AIMessage(content="done"),
+            AIMessage(content="done"),
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("r1", "Read", {"path": "read-elsewhere.md"})],
+            ),
+            AIMessage(content="done"),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(client, "t_mine", "Make things" + _UPLOAD_NOTE.format("brief.txt"))
+        _run_turn(client, "t_other", "Look" + _UPLOAD_NOTE.format("shared.txt"))
+        _run_turn(client, "t_mine", "And this" + _UPLOAD_NOTE.format("shared.txt"))
+        # Changed after the chat last ran: someone else's now.
+        later = project / "later.md"
+        os.utime(later, (later.stat().st_atime, later.stat().st_mtime + 3600))
+
+        listed = client.get("/api/threads/t_mine/own-files").json()["files"]
+        response = client.delete("/api/threads/t_mine", params={"files": "trash"})
+        kept = client.delete("/api/threads/t_other")
+        artifacts = client.get("/api/artifacts").json()
+
+    assert {f["name"]: f["origin"] for f in listed} == {
+        "deck.pptx": "created",
+        "notes.md": "created",
+        "brief.txt": "uploaded",
+    }
+    assert response.status_code == 200
+    assert sorted(response.json()["trashed"]) == sorted(f["absolute_path"] for f in listed)
+    assert sorted(trashed) == sorted(f["absolute_path"] for f in listed)
+    # Deleted without its files, a chat leaves them; its Artifacts entry goes with a trashed one.
+    assert kept.json() == {"deleted": "t_other", "trashed": []}
+    assert [a["name"] for a in artifacts] == []
+
+
+def test_a_file_is_not_the_chats_when_a_fork_has_it_or_it_was_there_before_the_chat(
+    tmp_path: Path,
+) -> None:
+    from datetime import datetime, timedelta
+
+    from coscribe.conversation.chat_files import file_key, own_files
+
+    def entry(name: str, **extra: object) -> dict[str, object]:
+        path = tmp_path / name
+        path.write_text("x", encoding="utf-8")
+        return {"path": name, "absolute_path": str(path), "name": name, "exists": True, **extra}
+
+    activity = {
+        "outputs": [
+            entry("made.md", action="created"),
+            entry("forked.md", action="created", inherited=True),
+            entry("shared.md", action="created"),
+            entry("gone.md", action="created", exists=False),
+        ],
+        "attachments": [entry("mentioned.txt")],
+    }
+    now = datetime.now()
+    elsewhere = {file_key(str(tmp_path / "shared.md"))}
+
+    found = own_files(activity, started=now - timedelta(hours=1), last_run=now, elsewhere=elsewhere)
+    assert [f["name"] for f in found] == ["made.md"]
+    # On a system that keeps a creation time, a file older than the chat was the person's.
+    if hasattr(os.stat(tmp_path / "made.md"), "st_birthtime") or os.name == "nt":
+        later = own_files(activity, started=now + timedelta(hours=1), last_run=now, elsewhere=set())
+        assert later == []

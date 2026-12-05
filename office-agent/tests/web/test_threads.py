@@ -376,7 +376,7 @@ def test_delete_thread_endpoint_removes_checkpoints_and_tasks_sidecar_lg(
         assert [wake.thread_id for wake in wakes.list_pending()] == ["other"]
 
         assert response.status_code == 200
-        assert response.json() == {"deleted": "t_del1"}
+        assert response.json() == {"deleted": "t_del1", "trashed": []}
         assert not (tmp_path / "state" / "t_del1.tasks.json").exists()
         thread_ids = {t["thread_id"] for t in client.get("/api/threads").json()}
         assert "t_del1" not in thread_ids

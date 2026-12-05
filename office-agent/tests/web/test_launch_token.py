@@ -229,6 +229,7 @@ AUDITED_READ_ONLY_GETS = {
     "/api/threads",
     "/api/threads/status",
     "/api/threads/{thread_id}/activity",
+    "/api/threads/{thread_id}/own-files",
     "/api/threads/{thread_id}/background-tasks",
     "/api/threads/{thread_id}/export",
     "/api/threads/{thread_id}/failed-turns",

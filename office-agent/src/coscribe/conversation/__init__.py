@@ -22,12 +22,12 @@ from .board_undo import (
     steps_left,
     undo_board_edit,
 )
+from .chat_files import ChatFiles
 from .connector_offer import OfferLog, connected_note
 from .dashboard import DashboardDataError, is_dashboard, read_dashboard_data, render_dashboard
 from .design_canvas import (
     CanvasError,
     canvas_folder,
-    canvas_of_page,
     in_scheme,
     is_canvas,
     place_on_canvas,
@@ -57,6 +57,7 @@ __all__ = [
     "rename_file",
     "trash_file",
     "describe_artifact",
+    "ChatFiles",
     "BoardEditError",
     "BoardElementChanged",
     "NothingToUndo",
@@ -70,7 +71,6 @@ __all__ = [
     "remember_board_edit",
     "CanvasError",
     "canvas_folder",
-    "canvas_of_page",
     "in_scheme",
     "is_canvas",
     "place_on_canvas",
