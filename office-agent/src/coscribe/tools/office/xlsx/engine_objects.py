@@ -1,4 +1,4 @@
-"""`modify_xlsx`'s operations executed with openpyxl: sheets, rows and columns, charts,
+"""`EditSpreadsheet`'s operations executed with openpyxl: sheets, rows and columns, charts,
 conditional formats, validations, print setup and names."""
 
 from __future__ import annotations

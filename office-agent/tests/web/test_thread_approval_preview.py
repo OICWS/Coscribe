@@ -209,7 +209,7 @@ def test_approval_preview_covers_write_xlsx_cells(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The approval preview's dispatch covers xlsx too, through SpreadsheetToolkit's
-    write_xlsx_cells, dry-run on a copy of the existing workbook. Scenario: bolding and
+    WriteCells, dry-run on a copy of the existing workbook. Scenario: bolding and
     red-colouring a budget overage cell in an existing sheet."""
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
@@ -224,7 +224,7 @@ def test_approval_preview_covers_write_xlsx_cells(
 
     call = _tool_call(
         "call_1",
-        "write_xlsx_cells",
+        "WriteCells",
         {
             "path": "budget.xlsx",
             "blocks": [
@@ -249,7 +249,7 @@ def test_approval_preview_covers_write_xlsx_cells(
 
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
-            assert approval["tool_name"] == "write_xlsx_cells"
+            assert approval["tool_name"] == "WriteCells"
             before_name = approval["before_preview"]
             after_name = approval["after_preview"]
             assert before_name is not None

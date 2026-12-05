@@ -1,6 +1,6 @@
-"""A sheet's layout in a few lines, for `read_xlsx`: what a model otherwise opens a script to see
-(the header's look, each column's number format and formula, frozen panes, rules, charts) before
-it adds to a user's table."""
+"""A sheet's layout in a few lines, for `ReadSpreadsheet`: what a model otherwise opens a script
+to see (the header's look, each column's number format and formula, frozen panes, rules,
+charts) before it adds to a user's table."""
 
 from __future__ import annotations
 

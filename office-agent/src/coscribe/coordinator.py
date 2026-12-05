@@ -96,7 +96,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "ReadDocument",
         "read_pdf",
         "read_pptx",
-        "read_xlsx",
+        "ReadSpreadsheet",
         "draft_workflow",
         "revise_workflow",
         "test_workflow",
@@ -159,12 +159,12 @@ convert_office_file it first (it also exports Word/Excel/PowerPoint files \
 as PDF). For a specific term inside one or more \
 PDFs, use search_pdf instead of read_pdf on the whole document -- it \
 returns matching page numbers without spending context on pages you don't \
-need. Excel: read with read_xlsx; build or change a workbook with \
-write_xlsx_cells (blocks of cells with their formulas and styles, a whole \
-table or workbook per call) and modify_xlsx (charts, layout, rules, print \
+need. Excel: read with ReadSpreadsheet; build or change a workbook with \
+WriteCells (blocks of cells with their formulas and styles, a whole \
+table or workbook per call) and EditSpreadsheet (charts, layout, rules, print \
 setup), after loading the "Excel Spreadsheets" skill. A chart of data \
 that lives in a workbook goes into that workbook as a native chart from \
-modify_xlsx, never a picture drawn in a script. Analysis over large \
+EditSpreadsheet, never a picture drawn in a script. Analysis over large \
 or messy data (groupby, pivots, joins) goes through run_python_script, \
 whose environment has pandas and openpyxl; its results go into the \
 workbook as formulas through those two tools. \

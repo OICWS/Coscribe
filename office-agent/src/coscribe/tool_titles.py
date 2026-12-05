@@ -1,7 +1,7 @@
 """The name a person reads for each built-in tool, kept apart from the id the model calls.
 
-The id (`read_xlsx`) stays fixed: providers cache the tool list, and saved workflows, approval
-rules and plugins name tools by it. The title ("ReadSpreadsheet") is what the workflow editor,
+Providers cache the tool list, and saved workflows, approval rules and plugins name tools by
+their id (`read_pdf`). The title ("ReadPdf") is what the workflow editor,
 the task panel and the permission pages show (`/api/tools`, and the UI's generated copy), and
 what a tool exported to another agent carries as its MCP `title`, so the app and a plugin built
 on the same engine name a tool alike.
@@ -52,10 +52,10 @@ TOOL_TITLES: dict[str, str] = {
     "AcceptTrackedChanges": "AcceptTrackedChanges",
     "RejectTrackedChanges": "RejectTrackedChanges",
     # Excel
-    "read_xlsx": "ReadSpreadsheet",
-    "write_xlsx_cells": "WriteCells",
-    "modify_xlsx": "EditSpreadsheet",
-    "recalc_xlsx": "RecalculateSpreadsheet",
+    "ReadSpreadsheet": "ReadSpreadsheet",
+    "WriteCells": "WriteCells",
+    "EditSpreadsheet": "EditSpreadsheet",
+    "RecalculateSpreadsheet": "RecalculateSpreadsheet",
     # PDF
     "read_pdf": "ReadPdf",
     "search_pdf": "SearchPdf",
@@ -226,6 +226,10 @@ RENAMED: dict[str, str] = {
     "edit_docx_review": "EditDocumentReview",
     "accept_docx_tracked_changes": "AcceptTrackedChanges",
     "reject_docx_tracked_changes": "RejectTrackedChanges",
+    "read_xlsx": "ReadSpreadsheet",
+    "write_xlsx_cells": "WriteCells",
+    "modify_xlsx": "EditSpreadsheet",
+    "recalc_xlsx": "RecalculateSpreadsheet",
 }
 
 

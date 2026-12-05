@@ -179,7 +179,7 @@ def test_all_tool_schemas_are_gemini_compatible(tmp_path: Path) -> None:
     """Every parameter of every built-in tool keeps a schema type once converted for Gemini.
 
     Gemini's strict OpenAPI-subset validation rejects a parameter with no type with a 400
-    INVALID_ARGUMENT (hit for real with an unwrapped `X | None` on read_xlsx's `sheet`)."""
+    INVALID_ARGUMENT (hit for real with an unwrapped `X | None` on ReadSpreadsheet's `sheet`)."""
     # The conversion langchain-google-genai applies to the tools it sends (private, but it is
     # the code whose output Gemini validates).
     from langchain_google_genai._function_utils import convert_to_genai_function_declarations

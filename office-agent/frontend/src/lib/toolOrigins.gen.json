@@ -8,6 +8,7 @@
   "Edit": "edit_file",
   "EditDocumentReview": "edit_docx_review",
   "EditDocumentStructure": "edit_docx_structure",
+  "EditSpreadsheet": "modify_xlsx",
   "EmbedDocumentFile": "embed_docx_file",
   "FileInfo": "get_file_info",
   "Glob": "list_files",
@@ -18,8 +19,11 @@
   "Read": "read_file",
   "ReadDocument": "read_docx",
   "ReadDocumentReview": "read_docx_review",
+  "ReadSpreadsheet": "read_xlsx",
+  "RecalculateSpreadsheet": "recalc_xlsx",
   "RejectTrackedChanges": "reject_docx_tracked_changes",
   "ReplaceDocumentText": "replace_docx_text",
   "Write": "write_file",
+  "WriteCells": "write_xlsx_cells",
   "WriteDocument": "write_docx"
 }

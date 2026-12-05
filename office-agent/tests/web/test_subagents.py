@@ -87,7 +87,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     the tools with category=="documents" and requires_approval==False,
     plus the read-only file tools (a reviewer that can't list the folder
     guesses file names and "reviews" files that don't exist) --
-    ReadDocument/read_pdf/search_documents/search_pdf/read_xlsx/read_pptx/render_pptx_preview/
+    ReadDocument/read_pdf/search_documents/search_pdf/ReadSpreadsheet/read_pptx/render_pptx_preview/
     list_pptx_shapes/list_pptx_shape_types/list_pptx_transition_types/
     list_pptx_animation_types/list_pptx_icons/read_pptx_design/read_pptx_theme_colors/
     read_pptx_xml/check_pptx_delivery/measure_picture today. This is the contract that
@@ -117,6 +117,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "Read",
         "ReadDocument",
         "ReadDocumentReview",
+        "ReadSpreadsheet",
         "check_pptx_delivery",
         "list_pptx_animation_types",
         "list_pptx_icons",
@@ -129,7 +130,6 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "read_pptx_design",
         "read_pptx_theme_colors",
         "read_pptx_xml",
-        "read_xlsx",
         "render_pptx_preview",
         "search_documents",
         "search_pdf",

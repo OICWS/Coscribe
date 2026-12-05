@@ -1,6 +1,6 @@
-write_xlsx_cells
+WriteCells
 found through search_tools
 WRITE_LOCAL | documents
 parameters: blocks:array, overwrite?:boolean, path:string, styles?:object|null
 parameter schema: 576 chars, sha256 79999f3d9a
-description: 2046 chars, sha256 1351337f25
+description: 2045 chars, sha256 e160d2bd8e

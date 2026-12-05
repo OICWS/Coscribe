@@ -144,8 +144,8 @@ def _build_entry(tool: Callable[..., Any] | BaseTool) -> _ToolEntry:
 
 def _score(entry: _ToolEntry, query_tokens: Sequence[str], query_lower: str) -> float:
     # Presence, not counts: a long description that repeats "pptx" or
-    # "cells" ten times isn't ten times more relevant, and counting ranked
-    # edit_pptx_xml above recalc_xlsx for "edit xlsx cells format".
+    # "cells" ten times isn't ten times more relevant, and counting ranked edit_pptx_xml
+    # above recalc_xlsx (RecalculateSpreadsheet's old id) for "edit xlsx cells format".
     score = 0.0
     if query_lower and query_lower in entry.name.lower():
         score += _NAME_SUBSTRING_BONUS

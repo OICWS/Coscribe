@@ -19,7 +19,7 @@ const call = (id: string, toolName: string, extra: Partial<Tool> = {}): LogItem 
 const items: LogItem[] = [
   user,
   say("a1", "I'll read the sheet first."),
-  call("t1", "read_xlsx", { result: "ok" }),
+  call("t1", "ReadSpreadsheet", { result: "ok" }),
   say("a2", "Now I'll fix the totals."),
   call("t2", "run_python_script", { result: "ok" }),
   say("a3", "Done: the totals add up now."),
@@ -53,13 +53,13 @@ describe("simpleEntries", () => {
 
   it("keeps the cards the person answers", () => {
     const question: LogItem = { id: "q1", kind: "question", questions: [], status: "answered", answers: [] };
-    expect(entriesOf([user, call("t1", "read_xlsx", { result: "ok" }), question], false).map((entry) => entry.id)).toEqual(["u", "q1"]);
+    expect(entriesOf([user, call("t1", "ReadSpreadsheet", { result: "ok" }), question], false).map((entry) => entry.id)).toEqual(["u", "q1"]);
   });
 });
 
 describe("currentActivity", () => {
   it("names the running call's kind of work without its object", () => {
-    expect(currentActivity([user, call("t1", "read_xlsx")], new Set())).toBe("Reading");
+    expect(currentActivity([user, call("t1", "ReadSpreadsheet")], new Set())).toBe("Reading");
     expect(currentActivity([user, call("t1", "run_code_command")], new Set())).toBe("Running commands");
   });
 
@@ -69,7 +69,7 @@ describe("currentActivity", () => {
   });
 
   it("is Thinking between calls, and Working for a call of no listed kind", () => {
-    expect(currentActivity([user, call("t1", "read_xlsx", { result: "ok" })], new Set())).toBe("Thinking");
+    expect(currentActivity([user, call("t1", "ReadSpreadsheet", { result: "ok" })], new Set())).toBe("Thinking");
     expect(currentActivity([user, call("t1", "save_memory")], new Set())).toBe("Working");
   });
 });

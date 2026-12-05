@@ -1,6 +1,6 @@
 ---
 name: Excel Spreadsheets
-description: How to build or change an Excel workbook with write_xlsx_cells and modify_xlsx - layout, formulas, styles, charts, and checking the result. Load before writing a workbook.
+description: How to build or change an Excel workbook with WriteCells and EditSpreadsheet - layout, formulas, styles, charts, and checking the result. Load before writing a workbook.
 ---
 ## Plan the workbook, then write it whole
 
@@ -11,14 +11,14 @@ where the inputs are and where the results go.
 - A model puts every assumption in one labelled block, one per cell with its unit, and the
   calculation below or beside it, one period per column.
 
-Then write it with `write_xlsx_cells`, the whole table or the whole workbook in one call:
+Then write it with `WriteCells`, the whole table or the whole workbook in one call:
 - one block per table;
 - the header styled through `row_styles`;
 - number formats through `col_styles`;
 - the styles named once in `styles`.
 
 Add charts, freeze panes, column widths, conditional formats and print setup with **one**
-`modify_xlsx` call. Two or three calls make a good workbook; twenty small ones make a worse
+`EditSpreadsheet` call. Two or three calls make a good workbook; twenty small ones make a worse
 one.
 
 For a large input (hundreds of rows), give the block `"from_csv": "明细.csv"` instead of
@@ -49,7 +49,7 @@ refuses.
   sheet in green (`008000`).
 - **Charts**: a chart where a trend or a comparison is the point, with a title, anchored
   beside its table (two columns right of it), never over cells that hold data.
-  - A chart in a workbook is always a native one, from `modify_xlsx`'s `chart` op, so the
+  - A chart in a workbook is always a native one, from `EditSpreadsheet`'s `chart` op, so the
     person can edit it and it follows the data. It is never a picture drawn in a script and
     inserted, and never a chart a script writes with openpyxl.
   - Its source is the table the person sees, such as each question's own rows for a chart per
@@ -86,11 +86,11 @@ refuses.
     `labels` name each slice and give its percent, so it needs no legend.
   - Fonts and sizes the request names for the chart's text go in `font`, such as
     `{"size": 9, "latin": "Times New Roman", "east_asian": "宋体"}`.
-  - Many charts go in the same single `modify_xlsx` call.
+  - Many charts go in the same single `EditSpreadsheet` call.
   - To redo a chart, run the `chart` op again with the same `at`: it replaces the chart there.
     `delete_chart` removes one (every chart on the sheet without `at`). A script that loads the
     workbook with openpyxl to move or clear charts loses their labels and fonts.
-- **Ticking items off** ("勾选", a box to click beside each item): `modify_xlsx`'s
+- **Ticking items off** ("勾选", a box to click beside each item): `EditSpreadsheet`'s
   `checkboxes` op puts a real check box in each cell with text and links each to a cell that
   holds TRUE or FALSE, so formulas can read what is ticked. Put the link cells in a column out
   of the way (a column right of the table, which can be hidden), never a "□" typed into the
@@ -106,7 +106,7 @@ refuses.
 
 ## Changing a user's workbook
 
-- **Read it first** (`read_xlsx`): its `Layout:` lines name the header's look, each
+- **Read it first** (`ReadSpreadsheet`): its `Layout:` lines name the header's look, each
   column's number format and formula, frozen panes, rules and charts. No script is needed to
   inspect it.
 - **Match its look**:
