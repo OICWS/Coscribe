@@ -206,22 +206,48 @@ def test_text_no_page_draws_is_reported_not_invented(tmp_path: Path):
     ]
 
 
-def test_an_insert_that_leaves_the_labels_out_of_order_says_how_to_renumber(tmp_path: Path):
+def test_pages_that_went_in_renumber_the_labels_unless_the_op_keeps_them(tmp_path: Path):
     _book(tmp_path / "book.pdf", 3)
     _cover(tmp_path / "toc.pdf", "Contents")
     tools = _tools(tmp_path)
     insert = {"op": "insert", "from": "toc.pdf", "at": 2}
 
-    told = tools["EditPdf"](path="book.pdf", ops=[insert], save_as="a.pdf")
-    renumbered = tools["EditPdf"](
-        path="book.pdf", ops=[insert, {"op": "running_text", "text": "Page {n}"}], save_as="b.pdf"
+    renumbered = tools["EditPdf"](path="book.pdf", ops=[insert], save_as="a.pdf")
+    kept = tools["EditPdf"](path="book.pdf", ops=[{**insert, "renumber": False}], save_as="b.pdf")
+
+    def footers(name: str) -> list[list[str]]:
+        return [[t for t, _, y in page if y < 100] for page in _lines(tmp_path / name)]
+
+    assert footers("a.pdf") == [["Page 1"], ["Page 2"], ["Page 3"], ["Page 4"]]
+    assert renumbered["running_text"][0]["changed"] == [3, 4]
+    assert footers("b.pdf") == [["Page 1"], [], ["Page 2"], ["Page 3"]]
+    assert "running_text" not in kept and "note" not in renumbered
+
+
+def _contents(path: Path, numbers: list[int]) -> None:
+    sheet = canvas.Canvas(str(path), pagesize=(595, 842))
+    for line, number in enumerate(numbers):
+        sheet.drawString(60, 700 - 20 * line, f"Chapter {number} .......... {number}")
+    sheet.showPage()
+    sheet.save()
+
+
+def test_a_contents_page_still_listing_the_old_numbers_is_named(tmp_path: Path):
+    _book(tmp_path / "book.pdf", 4)
+    _contents(tmp_path / "old.pdf", [2, 3, 4])
+    _contents(tmp_path / "new.pdf", [3, 4, 5])
+    tools = _tools(tmp_path)
+
+    stale = tools["EditPdf"](
+        path="book.pdf", ops=[{"op": "insert", "from": "old.pdf", "at": 2}], save_as="a.pdf"
     )
-    unmoved = tools["EditPdf"](
-        path="book.pdf", ops=[{"op": "properties", "title": "Guide"}], save_as="c.pdf"
+    fresh = tools["EditPdf"](
+        path="book.pdf", ops=[{"op": "insert", "from": "new.pdf", "at": 2}], save_as="b.pdf"
     )
 
-    assert '{"op": "running_text", "text": "Page {n}"}' in told["note"]
-    assert "note" not in renumbered and "note" not in unmoved
+    assert "Page 2, which went in, lists entries at page 2" in stale["note"]
+    assert "1 later" in stale["note"]
+    assert "note" not in fresh
 
 
 def _raw_pages(path: Path, streams: list[bytes], indirect_fonts: bool = False) -> None:

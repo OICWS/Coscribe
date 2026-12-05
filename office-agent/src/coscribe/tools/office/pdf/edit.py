@@ -17,6 +17,7 @@ _PROPERTIES = {
     "keywords": "/Keywords",
 }
 _HEX = rb"<([0-9A-Fa-f]*)>"
+_ENTRY = re.compile(r"\D\s*(\d{1,4})\s*$")
 
 
 def page_numbers(spec: Any, count: int) -> list[int]:
@@ -164,15 +165,27 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
     return rest[: to - 1] + moving + rest[to - 1 :]
 
 
-def _renumber_note(label: str) -> str:
-    return (
-        f'Pages draw their numbers as "{label}", and pages went in, out or moved, so those '
-        "numbers no longer match where the pages are. Add "
-        f'{{"op": "running_text", "text": "{label}"}} to renumber them; a page put in gets '
-        "the label too. A contents page lists the numbers the pages show after that, "
-        "whatever numbers a sample picture of its style shows. Leave the numbers as they "
-        "are only if the person asked for that."
-    )
+def _stale_contents(writer: Any, order: list[Any], before: set[int]) -> str:
+    """A note when a page that went in lists entries at its own number or earlier: a contents
+    page whose numbers were taken from the pages before it was put in."""
+    from pypdf.errors import PyPdfError
+
+    put_in = [i + 1 for i, page in enumerate(order) if id(page) not in before]
+    for at in put_in:
+        try:
+            text = writer.pages[at - 1].extract_text() or ""
+        except (PyPdfError, ValueError, KeyError, TypeError):
+            continue
+        numbers = [int(m.group(1)) for m in map(_ENTRY.search, text.splitlines()) if m]
+        if len(numbers) >= 3 and min(numbers) <= at:
+            later = sum(1 for i in put_in if i <= at)
+            return (
+                f"Page {at}, which went in, lists entries at page {min(numbers)}, which is that "
+                "page or one before it: its numbers look like the ones from before it went in. "
+                f"Every page after it is now {later} later. Build it again with the numbers the "
+                "pages show now and put it in place of this one."
+            )
+    return ""
 
 
 def apply_edits(
@@ -180,11 +193,13 @@ def apply_edits(
 ) -> dict[str, Any]:
     """`ops` in order on `source`, saved to `target` with the source's own document properties."""
     from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NullObject
 
     writer = PdfWriter(clone_from=PdfReader(str(source)))
     order: list[Any] = list(writer.pages)
     before = [id(page) for page in order]
-    moves = any(op.get("op") in ("insert", "delete", "move") for op in ops)
+    page_ops = [op for op in ops if op.get("op") in ("insert", "delete", "move")]
+    moves = bool(page_ops) and all(op.get("renumber", True) is not False for op in page_ops)
     renumbered = any(
         "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
     )
@@ -215,6 +230,8 @@ def apply_edits(
         writer.remove_page(i)
     for page in order:
         writer.add_page(page)
+    # Read before a label is copied onto a page that went in, which would read as an entry.
+    note = _stale_contents(writer, order, set(before)) if page_ops else ""
     texts = []
     for index, op in running:
         try:
@@ -224,15 +241,19 @@ def apply_edits(
             )
         except ValueError as exc:
             raise ValueError(f"ops[{index}] (running_text): {exc}") from None
-    moved = label is not None and [id(page) for page in order] != before[: len(order)]
-    note = _renumber_note(label) if moved and label else ""
+    if label and [id(page) for page in order] != before[: len(order)]:
+        texts.insert(0, apply_running_text(writer, list(range(len(order))), label, 1))
     repaired = repair_text(writer)
     with target.open("wb") as handle:
         writer.write(handle)
     info: dict[str, Any] = dict(writer.metadata or {})
     return {
         "pages": len(order),
-        "properties": {k: str(info[v]) for k, v in _PROPERTIES.items() if info.get(v)},
+        "properties": {
+            k: str(info[v])
+            for k, v in _PROPERTIES.items()
+            if info.get(v) and not isinstance(info[v], NullObject)
+        },
         "fonts_whose_text_was_repaired": repaired,
         **({"running_text": texts} if texts else {}),
         **({"note": note} if note else {}),

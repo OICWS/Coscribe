@@ -199,9 +199,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
-  - PDF page labels: `EditPdf` renumbers them and copies the header onto an inserted page; on
-    017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
-    DSML markup into a `use_tool` name (`docs/log/2026-11-30-pdf-running-text.md`).
+  - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
+    contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
+    on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
   - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
