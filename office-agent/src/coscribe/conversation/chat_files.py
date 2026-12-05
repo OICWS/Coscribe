@@ -14,9 +14,10 @@ import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from ..runtime import ToolMetadata
-from ..thread_paths import InvalidThreadId, thread_file
+from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import WorkspaceScope
 from .activity import summarize_activity
 from .artifacts import ArtifactRegistry
@@ -36,10 +37,11 @@ class MadeFiles:
     """One conversation's record: per file it created or was given, its size and time then."""
 
     def __init__(self, state_dir: str | Path, thread_id: str) -> None:
-        # `thread_file` already refuses a name outside the folder; the check is repeated here in
-        # the normalized-prefix form that code scanning recognizes.
+        # The name as `thread_file` would make it, with the containment check in the
+        # normalized-prefix form that code scanning recognizes.
+        validate_thread_id(thread_id)
         root = os.path.normpath(os.path.abspath(state_dir))
-        full = os.path.normpath(str(thread_file(root, thread_id, ".made.json", quoted=True)))
+        full = os.path.normpath(os.path.join(root, quote(thread_id, safe="") + ".made.json"))
         if not full.startswith(root + os.sep):
             raise InvalidThreadId("Conversation file is outside its state directory")
         self._path = Path(full)
