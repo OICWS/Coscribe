@@ -145,11 +145,10 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `Wait`, `WaitUntil` and the rest), and the task, question, memory and conversation tools
   (`TaskCreate`, `AskUserQuestion`, `ExitPlanMode`, `Remember`, `React`, `ListConversations` and
   the rest), and the skill, connector and deferral tools (`Skill`, `ReadSkillFile`, `ToolSearch`,
-  `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`). Next for #1207: rename the
-  scheduled task and workflow tools, the last family (a tool's kind is
-  read from its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED`
-  rows);
-  permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`), and the scheduled task and
+  workflow tools (`CreateScheduledTask`, `ListScheduledTasks`, `DraftWorkflow`, `TestWorkflow` and
+  the rest), so every built-in tool now has its PascalCase id (a tool's kind is still read from
+  its original snake_case id, `original_tool_id`). Next for #1207: permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one

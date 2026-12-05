@@ -167,3 +167,16 @@ def test_editing_a_saved_task_asks_the_user_with_the_whole_task_lg(
     assert draft["prompt"] == "Summarize the news."
     unchanged = store.load(task.trigger_id)
     assert unchanged is not None and unchanged.schedule.at == "09:00"
+
+
+def test_a_draft_saved_under_the_old_id_is_still_found() -> None:
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from coscribe.conversation.workflow_drafting import _draft_from
+
+    draft = {"status": "drafted", "draft_id": "d1", "workflow": {"name": "Weekly"}}
+    saved = ToolMessage(content=json.dumps(draft), tool_call_id="c1", name="draft_workflow")
+
+    assert _draft_from([saved], "d1") == draft

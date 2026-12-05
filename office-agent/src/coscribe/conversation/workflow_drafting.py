@@ -28,6 +28,7 @@ from ..runtime_lg import (
     tool_name,
 )
 from ..runtime_lg import extract_text as _extract_text
+from ..tool_titles import current_tool_name
 from ..tools import (
     BROWSER_HOST,
     ScheduledTrigger,
@@ -63,7 +64,8 @@ def _draft_from(messages: list[Any], draft_id: str) -> dict[str, Any]:
     """The draft `draft_id` as its tool result reported it, or {} -- the
     conversation itself is where drafts live, so one survives a restart."""
     for message in reversed(messages):
-        if not isinstance(message, ToolMessage) or message.name not in {
+        # A conversation saved before the rename (decision 0063) still holds the old ids.
+        if not isinstance(message, ToolMessage) or current_tool_name(message.name or "") not in {
             "DraftWorkflow",
             "ReviseWorkflow",
         }:
