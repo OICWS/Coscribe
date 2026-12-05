@@ -29,25 +29,30 @@ class MadeFiles:
         self._scripts = frozenset(script_tools)
         self._on_write = on_write
 
-    def before(self, request: Any) -> tuple[str, Path | None, bool]:
-        """The call's tool, the file it writes and whether that file is there now."""
+    def before(self, request: Any) -> tuple[str, Path | None, tuple[int, int] | None]:
+        """The call's tool, the file its `path` names and that file's state now (None: absent)."""
         call = request.tool_call
         name, args = unwrap_use_tool_call(call["name"], call["args"])
         given = args.get("path")
         if name not in self._writes or not isinstance(given, str):
-            return name, None, False
+            return name, None, None
         try:
             target = self._resolve(given)
         except (OSError, ValueError, PermissionError):
-            return name, None, False
-        return name, target, target.exists()
+            return name, None, None
+        return name, target, _state(target)
 
-    def after(self, before: tuple[str, Path | None, bool] | None, result: Any) -> None:
+    def after(
+        self, before: tuple[str, Path | None, tuple[int, int] | None] | None, result: Any
+    ) -> None:
         if before is None or getattr(result, "status", None) == "error":
             return
-        name, target, existed = before
-        if target is not None:
-            self._on_write(target, not existed)
+        name, target, was = before
+        # Some write tools only read the file `path` names (a conversion writes elsewhere): one
+        # the call left as it was is not told.
+        now = _state(target) if target is not None else None
+        if target is not None and now is not None and now != was:
+            self._on_write(target, was is None)
         if name in self._scripts:
             for path, created in _script_writes(getattr(result, "content", None)):
                 try:
@@ -66,3 +71,11 @@ def _script_writes(content: Any) -> list[tuple[str, bool]]:
     created = result.get("files_created")
     made = set(created) if isinstance(created, list) else set()
     return [(p, p in made) for p in result["files_written"] if isinstance(p, str)]
+
+
+def _state(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size

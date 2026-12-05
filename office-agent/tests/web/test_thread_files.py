@@ -240,9 +240,12 @@ def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
     call("run_python_script", {}, json.dumps(script))
 
     assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md", "made.xlsx"}
+    # A write tool whose `path` it only reads (a conversion) does not refresh the record.
+    (tmp_path / "made.xlsx").write_text("edited", encoding="utf-8")
+    call("Write", {"path": "made.xlsx"})
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md"}
     # A later write by the conversation keeps the record up to date; anyone else's does not.
     call("Write", {"path": "mine.md"}, effect="mine.md")
-    (tmp_path / "made.xlsx").write_text("edited by the person", encoding="utf-8")
     assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md"}
 
 
