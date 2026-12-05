@@ -52,6 +52,19 @@ def test_pages_go_in_out_and_move_and_the_files_properties_stay(tmp_path: Path):
     assert report["properties"] == {"title": "Guide", "author": "Team", "subject": "Unit plan"}
 
 
+def test_properties_the_file_leaves_null_are_not_reported_as_text(tmp_path: Path):
+    _pdf(tmp_path / "book.pdf", ["p1", "p2"], title="Guide", author="Team")
+    data = (tmp_path / "book.pdf").read_bytes()
+    # Same length, so the file's cross-reference offsets still hold.
+    for value in (b"(Guide)", b"(Team)", b"(unspecified)"):
+        data = data.replace(value, b"null".ljust(len(value)))
+    (tmp_path / "book.pdf").write_bytes(data)
+
+    report = _tools(tmp_path)["EditPdf"](path="book.pdf", ops=[{"op": "delete", "pages": "1"}])
+
+    assert report["properties"] == {}
+
+
 def test_a_wrong_page_or_an_empty_result_is_refused_and_the_file_stays(tmp_path: Path):
     _pdf(tmp_path / "book.pdf", ["p1", "p2"])
     tools = _tools(tmp_path)

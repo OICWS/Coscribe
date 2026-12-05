@@ -75,7 +75,10 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
               page draws, such as a header or the page-number label as the file spells it
               ("第 {n} 页"): a page without it (one put in) gets the nearest page's copy, same
               place, font and colour, and {n} becomes each page's number (page 1 shows
-              "first"). Runs after the page changes; use it whenever pages went in or out.
+              "first"). Runs after the page changes.
+        When pages go in, out or move and the pages draw their own numbers, those numbers are
+        set to where the pages now are, and a page put in gets the label too; "renumber": false
+        on the insert, delete or move keeps the old numbers, only when the person asked for that.
 
         Saving also repairs Chinese text that a PDF maker mapped to radicals (⽬ for 目), so the
         text copies and searches as it reads.
