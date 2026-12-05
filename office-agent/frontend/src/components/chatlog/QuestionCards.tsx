@@ -4,7 +4,7 @@ import type { LogItem } from "../../state/reducer";
 import { QuestionCardView } from "../QuestionCard";
 import { QuestionActionsContext, QuestionCardStates, type QuestionActions } from "./contexts";
 
-/** An ask_user_question call's card; nothing until its call has returned. */
+/** An AskUserQuestion call's card; nothing until its call has returned. */
 export function AskCard({ item }: { item: Extract<LogItem, { kind: "tool" }> }) {
   const state = useContext(QuestionCardStates).get(item.id);
   const actions = useContext(QuestionActionsContext);
@@ -23,7 +23,7 @@ export function PendingQuestionCard({ item }: { item: Extract<LogItem, { kind: "
   return <QuestionCardView questions={item.questions} state={state} onAnswer={(answers) => actions?.answerPending(item.id, answers)} />;
 }
 
-/** A click on an ask_user_question card is sent as the person's message; remember's answer goes to
+/** A click on an AskUserQuestion card is sent as the person's message; Remember's answer goes to
  * the turn waiting on it. */
 export function questionActions(send: (text: string) => void, answerPending: (id: string, answers: CardAnswers) => void): QuestionActions {
   return { answer: (questions, answers) => send(answerMessage(questions, answers)), answerPending };

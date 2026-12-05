@@ -133,7 +133,7 @@ describe("history and older messages", () => {
     expect(run(stateWith(), { type: "history", entries: [], has_older: false }).olderStatus).toBe("none");
   });
 
-  it("restores a plan from exit_plan_mode with the answer the user gave", () => {
+  it("restores a plan from ExitPlanMode with the answer the user gave", () => {
     const planEntry = (result: string): HistoryEntry => ({
       kind: "tool",
       tool_name: "ExitPlanMode",

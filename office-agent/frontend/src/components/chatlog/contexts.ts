@@ -42,10 +42,10 @@ export function openMentioned(view: (path: string) => boolean, threadId: string,
   if (!view(path)) void openThreadFile(threadId, path, false);
 }
 
-/** Every ask_user_question card's state in this conversation, by its call's id. */
+/** Every AskUserQuestion card's state in this conversation, by its call's id. */
 export const QuestionCardStates = createContext<ReadonlyMap<string, CardState>>(new Map());
 
-/** Answering a card: an ask_user_question card's click goes out as the person's message; a
+/** Answering a card: an AskUserQuestion card's click goes out as the person's message; a
  * remember card's answer goes to the turn waiting on it. null where nothing can be answered. */
 export interface QuestionActions {
   answer: (questions: QuestionSpec[], answers: CardAnswers) => void;

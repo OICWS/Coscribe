@@ -342,7 +342,7 @@ function str(args: ArgRecord, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** ask_user_question's first question; an older call asked one directly. */
+/** AskUserQuestion's first question; an older call asked one directly. */
 function firstQuestion(args: ArgRecord): string | undefined {
   const questions = args.questions;
   if (!Array.isArray(questions)) return str(args, "question");
