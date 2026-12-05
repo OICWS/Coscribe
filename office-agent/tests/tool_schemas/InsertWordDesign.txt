@@ -2,5 +2,5 @@ InsertWordDesign
 found through search_tools
 WRITE_LOCAL | documents
 parameters: fields?:object|null, gallery:string, name?:string, near_text?:string, path:string
-parameter schema: 886 chars, sha256 a960e6dce3
-description: 796 chars, sha256 70d0b1409e
+parameter schema: 1186 chars, sha256 b44eb633d8
+description: 808 chars, sha256 01d7a202b6

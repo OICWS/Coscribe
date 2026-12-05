@@ -346,9 +346,6 @@ class DocxToolkit(WorkspaceToolkit):
 
         if gallery not in _designs.GALLERIES:
             raise ValueError(f"gallery is one of {', '.join(_designs.GALLERIES)}, not {gallery!r}")
-        unknown = sorted(set(fields or {}) - set(_designs.FIELDS))
-        if unknown:
-            raise ValueError(f"fields takes {', '.join(_designs.FIELDS)}; not {', '.join(unknown)}")
         target = self._check_editable(path)
         if not _designs.word_installed():
             return {
@@ -362,11 +359,10 @@ class DocxToolkit(WorkspaceToolkit):
                 designs = _designs.list_designs(gallery, Path(scratch))
                 return {"gallery": gallery, "designs": designs}
             work = Path(scratch) / f"edit{target.suffix}"
-            document = Document(str(target))
-            for key, value in (fields or {}).items():
-                setattr(document.core_properties, key, value)
-            document.save(str(work))
-            _designs.insert_design(work, gallery, name, near_text)
+            work.write_bytes(target.read_bytes())
+            unfilled = _designs.insert_design(
+                work, gallery, name, near_text, dict(fields or {}), Path(scratch)
+            )
             write_atomically(target, work.read_bytes())
         edited = Document(str(target))
         section = edited.sections[0]
@@ -377,6 +373,7 @@ class DocxToolkit(WorkspaceToolkit):
             "path": self._scope.relative(target),
             "header": _story_text(section.header),
             "footer": _story_text(section.footer),
+            "fields_not_in_design": unfilled,
             "preview_path": preview_path,
             "preview_skipped_reason": preview_skipped_reason,
             "page_check": checked_pages(check, preview_skipped_reason),

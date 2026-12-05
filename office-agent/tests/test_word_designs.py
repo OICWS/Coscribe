@@ -36,10 +36,11 @@ class _FakeWord:
             Path(env["COSCRIBE_TARGET"]).write_text(json.dumps(self.designs), encoding="utf-8")
             return None
         copy = Path(env["COSCRIBE_SOURCE"])
+        fields = json.loads(env["COSCRIBE_FIELDS"])
         document = Document(str(copy))
-        self.runs[-1]["title_seen"] = document.core_properties.title
-        document.sections[0].footer.paragraphs[0].text = document.core_properties.title.upper()
+        document.sections[0].footer.paragraphs[0].text = fields["title"].upper()
         document.save(str(copy))
+        Path(env["COSCRIBE_TARGET"]).write_text(json.dumps(["title"]), encoding="utf-8")
         return None
 
 
@@ -75,18 +76,20 @@ def test_the_named_design_goes_into_a_copy_with_its_fields_then_replaces_the_fil
     word: _FakeWord, report: Path, tmp_path: Path
 ) -> None:
     result = DocxToolkit(tmp_path).insert_word_design(
-        "report.docx", "footer", "Ion (Light)'; Remove-Item x; '", {"title": "Quarterly Review"}
+        "report.docx",
+        "footer",
+        "Ion (Light)'; Remove-Item x; '",
+        {"title": "Quarterly Review", "School": "Contoso University"},
     )
 
     (run,) = word.runs
     assert Path(run["env"]["COSCRIBE_SOURCE"]) != report
-    assert run["title_seen"] == "Quarterly Review"
     assert run["env"]["COSCRIBE_PLACE"] == "footer-replace"
-    assert "Remove-Item" not in run["script"]
+    assert "Remove-Item" not in run["script"] and "Remove-Item" in run["env"]["COSCRIBE_NAME"]
+    assert "XMLMapping" in run["script"]
     assert result["inserted"] is True and result["footer"] == "QUARTERLY REVIEW"
-    edited = Document(str(report))
-    assert edited.paragraphs[0].text == "Alpha TARGET Omega."
-    assert edited.core_properties.title == "Quarterly Review"
+    assert result["fields_not_in_design"] == ["School"]
+    assert Document(str(report)).paragraphs[0].text == "Alpha TARGET Omega."
 
 
 def test_a_failed_insert_leaves_the_document_as_it_was(
@@ -113,21 +116,20 @@ def test_without_word_nothing_is_inserted_and_the_reply_says_so(
     assert report.read_bytes() == before
 
 
-@pytest.mark.parametrize(
-    ("gallery", "fields", "message"),
-    [("sidebar", None, "gallery is one of"), ("footer", {"company": "X"}, "fields takes")],
-)
-def test_an_unknown_gallery_or_field_is_refused(
-    word: _FakeWord, report: Path, tmp_path: Path, gallery: str, fields: Any, message: str
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        DocxToolkit(tmp_path).insert_word_design("report.docx", gallery, "Ion", fields)
+def test_an_unknown_gallery_is_refused(word: _FakeWord, report: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="gallery is one of"):
+        DocxToolkit(tmp_path).insert_word_design("report.docx", "sidebar", "Ion")
     assert word.runs == []
 
 
 @pytest.mark.parametrize(
     ("gallery", "place"),
-    [("watermark", "header-keep"), ("cover_page", "start"), ("text_box", "paragraph")],
+    [
+        ("watermark", "header-keep"),
+        ("cover_page", "start"),
+        ("text_box", "paragraph"),
+        ("page_number_here", "paragraph"),
+    ],
 )
 def test_each_gallery_goes_where_words_own_gallery_puts_it(
     word: _FakeWord, report: Path, tmp_path: Path, gallery: str, place: str

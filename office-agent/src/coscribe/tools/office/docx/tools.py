@@ -467,9 +467,9 @@ def _word_design_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         footer, cover page, page number, text box or watermark the person names ("a footer in
         the Ion (Light) layout", "page number with Accent Bar 1"). The design comes from the
         Microsoft Word installed on this computer, laid out as Word's Insert gallery does, with
-        its styles, theme colours and the content controls bound to the document's title and
-        author; a header built by hand is not that design. Without Word installed it inserts
-        nothing and says so: then build it by hand and tell the person.
+        its styles, theme colours and the fields (title, author, date...) it binds to the
+        document's properties; a header built by hand is not that design. Without Word
+        installed it inserts nothing and says so: then build it by hand and tell the person.
 
         Call it first with `name` empty to list the gallery's designs as this Word names them
         (a Chinese Word shows Chinese names), then again with the name that matches the request.
@@ -478,12 +478,15 @@ def _word_design_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         Args:
             path: the .docx file to edit, relative to the workspace root
             gallery: header, footer, cover_page, page_number_top, page_number_bottom,
-                page_number_margin, text_box or watermark
+                page_number_margin, page_number_here (in the body), text_box or watermark
             name: the design's name exactly as the listing gives it; empty lists the designs
-            fields: values for the design's bound fields, from title, subject, author,
-                keywords, category and comments (they become the document's properties)
-            near_text: for a text box, text of the paragraph it goes beside; empty puts it at
-                the start
+            fields: the text for the design's fields by their names in the request, such as
+                {"title": "...", "subtitle": "...", "author": "...", "company": "...",
+                "address": "...", "email": "...", "abstract": "...", "date": "2026-03-25"};
+                a field the design shows elsewhere too (a title) changes everywhere, and
+                `fields_not_in_design` lists the ones it has no place for
+            near_text: for a text box or a page number in the body, text of the paragraph it
+                goes at; empty puts it at the start
         """
         return toolkit.insert_word_design(
             path=path, gallery=gallery, name=name, fields=fields, near_text=near_text

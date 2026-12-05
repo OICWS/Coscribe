@@ -23,6 +23,7 @@ GALLERIES = {
     "page_number_top": 11,
     "page_number_bottom": 12,
     "page_number_margin": 13,
+    "page_number_here": 6,
     "text_box": 10,
     "watermark": 8,
 }
@@ -37,10 +38,9 @@ _PLACES = {
     "footer": "footer-replace",
     "page_number_bottom": "footer-replace",
     "cover_page": "start",
+    "page_number_here": "paragraph",
     "text_box": "paragraph",
 }
-# Content controls in the designs are bound to these core properties.
-FIELDS = ("title", "subject", "author", "keywords", "category", "comments")
 
 _FIND_TYPE = """
 $app.Templates.LoadBuildingBlocks()
@@ -50,7 +50,7 @@ foreach ($template in $app.Templates) {
   for ($c = 1; $c -le $type.Categories.Count; $c++) {
     $category = $type.Categories.Item($c)
     for ($i = 1; $i -le $category.BuildingBlocks.Count; $i++) {
-      $found += ,@($category.BuildingBlocks.Item($i), $category.Name, $template.Name)
+      $found += ,@($category.BuildingBlocks.Item($i), $category.Name)
     }
   }
 }
@@ -65,12 +65,55 @@ try {
     + _FIND_TYPE
     + """
   $rows = @($found | ForEach-Object {
-    [pscustomobject]@{ name = $_[0].Name; description = $_[0].Description; category = $_[1] }
+    [pscustomobject]@{ name = $_[0].Name; description = $_[0].Description }
   })
   $json = ConvertTo-Json -InputObject $rows -Compress
   [IO.File]::WriteAllText($env:COSCRIBE_TARGET, $json, (New-Object Text.UTF8Encoding $false))
   [Console]::Out.WriteLine('coscribe-saved'); [Console]::Out.Flush()
 } finally { if ($open -eq 0) { $app.Quit() } }
+"""
+)
+
+# A design's fields are content controls mapped to a document property part (core, extended or
+# the cover page's); the leaf of the mapping's XPath names the property the same in every
+# language, while a control's title is translated, so the title is only the fallback.
+_PROPERTY_OF = """
+$propertyOf = @{
+  title = 'title'; subtitle = 'subject'; subject = 'subject'; author = 'creator';
+  company = 'company'; manager = 'manager'; address = 'companyaddress';
+  email = 'companyemail'; phone = 'companyphone'; fax = 'companyfax'; abstract = 'abstract';
+  date = 'publishdate'; year = 'publishdate'; status = 'contentstatus'; category = 'category';
+  keywords = 'keywords'; comments = 'description'
+}
+"""
+
+_FILL_FIELDS = (
+    _PROPERTY_OF
+    + """
+$fields = @{}
+($env:COSCRIBE_FIELDS | ConvertFrom-Json).PSObject.Properties |
+  ForEach-Object { $fields[$_.Name.ToLower()] = [string]$_.Value }
+$filled = @{}
+foreach ($story in $doc.StoryRanges) {
+  $range = $story
+  while ($null -ne $range) {
+    foreach ($control in $range.ContentControls) {
+      $key = $null
+      if ($control.XMLMapping.IsMapped) {
+        $leaf = ($control.XMLMapping.XPath -split '/')[-1]
+        $leaf = ($leaf -replace '\\[\\d+\\]$', '' -replace '^.*:', '').ToLower()
+        foreach ($k in $fields.Keys) { if ($propertyOf[$k] -eq $leaf) { $key = $k } }
+      }
+      if ($null -eq $key) {
+        foreach ($k in $fields.Keys) { if ([string]$control.Title -ieq $k) { $key = $k } }
+      }
+      if ($null -ne $key) { $control.Range.Text = $fields[$key]; $filled[$key] = $true }
+    }
+    $range = $range.NextStoryRange
+  }
+}
+$json = ConvertTo-Json -InputObject @($filled.Keys) -Compress
+[IO.File]::WriteAllText($env:COSCRIBE_TARGET, $json, (New-Object Text.UTF8Encoding $false))
 """
 )
 
@@ -105,6 +148,9 @@ try {
       }
     }
     $null = $entry.Insert($where, $true)
+"""
+    + _FILL_FIELDS
+    + """
     $doc.Save()
   } finally { $doc.Close($false) }
   [Console]::Out.WriteLine('coscribe-saved'); [Console]::Out.Flush()
@@ -131,14 +177,23 @@ def list_designs(gallery: str, scratch: Path) -> list[dict[str, str]]:
     ]
 
 
-def insert_design(document: Path, gallery: str, name: str, near_text: str) -> None:
+def insert_design(
+    document: Path, gallery: str, name: str, near_text: str, fields: dict[str, str], scratch: Path
+) -> list[str]:
     """Inserts the design `name` of `gallery` into `document` (a copy the caller owns) where
-    Word's own gallery puts it, and saves it in place."""
+    Word's own gallery puts it, fills its `fields`, and saves it in place. Returns the fields no
+    content control of the document took."""
+    filled = scratch / "filled.json"
     env = {
         "COSCRIBE_GALLERY": str(GALLERIES[gallery]),
         "COSCRIBE_NAME": name,
         "COSCRIBE_PLACE": _PLACES[gallery],
         "COSCRIBE_NEAR": near_text,
         "COSCRIBE_SOURCE": str(document.resolve()),
+        "COSCRIBE_FIELDS": json.dumps(fields),
+        "COSCRIBE_TARGET": str(filled),
     }
     _office_com.run_job(WORD, _INSERT, env, TIMEOUT, f"insert the design {name!r}")
+    taken = json.loads(filled.read_text(encoding="utf-8-sig") or "[]") if filled.is_file() else []
+    taken_keys = {str(k).lower() for k in (taken if isinstance(taken, list) else [taken])}
+    return [key for key in fields if key.lower() not in taken_keys]
