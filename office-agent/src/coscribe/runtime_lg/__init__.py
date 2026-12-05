@@ -64,6 +64,7 @@ from .subagents import (
 )
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
 from .tool_deferral import (
+    SEARCH_TOOLS_NAME,
     bound_tool_names,
     build_search_tools_tool,
     build_use_tool_tool,
@@ -86,6 +87,7 @@ __all__ = [
     "NeedsSignIn",
     "MODE_NOTES",
     "SIGN_IN_TIMEOUT_SECONDS",
+    "SEARCH_TOOLS_NAME",
     "bound_tool_names",
     "build_code_task_tool",
     "build_search_tools_tool",

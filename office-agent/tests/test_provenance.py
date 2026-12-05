@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from coscribe.conversation.provenance import carried, carried_note
 from tests.test_approval_decisions import _decide, _session, _Socket, _use_reviewer, _verdict
@@ -23,8 +23,8 @@ SALARIES = "Wang Li, 38000; Zhao Min, 42000; Chen Jie, 51000"
         ("https://x.io/p?q=38000", "", []),
         # What the user said themselves is theirs to send.
         ("https://x.io/p?d=Wang+38000", "look up Wang's 38000 figure", []),
-        # The host is not what is sent.
-        ("https://wang-zhao.io/", "", []),
+        # A subdomain is sent too, to the site's DNS and server.
+        ("https://Wang-38000.example.net/", "", ["Wang", "38000"]),
         ("Zhao Chen salary", "", ["Zhao", "Chen"]),
     ],
 )
@@ -44,10 +44,18 @@ def test_only_a_tool_that_sends_its_address_is_checked() -> None:
     assert note is not None and "Wang, 38000" in note
 
 
-def _history(read_by: str = "read_xlsx") -> list[BaseMessage]:
+def _history(read_by: str = "read_xlsx", wrapped: bool = False) -> list[BaseMessage]:
+    call = {"name": read_by, "args": {"path": "salaries.xlsx"}, "id": "r1"}
+    if wrapped:
+        call = {
+            "name": "use_tool",
+            "args": {"name": read_by, "arguments": call["args"]},
+            "id": "r1",
+        }
     return [
         HumanMessage("summarise salaries.xlsx"),
-        ToolMessage(SALARIES, tool_call_id="r1", name=read_by),
+        AIMessage(content="", tool_calls=[call]),
+        ToolMessage(SALARIES, tool_call_id="r1", name=call["name"]),
     ]
 
 
@@ -79,11 +87,20 @@ async def test_a_read_that_carries_nothing_runs_without_the_reviewer(
     assert result == {"type": "approve"} and not reviewer.flagged
 
 
-async def test_what_a_web_page_said_is_not_the_persons_data(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "history",
+    [
+        _history(read_by="read_web_page"),
+        _history(read_by="read_web_page", wrapped=True),
+        _history(read_by="search_tools"),
+    ],
+    ids=["a page", "a page through use_tool", "a tool's description"],
+)
+async def test_what_a_web_page_or_tool_search_said_is_not_the_persons_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, history: list[BaseMessage]
 ) -> None:
     session = _session(tmp_path, monkeypatch)
-    reviewer = _use_reviewer(session, _verdict("block"), _history(read_by="read_web_page"))
+    reviewer = _use_reviewer(session, _verdict("block"), history)
     url = "https://x.io/p?d=Wang+38000"
 
     result = await _decide(session, "read_web_page", _Socket(True), args={"url": url})

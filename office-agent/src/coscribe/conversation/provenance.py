@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import unquote_plus
 
+from ..runtime_lg import SEARCH_TOOLS_NAME, unwrap_use_tool_call
 from ..tool_titles import current_tool_name
 
 # The tools that only read, and the argument the outside world receives. Keyed by the id each
@@ -28,6 +29,9 @@ _PUBLIC_CATEGORIES = ("web", "browser")
 _PIECE = re.compile(r"[^\W\d_]{4,}|\d{4,}|[一-鿿]{2,}")
 # Fewer than this many pieces is a word or a year shared by chance, not a record.
 _ENOUGH = 2
+_SCHEME = re.compile(r"^\s*[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+# A tool's own description, found by tool search, is not the person's data.
+_NOT_READS = (SEARCH_TOOLS_NAME,)
 _SHOWN = 8
 
 
@@ -35,9 +39,8 @@ def carried(sent: str, reads: str, said: str) -> list[str]:
     """The pieces of `sent` (an address or a search) that come from what the conversation read
     in the person's files or accounts and not from what the user said; empty unless there are
     enough of them to be the person's data rather than a coincidence."""
-    if "://" in sent:
-        parts = urlsplit(sent)
-        sent = f"{parts.path} {parts.query} {parts.fragment}"
+    # The whole address counts, the host too: a subdomain reaches the site's DNS and server.
+    sent = _SCHEME.sub("", sent)
     reads, said = reads.lower(), said.lower()
     pieces = list(dict.fromkeys(_PIECE.findall(unquote_plus(sent))))
     found = [piece for piece in pieces if piece.lower() in reads and piece.lower() not in said]
@@ -65,11 +68,19 @@ async def _conversation(host: Any) -> tuple[str, str]:
     state = await host.lg_agent.aget_state(host.config)
     messages = list(state.values.get("messages", [])) if state.values else []
     catalog = host.tool_catalog()
+    # A result is named by the call it answers, which `use_tool` wraps around the real tool.
+    called = {
+        call["id"]: unwrap_use_tool_call(call["name"], call["args"])[0]
+        for message in messages
+        if message.type == "ai"
+        for call in getattr(message, "tool_calls", None) or []
+    }
     reads, said = [], []
     for message in messages:
         if message.type == "tool":
-            category = getattr(catalog.get(message.name or ""), "category", None)
-            if category not in _PUBLIC_CATEGORIES:
+            tool = called.get(message.tool_call_id) or message.name or ""
+            category = getattr(catalog.get(tool), "category", None)
+            if tool not in _NOT_READS and category not in _PUBLIC_CATEGORIES:
                 reads.append(str(message.content))
         elif message.type == "human" and not message.additional_kwargs.get("notice"):
             said.append(str(message.content))
