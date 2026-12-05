@@ -142,8 +142,10 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   rest), and the web and picture tools (`WebSearch`, `WebFetch`, `HttpRequest`, `ViewPage`,
   `ViewImage` and the rest), and the scripts, background tasks, sub-agents and waits (`RunPython`,
   `RunNode`, `InstallPackage`, `DelegateToCode`, `Agent`, `BackgroundAgent`, `ReviewWork`,
-  `Wait`, `WaitUntil` and the rest). Next for #1207, one PR each: rename the rest (tasks,
-  questions, conversations, skills, connectors, scheduled tasks and workflows; a tool's kind is
+  `Wait`, `WaitUntil` and the rest), and the task, question, memory and conversation tools
+  (`TaskCreate`, `AskUserQuestion`, `ExitPlanMode`, `Remember`, `React`, `ListConversations` and
+  the rest). Next for #1207, one PR each: rename the rest (skills, connectors and the deferral
+  pair `search_tools`/`use_tool`, then scheduled tasks and workflows; a tool's kind is
   read from its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED`
   rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
@@ -329,8 +331,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   the maintainer (`docs/log/2026-11-17-page-batch-input.md`).
 
 - **Plan review** (#901): done (the model asks for review outside Plan mode; the person edits
-  the task list in the Plan panel before accepting). Later: drag to reorder; `task_update`
-  rewording or dropping a step, `task_create` taking several steps
+  the task list in the Plan panel before accepting). Later: drag to reorder; `TaskUpdate`
+  rewording or dropping a step, `TaskCreate` taking several steps
   at once, and a background task started with the plan item it belongs to (the task card now
   guesses it from timing, which goes wrong when several items run at once;
   `docs/log/2026-11-15-plan-review-edits.md`).

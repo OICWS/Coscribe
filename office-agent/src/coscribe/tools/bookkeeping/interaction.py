@@ -1,14 +1,14 @@
 """The interaction tools: what the Coordinator asks or offers the person in the conversation.
 
-ask_user_question shows clickable choices for the same reason Claude Code's own
+AskUserQuestion shows clickable choices for the same reason Claude Code's own
 AskUserQuestion exists: a fixed option set steers toward an answer that's actionable, and a
 click is faster than a sentence. It doesn't wait: the card stays in the conversation, the model
 goes on with what doesn't depend on the answer or ends its turn, and a person who is reading or
 busy isn't held up; they answer whenever, by a click or in their own words (decision 0060). A
 click comes back as their next message; a reply in their own words gets a note naming the open
-card (conversation/turn_text.py), and answer_question_card records how it answered.
+card (conversation/turn_text.py), and AnswerQuestion records how it answered.
 
-The rest (exit_plan_mode, remember, RequestFolderAccess, InstallPackage) never run their own
+The rest (ExitPlanMode, Remember, RequestFolderAccess, InstallPackage) never run their own
 body: they're routed through LangGraph's HumanInTheLoopMiddleware with
 `allowed_decisions=["respond"]` (conversation/approvals.py's _decide_action_request and
 runtime_lg/agent.py's `question_tool_names`), and the person's answer is substituted as the
@@ -31,7 +31,7 @@ from typing_extensions import TypedDict
 from ...runtime import tool_metadata
 
 QUESTION_TOOL_NAMES: frozenset[str] = frozenset(
-    {"exit_plan_mode", "InstallPackage", "remember", "RequestFolderAccess"}
+    {"ExitPlanMode", "InstallPackage", "Remember", "RequestFolderAccess"}
 )
 
 QUESTIONS_SHOWN = (
@@ -42,7 +42,7 @@ QUESTIONS_SHOWN = (
     "answer."
 )
 
-# exit_plan_mode's answers, as the frontend sends them.
+# ExitPlanMode's answers, as the frontend sends them.
 PLAN_CHOICE_AUTO = "auto"
 PLAN_CHOICE_MANUAL = "manual"
 PLAN_CHOICE_REVISE = "revise:"
@@ -222,7 +222,7 @@ def exit_plan_mode(plan: str) -> str:
     """Present your plan for the user's approval before doing the work. In
     plan mode this is how planning ends. Outside it, use it first for a task
     of many steps, or one that changes many files or is hard to undo; just
-    do a small task. Record the steps with task_create before calling; when
+    do a small task. Record the steps with TaskCreate before calling; when
     the result gives a task list as they approved it, carry out that one.
     They choose: approve and carry it out in auto mode, approve and carry it
     out approving each change themselves, or keep planning with feedback.
@@ -234,7 +234,7 @@ def exit_plan_mode(plan: str) -> str:
             check at the end. Complete enough to approve without asking.
     """
     raise RuntimeError(
-        "exit_plan_mode must be resolved via HumanInTheLoopMiddleware's 'respond' "
+        "ExitPlanMode must be resolved via HumanInTheLoopMiddleware's 'respond' "
         "decision -- reaching this body means the graph never registered it in "
         "question_tool_names."
     )
@@ -256,7 +256,7 @@ def remember(line: str) -> str:
             template in Templates/brand.pptx for every deck."
     """
     raise RuntimeError(
-        "remember must be resolved via HumanInTheLoopMiddleware's 'respond' decision -- "
+        "Remember must be resolved via HumanInTheLoopMiddleware's 'respond' decision -- "
         "reaching this body means the graph never registered it in question_tool_names."
     )
 
@@ -337,21 +337,15 @@ def build_interaction_tools() -> list[Callable[..., Any]]:
     """Return the interaction tool callables. No state to bind -- unlike
     every other build_*_tools factory in this package, this one takes no
     arguments: none of them needs workspace, thread or state_dir access."""
+    named = (
+        (ask_user_question, "AskUserQuestion"),
+        (answer_question_card, "AnswerQuestion"),
+        (exit_plan_mode, "ExitPlanMode"),
+        (remember, "Remember"),
+        (request_folder_access, "RequestFolderAccess"),
+        (install_package, "InstallPackage"),
+    )
     return [
-        tool_metadata(ask_user_question, risk_category="READ", category="interaction"),
-        tool_metadata(answer_question_card, risk_category="READ", category="interaction"),
-        tool_metadata(exit_plan_mode, risk_category="READ", category="interaction"),
-        tool_metadata(remember, risk_category="READ", category="interaction"),
-        tool_metadata(
-            request_folder_access,
-            name="RequestFolderAccess",
-            risk_category="READ",
-            category="interaction",
-        ),
-        tool_metadata(
-            install_package, name="InstallPackage", risk_category="READ", category="interaction"
-        ),
-        tool_metadata(
-            react_to_message, risk_category="READ", category="interaction", ends_turn=True
-        ),
+        *(tool_metadata(f, name=n, risk_category="READ", category="interaction") for f, n in named),
+        tool_metadata(react_to_message, name="React", category="interaction", ends_turn=True),
     ]

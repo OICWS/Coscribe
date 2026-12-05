@@ -38,7 +38,7 @@ def test_thread_activity_lists_outputs_references_tools_and_progress_lg(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c1", "task_create", {"content": "Read the input"}),
+                    _tool_call("c1", "TaskCreate", {"content": "Read the input"}),
                     _tool_call("c2", "Read", {"path": "input.txt"}),
                     _tool_call("c3", "Glob", {"path": "."}),
                 ],

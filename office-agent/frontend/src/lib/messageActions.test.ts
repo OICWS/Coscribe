@@ -24,7 +24,7 @@ describe("which messages a rewind would leave changes after", () => {
   });
 
   it("ignores reads, the task list, failed calls and calls still waiting", () => {
-    const items = [user(0), call("ReadSpreadsheet"), call("task_create"), call("Write", {}, { isError: true, result: "x" }), call("Edit", {}, {})];
+    const items = [user(0), call("ReadSpreadsheet"), call("TaskCreate"), call("Write", {}, { isError: true, result: "x" }), call("Edit", {}, {})];
     expect(messagesLeavingChanges(items).size).toBe(0);
   });
 });

@@ -138,7 +138,7 @@ By hand:
 
 ## 9. Conversations messaging each other, with a real model (5 min)
 1. Open two conversations A and B; turn messaging on for both. In A: "Send B a note saying
-   hello, with send_to_conversation." Expected: A finds the tool through search, calls it; B
+   hello, with SendToConversation." Expected: A finds the tool through search, calls it; B
    shows the note and can answer.
 
 ## 10. Real providers (5 min)

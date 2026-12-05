@@ -65,11 +65,11 @@ class WorkspaceScope:
             )
         if write and _is_folder_instructions(resolved):
             # A folder's notes, settings and connectors are instructions every later
-            # conversation there follows: the model proposes a note with `remember` and the
+            # conversation there follows: the model proposes a note with `Remember` and the
             # person's Save writes it; the rest only the person edits.
             raise PermissionError(
                 f"{path} holds the folder's notes or settings; only the user changes them, or "
-                "saves a note you offer with the remember tool."
+                "saves a note you offer with the Remember tool."
             )
         if self._under(resolved, self.root):
             return resolved

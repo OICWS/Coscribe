@@ -3,7 +3,7 @@ import { connectorToolLabel, originalToolId, toolLabel } from "./toolLabels";
 
 describe("toolLabel", () => {
   it("uses a built-in tool's title", () => {
-    expect(toolLabel("task_create")).toBe("TaskCreate");
+    expect(toolLabel("load_skill")).toBe("Skill");
     expect(toolLabel("list_files")).toBe("Glob");
   });
 
@@ -25,7 +25,8 @@ describe("originalToolId", () => {
     expect(originalToolId("ReadPdf")).toBe("read_pdf");
     expect(originalToolId("WebSearch")).toBe("web_search");
     expect(originalToolId("RunPython")).toBe("run_python_script");
-    expect(originalToolId("task_create")).toBe("task_create");
+    expect(originalToolId("TaskCreate")).toBe("task_create");
+    expect(originalToolId("load_skill")).toBe("load_skill");
     expect(originalToolId("gmail_search")).toBe("gmail_search");
   });
 });

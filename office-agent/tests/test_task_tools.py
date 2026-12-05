@@ -15,74 +15,74 @@ def _tools_by_name(thread_id: str, state_dir: Path) -> dict[str, object]:
 def test_create_then_list(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
-    created = tools["task_create"](content="read config.py")
+    created = tools["TaskCreate"](content="read config.py")
 
     assert created == {"id": "1", "content": "read config.py", "status": "pending"}
-    assert tools["task_list"]() == [created]
+    assert tools["TaskList"]() == [created]
 
 
 def test_create_assigns_increasing_ids(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
-    first = tools["task_create"](content="first")
-    second = tools["task_create"](content="second")
+    first = tools["TaskCreate"](content="first")
+    second = tools["TaskCreate"](content="second")
 
     assert (first["id"], second["id"]) == ("1", "2")
 
 
 def test_update_changes_status(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    task = tools["task_create"](content="read config.py")
+    task = tools["TaskCreate"](content="read config.py")
 
-    updated = tools["task_update"](task_id=task["id"], status="in_progress")
+    updated = tools["TaskUpdate"](task_id=task["id"], status="in_progress")
 
     assert updated["status"] == "in_progress"
-    assert tools["task_list"]()[0]["status"] == "in_progress"
+    assert tools["TaskList"]()[0]["status"] == "in_progress"
 
 
 def test_a_task_made_after_every_task_is_done_starts_a_new_list(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    old = tools["task_create"](content="write the report")
-    tools["task_update"](task_id=old["id"], status="completed")
+    old = tools["TaskCreate"](content="write the report")
+    tools["TaskUpdate"](task_id=old["id"], status="completed")
 
-    new = tools["task_create"](content="email the team")
+    new = tools["TaskCreate"](content="email the team")
 
-    assert tools["task_list"]() == [new]
+    assert tools["TaskList"]() == [new]
     assert new["id"] == "2"
     with pytest.raises(KeyError):
-        tools["task_update"](task_id=old["id"], status="in_progress")
+        tools["TaskUpdate"](task_id=old["id"], status="in_progress")
 
 
 def test_a_task_made_while_one_is_open_joins_the_list(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    done = tools["task_create"](content="read")
-    tools["task_create"](content="write")
-    tools["task_update"](task_id=done["id"], status="completed")
+    done = tools["TaskCreate"](content="read")
+    tools["TaskCreate"](content="write")
+    tools["TaskUpdate"](task_id=done["id"], status="completed")
 
-    tools["task_create"](content="send")
+    tools["TaskCreate"](content="send")
 
-    assert [t["content"] for t in tools["task_list"]()] == ["read", "write", "send"]
+    assert [t["content"] for t in tools["TaskList"]()] == ["read", "write", "send"]
 
 
 def test_update_unknown_id_raises(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
     with pytest.raises(KeyError):
-        tools["task_update"](task_id="does-not-exist", status="completed")
+        tools["TaskUpdate"](task_id="does-not-exist", status="completed")
 
 
 def test_update_invalid_status_raises(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    task = tools["task_create"](content="read config.py")
+    task = tools["TaskCreate"](content="read config.py")
 
     with pytest.raises(ValueError, match="status must be one of"):
-        tools["task_update"](task_id=task["id"], status="done")
+        tools["TaskUpdate"](task_id=task["id"], status="done")
 
 
 def test_all_task_tools_are_low_risk_no_approval(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
-    for name in ("task_create", "task_update", "task_list"):
+    for name in ("TaskCreate", "TaskUpdate", "TaskList"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "READ"
         assert metadata.requires_approval is False
@@ -90,19 +90,19 @@ def test_all_task_tools_are_low_risk_no_approval(tmp_path: Path) -> None:
 
 def test_tasks_persist_and_resume_across_toolkit_instances(tmp_path: Path) -> None:
     first_session = _tools_by_name("thread-1", tmp_path)
-    first_session["task_create"](content="read config.py")
+    first_session["TaskCreate"](content="read config.py")
 
     second_session = _tools_by_name("thread-1", tmp_path)
 
-    assert second_session["task_list"]() == [
+    assert second_session["TaskList"]() == [
         {"id": "1", "content": "read config.py", "status": "pending"}
     ]
 
 
 def test_concurrent_task_create_calls_do_not_corrupt_the_state_file(tmp_path: Path) -> None:
-    """Regression test for a real, live-hit bug: task_create is
+    """Regression test for a real, live-hit bug: TaskCreate is
     risk_category="READ" (deliberately ungated, see build_task_tools'
-    docstring), so LangGraph dispatches several task_create calls from
+    docstring), so LangGraph dispatches several TaskCreate calls from
     one AIMessage fully concurrently -- no approval-gate serialization
     slows them down the way it does for write_xlsx. TaskToolkit._save()
     used a *fixed* `.with_suffix(".tmp")` name for every save, so two
@@ -110,12 +110,12 @@ def test_concurrent_task_create_calls_do_not_corrupt_the_state_file(tmp_path: Pa
     already consumed by the other's: "FileNotFoundError: [Errno 2] No
     such file or directory: '....tasks.tmp' -> '....tasks.json'". Fixed
     via tools/_file_locks.py's per-path lock in _save(); this drives 8
-    concurrent task_create calls and asserts all 8 survive with valid
+    concurrent TaskCreate calls and asserts all 8 survive with valid
     JSON on disk."""
     tools = _tools_by_name("thread-1", tmp_path)
 
     def create(i: int) -> dict[str, object]:
-        return tools["task_create"](content=f"task {i}")  # type: ignore[operator]
+        return tools["TaskCreate"](content=f"task {i}")  # type: ignore[operator]
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
         results = list(executor.map(create, range(8)))
@@ -130,10 +130,10 @@ def test_different_threads_have_independent_task_lists(tmp_path: Path) -> None:
     thread_a = _tools_by_name("thread-a", tmp_path)
     thread_b = _tools_by_name("thread-b", tmp_path)
 
-    thread_a["task_create"](content="only in thread a")
+    thread_a["TaskCreate"](content="only in thread a")
 
-    assert len(thread_a["task_list"]()) == 1
-    assert thread_b["task_list"]() == []
+    assert len(thread_a["TaskList"]()) == 1
+    assert thread_b["TaskList"]() == []
 
 
 def test_save_retries_a_replace_that_windows_refuses_for_a_moment(tmp_path, monkeypatch):
@@ -227,14 +227,14 @@ def test_replace_drops_blank_steps_and_treats_an_unknown_id_as_new(tmp_path: Pat
 
 def test_a_tool_sees_what_another_instance_wrote(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    tools["task_create"](content="one")
-    tools["task_create"](content="two")
+    tools["TaskCreate"](content="one")
+    tools["TaskCreate"](content="two")
 
     TaskToolkit("thread-1", tmp_path).replace([{"id": "2", "content": "two"}])
-    created = tools["task_create"](content="three")
+    created = tools["TaskCreate"](content="three")
 
     assert created["id"] == "3"
-    assert [task["content"] for task in tools["task_list"]()] == ["two", "three"]
+    assert [task["content"] for task in tools["TaskList"]()] == ["two", "three"]
 
 
 def test_a_removed_tasks_id_is_never_given_to_a_new_one(tmp_path: Path) -> None:

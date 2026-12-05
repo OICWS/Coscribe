@@ -28,7 +28,7 @@ from ..tool_titles import current_tool_name
 # history for the exact same turn.
 PLAN_MODE_NOTE = (
     "[plan mode is ON: research with read-only tools and write a plan; nothing "
-    "else will run. When the plan is ready, call exit_plan_mode(plan) -- the "
+    "else will run. When the plan is ready, call ExitPlanMode(plan) -- the "
     "user approves it before any change is made] "
 )
 ACCEPT_EDITS_MODE_NOTE = (

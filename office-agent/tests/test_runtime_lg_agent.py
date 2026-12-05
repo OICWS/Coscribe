@@ -578,7 +578,7 @@ def test_a_reaction_on_its_own_ends_the_turn_and_alongside_work_does_not() -> No
         """A tool that does nothing."""
         return "done"
 
-    react = {"name": "react_to_message", "args": {"emoji": "👍"}}
+    react = {"name": "React", "args": {"emoji": "👍"}}
     tools = [*build_interaction_tools(), noop_tool]
     model = _FakeModel(responses=[AIMessage(content="", tool_calls=[{**react, "id": "r1"}])])
     agent = build_langgraph_agent(model, tools, "be helpful", checkpointer=InMemorySaver())
@@ -614,7 +614,7 @@ def test_a_reaction_that_fails_or_leaves_plan_tasks_open_goes_back_to_the_model(
         return "updated"
 
     tools = [*build_interaction_tools(), task_update]
-    bad = {"name": "react_to_message", "args": {"emoji": ""}, "id": "r1"}
+    bad = {"name": "React", "args": {"emoji": ""}, "id": "r1"}
     model = _FakeModel(
         responses=[AIMessage(content="", tool_calls=[bad]), AIMessage(content="Noted.")]
     )
@@ -626,10 +626,10 @@ def test_a_reaction_that_fails_or_leaves_plan_tasks_open_goes_back_to_the_model(
 
     model = _FakeModel(
         responses=[
-            AIMessage(content="", tool_calls=[{"name": "task_update", "args": {}, "id": "t1"}]),
+            AIMessage(content="", tool_calls=[{"name": "TaskUpdate", "args": {}, "id": "t1"}]),
             AIMessage(
                 content="",
-                tool_calls=[{"name": "react_to_message", "args": {"emoji": "👍"}, "id": "r2"}],
+                tool_calls=[{"name": "React", "args": {"emoji": "👍"}, "id": "r2"}],
             ),
             AIMessage(content="Finishing the last task."),
         ]

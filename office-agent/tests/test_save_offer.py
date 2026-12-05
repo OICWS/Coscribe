@@ -23,7 +23,7 @@ from coscribe.runtime import ToolMetadata
 CATALOG = {
     "Read": ToolMetadata(risk_category="READ"),
     "Write": ToolMetadata(risk_category="WRITE_LOCAL"),
-    "task_create": ToolMetadata(risk_category="READ"),
+    "TaskCreate": ToolMetadata(risk_category="READ"),
 }
 
 
@@ -111,7 +111,7 @@ async def _consider(offer: SaveOffer, socket: _Socket) -> None:
 
 
 async def test_a_job_of_several_changes_is_offered_once(tmp_path: Path) -> None:
-    calls = [("task_create", {"content": "plan"}, "ok", "success"), *_writes(MIN_STEPS)]
+    calls = [("TaskCreate", {"content": "plan"}, "ok", "success"), *_writes(MIN_STEPS)]
     messages = [HumanMessage(content="make the weekly report"), *_turn(*calls)]
     model, socket = _Model("Weekly report"), _Socket()
     offer = SaveOffer(_host(tmp_path, messages), lambda: model)

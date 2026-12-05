@@ -46,7 +46,7 @@ VALID_APPROVAL_MODES = ("manual", "auto", "skip")
 DEFAULT_MAX_STEPS, _MOST_STEPS = 150, 1000
 RUN_STATUSES = ("running", "completed", "failed", "needs_approval", "waiting", "stopped")
 
-# Respond-only interrupt tools (like ask_user_question): the call becomes a draft the user reviews
+# Respond-only interrupt tools (like AskUserQuestion): the call becomes a draft the user reviews
 # and edits, and what they decide is the tool's result; the bodies below run only outside a graph.
 TASK_DRAFT_TOOL_NAMES: frozenset[str] = frozenset({"create_scheduled_task", "edit_scheduled_task"})
 

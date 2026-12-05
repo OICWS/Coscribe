@@ -252,7 +252,7 @@ class QuestionSpec(TypedDict):
 
 
 class QuestionRequiredEvent(TypedDict):
-    """remember's question, answered with question_response. ask_user_question doesn't send
+    """Remember's question, answered with question_response. AskUserQuestion doesn't send
     this: its card is drawn from the tool call itself (decision 0060)."""
 
     type: Literal["question_required"]
@@ -669,7 +669,7 @@ class QuestionAnswerOut(TypedDict):
 
 
 class QuestionAnswersOut(TypedDict):
-    """remember's answers, one per question (a multi-select one's choices
+    """Remember's answers, one per question (a multi-select one's choices
     joined by ", ", null for a skipped one)."""
 
     type: Literal["question_response"]

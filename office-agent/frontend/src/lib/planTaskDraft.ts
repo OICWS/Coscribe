@@ -68,7 +68,7 @@ export function forgetPlanTaskDraft(planId: string): void {
 }
 
 /** The list the server makes of `edits` (TaskToolkit.replace): a kept id keeps its status, a new
- * step is numbered past every old id. The live turn sends no result for exit_plan_mode, so the
+ * step is numbered past every old id. The live turn sends no result for ExitPlanMode, so the
  * Plan panel shows this until a replayed history brings the server's own list. */
 export function approvedList(base: ProgressItem[], edits: PlanTaskEdit[]): ProgressItem[] {
   const byId = new Map(base.map((task) => [task.id, task]));

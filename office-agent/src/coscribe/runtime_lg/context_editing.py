@@ -28,12 +28,12 @@ PLACEHOLDER = (
 # plan, the user's answers, a skill's instructions, a sub-agent's report, a found tool's schema.
 KEPT_TOOLS = frozenset(
     {
-        "task_create",
-        "task_list",
-        "task_update",
-        "ask_user_question",
-        "answer_question_card",
-        "remember",
+        "TaskCreate",
+        "TaskList",
+        "TaskUpdate",
+        "AskUserQuestion",
+        "AnswerQuestion",
+        "Remember",
         "load_skill",
         "read_skill_file",
         "Agent",

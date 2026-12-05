@@ -1,4 +1,4 @@
-"""An answer's `task_create` calls run in the order the model wrote them (runtime_lg/call_order)."""
+"""An answer's `TaskCreate` calls run in the order the model wrote them (runtime_lg/call_order)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class _Model(BaseChatModel):
 
 def _plan_in_one_answer() -> _Model:
     calls = [
-        {"name": "task_create", "args": {"content": name}, "id": f"c{n}"}
+        {"name": "TaskCreate", "args": {"content": name}, "id": f"c{n}"}
         for n, name in enumerate(_NAMES)
     ]
     return _Model(responses=[AIMessage(content="", tool_calls=calls), AIMessage(content="ok")])
@@ -63,6 +63,7 @@ def _tools_where_a_later_call_is_faster(tmp_path: Path) -> list[Any]:
         time.sleep(0.02 * (len(_NAMES) - _NAMES.index(content)))
         return real(content)
 
+    task_create.__name__ = "TaskCreate"
     return [task_create]
 
 
@@ -108,7 +109,7 @@ def _request(call_id: str, name: str, calls: list[dict[str, Any]]) -> SimpleName
 
 async def test_other_tools_of_the_answer_do_not_wait() -> None:
     calls = [
-        {"name": "task_create", "args": {}, "id": "a"},
+        {"name": "TaskCreate", "args": {}, "id": "a"},
         {"name": "Read", "args": {}, "id": "b"},
     ]
     order = CallOrderMiddleware()
@@ -121,14 +122,14 @@ async def test_other_tools_of_the_answer_do_not_wait() -> None:
     async def fast(request: Any) -> str:
         return "read"
 
-    first = asyncio.create_task(order.awrap_tool_call(_request("a", "task_create", calls), slow))
+    first = asyncio.create_task(order.awrap_tool_call(_request("a", "TaskCreate", calls), slow))
     assert await order.awrap_tool_call(_request("b", "Read", calls), fast) == "read"
     held.set()
     assert await first == "created"
 
 
 async def test_a_call_that_fails_lets_the_next_one_run() -> None:
-    calls = [{"name": "task_create", "args": {}, "id": c} for c in ("a", "b")]
+    calls = [{"name": "TaskCreate", "args": {}, "id": c} for c in ("a", "b")]
     order = CallOrderMiddleware()
 
     async def fails(request: Any) -> str:
@@ -137,9 +138,9 @@ async def test_a_call_that_fails_lets_the_next_one_run() -> None:
     async def works(request: Any) -> str:
         return "created"
 
-    second = asyncio.create_task(order.awrap_tool_call(_request("b", "task_create", calls), works))
+    second = asyncio.create_task(order.awrap_tool_call(_request("b", "TaskCreate", calls), works))
     with pytest.raises(ValueError):
-        await order.awrap_tool_call(_request("a", "task_create", calls), fails)
+        await order.awrap_tool_call(_request("a", "TaskCreate", calls), fails)
     assert await second == "created"
     assert order._ended == {}
 
@@ -148,10 +149,10 @@ def test_a_call_whose_predecessor_never_runs_goes_ahead_after_the_wait(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(call_order, "_WAIT_SECONDS", 0.05)
-    calls = [{"name": "task_create", "args": {}, "id": c} for c in ("a", "b")]
+    calls = [{"name": "TaskCreate", "args": {}, "id": c} for c in ("a", "b")]
     order = CallOrderMiddleware()
 
-    assert order.wrap_tool_call(_request("b", "task_create", calls), lambda _: "created") == (
+    assert order.wrap_tool_call(_request("b", "TaskCreate", calls), lambda _: "created") == (
         "created"
     )
 

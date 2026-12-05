@@ -17,7 +17,7 @@ from .helpers import FakeToolCallingChatModel, _client_lg, _receive_until, _tool
 def test_a_reply_written_instead_of_choosing_is_the_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    call = _tool_call("call_1", "remember", {"line": "Use the brand template."})
+    call = _tool_call("call_1", "Remember", {"line": "Use the brand template."})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )

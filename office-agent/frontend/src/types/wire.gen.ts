@@ -243,8 +243,8 @@ export interface QuestionSpec {
 }
 
 /**
- * remember's question, answered with question_response. ask_user_question doesn't send
- * this: its card is drawn from the tool call itself (decision 0060).
+ * Remember's question, answered with question_response. AskUserQuestion doesn't send this:
+ * its card is drawn from the tool call itself (decision 0060).
  */
 export interface QuestionRequiredEvent {
   type: "question_required";
@@ -677,7 +677,7 @@ export interface QuestionAnswerOut {
 }
 
 /**
- * remember's answers, one per question (a multi-select one's choices joined by ", ", null
+ * Remember's answers, one per question (a multi-select one's choices joined by ", ", null
  * for a skipped one).
  */
 export interface QuestionAnswersOut {

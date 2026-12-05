@@ -69,7 +69,7 @@ _OPEN = "Open tasks:\n- [pending] 2: Write the memo"
 def test_a_turn_that_ends_with_open_tasks_gets_its_plan_back_once() -> None:
     model = _Model(
         responses=[
-            _call("c1", "task_update", task_id="1", status="completed"),
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
             AIMessage(content="Done."),
             AIMessage(content="Still done."),
         ]
@@ -87,7 +87,7 @@ def test_a_turn_that_ends_with_open_tasks_gets_its_plan_back_once() -> None:
 
 def test_a_turn_with_no_open_tasks_ends_when_the_model_stops() -> None:
     model = _Model(
-        responses=[_call("c1", "task_update", task_id="1", status="completed"), AIMessage("Done.")]
+        responses=[_call("c1", "TaskUpdate", task_id="1", status="completed"), AIMessage("Done.")]
     )
 
     result = _run(model, [task_update], open_tasks=lambda: "")
@@ -104,8 +104,8 @@ def ask_user_question(questions: list[dict[str, Any]]) -> str:
 def test_a_turn_that_stops_after_asking_a_question_is_not_sent_its_plan_back() -> None:
     model = _Model(
         responses=[
-            _call("c1", "task_update", task_id="1", status="completed"),
-            _call("c2", "ask_user_question", questions=[{"question": "Who for?", "options": []}]),
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
+            _call("c2", "AskUserQuestion", questions=[{"question": "Who for?", "options": []}]),
             AIMessage(content="Waiting on your answer."),
         ]
     )
@@ -205,7 +205,7 @@ def test_an_answer_in_words_closes_the_card_only_with_an_answer_for_every_questi
     tools = [
         t
         for t in build_interaction_tools()
-        if t.__name__ in ("ask_user_question", "answer_question_card")
+        if t.__name__ in ("AskUserQuestion", "AnswerQuestion")
     ]
     options = [{"label": "A"}, {"label": "B"}]
     two = {
@@ -216,9 +216,9 @@ def test_an_answer_in_words_closes_the_card_only_with_an_answer_for_every_questi
     }
     model = _Model(
         responses=[
-            _call("c1", "ask_user_question", **two),
-            _call("c2", "answer_question_card", answers=["Management"]),
-            _call("c3", "answer_question_card", answers=["Management", "Brand"]),
+            _call("c1", "AskUserQuestion", **two),
+            _call("c2", "AnswerQuestion", answers=["Management"]),
+            _call("c3", "AnswerQuestion", answers=["Management", "Brand"]),
             AIMessage(content="done"),
         ]
     )
@@ -234,9 +234,9 @@ def test_an_answer_in_words_closes_the_card_only_with_an_answer_for_every_questi
 def test_an_answer_with_no_card_shown_is_refused() -> None:
     from coscribe.tools.bookkeeping import build_interaction_tools
 
-    tools = [t for t in build_interaction_tools() if t.__name__ == "answer_question_card"]
+    tools = [t for t in build_interaction_tools() if t.__name__ == "AnswerQuestion"]
     model = _Model(
-        responses=[_call("c1", "answer_question_card", answers=["x"]), AIMessage(content="ok")]
+        responses=[_call("c1", "AnswerQuestion", answers=["x"]), AIMessage(content="ok")]
     )
 
     reply = next(m for m in _run(model, tools)["messages"] if isinstance(m, ToolMessage))
@@ -247,7 +247,7 @@ def test_an_answer_with_no_card_shown_is_refused() -> None:
 def test_a_turn_that_works_then_stops_in_silence_is_sent_back_once() -> None:
     model = _Model(
         responses=[
-            _call("c1", "task_update", task_id="1", status="completed"),
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
             AIMessage(content=""),
             AIMessage(content=""),
         ]

@@ -342,7 +342,7 @@ function str(args: ArgRecord, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** ask_user_question's first question; an older call asked one directly. */
+/** AskUserQuestion's first question; an older call asked one directly. */
 function firstQuestion(args: ArgRecord): string | undefined {
   const questions = args.questions;
   if (!Array.isArray(questions)) return str(args, "question");
@@ -477,11 +477,11 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   AddDocumentImage: () => ({ verb: "Added an image", object: null }),
   format_xlsx_cells: () => ({ verb: "Formatted cells", object: null }),
   RecalculateSpreadsheet: (a) => ({ verb: "Recalculated", object: fileArg(a) ?? "a spreadsheet" }),
-  task_create: (a) => ({ verb: "Added a task", object: str(a, "content") ?? null, glue: ": " }),
-  task_update: () => ({ verb: "Updated a task", object: null }),
-  task_list: () => ({ verb: "Listed tasks", object: null }),
-  remember: () => ({ verb: "Saved a memory", object: null }),
-  ask_user_question: (a) => ({ verb: "Asked", object: firstQuestion(a) ?? "a question", glue: ": " }),
+  TaskCreate: (a) => ({ verb: "Added a task", object: str(a, "content") ?? null, glue: ": " }),
+  TaskUpdate: () => ({ verb: "Updated a task", object: null }),
+  TaskList: () => ({ verb: "Listed tasks", object: null }),
+  Remember: () => ({ verb: "Saved a memory", object: null }),
+  AskUserQuestion: (a) => ({ verb: "Asked", object: firstQuestion(a) ?? "a question", glue: ": " }),
   InstallPackage: (a) => ({ verb: "Asked to install", object: str(a, "package") ?? "a package" }),
   Agent: (a) => ({ verb: "Delegated to a sub-agent", object: str(a, "description") ?? null, glue: ": " }),
   DelegateToCode: (a) => ({ verb: "Sent to Code", object: str(a, "description") ?? null, glue: ": " }),

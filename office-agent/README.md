@@ -117,7 +117,7 @@ Session state is persisted to `.coscribe/state/<thread-id>.json` so a
 conversation can be resumed with `coscribe --thread <thread-id>`.
 
 For multi-step requests, the Coordinator can plan and track progress with
-`task_create`/`task_update`/`task_list`, persisted per-thread alongside the
+`TaskCreate`/`TaskUpdate`/`TaskList`, persisted per-thread alongside the
 session state at `.coscribe/state/<thread-id>.tasks.json`.
 
 Several commands are typed as a message mid-session (not startup flags). In
@@ -140,7 +140,7 @@ task's run follows the task's own approval setting instead.
   code (`EXEC`) and acting outside this computer (`EXTERNAL`) still ask.
 - `/plan` -- Plan: only read-only and task-tracking tools run; everything
   else is refused, no prompt. When the plan is ready the model calls
-  `exit_plan_mode(plan)`, and the chat shows it with Claude Code's three
+  `ExitPlanMode(plan)`, and the chat shows it with Claude Code's three
   choices: **Yes, and use auto mode**, **Yes, manually approve edits**
   (Manual), or **No, keep planning** with what to change. Approving leaves
   Plan mode. Outside Plan mode the model also asks for this review before a
@@ -928,7 +928,7 @@ gitignored by default -- track it yourself if you want shared/team memory) holds
 your global instructions: Settings › General › Global instructions edits it (up to 2,000
 characters: longer text is kept but not saved from there until it is shortened), and whatever
 is in it is sent to the model in every conversation. Only you write to it: the
-model can offer a line with `remember` (when you say "always..." or "from now on..."), shown
+model can offer a line with `Remember` (when you say "always..." or "from now on..."), shown
 as a question card, and the line is added only if you press Save everywhere. The same card offers
 Save for this folder, which adds it to the folder's own notes, `.coscribe/memory.md`, read only
 when a conversation works in that folder. A folder's notes and its skills in
@@ -1045,7 +1045,7 @@ whatever instructions and tool subset fit the sub-task at hand. The Reviewer
 is the one genuinely new, dedicated agent role.
 
 A sub-agent can never be given `Agent`, `ReviewWork`,
-`ask_user_question`, `create_scheduled_task` or `draft_workflow`, so
+`AskUserQuestion`, `create_scheduled_task` or `draft_workflow`, so
 delegation can't recurse and questions stay with the user's own
 conversation.
 
@@ -1366,7 +1366,7 @@ from the thread's own checkpointed messages via
 `GET /api/threads/{id}/activity`, so they cover runs nobody watched and
 refresh live as each tool call finishes:
 
-- **Progress** -- the model's plan (`task_create`/`task_update`) as a step
+- **Progress** -- the model's plan (`TaskCreate`/`TaskUpdate`) as a step
   row and a checklist; a finished step is struck through (the line lifts
   on hover). In the conversation the plan's card shows five steps of a long
   plan, with "Show N more" for the rest.
