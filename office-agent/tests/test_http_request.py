@@ -1,4 +1,4 @@
-"""http_request and list_secrets (tools/web/http_request.py), and the blanking of
+"""HttpRequest and ListSecrets (tools/web/http_request.py), and the blanking of
 secret values out of every tool result (runtime_lg/agent.py): a secret is put
 in only at the moment of the request, for its own hosts, over https, and the
 model never reads it back."""
@@ -103,7 +103,7 @@ def test_the_secret_is_put_in_at_the_request_and_not_returned(
     tools = _tools(tmp_path)
     server.reply = lambda r: httpx.Response(200, text=f"you sent {r.headers['authorization']}")
 
-    result = tools["http_request"](
+    result = tools["HttpRequest"](
         "get",
         "https://api.example.com/v1/x?k={{secret:API_KEY}}",
         headers={"Authorization": "Bearer {{secret:API_KEY}}"},
@@ -133,7 +133,7 @@ def test_the_value_is_blanked_out_of_a_response_in_its_common_encodings(
     tools = _tools(tmp_path)
     server.reply = lambda r: httpx.Response(200, text="echo: " + form(KEY))
 
-    result = tools["http_request"]("GET", "https://api.example.com/echo")
+    result = tools["HttpRequest"]("GET", "https://api.example.com/echo")
 
     assert "abcdef123456" not in result["body"] and "[REDACTED SECRET]" in result["body"]
 
@@ -146,7 +146,7 @@ def test_response_limit_applies_after_masking(tmp_path: Path, server: _Server) -
         200, text=prefix + KEY + "tail", headers={"content-type": f"text/plain; key={KEY}"}
     )
 
-    result = tools["http_request"]("GET", "https://api.example.com/echo")
+    result = tools["HttpRequest"]("GET", "https://api.example.com/echo")
 
     assert result["body"] == prefix + marker
     assert result["truncated"] is True
@@ -175,7 +175,7 @@ def test_what_a_secret_is_never_sent_to(
     tools = _tools(tmp_path)
 
     with pytest.raises((SecretError, ValueError), match=message) as caught:
-        tools["http_request"]("POST", url, headers=headers, body="{{secret:API_KEY}}")
+        tools["HttpRequest"]("POST", url, headers=headers, body="{{secret:API_KEY}}")
 
     assert server.sent == []
     assert KEY not in str(caught.value)
@@ -184,7 +184,7 @@ def test_what_a_secret_is_never_sent_to(
 def test_a_wildcard_host_covers_subdomains(tmp_path: Path, server: _Server) -> None:
     tools = _tools(tmp_path)
 
-    tools["http_request"](
+    tools["HttpRequest"](
         "GET", "https://img.cdn.example.com/a", headers={"A": "{{secret:API_KEY}}"}
     )
 
@@ -201,10 +201,10 @@ def test_a_redirect_is_reported_not_followed_when_a_secret_was_used(
         else httpx.Response(200, text="landed")
     )
 
-    with_secret = tools["http_request"](
+    with_secret = tools["HttpRequest"](
         "GET", "https://api.example.com/x", headers={"A": "{{secret:API_KEY}}"}
     )
-    without = tools["http_request"]("GET", "https://api.example.com/x")
+    without = tools["HttpRequest"]("GET", "https://api.example.com/x")
 
     assert (with_secret["status"], with_secret["location"]) == (
         302,
@@ -220,7 +220,7 @@ def test_a_secret_gone_from_the_keychain_is_an_error_naming_it(
     keychain.store.clear()
 
     with pytest.raises(SecretError, match="API_KEY"):
-        tools["http_request"](
+        tools["HttpRequest"](
             "GET", "https://api.example.com/x", headers={"A": "{{secret:API_KEY}}"}
         )
 
@@ -233,11 +233,11 @@ def test_list_secrets_shows_only_this_conversations_secrets_and_never_a_value(
     tools = _tools(tmp_path)
     nothing = {fn.__name__: fn for fn in build_http_tools(tmp_path, "unrelated")}
 
-    listed = tools["list_secrets"]()
+    listed = tools["ListSecrets"]()
 
     assert listed == [{"name": "API_KEY", "hosts": ["api.example.com", "*.cdn.example.com"]}]
     assert KEY not in json.dumps(listed)
-    assert nothing["list_secrets"]() == []
+    assert nothing["ListSecrets"]() == []
 
 
 def test_the_middleware_blanks_a_result_an_error_and_a_command_update(tmp_path: Path) -> None:
@@ -267,7 +267,7 @@ def test_the_middleware_blanks_a_result_an_error_and_a_command_update(tmp_path: 
 
 def _call(args: dict[str, Any]) -> AIMessage:
     return AIMessage(
-        content="", tool_calls=[{"name": "http_request", "args": args, "id": "call_http"}]
+        content="", tool_calls=[{"name": "HttpRequest", "args": args, "id": "call_http"}]
     )
 
 
@@ -291,12 +291,12 @@ async def test_through_a_session_the_model_never_reads_the_value(
         ]
     )
     session = _session(tmp_path, monkeypatch, None, model)  # type: ignore[arg-type]
-    session.preapproved_tools = frozenset({"http_request"})
+    session.preapproved_tools = frozenset({"HttpRequest"})
     socket = _Socket(answer=lambda payload: True)
 
     await _run(session, socket)
 
-    [result] = [r for r in socket.of("tool_result") if r["tool_name"] == "http_request"]
+    [result] = [r for r in socket.of("tool_result") if r["tool_name"] == "HttpRequest"]
     shown = json.dumps(result, ensure_ascii=False)
     assert KEY not in shown and "[REDACTED SECRET]" in shown
     assert server.sent[0].headers["x-key"] == KEY
@@ -325,7 +325,7 @@ def test_a_secret_saved_before_the_minimum_length_is_not_sent(
     keychain.store[("coscribe", "secret:API_KEY")] = "short"
 
     with pytest.raises(SecretError, match="shorter than 8"):
-        tools["http_request"](
+        tools["HttpRequest"](
             "GET", "https://api.example.com/x", headers={"A": "{{secret:API_KEY}}"}
         )
 
@@ -335,7 +335,7 @@ def test_a_secret_saved_before_the_minimum_length_is_not_sent(
 def test_the_secret_tools_are_deferred_not_core() -> None:
     from coscribe.coordinator import CORE_TOOL_NAMES  # noqa: PLC0415
 
-    assert not {"http_request", "list_secrets"} & CORE_TOOL_NAMES
+    assert not {"HttpRequest", "ListSecrets"} & CORE_TOOL_NAMES
 
 
 def _bound(session: Any) -> list[tuple[str, str]]:

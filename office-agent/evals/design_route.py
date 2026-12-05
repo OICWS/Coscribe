@@ -220,7 +220,7 @@ def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any
     canvases = sorted(workspace.rglob("*.design.json"))
     report: dict[str, Any] = {
         "skill_loaded": any(name.startswith("load_skill") for name in calls),
-        "looked": sum(n for name, n in calls.items() if name.endswith("look_at_page")),
+        "looked": sum(n for name, n in calls.items() if name.endswith("ViewPage")),
         "canvases": [str(c.relative_to(workspace)) for c in canvases],
         "loose_html": sorted(
             str(p.relative_to(workspace))

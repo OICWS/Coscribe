@@ -1,6 +1,6 @@
 """A folder outside the workspace, asked for from the chat (decision 0048).
 
-The model calls `request_folder_access` after a file tool refused a path; the person answers on a
+The model calls `RequestFolderAccess` after a file tool refused a path; the person answers on a
 card. "Allow" adds the folder to Settings' Allowed folders and to the conversation's workspace,
 the only one that uses it until another picks it (decision 0053), and "Only this chat" keeps it
 to the conversation (`Environments.allow_for_thread`). Either way the
@@ -165,7 +165,7 @@ async def decide_folder_request(
     ask: Callable[[Any, dict[str, Any]], Awaitable[None]],
     open_prompts: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """The card for request_folder_access. The tools are built again after an allow, before the
+    """The card for RequestFolderAccess. The tools are built again after an allow, before the
     turn resumes, so the call the model repeats reaches the folder. The answer is audited like
     an approval, since Allow widens the workspace's later conversations."""
     folder, problem = checked_folder(str(args.get("folder", "")))
@@ -215,7 +215,7 @@ async def decide_folder_request(
     record_decision(
         AuditLog(host.settings.state_dir),
         thread_id=host.thread_id,
-        tool_name="request_folder_access",
+        tool_name="RequestFolderAccess",
         arguments=args,
         decision="approve" if choice in (ALLOW, THIS_CHAT) else "reject",
         reason="human",

@@ -220,23 +220,23 @@ def test_download_image_does_not_overwrite_when_disabled(
 def test_image_tools_metadata() -> None:
     tools = {tool.__name__: tool for tool in build_image_tools("/tmp")}  # type: ignore[attr-defined]
 
-    search_metadata = get_tool_metadata(tools["search_images"])
+    search_metadata = get_tool_metadata(tools["SearchImages"])
     assert search_metadata.risk_category == "READ"
     assert search_metadata.category == "web"
     assert search_metadata.requires_approval is False
 
-    licensed_search_metadata = get_tool_metadata(tools["search_licensed_images"])
+    licensed_search_metadata = get_tool_metadata(tools["SearchLicensedImages"])
     assert licensed_search_metadata.risk_category == "READ"
     assert licensed_search_metadata.category == "web"
     assert licensed_search_metadata.requires_approval is False
 
-    download_metadata = get_tool_metadata(tools["download_image"])
+    download_metadata = get_tool_metadata(tools["DownloadImage"])
     assert download_metadata.risk_category == "EXTERNAL"
     assert download_metadata.category == "web"
     assert download_metadata.requires_approval is True
 
 
-# --- search_licensed_images ---
+# --- SearchLicensedImages ---
 
 _OPENVERSE_PAYLOAD = {
     "results": [

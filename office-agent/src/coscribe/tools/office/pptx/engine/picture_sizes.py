@@ -1,7 +1,7 @@
 """Text set much smaller than the picture the page redraws.
 
 Redrawing a picture as an editable slide, the model set labels at about two thirds of the size
-measure_picture gave for them, so that they fit beside an icon in a box it drew a little small
+MeasurePicture gave for them, so that they fit beside an icon in a box it drew a little small
 (OfficeVal dev task 056: every step's label 17 to 19 px where the picture's are about 30). The
 checks on a redrawn slide read font sizes, so the build compares each page's text with the
 picture's own line of text at the same place and says where one is set much smaller.
@@ -40,12 +40,12 @@ class TextLine:
 
     @property
     def font_size(self) -> float:
-        # Chinese ink fills about 0.85 of the em, as measure_picture reckons it.
+        # Chinese ink fills about 0.85 of the em, as MeasurePicture reckons it.
         return self.height / 0.85
 
 
 def text_lines(path: Path, page_width: float, page_height: float) -> list[TextLine]:
-    """The picture's lines of text, placed as measure_picture places them."""
+    """The picture's lines of text, placed as MeasurePicture places them."""
     found = measured(path, page_width, page_height)
     place = found.place
     return [
@@ -86,7 +86,7 @@ def smaller_than_picture(
         usual = sorted(line.font_size for _, _, line in matched)[len(matched) // 2]
         warnings = [
             f"text {text[:24]!r} is set at {size:g} px, where the picture's text is about "
-            f"{line.font_size:.0f} px (measure_picture): set it at about "
+            f"{line.font_size:.0f} px (MeasurePicture): set it at about "
             f"{_TARGET * line.font_size:.0f} px and give it the room it takes"
             for text, size, line in matched
             if size < _SMALLER * _em_share(text) * line.font_size and line.font_size <= 1.5 * usual

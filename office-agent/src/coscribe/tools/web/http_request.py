@@ -1,4 +1,4 @@
-"""http_request and list_secrets: calling an API with a secret the model never
+"""HttpRequest and ListSecrets: calling an API with a secret the model never
 sees.
 
 The model writes `{{secret:NAME}}` where a key goes. coscribe puts the value
@@ -35,7 +35,7 @@ from ...runtime import (
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
 _MAX_BODY_CHARS = 20000
 _TIMEOUT_SECONDS = 30.0
-_USER_AGENT = "coscribe/1 (+http_request)"
+_USER_AGENT = "coscribe/1 (+HttpRequest)"
 
 
 class SecretAccess:
@@ -54,7 +54,7 @@ class SecretAccess:
         if name not in self.environments.get(self.thread_id)["secrets"]:
             raise SecretError(
                 f"The secret {name} isn't one of this conversation's. "
-                "list_secrets shows which are; the user adds one in the session's "
+                "ListSecrets shows which are; the user adds one in the session's "
                 "Edit environment."
             )
         hosts = self.store.hosts_of(name)
@@ -83,7 +83,7 @@ def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[...
         """The secrets the user gave this conversation: each one's name and the
         hosts it may be sent to, and a saved login's user name. The values are
         never shown to anyone but the request or field they are put into -- use
-        a secret as {{secret:NAME}} in an http_request header, body or url, or
+        a secret as {{secret:NAME}} in an HttpRequest header, body or url, or
         a login's password as the whole text of Type on its sign-in
         page. Empty when none were given."""
         listed = []
@@ -102,7 +102,7 @@ def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[...
         timeout: float = _TIMEOUT_SECONDS,
     ) -> dict[str, Any]:
         """Make an HTTP request and return the status and the response text.
-        To use a secret the user gave this conversation (see list_secrets),
+        To use a secret the user gave this conversation (see ListSecrets),
         write {{secret:NAME}} in a header value, the body or the url's query:
         it is replaced when the request is sent, only for that secret's own
         hosts and only over https, and redirects are then not followed
@@ -172,6 +172,6 @@ def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[...
         return values
 
     return [
-        tool_metadata(list_secrets, risk_category="READ", category="web"),
-        tool_metadata(http_request, risk_category="EXTERNAL", category="web"),
+        tool_metadata(list_secrets, name="ListSecrets", risk_category="READ", category="web"),
+        tool_metadata(http_request, name="HttpRequest", risk_category="EXTERNAL", category="web"),
     ]

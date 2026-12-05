@@ -1,4 +1,4 @@
-request_folder_access
+RequestFolderAccess
 found through search_tools
 READ | interaction
 parameters: access:string, folder:string, reason:string

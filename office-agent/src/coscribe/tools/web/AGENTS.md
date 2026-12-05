@@ -7,9 +7,9 @@ what results say about pages in `_browser_pages.py`; forms, several actions in o
 waiting for one of several texts in `_browser_forms.py`; dragging and the AI's own clipboard in
 `_browser_moves.py`; a table or list to a CSV and the page to a PDF in `_browser_data.py`; the
 page as a picture, a click by position and the text by a label in `_browser_look.py`),
-`web_search` and `read_web_page` (`websearch.py`; the free engines asked at once under one
+`WebSearch` and `WebFetch` (`websearch.py`; the free engines asked at once under one
 deadline, and what a failed search says, in `_search.py`; the fallback through the person's
-model provider's own search and fetch API in `_provider_search.py`), `http_request` with secret substitution
+model provider's own search and fetch API in `_provider_search.py`), `HttpRequest` with secret substitution
 (`http_request.py`) and licensed image search and download (`images.py`,
 `_licensed_image_search.py`). Does not own the browser panel or its routes (`web/`), the proxy
 setting (`runtime/proxy.py`) or secret storage (`runtime/`).
@@ -23,7 +23,7 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tools._workspace`.
 
 ## Invariants
-- A secret's value never reaches the model: `http_request` substitutes it after the model's call
+- A secret's value never reaches the model: `HttpRequest` substitutes it after the model's call
   and blanks it in the output (`docs/decisions/0003-secrets-promise.md`). A saved login's password
   goes only through `Type`, as the action `type_secret` with the login's hosts, which the
   desktop app checks against the field's frame; every other browser tool refuses a placeholder
@@ -39,7 +39,7 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
   list, since the provider follows redirects where they can't be checked. Its key never appears
   in a result or an error.
 - A conversation's network setting (`runtime.NetworkGuard`, Edit workspace > Sites) is checked
-  at each call, and on every request of `read_web_page`, `download_image` and `http_request`, so a
+  at each call, and on every request of `WebFetch`, `DownloadImage` and `HttpRequest`, so a
   redirect can't leave the allowed domains; the browser's steps are checked by the desktop app
   against `network_sites`, and asks, allows or refuses each site from `browser_sites`, the
   workspace's browser level per site (decision 0050; `tests/test_network_access.py`).

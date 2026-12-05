@@ -78,7 +78,7 @@ def test_read_web_page_does_not_follow_a_redirect_off_the_list(
 ) -> None:
     seen = _serve(monkeypatch, websearch, _redirect_to_elsewhere)
     tools = websearch.build_websearch_tools(_guard(tmp_path, "limited", ["example.com"]))
-    read = {tool.__name__: tool for tool in tools}["read_web_page"]
+    read = {tool.__name__: tool for tool in tools}["WebFetch"]
     with pytest.raises(PermissionError, match="evil.net"):
         read("https://example.com/start")
     assert seen == ["https://example.com/start"]
@@ -95,7 +95,7 @@ def test_http_request_does_not_follow_a_redirect_off_the_list(
     seen = _serve(monkeypatch, http_request, _redirect_to_elsewhere)
     tools = {tool.__name__: tool for tool in build_http_tools(tmp_path, "t1")}
     with pytest.raises(PermissionError, match="evil.net"):
-        tools["http_request"]("GET", "https://example.com/start")
+        tools["HttpRequest"]("GET", "https://example.com/start")
     assert seen == ["https://example.com/start"]
 
 
@@ -104,11 +104,11 @@ def test_with_no_network_search_and_downloads_are_refused(tmp_path: Path) -> Non
     web = {tool.__name__: tool for tool in websearch.build_websearch_tools(guard)}
     images = {tool.__name__: tool for tool in build_image_tools(tmp_path, network=guard)}
     with pytest.raises(PermissionError):
-        web["web_search"]("anything")
+        web["WebSearch"]("anything")
     with pytest.raises(PermissionError):
-        images["search_images"]("cats")
+        images["SearchImages"]("cats")
     with pytest.raises(PermissionError):
-        images["download_image"]("https://example.com/cat.png", "cat.png")
+        images["DownloadImage"]("https://example.com/cat.png", "cat.png")
     assert not (tmp_path / "cat.png").exists()
 
 
@@ -217,5 +217,5 @@ def test_download_image_does_not_follow_a_redirect_off_the_list(
     guard = _guard(tmp_path, "limited", ["example.com"])
     images = {tool.__name__: tool for tool in build_image_tools(tmp_path, network=guard)}
     with pytest.raises(PermissionError, match="evil.net"):
-        images["download_image"]("https://example.com/cat.png", "cat.png")
+        images["DownloadImage"]("https://example.com/cat.png", "cat.png")
     assert seen == ["https://example.com/cat.png"]

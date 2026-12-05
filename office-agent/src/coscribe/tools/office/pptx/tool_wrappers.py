@@ -59,7 +59,7 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("ReadThemeColors", "READ"),
     ("EditThemeColors", "WRITE_LOCAL"),
     ("ReadPresentationDesign", "READ"),
-    ("measure_picture", "READ"),
+    ("MeasurePicture", "READ"),
 )
 
 

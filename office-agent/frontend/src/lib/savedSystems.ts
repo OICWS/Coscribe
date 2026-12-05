@@ -15,7 +15,7 @@ export interface SavedSystem {
 export function savedSystems(calls: Iterable<Call>): SavedSystem[] {
   const found = new Map<string, SavedSystem>();
   for (const call of calls) {
-    if (call.toolName !== "save_design_system" || call.result === undefined || call.isError) continue;
+    if (call.toolName !== "SaveDesignSystem" || call.result === undefined || call.isError) continue;
     let parsed = call.result;
     if (typeof parsed === "string") {
       try {

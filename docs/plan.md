@@ -130,8 +130,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest), the
   PDF tools (`ReadPdf`, `SearchPdf`, `WritePdf`, `EditPdf`) with `SearchDocuments` and
   `ConvertFile`, and the 24 browser tools (`OpenPage`, `ReadPage`, `Click`, `Type` and the
-  rest). Next for #1207, one PR each: rename the other families (the web tools, then the rest;
-  a tool's kind is read from
+  rest), and the web and picture tools (`WebSearch`, `WebFetch`, `HttpRequest`, `ViewPage`,
+  `ViewImage` and the rest). Next for #1207, one PR each: rename the other families (scripts,
+  background tasks, sub-agents and waits, then the rest; a tool's kind is read from
   its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED` rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
@@ -198,7 +199,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     "keep the proportions" fills the slide; 051, 052, 053 and 056 rose to 0.36 to 0.47, and the
     rest of the points are exact sizes, colours and icons, which a picture-measuring tool would
     give (`docs/log/2026-11-29-pptx-preset-polygons.md`).
-    `measure_picture` now gives them, and a label written one `<text>` per line is one text box
+    `MeasurePicture` now gives them, and a label written one `<text>` per line is one text box
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
   - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
@@ -334,7 +335,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   newer tools and the sign-in handover, `docs/log/2026-11-17-browser-sign-in-handover.md`; part
   4b, acting from a picture and watching a page, `docs/log/2026-11-17-browser-look-and-watch.md`.
   Open: which configured models take images (a text-only one refuses Screenshot's
-  picture, as it does look_at_page's and look_at_image's).
+  picture, as it does ViewPage's and ViewImage's).
 
 - **Docs:** a Doc still writes plans the brief did not give (a proposal's migration phases;
   `docs/log/2026-10-29-doc-writing-rules.md`). Version history for documents is wanted, not in v1.

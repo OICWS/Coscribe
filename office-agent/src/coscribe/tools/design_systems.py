@@ -693,4 +693,11 @@ def build_design_system_tools(
         assert saved is not None
         return {"id": saved["id"], "name": saved["name"], "summary": _summary(saved)}
 
-    return [tool_metadata(save_design_system, risk_category="WRITE_LOCAL", category="documents")]
+    return [
+        tool_metadata(
+            save_design_system,
+            name="SaveDesignSystem",
+            risk_category="WRITE_LOCAL",
+            category="documents",
+        )
+    ]

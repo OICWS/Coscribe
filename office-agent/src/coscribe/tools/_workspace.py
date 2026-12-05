@@ -90,7 +90,7 @@ class WorkspaceScope:
             raise PermissionError(message)
         access = "write" if write else "read"
         hint = (
-            "If the work needs it, ask the user: use_tool with name request_folder_access and "
+            "If the work needs it, ask the user: use_tool with name RequestFolderAccess and "
             f'arguments {{"folder": {json.dumps(folder)}, "access": "{access}", "reason": "..."}}.'
         )
         raise NeedsPermission("folder", folder, message, hint)

@@ -1,6 +1,6 @@
 """Which lines of text in a picture sit centred in the box around them.
 
-measure_picture gave each line of text its left edge and width. The model placed text at the
+MeasurePicture gave each line of text its left edge and width. The model placed text at the
 left edge it was given, left-aligned, so lines the picture centres in a box came out ragged and
 the box's text failed a check for centred text (OfficeVal 055's step descriptions). The listing
 now says so where a line's middle is the middle of the box it is in.

@@ -1,4 +1,4 @@
-look_at_image
+ViewImage
 found through search_tools
 READ | documents
 parameters: path:string

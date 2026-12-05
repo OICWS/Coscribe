@@ -3,7 +3,7 @@ import { connectorToolLabel, originalToolId, toolLabel } from "./toolLabels";
 
 describe("toolLabel", () => {
   it("uses a built-in tool's title", () => {
-    expect(toolLabel("web_search")).toBe("WebSearch");
+    expect(toolLabel("run_python_script")).toBe("RunPython");
     expect(toolLabel("list_files")).toBe("Glob");
   });
 
@@ -23,7 +23,8 @@ describe("originalToolId", () => {
     expect(originalToolId("Read")).toBe("read_file");
     expect(originalToolId("ReadSpreadsheet")).toBe("read_xlsx");
     expect(originalToolId("ReadPdf")).toBe("read_pdf");
-    expect(originalToolId("web_search")).toBe("web_search");
+    expect(originalToolId("WebSearch")).toBe("web_search");
+    expect(originalToolId("run_python_script")).toBe("run_python_script");
     expect(originalToolId("gmail_search")).toBe("gmail_search");
   });
 });

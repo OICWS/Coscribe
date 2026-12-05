@@ -289,7 +289,7 @@ def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any
     )
     report: dict[str, Any] = {
         "skill_loaded": any(name.startswith("load_skill") for name in calls),
-        "looked": sum(n for name, n in calls.items() if name.endswith("look_at_page")),
+        "looked": sum(n for name, n in calls.items() if name.endswith("ViewPage")),
         "pages": [str(p.relative_to(workspace)) for p in pages],
         "made": bool(pages),
     }

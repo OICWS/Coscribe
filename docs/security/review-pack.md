@@ -68,7 +68,7 @@ metadata, so a new tool without one is not gated: check this on every new tool.
 Decision 0003. A secret is a name, a value in the OS keychain and the hosts it may be sent to.
 
 - Stored: only in the keychain; no keychain means no save (`runtime/secret_store.py`).
-- Used: the model writes `{{secret:NAME}}` in `http_request`; the value is substituted after the
+- Used: the model writes `{{secret:NAME}}` in `HttpRequest`; the value is substituted after the
   call, for an allowed host, over https, without following redirects
   (`tools/web/http_request.py`, `tests/test_http_request.py`). A saved login's password (a secret
   with a user name, decision 0064) goes only through `Type` as its whole text, sent to the
@@ -81,8 +81,8 @@ Decision 0003. A secret is a name, a value in the OS keychain and the hosts it m
   string in its env, headers, arguments or URL (`user:password@`, `Password=...`, `--password x`),
   and a hosted connector's sign-in tokens, old ones included (`blank_also`,
   `tests/test_connector_secrets.py`).
-- Never given: scripts and Codex receive no value; `http_request` is not given to the code module.
-- Names, hosts and a login's user name reach the model through `list_secrets`, never a tool schema
+- Never given: scripts and Codex receive no value; `HttpRequest` is not given to the code module.
+- Names, hosts and a login's user name reach the model through `ListSecrets`, never a tool schema
   or the system prompt.
 
 The promise is the narrow one in `SECURITY.md`: the model cannot see a value. Code that digs, an

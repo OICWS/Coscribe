@@ -156,7 +156,7 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
     assert rules.decide("github_delete_repo", {}) == ("deny", "github_delete_*")
     assert rules.decide("github_list_issues", {}) == ("allow", "github_*")
     # A bare `*` allows nothing, and nothing that leaves the machine is allowed by a file.
-    assert rules.decide("http_request", {}) is None
+    assert rules.decide("HttpRequest", {}) is None
     assert rules.decide("github_create_issue", {}, "EXTERNAL") is None
     assert WorkspacePermissions({}, tmp_path).decide(command, {}) is None
     many = WorkspacePermissions(
@@ -169,14 +169,14 @@ def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(tool_titles.RENAMED, "save_file", "Write")
-    monkeypatch.setitem(tool_titles.RENAMED, "fetch_page", "read_web_page")
+    monkeypatch.setitem(tool_titles.RENAMED, "fetch_page", "WebFetch")
     rules = WorkspacePermissions(
         {"permissions": {"allow": ["save_file(docs/*)"], "deny": ["fetch_*"]}}, tmp_path
     )
 
     assert rules.decide("Write", {"path": "docs/a.md"}) == ("allow", "save_file(docs/*)")
     assert rules.decide("Write", {"path": "src/a.py"}) is None
-    assert rules.decide("read_web_page", {"url": "https://x"}) == ("deny", "fetch_*")
+    assert rules.decide("WebFetch", {"url": "https://x"}) == ("deny", "fetch_*")
     assert rules.decide("Read", {"path": "docs/a.md"}) is None
 
 

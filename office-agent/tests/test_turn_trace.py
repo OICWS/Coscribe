@@ -73,7 +73,7 @@ def test_a_successful_result_is_never_written(tmp_path: Path) -> None:
 def test_an_error_text_is_cut_and_its_secrets_are_redacted(tmp_path: Path) -> None:
     recorder = _recorder(tmp_path)
     key = "sk-ant-" + "a" * 30
-    recorder.tool("http_request", is_error=True, result=f"401 for {key} " + "x" * 1000)
+    recorder.tool("HttpRequest", is_error=True, result=f"401 for {key} " + "x" * 1000)
     recorder.tool("use_connector", is_error=True, result={"error": "timeout"})
     recorder.finish(stopped=False)
 
