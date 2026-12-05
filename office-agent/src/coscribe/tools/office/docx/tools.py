@@ -423,6 +423,7 @@ def build_docx_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         _edit_docx_structure_tool(toolkit),
         _embed_docx_file_tool(toolkit),
         *_docx_review_tools(toolkit),
+        _word_design_tool(toolkit),
     ]
 
 
@@ -452,6 +453,43 @@ def _embed_docx_file_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         )
 
     return _edit(embed_docx_file, "EmbedDocumentFile")
+
+
+def _word_design_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
+    def insert_word_design(
+        path: str,
+        gallery: str,
+        name: str = "",
+        fields: dict[str, str] | None = None,
+        near_text: str = "",
+    ) -> dict[str, object]:
+        """Insert one of Word's own gallery designs into a Word (.docx) file: the header,
+        footer, cover page, page number, text box or watermark the person names ("a footer in
+        the Ion (Light) layout", "page number with Accent Bar 1"). The design comes from the
+        Microsoft Word installed on this computer, laid out as Word's Insert gallery does, with
+        its styles, theme colours and the content controls bound to the document's title and
+        author; a header built by hand is not that design. Without Word installed it inserts
+        nothing and says so: then build it by hand and tell the person.
+
+        Call it first with `name` empty to list the gallery's designs as this Word names them
+        (a Chinese Word shows Chinese names), then again with the name that matches the request.
+        Everything else in the document is left as it is.
+
+        Args:
+            path: the .docx file to edit, relative to the workspace root
+            gallery: header, footer, cover_page, page_number_top, page_number_bottom,
+                page_number_margin, text_box or watermark
+            name: the design's name exactly as the listing gives it; empty lists the designs
+            fields: values for the design's bound fields, from title, subject, author,
+                keywords, category and comments (they become the document's properties)
+            near_text: for a text box, text of the paragraph it goes beside; empty puts it at
+                the start
+        """
+        return toolkit.insert_word_design(
+            path=path, gallery=gallery, name=name, fields=fields, near_text=near_text
+        )
+
+    return _edit(insert_word_design, "InsertWordDesign")
 
 
 def _docx_review_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:

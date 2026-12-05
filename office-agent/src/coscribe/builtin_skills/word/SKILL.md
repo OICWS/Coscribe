@@ -148,9 +148,11 @@ that Word shows it as that edit and the person can undo it there.
   add it based on `Normal`, with a center tab at half the text width and a right tab at the full
   width. A "three columns" layout is one paragraph with `<w:ptab w:relativeTo="margin"
   w:alignment="center" w:leader="none"/>` and then `w:alignment="right"` between the parts.
-  Placeholder text a gallery layout shows ("[Type here]") is a content control with
-  `<w:temporary/>` and `<w:showingPlcHdr/>`, so typing replaces it; text the person gave is plain
-  runs. In `<w:sectPr>` the `<w:headerReference>`/`<w:footerReference>` elements come first,
+  A layout the person names from Word's gallery ("Ion (Light)", "Blank (Three Columns)", a page
+  number style, a cover page, a text box, a watermark) is `InsertWordDesign`'s: it lists the
+  gallery's designs as the installed Word names them and inserts the one asked for, with the
+  bound title and author. Build one by hand only when it says Word is not installed, and tell the
+  person it is not Word's own design. In `<w:sectPr>` the `<w:headerReference>`/`<w:footerReference>` elements come first,
   before `<w:pgSz>`.
 - **SmartArt** is four parts beside `document.xml` (data, layout, quick style, colors), each
   with its relationship from the document and its content type, and Word lays it out itself when
