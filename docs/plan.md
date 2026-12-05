@@ -176,8 +176,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   Open from the dev tasks:
   - WordEval gallery designs: grade `InsertWordDesign` on the 45 gallery cases in Word
     (`docs/log/2026-12-05-word-gallery-designs.md`).
-  - WordEval (Word on Windows): grade the rerun of the crop, rotation, footer and SmartArt cases
-    in Word (`docs/log/2026-12-05-word-script-edits.md`).
+  - WordEval (Word on Windows): crops and rotation pass in Word; grade the footnote rerun
+    (`docs/log/2026-12-05-word-note-anchor.md`).
   - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
     (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
