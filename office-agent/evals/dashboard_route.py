@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from coscribe.tool_titles import current_tool_name
+
 from .prices import cost
 from .run import (
     _CURRENT_USAGE,
@@ -280,6 +282,11 @@ def draw(page: Path, shot: Path) -> dict[str, Any]:
     return result
 
 
+
+def _is_view_page(name: str) -> bool:
+    """A recorded call, possibly `use_tool:<id>` and possibly an id from before a rename."""
+    return current_tool_name(name.rsplit(":", 1)[-1]) == "ViewPage"
+
 def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any]:
     pages = sorted(
         p
@@ -289,7 +296,7 @@ def judge(brief: Brief, workspace: Path, calls: dict[str, int]) -> dict[str, Any
     )
     report: dict[str, Any] = {
         "skill_loaded": any(name.startswith("load_skill") for name in calls),
-        "looked": sum(n for name, n in calls.items() if name.endswith("ViewPage")),
+        "looked": sum(n for name, n in calls.items() if _is_view_page(name)),
         "pages": [str(p.relative_to(workspace)) for p in pages],
         "made": bool(pages),
     }

@@ -35,7 +35,7 @@ from ...runtime import (
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"})
 _MAX_BODY_CHARS = 20000
 _TIMEOUT_SECONDS = 30.0
-_USER_AGENT = "coscribe/1 (+HttpRequest)"
+_USER_AGENT = "coscribe/1 (+http_request)"
 
 
 class SecretAccess:
