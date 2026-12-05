@@ -1,6 +1,6 @@
 ---
 name: Word Documents
-description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, insert SmartArt or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
+description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, insert SmartArt, add a footnote or endnote or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
 ---
 Deeper guidance for `WriteDocument`/`ReadDocument` -- on top of what's already in
 your base instructions (the markdown subset, and the "no partial editing,
@@ -129,10 +129,10 @@ its own program from Word. For a form's blank answer cell, `in_cell_beside="<the
 it in the cell beside that label. Don't add a picture of the file's first page, a link to a path
 on this computer or a note saying where the file is instead; keep the file's own name.
 
-## Pictures, shapes, SmartArt, headers and footers the tools don't edit
+## Pictures, shapes, SmartArt, notes, headers and footers the tools don't edit
 
-Cropping a picture, rotating a shape, inserting SmartArt or laying out a header or footer in a
-user's document has no tool: edit the XML with a script, the way Word itself stores the change, so
+Cropping a picture, rotating a shape, inserting SmartArt, adding a footnote or endnote or laying out
+a header or footer in a user's document has no tool: edit the XML with a script, the way Word itself stores the change, so
 that Word shows it as that edit and the person can undo it there.
 
 - **Crop** with `<a:srcRect l=".." t=".." r=".." b=".."/>` in the picture's `<pic:blipFill>`,
@@ -157,6 +157,12 @@ that Word shows it as that edit and the person can undo it there.
   it opens the file. One misplaced element makes a file Word refuses to open (a `dataModel`
   nested in a `dataModel` did): give each part one root element, check the parts against the
   schema, and tell the person it was not opened in Word, since nothing here draws SmartArt.
+- **A footnote or endnote** is a run with `<w:footnoteReference w:id="N"/>` (or
+  `<w:endnoteReference>`) in the `FootnoteReference`/`EndnoteReference` character style, placed
+  where the request says, and a `<w:footnote w:id="N">` in `footnotes.xml` (`endnotes.xml`) after
+  the separator notes Word keeps there. A place named once applies to every note the same sentence
+  asks for: "a footnote after 'TARGET' ... and an endnote ..." puts both marks right after that
+  word, the footnote's first, not the endnote at the end of the paragraph.
 
 Read the file back after the script (the picture's `srcRect`, the shape's `rot`, the footer's
 style) rather than only looking at a rendering: LibreOffice draws some of these differently from
