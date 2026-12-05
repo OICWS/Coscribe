@@ -20,6 +20,7 @@ from ._structure import (
 )
 from ._style import EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE, apply_house_style, document_language
 from ._tables import tables_in_two_pieces
+from ._unshown import unshown_objects
 from ._xml import (
     _apply_page_setup,
     _build_comments_xml,
@@ -113,7 +114,9 @@ class DocxToolkit(WorkspaceToolkit):
         text = markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()
         from docx import Document
 
-        pieces = tables_in_two_pieces(Document(str(file_path)))
+        document = Document(str(file_path))
+        text += unshown_objects(document)
+        pieces = tables_in_two_pieces(document)
         if pieces:
             starts = "; ".join(f'"{start}"' for start in pieces)
             text += (
