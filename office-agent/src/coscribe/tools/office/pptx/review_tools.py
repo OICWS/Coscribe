@@ -216,7 +216,7 @@ class ReviewToolsMixin(ToolkitBase):
                 continue
             for slot, hex_value in tokens.items():
                 set_scheme_color(clr_scheme, slot, hex_value)
-            assert_ooxml_valid(root, "edit_pptx_theme_colors")
+            assert_ooxml_valid(root, "EditThemeColors")
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )

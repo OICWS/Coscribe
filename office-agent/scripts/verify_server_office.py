@@ -182,7 +182,7 @@ def main() -> None:
             checks: list[tuple[str, bool]] = []
 
             turns.call(
-                "build_pptx_from_pages",
+                "BuildPresentation",
                 {"pages_dir": "deck-pages", "path": "deck.pptx"},
                 via_use_tool=True,
             )
@@ -192,7 +192,7 @@ def main() -> None:
                 ("deck built, chart with its workbook", any("embeddings/" in n for n in names))
             )
             checks.append(("deck has a chart part", any("charts/chart" in n for n in names)))
-            read = turns.call("read_pptx", {"path": "deck.pptx"})
+            read = turns.call("ReadPresentation", {"path": "deck.pptx"})
             checks.append(
                 ("deck read", "East grows fastest" in json.dumps(read, ensure_ascii=False))
             )

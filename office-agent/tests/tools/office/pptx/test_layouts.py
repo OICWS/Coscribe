@@ -26,7 +26,7 @@ def test_layout_icon_list_renders_glyphs_labels_and_stays_clean(tmp_path: Path) 
         "- [*] Real-time energy tracking\n"
         "- Mobile app control\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]
@@ -50,7 +50,7 @@ def test_layout_omitted_produces_the_same_slide_as_before(tmp_path: Path) -> Non
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- first\n- second")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- first\n- second")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]
@@ -65,7 +65,7 @@ def test_layout_icon_list_rejects_too_many_items(tmp_path: Path) -> None:
     content = f"layout: icon-list\n# Title\n{bullets}\n"
 
     with pytest.raises(ValueError, match="at most 6 items"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_icon_list_rejects_a_table(tmp_path: Path) -> None:
@@ -73,7 +73,7 @@ def test_layout_icon_list_rejects_a_table(tmp_path: Path) -> None:
     content = "layout: icon-list\n# Title\n| a | b |\n| --- | --- |\n| 1 | 2 |\n"
 
     with pytest.raises(ValueError, match="doesn't support tables"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_icon_list_rejects_a_spelled_out_word_glyph(tmp_path: Path) -> None:
@@ -84,7 +84,7 @@ def test_layout_icon_list_rejects_a_spelled_out_word_glyph(tmp_path: Path) -> No
     content = "layout: icon-list\n# Title\n- [dash] Rising costs\n"
 
     with pytest.raises(ValueError, match="spelled-out word"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_icon_list_rejects_an_emoji_glyph(tmp_path: Path) -> None:
@@ -96,7 +96,7 @@ def test_layout_icon_list_rejects_an_emoji_glyph(tmp_path: Path) -> None:
     content = "layout: icon-list\n# Title\n- [\U0001f680] Launch\n"
 
     with pytest.raises(ValueError, match="isn't plain ASCII"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_icon_list_allows_short_initials_as_a_glyph(tmp_path: Path) -> None:
@@ -104,7 +104,7 @@ def test_layout_icon_list_allows_short_initials_as_a_glyph(tmp_path: Path) -> No
 
     tools = _tools_by_name(tmp_path)
     content = "layout: icon-list\n# Title\n- [AI] Smart recommendations\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon_texts = [shape.text_frame.text for shape in prs.slides[0].shapes if shape.shape_type == 1]
@@ -124,7 +124,7 @@ def test_layout_stat_callout_renders_cards_and_stays_clean(tmp_path: Path) -> No
         "| 12 | New markets |\n"
         "| 98% | Retention |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     card_texts = sorted(
@@ -145,7 +145,7 @@ def test_layout_stat_callout_rejects_bullets_instead_of_a_table(tmp_path: Path) 
     content = "layout: stat-callout\n# Title\n- not a table\n"
 
     with pytest.raises(ValueError, match="exactly one pipe-table"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_stat_callout_rejects_too_many_rows(tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ def test_layout_stat_callout_rejects_too_many_rows(tmp_path: Path) -> None:
     content = f"layout: stat-callout\n# Title\n| Stat | Label |\n| --- | --- |\n{rows}\n"
 
     with pytest.raises(ValueError, match="at most 4 stats"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_stat_callout_rejects_swapped_columns(tmp_path: Path) -> None:
@@ -176,7 +176,7 @@ def test_layout_stat_callout_rejects_swapped_columns(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="columns look swapped"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_stat_callout_cards_are_vertically_centered(tmp_path: Path) -> None:
@@ -198,7 +198,7 @@ def test_layout_stat_callout_cards_are_vertically_centered(tmp_path: Path) -> No
         "| --- | --- |\n"
         "| 3x | Revenue growth |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(tmp_path / "deck.pptx")
     _left, content_top, _width, _height = content_area(prs)
@@ -219,7 +219,7 @@ def test_layout_two_column_splits_content_at_marker(tmp_path: Path) -> None:
         "- Real-time dashboards\n"
         "- Proactive alerts\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]
@@ -233,7 +233,7 @@ def test_layout_two_column_requires_the_marker(tmp_path: Path) -> None:
     content = "layout: two-column\n# Title\n- only one column\n"
 
     with pytest.raises(ValueError, match="'>>>'"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_two_column_rejects_a_table_on_either_side(tmp_path: Path) -> None:
@@ -241,7 +241,7 @@ def test_layout_two_column_rejects_a_table_on_either_side(tmp_path: Path) -> Non
     content = "layout: two-column\n# Title\n| a | b |\n| --- | --- |\n| 1 | 2 |\n>>>\n- right\n"
 
     with pytest.raises(ValueError, match="doesn't support tables"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_two_column_flags_missing_visual_element_by_design(tmp_path: Path) -> None:
@@ -249,7 +249,7 @@ def test_layout_two_column_flags_missing_visual_element_by_design(tmp_path: Path
 
     tools = _tools_by_name(tmp_path)
     content = "layout: two-column\n# Title\n- left\n>>>\n- right\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     # Documented exception: two-column is plain text by construction (the
@@ -266,7 +266,7 @@ def test_layout_unknown_id_raises_naming_valid_ids(tmp_path: Path) -> None:
     with pytest.raises(
         ValueError, match="Unknown layout.*icon-list.*stat-callout.*svg.*two-column"
     ):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_two_column_with_undersized_template_raises(tmp_path: Path) -> None:
@@ -274,10 +274,10 @@ def test_layout_two_column_with_undersized_template_raises(tmp_path: Path) -> No
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="template.pptx", content="# Old\n- old bullet")
+    tools["WritePresentation"](path="template.pptx", content="# Old\n- old bullet")
 
     # Same technique as test_write_pptx_with_template_missing_required_layouts_raises:
-    # strip every layout but the first, leaving fewer than write_pptx needs
+    # strip every layout but the first, leaving fewer than WritePresentation needs
     # -- index 3 ("Two Content") is well within what gets stripped here.
     prs = Presentation(tmp_path / "template.pptx")
     layout_master = prs.slide_masters[0]
@@ -290,7 +290,7 @@ def test_layout_two_column_with_undersized_template_raises(tmp_path: Path) -> No
 
     content = "layout: two-column\n# Title\n- left\n>>>\n- right\n"
     with pytest.raises(ValueError, match="slide layout"):
-        tools["write_pptx"](path="deck.pptx", content=content, template_path="template.pptx")
+        tools["WritePresentation"](path="deck.pptx", content=content, template_path="template.pptx")
 
 
 def test_layout_svg_renders_background_circle_and_text_and_stays_clean(
@@ -309,7 +309,7 @@ def test_layout_svg_renders_background_circle_and_text_and_stays_clean(
         "</svg>"
     )
     content = f"layout: svg\n{svg_markup}\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]
@@ -337,7 +337,7 @@ def test_layout_svg_rx_selects_rounded_rectangle_without_rx_selects_rectangle(
         '<rect x="10" y="120" width="200" height="80" rx="12" fill="00FF00"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     shapes = list(prs.slides[0].shapes)
@@ -360,7 +360,7 @@ def test_layout_svg_accepts_hex_and_named_colors_rejects_unknown_name(
         '<rect x="10" y="230" width="200" height="80" fill="navy"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     fills = [s.fill.fore_color.rgb for s in prs.slides[0].shapes]
@@ -376,7 +376,7 @@ def test_layout_svg_accepts_hex_and_named_colors_rejects_unknown_name(
         "</svg>"
     )
     with pytest.raises(ValueError, match="not a 6-hex-digit color"):
-        tools["write_pptx"](path="deck2.pptx", content=f"layout: svg\n{bad_svg}\n")
+        tools["WritePresentation"](path="deck2.pptx", content=f"layout: svg\n{bad_svg}\n")
 
 
 def test_layout_svg_rejects_unsupported_element_naming_run_node_script(
@@ -389,7 +389,7 @@ def test_layout_svg_rejects_unsupported_element_naming_run_node_script(
         "</svg>"
     )
     with pytest.raises(ValueError, match="run_node_script"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 def test_layout_svg_path_straight_lines_renders_a_freeform_shape(tmp_path: Path) -> None:
@@ -403,7 +403,7 @@ def test_layout_svg_path_straight_lines_renders_a_freeform_shape(tmp_path: Path)
         '<path d="M10,10 L190,10 L100,190 Z" fill="FF0000"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     shapes = list(prs.slides[0].shapes)
@@ -423,7 +423,7 @@ def test_layout_svg_path_bezier_curves_render_without_error(tmp_path: Path) -> N
         '<path d="M20,100 C20,20 180,20 180,100 Q180,180 100,180 Z" fill="00FF00"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     shape = next(iter(prs.slides[0].shapes))
@@ -448,8 +448,8 @@ def test_layout_svg_path_relative_commands_match_absolute_equivalent(tmp_path: P
         '<path d="m10,10 l90,0 l0,90 z" fill="0000FF"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="abs.pptx", content=f"layout: svg\n{absolute_svg}\n")
-    tools["write_pptx"](path="rel.pptx", content=f"layout: svg\n{relative_svg}\n")
+    tools["WritePresentation"](path="abs.pptx", content=f"layout: svg\n{absolute_svg}\n")
+    tools["WritePresentation"](path="rel.pptx", content=f"layout: svg\n{relative_svg}\n")
 
     abs_shape = next(iter(Presentation(str(tmp_path / "abs.pptx")).slides[0].shapes))
     rel_shape = next(iter(Presentation(str(tmp_path / "rel.pptx")).slides[0].shapes))
@@ -477,8 +477,8 @@ def test_layout_svg_path_implicit_repeat_commands_add_extra_segments(tmp_path: P
         '<path d="M0,0 L100,0 L100,100 L0,100 Z" fill="FF0000"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="implicit.pptx", content=f"layout: svg\n{implicit_svg}\n")
-    tools["write_pptx"](path="explicit.pptx", content=f"layout: svg\n{explicit_svg}\n")
+    tools["WritePresentation"](path="implicit.pptx", content=f"layout: svg\n{implicit_svg}\n")
+    tools["WritePresentation"](path="explicit.pptx", content=f"layout: svg\n{explicit_svg}\n")
 
     implicit_shape = next(iter(Presentation(str(tmp_path / "implicit.pptx")).slides[0].shapes))
     explicit_shape = next(iter(Presentation(str(tmp_path / "explicit.pptx")).slides[0].shapes))
@@ -498,7 +498,7 @@ def test_layout_svg_path_rejects_unsupported_command_naming_run_node_script(
         "</svg>"
     )
     with pytest.raises(ValueError, match="run_node_script"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 def test_layout_svg_path_requires_starting_moveto(tmp_path: Path) -> None:
@@ -507,7 +507,7 @@ def test_layout_svg_path_requires_starting_moveto(tmp_path: Path) -> None:
         '<svg width="100" height="100" viewBox="0 0 100 100"><path d="L90,90" fill="FF0000"/></svg>'
     )
     with pytest.raises(ValueError, match="moveto"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 def test_layout_svg_path_rejects_bare_moveto_with_no_drawing_command(tmp_path: Path) -> None:
@@ -516,14 +516,14 @@ def test_layout_svg_path_rejects_bare_moveto_with_no_drawing_command(tmp_path: P
         '<svg width="100" height="100" viewBox="0 0 100 100"><path d="M10,10" fill="FF0000"/></svg>'
     )
     with pytest.raises(ValueError, match="at least one drawing command"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 def test_layout_svg_path_rejects_missing_d_attribute(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     svg_markup = '<svg width="100" height="100" viewBox="0 0 100 100"><path fill="FF0000"/></svg>'
     with pytest.raises(ValueError, match="needs a d attribute"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 def test_layout_svg_linear_gradient_fill_applies_to_a_shape(tmp_path: Path) -> None:
@@ -540,7 +540,7 @@ def test_layout_svg_linear_gradient_fill_applies_to_a_shape(tmp_path: Path) -> N
         '<rect x="10" y="10" width="100" height="100" fill="url(#g1)"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     shape = next(iter(prs.slides[0].shapes))
@@ -566,7 +566,7 @@ def test_layout_svg_radial_gradient_fill_applies_to_a_shape(tmp_path: Path) -> N
         '<circle cx="100" cy="100" r="80" fill="url(#g1)"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     shape = next(iter(prs.slides[0].shapes))
@@ -589,7 +589,7 @@ def test_layout_svg_gradient_background_rect_is_promoted_to_slide_background(
         '<circle cx="100" cy="100" r="20" fill="red"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]
@@ -608,7 +608,7 @@ def test_layout_svg_gradient_rejects_unknown_id(tmp_path: Path) -> None:
         "</svg>"
     )
     with pytest.raises(ValueError, match="no <linearGradient>/<radialGradient>"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 def test_layout_svg_gradient_requires_at_least_two_stops(tmp_path: Path) -> None:
@@ -620,7 +620,7 @@ def test_layout_svg_gradient_requires_at_least_two_stops(tmp_path: Path) -> None
         "</svg>"
     )
     with pytest.raises(ValueError, match="at least two"):
-        tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+        tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
 @pytest.mark.real_libreoffice
@@ -643,7 +643,7 @@ def test_layout_svg_path_and_gradient_survive_libreoffice_conversion(tmp_path: P
         'L650,380 L100,380 Z" fill="url(#blob)"/>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
     pdf = convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert pdf.stat().st_size > 0
@@ -654,7 +654,7 @@ def test_layout_svg_rejects_malformed_xml(tmp_path: Path) -> None:
     content = 'layout: svg\n<svg width="100" height="100"><rect></svg>\n'
 
     with pytest.raises(ValueError, match="not valid XML"):
-        tools["write_pptx"](path="deck.pptx", content=content)
+        tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_layout_mixed_deck_in_one_write_pptx_call(tmp_path: Path) -> None:
@@ -679,7 +679,7 @@ def test_layout_mixed_deck_in_one_write_pptx_call(tmp_path: Path) -> None:
         "---\n"
         f"layout: svg\n{svg_markup}\n"
     )
-    result = tools["write_pptx"](path="deck.pptx", content=content)
+    result = tools["WritePresentation"](path="deck.pptx", content=content)
 
     assert result["slide_count"] == 5
     prs = Presentation(str(tmp_path / "deck.pptx"))

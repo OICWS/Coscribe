@@ -28,7 +28,7 @@ against this project's actual dependency tree, not guessed:
     miss silently, so every one of those libraries (mammoth, pdfplumber,
     docx, markdownify, reportlab, openpyxl, pptx) is collected
     explicitly too -- confirmed necessary by actually building this spec
-    and driving WriteDocument/write_xlsx/write_pptx/write_pdf through the
+    and driving WriteDocument/write_xlsx/WritePresentation/write_pdf through the
     frozen binary, not assumed.
   - uvicorn/fastapi/starlette load ASGI protocol/lifespan implementations
     dynamically -> collect_all.

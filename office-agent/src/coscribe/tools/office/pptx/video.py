@@ -143,7 +143,7 @@ class VideoMixin(ToolkitBase):
             step.find(f"{{{P_NS}}}cTn/{{{P_NS}}}childTnLst").append(
                 _play_command(movie.shape_id, next_timing_id(timing), duration_ms or 0)
             )
-        assert_ooxml_valid(target_slide.element, "add_pptx_video")
+        assert_ooxml_valid(target_slide.element, "AddVideo")
         prs.save(str(file_path))
         result: dict[str, object] = {
             "path": self._scope.relative(file_path),

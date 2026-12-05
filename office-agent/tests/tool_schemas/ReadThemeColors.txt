@@ -1,0 +1,6 @@
+ReadThemeColors
+found through search_tools
+READ | documents
+parameters: path:string
+parameter schema: 147 chars, sha256 30a45558a2
+description: 683 chars, sha256 776b2ae2f0

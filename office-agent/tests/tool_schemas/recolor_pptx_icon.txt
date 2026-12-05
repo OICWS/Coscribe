@@ -1,6 +1,0 @@
-recolor_pptx_icon
-found through search_tools
-WRITE_LOCAL | documents
-parameters: color:string, path:string, shape_index:string, slide:integer
-parameter schema: 454 chars, sha256 c28a05d272
-description: 881 chars, sha256 c79f3aa354

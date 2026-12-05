@@ -11,6 +11,10 @@ broader architecture effort (this file is intentionally separate from
 `ROADMAP.md`: different owner/workstream, narrower scope, avoids
 colliding with that file's own active edits).
 
+The sections below name each tool by the snake_case id it had when the section was written
+(`edit_pptx_shape`); the tools now take Claude Code style ids (`EditShape`, decision 0063), and
+`RENAMED` in `src/coscribe/tool_titles.py` maps each old id to its new one.
+
 All code lives in `src/coscribe/tools/presentations.py` unless noted; the Markdown slide builders live in `src/coscribe/tools/office/pptx/slide_builders.py`, and the transition, animation and audio XML in `src/coscribe/tools/office/pptx/{transitions,animation,xmlns}.py`.
 
 ---

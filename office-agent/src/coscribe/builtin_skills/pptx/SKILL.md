@@ -1,13 +1,13 @@
 ---
 name: PPTX Slides
-description: Color palettes, typography, layout rules, write_pptx's prefab layout directives (icon-list/stat-callout/two-column/svg), and fill_pptx_template for filling coscribe's own pre-designed templates -- plus when a slide still needs run_node_script's real pptxgenjs scripting instead. Load before filling a template or writing a deck with write_pptx; a new deck is built from pages (PPTX Pages).
+description: Color palettes, typography, layout rules, WritePresentation's prefab layout directives (icon-list/stat-callout/two-column/svg), and FillTemplate for filling coscribe's own pre-designed templates -- plus when a slide still needs run_node_script's real pptxgenjs scripting instead. Load before filling a template or writing a deck with WritePresentation; a new deck is built from pages (PPTX Pages).
 ---
-Deeper design guidance for `write_pptx`/`run_node_script`/`add_pptx_chart`/
-`add_pptx_image`/`search_images`/`download_image`/
-`set_pptx_background_image`/`add_pptx_scrim` -- on top of what's already in
+Deeper design guidance for `WritePresentation`/`run_node_script`/`AddSlideChart`/
+`AddSlideImage`/`search_images`/`download_image`/
+`SetSlideBackground`/`AddTextBackdrop` -- on top of what's already in
 your base instructions (the `---`-slide-separator convention, the
 table-xor-bullets rule, and the overflow_warnings feedback loop). This is
-where the actual visual-design judgment lives, starting with `write_pptx`'s
+where the actual visual-design judgment lives, starting with `WritePresentation`'s
 `layout:` directive (see "Prefab layouts" below) before writing a single
 slide.
 
@@ -30,7 +30,7 @@ supporting or accent only. Don't default to blue for every deck regardless
 of topic, and don't default to a cream/beige background when none is
 specified -- use white or the palette above instead.
 
-Typography (apply via short titles and paragraph length, since `write_pptx`
+Typography (apply via short titles and paragraph length, since `WritePresentation`
 doesn't take explicit font sizes): slide titles read as a short phrase, not
 a sentence -- if a title needs a subordinate clause, that's body content,
 not title content. Body bullets should be short enough that one slide holds
@@ -47,7 +47,7 @@ syntax each of these uses:
 - A pure-stat slide: `layout: stat-callout`, one short title and up to 4
   number/label pairs as a pipe-table -- let the numbers carry the slide,
   rendered as cards, not buried in a bullet.
-- A chart slide: `add_pptx_chart` after `write_pptx`, title states the
+- A chart slide: `AddSlideChart` after `WritePresentation`, title states the
   takeaway ("Revenue grew 3x in Q4"), not the axis label ("Revenue by
   Quarter").
 - A comparison slide: `layout: two-column` (a real two-content layout,
@@ -55,7 +55,7 @@ syntax each of these uses:
   into one text frame, and rather than a table when the content isn't
   actually tabular data.
 - A section-break slide: title only, no body, often a good place for
-  `set_pptx_background_image`.
+  `SetSlideBackground`.
 
 ## Icons without a background photo -- the default for a content slide's visual element
 
@@ -116,13 +116,13 @@ extra and should be the default.
 
 For an actual photo (not a generic icon -- see above): `search_images(query)`
 to find candidates, `download_image(url, path)` to fetch the one you
-picked into the workspace, then `set_pptx_background_image(path, slide,
+picked into the workspace, then `SetSlideBackground(path, slide,
 image_path)` to apply it -- cropped to cover the slide automatically.
 
 A background photo very often makes title/body text hard to read. Look at
 the slide's `preview_path` (or ask `review_work` to) before deciding --
 don't assume every background needs a scrim, and don't skip checking either.
-When text is hard to read, `add_pptx_scrim(path, slide, opacity, color)`
+When text is hard to read, `AddTextBackdrop(path, slide, opacity, color)`
 adds a semi-transparent rectangle behind it, above the photo but below the
 text. Pick `color` to contrast with the actual text color on that slide: a
 light scrim (`FFFFFF`) under dark text, a dark scrim (`000000`) under light
@@ -148,7 +148,7 @@ lighter if it's already fairly uniform.
 
 ## Prefab layouts are the default -- run_node_script is the fallback for what they can't express
 
-`write_pptx` supports an optional `layout: <id> [ACCENTHEX]` directive as
+`WritePresentation` supports an optional `layout: <id> [ACCENTHEX]` directive as
 the first line of a slide's chunk (right before its `#` heading). Unlike
 its bare title+bullets/table default, each layout id is pre-positioned,
 non-overlapping-by-construction Python code -- not something either you or
@@ -291,7 +291,7 @@ none of the four can express -- a genuinely custom composition needing a
 real photo, an SVG feature `layout: svg` doesn't support (arcs, filters,
 groups, off-center radial gradients), or anything else its supported-
 element list above doesn't cover. Don't let "this slide is just a title
-and three bullets" talk you into plain `write_pptx` either -- `layout:
+and three bullets" talk you into plain `WritePresentation` either -- `layout:
 icon-list` expresses that exact content with a colored icon carrying real
 visual weight, for the same one call.
 
@@ -299,7 +299,7 @@ visual weight, for the same one call.
 (`require("pptxgenjs")`, already installed), the same library Anthropic's
 own pptx Skill is built on, with full control over shape placement, text
 boxes, icons, and colored callouts -- this is what a bespoke slide still
-needs. Same design rules as `write_pptx`: left-align body text, no
+needs. Same design rules as `WritePresentation`: left-align body text, no
 accent lines/bars, one dominant color from a topic-appropriate palette.
 
 Two things about `pptxgenjs` verified directly against the installed
@@ -351,28 +351,28 @@ Verified directly against the installed package's own TypeScript type
 declarations, not assumed from a version-agnostic doc page.
 
 After a `run_node_script` call that writes a `.pptx` file, there's no
-`preview_path` the way `write_pptx` returns one -- call
-`render_pptx_preview(path)` to render every slide to an image (needs
+`preview_path` the way `WritePresentation` returns one -- call
+`PreviewSlides(path)` to render every slide to an image (needs
 LibreOffice; degrades to `preview_skipped_reason` if
 it is missing, same as every other preview in this codebase). Its
 `preview_paths_csv` can be passed straight through as `review_work`'s
 `preview_name` to have the reviewer look at every slide in one call.
 
-## Filling an existing template (`fill_pptx_template`)
+## Filling an existing template (`FillTemplate`)
 
 Check the available templates (listed in your system instructions, or via
-this skill's caller context) *before* reaching for `write_pptx` on any
+this skill's caller context) *before* reaching for `WritePresentation` on any
 deck the user will actually look at -- don't wait for them to explicitly
 ask for "a template." When a template's fixed slide count is a reasonable
 fit for the content, prefer
-`fill_pptx_template(path, template_id, content, overwrite)` instead of
-`write_pptx`. It fills your title/bullets into an existing template's
+`FillTemplate(path, template_id, content, overwrite)` instead of
+`WritePresentation`. It fills your title/bullets into an existing template's
 existing slides, leaving every one of that template's own decorative
 shapes, backgrounds, and images exactly as designed. This is a different
-tool from `write_pptx`'s own `template_path` parameter: `template_path`
+tool from `WritePresentation`'s own `template_path` parameter: `template_path`
 only inherits a template's theme/fonts and **discards** its actual
 designed slide content by clearing every slide before rebuilding from
-`content`; `fill_pptx_template` never clears anything -- it writes into
+`content`; `FillTemplate` never clears anything -- it writes into
 placeholders that already exist on the template's own slides.
 
 **The tradeoff for that real-design guarantee is a fixed shape**:
@@ -380,10 +380,10 @@ placeholders that already exist on the template's own slides.
   `---`-separated chunk count must exactly equal it -- there's no way yet
   to repeat a template slide for a variable-length list. If the content
   doesn't fit the template's slide count, either trim it to fit or fall
-  back to `write_pptx`.
+  back to `WritePresentation`.
 - Each chunk is title (the first heading) + bullets/paragraphs only --
   **no `layout: <id>` directives and no tables**. Both raise a clear
-  error naming `write_pptx` as the alternative. `layout:` positions new
+  error naming `WritePresentation` as the alternative. `layout:` positions new
   shapes on a freshly-added slide, which doesn't make sense against an
   existing template slide whose shapes are already placed.
 - A chunk's heading/bullets are dropped into whichever placeholder the
@@ -410,7 +410,7 @@ Every one of them uses the same slide shape: slide 1 is the title
 bullet list, slide 4 is a closing call-to-action (heading + one line).
 Example call matching that exact shape:
 ```
-fill_pptx_template(
+FillTemplate(
     path="deck.pptx",
     template_id="modern-block",
     content=(
@@ -427,7 +427,7 @@ fill_pptx_template(
 
 ## Before finishing
 
-**Check `render_pptx_preview`'s three objective fields first -- they need
+**Check `PreviewSlides`'s three objective fields first -- they need
 no rendering and no judgment call, so there's no excuse to skip them.**
 `text_overlap_warnings` names pairs of text boxes on the same slide whose
 bounding boxes significantly overlap (a real, reproduced bug: a subtitle
@@ -445,18 +445,18 @@ covered by this -- that's what the scrim guidance above and a
 treat `overflow_warnings`: fix it (move the overlapping box; add an icon
 circle per "Icons without a background photo" above to a flagged slide;
 for low contrast, pick a text or fill color further from its
-counterpart on the same palette) and call `render_pptx_preview` again
+counterpart on the same palette) and call `PreviewSlides` again
 to confirm, before doing anything else.
 
 **You cannot see images yourself -- `preview_path`/`preview_paths` are
-filenames, not something you can look at.** `render_pptx_preview` (or
-`write_pptx`'s own `preview_path`) only gets you the rendered file; the
+filenames, not something you can look at.** `PreviewSlides` (or
+`WritePresentation`'s own `preview_path`) only gets you the rendered file; the
 only way to actually get a visual check done is `review_work`, whose
 reviewer *can* see an image passed as `preview_name`. For any deck of more
 than one slide, this is not optional the way a `web_search` call is --
-call `render_pptx_preview(path)` and pass its `preview_paths_csv` as
+call `PreviewSlides(path)` and pass its `preview_paths_csv` as
 `review_work`'s `preview_name` before considering the deck done. A
-single-slide check (just `write_pptx`'s own `preview_path`, or slide 1
+single-slide check (just `WritePresentation`'s own `preview_path`, or slide 1
 only) is not enough: a deck can have a genuinely well-designed title slide
 and three plain, undesigned title-and-bullets slides behind it, and title
 slides are the easiest ones to get right by accident since they have the

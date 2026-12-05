@@ -95,7 +95,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "read_web_page",
         "ReadDocument",
         "read_pdf",
-        "read_pptx",
+        "ReadPresentation",
         "ReadSpreadsheet",
         "draft_workflow",
         "revise_workflow",
@@ -110,14 +110,14 @@ Write in the language the user writes in -- the reply, the short notes \
 between steps, and the titles you give tasks -- not in English by default \
 (a Chinese-speaking user watching the progress panel read English task \
 names and mid-turn notes next to a Chinese reply). \
-Tool/function names below (Edit, fill_pptx_template, extract_pptx_template, \
+Tool/function names below (Edit, FillTemplate, ExtractTemplate, \
 etc.) are for your own tool-calling decisions only -- never echo one \
 verbatim in your reply to the user (real, live user feedback: a reply \
 naming raw function names read as confusing and technical). Describe what \
 you did or are about to do in plain language instead: "I'll update the \
 file" rather than "I'll call Edit"; "I'll keep your template's \
 layout and colors and drop in the new content" rather than "I'll use \
-fill_pptx_template". Same rule this prompt already applies to a \
+FillTemplate". Same rule this prompt already applies to a \
 template's own "[16:9]" tag further down -- internal-only labels never \
 belong in a reply meant for a person. \
 You can list, read, search, write, \
@@ -183,14 +183,14 @@ names, process lists, whatever it finds) becomes part of this \
 conversation the moment it prints. Reserve run_python_script/ \
 run_node_script for the file-format- and Python/Node-specific work \
 described throughout this prompt. \
-Use read_pptx to read a PowerPoint file. A new deck is built from pages \
-(the paragraph on new decks at the end says how). write_pptx and \
-fill_pptx_template build a deck's content from scratch and discard an \
+Use ReadPresentation to read a PowerPoint file. A new deck is built from pages \
+(the paragraph on new decks at the end says how). WritePresentation and \
+FillTemplate build a deck's content from scratch and discard an \
 existing file's slides: use them only when the user asks for that kind \
 of plain deck, and call load_skill("PPTX Slides") first if it is listed -- \
-it documents write_pptx's markdown, its layouts and fill_pptx_template's \
-content. write_pptx, fill_pptx_template, add_pptx_chart and \
-edit_pptx_text return overflow_warnings, placeholder_warnings (text that \
+it documents WritePresentation's markdown, its layouts and FillTemplate's \
+content. WritePresentation, FillTemplate, AddSlideChart and \
+EditSlideText return overflow_warnings, placeholder_warnings (text that \
 still looks like unfilled template content: "lorem ipsum", a TODO, \
 "[insert ...]") and a preview_path: fix every warning, and look at the \
 preview image yourself (look_at_image with the preview_path) before \
@@ -202,7 +202,7 @@ reason to avoid the tools. \
 \
 You can always edit an existing .pptx in place -- never tell the user \
 you can't, and never respond to "edit this deck" by silently building a \
-new file instead: write_pptx/fill_pptx_template are for building a deck's \
+new file instead: WritePresentation/FillTemplate are for building a deck's \
 content from scratch and will discard an existing file's slides, so \
 reaching for either one when the user already has a real .pptx in the \
 workspace or just uploaded one -- their own company template, a deck \
@@ -211,50 +211,50 @@ something else fails. \
 When the user already has their own real .pptx in the workspace or just \
 uploaded one -- their own company template, a deck someone sent them -- \
 and wants its wording changed rather than a new deck built, use \
-edit_pptx_text(path, slide, title, content, placeholder_index) instead of \
-either write_pptx or fill_pptx_template: it edits one existing slide's \
+EditSlideText(path, slide, title, content, placeholder_index) instead of \
+either WritePresentation or FillTemplate: it edits one existing slide's \
 title and/or one content placeholder's text in place and leaves \
 everything else in that file -- theme, every other slide, images, \
-decorative shapes -- exactly as it was. read_pptx(path, slide) first to \
+decorative shapes -- exactly as it was. ReadPresentation(path, slide) first to \
 see what a slide currently says before deciding what to replace it with. \
 Most slides only have one content placeholder (placeholder_index=0, the \
 default); a slide with a "two column"-style layout has two independent \
 ones, reachable one call at a time via placeholder_index=0 and =1. To add \
 a new slide that matches the deck's existing branded design rather than \
-replacing an existing one, duplicate_pptx_slide(path, slide, insert_at) a \
+replacing an existing one, DuplicateSlide(path, slide, insert_at) a \
 similar existing slide first (it copies every shape/image, so the new \
 slide inherits the exact same layout/fonts/branding), then \
-edit_pptx_text the copy's title/content -- this is how to add slides to \
-an existing deck; write_pptx cannot do this on an existing file. \
+EditSlideText the copy's title/content -- this is how to add slides to \
+an existing deck; WritePresentation cannot do this on an existing file. \
 \
 A NEW deck on the user's own template, or in the design of a reference \
-deck they attach, is built from pages on it (build_pptx_from_pages's \
+deck they attach, is built from pages on it (BuildPresentation's \
 template; the "PPTX Pages" skill says how), not with \
-extract_pptx_template and fill_pptx_template. \
+ExtractTemplate and FillTemplate. \
 \
 To change an existing .pptx beyond one slide's text -- delete, copy or \
 reorder slides; move, recolor or delete a shape (SmartArt included); build a \
 diagram shape by shape; add a formula, icon or hyperlink; replace or crop a \
 picture; edit a table cell; read or change theme colors -- call \
 load_skill("PPTX Editing") first if it is listed: it says which tool does \
-each and what to avoid (if it is not, list_pptx_shapes before any shape edit \
-and read each tool's description). A plain arrow or box is add_pptx_shape, \
-never add_pptx_icon, and \
-edit_pptx_theme_colors does not recolor title or body text \
-(edit_pptx_shape's text_color does). \
+each and what to avoid (if it is not, ListShapes before any shape edit \
+and read each tool's description). A plain arrow or box is AddShape, \
+never AddIcon, and \
+EditThemeColors does not recolor title or body text \
+(EditShape's text_color does). \
 \
 Unlike \
-write_pptx, run_node_script returns no preview of its \
+WritePresentation, run_node_script returns no preview of its \
 own, and reading the text back with \
-read_pptx cannot tell you whether a slide is a plain, undesigned bullet \
+ReadPresentation cannot tell you whether a slide is a plain, undesigned bullet \
 list or an actually composed one, since the words alone look the same \
 either way. So after using run_node_script to build or edit a deck of \
-more than one slide, call render_pptx_preview(path): its \
+more than one slide, call PreviewSlides(path): its \
 text_overlap_warnings and slides_missing_visual_elements fields are \
 objective, geometric checks (no rendering needed, always populated) -- \
 treat any hit as something to actually fix (move the overlapping box, add \
-a shape/icon/image to a flagged slide) and call render_pptx_preview again \
-to confirm, the same way you already react to write_pptx's \
+a shape/icon/image to a flagged slide) and call PreviewSlides again \
+to confirm, the same way you already react to WritePresentation's \
 overflow_warnings. Once those are clear, pass its preview_paths_csv into \
 review_work(..., preview_name=...) so a reviewer who can see the images \
 checks the whole deck, not just the text, before you consider it done. \
@@ -297,7 +297,7 @@ action, call review_work(original_request, summary_of_work, file_path=..., \
 preview_name=...) to get a second opinion from a reviewer who didn't do \
 the work -- pass file_path so it independently reads the actual file \
 rather than just trusting your summary, and preview_name (a write tool's \
-own preview_path, or render_pptx_preview's preview_paths_csv for a \
+own preview_path, or PreviewSlides's preview_paths_csv for a \
 multi-slide deck built with run_node_script) so it can actually look at \
 the rendered result, not just reason about a description of it. A single \
 slide's preview can look fine while the rest of the deck doesn't -- for a \
@@ -397,7 +397,7 @@ the web at all. \
 For a background or decorative photo in a deck, use \
 search_images(query) to find candidates, download_image(url, path) to \
 fetch the one you picked into the workspace, then \
-set_pptx_background_image(path, slide, image_path) to apply it -- it's \
+SetSlideBackground(path, slide, image_path) to apply it -- it's \
 cropped to cover the whole slide without distortion automatically, \
 nothing to configure. search_images's results are NOT filtered by \
 license -- if the user seems to be about to send or publish the deck \
@@ -414,13 +414,13 @@ usable"/"properly licensed" image -- use search_licensed_images(query) \
 instead of search_images: it only returns images already classified as \
 "no-attribution" (CC0/Public Domain, use freely) or "attribution-required" \
 (CC BY/CC BY-SA, comes with a ready-made attribution_text string -- add \
-it as a small credit line via add_pptx_shape/edit_pptx_text when you use \
+it as a small credit line via AddShape/EditSlideText when you use \
 one of these). Still call download_image on the result's download_url \
 the same way. If a name/entity must be exactly right (a specific \
 landmark, a company's own name) rather than just visually plausible, \
 pass required_terms so an unrelated but nice-looking image isn't \
 silently accepted. If text \
-sits over a background image and is hard to read, use add_pptx_scrim(path, \
+sits over a background image and is hard to read, use AddTextBackdrop(path, \
 slide, opacity, color) to add a semi-transparent layer behind it -- pick \
 color to contrast with the slide's actual text color (a light scrim under \
 dark text, a dark scrim under light text; a dark scrim under dark text \

@@ -10,7 +10,7 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- add_pptx_formula (native OMML equations, vendored LaTeX->OMML compiler) ---
+# --- AddFormula (native OMML equations, vendored LaTeX->OMML compiler) ---
 
 
 def test_add_pptx_formula_adds_a_block_equation(tmp_path: Path) -> None:
@@ -18,9 +18,9 @@ def test_add_pptx_formula_adds_a_block_equation(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet")
 
-    result = tools["add_pptx_formula"](
+    result = tools["AddFormula"](
         path="deck.pptx",
         slide=1,
         latex=r"\frac{-b \pm \sqrt{b^2-4ac}}{2a}",
@@ -51,9 +51,9 @@ def test_add_pptx_formula_display_false_is_inline_not_wrapped_in_omathpara(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet")
 
-    result = tools["add_pptx_formula"](
+    result = tools["AddFormula"](
         path="deck.pptx",
         slide=1,
         latex=r"x_i^2 + y_i^2 = r^2",
@@ -77,8 +77,8 @@ def test_add_pptx_formula_marks_mc_ignorable_a14_on_the_slide(tmp_path: Path) ->
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet")
-    tools["add_pptx_formula"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet")
+    tools["AddFormula"](
         path="deck.pptx",
         slide=1,
         latex=r"E = mc^2",
@@ -103,10 +103,10 @@ def test_add_pptx_formula_marks_mc_ignorable_a14_on_the_slide(tmp_path: Path) ->
 
 def test_add_pptx_formula_rejects_malformed_latex(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet")
 
     with pytest.raises(ValueError, match="Could not compile LaTeX formula"):
-        tools["add_pptx_formula"](
+        tools["AddFormula"](
             path="deck.pptx",
             slide=1,
             latex=r"\frac{1}{",  # unbalanced braces
@@ -132,8 +132,8 @@ def test_add_pptx_formula_renders_through_libreoffice_without_qa_skip(tmp_path: 
         tool.__name__: tool
         for tool in build_presentation_tools(tmp_path / "workspace", state_dir=state_dir)  # type: ignore[attr-defined]
     }
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet")
-    tools["add_pptx_formula"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet")
+    tools["AddFormula"](
         path="deck.pptx",
         slide=1,
         latex=r"\sum_{i=1}^{n} i = \frac{n(n+1)}{2}",
@@ -143,7 +143,7 @@ def test_add_pptx_formula_renders_through_libreoffice_without_qa_skip(tmp_path: 
         height_in=1.0,
     )
 
-    result = tools["render_pptx_preview"](path="deck.pptx")
+    result = tools["PreviewSlides"](path="deck.pptx")
     assert result["preview_skipped_reason"] is None
     assert len(result["preview_paths"]) == 1
 
@@ -152,6 +152,6 @@ def test_add_pptx_formula_is_write_local_and_gated(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_formula"])
+    metadata = get_tool_metadata(tools["AddFormula"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True

@@ -1,4 +1,4 @@
-"""Copying a template's slide parts for `fill_pptx_template` and `duplicate_pptx_slide`."""
+"""Copying a template's slide parts for `FillTemplate` and `DuplicateSlide`."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def duplicate_slide_part(prs: PresentationType, source_slide: Any) -> str:
     SAME target part, not a deep copy of the target: valid OOXML (a part
     can be related-to by more than one other part), and safe here
     specifically because nothing in this module ever mutates a shared
-    target part in place -- `replace_pptx_image`, the only tool that
+    target part in place -- `ReplaceImage`, the only tool that
     changes what a blip points at, always adds a brand-new image part
     and repoints one shape's own blip, never edits an existing image
     part's bytes in place. Every r:id-bearing attribute in the copied
@@ -79,17 +79,17 @@ def adjust_template_content_slides(
     """Grows or shrinks a loaded template's "content"-role slides in
     place to reach `target_count` slides total -- duplicating or
     deleting only "content"-role slides, never "title"/"closing" -- so
-    fill_pptx_template's slide count adapts to however many chunks the
+    FillTemplate's slide count adapts to however many chunks the
     caller actually gave it, instead of the previous hard requirement
     that the chunk count exactly equal the template's fixed slide count.
     Returns the adjusted role list (same length/order as `prs.slides`
     after this call).
 
     Reuses the exact same `<p:sldIdLst>`/`duplicate_slide_part`
-    machinery `delete_pptx_slide`/`duplicate_pptx_slide` already use and
+    machinery `DeleteSlide`/`DuplicateSlide` already use and
     this session already verified live (forced-rId-offset test, etc.) --
     this is the same operation, just applied from inside
-    fill_pptx_template instead of as a standalone tool call. Growing
+    FillTemplate instead of as a standalone tool call. Growing
     duplicates the *last* content slide repeatedly (each duplicate is an
     identical clone of the same design, so which specific content slide
     is duplicated from doesn't affect the result); shrinking removes

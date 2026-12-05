@@ -1,7 +1,7 @@
 """Web image search + download, scoped to a single workspace root.
 
-``search_images`` is read-only grounding for `write_pptx`/
-`set_pptx_background_image`, the same way ``websearch.py``'s ``web_search``
+``search_images`` is read-only grounding for `WritePresentation`/
+`SetSlideBackground`, the same way ``websearch.py``'s ``web_search``
 is grounding for everything else -- it only returns candidate URLs,
 nothing is fetched or written until ``download_image`` is called on one of
 them.
@@ -111,7 +111,7 @@ def search_licensed_images(
     classified into exactly one license tier, "no-attribution" (CC0/
     Public Domain -- use freely, no on-slide credit needed) or
     "attribution-required" (CC BY/CC BY-SA -- add attribution_text as a
-    small credit line on the slide, e.g. via edit_pptx_text/add_pptx_shape)
+    small credit line on the slide, e.g. via EditSlideText/AddShape)
     -- anything else (CC BY-NC, CC BY-ND, all-rights-reserved, unknown) is
     rejected outright, never returned. Results are ranked (query
     relevance dominates; license/size/orientation are tie-breakers) and

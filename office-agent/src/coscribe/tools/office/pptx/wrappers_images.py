@@ -20,16 +20,16 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         uploaded deck (or one coscribe already generated) with a
         different one, without touching its placement.
 
-        Call list_pptx_shapes(path, slide) first to find the picture's
+        Call ListShapes(path, slide) first to find the picture's
         shape_index (is_picture: true).
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index the picture is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             image_path: path to the new image file already on disk,
                 relative to the workspace root. Raster formats only
-                (PNG/JPEG/GIF/BMP/TIFF, same as add_pptx_image) -- not SVG.
+                (PNG/JPEG/GIF/BMP/TIFF, same as AddSlideImage) -- not SVG.
         """
         return toolkit.replace_pptx_image(
             path=path, slide=slide, shape_index=shape_index, image_path=image_path
@@ -49,13 +49,13 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         size are untouched, only which part of the image shows through
         inside that same box changes.
 
-        Call list_pptx_shapes(path, slide) first to find the picture's
+        Call ListShapes(path, slide) first to find the picture's
         shape_index (is_picture: true).
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index the picture is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             crop_left: fraction (0.0-1.0) of the image's own width to trim
                 from its left edge. Defaults to 0.0 (no crop).
             crop_right: fraction (0.0-1.0) of the image's own width to trim
@@ -76,7 +76,7 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         )
 
     def list_pptx_icons() -> list[str]:
-        """List every icon name add_pptx_icon accepts -- a curated
+        """List every icon name AddIcon accepts -- a curated
         subset of Lucide (https://lucide.dev, ISC license), not its
         full ~1500-icon set. No arguments: this is a static list, not
         specific to any file."""
@@ -92,19 +92,19 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         color: str = "1F2937",
     ) -> dict[str, object]:
         """Insert a real icon onto an existing slide in a PowerPoint
-        (.pptx) file, as a new square picture -- unlike write_pptx's
+        (.pptx) file, as a new square picture -- unlike WritePresentation's
         `layout: icon-list` (a glyph inside a plain colored circle),
         this is an actual recognizable pictogram (rasterized from
         Lucide). Use this to add a real icon to a slide you're editing,
         or alongside other shapes on a freshly-built one.
 
-        Call list_pptx_icons() first if you're not sure icon_name is
+        Call ListIcons() first if you're not sure icon_name is
         bundled -- an unknown name raises immediately.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index to add the icon to
-            icon_name: one of list_pptx_icons()'s names, e.g. "check",
+            icon_name: one of ListIcons()'s names, e.g. "check",
                 "trending-up", "lightbulb"
             left_in: horizontal position in inches from the slide's left edge
             top_in: vertical position in inches from the slide's top edge
@@ -126,11 +126,11 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """Change the color of an icon or logo-like picture already on a
         slide, in place -- position, size, and crop are untouched, only
         the pixels change (same relationship-swap mechanism as
-        `replace_pptx_image`).
+        `ReplaceImage`).
 
         Works by re-coloring the shape's own *current* image from its
         existing alpha (transparency) channel, not by re-fetching a
-        bundled icon by name -- so it recolors any icon `add_pptx_icon`
+        bundled icon by name -- so it recolors any icon `AddIcon`
         placed (regardless of which one), and will also work on any
         other transparent-background picture with a real silhouette.
         It does **not** detect edges or shapes: every pixel that isn't
@@ -139,13 +139,13 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         picture to one solid color block -- only use this on icons,
         logos, or other transparent-background pictograms.
 
-        Call `list_pptx_shapes` first to find `shape_index`
+        Call `ListShapes` first to find `shape_index`
         (`is_picture: true`).
 
         Args:
             path: file to modify, relative to the workspace root
             slide: 1-based slide number the icon is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             color: new 6-hex-digit fill color, no '#'
         """
         return toolkit.recolor_pptx_icon(
@@ -217,7 +217,7 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         its other shapes -- keeps title/body text legible over a busy
         photo background instead of leaving it low-contrast.
 
-        Not applied automatically by set_pptx_background_image -- add it
+        Not applied automatically by SetSlideBackground -- add it
         only when text actually needs it (e.g. review_work flags a
         legibility problem after you set a background image), not as a
         blanket default on every background -- an unnecessary scrim reads
@@ -267,7 +267,7 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         Args:
             path: presentation file to modify, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: which shape on that slide -- call list_pptx_shapes
+            shape_index: which shape on that slide -- call ListShapes
                 first to find it
             effect: "shadow", "glow", "soft_edge", or "none" to clear
             color: hex RGB color, no leading "#" -- shadow/glow only,
@@ -295,15 +295,15 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         )
 
     return {
-        "replace_pptx_image": replace_pptx_image,
-        "crop_pptx_image": crop_pptx_image,
-        "list_pptx_icons": list_pptx_icons,
-        "add_pptx_icon": add_pptx_icon,
-        "recolor_pptx_icon": recolor_pptx_icon,
-        "add_pptx_image": add_pptx_image,
-        "set_pptx_background_image": set_pptx_background_image,
-        "add_pptx_scrim": add_pptx_scrim,
-        "add_pptx_shape_effect": add_pptx_shape_effect,
+        "ReplaceImage": replace_pptx_image,
+        "CropImage": crop_pptx_image,
+        "ListIcons": list_pptx_icons,
+        "AddIcon": add_pptx_icon,
+        "RecolorIcon": recolor_pptx_icon,
+        "AddSlideImage": add_pptx_image,
+        "SetSlideBackground": set_pptx_background_image,
+        "AddTextBackdrop": add_pptx_scrim,
+        "AddShapeEffect": add_pptx_shape_effect,
         "measure_picture": _measure_tool(toolkit),
     }
 

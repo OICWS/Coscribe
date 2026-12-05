@@ -1,5 +1,5 @@
 """PowerPoint template discovery: manifest loading for
-``fill_pptx_template``'s template library -- coscribe's own bundled set
+``FillTemplate``'s template library -- coscribe's own bundled set
 plus a user/deployment-local one.
 
 Same convention as ``tools/skills.py``'s builtin+user-local skills split:
@@ -10,7 +10,7 @@ slide_roles). ``load_builtin_templates()`` scans
 repo); ``load_pptx_templates(settings.custom_templates_dir)`` scans a
 user/deployment-local, gitignored directory the same way
 ``load_skills(settings.skills_dir)`` does -- populated either by hand or
-by ``presentations.py``'s ``extract_pptx_template`` (distills a reusable
+by ``presentations.py``'s ``ExtractTemplate`` (distills a reusable
 template from a reference deck the user provides, e.g. their own
 company's branded deck). Most builtin templates here are coscribe's own
 python-pptx-built originals (see ``scripts/build_pptx_templates.py``);
@@ -53,7 +53,7 @@ _BUILTIN_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "builtin_templ
 
 _REQUIRED_MANIFEST_FIELDS = ("id", "name", "description", "accent", "slide_count", "slide_roles")
 
-# The only three slide roles fill_pptx_template understands. "content" is
+# The only three slide roles FillTemplate understands. "content" is
 # the sole repeatable one -- adjust_template_content_slides (in
 # office/pptx/template_slides.py) duplicates/deletes only "content"-role slides to
 # match a caller's actual chunk count, never "title"/"closing".
@@ -68,7 +68,7 @@ def load_builtin_templates() -> list[TemplateInfo]:
 
 def load_pptx_templates(templates_dir: str | Path) -> list[TemplateInfo]:
     """Scan a user/deployment-local templates directory -- same shape as
-    ``load_builtin_templates``, but for templates ``extract_pptx_template``
+    ``load_builtin_templates``, but for templates ``ExtractTemplate``
     (``presentations.py``) creates from a user's own reference deck (a
     company's branded deck, say), distinct from coscribe's own bundled
     four. Mirrors ``skills.py``'s ``load_skills(settings.skills_dir)`` /
@@ -133,7 +133,7 @@ def _parse_template(template_dir: Path, manifest_path: Path) -> TemplateInfo:
             f"valid roles are {sorted(_VALID_SLIDE_ROLES)}"
         )
     # "content" (the only repeatable role, see _VALID_SLIDE_ROLES's
-    # comment) must form one contiguous block -- fill_pptx_template's
+    # comment) must form one contiguous block -- FillTemplate's
     # duplicate/delete logic assumes "insert/remove right after the last
     # content slide" always keeps the deck's slide order sensible, which
     # isn't true if content slides were interleaved with title/closing.
@@ -170,7 +170,7 @@ def _parse_template(template_dir: Path, manifest_path: Path) -> TemplateInfo:
 
 def format_template_listing(templates: list[TemplateInfo]) -> str:
     """Render the always-visible "id: name -- description" block for the
-    system instructions -- necessary for ``fill_pptx_template`` to be
+    system instructions -- necessary for ``FillTemplate`` to be
     usable at all (the model needs to know a valid ``template_id`` exists),
     distinct from any future ``GET /api/templates`` REST endpoint or
     frontend picker UI. Each line is tagged with its real aspect ratio
@@ -179,7 +179,7 @@ def format_template_listing(templates: list[TemplateInfo]) -> str:
     request with no stated proportions preference, and 16:9 is the
     expected default for a PowerPoint deck absent a reason not to."""
     lines = [
-        "Available PPTX templates (pass the id as fill_pptx_template's "
+        "Available PPTX templates (pass the id as FillTemplate's "
         "template_id) -- default to a 16:9 one unless the user is fine "
         "with different proportions or asks for one by name/description:"
     ]

@@ -168,10 +168,10 @@ def test_load_builtin_skills_finds_the_four_shipped_skills() -> None:
 def test_load_builtin_skills_bodies_reference_the_real_tool_names() -> None:
     by_name = {s.name: s for s in load_builtin_skills()}
 
-    assert "add_pptx_scrim" in by_name["PPTX Slides"].body
+    assert "AddTextBackdrop" in by_name["PPTX Slides"].body
     assert "icon-list" in by_name["PPTX Slides"].body
     assert "layout: svg" in by_name["PPTX Slides"].body
-    assert "fill_pptx_template" in by_name["PPTX Slides"].body
+    assert "FillTemplate" in by_name["PPTX Slides"].body
     assert "WriteCells" in by_name["Excel Spreadsheets"].body
     assert "EditSpreadsheet" in by_name["Excel Spreadsheets"].body
     assert "[TOC]" in by_name["Word Documents"].body
@@ -444,6 +444,6 @@ def test_pptx_pages_is_a_built_in_plugin_that_brings_its_build_tool() -> None:
     [skill] = [s for s in load_builtin_skills() if s.name == "PPTX Pages"]
 
     assert skill.plugin == "pptx-pages"
-    assert skill.builtin_tools() == ["build_pptx_from_pages"]
+    assert skill.builtin_tools() == ["BuildPresentation"]
     tools = {t.__name__: t for t in build_skill_tools([skill])}
     assert tools["read_skill_file"](name="PPTX Pages", path="methods/academic-research.md")

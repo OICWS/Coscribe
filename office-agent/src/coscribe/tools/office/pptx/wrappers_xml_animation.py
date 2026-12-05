@@ -16,19 +16,19 @@ def _xml_animation_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[.
     ) -> dict[str, object]:
         """Read one shape's raw underlying OOXML from a PowerPoint (.pptx)
         file -- the escape hatch for anything not covered by a dedicated
-        tool (list_pptx_shapes/edit_pptx_shape and friends), most notably
+        tool (ListShapes/EditShape and friends), most notably
         the real text inside an *existing* SmartArt diagram: python-pptx
         has no SmartArt API at all, and SmartArt's own real text doesn't
         even live in the slide's own XML -- it's in a separate linked
         part this tool resolves automatically (`part="auto"`, the
-        default). Always call this before edit_pptx_xml on a shape you
+        default). Always call this before EditSlideXml on a shape you
         haven't inspected yet -- its own `xpath` argument has to target
         real element names/namespaces/nesting you can only see here.
 
         Args:
             path: presentation file to read, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: which shape on that slide -- call list_pptx_shapes
+            shape_index: which shape on that slide -- call ListShapes
                 first to find it (is_smartart there flags a SmartArt one)
             part: "auto" (default) reads a SmartArt shape's linked data
                 part (where its real text lives) or a normal shape's own
@@ -42,7 +42,7 @@ def _xml_animation_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[.
         return toolkit.read_pptx_xml(path=path, slide=slide, shape_index=shape_index, part=part)
 
     return {
-        "read_pptx_xml": read_pptx_xml,
+        "ReadSlideXml": read_pptx_xml,
     }
 
 
@@ -60,7 +60,7 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
         (.pptx) file, found by XPath -- the narrow escape hatch for
         anything no dedicated tool covers (most notably: changing the
         text of an *existing* node inside a SmartArt diagram, which
-        python-pptx has no API for at all). Call read_pptx_xml first --
+        python-pptx has no API for at all). Call ReadSlideXml first --
         `xpath` has to target the real structure it shows you, not a
         guess.
 
@@ -88,10 +88,10 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
         Args:
             path: presentation file to modify, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: which shape on that slide -- call list_pptx_shapes
+            shape_index: which shape on that slide -- call ListShapes
                 first to find it
             xpath: an XPath expression that must match exactly one element
-                inside the target XML (see `part`) -- call read_pptx_xml
+                inside the target XML (see `part`) -- call ReadSlideXml
                 first to see the real structure
             new_text: if given, replaces the matched element's own direct
                 text content
@@ -104,7 +104,7 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
                 using the same namespace prefixes `xpath` understands --
                 e.g. "modelId=2\ntype=parTrans" sets two plain attributes,
                 "r:id=rId5" sets one in the relationships namespace
-            part: which XML to search -- see read_pptx_xml's own `part`
+            part: which XML to search -- see ReadSlideXml's own `part`
                 argument for the exact "auto"/"shape"/"smartart_data"
                 meaning, identical here
         """
@@ -131,8 +131,8 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
         return toolkit.set_pptx_notes(path=path, slide=slide, notes=notes)
 
     return {
-        "edit_pptx_xml": edit_pptx_xml,
-        "set_pptx_notes": set_pptx_notes,
+        "EditSlideXml": edit_pptx_xml,
+        "SetSpeakerNotes": set_pptx_notes,
     }
 
 
@@ -143,7 +143,7 @@ def _xml_animation_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[.
         """Set the slide-change transition for one slide in a PowerPoint (.pptx) file.
 
         `transition` is any of PowerPoint's own real native transitions --
-        call `list_pptx_transition_types()` for the full list (48 effects
+        call `ListTransitions()` for the full list (48 effects
         across PowerPoint's own Subtle/Exciting/Dynamic Content gallery
         categories -- "fade"/"push"/"wipe"/"morph"/"vortex"/"honeycomb"/
         "cube"/"page_curl", etc. -- plus a few legacy aliases), or "none".
@@ -155,7 +155,7 @@ def _xml_animation_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[.
         Args:
             path: file to modify, relative to the workspace root
             slide: 1-based slide number to set the transition on
-            transition: any name from list_pptx_transition_types(), or "none"
+            transition: any name from ListTransitions(), or "none"
             duration: transition length in seconds
         """
         return toolkit.set_pptx_transition(
@@ -163,14 +163,14 @@ def _xml_animation_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[.
         )
 
     def list_pptx_transition_types() -> list[str]:
-        """List every `transition` name `set_pptx_transition` accepts --
+        """List every `transition` name `SetTransition` accepts --
         PowerPoint's own real native transition gallery (48 effects) plus
         8 legacy aliases. No arguments: this is a static list, not
         specific to any file."""
         return toolkit.list_pptx_transition_types()
 
     def list_pptx_animation_types() -> list[str]:
-        """List every `animation` name `add_pptx_animation` accepts --
+        """List every `animation` name `AddAnimation` accepts --
         PowerPoint's own real native animation gallery (203 presets across
         entrance/emphasis/exit/motion-path categories) plus 6 legacy
         aliases. No arguments: this is a static list, not specific to any
@@ -178,9 +178,9 @@ def _xml_animation_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[.
         return toolkit.list_pptx_animation_types()
 
     return {
-        "set_pptx_transition": set_pptx_transition,
-        "list_pptx_transition_types": list_pptx_transition_types,
-        "list_pptx_animation_types": list_pptx_animation_types,
+        "SetTransition": set_pptx_transition,
+        "ListTransitions": list_pptx_transition_types,
+        "ListAnimations": list_pptx_animation_types,
     }
 
 
@@ -198,15 +198,15 @@ def _xml_animation_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[.
         """Add an animation to one shape on a slide.
 
         `shape_index` is 0-based, in the order shapes were added to the
-        slide (the same convention `list_pptx_shapes`/`edit_pptx_shape`/
-        `replace_pptx_image` use -- call `list_pptx_shapes` first to find
-        it rather than guessing): for a slide from `write_pptx`, index 0
+        slide (the same convention `ListShapes`/`EditShape`/
+        `ReplaceImage` use -- call `ListShapes` first to find
+        it rather than guessing): for a slide from `WritePresentation`, index 0
         is the title and index 1 is the body content/table; each later
-        `add_pptx_image` or `add_pptx_chart` call on that slide appends
+        `AddSlideImage` or `AddSlideChart` call on that slide appends
         one more shape after those.
 
         `animation` is any of PowerPoint's own 203 real animation
-        presets -- call `list_pptx_animation_types()` for the full list,
+        presets -- call `ListAnimations()` for the full list,
         grouped by category (`"entrance_*"`: shape starts hidden, then
         reveals; `"exit_*"`: shape is visible, then hides; `"emphasis_*"`:
         shape stays visible throughout; `"path_*"`: shape moves along a
@@ -261,8 +261,8 @@ def _xml_animation_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[.
         Args:
             path: file to modify, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
-            animation: one of list_pptx_animation_types()'s names, or one
+            shape_index: ListShapes's index, a member's path, or a name
+            animation: one of ListAnimations()'s names, or one
                 of the six legacy short aliases above
             duration: animation length in seconds (ignored for the few
                 presets that aren't duration-adjustable -- see result's
@@ -277,7 +277,7 @@ def _xml_animation_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[.
             path, slide, shape_index, animation, duration, trigger, delay, by_paragraph
         )
 
-    return {"add_pptx_animation": add_pptx_animation}
+    return {"AddAnimation": add_pptx_animation}
 
 
 def _xml_animation_tools_5(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
@@ -347,7 +347,7 @@ def _xml_animation_tools_5(toolkit: PresentationToolkit) -> dict[str, Callable[.
         )
 
     return {
-        "add_pptx_audio": add_pptx_audio,
+        "AddAudio": add_pptx_audio,
     }
 
 
@@ -410,7 +410,7 @@ def _xml_animation_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[.
             rounded=rounded,
         )
 
-    return {"add_pptx_video": add_pptx_video}
+    return {"AddVideo": add_pptx_video}
 
 
 def build_xml_animation_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:

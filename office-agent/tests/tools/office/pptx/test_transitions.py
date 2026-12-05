@@ -24,9 +24,9 @@ def test_set_pptx_transition_adds_transition_element(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fade", duration=0.8)
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fade", duration=0.8)
 
     prs = Presentation(tmp_path / "deck.pptx")
     transition_el = prs.slides[0].element.find(f"{{{_P_NS}}}transition")
@@ -43,10 +43,10 @@ def test_set_pptx_transition_none_removes_any_existing_transition(tmp_path: Path
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fade")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fade")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="none")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="none")
 
     prs = Presentation(tmp_path / "deck.pptx")
     assert prs.slides[0].element.find(f"{{{_P_NS}}}transition") is None
@@ -59,10 +59,10 @@ def test_set_pptx_transition_replaces_rather_than_duplicates(tmp_path: Path) -> 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fade")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fade")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="wipe")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="wipe")
 
     prs = Presentation(tmp_path / "deck.pptx")
     transitions = prs.slides[0].element.findall(f"{{{_P_NS}}}transition")
@@ -72,10 +72,10 @@ def test_set_pptx_transition_replaces_rather_than_duplicates(tmp_path: Path) -> 
 
 def test_set_pptx_transition_rejects_unknown_transition(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="Unknown transition"):
-        tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="not-a-real-transition")
+        tools["SetTransition"](path="deck.pptx", slide=1, transition="not-a-real-transition")
 
 
 def test_set_pptx_transition_supports_a_p14_extension_effect(tmp_path: Path) -> None:
@@ -85,9 +85,9 @@ def test_set_pptx_transition_supports_a_p14_extension_effect(tmp_path: Path) -> 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="vortex", duration=0.8)
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="vortex", duration=0.8)
 
     prs = Presentation(tmp_path / "deck.pptx")
     transition_el = prs.slides[0].element.find(f"{{{_P_NS}}}transition")
@@ -104,9 +104,9 @@ def test_set_pptx_transition_supports_a_p159_extension_effect(tmp_path: Path) ->
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="morph")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="morph")
 
     prs = Presentation(tmp_path / "deck.pptx")
     transition_el = prs.slides[0].element.find(f"{{{_P_NS}}}transition")
@@ -124,8 +124,8 @@ def test_every_ignorable_prefix_is_declared_on_the_slide_root(tmp_path: Path) ->
     from lxml import etree
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="morph")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="morph")
 
     with zipfile.ZipFile(tmp_path / "deck.pptx") as package:
         root = etree.fromstring(package.read("ppt/slides/slide1.xml"))
@@ -143,15 +143,15 @@ def test_set_pptx_transition_switching_namespaces_cleans_up_the_old_prefix(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="vortex")  # p14
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fracture")  # p15
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="vortex")  # p14
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fracture")  # p15
     prs = Presentation(tmp_path / "deck.pptx")
     ignorable = (prs.slides[0].element.get(f"{{{_MC_NS}}}Ignorable") or "").split()
     assert set(ignorable) == {"p14", "p15"}
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fade")  # base "p"
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fade")  # base "p"
     prs = Presentation(tmp_path / "deck.pptx")
     ignorable = (prs.slides[0].element.get(f"{{{_MC_NS}}}Ignorable") or "").split()
     assert ignorable == ["p14"]  # only the p14:dur attribute remains foreign
@@ -161,9 +161,9 @@ def test_set_pptx_transition_resolves_legacy_aliases(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="wheel")  # alias for "clock"
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="wheel")  # alias for "clock"
 
     prs = Presentation(tmp_path / "deck.pptx")
     transition_el = prs.slides[0].element.find(f"{{{_P_NS}}}transition")
@@ -177,19 +177,19 @@ def test_set_pptx_transition_writes_the_registered_effect_for_every_transition(
 ) -> None:
     """Every single one of the 48 native transitions + 8 aliases actually
     produces schema-valid OOXML (via the real assert_ooxml_valid call
-    set_pptx_transition itself makes) -- not just the few spot-checked
+    SetTransition itself makes) -- not just the few spot-checked
     above. A real, cheap way to catch a typo'd element/attribute name
     across the whole retyped registry at once."""
     from coscribe.tools.office.pptx.transitions import TRANSITION_ALIASES, TRANSITION_SPECS
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     from lxml import etree
     from pptx import Presentation
 
     for transition in (*TRANSITION_SPECS, *TRANSITION_ALIASES):
-        tools["set_pptx_transition"](path="deck.pptx", slide=1, transition=transition)
+        tools["SetTransition"](path="deck.pptx", slide=1, transition=transition)
 
         spec = TRANSITION_SPECS[TRANSITION_ALIASES.get(transition, transition)]
         slide_el = Presentation(tmp_path / "deck.pptx").slides[0].element
@@ -204,7 +204,7 @@ def test_list_pptx_transition_types_matches_the_real_registry(tmp_path: Path) ->
 
     tools = _tools_by_name(tmp_path)
 
-    result = tools["list_pptx_transition_types"]()
+    result = tools["ListTransitions"]()
 
     assert result == sorted({*TRANSITION_SPECS, *TRANSITION_ALIASES})
     assert "none" not in result
@@ -213,17 +213,17 @@ def test_list_pptx_transition_types_matches_the_real_registry(tmp_path: Path) ->
 
 def test_set_pptx_transition_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["set_pptx_transition"](path="deck.pptx", slide=5, transition="fade")
+        tools["SetTransition"](path="deck.pptx", slide=5, transition="fade")
 
 
 def test_set_pptx_transition_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["set_pptx_transition"])
+    metadata = get_tool_metadata(tools["SetTransition"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -236,8 +236,8 @@ def test_set_pptx_transition_is_medium_risk_and_requires_approval(tmp_path: Path
 def test_set_pptx_transition_survives_libreoffice_conversion(tmp_path: Path) -> None:
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fade", duration=0.8)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fade", duration=0.8)
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
@@ -265,12 +265,12 @@ def test_set_pptx_transition_exotic_effects_survive_libreoffice_conversion(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c\n---\n# S4\n- d\n---\n# S5\n- e",
     )
     for slide, transition in enumerate(["vortex", "fracture", "morph", "fade", "wheel"], start=1):
-        tools["set_pptx_transition"](
+        tools["SetTransition"](
             path="deck.pptx", slide=slide, transition=transition, duration=0.7
         )
 

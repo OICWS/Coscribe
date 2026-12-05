@@ -1,5 +1,5 @@
 """Animations and audio: the preset catalog and the hand-built `<p:timing>` XML of
-`add_pptx_animation` and `add_pptx_audio`."""
+`AddAnimation` and `AddAudio`."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ _TRIGGER_NODE_TYPES = {
 }
 TRIGGERS = frozenset(_TRIGGER_NODE_TYPES)
 
-# add_pptx_audio's own, deliberately small format set -- the three real
+# AddAudio's own, deliberately small format set -- the three real
 # content types hugohe3/ppt-master's own narration tooling supports
 # (`AUDIO_CONTENT_TYPES` in `svg_to_pptx/pptx_package/narration.py`),
 # not independently guessed.
@@ -88,7 +88,7 @@ AUDIO_MARKER_SIZE_EMU = 457200
 
 
 def register_audio_media_part_class() -> None:
-    """Register `MediaPart` for every audio content type add_pptx_audio
+    """Register `MediaPart` for every audio content type AddAudio
     uses -- python-pptx's own `PartFactory.part_type_for` dict is a real,
     documented extension point ("Client code can register a subclass of
     |Part| to be used for a package blob based on its content type," per
@@ -97,7 +97,7 @@ def register_audio_media_part_class() -> None:
     that already has one audio/video part loads it back as a plain
     |Part| (no `.sha1`), and `Package.get_or_add_media_part`'s own
     dedup-by-sha1 lookup crashes with `AttributeError: 'Part' object has
-    no attribute 'sha1'` on every subsequent add_pptx_audio call in the
+    no attribute 'sha1'` on every subsequent AddAudio call in the
     same process -- confirmed by hitting exactly that crash on a second
     call before adding this registration, not assumed. A one-time,
     idempotent process-wide side effect, matching how the module-level
@@ -266,7 +266,7 @@ def _append_main_seq(root_child: Any, main_seq_id: int) -> Any:
     for the caller to append its first <p:par> step into -- the shared
     "add animation support to a slide" step, whether that slide has no
     timing tree at all yet (`_new_timing_tree`) or already has one
-    without a mainSeq because `add_pptx_audio` created it first
+    without a mainSeq because `AddAudio` created it first
     (`add_animation_step`'s own mainSeq-missing branch)."""
     from lxml import etree
 
@@ -313,8 +313,8 @@ def next_timing_id(timing: Any) -> int:
 
 def timing_root_child_list(slide_element: Any) -> Any:
     """Return-or-create the <p:timing>'s tmRoot <p:cTn>'s own
-    <p:childTnLst> -- where <p:seq> (add_pptx_animation's mainSeq) and
-    <p:audio>/<p:video> (auto-playing media, add_pptx_audio's own node)
+    <p:childTnLst> -- where <p:seq> (AddAnimation's mainSeq) and
+    <p:audio>/<p:video> (auto-playing media, AddAudio's own node)
     live as siblings. Creates only the minimal tmRoot/childTnLst skeleton
     if the slide has no <p:timing> yet -- deliberately *not* an empty
     mainSeq: `CT_TimeNodeList` (mainSeq's own childTnLst type) requires
@@ -518,7 +518,7 @@ def add_animation_step(
     else:
         main_child = timing.find(f".//{{{P_NS}}}cTn[@nodeType='mainSeq']/{{{P_NS}}}childTnLst")
         if main_child is None:
-            # add_pptx_audio already created this slide's <p:timing> tree
+            # AddAudio already created this slide's <p:timing> tree
             # without a mainSeq (an empty <p:seq> is itself schema-
             # invalid, so it's only ever added once an animation needs
             # it) -- add one now, alongside whatever audio/video nodes
@@ -657,7 +657,7 @@ def verify_animation_readback(
     missing = [p for p in expected if p not in found]
     if missing:
         raise RuntimeError(
-            f"add_pptx_animation: read-back verification failed -- the saved file's "
+            f"AddAnimation: read-back verification failed -- the saved file's "
             f"timing tree doesn't structurally match the {animation!r}/{trigger!r} "
             f"animation just added to shape {shape_id} on slide {slide} "
             f"(paragraph(s) {missing} not found as expected). The file was not modified."

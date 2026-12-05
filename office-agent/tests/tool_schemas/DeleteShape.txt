@@ -1,0 +1,6 @@
+DeleteShape
+found through search_tools
+WRITE_LOCAL | documents
+parameters: path:string, shape_index:string, slide:integer
+parameter schema: 358 chars, sha256 b3178ecfb7
+description: 578 chars, sha256 49abbc1525

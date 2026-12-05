@@ -1,6 +1,0 @@
-replace_pptx_image
-found through search_tools
-WRITE_LOCAL | documents
-parameters: image_path:string, path:string, shape_index:string, slide:integer
-parameter schema: 591 chars, sha256 945d519ed7
-description: 442 chars, sha256 b8c6137141

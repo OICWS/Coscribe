@@ -126,7 +126,7 @@ def test_the_first_build_checks_the_deck_against_the_conversations_system(tmp_pa
     folder.mkdir(parents=True)
     (folder / "01.html").write_text(_section("#2563EB"), encoding="utf-8")
     tools = build_presentation_tools(workspace, state_dir=tmp_path / "state", thread_id="t1")
-    build = next(t for t in tools if t.__name__ == "build_pptx_from_pages")
+    build = next(t for t in tools if t.__name__ == "BuildPresentation")
 
     unplaced = build("pages", "deck.pptx")
     (folder / "mark.svg").write_bytes(LOGO)

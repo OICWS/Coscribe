@@ -35,7 +35,7 @@ def test_approval_required_carries_a_before_after_preview_for_a_pptx_edit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """web/session.py's _build_document_edit_preview dry-runs the exact same
-    edit_pptx_shape call against a throwaway copy of the deck and renders
+    EditShape call against a throwaway copy of the deck and renders
     both states, so the approval card can show what the edit will
     actually produce instead of a raw JSON arguments dump (see
     ROADMAP.md's approval-preview entry). End-to-end through a real WS
@@ -43,7 +43,7 @@ def test_approval_required_carries_a_before_after_preview_for_a_pptx_edit(
     _write_test_deck(tmp_path / "workspace")
     call = _tool_call(
         "call_1",
-        "edit_pptx_shape",
+        "EditShape",
         {"path": "deck.pptx", "slide": 1, "shape_index": 0, "fill_color": "38BDF8"},
     )
     fake_model = FakeToolCallingChatModel(
@@ -57,7 +57,7 @@ def test_approval_required_carries_a_before_after_preview_for_a_pptx_edit(
 
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
-            assert approval["tool_name"] == "edit_pptx_shape"
+            assert approval["tool_name"] == "EditShape"
             before_name = approval["before_preview"]
             after_name = approval["after_preview"]
             assert before_name is not None
@@ -109,14 +109,14 @@ def test_approval_preview_is_absent_for_a_non_pptx_tool(
 def test_approval_preview_is_absent_when_the_target_file_does_not_exist_yet(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """edit_pptx_shape on a path that doesn't exist yet has no "before"
+    """EditShape on a path that doesn't exist yet has no "before"
     to show -- _build_document_edit_preview must recognize that up front
     (real_path.is_file() is False) and return (None, None), not attempt a
     dry run that would just fail. No LibreOffice needed: this returns
     before ever shelling out to soffice."""
     call = _tool_call(
         "call_1",
-        "edit_pptx_shape",
+        "EditShape",
         {"path": "missing.pptx", "slide": 1, "shape_index": 0, "fill_color": "38BDF8"},
     )
     fake_model = FakeToolCallingChatModel(
@@ -273,7 +273,7 @@ def test_approval_preview_is_absent_for_a_brand_new_write_docx(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """WriteDocument creating a file that doesn't exist yet has no "before"
-    -- same "nothing to diff against" reasoning fill_pptx_template gets,
+    -- same "nothing to diff against" reasoning FillTemplate gets,
     now confirmed for docx's own create-vs-overwrite ambiguity (WriteDocument
     is *both* a create and an overwrite tool depending on whether the
     target already exists). No LibreOffice needed -- this returns before
@@ -304,7 +304,7 @@ def test_approval_preview_is_absent_for_a_brand_new_write_docx(
 def test_approval_preview_leaves_the_real_file_untouched_on_denial(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Denying an edit_pptx_shape call must leave the real file exactly as
+    """Denying an EditShape call must leave the real file exactly as
     it was -- true by construction for the real *execution* (a denied
     HumanInTheLoopMiddleware decision never runs the tool at all), but
     this is specifically about the *preview* mechanism: confirms the dry
@@ -317,7 +317,7 @@ def test_approval_preview_leaves_the_real_file_untouched_on_denial(
     original_bytes = (tmp_path / "workspace" / "deck.pptx").read_bytes()
     call = _tool_call(
         "call_1",
-        "edit_pptx_shape",
+        "EditShape",
         {"path": "deck.pptx", "slide": 1, "shape_index": 0, "fill_color": "38BDF8"},
     )
     fake_model = FakeToolCallingChatModel(
@@ -360,7 +360,7 @@ def test_approval_preview_resolves_a_file_in_an_extra_writable_directory(
     _write_test_deck(extra_dir, name="external.pptx")
     call = _tool_call(
         "call_1",
-        "edit_pptx_shape",
+        "EditShape",
         {
             "path": str(extra_dir / "external.pptx"),
             "slide": 1,

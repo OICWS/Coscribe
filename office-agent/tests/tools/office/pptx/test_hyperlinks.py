@@ -14,11 +14,9 @@ def test_add_pptx_hyperlink_whole_shape(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    result = tools["add_pptx_hyperlink"](
-        path="deck.pptx", slide=1, shape_index=0, url="https://example.com"
-    )
+    result = tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="https://example.com")
     assert result == {
         "path": "deck.pptx",
         "slide": 1,
@@ -36,9 +34,9 @@ def test_add_pptx_hyperlink_on_one_run(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- one\n- two")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- one\n- two")
 
-    result = tools["add_pptx_hyperlink"](
+    result = tools["AddLink"](
         path="deck.pptx", slide=1, shape_index=1, url="https://example.com/one", text="one"
     )
     assert result["text"] == "one"
@@ -57,8 +55,8 @@ def test_add_pptx_hyperlink_survives_round_trip(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- one")
-    tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="https://example.com")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- one")
+    tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="https://example.com")
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -68,10 +66,10 @@ def test_add_pptx_hyperlink_survives_round_trip(tmp_path: Path) -> None:
 
 def test_list_pptx_shapes_reports_whole_shape_hyperlink(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="https://example.com")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="https://example.com")
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert shapes[0]["hyperlink"] == "https://example.com"
     assert shapes[1]["hyperlink"] is None
 
@@ -81,13 +79,13 @@ def test_list_pptx_shapes_lists_a_group_shape_without_crashing(tmp_path: Path) -
     from pptx.util import Inches
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     prs = Presentation(str(tmp_path / "deck.pptx"))
     group = prs.slides[0].shapes.add_group_shape()
     group.shapes.add_shape(1, Inches(1), Inches(1), Inches(1), Inches(1))
     prs.save(str(tmp_path / "deck.pptx"))
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
 
     # A group is one entry; its members are listed under it.
     groups = [shape for shape in shapes if shape["shape_type"] == "GROUP (6)"]
@@ -100,35 +98,39 @@ def test_list_pptx_shapes_reports_slide_jump_hyperlink_in_the_same_url_syntax(
     tmp_path: Path,
 ) -> None:
     """Regression test for a real inconsistency: without this fix,
-    list_pptx_shapes reported a slide-jump shape's hyperlink as the raw
+    ListShapes reported a slide-jump shape's hyperlink as the raw
     internal relationship target (e.g. "slide2.xml") instead of the
-    "#slide-N" syntax add_pptx_hyperlink's own `url` parameter accepts --
-    reading this field back and feeding it into another add_pptx_hyperlink
+    "#slide-N" syntax AddLink's own `url` parameter accepts --
+    reading this field back and feeding it into another AddLink
     call must round-trip, not require the model to somehow understand a
     raw part filename."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c")
-    tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-3")
+    tools["WritePresentation"](
+        path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c"
+    )
+    tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-3")
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert shapes[0]["hyperlink"] == "#slide-3"
 
 
 def test_add_pptx_hyperlink_rejects_url_without_scheme(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="must start with one of"):
-        tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="example.com")
+        tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="example.com")
 
 
 def test_add_pptx_hyperlink_whole_shape_jumps_to_another_slide(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c")
+    tools["WritePresentation"](
+        path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c"
+    )
 
-    result = tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-3")
+    result = tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-3")
     assert result["url"] == "#slide-3"
 
     prs = Presentation(tmp_path / "deck.pptx")
@@ -141,9 +143,9 @@ def test_add_pptx_hyperlink_run_jumps_to_another_slide(tmp_path: Path) -> None:
     from pptx.action import ActionSetting
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
+    tools["WritePresentation"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
 
-    tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=1, url="#slide-2", text="a")
+    tools["AddLink"](path="deck.pptx", slide=1, shape_index=1, url="#slide-2", text="a")
 
     prs = Presentation(tmp_path / "deck.pptx")
     run = prs.slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
@@ -153,26 +155,26 @@ def test_add_pptx_hyperlink_run_jumps_to_another_slide(tmp_path: Path) -> None:
 
 def test_add_pptx_hyperlink_rejects_out_of_range_slide_target(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
+    tools["WritePresentation"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
 
     with pytest.raises(ValueError, match="out of range -- deck has 2 slides"):
-        tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-99")
+        tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-99")
 
 
 def test_add_pptx_hyperlink_rejects_empty_url(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="must not be empty"):
-        tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="   ")
+        tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="   ")
 
 
 def test_add_pptx_hyperlink_rejects_missing_run_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- one\n- two")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- one\n- two")
 
     with pytest.raises(ValueError, match=r"no run with exact text 'nonexistent'"):
-        tools["add_pptx_hyperlink"](
+        tools["AddLink"](
             path="deck.pptx",
             slide=1,
             shape_index=1,
@@ -183,39 +185,35 @@ def test_add_pptx_hyperlink_rejects_missing_run_text(tmp_path: Path) -> None:
 
 def test_add_pptx_hyperlink_rejects_text_on_shape_without_text_frame(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# T\n| a | b |\n| - | - |\n| 1 | 2 |")
+    tools["WritePresentation"](path="deck.pptx", content="# T\n| a | b |\n| - | - |\n| 1 | 2 |")
 
     with pytest.raises(ValueError, match="no text frame"):
-        tools["add_pptx_hyperlink"](
+        tools["AddLink"](
             path="deck.pptx", slide=1, shape_index=1, url="https://example.com", text="a"
         )
 
 
 def test_add_pptx_hyperlink_rejects_out_of_range_shape_index(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="2 shape"):
-        tools["add_pptx_hyperlink"](
-            path="deck.pptx", slide=1, shape_index=99, url="https://example.com"
-        )
+        tools["AddLink"](path="deck.pptx", slide=1, shape_index=99, url="https://example.com")
 
 
 def test_add_pptx_hyperlink_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["add_pptx_hyperlink"](
-            path="deck.pptx", slide=5, shape_index=0, url="https://example.com"
-        )
+        tools["AddLink"](path="deck.pptx", slide=5, shape_index=0, url="https://example.com")
 
 
 def test_add_pptx_hyperlink_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_hyperlink"])
+    metadata = get_tool_metadata(tools["AddLink"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -239,9 +237,11 @@ def test_add_pptx_hyperlink_slide_jump_survives_libreoffice_conversion(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c")
-    tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-3")
-    tools["add_pptx_hyperlink"](path="deck.pptx", slide=1, shape_index=1, url="#slide-2", text="a")
+    tools["WritePresentation"](
+        path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b\n---\n# S3\n- c"
+    )
+    tools["AddLink"](path="deck.pptx", slide=1, shape_index=0, url="#slide-3")
+    tools["AddLink"](path="deck.pptx", slide=1, shape_index=1, url="#slide-2", text="a")
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")

@@ -1,5 +1,5 @@
 """Slide transitions: the registry and the hand-built `<p:transition>` XML of
-`set_pptx_transition`."""
+`SetTransition`."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from .xmlns import MC_NS, P14_NS, P15_NS, P159_NS, P_NS
 
 _TRANSITION_NAMESPACES = {"p": P_NS, "p14": P14_NS, "p15": P15_NS, "p159": P159_NS}
 # The three extension prefixes a transition (and only a transition -- this
-# codebase's only other p14 user, add_pptx_formula, owns a14 instead) can
+# codebase's only other p14 user, AddFormula, owns a14 instead) can
 # ever need mc:Ignorable for -- see set_slide_transition's own comment on
 # why unmarking all three unconditionally before setting a new transition
 # is correct rather than fragile.
@@ -213,7 +213,7 @@ def set_slide_transition(slide_element: Any, transition: str, duration: float) -
     before marking exactly the one(s) this transition actually needs is
     simpler and just as correct as tracking what the *previous* transition
     used, since transitions are this codebase's sole owner of p14/p15/p159
-    (add_pptx_formula owns a14 instead, untouched here).
+    (AddFormula owns a14 instead, untouched here).
     """
     from lxml import etree
 

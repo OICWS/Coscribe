@@ -719,7 +719,7 @@ def build_review_work_tool(
                 workspace root -- the reviewer will read it with its own
                 tools rather than trusting summary_of_work alone
             preview_name: one or more of a write tool's own `preview_path`
-                value(s), comma-separated -- e.g. render_pptx_preview's
+                value(s), comma-separated -- e.g. PreviewSlides's
                 `preview_paths_csv` for a full multi-slide check. Lets the
                 reviewer see the actual rendered page(s)/slide(s), not just
                 a text description of them; a single-slide check that only

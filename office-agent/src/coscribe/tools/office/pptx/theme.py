@@ -1,5 +1,5 @@
-"""Deck themes: the `theme=` tokens of `write_pptx`, the colour-scheme slots they map to, and the
-East-Asian font fallback applied to the theme part."""
+"""Deck themes: the `theme=` tokens of `WritePresentation`, the colour-scheme slots they map to,
+and the East-Asian font fallback applied to the theme part."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from ..._ooxml_validate import assert_ooxml_valid
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
 
-# write_pptx's `theme` parameter: a small deck-wide color/typography
+# WritePresentation's `theme` parameter: a small deck-wide color/typography
 # identity, tokens named after the same bg/surface/text/accent shape
 # that Style Dictionary/DTCG-style design-token systems and CSS-theme
 # tools (Marp/Slidev/reveal.js) independently converge on for this exact
@@ -28,7 +28,7 @@ _THEME_SCHEME_COLOR_TAGS = {
     "accent": "accent1",
 }
 # Every stock python-pptx theme (the default blank Presentation() and all
-# 3 bundled coscribe templates fill_pptx_template draws from) ships an
+# 3 bundled coscribe templates FillTemplate draws from) ships an
 # empty East-Asian typeface (<a:ea typeface=""/>) in both majorFont/
 # minorFont -- confirmed by direct XML inspection (PPTX_DESIGN.md §3).
 # Every Chinese-language deck this generates therefore has its CJK text
@@ -40,7 +40,7 @@ _CJK_FALLBACK_TYPEFACE = "Microsoft YaHei"
 
 
 def parse_theme_tokens(theme: str) -> dict[str, str]:
-    """Parse write_pptx's `theme` parameter: comma-separated key=value
+    """Parse WritePresentation's `theme` parameter: comma-separated key=value
     pairs choosing a deck-wide color/typography identity, e.g.
     "bg=0F172A,text=F8FAFC,accent=38BDF8,heading_font=Georgia". Every
     key is optional -- only the tokens given are changed, the rest keep
@@ -135,7 +135,7 @@ def apply_cjk_font_fix(prs: PresentationType) -> None:
 
 
 def apply_theme(prs: PresentationType, tokens: dict[str, str]) -> None:
-    """Applies write_pptx's `theme` tokens to the deck: a solid
+    """Applies WritePresentation's `theme` tokens to the deck: a solid
     slide-master background fill (`bg`) plus the underlying
     `<a:clrScheme>`/`<a:fontScheme>` XML, so shapes that reference theme
     colors/fonts (via python-pptx's public `theme_color` API, or a
@@ -189,9 +189,9 @@ def apply_theme(prs: PresentationType, tokens: dict[str, str]) -> None:
 
 
 # The real, full <a:clrScheme> vocabulary (all 12 slots ECMA-376 requires
-# every theme to declare) -- unlike write_pptx's own `theme` parameter
+# every theme to declare) -- unlike WritePresentation's own `theme` parameter
 # above (a simplified bg/text/surface/accent abstraction covering 4 of
-# these), edit_pptx_theme_colors below exposes the real slot names
+# these), EditThemeColors below exposes the real slot names
 # directly: editing an *existing*, already-designed template wants
 # precise control over which of its 6 accents changes, not a simplified
 # identity applied uniformly.
@@ -212,16 +212,16 @@ THEME_SCHEME_SLOTS = (
 
 
 def parse_theme_color_slots(colors: str) -> dict[str, str]:
-    """Parse edit_pptx_theme_colors's `colors` parameter: comma-separated
+    """Parse EditThemeColors's `colors` parameter: comma-separated
     key=value pairs naming real <a:clrScheme> slots directly (see
     THEME_SCHEME_SLOTS) -- the same "key=value,key=value" string
-    convention as write_pptx's own `theme` parameter (see
+    convention as WritePresentation's own `theme` parameter (see
     parse_theme_tokens), reused for consistency rather than inventing a
     second syntax, but validated against the full real slot vocabulary
     instead of that tool's 4-token abstraction."""
     tokens: dict[str, str] = {}
     if not colors.strip():
-        raise ValueError("edit_pptx_theme_colors: colors must not be empty.")
+        raise ValueError("EditThemeColors: colors must not be empty.")
     for pair in colors.split(","):
         pair = pair.strip()
         if not pair:
@@ -240,8 +240,7 @@ def parse_theme_color_slots(colors: str) -> dict[str, str]:
             )
         if not THEME_HEX_RE.match(value):
             raise ValueError(
-                f"color {key}={value!r} must be a 6-hex-digit color (no '#'), "
-                f"e.g. '{key}=0F6B5C'."
+                f"color {key}={value!r} must be a 6-hex-digit color (no '#'), e.g. '{key}=0F6B5C'."
             )
         tokens[key] = value.upper()
     return tokens

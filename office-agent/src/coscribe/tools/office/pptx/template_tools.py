@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 
 
-# python-pptx's own bundled default template (used whenever write_pptx gets
+# python-pptx's own bundled default template (used whenever WritePresentation gets
 # no template_path) is authored for the legacy 4:3 canvas (10in x 7.5in) --
 # confirmed live, not assumed: a bare Presentation()'s slide_width/height
 # are exactly 9144000/6858000 EMU. Real PowerPoint has defaulted to 16:9
@@ -45,10 +45,10 @@ if TYPE_CHECKING:
 # from the 4:3 default).
 _WIDESCREEN_WIDTH_EMU = 12192000
 
-# extract_pptx_template's own id validation -- same shape as the bundled
+# ExtractTemplate's own id validation -- same shape as the bundled
 # templates' own ids ("bold-statement", "minimal-light", ...), enforced
 # here rather than left to whatever a directory name happens to be, since
-# this id becomes fill_pptx_template's own template_id argument afterward.
+# this id becomes FillTemplate's own template_id argument afterward.
 _TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$")
 
 
@@ -74,7 +74,7 @@ class TemplateToolsMixin(ToolkitBase):
             if len(prs.slide_layouts) <= required_layouts:
                 raise ValueError(
                     f"Template {template_path!r} only has {len(prs.slide_layouts)} slide "
-                    f"layout(s); write_pptx needs at least {required_layouts + 1}."
+                    f"layout(s); WritePresentation needs at least {required_layouts + 1}."
                 )
             sb.clear_slides(prs)
         else:
@@ -199,7 +199,7 @@ class TemplateToolsMixin(ToolkitBase):
         """Fill content into one of coscribe's own bundled starter
         templates, keeping every one of its existing slides' own designed
         visual content (backgrounds, decorative shapes, images) exactly as
-        authored -- unlike write_pptx's own template_path, which clears a
+        authored -- unlike WritePresentation's own template_path, which clears a
         template's slides before rebuilding from scratch. This tool only
         ever writes text into a slide's own pre-existing TITLE/BODY-type
         placeholder; it never repositions a shape.
@@ -210,12 +210,12 @@ class TemplateToolsMixin(ToolkitBase):
         exactly one design used twice -- see its own description) are
         duplicated or trimmed to match however many chunks you actually
         give, so a template scales to real content length instead of
-        forcing you to trim to fit or fall back to write_pptx. The
+        forcing you to trim to fit or fall back to WritePresentation. The
         template's non-repeatable slides (title, closing) still need
         exactly one matching chunk each, in their fixed position (title
         first if the template has one, closing last if it has one) --
         each chunk is title + bullets/paragraphs only (no `layout:`
-        directives, no tables -- write_pptx handles both).
+        directives, no tables -- WritePresentation handles both).
         """
         from pptx import Presentation
 
@@ -232,7 +232,7 @@ class TemplateToolsMixin(ToolkitBase):
         prs = Presentation(str(template.path))
         # Coscribe's own bundled templates, not a user-supplied file --
         # safe (and worth doing unconditionally) to fix their empty
-        # East-Asian typeface the same way write_pptx's own default deck
+        # East-Asian typeface the same way WritePresentation's own default deck
         # does. See `theme.py`'s _CJK_FALLBACK_TYPEFACE.
         apply_cjk_font_fix(prs)
         chunks = sb.slide_chunks(content)
@@ -242,18 +242,18 @@ class TemplateToolsMixin(ToolkitBase):
             layout_id, _accent, remaining = sb.parse_layout_directive(chunk)
             if layout_id:
                 raise ValueError(
-                    f"fill_pptx_template doesn't support 'layout:' directives "
+                    f"FillTemplate doesn't support 'layout:' directives "
                     f"(found {layout_id!r} on slide chunk {index}) -- layout: "
                     f"positions new shapes on a freshly-added slide, and this "
                     f"tool fills an existing template slide's existing "
-                    f"placeholders instead. Use write_pptx for layout: <id> "
+                    f"placeholders instead. Use WritePresentation for layout: <id> "
                     f"slides."
                 )
             blocks = parse_blocks(remaining)
             if any(block.kind == "table" for block in blocks):
                 raise ValueError(
-                    f"fill_pptx_template doesn't support tables yet (slide "
-                    f"chunk {index} has one) -- use write_pptx for a table "
+                    f"FillTemplate doesn't support tables yet (slide "
+                    f"chunk {index} has one) -- use WritePresentation for a table "
                     f"slide."
                 )
             headings = [block for block in blocks if block.kind == "heading"]
@@ -316,7 +316,7 @@ class TemplateToolsMixin(ToolkitBase):
     ) -> dict[str, object]:
         """Distill a reusable template from an existing reference deck
         (e.g. one the user just attached -- their own company's branded
-        .pptx) so fill_pptx_template can reuse its exact design (theme
+        .pptx) so FillTemplate can reuse its exact design (theme
         colors, fonts, decorative shapes, master/layout structure) for
         new content afterward, instead of hand-rebuilding that design
         shape by shape or guessing at colors.
@@ -325,23 +325,23 @@ class TemplateToolsMixin(ToolkitBase):
         three roles every bundled template already uses: the first slide
         is "title", the last slide is "closing" (only if the deck has
         more than one slide), everything in between is "content" (the
-        only repeatable role -- fill_pptx_template duplicates/trims it to
+        only repeatable role -- FillTemplate duplicates/trims it to
         fit however much content you actually give later). Every slide
         must already have a real, usable title and/or body placeholder
-        (the same kind fill_pptx_template writes into) -- a slide that
+        (the same kind FillTemplate writes into) -- a slide that
         doesn't is a real limitation this reports as an error, not a
         silent skip: redesign or remove that slide in the reference deck
-        first, or use write_pptx instead of a template for this deck.
+        first, or use WritePresentation instead of a template for this deck.
 
         Once this returns, template_id is immediately usable as
-        fill_pptx_template's own template_id argument -- no separate
+        FillTemplate's own template_id argument -- no separate
         registration step.
 
         Args:
             source_path: path to the reference .pptx already in the workspace
             template_id: a short id for the new template (lowercase
                 letters/digits/hyphens, e.g. "acme-corp") -- what
-                fill_pptx_template's template_id argument refers to
+                FillTemplate's template_id argument refers to
                 afterward
             name: a short human-readable name (e.g. "Acme Corp")
             description: one sentence describing the template's look
@@ -358,7 +358,7 @@ class TemplateToolsMixin(ToolkitBase):
 
         if self._custom_templates_dir is None:
             raise ValueError(
-                "No custom templates directory is configured -- extract_pptx_template "
+                "No custom templates directory is configured -- ExtractTemplate "
                 "has nowhere to save the new template."
             )
         if not _TEMPLATE_ID_RE.match(template_id):
@@ -393,10 +393,10 @@ class TemplateToolsMixin(ToolkitBase):
             if not has_title and not has_body:
                 raise ValueError(
                     f"Slide {index + 1} of {source_path!r} has no usable title or "
-                    f"body placeholder for fill_pptx_template to write into later -- "
-                    f"extract_pptx_template needs every slide in the reference deck "
+                    f"body placeholder for FillTemplate to write into later -- "
+                    f"ExtractTemplate needs every slide in the reference deck "
                     f"to have at least one. Redesign or remove that slide in the "
-                    f"reference deck, or use write_pptx instead of a template for "
+                    f"reference deck, or use WritePresentation instead of a template for "
                     f"this deck."
                 )
             slide_roles.append(role)
@@ -450,14 +450,14 @@ class TemplateToolsMixin(ToolkitBase):
         """Edit one slide's title and/or body text, or replace a phrase
         anywhere (`find`); the rest of the file is left as authored."""
         if (title is None and content is None) == (not find):
-            raise ValueError("edit_pptx_text needs title and/or content, or find, to change.")
+            raise ValueError("EditSlideText needs title and/or content, or find, to change.")
         prs, file_path, target_slide = self._open_slide(path, slide or int(bool(find)))
         replaced = replace_text(prs, slide, find, replace, remove) if find else None
         if title is not None:
             if target_slide.shapes.title is None:
                 raise ValueError(
                     f"Slide {slide} of {path!r} has no title placeholder to receive "
-                    f"new title text -- read_pptx the slide first to see what's "
+                    f"new title text -- ReadPresentation the slide first to see what's "
                     f"actually there."
                 )
             sb.set_title(target_slide, title)
@@ -465,7 +465,7 @@ class TemplateToolsMixin(ToolkitBase):
             blocks = parse_blocks(content)
             if any(block.kind == "table" for block in blocks):
                 raise ValueError(
-                    "edit_pptx_text doesn't support tables -- edit_pptx_text is "
+                    "EditSlideText doesn't support tables -- EditSlideText is "
                     "for a slide's own title/bullet placeholders only."
                 )
             body_placeholder = sb.find_body_placeholder(target_slide, placeholder_index)
@@ -473,7 +473,7 @@ class TemplateToolsMixin(ToolkitBase):
                 raise ValueError(
                     f"Slide {slide} of {path!r} has no content placeholder at "
                     f"placeholder_index={placeholder_index} to receive new body "
-                    f"text -- read_pptx the slide first to see what's actually "
+                    f"text -- ReadPresentation the slide first to see what's actually "
                     f"there, or try a different placeholder_index."
                 )
             sb.fill_content_placeholder(body_placeholder, blocks)

@@ -15,10 +15,10 @@ def test_add_pptx_image_adds_a_picture_shape(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_test_png(tmp_path / "logo.png")
 
-    tools["add_pptx_image"](path="deck.pptx", slide=1, image_path="logo.png")
+    tools["AddSlideImage"](path="deck.pptx", slide=1, image_path="logo.png")
 
     prs = Presentation(tmp_path / "deck.pptx")
     pictures = [shape for shape in prs.slides[0].shapes if shape.shape_type == 13]
@@ -27,33 +27,33 @@ def test_add_pptx_image_adds_a_picture_shape(tmp_path: Path) -> None:
 
 def test_add_pptx_image_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_test_png(tmp_path / "logo.png")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["add_pptx_image"](path="deck.pptx", slide=5, image_path="logo.png")
+        tools["AddSlideImage"](path="deck.pptx", slide=5, image_path="logo.png")
 
 
 def test_add_pptx_image_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["add_pptx_image"](path="deck.pptx", slide=1, image_path="missing.png")
+        tools["AddSlideImage"](path="deck.pptx", slide=1, image_path="missing.png")
 
 
 def test_add_pptx_image_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_image"])
+    metadata = get_tool_metadata(tools["AddSlideImage"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
 
 def _make_wide_test_png(path: Path) -> None:
     """A non-square image, wider than the default 4:3 slide's own ratio --
-    needed to prove set_pptx_background_image's cover-crop math actually
+    needed to prove SetSlideBackground's cover-crop math actually
     ran (crop fractions land on a non-default, non-trivial value), unlike
     _make_test_png's square image which a naive stretch-to-fill would also
     "cover" without any crop at all."""
@@ -69,10 +69,10 @@ def test_set_pptx_background_image_places_picture_behind_existing_shapes(
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_wide_test_png(tmp_path / "bg.png")
 
-    tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="bg.png")
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="bg.png")
 
     prs = Presentation(tmp_path / "deck.pptx")
     sp_tree = prs.slides[0].shapes._spTree
@@ -88,10 +88,10 @@ def test_set_pptx_background_image_crops_to_cover_without_distortion(tmp_path: P
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_wide_test_png(tmp_path / "bg.png")  # 400x100, much wider than a 4:3 slide
 
-    tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="bg.png")
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="bg.png")
 
     prs = Presentation(tmp_path / "deck.pptx")
     picture = next(shape for shape in prs.slides[0].shapes if shape.shape_type == 13)
@@ -111,26 +111,26 @@ def test_set_pptx_background_image_crops_to_cover_without_distortion(tmp_path: P
 
 def test_set_pptx_background_image_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_wide_test_png(tmp_path / "bg.png")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["set_pptx_background_image"](path="deck.pptx", slide=5, image_path="bg.png")
+        tools["SetSlideBackground"](path="deck.pptx", slide=5, image_path="bg.png")
 
 
 def test_set_pptx_background_image_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="missing.png")
+        tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="missing.png")
 
 
 def test_set_pptx_background_image_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["set_pptx_background_image"])
+    metadata = get_tool_metadata(tools["SetSlideBackground"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -142,9 +142,9 @@ def test_set_pptx_background_image_survives_libreoffice_conversion(tmp_path: Pat
     spTree element move that a pure structural check could miss."""
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_wide_test_png(tmp_path / "bg.png")
-    tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="bg.png")
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="bg.png")
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
@@ -156,9 +156,9 @@ def test_add_pptx_scrim_sets_alpha_on_the_fill(tmp_path: Path) -> None:
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_scrim"](path="deck.pptx", slide=1, opacity=0.4, color="000000")
+    tools["AddTextBackdrop"](path="deck.pptx", slide=1, opacity=0.4, color="000000")
 
     prs = Presentation(tmp_path / "deck.pptx")
     rectangles = [shape for shape in prs.slides[0].shapes if shape.shape_type == 1]  # AUTO_SHAPE
@@ -174,9 +174,9 @@ def test_add_pptx_scrim_defaults_to_opacity_035(tmp_path: Path) -> None:
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_scrim"](path="deck.pptx", slide=1)
+    tools["AddTextBackdrop"](path="deck.pptx", slide=1)
 
     prs = Presentation(tmp_path / "deck.pptx")
     rectangle = next(shape for shape in prs.slides[0].shapes if shape.shape_type == 1)
@@ -192,11 +192,11 @@ def test_add_pptx_scrim_layers_above_background_picture_below_other_shapes(
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_wide_test_png(tmp_path / "bg.png")
-    tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="bg.png")
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="bg.png")
 
-    tools["add_pptx_scrim"](path="deck.pptx", slide=1)
+    tools["AddTextBackdrop"](path="deck.pptx", slide=1)
 
     prs = Presentation(tmp_path / "deck.pptx")
     sp_tree = prs.slides[0].shapes._spTree
@@ -219,9 +219,9 @@ def test_add_pptx_scrim_without_background_picture_is_backmost(tmp_path: Path) -
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_scrim"](path="deck.pptx", slide=1)
+    tools["AddTextBackdrop"](path="deck.pptx", slide=1)
 
     prs = Presentation(tmp_path / "deck.pptx")
     sp_tree = prs.slides[0].shapes._spTree
@@ -232,17 +232,17 @@ def test_add_pptx_scrim_without_background_picture_is_backmost(tmp_path: Path) -
 
 def test_add_pptx_scrim_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["add_pptx_scrim"](path="deck.pptx", slide=5)
+        tools["AddTextBackdrop"](path="deck.pptx", slide=5)
 
 
 def test_add_pptx_scrim_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_scrim"])
+    metadata = get_tool_metadata(tools["AddTextBackdrop"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -255,10 +255,10 @@ def test_add_pptx_scrim_survives_libreoffice_conversion(tmp_path: Path) -> None:
     structural check could miss."""
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _make_wide_test_png(tmp_path / "bg.png")
-    tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="bg.png")
-    tools["add_pptx_scrim"](path="deck.pptx", slide=1, opacity=0.4)
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="bg.png")
+    tools["AddTextBackdrop"](path="deck.pptx", slide=1, opacity=0.4)
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()

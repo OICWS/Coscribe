@@ -11,7 +11,7 @@ from .helpers import (
 
 
 def _add_test_shape(tools: dict, tmp_path: Path) -> int:
-    result = tools["add_pptx_shape"](
+    result = tools["AddShape"](
         path="deck.pptx",
         slide=1,
         shape_type="RECTANGLE",
@@ -28,10 +28,10 @@ def test_add_pptx_shape_effect_shadow_builds_outer_shdw(tmp_path: Path) -> None:
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx",
         slide=1,
         shape_index=shape_index,
@@ -62,10 +62,10 @@ def test_add_pptx_shape_effect_glow_builds_glow_element(tmp_path: Path) -> None:
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx",
         slide=1,
         shape_index=shape_index,
@@ -91,10 +91,10 @@ def test_add_pptx_shape_effect_soft_edge_builds_soft_edge_element(tmp_path: Path
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="soft_edge", size_pt=5.0
     )
 
@@ -117,16 +117,16 @@ def test_add_pptx_shape_effect_composes_across_calls_in_schema_order(tmp_path: P
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="soft_edge", size_pt=4.0
     )
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="shadow"
     )
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="glow"
     )
 
@@ -142,13 +142,13 @@ def test_add_pptx_shape_effect_same_type_replaces_in_place(tmp_path: Path) -> No
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="shadow", color="000000"
     )
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="shadow", color="0000FF"
     )
 
@@ -165,16 +165,16 @@ def test_add_pptx_shape_effect_none_clears_all_managed_effects(tmp_path: Path) -
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="shadow"
     )
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="glow"
     )
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="none"
     )
 
@@ -190,12 +190,12 @@ def test_add_pptx_shape_effect_works_on_a_picture_shape(tmp_path: Path) -> None:
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="star", left_in=1, top_in=1)
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="star", left_in=1, top_in=1)
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)
     shape_index = len(shapes["shapes"]) - 1
 
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="glow", color="00A2FF"
     )
 
@@ -207,61 +207,61 @@ def test_add_pptx_shape_effect_works_on_a_picture_shape(tmp_path: Path) -> None:
 
 def test_add_pptx_shape_effect_rejects_unknown_effect_name(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
     with pytest.raises(ValueError, match="effect"):
-        tools["add_pptx_shape_effect"](
+        tools["AddShapeEffect"](
             path="deck.pptx", slide=1, shape_index=shape_index, effect="bogus"
         )
 
 
 def test_add_pptx_shape_effect_rejects_bad_color(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
     with pytest.raises(ValueError, match="color"):
-        tools["add_pptx_shape_effect"](
+        tools["AddShapeEffect"](
             path="deck.pptx", slide=1, shape_index=shape_index, effect="shadow", color="zzzzzz"
         )
 
 
 def test_add_pptx_shape_effect_rejects_opacity_out_of_range(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
     with pytest.raises(ValueError, match="opacity"):
-        tools["add_pptx_shape_effect"](
+        tools["AddShapeEffect"](
             path="deck.pptx", slide=1, shape_index=shape_index, effect="glow", opacity=1.5
         )
 
 
 def test_add_pptx_shape_effect_rejects_non_positive_size(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
 
     with pytest.raises(ValueError, match="size_pt"):
-        tools["add_pptx_shape_effect"](
+        tools["AddShapeEffect"](
             path="deck.pptx", slide=1, shape_index=shape_index, effect="glow", size_pt=0
         )
 
 
 def test_add_pptx_shape_effect_rejects_out_of_range_shape_index(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="shape_index"):
-        tools["add_pptx_shape_effect"](path="deck.pptx", slide=1, shape_index=99, effect="shadow")
+        tools["AddShapeEffect"](path="deck.pptx", slide=1, shape_index=99, effect="shadow")
 
 
 def test_add_pptx_shape_effect_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_shape_effect"])
+    metadata = get_tool_metadata(tools["AddShapeEffect"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -274,12 +274,12 @@ def test_add_pptx_shape_effect_survives_libreoffice_conversion(tmp_path: Path) -
     structural check could miss."""
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     shape_index = _add_test_shape(tools, tmp_path)
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="shadow"
     )
-    tools["add_pptx_shape_effect"](
+    tools["AddShapeEffect"](
         path="deck.pptx", slide=1, shape_index=shape_index, effect="glow"
     )
 

@@ -20,10 +20,10 @@ def test_add_pptx_audio_embeds_a_real_media_part_and_relationships(tmp_path: Pat
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav")
 
     prs = Presentation(tmp_path / "deck.pptx")
     slide_part = prs.slides[0].part
@@ -44,10 +44,10 @@ def test_add_pptx_audio_declares_the_p14_prefix(tmp_path: Path) -> None:
     before, so the same call wrote different bytes in different runs."""
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav")
 
     from lxml import etree
 
@@ -62,10 +62,10 @@ def test_add_pptx_audio_auto_trigger_builds_delayed_timing_node(tmp_path: Path) 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav", start_delay=2.5)
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", start_delay=2.5)
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -80,10 +80,10 @@ def test_add_pptx_audio_on_click_trigger_uses_indefinite_delay(tmp_path: Path) -
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](
+    tools["AddAudio"](
         path="deck.pptx", slide=1, audio_path="narration.wav", trigger="on-click"
     )
 
@@ -97,10 +97,10 @@ def test_add_pptx_audio_hidden_moves_shape_off_canvas(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav", hidden=True)
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", hidden=True)
 
     prs = Presentation(tmp_path / "deck.pptx")
     pic = prs.slides[0].element.find(f".//{{{_P_NS}}}pic")
@@ -114,10 +114,10 @@ def test_add_pptx_audio_visible_places_shape_at_requested_position(tmp_path: Pat
     from pptx.util import Inches
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](
+    tools["AddAudio"](
         path="deck.pptx", slide=1, audio_path="narration.wav", left_in=1.5, top_in=2.0
     )
 
@@ -130,11 +130,11 @@ def test_add_pptx_audio_visible_places_shape_at_requested_position(tmp_path: Pat
 
 def test_add_pptx_audio_rejects_unknown_trigger(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
     with pytest.raises(ValueError, match="Unknown trigger"):
-        tools["add_pptx_audio"](
+        tools["AddAudio"](
             path="deck.pptx", slide=1, audio_path="narration.wav", trigger="bogus"
         )
 
@@ -149,33 +149,33 @@ def test_add_pptx_audio_accepts_every_supported_extension(tmp_path: Path, extens
     extension -> content-type mapping doesn't have a format-specific bug
     for mp3/m4a specifically, not just wav."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     audio_path = tmp_path / f"clip{extension}"
     if extension == ".wav":
         _write_wav(audio_path)
     else:
         audio_path.write_bytes(b"\x00" * 256)
 
-    result = tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path=f"clip{extension}")
+    result = tools["AddAudio"](path="deck.pptx", slide=1, audio_path=f"clip{extension}")
 
     assert result["shape_index"] == 2
 
 
 def test_add_pptx_audio_rejects_unsupported_format(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     (tmp_path / "song.ogg").write_bytes(b"not actually audio")
 
     with pytest.raises(ValueError, match="unsupported audio format"):
-        tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="song.ogg")
+        tools["AddAudio"](path="deck.pptx", slide=1, audio_path="song.ogg")
 
 
 def test_add_pptx_audio_rejects_missing_file(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="missing.mp3")
+        tools["AddAudio"](path="deck.pptx", slide=1, audio_path="missing.mp3")
 
 
 def test_add_pptx_audio_two_calls_share_one_media_part(tmp_path: Path) -> None:
@@ -184,15 +184,15 @@ def test_add_pptx_audio_two_calls_share_one_media_part(tmp_path: Path) -> None:
     reopening a .pptx that already has one audio part loads it back as a
     plain `Part` (no `.sha1`), and `get_or_add_media_part`'s own
     dedup-by-sha1 lookup used to crash with `AttributeError: 'Part'
-    object has no attribute 'sha1'` on a second add_pptx_audio call in
+    object has no attribute 'sha1'` on a second AddAudio call in
     the same process -- hit for real before
     `_register_audio_media_part_class` fixed it, not a hypothetical."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
+    tools["WritePresentation"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav")
-    tools["add_pptx_audio"](path="deck.pptx", slide=2, audio_path="narration.wav")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav")
+    tools["AddAudio"](path="deck.pptx", slide=2, audio_path="narration.wav")
 
     from pptx import Presentation
 
@@ -217,11 +217,11 @@ def test_add_pptx_audio_after_animation_shares_the_existing_timing_tree(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing_elements = prs.slides[0].element.findall(f"{{{_P_NS}}}timing")
@@ -236,20 +236,20 @@ def test_add_pptx_audio_after_animation_shares_the_existing_timing_tree(
 def test_add_pptx_animation_after_audio_adds_a_mainseq_without_losing_the_audio(
     tmp_path: Path,
 ) -> None:
-    """Regression test for a real bug: add_pptx_audio (called first)
+    """Regression test for a real bug: AddAudio (called first)
     creates a minimal <p:timing> tree with no mainSeq at all (an empty
-    <p:seq> would itself be schema-invalid) -- add_pptx_animation must
+    <p:seq> would itself be schema-invalid) -- AddAnimation must
     add a mainSeq to that SAME tree rather than assuming a missing
     mainSeq means a missing <p:timing> entirely and recreating (which
     would silently discard the audio node already there)."""
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing_elements = prs.slides[0].element.findall(f"{{{_P_NS}}}timing")
@@ -269,7 +269,7 @@ def test_add_pptx_audio_is_medium_risk_and_requires_approval(tmp_path: Path) -> 
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_audio"])
+    metadata = get_tool_metadata(tools["AddAudio"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -282,8 +282,8 @@ def test_add_pptx_audio_is_medium_risk_and_requires_approval(tmp_path: Path) -> 
 def test_add_pptx_audio_survives_libreoffice_conversion_in_both_orders(
     tmp_path: Path,
 ) -> None:
-    """Auto/on-click/hidden variants, plus both add_pptx_audio/
-    add_pptx_animation call orders, on one real 2-slide deck -- can't
+    """Auto/on-click/hidden variants, plus both AddAudio/
+    AddAnimation call orders, on one real 2-slide deck -- can't
     verify playback itself in a static test (that needs a human with
     real PowerPoint/LibreOffice), but a real subprocess conversion
     succeeding, plus a warnings-as-errors python-pptx round-trip, is the
@@ -293,15 +293,15 @@ def test_add_pptx_audio_survives_libreoffice_conversion_in_both_orders(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# S1\n- a\n- b\n---\n# S2\n- c\n- d")
+    tools["WritePresentation"](path="deck.pptx", content="# S1\n- a\n- b\n---\n# S2\n- c\n- d")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav", start_delay=0.5)
-    tools["add_pptx_audio"](
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", start_delay=0.5)
+    tools["AddAudio"](
         path="deck.pptx", slide=2, audio_path="narration.wav", trigger="on-click", hidden=True
     )
-    tools["add_pptx_animation"](path="deck.pptx", slide=2, shape_index=0, animation="fly-in")
+    tools["AddAnimation"](path="deck.pptx", slide=2, shape_index=0, animation="fly-in")
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")

@@ -84,7 +84,7 @@ def _lines_removed(result: Any) -> int:
 
 def _presentation_sources(call: dict[str, Any], scope: WorkspaceScope) -> set[str]:
     folder = call["args"].get("pages_dir")
-    if call["name"] != "build_pptx_from_pages" or not isinstance(folder, str):
+    if current_tool_name(call["name"]) != "BuildPresentation" or not isinstance(folder, str):
         return set()
     try:
         raw = call["result"]
@@ -131,7 +131,8 @@ def _written_whole(call: dict[str, Any], metadata: ToolMetadata | None) -> list[
 
 
 def _writes_whole(name: str) -> bool:
-    # By the title, which the id is moving to (decision 0063): `write_pptx` and `WritePresentation`.
+    # By the title, which old ids share with new ones (decision 0063): `write_pptx` and
+    # `WritePresentation`.
     return tool_title(name).startswith(("Write", "Build"))
 
 

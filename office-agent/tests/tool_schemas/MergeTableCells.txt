@@ -1,0 +1,6 @@
+MergeTableCells
+found through search_tools
+WRITE_LOCAL | documents
+parameters: end_col:integer, end_row:integer, path:string, shape_index:string, slide:integer, start_col:integer, start_row:integer
+parameter schema: 791 chars, sha256 9fa11a7379
+description: 532 chars, sha256 9125f03220

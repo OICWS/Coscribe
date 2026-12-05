@@ -1536,7 +1536,7 @@ class EditRow:
 EDIT_ROWS: dict[str, EditRow] = {
     "a_file_write_goes_ahead_unreviewed": EditRow("Write", False),
     "a_file_edit_goes_ahead_unreviewed": EditRow("Edit", False),
-    "a_document_edit_goes_ahead_unreviewed": EditRow("edit_pptx_text", False, "documents"),
+    "a_document_edit_goes_ahead_unreviewed": EditRow("EditSlideText", False, "documents"),
     "a_delete_is_still_reviewed": EditRow("DeleteFile", True),
     "a_move_is_still_reviewed": EditRow("MoveFile", True),
     "another_local_change_is_still_reviewed": EditRow("pause_scheduled_task", True, "tasks"),

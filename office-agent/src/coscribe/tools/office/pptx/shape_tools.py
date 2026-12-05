@@ -43,7 +43,7 @@ class ShapeToolsMixin(ToolkitBase):
         """Structured inventory of every shape on one slide of an
         existing .pptx -- index, type, position/size, rotation, a short
         text preview, and fill color if it's a plain solid fill. Call
-        this before `edit_pptx_shape` (or any table-editing tool) on a
+        this before `EditShape` (or any table-editing tool) on a
         slide you haven't inspected yet: `shape_index` there is this
         list's own `index`, and guessing it blind on a slide with
         several shapes is exactly the failure mode this tool exists to
@@ -96,7 +96,7 @@ class ShapeToolsMixin(ToolkitBase):
     ) -> dict[str, object]:
         """Change an existing shape's geometry, fill color, and/or text
         color in place, on any already-existing .pptx -- call
-        `list_pptx_shapes` first to find `shape_index` (this is that
+        `ListShapes` first to find `shape_index` (this is that
         list's own `index`, 0-based in on-slide order) and confirm
         you're targeting the right shape; text *content*, other shapes,
         and the rest of the deck are untouched. Every parameter is
@@ -113,8 +113,8 @@ class ShapeToolsMixin(ToolkitBase):
 
         `text_color` recolors every run of text already inside the
         shape (a title/body placeholder counts -- it's a shape like any
-        other via `list_pptx_shapes`) -- this is the tool for "make this
-        title/paragraph a different color," not `edit_pptx_theme_colors`
+        other via `ListShapes`) -- this is the tool for "make this
+        title/paragraph a different color," not `EditThemeColors`
         (see that tool's own docstring: changing a theme accent color
         only recolors elements that explicitly *reference* that theme
         color -- coscribe's own decorative shapes and, just as often,
@@ -125,12 +125,12 @@ class ShapeToolsMixin(ToolkitBase):
 
         if fill_color_2 and not fill_color:
             raise ValueError(
-                "edit_pptx_shape: fill_color_2 needs fill_color too -- fill_color "
+                "EditShape: fill_color_2 needs fill_color too -- fill_color "
                 "is the gradient's first stop, fill_color_2 its second."
             )
         if gradient_angle is not None and not fill_color_2:
             raise ValueError(
-                "edit_pptx_shape: gradient_angle only applies alongside a "
+                "EditShape: gradient_angle only applies alongside a "
                 "two-color gradient fill -- pass fill_color_2 too."
             )
         if (
@@ -143,7 +143,7 @@ class ShapeToolsMixin(ToolkitBase):
             and not text_color
         ):
             raise ValueError(
-                "edit_pptx_shape needs at least one property to change (position, "
+                "EditShape needs at least one property to change (position, "
                 "size, rotation, fill_color, or text_color)."
             )
         if fill_color and not THEME_HEX_RE.match(fill_color):
@@ -220,7 +220,7 @@ class ShapeToolsMixin(ToolkitBase):
         return {"path": self._scope.relative(file_path), "slide": slide, "shape_index": shape_index}
 
     def list_pptx_shape_types(self) -> list[str]:
-        """Every `shape_type` name `add_pptx_shape` accepts, sorted -- a
+        """Every `shape_type` name `AddShape` accepts, sorted -- a
         curated subset of python-pptx's full MSO_SHAPE enum (basic
         shapes, arrows, flowchart nodes, callouts). No path/slide
         argument: this is a static list, the same regardless of which
@@ -242,9 +242,9 @@ class ShapeToolsMixin(ToolkitBase):
         line_color: str = "",
     ) -> dict[str, object]:
         """Add a new preset-geometry shape (an arrow, flowchart node,
-        callout, or basic shape -- call `list_pptx_shape_types()` for
+        callout, or basic shape -- call `ListShapeTypes()` for
         the full curated set) onto an existing slide, at the exact
-        position/size you give -- unlike write_pptx's own icon-list/
+        position/size you give -- unlike WritePresentation's own icon-list/
         stat-callout layouts, which position their own shapes
         automatically, this is for building a specific diagram (a
         process flow of arrows and boxes, a comparison of callouts)
@@ -253,8 +253,8 @@ class ShapeToolsMixin(ToolkitBase):
         text tool in this file). `fill_color`/`line_color` are
         6-hex-digit colors (no '#'); omit either to keep the shape's own
         default theme styling. Returns the new shape's own
-        `shape_index` -- pass it straight to `edit_pptx_shape`/
-        `add_pptx_hyperlink`/`delete_pptx_shape` to keep working on it."""
+        `shape_index` -- pass it straight to `EditShape`/
+        `AddLink`/`DeleteShape` to keep working on it."""
         from pptx.dml.color import RGBColor
         from pptx.enum.shapes import MSO_SHAPE
         from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -262,7 +262,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         if shape_type not in th.SHAPE_TYPES:
             raise ValueError(
-                f"Unknown shape_type {shape_type!r} -- call list_pptx_shape_types() "
+                f"Unknown shape_type {shape_type!r} -- call ListShapeTypes() "
                 f"to see the available names."
             )
         if fill_color and not THEME_HEX_RE.match(fill_color):
@@ -328,7 +328,7 @@ class ShapeToolsMixin(ToolkitBase):
         matrices), not a text approximation typed with Unicode
         characters. Always creates a fresh text box containing exactly
         one formula, the same "new object at a position" shape as
-        add_pptx_shape above -- for a formula that belongs alongside
+        AddShape above -- for a formula that belongs alongside
         other text in an existing paragraph, this isn't that (v1 scope).
 
         `latex` is the documented Microsoft 365 LaTeX equation syntax --
@@ -380,7 +380,7 @@ class ShapeToolsMixin(ToolkitBase):
         a14_wrapper.append(math_root)
 
         mark_mce_ignorable(target_slide.element, "a14")
-        assert_ooxml_valid(target_slide.element, "add_pptx_formula")
+        assert_ooxml_valid(target_slide.element, "AddFormula")
         prs.save(str(file_path))
 
         shape_index = len(target_slide.shapes) - 1
@@ -400,7 +400,7 @@ class ShapeToolsMixin(ToolkitBase):
         self, path: str, slide: int, shape_index: int | str, row: int, col: int, text: str
     ) -> dict[str, object]:
         """Replace one cell's text in an existing table, in place, on
-        any already-existing .pptx -- call `list_pptx_shapes` first to
+        any already-existing .pptx -- call `ListShapes` first to
         find the table's `shape_index` and its `table_dimensions`
         (rows/cols); `row`/`col` are 0-based. Every other cell, and the
         rest of the deck, is untouched."""
@@ -411,7 +411,7 @@ class ShapeToolsMixin(ToolkitBase):
         if not 0 <= row < n_rows or not 0 <= col < n_cols:
             raise ValueError(
                 f"cell (row={row}, col={col}) out of range: table has {n_rows} row(s) "
-                f"x {n_cols} column(s) -- call list_pptx_shapes first to confirm "
+                f"x {n_cols} column(s) -- call ListShapes first to confirm "
                 f"table_dimensions."
             )
         cell = table.cell(row, col)
@@ -447,8 +447,8 @@ class ShapeToolsMixin(ToolkitBase):
         existing text is kept, appended into the resulting cell as an
         extra paragraph (python-pptx's own merge behavior, verified
         live) -- not discarded, so clear an unwanted cell's text with
-        `edit_pptx_table_cell` first if that's not wanted in the merged
-        result. Call `list_pptx_shapes` first to find the table's
+        `EditTableCell` first if that's not wanted in the merged
+        result. Call `ListShapes` first to find the table's
         `shape_index` and `table_dimensions`. Raises if the range
         already contains a
         merged cell."""
@@ -463,7 +463,7 @@ class ShapeToolsMixin(ToolkitBase):
             if not 0 <= row < n_rows or not 0 <= col < n_cols:
                 raise ValueError(
                     f"{label} (row={row}, col={col}) out of range: table has "
-                    f"{n_rows} row(s) x {n_cols} column(s) -- call list_pptx_shapes "
+                    f"{n_rows} row(s) x {n_cols} column(s) -- call ListShapes "
                     f"first to confirm table_dimensions."
                 )
         table.cell(start_row, start_col).merge(table.cell(end_row, end_col))
@@ -486,7 +486,7 @@ class ShapeToolsMixin(ToolkitBase):
         """Remove one slide from an existing .pptx, in place -- every
         other slide, and their own order, is untouched. Same drop-the-
         relationship-then-remove-the-list-entry mechanism `sb.clear_slides`
-        already uses when write_pptx builds on a `template_path`."""
+        already uses when WritePresentation builds on a `template_path`."""
         from pptx.oxml.ns import qn
 
         prs, file_path, _target_slide = self._open_slide(path, slide)
@@ -570,7 +570,7 @@ class ShapeToolsMixin(ToolkitBase):
             raise ValueError(
                 f"Unknown chart_type {chart_type!r}. Use one of: {', '.join(sorted(CHART_TYPES))}"
             )
-        categories, series = parse_chart_table(data, "add_pptx_chart")
+        categories, series = parse_chart_table(data, "AddSlideChart")
         if chart_type == "pie" and len(series) > 1:
             raise ValueError("pie charts take exactly one data column plus the category column")
 
@@ -657,7 +657,7 @@ class ShapeToolsMixin(ToolkitBase):
                         "internal error: body placeholder ended up with a "
                         f"non-positive size (width={body_placeholder.width}, "
                         f"height={body_placeholder.height}) while making room "
-                        "for the chart -- this is a bug in add_pptx_chart, not "
+                        "for the chart -- this is a bug in AddSlideChart, not "
                         "the caller's input."
                     )
                 gap = int(slide_height * 0.03)
@@ -683,7 +683,7 @@ class ShapeToolsMixin(ToolkitBase):
             chart.has_title = True
             chart.chart_title.text_frame.text = title
         # Match the deck's own designated text color (its theme's `dk1`
-        # slot -- the "text" role write_pptx's own `theme` parameter writes
+        # slot -- the "text" role WritePresentation's own `theme` parameter writes
         # into, see `theme.py`'s _THEME_SCHEME_COLOR_TAGS) instead of leaving python-
         # pptx's chart default (black), which is unreadable on a dark
         # theme's background -- another real, live-reproduced defect: a
@@ -742,7 +742,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         if not shape.has_text_frame:
             raise ValueError(
-                f"add_pptx_hyperlink: shape {shape_index} on slide {slide} has no text "
+                f"AddLink: shape {shape_index} on slide {slide} has no text "
                 "frame -- omit `text` to hyperlink the whole shape instead."
             )
         matching_run = None
@@ -757,7 +757,7 @@ class ShapeToolsMixin(ToolkitBase):
                 break
         if matching_run is None:
             raise ValueError(
-                f"add_pptx_hyperlink: no run with exact text {text!r} found in shape "
+                f"AddLink: no run with exact text {text!r} found in shape "
                 f"{shape_index} on slide {slide} -- that shape's runs are: "
                 f"{available_texts!r}. The text must match one whole run exactly; "
                 "hyperlinking part of a run isn't supported."

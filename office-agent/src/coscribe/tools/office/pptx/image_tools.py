@@ -33,10 +33,10 @@ class ImageToolsMixin(ToolkitBase):
         because the picture shape itself never changes, only which image
         its `<a:blip>` points at (`Picture.image` has no setter in
         python-pptx; this is the verified real mechanism, see
-        PPTX_DESIGN.md §4.2). Call `list_pptx_shapes` first to find the
+        PPTX_DESIGN.md §4.2). Call `ListShapes` first to find the
         picture's `shape_index` (`is_picture: true`). Raster images only
         (PNG/JPEG/GIF/BMP/TIFF -- same formats
-        `add_pptx_image` supports); not SVG."""
+        `AddSlideImage` supports); not SVG."""
         image_file = self._check_readable(image_path)
         prs, file_path, target_slide = self._open_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
@@ -70,9 +70,9 @@ class ImageToolsMixin(ToolkitBase):
         trim from that edge; the shape's on-slide position/size are
         untouched, only which part of the image shows through inside
         that same box changes (`Picture.crop_*`, the exact mechanism
-        `set_pptx_background_image` already uses for its own cover-crop
+        `SetSlideBackground` already uses for its own cover-crop
         -- native python-pptx API, no hand-built XML). Call
-        `list_pptx_shapes` first to find the picture's `shape_index`
+        `ListShapes` first to find the picture's `shape_index`
         (`is_picture: true`). Sets all four values together every call
         (not incremental) -- pass only the edges you actually want
         trimmed, the rest default to 0.0 (uncropped)."""
@@ -113,7 +113,7 @@ class ImageToolsMixin(ToolkitBase):
         }
 
     def list_pptx_icons(self) -> list[str]:
-        """Every icon name `add_pptx_icon` accepts, sorted -- a curated
+        """Every icon name `AddIcon` accepts, sorted -- a curated
         subset of Lucide (https://lucide.dev, ISC license), not the
         full ~1500-icon set. No path/slide argument: this is a static
         list, the same regardless of which file or slide you're
@@ -132,15 +132,15 @@ class ImageToolsMixin(ToolkitBase):
         color: str = "1F2937",
     ) -> dict[str, object]:
         """Insert a real icon (rasterized from Lucide, see
-        `list_pptx_icons`) onto an existing slide, as a new square
+        `ListIcons`) onto an existing slide, as a new square
         picture -- unlike `layout: icon-list`'s glyph-in-a-circle
-        (write_pptx's own bundled shape, not a real icon), this is an
-        actual recognizable pictogram. Call `list_pptx_icons()` first if
+        (WritePresentation's own bundled shape, not a real icon), this is an
+        actual recognizable pictogram. Call `ListIcons()` first if
         you're not sure `icon_name` is bundled; an unknown name raises
         immediately rather than silently doing nothing."""
         if icon_name not in th.ICON_NAMES:
             raise ValueError(
-                f"Unknown icon {icon_name!r} -- call list_pptx_icons() to see the "
+                f"Unknown icon {icon_name!r} -- call ListIcons() to see the "
                 f"available names."
             )
         if not THEME_HEX_RE.match(color):
@@ -376,14 +376,14 @@ class ImageToolsMixin(ToolkitBase):
         `<p:spPr>` child that carries these) is shared by all of them.
         python-pptx has no public API for this at all -- its own
         ShadowFormat can only suppress an inherited theme shadow
-        (`shape.shadow.inherit = False`, used by add_pptx_scrim above),
+        (`shape.shadow.inherit = False`, used by AddTextBackdrop above),
         never create or customize one -- so every effect element this
         writes is hand-built against the real ECMA-376 schema
         (`_ooxml_schemas/transitional/dml-main.xsd`'s CT_EffectList/
         CT_GlowEffect/CT_OuterShadowEffect/CT_SoftEdgesEffect).
 
         Deliberately narrower than the full schema, matching
-        set_pptx_transition/add_pptx_animation's own precedent -- only
+        SetTransition/AddAnimation's own precedent -- only
         the two color-bearing effects real slide design actually reaches
         for (shadow, glow) and one color-free effect (soft_edge) are
         supported; blur/fillOverlay/innerShdw/prstShdw/reflection are
@@ -403,7 +403,7 @@ class ImageToolsMixin(ToolkitBase):
         prs, file_path, target_slide = self._open_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         apply_shape_effect(shape, effect, color.upper(), opacity, size_pt, distance_pt, direction)
-        assert_ooxml_valid(target_slide.element, "add_pptx_shape_effect")
+        assert_ooxml_valid(target_slide.element, "AddShapeEffect")
         prs.save(str(file_path))
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None

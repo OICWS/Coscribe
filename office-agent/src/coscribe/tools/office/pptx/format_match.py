@@ -184,7 +184,7 @@ class FormatMatchMixin(ToolkitBase):
             raise ValueError("The source is among the targets; name the shapes to change only.")
         for _, shape in shapes:
             match_format(model, shape, chosen)
-        assert_ooxml_valid(target_slide.element, "match_pptx_shape_format")
+        assert_ooxml_valid(target_slide.element, "CopyShapeFormat")
         prs.save(str(file_path))
         return {
             "path": self._scope.relative(file_path),

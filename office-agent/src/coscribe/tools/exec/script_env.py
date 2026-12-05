@@ -255,7 +255,7 @@ def _ensure_script_env(state_dir: Path) -> Path:
     run_python_script tool, or the settings API) can't do anything useful
     without a working venv and shouldn't guess why. Seeding failure is
     intentionally NOT swallowed into a "skipped" state the way e.g.
-    write_pptx's optional overflow QA is -- run_python_script's own
+    WritePresentation's optional overflow QA is -- run_python_script's own
     docstring promises these packages are there, so silently proceeding
     without them would make that promise a lie the model has no way to
     detect until a script's `import pandas` fails confusingly later."""

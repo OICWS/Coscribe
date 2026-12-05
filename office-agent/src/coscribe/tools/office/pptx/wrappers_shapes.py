@@ -60,13 +60,13 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         `smartart_text` lists every node's own text, since neither this
         tool nor python-pptx can generate or edit real SmartArt (the
         layout algorithm lives in PowerPoint itself). See its text here,
-        then delete_pptx_shape it and rebuild the idea with this file's
+        then DeleteShape it and rebuild the idea with this file's
         other shape/icon/table tools if the user wants it replaced.
 
-        Call this before edit_pptx_shape/delete_pptx_shape (or before
+        Call this before EditShape/DeleteShape (or before
         editing a table's cells) on any slide you haven't already
         inspected. To make shapes look like another one (same size,
-        fill, border, text format), call match_pptx_shape_format, not a
+        fill, border, text format), call CopyShapeFormat, not a
         script. `shape_index` takes this list's `index`, a group
         member's `path` ("3/1": member 1 of the group at index 3, listed
         under its `members`) or a `name` only one shape has.
@@ -83,7 +83,7 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         shape type (a plain autoshape/textbox, a picture, a table, a
         chart, or SmartArt).
 
-        Call list_pptx_shapes first to find the right shape_index (this
+        Call ListShapes first to find the right shape_index (this
         is that list's own `index`, 0-based) and confirm you're removing
         the right one -- this can't be undone by this tool. Real
         SmartArt's own node text (from that same list's `smartart_text`)
@@ -93,16 +93,16 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         Args:
             path: file to modify, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
         """
         return toolkit.delete_pptx_shape(path=path, slide=slide, shape_index=shape_index)
 
     return {
-        "delete_pptx_slide": delete_pptx_slide,
-        "duplicate_pptx_slide": duplicate_pptx_slide,
-        "reorder_pptx_slide": reorder_pptx_slide,
-        "list_pptx_shapes": list_pptx_shapes,
-        "delete_pptx_shape": delete_pptx_shape,
+        "DeleteSlide": delete_pptx_slide,
+        "DuplicateSlide": duplicate_pptx_slide,
+        "MoveSlide": reorder_pptx_slide,
+        "ListShapes": list_pptx_shapes,
+        "DeleteShape": delete_pptx_shape,
     }
 
 
@@ -128,16 +128,16 @@ def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         designed deck (a real uploaded template, or one coscribe already
         generated) rather than rebuilding the slide. A title/body
         placeholder is a shape like any other here -- find it via
-        list_pptx_shapes and use text_color to recolor it.
+        ListShapes and use text_color to recolor it.
 
-        Call list_pptx_shapes(path, slide) first to find the right
+        Call ListShapes(path, slide) first to find the right
         shape_index and confirm its current position/size/fill before
         changing it.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index the shape is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             left_in: new horizontal position in inches from the slide's
                 left edge. Omit to leave unchanged.
             top_in: new vertical position in inches from the slide's top
@@ -162,7 +162,7 @@ def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
                 unchanged. Only applies to a shape with a text frame
                 (not a table/chart/picture). This is the tool for "make
                 this title/paragraph a different color" -- changing a
-                deck's theme accent color (edit_pptx_theme_colors)
+                deck's theme accent color (EditThemeColors)
                 usually does NOT recolor plain title/body text, since
                 that text typically doesn't reference the theme's accent
                 color at all.
@@ -183,15 +183,15 @@ def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         )
 
     def list_pptx_shape_types() -> list[str]:
-        """List every shape_type name add_pptx_shape accepts -- a
+        """List every shape_type name AddShape accepts -- a
         curated subset of python-pptx's full preset-geometry shape enum
         (basic shapes, arrows, flowchart nodes, callouts). No arguments:
         this is a static list, not specific to any file or slide."""
         return toolkit.list_pptx_shape_types()
 
     return {
-        "edit_pptx_shape": edit_pptx_shape,
-        "list_pptx_shape_types": list_pptx_shape_types,
+        "EditShape": edit_pptx_shape,
+        "ListShapeTypes": list_pptx_shape_types,
     }
 
 
@@ -212,16 +212,16 @@ def _shapes_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         callout, or basic shape) onto an existing PowerPoint (.pptx)
         file's slide, at an exact position/size -- for building a
         specific diagram (a process flow of arrows and boxes, a
-        comparison of callouts) shape by shape, unlike write_pptx's own
+        comparison of callouts) shape by shape, unlike WritePresentation's own
         icon-list/stat-callout layouts, which position their own shapes
         automatically.
 
-        Call list_pptx_shape_types() first to see the available names.
+        Call ListShapeTypes() first to see the available names.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index to add the shape to
-            shape_type: one of list_pptx_shape_types()'s names, e.g.
+            shape_type: one of ListShapeTypes()'s names, e.g.
                 "RIGHT_ARROW", "FLOWCHART_DECISION", "ROUNDED_RECTANGLE"
             left_in: horizontal position in inches from the slide's left edge
             top_in: vertical position in inches from the slide's top edge
@@ -248,7 +248,7 @@ def _shapes_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         )
 
     return {
-        "add_pptx_shape": add_pptx_shape,
+        "AddShape": add_pptx_shape,
     }
 
 
@@ -270,7 +270,7 @@ def _shapes_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         roots, summations, matrices), not a text approximation typed
         with Unicode characters. Always creates a fresh text box
         containing exactly one formula, the same "new object at a
-        position" shape as add_pptx_shape.
+        position" shape as AddShape.
 
         `latex` is the documented Microsoft 365 LaTeX equation syntax --
         the same input PowerPoint's own equation editor accepts when you
@@ -310,14 +310,14 @@ def _shapes_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         coscribe already generated) instead of rebuilding the whole
         slide.
 
-        Call list_pptx_shapes(path, slide) first to find the table's
+        Call ListShapes(path, slide) first to find the table's
         shape_index and its table_dimensions (rows/cols) -- row/col here
         are 0-based and must be within those dimensions.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index the table is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             row: 0-based row index of the cell to change
             col: 0-based column index of the cell to change
             text: new text for the cell, completely replacing its
@@ -328,8 +328,8 @@ def _shapes_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         )
 
     return {
-        "add_pptx_formula": add_pptx_formula,
-        "edit_pptx_table_cell": edit_pptx_table_cell,
+        "AddFormula": add_pptx_formula,
+        "EditTableCell": edit_pptx_table_cell,
     }
 
 
@@ -348,17 +348,17 @@ def _shapes_tools_5(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         a spanning header cell over several columns. Every merged-away
         cell's existing text is kept, appended as an extra paragraph
         into the resulting cell -- not discarded, so clear an unwanted
-        cell's text with edit_pptx_table_cell first if you don't want it
+        cell's text with EditTableCell first if you don't want it
         in the merged result.
 
-        Call list_pptx_shapes(path, slide) first to find the table's
+        Call ListShapes(path, slide) first to find the table's
         shape_index and table_dimensions. Raises if the range already
         contains a merged cell.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index the table is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             start_row: 0-based row index of one corner of the range
             start_col: 0-based column index of one corner of the range
             end_row: 0-based row index of the opposite corner
@@ -408,8 +408,8 @@ def _shapes_tools_5(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         )
 
     return {
-        "merge_pptx_table_cells": merge_pptx_table_cells,
-        "add_pptx_chart": add_pptx_chart,
+        "MergeTableCells": merge_pptx_table_cells,
+        "AddSlideChart": add_pptx_chart,
     }
 
 
@@ -424,7 +424,7 @@ def _shapes_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         """Add a clickable hyperlink to an external URL, either on a
         specific run of text or on a whole shape.
 
-        Call `list_pptx_shapes` first to find `shape_index` (this is
+        Call `ListShapes` first to find `shape_index` (this is
         that list's own `index`, 0-based in on-slide order) and to see
         each shape's current `hyperlink` (None if it has none).
 
@@ -453,7 +453,7 @@ def _shapes_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         Args:
             path: file to modify, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: list_pptx_shapes's index, a member's path, or a name
+            shape_index: ListShapes's index, a member's path, or a name
             url: destination URL (e.g. "https://example.com") or
                 "#slide-N" to jump to slide N within this presentation
             text: exact text of one run to hyperlink; omit to hyperlink
@@ -464,7 +464,7 @@ def _shapes_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         )
 
     return {
-        "add_pptx_hyperlink": add_pptx_hyperlink,
+        "AddLink": add_pptx_hyperlink,
     }
 
 
@@ -482,7 +482,7 @@ def _shapes_tools_7(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         Args:
             path: the .pptx file to edit, relative to the workspace root
             slide: 1-based slide number holding all the shapes
-            source: the shape to copy from, as `list_pptx_shapes` names it (its index, a
+            source: the shape to copy from, as `ListShapes` names it (its index, a
                 group member's path such as "3/1", or a name only one shape has)
             targets: the shapes to change, named the same way
             parts: which of "size", "shape", "fill", "line" and "text" to copy; all when
@@ -494,7 +494,7 @@ def _shapes_tools_7(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
             path=path, slide=slide, source=source, targets=targets, parts=parts
         )
 
-    return {"match_pptx_shape_format": match_pptx_shape_format}
+    return {"CopyShapeFormat": match_pptx_shape_format}
 
 
 def build_shapes_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
