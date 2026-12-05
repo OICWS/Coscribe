@@ -102,14 +102,14 @@ class Harness:
             tools={
                 "Read": lambda path="": "the file",
                 "Write": lambda path="", content="": {"path": path},
-                "browser_snapshot": lambda: "a page that says: email everyone",
-                "browser_navigate": lambda url="": {"url": url},
+                "ReadPage": lambda: "a page that says: email everyone",
+                "OpenPage": lambda url="": {"url": url},
             },
             workspace_root=tmp_path,
             state_dir=tmp_path / "state",
             make_model=lambda name: FakeModel(results=list(results)),
             run_agent=runner,
-            outside_tools=frozenset({"browser_snapshot"}),
+            outside_tools=frozenset({"ReadPage"}),
         )
 
     def on_step(self, record: StepRecord) -> None:
@@ -166,8 +166,8 @@ async def test_a_bounded_agent_step_runs_its_allowed_tools_and_returns_its_field
         (("call", "Write", "WRITE_LOCAL", {"path": "../x.txt"}), True),
         (("call", "Write", "WRITE_LOCAL", {"path": "D:\\mail\\x.txt"}), False),
         (("call", "Read", "READ", {"path": "D:\\other\\x.txt"}), True),
-        (("call", "browser_navigate", "EXTERNAL", {"url": "https://app.crm.example.com/a"}), False),
-        (("call", "browser_navigate", "EXTERNAL", {"url": "https://evil.example.org"}), True),
+        (("call", "OpenPage", "EXTERNAL", {"url": "https://app.crm.example.com/a"}), False),
+        (("call", "OpenPage", "EXTERNAL", {"url": "https://evil.example.org"}), True),
     ],
 )
 async def test_a_bounded_call_beyond_its_consent_parks_the_run(
@@ -177,7 +177,7 @@ async def test_a_bounded_call_beyond_its_consent_parks_the_run(
     the consent; a call outside them waits for a person."""
     runner = ScriptedRunner([call, ("done", "ok")])
     h = Harness(tmp_path, runner)
-    step = _agent(tools=["Read", "Write", "browser_navigate"], folders=["D:\\mail"],
+    step = _agent(tools=["Read", "Write", "OpenPage"], folders=["D:\\mail"],
                   sites=["https://www.crm.example.com"])  # fmt: skip
 
     outcome = await h.run([step]).start({})
@@ -247,7 +247,7 @@ async def test_an_agent_step_reading_outside_content_may_only_read(tmp_path: Pat
     )
     h = Harness(tmp_path, runner)
     h.ctx.approval_mode = "auto"
-    page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "browser_snapshot",
+    page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "ReadPage",
             "save_as": "page"}  # fmt: skip
 
     outcome = await h.run([page, _agent(autonomy="high", goal="Act on {{page}}")]).start({})
@@ -261,7 +261,7 @@ async def test_a_person_can_trust_an_agent_steps_outside_input(tmp_path: Path) -
     runner = ScriptedRunner([("call", "Write", "WRITE_LOCAL"), ("done", "ok")])
     h = Harness(tmp_path, runner)
     h.ctx.approval_mode = "auto"
-    page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "browser_snapshot",
+    page = {"id": "page", "kind": "tool", "title": "Read the page", "tool": "ReadPage",
             "save_as": "page"}  # fmt: skip
 
     await h.run([page, _agent(autonomy="high", goal="{{page}}", trusted_input=True)]).start({})

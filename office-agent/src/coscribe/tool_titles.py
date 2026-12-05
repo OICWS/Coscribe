@@ -119,30 +119,30 @@ TOOL_TITLES: dict[str, str] = {
     "search_licensed_images": "SearchLicensedImages",
     "download_image": "DownloadImage",
     # The app's browser (registered only where the desktop app's browser is reachable)
-    "browser_navigate": "OpenPage",
-    "browser_navigate_back": "GoBack",
-    "browser_snapshot": "ReadPage",
-    "browser_read_text": "ReadPageText",
-    "browser_screenshot": "Screenshot",
-    "browser_hover": "Hover",
-    "browser_scroll": "Scroll",
-    "browser_wait_for": "WaitForPage",
-    "browser_tabs": "Tabs",
-    "browser_copy": "Copy",
-    "browser_paste": "Paste",
-    "browser_click": "Click",
-    "browser_click_at": "ClickAt",
-    "browser_type": "Type",
-    "browser_press_key": "PressKey",
-    "browser_fill_form": "FillForm",
-    "browser_select_option": "SelectOption",
-    "browser_steps": "PageSteps",
-    "browser_drag": "Drag",
-    "browser_handle_dialog": "AnswerDialog",
-    "browser_file_upload": "UploadFile",
-    "browser_save_table": "SaveTable",
-    "browser_save_pdf": "SavePageAsPdf",
-    "browser_evaluate": "RunPageScript",
+    "OpenPage": "OpenPage",
+    "GoBack": "GoBack",
+    "ReadPage": "ReadPage",
+    "ReadPageText": "ReadPageText",
+    "Screenshot": "Screenshot",
+    "Hover": "Hover",
+    "Scroll": "Scroll",
+    "WaitForPage": "WaitForPage",
+    "Tabs": "Tabs",
+    "Copy": "Copy",
+    "Paste": "Paste",
+    "Click": "Click",
+    "ClickAt": "ClickAt",
+    "Type": "Type",
+    "PressKey": "PressKey",
+    "FillForm": "FillForm",
+    "SelectOption": "SelectOption",
+    "PageSteps": "PageSteps",
+    "Drag": "Drag",
+    "AnswerDialog": "AnswerDialog",
+    "UploadFile": "UploadFile",
+    "SaveTable": "SaveTable",
+    "SavePageAsPdf": "SavePageAsPdf",
+    "RunPageScript": "RunPageScript",
     # Scripts and background work
     "run_python_script": "RunPython",
     "run_node_script": "RunNode",
@@ -279,6 +279,30 @@ RENAMED: dict[str, str] = {
     "modify_pdf": "EditPdf",
     "search_documents": "SearchDocuments",
     "convert_office_file": "ConvertFile",
+    "browser_navigate": "OpenPage",
+    "browser_navigate_back": "GoBack",
+    "browser_snapshot": "ReadPage",
+    "browser_read_text": "ReadPageText",
+    "browser_screenshot": "Screenshot",
+    "browser_hover": "Hover",
+    "browser_scroll": "Scroll",
+    "browser_wait_for": "WaitForPage",
+    "browser_tabs": "Tabs",
+    "browser_copy": "Copy",
+    "browser_paste": "Paste",
+    "browser_click": "Click",
+    "browser_click_at": "ClickAt",
+    "browser_type": "Type",
+    "browser_press_key": "PressKey",
+    "browser_fill_form": "FillForm",
+    "browser_select_option": "SelectOption",
+    "browser_steps": "PageSteps",
+    "browser_drag": "Drag",
+    "browser_handle_dialog": "AnswerDialog",
+    "browser_file_upload": "UploadFile",
+    "browser_save_table": "SaveTable",
+    "browser_save_pdf": "SavePageAsPdf",
+    "browser_evaluate": "RunPageScript",
 }
 
 
@@ -310,6 +334,11 @@ def original_tool_id(name: str) -> str:
     if _SNAKE.fullmatch(current):
         return current
     return next((old for old in former_tool_names(current) if _SNAKE.fullmatch(old)), current)
+
+
+def is_browser_tool(name: str) -> bool:
+    """Whether `name` drives the browser panel: those tools all started as `browser_*`."""
+    return original_tool_id(name).startswith("browser_")
 
 
 # The words toolLabels.ts spells out too, so an id without a title reads alike in both.

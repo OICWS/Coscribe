@@ -1,6 +1,6 @@
 import type { ToolInfo } from "../types/settings";
 import type { AgentStep, Condition, Operand, StepKind, Workflow, WorkflowStep } from "../types/workflow";
-import { toolLabel } from "./toolLabels";
+import { originalToolId, toolLabel } from "./toolLabels";
 import { stepOutput } from "./workflowLabels";
 import { allSteps, everyStep, listAt, mapWorkflow, placeSteps, withList, type ListRef } from "./workflowTree";
 
@@ -109,7 +109,7 @@ export function newStep(kind: StepKind, workflow: Workflow, available: string[],
       // Only a read's result is usually worth keeping; a write's is a receipt.
       const keepsResult = tool?.risk_category === "READ";
       // A browser click may only open a menu; a send through a connector can't be recalled.
-      const irreversible = tool?.risk_category === "EXTERNAL" && !tool.name.startsWith("browser_");
+      const irreversible = tool?.risk_category === "EXTERNAL" && !originalToolId(tool.name).startsWith("browser_");
       return { kind, id, title, tool: tool?.name ?? "", args, save_as: keepsResult ? saveAs : null, irreversible };
     }
     case "script":

@@ -18,7 +18,7 @@ CARRIERS = {
     current_tool_name(name): argument
     for name, argument in (
         ("read_web_page", "url"),
-        ("browser_navigate", "url"),
+        ("OpenPage", "url"),
         ("web_search", "query"),
     )
 }

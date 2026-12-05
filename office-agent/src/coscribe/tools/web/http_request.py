@@ -84,7 +84,7 @@ def build_http_tools(state_dir: str | Path, thread_id: str) -> list[Callable[...
         hosts it may be sent to, and a saved login's user name. The values are
         never shown to anyone but the request or field they are put into -- use
         a secret as {{secret:NAME}} in an http_request header, body or url, or
-        a login's password as the whole text of browser_type on its sign-in
+        a login's password as the whole text of Type on its sign-in
         page. Empty when none were given."""
         listed = []
         for name in access.given():

@@ -27,6 +27,7 @@ from langgraph.types import interrupt
 from pydantic import ValidationError
 
 from ..needs_permission import NeedsPermission
+from ..tool_titles import is_browser_tool
 from ..workflow_spec import (
     FAILURE,
     AgentStep,
@@ -161,8 +162,8 @@ def _data(value: Any) -> str:
 
 def _tools_for(workflow: Workflow, ctx: StepContext) -> list[str]:
     used = {p.step.tool for p in walk(workflow.every_step()) if isinstance(p.step, ToolStep)}
-    browses = any(name.startswith("browser_") for name in used)
-    extra = [n for n in ctx.tools if n in READ_TOOLS or (browses and n.startswith("browser_"))]
+    browses = any(is_browser_tool(name) for name in used)
+    extra = [n for n in ctx.tools if n in READ_TOOLS or (browses and is_browser_tool(n))]
     return sorted(used | set(extra))
 
 

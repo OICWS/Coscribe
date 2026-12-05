@@ -131,7 +131,7 @@ def test_uses_browser_looks_inside_nested_steps() -> None:
         "id": "click",
         "kind": "tool",
         "title": "Click",
-        "tool": "browser_click",
+        "tool": "Click",
         "args": {"ref": 'button "Go"'},
     }
     loop = {

@@ -692,12 +692,12 @@ means one engine's soft block no longer empties the whole search.
 
 In the desktop app, Coscribe has its own browser: the **Browser panel**
 (the globe button) holds real tabs, and the AI uses those same tabs
-through the `browser_*` tools -- `browser_navigate`, `browser_snapshot`,
-`browser_click`, `browser_type`, `browser_press_key`,
-`browser_select_option`, `browser_hover`, `browser_scroll`,
-`browser_wait_for`, `browser_navigate_back`, `browser_tabs`, and for
-what a page throws up along the way `browser_handle_dialog`,
-`browser_file_upload` and `browser_evaluate`. The panel
+through the `browser_*` tools -- `OpenPage`, `ReadPage`,
+`Click`, `Type`, `PressKey`,
+`SelectOption`, `Hover`, `Scroll`,
+`WaitForPage`, `GoBack`, `Tabs`, and for
+what a page throws up along the way `AnswerDialog`,
+`UploadFile` and `RunPageScript`. The panel
 opens by itself when the AI starts, every step happens in front of you (a
 blue frame marks the page it's working in, a dot where it clicks, and a
 "Coscribe is using the browser · Stop" bar), and you can take over at any
@@ -727,7 +727,7 @@ any words you wrote on it.
   steps don't rush, not a limit: reaching it isn't an error), so pages
   that swap in content by script -- SAP WebGUI, most web apps -- are
   ready for the next step. Anything slower is waited for explicitly:
-  `browser_wait_for` waits for text to appear or go away ("Generating
+  `WaitForPage` waits for text to appear or go away ("Generating
   export…"), for an element, or for a download to finish, with a
   `timeout` of up to an hour. Keys include F1–F12 and combinations like
   `Shift+F4`.
@@ -736,7 +736,7 @@ any words you wrote on it.
   conversation's workspace -- a scheduled task's own workspace for its
   runs -- where the AI's file tools can read them and runs don't mix;
   a taken name gets " (1)". The step reports a quick download as
-  finished, and a slow one as started, for `browser_wait_for(download=True)`
+  finished, and a slow one as started, for `WaitForPage(download=True)`
   to wait out; either way the wait takes it, and with `save_to` moves it
   into a folder the conversation can write to, under the site's own file
   name (" (1)" if taken). A workflow drafted from a conversation that
@@ -746,7 +746,7 @@ any words you wrote on it.
   own downloads still ask where to save.
 - **Popups and tabs**: navigation reuses the current tab. A popup opened
   during AI work stays in the background; tool results report its source
-  and available tabs. The AI can select or close it with `browser_tabs`;
+  and available tabs. The AI can select or close it with `Tabs`;
   closing it returns to its source when that page is still open. Download
   waits follow the conversation's files across tab changes and closures.
   Completed downloads close only untouched blank popups, keeping login and
@@ -785,16 +785,16 @@ any words you wrote on it.
   note says which address to open for the rest), and frames nest at most
   two deep.
 - **Dialogs**: when a page opens an alert or confirm, the step's result
-  says so and the AI answers it with `browser_handle_dialog` (OK or
+  says so and the AI answers it with `AnswerDialog` (OK or
   Cancel); nothing else runs on that page until it's answered, by the AI
   or by you in the dialog box itself. `prompt()` never appears: Electron
   doesn't support it and answers it as cancelled.
-- **Uploads**: `browser_file_upload` puts files from the conversation's
+- **Uploads**: `UploadFile` puts files from the conversation's
   folders into a file field, or into the upload button most sites put in
   front of a hidden one -- the system file dialog is caught and answered
   instead of popping up. Paths outside the folders the conversation can
   read are refused.
-- **`browser_evaluate`** runs a JavaScript expression in the page, for
+- **`RunPageScript`** runs a JavaScript expression in the page, for
   what a snapshot doesn't show; it needs approval like running a script.
 - Sign-ins persist in the browser's own profile, separate from your
   everyday browser (⋮ → "Clear browsing data…" clears it; ⋮ → "Save
@@ -1170,7 +1170,7 @@ Python function signature straight from an MCP tool's JSON Schema property
 order, which breaks (`ValueError: non-default argument follows default
 argument`) the moment an optional property is listed before a required one
 -- valid JSON Schema, and exactly what most of the official playwright-mcp
-server's interaction tools (`browser_click`, `browser_type`, `browser_hover`,
+server's interaction tools (`Click`, `Type`, `Hover`,
 ...) do. The patch only reorders parameters (required first) before handing
 them to `inspect.Signature`; no semantic change, since tool calls are always
 keyword-based. Verified live: without the patch, `connect_mcp_tools` against

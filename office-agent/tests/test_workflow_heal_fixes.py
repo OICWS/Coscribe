@@ -11,9 +11,9 @@ NEW = 'textbox "Legal name"'
 
 
 def _workflow() -> dict[str, Any]:
-    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "browser_type",
+    name = {"id": "name", "kind": "tool", "title": "Enter Company name", "tool": "Type",
             "args": {"ref": LABEL, "text": "{{row}}"}}  # fmt: skip
-    submit = {"id": "submit", "kind": "tool", "title": "Click Submit", "tool": "browser_click",
+    submit = {"id": "submit", "kind": "tool", "title": "Click Submit", "tool": "Click",
               "args": {"ref": 'button "Submit"'}, "irreversible": True}  # fmt: skip
     loop = {"id": "each", "kind": "loop", "title": "Each row", "over": "rows", "item": "row",
             "steps": [name, submit]}  # fmt: skip
@@ -80,7 +80,7 @@ def test_a_heal_from_before_the_replaced_values_were_kept_offers_nothing() -> No
 
 def test_a_heal_that_did_work_before_its_step_is_left_to_a_revision() -> None:
     workflow = {"steps": [{"id": "name", "kind": "tool", "title": "Enter name",
-                           "tool": "browser_type", "args": {"ref": 'textbox "Name"'}}]}  # fmt: skip
+                           "tool": "Type", "args": {"ref": 'textbox "Name"'}}]}  # fmt: skip
     heal = {"step_id": "name", "title": "Enter name", "did": "Typed the name.",
             "args": {"ref": 'textbox "Legal name"'}, "was": {"ref": 'textbox "Name"'},
             "prepared": "Filled Cost centre and clicked Next."}  # fmt: skip

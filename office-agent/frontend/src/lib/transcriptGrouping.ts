@@ -671,8 +671,8 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
   if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "run_background_script" || toolName === "run_background_command")
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
-  if (FETCH_TOOL_NAMES.has(toolName)) return "fetch";
   const id = originalToolId(toolName);
+  if (FETCH_TOOL_NAMES.has(id)) return "fetch";
   if (id === "web_search" || (id.startsWith("search_") && id !== "search_tools")) return "search";
   if (id.startsWith("write_") || id === "convert_office_file") return "write";
   if (id === "edit_file" || id === "edit_file_batch" || id === "apply_code_change") return "edit";
@@ -712,7 +712,7 @@ export function activityOf(item: ToolOrApprovalItem, connectorTools: ReadonlySet
   // A deferred tool arrives as use_tool; its own name says what it does.
   const inner = item.toolName === "use_tool" ? item.arguments.name : undefined;
   const toolName = typeof inner === "string" ? inner : item.toolName;
-  if (toolName.startsWith("browser_")) return "Browsing";
+  if (originalToolId(toolName).startsWith("browser_")) return "Browsing";
   return ACTIVITY_WORDS[categoryOf(toolName, connectorTools)] ?? "Working";
 }
 

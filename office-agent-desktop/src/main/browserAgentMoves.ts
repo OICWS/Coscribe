@@ -83,7 +83,7 @@ const CLIPBOARD_CHARS = 1_000_000;
 export function pageClipboard(action: string, args: Record<string, unknown>): unknown {
   const w = window as unknown as { __coscribeAgent?: { refs: Map<string, WeakRef<Element>> } };
   const el = args.ref ? w.__coscribeAgent?.refs.get(String(args.ref))?.deref() : undefined;
-  if (args.ref && !el?.isConnected) throw new Error(`No element with ref ${args.ref} on this page any more -- take a new browser_snapshot.`);
+  if (args.ref && !el?.isConnected) throw new Error(`No element with ref ${args.ref} on this page any more -- call ReadPage again.`);
   if (action === "copy") {
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
       return { text: el.value, html: "" };
@@ -122,7 +122,7 @@ export async function runMove(page: PageActions, command: Command, wc: WebConten
     const point = { x: Number(args.x) * cdp.lookScale, y: Number(args.y) * cdp.lookScale };
     const { width, height } = await cdp.agent<{ width: number; height: number }>(cdp.main, "viewport", {}, pageText);
     if (!(point.x >= 0 && point.y >= 0 && point.x < width && point.y < height)) {
-      throw new Error(`(${args.x}, ${args.y}) is outside the page's visible part -- take a new browser_screenshot.`);
+      throw new Error(`(${args.x}, ${args.y}) is outside the page's visible part -- take a new Screenshot.`);
     }
     await page.click(wc, cdp, point, args.double ? 2 : 1);
     await page.settle(wc);
@@ -137,7 +137,7 @@ export async function runMove(page: PageActions, command: Command, wc: WebConten
   }
   if (command.action === "paste") {
     const copied = clipboards.get(command.thread_id);
-    if (!copied) throw new Error("Nothing has been copied yet -- copy with browser_copy first.");
+    if (!copied) throw new Error("Nothing has been copied yet -- copy with Copy first.");
     const point = await locate(cdp, args.ref);
     await page.click(wc, cdp, point, 1);
     const { rich } = copied.html && args.plain !== true

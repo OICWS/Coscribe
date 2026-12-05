@@ -1,4 +1,4 @@
-"""A saved login (decision 0064): a secret with a user name, whose password browser_type puts in
+"""A saved login (decision 0064): a secret with a user name, whose password Type puts in
 only through the desktop app, for the login's own hosts; no other browser tool takes one."""
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_browser_type_hands_the_password_and_its_hosts_to_the_desktop_app(
 ) -> None:
     host, tools = _setup(tmp_path)
 
-    said = tools["browser_type"]("e7", "{{secret:OA_LOGIN}}", submit=True)
+    said = tools["Type"]("e7", "{{secret:OA_LOGIN}}", submit=True)
 
     [(action, args, thread)] = host.calls
     assert (action, thread) == ("type_secret", "t1")
@@ -103,7 +103,7 @@ def test_browser_type_refuses_a_secret_it_cant_type(
     host, tools = _setup(tmp_path)
 
     with pytest.raises(SecretError, match=refused):
-        tools["browser_type"]("e7", text)
+        tools["Type"]("e7", text)
 
     assert host.calls == []
 
@@ -114,7 +114,7 @@ def test_a_browser_without_the_secrets_types_none(tmp_path: Path) -> None:
     tools = {t.__name__: t for t in build_browser_tools("t1", host)}
 
     with pytest.raises(SecretError, match="can't be typed"):
-        tools["browser_type"]("e7", "{{secret:OA_LOGIN}}")
+        tools["Type"]("e7", "{{secret:OA_LOGIN}}")
 
     assert host.calls == []
 
@@ -122,11 +122,11 @@ def test_a_browser_without_the_secrets_types_none(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
-        ("browser_fill_form", {"fields": [{"ref": "e7", "text": "{{secret:OA_LOGIN}}"}]}),
-        ("browser_steps", {"steps": [{"type": "e7", "text": "{{secret:OA_LOGIN}}"}]}),
-        ("browser_evaluate", {"expression": "'{{secret:OA_LOGIN}}'"}),
-        ("browser_navigate", {"url": "https://oa.example.com/?p={{secret:OA_LOGIN}}"}),
-        ("browser_type", {"ref": "{{secret:OA_LOGIN}}", "text": "{{secret:OA_LOGIN}}"}),
+        ("FillForm", {"fields": [{"ref": "e7", "text": "{{secret:OA_LOGIN}}"}]}),
+        ("PageSteps", {"steps": [{"type": "e7", "text": "{{secret:OA_LOGIN}}"}]}),
+        ("RunPageScript", {"expression": "'{{secret:OA_LOGIN}}'"}),
+        ("OpenPage", {"url": "https://oa.example.com/?p={{secret:OA_LOGIN}}"}),
+        ("Type", {"ref": "{{secret:OA_LOGIN}}", "text": "{{secret:OA_LOGIN}}"}),
     ],
 )
 def test_no_other_browser_tool_takes_a_secret(
@@ -134,7 +134,7 @@ def test_no_other_browser_tool_takes_a_secret(
 ) -> None:
     host, tools = _setup(tmp_path)
 
-    with pytest.raises(SecretError, match="only by browser_type"):
+    with pytest.raises(SecretError, match="only by Type"):
         tools[tool](**args)
 
     assert host.calls == []

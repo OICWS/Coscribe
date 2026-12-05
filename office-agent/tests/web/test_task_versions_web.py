@@ -17,7 +17,7 @@ from .helpers import FakeToolCallingChatModel, _client_lg  # noqa: E402
 def _workflow(content: str, *, url: str = "") -> dict[str, Any]:
     step = {"id": "log", "title": "Log", "kind": "tool", "tool": "Write",
             "args": {"path": "out.txt", "content": content}}  # fmt: skip
-    opened = {"id": "open", "title": "Open", "kind": "tool", "tool": "browser_navigate",
+    opened = {"id": "open", "title": "Open", "kind": "tool", "tool": "OpenPage",
               "args": {"url": url}}  # fmt: skip
     return {"steps": [step, *([opened] if url else [])]}
 

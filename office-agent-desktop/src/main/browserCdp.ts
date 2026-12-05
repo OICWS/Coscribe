@@ -75,7 +75,7 @@ export interface Download {
   /** Told to the model as started / as finished. */
   announced: boolean;
   reported: boolean;
-  /** Taken by a browser_wait_for(download): the step that started a quick
+  /** Taken by a WaitForPage(download): the step that started a quick
    * download reports it, and a wait right after must still find it. */
   claimed: boolean;
   finishedAt: number;
@@ -320,7 +320,7 @@ export class TabCdp {
   frame(key: string): AgentFrame {
     if (!key) return this.main;
     const frame = this.frames.get(key);
-    if (!frame) throw new Error(`No frame ${key} on this page any more -- take a new browser_snapshot.`);
+    if (!frame) throw new Error(`No frame ${key} on this page any more -- call ReadPage again.`);
     return frame;
   }
 
@@ -329,7 +329,7 @@ export class TabCdp {
     const handle = await this.evaluate(
       frame,
       `(() => { const el = window.__coscribeAgent?.refs.get(${JSON.stringify(ref)})?.deref();
-        if (!el || !el.isConnected) throw new Error("No element with that ref on this page any more -- take a new browser_snapshot.");
+        if (!el || !el.isConnected) throw new Error("No element with that ref on this page any more -- call ReadPage again.");
         return el; })()`,
       true,
     );

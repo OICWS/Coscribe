@@ -46,7 +46,7 @@ test("the Simple activity robot finishes each gesture before using the latest ac
     ["Write", "Writing"],
     ["Edit", "Editing"],
     ["web_search", "Searching"],
-    ["browser_navigate", "Browsing"],
+    ["OpenPage", "Browsing"],
     ["remember", "Working"],
   ] as const;
   let previous = "Thinking";

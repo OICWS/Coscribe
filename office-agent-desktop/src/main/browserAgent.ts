@@ -75,7 +75,7 @@ const DOWNLOAD_WINDOW_MS = 15_000;
 // didn't open for one.
 const PANEL_RETRY_MS = 60_000;
 // A quick download is reported by the step that started it; a slower one
-// is reported as started, and browser_wait_for(download) waits it out.
+// is reported as started, and WaitForPage(download) waits it out.
 const DOWNLOAD_QUICK_MS = 10_000;
 // A finished download no wait has taken is kept this long for one.
 const UNCLAIMED_KEEP_MS = 30 * 60_000;
@@ -235,7 +235,7 @@ function bestEffort(work: Promise<unknown>): Promise<unknown> {
 
 function describeDialog(dialog: PageDialog): string {
   const kind = /^[aeiou]/.test(dialog.type) ? `An ${dialog.type}` : `A ${dialog.type}`;
-  return `${kind} dialog is open on the page: "${dialog.message}". Answer it with browser_handle_dialog before anything else.`;
+  return `${kind} dialog is open on the page: "${dialog.message}". Answer it with AnswerDialog before anything else.`;
 }
 
 /** A frame's snapshot lines, with each iframe it shows read in turn and
@@ -268,7 +268,7 @@ async function snapshotFrame(cdp: TabCdp, frame: AgentFrame, depth: number): Pro
     let chars = 0;
     for (let i = 0; i < inner.length; i++) {
       if (i >= FRAME_LINES || chars + inner[i].length > FRAME_CHARS) {
-        out.push(`  - (${inner.length - i} more lines in this frame not shown -- its page is ${innerUrl}, which browser_navigate can open)`);
+        out.push(`  - (${inner.length - i} more lines in this frame not shown -- its page is ${innerUrl}, which OpenPage can open)`);
         break;
       }
       out.push(`  ${inner[i]}`);
@@ -359,8 +359,8 @@ async function resolveTarget(cdp: TabCdp, target: string, waitS = DEFAULT_WAIT_S
     if (Date.now() >= deadline) {
       throw new Error(
         seen
-          ? `${text} kept changing on the page for ${waitS}s -- take a browser_snapshot to see what's there.`
-          : `No ${text} appeared on the page within ${waitS}s -- take a browser_snapshot to see what's there.`,
+          ? `${text} kept changing on the page for ${waitS}s -- call ReadPage to see what's there.`
+          : `No ${text} appeared on the page within ${waitS}s -- call ReadPage to see what's there.`,
       );
     }
     await sleep(seen ? 300 : 500);
@@ -561,7 +561,7 @@ async function run(command: Command): Promise<Record<string, unknown>> {
   const wc = tab.view.webContents;
   if (tab.userControlled) throw new Error("The user has taken over this page. Wait for them to allow automation again.");
   if (command.action !== "navigate" && tab.blank) {
-    throw new Error("The current tab is empty -- open a page with browser_navigate first.");
+    throw new Error("The current tab is empty -- open a page with OpenPage first.");
   }
   const cdp = cdpFor(wc);
   await cdp.drive(command.thread_id, args.download_dir, !tabShown(tab), hiddenTabSize());
@@ -674,7 +674,7 @@ async function act(
         const took = text ? after !== null && after.trim() !== "" && (after !== before || before === text) : after === "";
         if (took || after === null) break;
         if (attempt === 2) {
-          throw new Error(`Typed "${text}" into ${point.element}, but it holds "${after}" -- the page may have redrawn or moved focus; take a browser_snapshot.`);
+          throw new Error(`Typed "${text}" into ${point.element}, but it holds "${after}" -- the page may have redrawn or moved focus; call ReadPage.`);
         }
         await settle(wc);
         point = await locate(cdp, args.ref);

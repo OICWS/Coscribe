@@ -39,7 +39,7 @@ export function pageFields(action: string, args: Record<string, unknown>): unkno
     return { found: (args.texts as string[]).find((text) => page.includes(text)) ?? null };
   }
   const el = w.__coscribeAgent?.refs.get(String(args.ref))?.deref();
-  if (!el?.isConnected) throw new Error(`No element with ref ${args.ref} on this page any more -- take a new browser_snapshot.`);
+  if (!el?.isConnected) throw new Error(`No element with ref ${args.ref} on this page any more -- call ReadPage again.`);
   if (action === "set_value") {
     if (!(el instanceof HTMLInputElement)) throw new Error(`${args.element} isn't a field with a fixed format.`);
     const wanted = String(args.value);

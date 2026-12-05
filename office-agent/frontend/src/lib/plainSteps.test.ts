@@ -20,15 +20,15 @@ describe("plain words for a step", () => {
   });
 
   it("says what a browser step does on the page", () => {
-    expect(plainDetail(tool("browser_type", { ref: 'textbox "Full name"', text: "{{claim.name}}" }), inputs)).toBe(
+    expect(plainDetail(tool("Type", { ref: 'textbox "Full name"', text: "{{claim.name}}" }), inputs)).toBe(
       "Types the claim’s name into “Full name”",
     );
-    expect(plainDetail(tool("browser_navigate", { url: "https://example.com/claims/new" }), inputs)).toBe(
+    expect(plainDetail(tool("OpenPage", { url: "https://example.com/claims/new" }), inputs)).toBe(
       "Opens example.com/…/new",
     );
-    expect(plainDetail(tool("browser_navigate", { url: "{{link}}" }), inputs)).toBe("Opens a web page");
+    expect(plainDetail(tool("OpenPage", { url: "{{link}}" }), inputs)).toBe("Opens a web page");
     // A dropdown's accessible name runs into its options.
-    const select = tool("browser_select_option", {
+    const select = tool("SelectOption", {
       ref: 'combobox "Department Choose…FinanceSales"',
       values: ["{{claim.department}}"],
     });
@@ -36,30 +36,30 @@ describe("plain words for a step", () => {
   });
 
   it("says which pages a browser step opens, reads or closes", () => {
-    expect(plainDetail(tool("browser_tabs", { action: "close", tab_ids: ["a", "b"] }), inputs)).toBe("Closes 2 pages");
-    expect(plainDetail(tool("browser_tabs", { action: "close_all" }), inputs)).toBe("Closes its browser pages");
-    expect(plainDetail(tool("browser_tabs", { action: "close_all", keep: ["current"] }), inputs)).toBe(
+    expect(plainDetail(tool("Tabs", { action: "close", tab_ids: ["a", "b"] }), inputs)).toBe("Closes 2 pages");
+    expect(plainDetail(tool("Tabs", { action: "close_all" }), inputs)).toBe("Closes its browser pages");
+    expect(plainDetail(tool("Tabs", { action: "close_all", keep: ["current"] }), inputs)).toBe(
       "Closes its browser pages except the current one",
     );
-    expect(plainDetail(tool("browser_tabs", { action: "new", url: "https://example.com/" }), inputs)).toBe(
+    expect(plainDetail(tool("Tabs", { action: "new", url: "https://example.com/" }), inputs)).toBe(
       "Opens example.com in a new tab",
     );
-    expect(plainDetail(tool("browser_snapshot", { tab_ids: [1, 2, 3] }), inputs)).toBe("Reads 3 pages at once");
-    expect(plainDetail(tool("browser_fill_form", { fields: [{}, {}] }), inputs)).toBe("Fills in 2 fields");
-    expect(plainDetail(tool("browser_steps", { steps: [{}] }), inputs)).toBe("Does 1 thing on the page");
-    expect(plainDetail(tool("browser_drag", { ref: 'button "Card"', target: 'region "Done"' }), inputs)).toBe(
+    expect(plainDetail(tool("ReadPage", { tab_ids: [1, 2, 3] }), inputs)).toBe("Reads 3 pages at once");
+    expect(plainDetail(tool("FillForm", { fields: [{}, {}] }), inputs)).toBe("Fills in 2 fields");
+    expect(plainDetail(tool("PageSteps", { steps: [{}] }), inputs)).toBe("Does 1 thing on the page");
+    expect(plainDetail(tool("Drag", { ref: 'button "Card"', target: 'region "Done"' }), inputs)).toBe(
       "Drags “Card” onto “Done”",
     );
-    expect(plainDetail(tool("browser_copy", {}), inputs)).toBe("Copies the selected text");
-    expect(plainDetail(tool("browser_save_table", { path: "orders.csv", next_page: 'button "Next"' }), inputs)).toBe(
+    expect(plainDetail(tool("Copy", {}), inputs)).toBe("Copies the selected text");
+    expect(plainDetail(tool("SaveTable", { path: "orders.csv", next_page: 'button "Next"' }), inputs)).toBe(
       "Saves the table across its pages to “orders.csv”",
     );
-    expect(plainDetail(tool("browser_save_table", {}), inputs)).toBe("Reads the table");
-    expect(plainDetail(tool("browser_save_pdf", { path: "page.pdf" }), inputs)).toBe("Saves the page as “page.pdf”");
-    expect(plainDetail(tool("browser_read_text", { near: "Price" }), inputs)).toBe("Reads “Price” on the page");
-    expect(plainDetail(tool("browser_click_at", { x: 4, y: 5 }), inputs)).toBe("Clicks a point on the page");
-    expect(plainDetail(tool("browser_paste", { ref: 'textbox "Notes"' }), inputs)).toBe("Pastes into “Notes”");
-    expect(plainDetail(tool("browser_wait_for", { any_of: ["Saved", "Error"] }), inputs)).toBe(
+    expect(plainDetail(tool("SaveTable", {}), inputs)).toBe("Reads the table");
+    expect(plainDetail(tool("SavePageAsPdf", { path: "page.pdf" }), inputs)).toBe("Saves the page as “page.pdf”");
+    expect(plainDetail(tool("ReadPageText", { near: "Price" }), inputs)).toBe("Reads “Price” on the page");
+    expect(plainDetail(tool("ClickAt", { x: 4, y: 5 }), inputs)).toBe("Clicks a point on the page");
+    expect(plainDetail(tool("Paste", { ref: 'textbox "Notes"' }), inputs)).toBe("Pastes into “Notes”");
+    expect(plainDetail(tool("WaitForPage", { any_of: ["Saved", "Error"] }), inputs)).toBe(
       "Waits for the page to show “Saved” or “Error”",
     );
   });
@@ -71,7 +71,7 @@ describe("plain words for a step", () => {
   });
 
   it("puts each step in a category a person knows", () => {
-    expect(plainKind(tool("browser_click", {}))).toBe("Website");
+    expect(plainKind(tool("Click", {}))).toBe("Website");
     expect(plainKind(tool("Read", {}))).toBe("File");
     expect(plainKind(tool("send_email", {}))).toBe("Action");
   });

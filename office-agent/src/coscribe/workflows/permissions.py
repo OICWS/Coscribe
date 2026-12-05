@@ -21,6 +21,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 from urllib.parse import urlparse
 
+from ..tool_titles import is_browser_tool
 from ..workflow_spec import (
     FAILURE,
     RELATIVE_DATES,
@@ -38,7 +39,7 @@ from ..workflow_spec import (
     walk,
 )
 
-URL_TOOLS = frozenset({"browser_navigate", "browser_tabs"})
+URL_TOOLS = frozenset({"OpenPage", "Tabs"})
 SCRIPT_TOOLS = frozenset({"run_python_script", "run_node_script", "run_background_script"})
 _FOLDER_ARGS = (
     "save_to",
@@ -285,7 +286,7 @@ def summarize(
             scripts.append(step.title)
         elif (
             isinstance(step, ToolStep)
-            and not step.tool.startswith("browser_")
+            and not is_browser_tool(step.tool)
             and risks.get(step.tool) in _NOTABLE_RISKS
         ):
             notable.append({"tool": step.tool, "title": step.title, "risk": risks[step.tool]})

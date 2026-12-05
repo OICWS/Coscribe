@@ -71,7 +71,7 @@ Decision 0003. A secret is a name, a value in the OS keychain and the hosts it m
 - Used: the model writes `{{secret:NAME}}` in `http_request`; the value is substituted after the
   call, for an allowed host, over https, without following redirects
   (`tools/web/http_request.py`, `tests/test_http_request.py`). A saved login's password (a secret
-  with a user name, decision 0064) goes only through `browser_type` as its whole text, sent to the
+  with a user name, decision 0064) goes only through `Type` as its whole text, sent to the
   desktop app with the login's hosts; every other browser tool refuses a placeholder
   (`tools/web/browser.py`, `tests/test_saved_logins.py`).
 - Hidden: every stored value and its common encodings are blanked from every tool result at the

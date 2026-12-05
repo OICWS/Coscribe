@@ -3,6 +3,7 @@ import { dataFlow, flowRole, type FlowRole, type StepFlow } from "../../lib/data
 import { failureLine } from "../../lib/failureWords";
 import { AUTONOMY_LABEL, KIND_COLOR, KIND_LABEL } from "../../lib/workflowLabels";
 import { plainKind } from "../../lib/plainSteps";
+import { originalToolId } from "../../lib/toolLabels";
 import { type NodeRunState, runMap } from "../../lib/workflowRunMap";
 import { canRecover, everyStep, isBlock, placeSteps } from "../../lib/workflowTree";
 import type { ScheduledRun } from "../../types/settings";
@@ -174,12 +175,12 @@ function cannotUndo(step: WorkflowStep): boolean {
 export function plainColor(step: WorkflowStep): string {
   if (step.kind === "script") return KIND_COLOR.tool;
   if (step.kind !== "tool") return KIND_COLOR[step.kind];
-  if (step.tool.startsWith("browser_")) return "var(--kind-web)";
+  if (originalToolId(step.tool).startsWith("browser_")) return "var(--kind-web)";
   return plainKind(step) === "File" ? "var(--kind-file)" : KIND_COLOR.tool;
 }
 
 export function PlainTile({ step, color }: { step: WorkflowStep; color: string }) {
-  const web = step.kind === "tool" && step.tool.startsWith("browser_");
+  const web = step.kind === "tool" && originalToolId(step.tool).startsWith("browser_");
   const file = step.kind === "tool" && plainKind(step) === "File";
   if (!web && !file && step.kind !== "script") return <StepKindTile step={step} size="sm" />;
   const Glyph = web ? GlobeIcon : file ? FileTextIcon : TerminalIcon;

@@ -153,46 +153,46 @@ function tabsSentence(args: Record<string, unknown>): string | null {
 function toolSentence(tool: string, args: Record<string, unknown>, inputs: WorkflowInput[]): string {
   const value = (key: string) => plainValue(args[key], inputs);
   switch (tool) {
-    case "browser_navigate":
+    case "OpenPage":
       return `Opens ${site(args.url)}`;
-    case "browser_type":
+    case "Type":
       return `Types ${value("text")} into ${fieldName(args.ref, inputs)}`;
-    case "browser_click":
+    case "Click":
       return `Clicks ${fieldName(args.ref, inputs)}`;
-    case "browser_select_option": {
+    case "SelectOption": {
       const picked = Array.isArray(args.values) ? args.values[0] : args.values;
       return `Picks ${plainValue(picked, inputs)} in ${fieldName(args.ref, inputs)}`;
     }
-    case "browser_wait_for":
+    case "WaitForPage":
       if (Array.isArray(args.any_of)) return `Waits for the page to show ${args.any_of.map((t) => plainValue(t, inputs)).join(" or ")}`;
       return `Waits for the page to show ${value("text")}`;
-    case "browser_fill_form":
+    case "FillForm":
       return Array.isArray(args.fields) ? `Fills in ${count(args.fields.length, "field")}` : toolLabel(tool);
-    case "browser_drag":
+    case "Drag":
       return args.target ? `Drags ${fieldName(args.ref, inputs)} onto ${fieldName(args.target, inputs)}` : `Drags ${fieldName(args.ref, inputs)}`;
-    case "browser_copy":
+    case "Copy":
       return args.ref ? `Copies ${fieldName(args.ref, inputs)}` : "Copies the selected text";
-    case "browser_paste":
+    case "Paste":
       return `Pastes into ${fieldName(args.ref, inputs)}`;
-    case "browser_steps":
+    case "PageSteps":
       return Array.isArray(args.steps) ? `Does ${count(args.steps.length, "thing")} on the page` : toolLabel(tool);
-    case "browser_save_table": {
+    case "SaveTable": {
       const across = args.next_page || args.scroll ? " across its pages" : "";
       return args.path ? `Saves the table${across} to ${value("path")}` : `Reads the table${across}`;
     }
-    case "browser_read_text":
+    case "ReadPageText":
       return args.near ? `Reads ${value("near")} on the page` : "Reads the page’s text";
-    case "browser_click_at":
+    case "ClickAt":
       return "Clicks a point on the page";
-    case "browser_screenshot":
+    case "Screenshot":
       return "Looks at the page";
-    case "browser_save_pdf":
+    case "SavePageAsPdf":
       return `Saves the page as ${value("path")}`;
-    case "browser_evaluate":
+    case "RunPageScript":
       return "Works with the page directly";
-    case "browser_tabs":
+    case "Tabs":
       return tabsSentence(args) ?? toolLabel(tool);
-    case "browser_snapshot":
+    case "ReadPage":
       return Array.isArray(args.tab_ids) ? `Reads ${pages(args.tab_ids.length)} at once` : toolLabel(tool);
     case "Read":
       return `Reads ${value("path")}`;
@@ -299,7 +299,7 @@ export function plainDetail(
 export function plainKind(step: WorkflowStep): string {
   switch (step.kind) {
     case "tool":
-      if (step.tool.startsWith("browser_")) return "Website";
+      if (originalToolId(step.tool).startsWith("browser_")) return "Website";
       if (/(file|xlsx|docx|pptx|pdf)/.test(originalToolId(step.tool))) return "File";
       return "Action";
     case "script":

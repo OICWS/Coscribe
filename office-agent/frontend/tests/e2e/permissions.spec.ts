@@ -15,7 +15,7 @@ test("a workflow's page lists what it can touch, and is plain about scripts", as
       workflow: {
         inputs: [],
         steps: [
-          { id: "open", kind: "tool", title: "Open the ERP", tool: "browser_navigate", args: { url: "https://erp.example.com/start" } },
+          { id: "open", kind: "tool", title: "Open the ERP", tool: "OpenPage", args: { url: "https://erp.example.com/start" } },
           { id: "sum", kind: "script", title: "Summarise", code: "print('{}')" },
         ],
       },

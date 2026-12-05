@@ -159,7 +159,7 @@ async function answerAlways(permission: BrowserPermissionRequest): Promise<void>
 
 /** The desktop app's Browser panel: real tabs (native views the desktop
  * app lays over the content area below), shared with coscribe's AI,
- * which drives them through the browser_* tools while the user watches. */
+ * which drives them through the browser tools while the user watches. */
 export function DesktopBrowserPanel({
   threadId,
   onSendToChat,

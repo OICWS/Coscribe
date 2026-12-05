@@ -138,7 +138,7 @@ class _Host(BrowserHost):
 
 def _navigate(host: BrowserHost, guard: NetworkGuard) -> Any:
     tools = {tool.__name__: tool for tool in build_browser_tools("t1", host, network=guard)}
-    return tools["browser_navigate"]
+    return tools["OpenPage"]
 
 
 def test_the_browser_gets_the_list_to_check_each_step_and_nothing_with_no_network(

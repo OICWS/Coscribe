@@ -123,7 +123,7 @@ export function pageAgent(action: string, args: Record<string, unknown>): unknow
   const find = (ref: string): Element => {
     const el = state.refs.get(ref)?.deref();
     if (!el || !el.isConnected) {
-      throw new Error(`No element with ref ${ref} on this page any more -- take a new browser_snapshot.`);
+      throw new Error(`No element with ref ${ref} on this page any more -- call ReadPage again.`);
     }
     return el;
   };
@@ -244,7 +244,7 @@ export function pageAgent(action: string, args: Record<string, unknown>): unknow
     // Where an iframe's content starts in this frame's viewport, after
     // bringing the iframe into view: its box minus border and padding.
     const el = state.frames[Number(args.index)];
-    if (!el || !el.isConnected) throw new Error("That frame is gone from the page -- take a new browser_snapshot.");
+    if (!el || !el.isConnected) throw new Error("That frame is gone from the page -- call ReadPage again.");
     el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" as ScrollBehavior });
     const rect = el.getBoundingClientRect();
     const style = getComputedStyle(el);
@@ -370,7 +370,7 @@ export function pageScroll(action: string, args: Record<string, unknown>): unkno
   let start: Element | null = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
   if (args.within) {
     start = w.__coscribeAgent?.refs.get(String(args.within))?.deref() ?? null;
-    if (!start?.isConnected) throw new Error(`No element with ref ${args.within} on this page any more -- take a new browser_snapshot.`);
+    if (!start?.isConnected) throw new Error(`No element with ref ${args.within} on this page any more -- call ReadPage again.`);
   }
   // The nearest box that scrolls this way, else one that clips what it
   // holds (a grid scrolling by script), else the page.

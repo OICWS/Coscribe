@@ -148,4 +148,4 @@ def data_tools(
         name = scope.relative(target) if scope is not None else str(target)
         return {"file": name, "message": with_tab(f"Saved the page as {name}.", result)}
 
-    return {"browser_save_table": browser_save_table, "browser_save_pdf": browser_save_pdf}
+    return {"SaveTable": browser_save_table, "SavePageAsPdf": browser_save_pdf}
