@@ -15,9 +15,17 @@ that design (#1244). WordEval names one in 45 of its 546 atomic cases.
   conversion used; `installed` says whether a program can be driven.
 - The Word skill sends a named gallery layout to the tool.
 
+## Checked in Word
+- WordEval's 45 gallery cases on the maintainer's machine (a Chinese Word), the tool called
+  directly: every design inserted where Word's gallery puts it, with no error, and 4 of 45 pass.
+  The rest fail on what a Chinese Word writes and the English references do not: translated
+  field names, the 9 pt centred default header and footer style, and translated words inside
+  designs ("Page 1 of 2" as "1 / 2"). That run found fields in a grouped footer text box (Facet),
+  School and Course unfilled, and design names Word starts with a space; all are fixed and
+  Facet's and Integral's fields were rechecked filled.
+
 ## Not verified
-- Everything that needs Word: the PowerShell scripts, the names a Chinese Word gives its designs,
-  where each gallery lands, and WordEval's gallery cases graded in Word. CI has no Office.
+- A score against the references in an English Word. CI has no Office.
 
 ## Follow-ups
-- Run WordEval's gallery cases with the tool and grade them on the maintainer's machine.
+- Grade the gallery cases again in an English Word.

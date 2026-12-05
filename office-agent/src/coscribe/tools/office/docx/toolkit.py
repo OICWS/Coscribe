@@ -50,10 +50,16 @@ def _title_first_heading(document: Any, written: Any) -> None:
 
 def _story_text(story: Any) -> str:
     """A header's or footer's text, content controls included (python-docx's paragraph text
-    leaves out what sits in a content control, which is where Word's designs keep theirs)."""
+    leaves out what sits in a content control, which is where Word's designs keep theirs). A
+    text box is written twice, as a drawing and as its VML fallback; the fallback is skipped."""
     from docx.oxml.ns import qn
 
-    return "".join(t.text or "" for t in story.part.element.iter(qn("w:t")))
+    fallback = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+    return "".join(
+        t.text or ""
+        for t in story.part.element.iter(qn("w:t"))
+        if not any(a.tag == fallback for a in t.iterancestors())
+    )
 
 
 def docx_from_markdown(content: str) -> bytes:
