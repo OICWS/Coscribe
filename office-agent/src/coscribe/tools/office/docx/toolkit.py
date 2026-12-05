@@ -53,7 +53,7 @@ def _story_text(story: Any) -> str:
     leaves out what sits in a content control, which is where Word's designs keep theirs)."""
     from docx.oxml.ns import qn
 
-    return "".join(t.text or "" for t in story._element.iter(qn("w:t")))  # noqa: SLF001
+    return "".join(t.text or "" for t in story.part.element.iter(qn("w:t")))
 
 
 def docx_from_markdown(content: str) -> bytes:
