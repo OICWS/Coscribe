@@ -1,4 +1,4 @@
-"""The browser_* tools: they drive the tabs in the desktop app's Browser
+"""The browser tools: they drive the tabs in the desktop app's Browser
 panel, the same tabs the user sees, so every step happens in front of them
 and uses their logins there.
 
@@ -658,7 +658,7 @@ def _page_tools(
         """Run a JavaScript expression in the current page of coscribe's
         browser, as the page's own scripts would, and return its value
         (awaited if it's a promise). For reading what a snapshot doesn't
-        show or doing what clicks can't; prefer the other browser_* tools
+        show or doing what clicks can't; prefer the other browser tools
         when they can do the job.
 
         Args:

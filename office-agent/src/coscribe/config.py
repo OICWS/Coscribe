@@ -281,7 +281,7 @@ class Settings(BaseSettings):
     browser_host_token: str | None = None
     """Set by the desktop app when it starts this server: the secret its
     built-in browser presents on /internal/browser-host. When set, the
-    browser_* tools are offered and drive the tabs in the desktop app's
+    browser tools are offered and drive the tabs in the desktop app's
     Browser panel; unset (the plain web UI), they aren't offered at all."""
 
     webhook_port: int = 8790
