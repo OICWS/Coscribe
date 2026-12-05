@@ -33,7 +33,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Tests
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_evals_docx.py`, `tests/test_docx_embed.py`,
-`tests/test_docx_join_tables.py`, `tests/test_word_designs.py`.
+`tests/test_docx_join_tables.py`, `tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
 
 ## Verify by hand
 A written and an edited document opened in the real Word on Windows, tracked changes shown and
