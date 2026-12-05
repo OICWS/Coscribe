@@ -274,6 +274,7 @@ async def test_a_file_changed_while_the_delete_runs_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coscribe.conversation import ChatFiles
+    from coscribe.conversation import chat_files as chat_files_module
     from coscribe.conversation.chat_files import MadeFiles
 
     first, second = tmp_path / "a.md", tmp_path / "b.md"
@@ -293,7 +294,7 @@ async def test_a_file_changed_while_the_delete_runs_is_kept(
 
     trashed: list[str] = []
     monkeypatch.setattr(files, "of", of)
-    monkeypatch.setattr("coscribe.conversation.chat_files._trash_one", trash)
+    monkeypatch.setattr(chat_files_module, "_trash_one", trash)
     files._registry = type("R", (), {"entries": staticmethod(list)})()  # type: ignore[assignment]
 
     assert await files.trash("t1") == [str(first)]
