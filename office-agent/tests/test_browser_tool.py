@@ -193,11 +193,11 @@ def _coordinator_tools(tmp_path: Path, **overrides: object) -> tuple[set[str], s
 def test_browser_tools_are_only_offered_inside_the_desktop_app(tmp_path: Path) -> None:
     names, instructions = _coordinator_tools(tmp_path)
     assert "Click" not in names
-    assert "browser_* tools" not in instructions
+    assert "the browser tools (OpenPage" not in instructions
 
     names, instructions = _coordinator_tools(tmp_path, browser_host_token="secret")
     assert {"OpenPage", "ReadPage", "Click"} <= names
-    assert "browser_* tools" in instructions
+    assert "the browser tools (OpenPage" in instructions
 
 
 def test_a_step_that_opens_a_dialog_says_so() -> None:
