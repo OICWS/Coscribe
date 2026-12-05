@@ -171,7 +171,8 @@ class FileToolkit:
         if decoded is None:
             raise ValueError(
                 f"{path} is not a text file, so Read can't show it. "
-                "Use ReadDocument, ReadSpreadsheet, read_pptx or read_pdf for an Office/PDF file."
+                "Use ReadDocument, ReadSpreadsheet, ReadPresentation or read_pdf for an "
+                "Office/PDF file."
             )
         content, encoding = decoded
         note = "" if encoding == "utf-8" else _legacy_encoding_note(path)
@@ -321,7 +322,7 @@ class FileToolkit:
         file in a single call -- ROADMAP.md's Phase 7 item 4. `edits` is
         one string, alternating old_text/new_text chunks separated by a
         line containing only `---` (the exact same delimiter convention
-        write_pptx's own `_slide_chunks` already uses for its
+        WritePresentation's own `_slide_chunks` already uses for its
         `---`-separated slide content) -- not a `list[dict]`/`list[str]`
         structured parameter: **found the hard way** that this
         codebase's tool schemas have to stay Gemini-compatible (see
@@ -661,7 +662,7 @@ def build_file_tools(
 
         `edits` is one string: alternating old_text/new_text chunks, each
         pair separated by a line containing only `---` (the same
-        delimiter convention write_pptx uses for its own `---`-separated
+        delimiter convention WritePresentation uses for its own `---`-separated
         slide content) -- e.g. for two edits:
         "first old text\n---\nfirst new text\n---\nsecond old text\n---\nsecond new text".
         Each old_text chunk must match exactly and be unique in the file

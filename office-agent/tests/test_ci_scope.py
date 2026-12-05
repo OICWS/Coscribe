@@ -181,6 +181,6 @@ def test_the_real_tree_places_a_change_to_one_office_format_away_from_the_others
 
 def test_the_real_tree_places_a_change_to_one_tool_snapshot_file() -> None:
     graph = ci_scope.Graph.build(ci_scope.ROOT)
-    tests = graph.select(["office-agent/tests/tool_schemas/add_pptx_video.txt"])
+    tests = graph.select(["office-agent/tests/tool_schemas/AddVideo.txt"])
     assert tests is not None
     assert "tests/test_tool_schema_snapshot.py" in tests

@@ -23,9 +23,9 @@ def test_add_pptx_chart_adds_a_chart_of_the_right_type(tmp_path: Path) -> None:
     from pptx.enum.chart import XL_CHART_TYPE
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_chart"](
+    tools["AddSlideChart"](
         path="deck.pptx", slide=1, chart_type="bar", data=CHART_TABLE, title="Q1 vs Q2"
     )
 
@@ -37,57 +37,57 @@ def test_add_pptx_chart_adds_a_chart_of_the_right_type(tmp_path: Path) -> None:
 
 def test_add_pptx_chart_rejects_unknown_chart_type(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="Unknown chart_type"):
-        tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="scatter", data=CHART_TABLE)
+        tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="scatter", data=CHART_TABLE)
 
 
 def test_add_pptx_chart_rejects_non_table_data(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="pipe-table"):
-        tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="bar", data="not a table")
+        tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="bar", data="not a table")
 
 
 def test_add_pptx_chart_rejects_non_numeric_cell(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     bad_table = "| Quarter | Revenue |\n| --- | --- |\n| Q1 | not-a-number |"
     with pytest.raises(ValueError, match="not numeric"):
-        tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="bar", data=bad_table)
+        tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="bar", data=bad_table)
 
 
 def test_add_pptx_chart_rejects_multi_series_pie_chart(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="pie"):
-        tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="pie", data=CHART_TABLE)
+        tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="pie", data=CHART_TABLE)
 
 
 def test_add_pptx_chart_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["add_pptx_chart"](path="deck.pptx", slide=5, chart_type="bar", data=CHART_TABLE)
+        tools["AddSlideChart"](path="deck.pptx", slide=5, chart_type="bar", data=CHART_TABLE)
 
 
 def test_add_pptx_chart_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["add_pptx_chart"](path="missing.pptx", slide=1, chart_type="bar", data=CHART_TABLE)
+        tools["AddSlideChart"](path="missing.pptx", slide=1, chart_type="bar", data=CHART_TABLE)
 
 
 def test_add_pptx_chart_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_chart"])
+    metadata = get_tool_metadata(tools["AddSlideChart"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -104,9 +104,9 @@ def test_add_pptx_chart_positions_below_existing_body_text_without_overlap(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Revenue Trend\n- One short intro line")
+    tools["WritePresentation"](path="deck.pptx", content="# Revenue Trend\n- One short intro line")
 
-    tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="line", data=CHART_TABLE)
+    tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="line", data=CHART_TABLE)
 
     prs = Presentation(tmp_path / "deck.pptx")
     slide = prs.slides[0]
@@ -133,10 +133,10 @@ def test_add_pptx_chart_positions_below_existing_body_text_without_overlap(
 def test_add_pptx_chart_rejects_when_body_text_leaves_no_room(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     many_bullets = "\n".join(f"- point number {i}" for i in range(20))
-    tools["write_pptx"](path="deck.pptx", content=f"# Busy Slide\n{many_bullets}")
+    tools["WritePresentation"](path="deck.pptx", content=f"# Busy Slide\n{many_bullets}")
 
     with pytest.raises(ValueError, match="too little room"):
-        tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="line", data=CHART_TABLE)
+        tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="line", data=CHART_TABLE)
 
 
 def test_add_pptx_chart_font_color_matches_default_black_theme(tmp_path: Path) -> None:
@@ -144,9 +144,9 @@ def test_add_pptx_chart_font_color_matches_default_black_theme(tmp_path: Path) -
     from pptx.dml.color import RGBColor
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="bar", data=CHART_TABLE)
+    tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="bar", data=CHART_TABLE)
 
     prs = Presentation(tmp_path / "deck.pptx")
     chart = next(s for s in prs.slides[0].shapes if s.has_chart).chart
@@ -162,9 +162,11 @@ def test_add_pptx_chart_font_color_matches_custom_dark_theme(tmp_path: Path) -> 
     from pptx.dml.color import RGBColor
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body", theme="bg=111827,text=F8FAFC")
+    tools["WritePresentation"](
+        path="deck.pptx", content="# Title\n- body", theme="bg=111827,text=F8FAFC"
+    )
 
-    tools["add_pptx_chart"](path="deck.pptx", slide=1, chart_type="bar", data=CHART_TABLE)
+    tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type="bar", data=CHART_TABLE)
 
     prs = Presentation(tmp_path / "deck.pptx")
     chart = next(s for s in prs.slides[0].shapes if s.has_chart).chart

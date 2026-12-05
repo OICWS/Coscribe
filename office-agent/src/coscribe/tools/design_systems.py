@@ -652,7 +652,7 @@ def build_design_system_tools(
             radius: rows of {"name", "value"}, for example {"name": "Card", "value": "16px"}.
             assets: pictures to add to the system, rows of {"file", "name", "kind", "note"}:
                 file is an SVG, PNG, JPEG or WebP in the workspace (one the user attached) or a
-                picture read_pptx_design lists ("template.pptx#ppt/media/image3.png"); kind is
+                picture ReadPresentationDesign lists ("template.pptx#ppt/media/image3.png"); kind is
                 logo, icon or picture; note says when to use it ("on dark backgrounds"). Each
                 is added to those the system has; the same picture twice is kept once.
             system_id: the id returned when it was saved, to change that system.

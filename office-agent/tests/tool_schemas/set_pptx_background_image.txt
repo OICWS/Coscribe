@@ -1,6 +1,0 @@
-set_pptx_background_image
-found through search_tools
-WRITE_LOCAL | documents
-parameters: image_path:string, path:string, slide:integer
-parameter schema: 381 chars, sha256 22941611a5
-description: 691 chars, sha256 5759df0f14

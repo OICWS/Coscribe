@@ -1,6 +1,0 @@
-edit_pptx_theme_colors
-found through search_tools
-WRITE_LOCAL | documents
-parameters: colors:string, path:string
-parameter schema: 281 chars, sha256 3277431030
-description: 1313 chars, sha256 ffc61d7262

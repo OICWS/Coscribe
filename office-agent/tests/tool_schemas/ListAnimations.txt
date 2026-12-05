@@ -1,0 +1,6 @@
+ListAnimations
+found through search_tools
+READ | documents
+parameters: -
+parameter schema: 36 chars, sha256 9e2fcd061b
+description: 253 chars, sha256 67fb037e39

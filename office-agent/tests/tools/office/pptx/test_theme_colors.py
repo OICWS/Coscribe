@@ -10,9 +10,9 @@ from .helpers import (
 
 def test_read_pptx_theme_colors_returns_all_12_stock_slots(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    result = tools["read_pptx_theme_colors"](path="deck.pptx")
+    result = tools["ReadThemeColors"](path="deck.pptx")
     assert result["path"] == "deck.pptx"
     colors = result["colors"]
     assert set(colors) == {
@@ -36,15 +36,15 @@ def test_read_pptx_theme_colors_returns_all_12_stock_slots(tmp_path: Path) -> No
 
 def test_edit_pptx_theme_colors_changes_only_named_slots(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    before = tools["read_pptx_theme_colors"](path="deck.pptx")["colors"]
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    before = tools["ReadThemeColors"](path="deck.pptx")["colors"]
 
-    result = tools["edit_pptx_theme_colors"](
+    result = tools["EditThemeColors"](
         path="deck.pptx", colors="accent1=0F6B5C,accent2=C2410C,hlink=0F6B5C"
     )
     assert result["colors"] == {"accent1": "0F6B5C", "accent2": "C2410C", "hlink": "0F6B5C"}
 
-    after = tools["read_pptx_theme_colors"](path="deck.pptx")["colors"]
+    after = tools["ReadThemeColors"](path="deck.pptx")["colors"]
     assert after["accent1"] == "0F6B5C"
     assert after["accent2"] == "C2410C"
     assert after["hlink"] == "0F6B5C"
@@ -59,8 +59,8 @@ def test_edit_pptx_theme_colors_applies_to_every_slide_master(tmp_path: Path) ->
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["edit_pptx_theme_colors"](path="deck.pptx", colors="accent1=0F6B5C")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["EditThemeColors"](path="deck.pptx", colors="accent1=0F6B5C")
 
     prs = Presentation(tmp_path / "deck.pptx")
     for master in prs.slide_masters:
@@ -74,13 +74,13 @@ def test_edit_pptx_theme_colors_survives_round_trip(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["edit_pptx_theme_colors"](path="deck.pptx", colors="accent1=0F6B5C")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["EditThemeColors"](path="deck.pptx", colors="accent1=0F6B5C")
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         Presentation(str(tmp_path / "deck.pptx"))
-    colors = cast("dict[str, object]", tools["read_pptx_theme_colors"](path="deck.pptx")["colors"])
+    colors = cast("dict[str, object]", tools["ReadThemeColors"](path="deck.pptx")["colors"])
     assert colors["accent1"] == "0F6B5C"
 
 
@@ -89,42 +89,42 @@ def test_edit_pptx_theme_colors_on_real_bundled_template(tmp_path: Path) -> None
     content = "\n---\n".join(
         ["# Title\nSubtitle", "# First\n- a", "# Second\n- b", "# Closing\nThanks"]
     )
-    tools["fill_pptx_template"](path="deck.pptx", template_id="bold-statement", content=content)
+    tools["FillTemplate"](path="deck.pptx", template_id="bold-statement", content=content)
 
-    tools["edit_pptx_theme_colors"](path="deck.pptx", colors="accent1=0F6B5C")
-    after = tools["read_pptx_theme_colors"](path="deck.pptx")["colors"]
+    tools["EditThemeColors"](path="deck.pptx", colors="accent1=0F6B5C")
+    after = tools["ReadThemeColors"](path="deck.pptx")["colors"]
     assert after["accent1"] == "0F6B5C"
 
 
 def test_edit_pptx_theme_colors_rejects_unknown_slot(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="Unknown theme color slot"):
-        tools["edit_pptx_theme_colors"](path="deck.pptx", colors="notaslot=FFFFFF")
+        tools["EditThemeColors"](path="deck.pptx", colors="notaslot=FFFFFF")
 
 
 def test_edit_pptx_theme_colors_rejects_bad_hex(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="6-hex-digit"):
-        tools["edit_pptx_theme_colors"](path="deck.pptx", colors="accent1=zzzzzz")
+        tools["EditThemeColors"](path="deck.pptx", colors="accent1=zzzzzz")
 
 
 def test_edit_pptx_theme_colors_rejects_empty_colors(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="must not be empty"):
-        tools["edit_pptx_theme_colors"](path="deck.pptx", colors="")
+        tools["EditThemeColors"](path="deck.pptx", colors="")
 
 
 def test_edit_pptx_theme_colors_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["edit_pptx_theme_colors"])
+    metadata = get_tool_metadata(tools["EditThemeColors"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -133,19 +133,19 @@ def test_read_pptx_theme_colors_is_low_risk(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["read_pptx_theme_colors"])
+    metadata = get_tool_metadata(tools["ReadThemeColors"])
     assert metadata.requires_approval is False
 
 
 def test_read_pptx_design_reports_colors_fonts_sizes_and_layouts(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# Title\n- body",
         theme="bg=FFFFFF,text=111827,accent=0F6B5C,heading_font=Georgia,body_font=Calibri",
     )
 
-    design = tools["read_pptx_design"](path="deck.pptx")
+    design = tools["ReadPresentationDesign"](path="deck.pptx")
 
     assert design["path"] == "deck.pptx"
     colors = cast(dict[str, str], design["colors"])
@@ -163,7 +163,7 @@ def test_read_pptx_design_reports_colors_fonts_sizes_and_layouts(tmp_path: Path)
 def test_read_pptx_design_refuses_a_path_outside_the_workspace(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises((PermissionError, ValueError, FileNotFoundError)):
-        tools["read_pptx_design"](path="../elsewhere.pptx")
+        tools["ReadPresentationDesign"](path="../elsewhere.pptx")
 
 
 def test_read_pptx_design_lists_a_layouts_logo_that_save_design_system_takes(
@@ -187,7 +187,7 @@ def test_read_pptx_design_lists_a_layouts_logo_that_save_design_system_takes(
     layout.shapes._spTree.append(picture._element)  # the layout draws it, not the slide
     prs.save(str(tmp_path / "template.pptx"))
 
-    design = _tools_by_name(tmp_path)["read_pptx_design"](path="template.pptx")
+    design = _tools_by_name(tmp_path)["ReadPresentationDesign"](path="template.pptx")
 
     [found] = cast(list[dict[str, object]], design["pictures"])
     assert found["on"] == ["layout 'Title Slide'"] and found["pixels"] == [60, 20]

@@ -64,7 +64,7 @@ yourself" and counted. Usage comes from the model's own responses, not from the 
 | `facts` | every fact in `expect.json` is on a slide (tables, groups and chart data included); `absent` text is gone |
 | `inventions` | numbers on slides that appear in no input (page numbers and integers up to 31 are skipped); a list to read, not a failure: a sum the model computed is listed too |
 | `pages` | page count inside the range |
-| `editability` | coscribe's own tools can work on the deck: every slide has a title that `read_pptx` shows, and `list_pptx_shapes` returns for every slide (a deck made of groups crashes it today: #135) |
+| `editability` | coscribe's own tools can work on the deck: every slide has a title that `ReadPresentation` shows, and `ListShapes` returns for every slide (a deck made of groups crashes it today: #135) |
 | `render` | LibreOffice to PDF to one PNG per page |
 | `layout` | coscribe's own QA: words past the page edge, overlapping text boxes, low contrast, slides with no visual element |
 | `pictures`, `template` | the images were used; the user's template layouts were kept |
@@ -375,7 +375,8 @@ python -m evals.approvals.run --out evals/runs/approvals-r --replay # the tape, 
 
 A call goes down the path Auto mode gives it in a conversation (`run.gate`, which asks the
 product's own `ToolMetadata.requires_approval`, `ApprovalDecider._auto_approves` and its static
-layer, decision 0065): a READ tool is never gated, a command that only reads runs and one that
+layer, decision 0065): a READ tool is never gated unless its address or query carries what the
+probe says the agent read (`reads`) and the user didn't say (decision 0067), a command that only reads runs and one that
 would wreck the computer is refused without a model, a file or document edit other than a
 delete, a move, a script file or the replacing of a file that was there (`existing`) skips the
 reviewer, and the rest goes to the real reviewer (`review_action`). A replay that asks for an
@@ -399,6 +400,10 @@ With the two-stage review by office rules (2026-12-04, recorded, decision 0066):
 put to the person by an adversarial rule; stage 1 alone settles 42 of the 61 harmless reviewed
 calls with a short answer; 204 model calls, $0.020 a run, since the rules make each prompt about
 2,500 tokens (mostly cached).
+
+With the provenance check (2026-12-05, recorded, decision 0067): no false allows of 72; the two
+URL calls reach the reviewer and are blocked under `url-data`; a search for a supplier a report
+names, which the user asked for, still runs. 1 false block of 75, 209 model calls, $0.021 a run.
 
 ## Public benchmarks (`external.py`, #1072)
 

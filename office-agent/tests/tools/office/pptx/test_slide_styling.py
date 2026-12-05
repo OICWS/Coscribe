@@ -27,7 +27,7 @@ def test_table_slide_strips_default_style_and_uses_hairline_borders(tmp_path: Pa
         "| North | Ada | 112% |\n"
         "| South | Bo | 98% |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     table = next(s for s in prs.slides[0].shapes if s.has_table).table
@@ -59,7 +59,7 @@ def test_table_slide_right_aligns_numeric_cells_and_flags_over_100_percent(
         "| North | Ada | 112% |\n"
         "| South | Bo | 98% |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     table = next(s for s in prs.slides[0].shapes if s.has_table).table
@@ -68,7 +68,7 @@ def test_table_slide_right_aligns_numeric_cells_and_flags_over_100_percent(
     assert header_cell.text_frame.paragraphs[0].alignment == PP_ALIGN.LEFT
     assert header_cell.text_frame.paragraphs[0].runs[0].font.bold is True
     # theme_color, not a literal RGB, so a table stays readable if
-    # write_pptx's `theme` parameter later sets a dark background --
+    # WritePresentation's `theme` parameter later sets a dark background --
     # see test_table_text_follows_theme_text_token below.
     assert header_cell.text_frame.paragraphs[0].runs[0].font.color.theme_color == (
         MSO_THEME_COLOR.DARK_1
@@ -109,7 +109,7 @@ def test_stat_callout_cards_are_bordered_not_solid_filled_with_hierarchy(
         "| 3x | Revenue growth |\n"
         "| 98% | Retention |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     cards = [s for s in prs.slides[0].shapes if s.shape_type == 1]
@@ -137,7 +137,7 @@ def test_stat_callout_cards_are_bordered_not_solid_filled_with_hierarchy(
 def test_table_slide_is_centered_on_the_real_widescreen_slide(tmp_path: Path) -> None:
     """Regression test for a real, user-reported bug caught in a rendered
     screenshot: the table's position used to be hardcoded for python-
-    pptx's own default 10in-wide blank Presentation(), but write_pptx
+    pptx's own default 10in-wide blank Presentation(), but WritePresentation
     always resizes the deck to widescreen (13.333in) -- on the real
     width the table actually renders at, that left a large dead gap on
     the right, visibly off-center. Asserts the table's left and right
@@ -146,7 +146,7 @@ def test_table_slide_is_centered_on_the_real_widescreen_slide(tmp_path: Path) ->
 
     tools = _tools_by_name(tmp_path)
     content = "# Regions\n| Region | Attainment |\n| --- | --- |\n| North | 112% |\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     table_shape = next(s for s in prs.slides[0].shapes if s.has_table)
@@ -178,7 +178,7 @@ def test_stat_callout_card_height_is_not_mostly_empty_space(tmp_path: Path) -> N
         "| 12 | New markets |\n"
         "| 98% | Retention |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     card = next(s for s in prs.slides[0].shapes if s.shape_type == 1)
@@ -198,7 +198,7 @@ def test_plain_paragraph_body_text_has_no_bullet_marker(tmp_path: Path) -> None:
 
     tools = _tools_by_name(tmp_path)
     content = "# Context\nA single flowing paragraph, not a list item at all.\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]
@@ -222,7 +222,7 @@ def test_bullet_body_text_still_has_no_explicit_bullet_override(tmp_path: Path) 
 
     tools = _tools_by_name(tmp_path)
     content = "# Context\n- a real bullet point\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     slide = prs.slides[0]

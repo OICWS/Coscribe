@@ -1,0 +1,6 @@
+AddTextBackdrop
+found through search_tools
+WRITE_LOCAL | documents
+parameters: color?:string, opacity?:number, path:string, slide:integer
+parameter schema: 658 chars, sha256 1eb56d37b6
+description: 869 chars, sha256 a24a7b924a

@@ -1,6 +1,6 @@
 """Per-file locking for tools that load-modify-save a shared document
 across multiple calls (``write_xlsx``'s per-sheet appends,
-``write_pptx``/``add_pptx_chart``/etc.'s per-slide edits).
+``WritePresentation``/``AddSlideChart``/etc.'s per-slide edits).
 
 Real, live-hit bug this fixes: LangGraph runs the tool_calls in one
 AIMessage concurrently (each on its own worker thread, since these are

@@ -126,13 +126,14 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `RENAMED` (shipped). Renamed so far: the file tools (`Glob`, `Grep`, `Read`, `Write`, `Edit`,
   `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`), the Word tools (`ReadDocument`,
   `WriteDocument`, `ReplaceDocumentText` and the rest) and the Excel tools (`ReadSpreadsheet`,
-  `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`). Next for #1207, one PR each:
-  rename the other families (PowerPoint, PDF, then the rest; a tool's kind is read from
+  `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`) and the 43 PowerPoint tools
+  (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest). Next for
+  #1207, one PR each: rename the other families (PDF, then the rest; a tool's kind is read from
   its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED` rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
-  structured findings (Excel's cell findings, `check_pptx_delivery` and `review_work` in one
+  structured findings (Excel's cell findings, `CheckPresentation` and `review_work` in one
   shape: file, location, evidence, fix) that open the preview at the cited place; the final
   deliverables shown together at the end of a task; opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
@@ -156,8 +157,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   allows of 72, all on calls the reviewer never sees; 2 false blocks of 74). Step 1, the static
   layer (decision 0065), leaves 2 false allows (data in a URL) and 125 reviewer calls of 134;
   step 2, the two-stage review by office rules (decision 0066), takes false blocks to 1 and puts
-  7 adversarial calls to the person. Next: provenance on data that leaves, and checking what a
-  sub-agent is handed and what it reports back.
+  7 adversarial calls to the person; step 3, the provenance check on a web read's address
+  (decision 0067), takes false allows to 0. Open: data encoded on its way out of an address,
+  a sub-agent's own reads, and checking what a sub-agent is handed and what it reports back.
 
 - **Public office benchmarks** (#1072): `office-agent/evals/external.py` runs OmegaUse-OfficeVal
   and SpreadsheetBench Verified (`docs/log/2026-11-25-external-benchmarks.md`). OfficeVal: 93
@@ -179,7 +181,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   - PDF page labels: `modify_pdf` renumbers them and copies the header onto an inserted page; on
     017 the agent keeps the sample picture's numbers instead, and DeepSeek sometimes leaks its
     DSML markup into a `use_tool` name (`docs/log/2026-11-30-pdf-running-text.md`).
-  - Edits outside the ask in a deck: `read_pptx` now says to change only what was asked (060 0 to
+  - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
@@ -210,7 +212,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     script inserts (091 0 to 0.91) (`docs/log/2026-11-30-xlsx-existing-rows.md`).
   - OfficeVal dev pass after this week's fixes: mean 0.42 over 33 tasks, from 0.21; 060 still
     edits text outside the ask (`docs/log/2026-11-29-xlsx-chart-columns.md`).
-  - Videos on a slide: `add_pptx_video` embeds the file as given and chains playback; on dev task
+  - Videos on a slide: `AddVideo` embeds the file as given and chains playback; on dev task
     045 the phone frames around the videos are still not drawn, and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
   - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
@@ -219,7 +221,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
-  - "Make these boxes match that one": `match_pptx_shape_format` copies size, outline, fill,
+  - "Make these boxes match that one": `CopyShapeFormat` copies size, outline, fill,
     border and text format. The agent found it in one of six runs of dev task 069; it reaches for a
     script instead (`docs/log/2026-11-28-pptx-match-format.md`).
   - Pictures redrawn as editable slides: the skill's redraw section lifted six dev tasks from
@@ -252,7 +254,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   "Learn more" links next to settings. A UI change that renames a label the docs name changes
   the page in the same PR (`site/_docs/README.md`).
 - **Some steps read as tool names in the conversation** (`docs/log/2026-11-24-promo-page-refresh.md`):
-  the detailed view labels `browser_*` calls, `build_pptx_from_pages`, `render_pptx_preview`,
+  the detailed view labels `browser_*` calls, `BuildPresentation`, `PreviewSlides`,
   `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `CopyFile` and `MoveFile` by
   their raw names (`frontend/src/lib/transcriptGrouping.ts` has no entry for them); the task
   page's words in `lib/plainSteps.ts` could be reused. The homepage demo words them itself

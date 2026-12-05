@@ -547,7 +547,7 @@ def attach_relationships(
 
 def make_title_placeholder(sp_tree: Any, report: PageReport) -> None:
     """The text with id "title" becomes the slide's title placeholder, so PowerPoint's outline,
-    accessibility checker and `edit_pptx_text` find the page title. A placeholder cannot sit in
+    accessibility checker and `EditSlideText` find the page title. A placeholder cannot sit in
     a group, so a title inside one is moved out to the top level, in front of its group."""
     named = sp_tree.xpath(f'.//p:sp[p:nvSpPr/p:cNvPr/@name="{TITLE_ID}"][p:txBody]')
     if not named:

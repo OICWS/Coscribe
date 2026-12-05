@@ -1,7 +1,8 @@
 # 0065: Auto mode decides certain calls without its reviewer, and shows it what it would misjudge
 
 Status: proposed (2026-12-03, issue #1106; Collins agreed in the project thread to align Auto
-mode with a layered pre-execution gate, step 1 of 3).
+mode with a layered pre-execution gate, step 1 of 3); narrowed by 0067 (a web read
+that carries the person's data).
 Narrows 0062: a command it sends to Auto mode's reviewer is run without the reviewer when it
 only reads, and refused without anyone when it would wreck the computer; a local edit it lets
 through unreviewed goes to the reviewer when it replaces a file that was there before or writes

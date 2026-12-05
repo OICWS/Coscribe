@@ -1,7 +1,7 @@
 """``run_node_script`` -- the Node.js sibling of ``tools/exec/scripts.py``'s
 ``run_python_script``, added specifically so the model can write real
 ``pptxgenjs`` generation scripts (custom shapes, multi-column layouts,
-precise positioning, icons) when ``write_pptx``'s fixed Title-and-Content/
+precise positioning, icons) when ``WritePresentation``'s fixed Title-and-Content/
 Title-Only layouts can't express the slide being asked for -- the same
 approach Anthropic's own pptx Skill uses.
 
@@ -163,7 +163,7 @@ def build_node_script_tools(
         script: str, description: str, timeout: float = _DEFAULT_TIMEOUT
     ) -> dict[str, object]:
         """Run a Node.js script and return its output -- reach for this, instead
-        of write_pptx, when a slide needs something write_pptx's markdown-to-
+        of WritePresentation, when a slide needs something WritePresentation's markdown-to-
         fixed-layout model can't express: custom shapes, multi-column layouts,
         precise positioning, icons. On Windows, when this computer passed
         coscribe's isolation check, the script runs isolated: it can read the

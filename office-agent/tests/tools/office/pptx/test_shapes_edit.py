@@ -8,15 +8,15 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- list_pptx_shapes / edit_pptx_shape (Tier 1: editing an existing deck) ---
+# --- ListShapes / EditShape (Tier 1: editing an existing deck) ---
 
 
 def test_list_pptx_shapes_describes_icon_list_shapes(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     content = "layout: icon-list FF0000\n# Icons\n- [A] alpha\n- [B] beta\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    result = tools["list_pptx_shapes"](path="deck.pptx", slide=1)
+    result = tools["ListShapes"](path="deck.pptx", slide=1)
     assert result["slide"] == 1
     shapes = result["shapes"]
     assert result["shape_count"] == len(shapes) == 5
@@ -36,9 +36,9 @@ def test_list_pptx_shapes_describes_icon_list_shapes(tmp_path: Path) -> None:
 def test_list_pptx_shapes_reports_table_dimensions(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     content = "# Table\n| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    result = tools["list_pptx_shapes"](path="deck.pptx", slide=1)
+    result = tools["ListShapes"](path="deck.pptx", slide=1)
     table_shape = next(s for s in result["shapes"] if s["is_table"])
     assert table_shape["table_dimensions"] == {"rows": 2, "cols": 3}
     assert table_shape["fill"] is None  # GraphicFrame has no .fill at all
@@ -46,26 +46,26 @@ def test_list_pptx_shapes_reports_table_dimensions(tmp_path: Path) -> None:
 
 def test_list_pptx_shapes_theme_color_fill_reports_theme_reference(tmp_path: Path) -> None:
     """An icon-list slide with no explicit accent (follows the deck's
-    theme accent1, see write_pptx's `theme` parameter) must report its
+    theme accent1, see WritePresentation's `theme` parameter) must report its
     fill as a "theme:" reference, not try (and fail) to resolve it to a
     literal RGB -- a SchemeColor has no .rgb property at all."""
     tools = _tools_by_name(tmp_path)
     content = "layout: icon-list\n# Icons\n- [A] alpha\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    result = tools["list_pptx_shapes"](path="deck.pptx", slide=1)
+    result = tools["ListShapes"](path="deck.pptx", slide=1)
     icon = next(s for s in result["shapes"] if s["text_preview"] == "A")
     assert icon["fill"] == "theme:ACCENT_1"
 
 
 def test_list_pptx_shapes_rejects_out_of_range_slide(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
     with pytest.raises(ValueError, match="out of range"):
-        tools["list_pptx_shapes"](path="deck.pptx", slide=2)
+        tools["ListShapes"](path="deck.pptx", slide=2)
 
 
-# --- SmartArt detection/extraction + delete_pptx_shape ---
+# --- SmartArt detection/extraction + DeleteShape ---
 #
 # python-pptx has no SmartArt-creation API at all (and neither does any
 # other library -- the layout algorithm lives in PowerPoint itself, not
@@ -85,7 +85,7 @@ def test_list_pptx_shapes_detects_smartart_and_extracts_node_text(tmp_path: Path
     tools = _tools_by_name(tmp_path)
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
-    shapes = tools["list_pptx_shapes"](path="smartart.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="smartart.pptx", slide=1)["shapes"]
     assert len(shapes) == 1
     assert shapes[0]["is_smartart"] is True
     assert shapes[0]["smartart_text"] == ["Plan", "Build phase", "Ship"]
@@ -93,9 +93,9 @@ def test_list_pptx_shapes_detects_smartart_and_extracts_node_text(tmp_path: Path
 
 def test_list_pptx_shapes_non_smartart_shape_reports_false_and_none(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     for shape in shapes:
         assert shape["is_smartart"] is False
         assert shape["smartart_text"] is None
@@ -109,7 +109,7 @@ def test_delete_pptx_shape_removes_smartart_and_survives_round_trip(tmp_path: Pa
     tools = _tools_by_name(tmp_path)
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
-    result = tools["delete_pptx_shape"](path="smartart.pptx", slide=1, shape_index=0)
+    result = tools["DeleteShape"](path="smartart.pptx", slide=1, shape_index=0)
     assert result == {"path": "smartart.pptx", "slide": 1, "shape_index": 0}
 
     with warnings.catch_warnings():
@@ -118,14 +118,14 @@ def test_delete_pptx_shape_removes_smartart_and_survives_round_trip(tmp_path: Pa
     assert list(prs.slides[0].shapes) == []
 
 
-# --- read_pptx_xml / edit_pptx_xml -- the generic OOXML escape hatch ---
+# --- ReadSlideXml / EditSlideXml -- the generic OOXML escape hatch ---
 
 
 def test_read_pptx_xml_smartart_auto_returns_the_linked_data_part(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
-    result = tools["read_pptx_xml"](path="smartart.pptx", slide=1, shape_index=0)
+    result = tools["ReadSlideXml"](path="smartart.pptx", slide=1, shape_index=0)
 
     assert result["source"] == "smartart_data"
     assert "Plan" in result["xml"]
@@ -139,7 +139,7 @@ def test_read_pptx_xml_smartart_part_shape_returns_the_graphicframe_wrapper(
     tools = _tools_by_name(tmp_path)
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
-    result = tools["read_pptx_xml"](path="smartart.pptx", slide=1, shape_index=0, part="shape")
+    result = tools["ReadSlideXml"](path="smartart.pptx", slide=1, shape_index=0, part="shape")
 
     assert result["source"] == "shape"
     assert "graphicFrame" in result["xml"]
@@ -149,9 +149,9 @@ def test_read_pptx_xml_smartart_part_shape_returns_the_graphicframe_wrapper(
 
 def test_read_pptx_xml_non_smartart_shape_returns_its_own_inline_xml(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
-    result = tools["read_pptx_xml"](path="deck.pptx", slide=1, shape_index=0)
+    result = tools["ReadSlideXml"](path="deck.pptx", slide=1, shape_index=0)
 
     assert result["source"] == "shape"
     assert "Real Title" in result["xml"]
@@ -159,25 +159,25 @@ def test_read_pptx_xml_non_smartart_shape_returns_its_own_inline_xml(tmp_path: P
 
 def test_read_pptx_xml_smartart_data_part_on_a_non_smartart_shape_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     with pytest.raises(ValueError, match="isn't SmartArt"):
-        tools["read_pptx_xml"](path="deck.pptx", slide=1, shape_index=0, part="smartart_data")
+        tools["ReadSlideXml"](path="deck.pptx", slide=1, shape_index=0, part="smartart_data")
 
 
 def test_read_pptx_xml_rejects_an_invalid_part_argument(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     with pytest.raises(ValueError, match='"auto", "shape", or "smartart_data"'):
-        tools["read_pptx_xml"](path="deck.pptx", slide=1, shape_index=0, part="bogus")
+        tools["ReadSlideXml"](path="deck.pptx", slide=1, shape_index=0, part="bogus")
 
 
 def test_edit_pptx_xml_smartart_node_text_persists_and_round_trips(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
-    result = tools["edit_pptx_xml"](
+    result = tools["EditSlideXml"](
         path="smartart.pptx",
         slide=1,
         shape_index=0,
@@ -192,8 +192,8 @@ def test_edit_pptx_xml_smartart_node_text_persists_and_round_trips(tmp_path: Pat
     }
 
     # Read back through the same path a real conversation would use --
-    # list_pptx_shapes' own smartart_text, not a re-parse of internals.
-    shapes = tools["list_pptx_shapes"](path="smartart.pptx", slide=1)["shapes"]
+    # ListShapes' own smartart_text, not a re-parse of internals.
+    shapes = tools["ListShapes"](path="smartart.pptx", slide=1)["shapes"]
     assert shapes[0]["smartart_text"] == ["PLANNED START", "Build phase", "Ship"]
 
 
@@ -210,10 +210,10 @@ def test_edit_pptx_xml_only_touches_the_targeted_shape_not_a_sibling(tmp_path: P
     search was correctly scoped to shape 0 alone), not silently succeed
     against the wrong shape."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
     with pytest.raises(ValueError, match="matched 0 element"):
-        tools["edit_pptx_xml"](
+        tools["EditSlideXml"](
             path="deck.pptx",
             slide=1,
             shape_index=0,
@@ -222,33 +222,33 @@ def test_edit_pptx_xml_only_touches_the_targeted_shape_not_a_sibling(tmp_path: P
         )
 
     # The sibling shape's real text must be completely untouched.
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert shapes[1]["text_preview"] == "a bullet"
 
 
 def test_edit_pptx_xml_shape_text_persists_and_stays_schema_valid(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
-    result = tools["edit_pptx_xml"](
+    result = tools["EditSlideXml"](
         path="deck.pptx", slide=1, shape_index=0, xpath=".//a:t", new_text="Edited Title"
     )
     assert result == {"path": "deck.pptx", "slide": 1, "shape_index": 0, "source": "shape"}
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert shapes[0]["text_preview"] == "Edited Title"
 
 
 def test_edit_pptx_xml_preserves_shape_order(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
-    before = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    before = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
 
-    tools["edit_pptx_xml"](
+    tools["EditSlideXml"](
         path="deck.pptx", slide=1, shape_index=1, xpath=".//a:t", new_text="Edited bullet"
     )
 
-    after = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    after = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert len(after) == len(before)
     assert after[0]["text_preview"] == before[0]["text_preview"]
     assert after[1]["text_preview"] == "Edited bullet"
@@ -256,9 +256,9 @@ def test_edit_pptx_xml_preserves_shape_order(tmp_path: Path) -> None:
 
 def test_edit_pptx_xml_set_attributes_persists_a_real_attribute_change(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
-    tools["edit_pptx_xml"](
+    tools["EditSlideXml"](
         path="deck.pptx",
         slide=1,
         shape_index=1,
@@ -266,7 +266,7 @@ def test_edit_pptx_xml_set_attributes_persists_a_real_attribute_change(tmp_path:
         set_attributes="name=My Custom Shape Name",
     )
 
-    result = tools["read_pptx_xml"](path="deck.pptx", slide=1, shape_index=1)
+    result = tools["ReadSlideXml"](path="deck.pptx", slide=1, shape_index=1)
     assert 'name="My Custom Shape Name"' in result["xml"]
 
 
@@ -274,7 +274,7 @@ def test_edit_pptx_xml_set_attributes_parses_multiple_lines(tmp_path: Path) -> N
     tools = _tools_by_name(tmp_path)
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
-    tools["edit_pptx_xml"](
+    tools["EditSlideXml"](
         path="smartart.pptx",
         slide=1,
         shape_index=0,
@@ -282,7 +282,7 @@ def test_edit_pptx_xml_set_attributes_parses_multiple_lines(tmp_path: Path) -> N
         set_attributes="type=sibTrans\ncxnId=y",
     )
 
-    result = tools["read_pptx_xml"](path="smartart.pptx", slide=1, shape_index=0)
+    result = tools["ReadSlideXml"](path="smartart.pptx", slide=1, shape_index=0)
     assert 'type="sibTrans"' in result["xml"]
     assert 'cxnId="y"' in result["xml"]
 
@@ -291,10 +291,10 @@ def test_edit_pptx_xml_set_attributes_rejects_a_line_with_no_equals_sign(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
     with pytest.raises(ValueError, match="has no '='"):
-        tools["edit_pptx_xml"](
+        tools["EditSlideXml"](
             path="deck.pptx",
             slide=1,
             shape_index=1,
@@ -307,15 +307,15 @@ def test_edit_pptx_xml_rejects_invalid_ooxml_without_touching_the_file(tmp_path:
     """A real schema-rejected edit -- `bookmarkId` isn't an allowed
     attribute on `<p:sp>` (confirmed by the real ECMA-376 Transitional
     schema this file already vendors) -- proves assert_ooxml_valid is
-    genuinely wired into edit_pptx_xml's write path, same guarantee every
+    genuinely wired into EditSlideXml's write path, same guarantee every
     other hand-XML tool in this module makes: an invalid result means the
     file was never modified."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
-    before = tools["read_pptx_xml"](path="deck.pptx", slide=1, shape_index=0)["xml"]
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    before = tools["ReadSlideXml"](path="deck.pptx", slide=1, shape_index=0)["xml"]
 
     with pytest.raises(RuntimeError, match="failed schema validation"):
-        tools["edit_pptx_xml"](
+        tools["EditSlideXml"](
             path="deck.pptx",
             slide=1,
             shape_index=0,
@@ -323,16 +323,16 @@ def test_edit_pptx_xml_rejects_invalid_ooxml_without_touching_the_file(tmp_path:
             set_attributes="a:bookmarkId=coscribe-test",
         )
 
-    after = tools["read_pptx_xml"](path="deck.pptx", slide=1, shape_index=0)["xml"]
+    after = tools["ReadSlideXml"](path="deck.pptx", slide=1, shape_index=0)["xml"]
     assert after == before
 
 
 def test_edit_pptx_xml_requires_new_text_or_set_attributes(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
     with pytest.raises(ValueError, match="nothing to change"):
-        tools["edit_pptx_xml"](path="deck.pptx", slide=1, shape_index=0, xpath=".//a:t")
+        tools["EditSlideXml"](path="deck.pptx", slide=1, shape_index=0, xpath=".//a:t")
 
 
 def test_edit_pptx_xml_rejects_an_ambiguous_match(tmp_path: Path) -> None:
@@ -340,27 +340,27 @@ def test_edit_pptx_xml_rejects_an_ambiguous_match(tmp_path: Path) -> None:
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
     with pytest.raises(ValueError, match="matched 10 element"):
-        tools["edit_pptx_xml"](
+        tools["EditSlideXml"](
             path="smartart.pptx", slide=1, shape_index=0, xpath=".//dgm:pt", new_text="x"
         )
 
 
 def test_edit_pptx_xml_rejects_a_non_element_match(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Real Title\n- a bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Real Title\n- a bullet\n")
 
     with pytest.raises(ValueError, match="not an element"):
-        tools["edit_pptx_xml"](
+        tools["EditSlideXml"](
             path="deck.pptx", slide=1, shape_index=0, xpath=".//a:t/text()", new_text="x"
         )
 
 
 def test_edit_pptx_xml_smartart_data_requires_a_smartart_shape(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     with pytest.raises(ValueError, match="isn't SmartArt"):
-        tools["edit_pptx_xml"](
+        tools["EditSlideXml"](
             path="deck.pptx",
             slide=1,
             shape_index=0,
@@ -372,12 +372,12 @@ def test_edit_pptx_xml_smartart_data_requires_a_smartart_shape(tmp_path: Path) -
 
 def test_delete_pptx_shape_removes_only_that_shape(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    before = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    before = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
 
-    tools["delete_pptx_shape"](path="deck.pptx", slide=1, shape_index=1)
+    tools["DeleteShape"](path="deck.pptx", slide=1, shape_index=1)
 
-    after = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    after = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert len(after) == len(before) - 1
     assert after[0]["index"] == 0
     assert after[0]["text_preview"] == before[0]["text_preview"]
@@ -385,17 +385,17 @@ def test_delete_pptx_shape_removes_only_that_shape(tmp_path: Path) -> None:
 
 def test_delete_pptx_shape_rejects_out_of_range_shape_index(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     with pytest.raises(ValueError, match="2 shape"):
-        tools["delete_pptx_shape"](path="deck.pptx", slide=1, shape_index=99)
+        tools["DeleteShape"](path="deck.pptx", slide=1, shape_index=99)
 
 
 def test_delete_pptx_shape_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["delete_pptx_shape"])
+    metadata = get_tool_metadata(tools["DeleteShape"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -407,9 +407,9 @@ def test_edit_pptx_shape_changes_geometry_rotation_and_fill(tmp_path: Path) -> N
 
     tools = _tools_by_name(tmp_path)
     content = "layout: icon-list FF0000\n# Icons\n- [A] alpha\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    result = tools["edit_pptx_shape"](
+    result = tools["EditShape"](
         path="deck.pptx",
         slide=1,
         shape_index=1,
@@ -439,10 +439,10 @@ def test_edit_pptx_shape_partial_update_leaves_other_properties_alone(tmp_path: 
 
     tools = _tools_by_name(tmp_path)
     content = "layout: icon-list FF0000\n# Icons\n- [A] alpha\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    before = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"][1]
-    tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=1, rotation=90.0)
+    before = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"][1]
+    tools["EditShape"](path="deck.pptx", slide=1, shape_index=1, rotation=90.0)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon = list(prs.slides[0].shapes)[1]
@@ -454,23 +454,27 @@ def test_edit_pptx_shape_partial_update_leaves_other_properties_alone(tmp_path: 
 
 def test_edit_pptx_shape_rejects_no_properties_given(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
     with pytest.raises(ValueError, match="at least one property"):
-        tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=1)
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=1)
 
 
 def test_edit_pptx_shape_rejects_bad_fill_color(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
     with pytest.raises(ValueError, match="6-hex-digit color"):
-        tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=1, fill_color="#00FF00")
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=1, fill_color="#00FF00")
 
 
 def test_edit_pptx_shape_rejects_out_of_range_shape_index(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
     with pytest.raises(ValueError, match="shape_index"):
-        tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=99, rotation=10.0)
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=99, rotation=10.0)
 
 
 def test_edit_pptx_shape_rejects_fill_color_on_a_table(tmp_path: Path) -> None:
@@ -478,14 +482,12 @@ def test_edit_pptx_shape_rejects_fill_color_on_a_table(tmp_path: Path) -> None:
     a clear error, not an unhandled AttributeError."""
     tools = _tools_by_name(tmp_path)
     content = "# Table\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     table_index = next(s["index"] for s in shapes if s["is_table"])
     with pytest.raises(ValueError, match="no fill to set"):
-        tools["edit_pptx_shape"](
-            path="deck.pptx", slide=1, shape_index=table_index, fill_color="00FF00"
-        )
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=table_index, fill_color="00FF00")
 
 
 def test_edit_pptx_shape_sets_two_color_gradient_fill(tmp_path: Path) -> None:
@@ -493,9 +495,11 @@ def test_edit_pptx_shape_sets_two_color_gradient_fill(tmp_path: Path) -> None:
     from pptx.enum.dml import MSO_FILL
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
 
-    tools["edit_pptx_shape"](
+    tools["EditShape"](
         path="deck.pptx", slide=1, shape_index=1, fill_color="0F172A", fill_color_2="38BDF8"
     )
 
@@ -511,9 +515,11 @@ def test_edit_pptx_shape_gradient_angle_applies(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
 
-    tools["edit_pptx_shape"](
+    tools["EditShape"](
         path="deck.pptx",
         slide=1,
         shape_index=1,
@@ -529,16 +535,20 @@ def test_edit_pptx_shape_gradient_angle_applies(tmp_path: Path) -> None:
 
 def test_edit_pptx_shape_fill_color_2_without_fill_color_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
     with pytest.raises(ValueError, match="fill_color_2 needs fill_color"):
-        tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=1, fill_color_2="38BDF8")
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=1, fill_color_2="38BDF8")
 
 
 def test_edit_pptx_shape_gradient_angle_without_fill_color_2_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
     with pytest.raises(ValueError, match="gradient_angle only applies"):
-        tools["edit_pptx_shape"](
+        tools["EditShape"](
             path="deck.pptx", slide=1, shape_index=1, fill_color="0F172A", gradient_angle=45.0
         )
 
@@ -547,9 +557,9 @@ def test_edit_pptx_shape_sets_text_color_on_title(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# **Bold** Title\n- one\n- two")
+    tools["WritePresentation"](path="deck.pptx", content="# **Bold** Title\n- one\n- two")
 
-    tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=0, text_color="2563EB")
+    tools["EditShape"](path="deck.pptx", slide=1, shape_index=0, text_color="2563EB")
 
     prs = Presentation(tmp_path / "deck.pptx")
     title = prs.slides[0].shapes.title
@@ -562,14 +572,14 @@ def test_edit_pptx_shape_text_color_does_not_touch_text_content(tmp_path: Path) 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- one\n- two")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- one\n- two")
 
-    tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=0, text_color="2563EB")
+    tools["EditShape"](path="deck.pptx", slide=1, shape_index=0, text_color="2563EB")
 
     prs = Presentation(tmp_path / "deck.pptx")
     slide = prs.slides[0]
     assert slide.shapes.title.text == "Title"
-    text = tools["read_pptx"](path="deck.pptx", slide=1)
+    text = tools["ReadPresentation"](path="deck.pptx", slide=1)
     assert "one" in text
     assert "two" in text
 
@@ -577,30 +587,30 @@ def test_edit_pptx_shape_text_color_does_not_touch_text_content(tmp_path: Path) 
 def test_edit_pptx_shape_rejects_text_color_on_a_table(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     content = "# Table\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     table_index = next(s["index"] for s in shapes if s["is_table"])
     with pytest.raises(ValueError, match="no text to color"):
-        tools["edit_pptx_shape"](
-            path="deck.pptx", slide=1, shape_index=table_index, text_color="2563EB"
-        )
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=table_index, text_color="2563EB")
 
 
 def test_edit_pptx_shape_rejects_bad_text_color(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet")
     with pytest.raises(ValueError, match="6-hex-digit color"):
-        tools["edit_pptx_shape"](path="deck.pptx", slide=1, shape_index=0, text_color="#2563EB")
+        tools["EditShape"](path="deck.pptx", slide=1, shape_index=0, text_color="#2563EB")
 
 
 def test_list_pptx_shapes_describes_gradient_fill(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n")
-    tools["edit_pptx_shape"](
+    tools["WritePresentation"](
+        path="deck.pptx", content="layout: icon-list\n# Icons\n- [A] alpha\n"
+    )
+    tools["EditShape"](
         path="deck.pptx", slide=1, shape_index=1, fill_color="0F172A", fill_color_2="38BDF8"
     )
 
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     fill = shapes[1]["fill"]
     assert fill == {"type": "gradient", "colors": ["#0F172A", "#38BDF8"], "angle": 90.0}

@@ -1,0 +1,6 @@
+EditThemeColors
+found through search_tools
+WRITE_LOCAL | documents
+parameters: colors:string, path:string
+parameter schema: 281 chars, sha256 3277431030
+description: 1306 chars, sha256 3c7e064a40

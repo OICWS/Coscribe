@@ -1,4 +1,4 @@
-"""Generates coscribe's bundled fill_pptx_template starter decks.
+"""Generates coscribe's bundled FillTemplate starter decks.
 
 Run with `.venv/bin/python scripts/build_pptx_templates.py` to (re)build
 every coscribe-original template under
@@ -13,14 +13,14 @@ code and regenerated instead of hand-editing a binary .pptx.
 
 Each template slide is built from one of python-pptx's own default-theme
 stock layouts (so it has real TITLE/SUBTITLE/BODY/OBJECT-type
-placeholders -- fill_pptx_template only ever writes into those, via
+placeholders -- FillTemplate only ever writes into those, via
 slide.shapes.title / _find_body_placeholder, see tools/presentations.py),
 then styled by writing directly into each placeholder's own
 <a:lstStyle><a:lvl1pPr><a:defRPr> element. That's deliberate, not
 python-pptx's higher-level `.font` API: a placeholder's text_frame starts
 with one bare empty paragraph and no runs, so there is nothing for
 `.font` to attach to yet -- the lstStyle's level-1 default run properties
-are what every future *added* paragraph (via fill_pptx_template's
+are what every future *added* paragraph (via FillTemplate's
 _add_inline_runs, always run with no explicit per-run formatting) actually
 inherits its size/weight/color from. This is exactly how the original
 modern-block template achieves it (verified by inspecting its saved XML),
@@ -30,7 +30,7 @@ in correctly.
 Decorative shapes are added *after* placeholders (append order is z-order
 in OOXML) but deliberately positioned so their bounding box never
 overlaps a TITLE/BODY/OBJECT/SUBTITLE placeholder's own box -- the same
-_check_text_overlaps geometry check write_pptx runs on generated decks
+_check_text_overlaps geometry check WritePresentation runs on generated decks
 would otherwise flag real (if template-authored, not model-authored)
 overlapping text later. A full-bleed background color is set via
 slide.background.fill, never an overlay rectangle, specifically to avoid
@@ -81,7 +81,7 @@ PowerPoint (.pptx) content type, reduced to 4 slides (title, content,
 content, closing) built from the original's own "Presentation Title" and
 "Title and Content" layouts, with each slide's unused secondary
 placeholder (a logo slot on the title layout, a caption line on the
-content layout) removed so coscribe's fill_pptx_template tooling has
+content layout) removed so coscribe's FillTemplate tooling has
 exactly one title and one body placeholder per slide. No other visual
 design elements were changed.
 """
@@ -96,7 +96,7 @@ def _fetch_velis_pptx() -> bytes:
     parts themselves are identical, so this is a lossless conversion, not
     a re-authoring. python-pptx's own `Presentation()` loader hard-rejects
     the template content type (see pptx/api.py's own ValueError), so
-    fill_pptx_template (and this script) needs the .pptx content type to
+    FillTemplate (and this script) needs the .pptx content type to
     open it at all."""
     raw = urllib.request.urlopen(_VELIS_SOURCE_URL, timeout=30).read()  # noqa: S310
     with zipfile.ZipFile(io.BytesIO(raw)) as zin:
@@ -118,9 +118,9 @@ def _fetch_velis_pptx() -> bytes:
 def _remove_placeholder(slide: Any, idx: int) -> None:
     """Removes one placeholder shape (by its layout `idx`) from a freshly
     `add_slide`d slide -- same generic "no public delete API, drop the
-    element directly" idiom `delete_pptx_shape` uses (tools/presentations.py).
+    element directly" idiom `DeleteShape` uses (tools/presentations.py).
     Used to strip a layout's secondary placeholder that coscribe's own
-    fill_pptx_template has no use for (see callers), so it doesn't linger
+    FillTemplate has no use for (see callers), so it doesn't linger
     as an empty, unstyled placeholder box."""
     for shape in list(slide.shapes):
         if shape.is_placeholder and shape.placeholder_format.idx == idx:
@@ -144,7 +144,7 @@ def build_velis() -> Any:
     BODY + OBJECT) is used for the 2 content slides with its secondary
     BODY caption placeholder (idx 13, a thin "Slide Title" tagline strip
     under the real title -- confirmed via direct geometry inspection) removed,
-    since fill_pptx_template's _find_body_placeholder always matches the
+    since FillTemplate's _find_body_placeholder always matches the
     *first* eligible placeholder in on-slide idx order and would otherwise
     put every bullet into that ~0.06in-tall strip instead of the real
     content area."""
@@ -562,7 +562,7 @@ def build_product_launch() -> Any:
     "reserve one accent for the reveal... [d]o not use a semantic status
     color decoratively". Same "tendency only, coscribe-original build"
     relationship to the source as investor-pitch; no product photography
-    is bundled or implied -- fill_pptx_template only ever fills text."""
+    is bundled or implied -- FillTemplate only ever fills text."""
     accent = "FB3A5D"
     accent_deep = "9F1239"
     dark = "0A0A0A"

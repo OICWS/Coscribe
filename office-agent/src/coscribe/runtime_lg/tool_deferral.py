@@ -74,7 +74,7 @@ USE_TOOL_NAME = "use_tool"
 _NAME_TOKEN_WEIGHT = 3.0
 _DESCRIPTION_TOKEN_WEIGHT = 1.0
 # A query matching a tool's name as a literal substring (e.g. "pptx"
-# inside "add_pptx_shape") is a much stronger signal than incidental
+# inside "AddShape") is a much stronger signal than incidental
 # token overlap -- weighted well above what pure token-overlap scoring
 # could produce for a single short query, so it reliably wins ties.
 _NAME_SUBSTRING_BONUS = 5.0
@@ -90,7 +90,7 @@ _SENTENCE_END = re.compile(
 )
 # A result carries each match's full parameter schema, so a weak match costs
 # tokens for nothing. Measured on the real catalog: without these, a search
-# for "run python script" also returned add_pptx_hyperlink and DeleteFile.
+# for "run python script" also returned AddLink and DeleteFile.
 # Matches under this share of the best match's score, or under the floor,
 # are left out.
 _MIN_SHARE_OF_BEST = 0.4
@@ -144,7 +144,7 @@ def _build_entry(tool: Callable[..., Any] | BaseTool) -> _ToolEntry:
 
 def _score(entry: _ToolEntry, query_tokens: Sequence[str], query_lower: str) -> float:
     # Presence, not counts: a long description that repeats "pptx" or
-    # "cells" ten times isn't ten times more relevant, and counting ranked edit_pptx_xml
+    # "cells" ten times isn't ten times more relevant, and counting ranked EditSlideXml
     # above recalc_xlsx (RecalculateSpreadsheet's old id) for "edit xlsx cells format".
     score = 0.0
     if query_lower and query_lower in entry.name.lower():
@@ -156,7 +156,7 @@ def _score(entry: _ToolEntry, query_tokens: Sequence[str], query_lower: str) -> 
         score += _NAME_TOKEN_WEIGHT * named
         score += _DESCRIPTION_TOKEN_WEIGHT * (token in entry.description_tokens)
     # Among names that hold the same words of the query, the one that is little else comes
-    # first: "powerpoint" is write_pptx before add_pptx_shape_effect.
+    # first: "powerpoint" is WritePresentation before AddShapeEffect.
     return score + (min(1.0, in_name / len(entry.name_tokens)) if in_name else 0.0)
 
 

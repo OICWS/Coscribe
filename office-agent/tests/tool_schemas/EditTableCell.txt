@@ -1,0 +1,6 @@
+EditTableCell
+found through search_tools
+WRITE_LOCAL | documents
+parameters: col:integer, path:string, row:integer, shape_index:string, slide:integer, text:string
+parameter schema: 669 chars, sha256 7a6fd0aa60
+description: 483 chars, sha256 1330982c0d

@@ -1,4 +1,4 @@
-"""`edit_pptx_text(find=..., replace=...)`: a phrase replaced in any shape (group members, table
+"""`EditSlideText(find=..., replace=...)`: a phrase replaced in any shape (group members, table
 cells, placeholders) on one slide or all, each character that stays keeping its run's format."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ def _no_libreoffice(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _edit(root: Path, **kwargs: Any) -> dict[str, Any]:
     tools = {tool.__name__: tool for tool in build_presentation_tools(root)}  # type: ignore[attr-defined]
-    return tools["edit_pptx_text"](path="deck.pptx", **kwargs)  # type: ignore[no-any-return]
+    return tools["EditSlideText"](path="deck.pptx", **kwargs)  # type: ignore[no-any-return]
 
 
 def _deck(root: Path) -> None:
@@ -142,7 +142,7 @@ def test_a_phrase_never_matches_across_a_line_break(tmp_path: Path) -> None:
 def test_a_phrase_that_is_not_there_says_how_to_look(tmp_path: Path) -> None:
     _deck(tmp_path)
 
-    with pytest.raises(ValueError, match="'499' is not on any slide. read_pptx"):
+    with pytest.raises(ValueError, match="'499' is not on any slide. ReadPresentation"):
         _edit(tmp_path, slide=0, find="499", replace="1")
 
 

@@ -1,6 +1,6 @@
 ---
 name: PPTX Pages
-description: How to build a new PowerPoint deck as one SVG page per slide with build_pptx_from_pages -- the workflow, the page language, layout and colour choices, a deck on the user's own template, redrawing a picture as an editable slide, and how to edit a deck built this way. Load before writing any new deck or redrawing a picture as slides.
+description: How to build a new PowerPoint deck as one SVG page per slide with BuildPresentation -- the workflow, the page language, layout and colour choices, a deck on the user's own template, redrawing a picture as an editable slide, and how to edit a deck built this way. Load before writing any new deck or redrawing a picture as slides.
 ---
 A deck built this way is a folder of SVG pages, one per slide, compiled into a .pptx whose shapes
 and text stay editable in PowerPoint. The pages are the deck's source: to change the deck later,
@@ -29,14 +29,14 @@ references (MIT licence, copyright Hugo He).
    Speaker notes for a talk deck, or when the user asks for them (讲稿, 演讲者备注): what the
    presenter says on that page, in its `<desc id="notes">`, a few sentences, not the slide's text
    again.
-5. **Build once**: build_pptx_from_pages(pages_dir, path, sources=[the material's files]). Fix
+5. **Build once**: BuildPresentation(pages_dir, path, sources=[the material's files]). Fix
    every error it reports by editing the named page, then build again; at most two repair rounds.
    Fix the warnings that are real (an invented number, faint body text) in the same edits; do not
    rebuild for a warning you decide to keep (an axis tick, a watermark).
-6. **Look once**: when the build has no errors, render_pptx_preview(path) once and change only
+6. **Look once**: when the build has no errors, PreviewSlides(path) once and change only
    what is clearly wrong, with one more build at most.
 
-To redesign a deck the user made ("美化", a rough draft to make presentable): read_pptx gives
+To redesign a deck the user made ("美化", a rough draft to make presentable): ReadPresentation gives
 every slide's text, tables, chart data and pictures; keep all of it, the pictures saved as above,
 pass the old deck in `sources` so the number check holds the new pages to it, and write the new
 deck under a new name.
@@ -193,7 +193,7 @@ The style files and methods are ppt-master's (MIT licence, copyright Hugo He; `N
 
 When the user names their template (a .pptx or .potx), the deck is built on it:
 
-1. build_pptx_from_pages(pages_dir, path, template="公司模板.pptx") with the pages folder still
+1. BuildPresentation(pages_dir, path, template="公司模板.pptx") with the pages folder still
    empty returns the template's `viewBox`, theme `colours` and `fonts`, its `layouts`, and each
    `example_slides` entry's layout, `background` and `decoration` (bands, panels, pictures with
    their box and fill).
@@ -214,14 +214,14 @@ When the user wants their template's slides themselves changed ("改模板里的
 pick the way by how much changes:
 
 - **A little** (the slides stay; words, numbers, a table's cells, a picture, a chart added):
-  CopyFile the template to the new deck's name and edit the copy: read_pptx for what each slide
-  holds, duplicate_pptx_slide / delete_pptx_slide / reorder_pptx_slide for the slides you need,
-  edit_pptx_text, edit_pptx_table_cell, replace_pptx_image, add_pptx_chart. These tools add no
+  CopyFile the template to the new deck's name and edit the copy: ReadPresentation for what each slide
+  holds, DuplicateSlide / DeleteSlide / MoveSlide for the slides you need,
+  EditSlideText, EditTableCell, ReplaceImage, AddSlideChart. These tools add no
   new table, and a table's rows stay as many as the template has.
 - **A lot** (new slides, a new table, another structure): build pages on the template as above,
   each page starting from the template slide whose look it keeps (`data-template-slide`), with
   native tables and charts ("Charts and tables" below) and your own text. Put the template
-  slide's useful content (its words, its table's rows) into the page yourself; read_pptx gives it.
+  slide's useful content (its words, its table's rows) into the page yourself; ReadPresentation gives it.
 
 Never tell the user something cannot be done on their template before checking both ways.
 
@@ -333,7 +333,7 @@ a plain area of its own: never on top of the drawing's busy part.
 
 A photograph earns its place when the content is a real place, product, team or event; otherwise
 draw (above) or let the page's figures carry it. The user's own pictures come first: those in the
-material, in the workspace, or inside a deck they gave you (read_pptx lists them; save each into
+material, in the workspace, or inside a deck they gave you (ReadPresentation lists them; save each into
 the pages folder with run_python_script: a python-pptx picture's `image.blob`, `image.ext`). Without them, and only when the
 deck's style is built on photographs, search_licensed_images (an English query, orientation
 "landscape") returns openly licensed images; download_image the chosen one into the pages folder.

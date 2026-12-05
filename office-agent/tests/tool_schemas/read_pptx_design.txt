@@ -1,6 +1,0 @@
-read_pptx_design
-found through search_tools
-READ | documents
-parameters: path:string
-parameter schema: 147 chars, sha256 30a45558a2
-description: 701 chars, sha256 b98ba9ddd3

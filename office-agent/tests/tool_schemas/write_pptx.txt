@@ -1,6 +1,0 @@
-write_pptx
-found through search_tools
-WRITE_LOCAL | documents
-parameters: content:string, overwrite?:boolean, path:string, template_path?:string, theme?:string
-parameter schema: 715 chars, sha256 d6f4e75a2e
-description: 3391 chars, sha256 015bbf93ef

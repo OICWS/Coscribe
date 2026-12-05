@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 OFFICE_TIMEOUT = 60.0
 
 
-# add_pptx_shape's own curated subset of python-pptx's ~180-member
+# AddShape's own curated subset of python-pptx's ~180-member
 # MSO_SHAPE enum (every name below verified against the real installed
 # enum, not guessed) -- basic shapes, arrows, flowchart nodes, and
 # callouts, the same categories hugohe3/ppt-master's own feature list
@@ -29,7 +29,7 @@ OFFICE_TIMEOUT = 60.0
 # 1-4 with every border/accent-bar permutation, the 10/12/16/24/32-point
 # star sizes, seal/ribbon banners, etc.) -- a smaller, well-named set a
 # model can pick from by name alone beats exposing the full enum, the
-# same reasoning add_pptx_icon's own curated Lucide subset already uses.
+# same reasoning AddIcon's own curated Lucide subset already uses.
 SHAPE_TYPES = frozenset(
     {
         # Basic
@@ -90,7 +90,7 @@ SHAPE_TYPES = frozenset(
 )
 
 
-# add_pptx_hyperlink's scope: external URLs via python-pptx's own public
+# AddLink's scope: external URLs via python-pptx's own public
 # Hyperlink API (Shape.click_action.hyperlink/Run.hyperlink), plus
 # internal "jump to another slide" links via a *different* public
 # python-pptx API this file previously missed: ActionSetting.target_slide
@@ -101,7 +101,7 @@ SHAPE_TYPES = frozenset(
 # attribute pair hugohe3/ppt-master's own `hyperlink_contract.py` names
 # (`SLIDE_REL_TYPE` = the real "…/relationships/slide" type, `action =
 # "ppaction://hlinksldjump"`) -- no hand-rolled XML needed at all, unlike
-# set_pptx_transition/add_pptx_animation/add_pptx_audio, since python-
+# SetTransition/AddAnimation/AddAudio, since python-
 # pptx's own maintainers had already wired this up (its `action` property
 # even already recognizes `PP_ACTION.NAMED_SLIDE` on the *read* side; only
 # the write-side setter had gone unnoticed here). The `"#slide-N"` url
@@ -115,12 +115,12 @@ SLIDE_TARGET_RE = re.compile(r"^#slide-([1-9][0-9]*)$")
 
 def validate_hyperlink_url(url: str) -> None:
     if not url.strip():
-        raise ValueError("add_pptx_hyperlink: url must not be empty.")
+        raise ValueError("AddLink: url must not be empty.")
     if SLIDE_TARGET_RE.match(url):
         return
     if not url.startswith(HYPERLINK_SCHEMES):
         raise ValueError(
-            f"add_pptx_hyperlink: url {url!r} must start with one of "
+            f"AddLink: url {url!r} must start with one of "
             f'{", ".join(HYPERLINK_SCHEMES)}, or be "#slide-N" to jump to slide N -- '
             "got a scheme-less or unsupported value."
         )
@@ -138,20 +138,20 @@ def resolve_slide_jump_target(prs: PresentationType, slide: int, url: str) -> An
     slide_count = len(prs.slides)
     if not 1 <= target_number <= slide_count:
         raise ValueError(
-            f"add_pptx_hyperlink: slide target {url!r} on slide {slide} is out of range "
+            f"AddLink: slide target {url!r} on slide {slide} is out of range "
             f"-- deck has {slide_count} slides."
         )
     return prs.slides[target_number - 1]
 
 
-# check_pptx_delivery's own curated cross-platform-safe font list -- real,
+# CheckPresentation's own curated cross-platform-safe font list -- real,
 # hard-won knowledge (which font *names* ship pre-installed on real
 # Windows/Mac machines across scripts, not guessable from first
 # principles), retyped and credited from hugohe3/ppt-master's
 # `svg_to_pptx/drawingml/utils.py`'s own `PPT_SAFE_FONTS` (commit
 # `6e3ce9c5a3b994a0e223a14a0f7edd42fd0b9f5`) -- the same "external
-# knowledge, retyped and credited" ceremony level `add_pptx_shape`'s own
-# curated `MSO_SHAPE` subset and `set_pptx_transition`'s retyped registry
+# knowledge, retyped and credited" ceremony level `AddShape`'s own
+# curated `MSO_SHAPE` subset and `SetTransition`'s retyped registry
 # already use, not vendored as a whole file (it's one flat set of
 # lowercase strings, nothing to meaningfully diff against upstream).
 # Lowercase, matching how it's compared (case-insensitively) below.
@@ -243,7 +243,7 @@ DELIVERY_MEDIA_ADVISORY_BYTES = 20_000_000
 
 
 def analyze_pptx_delivery(file_path: Path) -> dict[str, Any]:
-    """The python-pptx-dependent half of check_pptx_delivery -- hidden
+    """The python-pptx-dependent half of CheckPresentation -- hidden
     slides, font usage, and per-slide motion (transitions/animations/
     audio) -- split out from the raw-zip-level half so a file broken
     enough that python-pptx can't fully walk it (python-pptx parses
@@ -337,7 +337,7 @@ def render_to_pdf(pptx_path: Path) -> Path | None:
 
 
 def resolve_xml_qname(name: str) -> str:
-    """Resolve an attribute/tag name for edit_pptx_xml's `set_attributes` --
+    """Resolve an attribute/tag name for EditSlideXml's `set_attributes` --
     "prefix:local" using a prefix from `GENERIC_XML_NSMAP` becomes real
     Clark notation ("{uri}local"), lxml's own internal representation, so
     `element.set(...)` writes it into the right namespace. A plain
@@ -352,7 +352,7 @@ def resolve_xml_qname(name: str) -> str:
 
 
 def parse_set_attributes(raw: str | None) -> dict[str, str]:
-    """Parse edit_pptx_xml's own `set_attributes` -- one `name=value` pair
+    """Parse EditSlideXml's own `set_attributes` -- one `name=value` pair
     per line, not a `dict[str, str]` parameter -- **found the hard way**
     (see MultiEdit's own identical note): this codebase's tool
     schemas have to stay Gemini-compatible, and aisuite's own schema
@@ -392,23 +392,23 @@ def get_shape_at_index(target_slide: Any, slide_number: int, shape_index: int | 
 
 
 def get_table_shape(target_slide: Any, slide_number: int, shape_index: int | str) -> Any:
-    """Shared bounds-and-kind validation for edit_pptx_table_cell/
-    merge_pptx_table_cells -- raises a clear, actionable error (naming
-    list_pptx_shapes) rather than an opaque AttributeError if shape_index
+    """Shared bounds-and-kind validation for EditTableCell/
+    MergeTableCells -- raises a clear, actionable error (naming
+    ListShapes) rather than an opaque AttributeError if shape_index
     is out of range or doesn't point at a table."""
     shape = get_shape_at_index(target_slide, slide_number, shape_index)
     if not shape.has_table:
         raise ValueError(
             f"Shape {shape_index} on slide {slide_number} ({shape.shape_type}) isn't a "
-            f"table -- call list_pptx_shapes first to find the right shape_index "
+            f"table -- call ListShapes first to find the right shape_index "
             f"(table shapes have is_table: true)."
         )
     return shape
 
 
 def get_picture_shape(target_slide: Any, slide_number: int, shape_index: int | str) -> Any:
-    """Shared bounds-and-kind validation for replace_pptx_image/
-    recolor_pptx_icon/crop_pptx_image -- raises a clear, actionable
+    """Shared bounds-and-kind validation for ReplaceImage/
+    RecolorIcon/CropImage -- raises a clear, actionable
     error if shape_index doesn't point at a picture (a `<p:pic>` shape,
     python-pptx's `MSO_SHAPE_TYPE.PICTURE`)."""
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -417,12 +417,12 @@ def get_picture_shape(target_slide: Any, slide_number: int, shape_index: int | s
     if shape.shape_type != MSO_SHAPE_TYPE.PICTURE:
         raise ValueError(
             f"Shape {shape_index} on slide {slide_number} ({shape.shape_type}) isn't a "
-            f"picture -- call list_pptx_shapes first to find the right shape_index."
+            f"picture -- call ListShapes first to find the right shape_index."
         )
     return shape
 
 
-# add_pptx_icon's bundled icon set: a curated ~50-icon subset of Lucide
+# AddIcon's bundled icon set: a curated ~50-icon subset of Lucide
 # (https://lucide.dev, ISC license -- see builtin_icons/lucide/LICENSE),
 # rasterized to black-on-transparent PNG at build time by
 # scripts/build_pptx_icons.py (not fetched or rendered at runtime -- no
@@ -443,10 +443,10 @@ def recolor_image(image: Any, color_hex: str) -> Any:
     any RGBA-convertible image with meaningful transparency, not just a
     bundled icon, since only the alpha channel (the silhouette shape)
     is read, never the source's existing color. This is what makes
-    recolor_pptx_icon possible: an icon already placed on a slide can
+    RecolorIcon possible: an icon already placed on a slide can
     be recolored starting from its own current pixels, without needing
     to know which bundled icon name it originally was (or whether it
-    came from add_pptx_icon at all)."""
+    came from AddIcon at all)."""
     from PIL import Image
 
     red, green, blue = (int(color_hex[i : i + 2], 16) for i in (0, 2, 4))
@@ -467,11 +467,11 @@ def recolor_icon(icon_path: Path, color_hex: str) -> Any:
     return recolor_image(Image.open(icon_path), color_hex)
 
 
-# Prefix -> namespace-URI map for read_pptx_xml/edit_pptx_xml's own `xpath`
+# Prefix -> namespace-URI map for ReadSlideXml/EditSlideXml's own `xpath`
 # and `set_attributes` arguments -- lets the model write real, readable
 # XPath ("//dgm:t[.='Plan']") instead of lxml's Clark notation
 # ("//{http://schemas.../diagram}t"). Reuses this file's own existing
-# namespace constants (the exact ones set_pptx_transition/add_pptx_formula
+# namespace constants (the exact ones SetTransition/AddFormula
 # already write) rather than re-declaring them, so there's exactly one
 # source of truth for each URI.
 GENERIC_XML_NSMAP = {

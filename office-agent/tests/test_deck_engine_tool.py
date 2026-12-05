@@ -1,4 +1,4 @@
-"""`build_pptx_from_pages`, the deck engine's tool, and the instructions that send new decks to it.
+"""`BuildPresentation`, the deck engine's tool, and the instructions that send new decks to it.
 
 The tool's description is the page contract the model writes to, so a page using everything it
 allows must compile without an error; the rest pins the tool's path rules and its refusal.
@@ -101,7 +101,7 @@ def test_an_element_id_names_its_shape_for_the_edit_tools(tmp_path: Path) -> Non
         '<text id="price" x="64" y="300" font-size="40">399 元</text></svg>',
     )
     _tool(tmp_path)("deck-pages", "deck.pptx")
-    edit = {t.__name__: t for t in build_presentation_tools(tmp_path)}["edit_pptx_shape"]  # type: ignore[attr-defined]
+    edit = {t.__name__: t for t in build_presentation_tools(tmp_path)}["EditShape"]  # type: ignore[attr-defined]
 
     edit(path="deck.pptx", slide=1, shape_index="price", text_color="C2410C")
 
@@ -213,7 +213,7 @@ def test_a_deck_changed_after_its_build_is_refused_with_the_way_out(tmp_path: Pa
 
 
 def test_the_instructions_send_new_decks_to_the_skill_and_the_tool_that_exist() -> None:
-    (skill,) = [s for s in load_builtin_skills() if "build_pptx_from_pages" in s.description]
+    (skill,) = [s for s in load_builtin_skills() if "BuildPresentation" in s.description]
 
     assert f'load_skill("{skill.name}")' in NEW_DECK_INSTRUCTIONS
     assert build_engine_tools(Path("."))[0].__name__ in NEW_DECK_INSTRUCTIONS
@@ -221,7 +221,7 @@ def test_the_instructions_send_new_decks_to_the_skill_and_the_tool_that_exist() 
 
 def test_a_picture_to_redraw_goes_to_the_pages_skill_and_not_to_a_script() -> None:
     # A run drew a flowchart picture with a python-pptx script, unmeasured and with no pages.
-    (skill,) = [s for s in load_builtin_skills() if "build_pptx_from_pages" in s.description]
+    (skill,) = [s for s in load_builtin_skills() if "BuildPresentation" in s.description]
     route = NEW_DECK_INSTRUCTIONS.split("load_skill")[0]
 
     assert "picture" in route and "editable slide" in route

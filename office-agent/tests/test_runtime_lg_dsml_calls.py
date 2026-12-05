@@ -13,13 +13,13 @@ _DSML = "｜DSML｜"
 
 
 def test_a_use_tool_call_with_its_arguments_inside_the_name_is_split_back() -> None:
-    name = f'render_pptx_preview">\n<{_DSML} parameter name="arguments" string="false">'
+    name = f'PreviewSlides">\n<{_DSML} parameter name="arguments" string="false">'
     name += '{"max_slides": 17, "path": "海岚清齿声波护理品牌汇报.pptx"}'
 
     fixed = repaired_call("use_tool", {"name": name})
 
     assert fixed == {
-        "name": "render_pptx_preview",
+        "name": "PreviewSlides",
         "arguments": {"max_slides": 17, "path": "海岚清齿声波护理品牌汇报.pptx"},
     }
 

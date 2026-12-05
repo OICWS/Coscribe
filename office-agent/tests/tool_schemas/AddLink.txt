@@ -1,0 +1,6 @@
+AddLink
+found through search_tools
+WRITE_LOCAL | documents
+parameters: path:string, shape_index:string, slide:integer, text?:string|null, url:string
+parameter schema: 689 chars, sha256 6ed1b8e9c3
+description: 1332 chars, sha256 84cbbfa9f3

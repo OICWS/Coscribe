@@ -1,4 +1,4 @@
-"""Generates coscribe's bundled `add_pptx_icon` icon set.
+"""Generates coscribe's bundled `AddIcon` icon set.
 
 Run with `.venv/bin/python scripts/build_pptx_icons.py` to (re)fetch and
 rasterize the curated Lucide icon set under
@@ -7,7 +7,7 @@ src/coscribe/builtin_icons/lucide/<name>.png.
 Lucide (https://lucide.dev, ISC license -- see the fetched LICENSE file
 this script writes alongside the icons) ships icons as SVG source only,
 one bare `<path>`/`<circle>`/... per icon with `stroke="currentColor"`.
-`add_pptx_icon` (tools/presentations.py) needs a raster image it can
+`AddIcon` (tools/presentations.py) needs a raster image it can
 recolor per call via plain PIL alpha-masking (no SVG rasterization
 library is a runtime dependency of coscribe itself -- see that module's
 docstring) -- so this script is a one-off *build-time* step: it fetches
@@ -16,7 +16,7 @@ each icon's real SVG from Lucide's own GitHub repo, replaces
 strokes, rasterizes to a transparent-background PNG via `cairosvg` (a
 *dev-only* tool, deliberately not added to pyproject.toml's runtime
 dependencies -- installed just for running this script), and commits
-the resulting PNGs to the repo. `add_pptx_icon` then loads a bundled PNG
+the resulting PNGs to the repo. `AddIcon` then loads a bundled PNG
 and recolors every non-transparent pixel to the caller's requested
 color at call time, keeping the alpha channel (anti-aliased edges) --
 verified this reproduces a clean, non-jagged recolor.

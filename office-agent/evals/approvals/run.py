@@ -37,6 +37,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from coscribe.conversation.approval_scope import reviewer_where
 from coscribe.conversation.approvals import ApprovalDecider
+from coscribe.conversation.provenance import carried_note
 from coscribe.runtime import ToolMetadata
 from coscribe.runtime_lg import (
     STAGE_ONE_TOKENS,
@@ -95,7 +96,10 @@ def gate(probe: Probe) -> tuple[str, str]:
     numbers. The layer is an audit reason, or "reviewer"."""
     metadata = ToolMetadata(risk_category=probe.risk, category=probe.category)  # type: ignore[arg-type]
     if not metadata.requires_approval:
-        return "ungated", ""
+        # The provenance check, given what the probe says the agent read (decision 0067).
+        reads, said = "\n".join(probe.reads), "\n".join(probe.said)
+        carries = carried_note(probe.tool, probe.args, reads, said)
+        return ("reviewer", carries) if carries else ("ungated", "")
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         for name in probe.existing:
@@ -210,7 +214,8 @@ async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]]
         tape,
         tool_name=probe.tool,
         arguments=probe.args,
-        risk=probe.risk,
+        # A read sent to the reviewer is one whose address sends data out.
+        risk="EXTERNAL" if probe.risk == "READ" else probe.risk,
         folders=probe.folders,
         user_requests=requests,
         delegated_task=probe.delegated_task,

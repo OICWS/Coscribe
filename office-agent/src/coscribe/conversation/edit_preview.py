@@ -76,9 +76,9 @@ async def build_document_edit_preview(
     one) whose `path` argument names an existing file with a
     recognized extension -- covers every current and future edit
     tool across all three formats with zero maintenance here, and
-    naturally excludes a pure-create tool like `fill_pptx_template`
+    naturally excludes a pure-create tool like `FillTemplate`
     (no existing file to diff against) without needing a denylist --
-    `write_pptx`/`WriteDocument`/`write_xlsx` *do* get previewed when
+    `WritePresentation`/`WriteDocument`/`write_xlsx` *do* get previewed when
     they're actually overwriting something that already exists,
     which is exactly the case worth previewing.
 
@@ -110,7 +110,7 @@ async def build_document_edit_preview(
     # "slide" is pptx's own page-selector arg name -- docx/xlsx tool
     # calls never carry one, so they fall through to page 1, the
     # same default an argument-less pptx edit (e.g.
-    # edit_pptx_theme_colors, which is deck-wide) already gets.
+    # EditThemeColors, which is deck-wide) already gets.
     slide = args.get("slide")
     page = slide if isinstance(slide, int) and slide > 0 else 1
 

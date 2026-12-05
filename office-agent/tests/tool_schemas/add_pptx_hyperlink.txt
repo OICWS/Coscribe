@@ -1,6 +1,0 @@
-add_pptx_hyperlink
-found through search_tools
-WRITE_LOCAL | documents
-parameters: path:string, shape_index:string, slide:integer, text?:string|null, url:string
-parameter schema: 695 chars, sha256 27721316da
-description: 1338 chars, sha256 72854fd3e5

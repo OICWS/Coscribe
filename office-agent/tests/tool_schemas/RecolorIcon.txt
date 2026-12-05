@@ -1,0 +1,6 @@
+RecolorIcon
+found through search_tools
+WRITE_LOCAL | documents
+parameters: color:string, path:string, shape_index:string, slide:integer
+parameter schema: 448 chars, sha256 4039ae6cb3
+description: 863 chars, sha256 a985ad0bdd

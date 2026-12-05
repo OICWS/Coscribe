@@ -169,7 +169,7 @@ def test_check_low_contrast_skips_what_it_cannot_resolve(tmp_path: Path) -> None
 def test_check_low_contrast_resolves_background_from_the_slide_when_shape_has_no_fill(
     tmp_path: Path,
 ) -> None:
-    """A plain textbox (the common case -- write_pptx never fills its own
+    """A plain textbox (the common case -- WritePresentation never fills its own
     text boxes) has to fall back to the slide's own background color, not
     just skip because the shape itself has no fill."""
     from pptx import Presentation
@@ -214,7 +214,7 @@ def test_check_text_overlaps_flags_text_overlapping_a_chart(tmp_path: Path) -> N
     not a text-frame shape, so it was invisible to the text-vs-text-only
     scan even when its own rendered content (axis labels, a chart title)
     visually collided with a nearby placeholder's text -- confirmed via
-    add_pptx_chart's own old fixed-position default landing directly on
+    AddSlideChart's own old fixed-position default landing directly on
     top of a slide's body text."""
     from pptx import Presentation
     from pptx.chart.data import CategoryChartData

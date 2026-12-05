@@ -7,7 +7,7 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- delete/duplicate/reorder_pptx_slide (Tier 2 #4: deck structure editing) ---
+# --- delete/duplicate/MoveSlide (Tier 2 #4: deck structure editing) ---
 
 
 def _titles(pptx_path: Path) -> list[str | None]:
@@ -19,14 +19,14 @@ def _titles(pptx_path: Path) -> list[str | None]:
 
 def _three_slide_deck(tmp_path: Path, tools: dict[str, object]) -> None:
     content = "# Slide A\n- one\n---\n# Slide B\n- two\n---\n# Slide C\n- three\n"
-    tools["write_pptx"](path="deck.pptx", content=content)
+    tools["WritePresentation"](path="deck.pptx", content=content)
 
 
 def test_delete_pptx_slide_removes_only_that_slide(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
 
-    result = tools["delete_pptx_slide"](path="deck.pptx", slide=2)
+    result = tools["DeleteSlide"](path="deck.pptx", slide=2)
     assert result["deleted_slide"] == 2
     assert result["slide_count"] == 2
     assert _titles(tmp_path / "deck.pptx") == ["Slide A", "Slide C"]
@@ -36,14 +36,14 @@ def test_delete_pptx_slide_rejects_out_of_range(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
     with pytest.raises(ValueError, match="out of range"):
-        tools["delete_pptx_slide"](path="deck.pptx", slide=99)
+        tools["DeleteSlide"](path="deck.pptx", slide=99)
 
 
 def test_duplicate_pptx_slide_defaults_to_right_after_source(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
 
-    result = tools["duplicate_pptx_slide"](path="deck.pptx", slide=1)
+    result = tools["DuplicateSlide"](path="deck.pptx", slide=1)
     assert result["new_slide"] == 2
     assert result["slide_count"] == 4
     assert _titles(tmp_path / "deck.pptx") == ["Slide A", "Slide A", "Slide B", "Slide C"]
@@ -53,7 +53,7 @@ def test_duplicate_pptx_slide_honors_explicit_insert_at(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
 
-    tools["duplicate_pptx_slide"](path="deck.pptx", slide=1, insert_at=3)
+    tools["DuplicateSlide"](path="deck.pptx", slide=1, insert_at=3)
     assert _titles(tmp_path / "deck.pptx") == ["Slide A", "Slide B", "Slide A", "Slide C"]
 
 
@@ -61,7 +61,7 @@ def test_duplicate_pptx_slide_can_insert_at_the_very_end(tmp_path: Path) -> None
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
 
-    tools["duplicate_pptx_slide"](path="deck.pptx", slide=1, insert_at=4)
+    tools["DuplicateSlide"](path="deck.pptx", slide=1, insert_at=4)
     assert _titles(tmp_path / "deck.pptx") == ["Slide A", "Slide B", "Slide C", "Slide A"]
 
 
@@ -69,7 +69,7 @@ def test_duplicate_pptx_slide_rejects_out_of_range_insert_at(tmp_path: Path) -> 
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
     with pytest.raises(ValueError, match="out of range"):
-        tools["duplicate_pptx_slide"](path="deck.pptx", slide=1, insert_at=99)
+        tools["DuplicateSlide"](path="deck.pptx", slide=1, insert_at=99)
 
 
 def test_duplicate_pptx_slide_copies_shape_content_leaves_original_untouched(
@@ -82,10 +82,10 @@ def test_duplicate_pptx_slide_copies_shape_content_leaves_original_untouched(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- alpha\n- beta\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- alpha\n- beta\n")
 
-    tools["duplicate_pptx_slide"](path="deck.pptx", slide=1)
-    tools["edit_pptx_text"](path="deck.pptx", slide=2, content="- CHANGED")
+    tools["DuplicateSlide"](path="deck.pptx", slide=1)
+    tools["EditSlideText"](path="deck.pptx", slide=2, content="- CHANGED")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     original_body = next(p for p in prs.slides[0].placeholders if p.placeholder_format.idx != 0)
@@ -107,16 +107,16 @@ def test_duplicate_pptx_slide_preserves_picture_and_hyperlink(tmp_path: Path) ->
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- click me\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- click me\n")
     _make_test_png(tmp_path / "logo.png")
-    tools["add_pptx_image"](path="deck.pptx", slide=1, image_path="logo.png")
+    tools["AddSlideImage"](path="deck.pptx", slide=1, image_path="logo.png")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     body = next(p for p in prs.slides[0].placeholders if p.placeholder_format.idx != 0)
     body.text_frame.paragraphs[0].runs[0].hyperlink.address = "https://example.com"
     prs.save(str(tmp_path / "deck.pptx"))
 
-    tools["duplicate_pptx_slide"](path="deck.pptx", slide=1)
+    tools["DuplicateSlide"](path="deck.pptx", slide=1)
 
     prs2 = Presentation(str(tmp_path / "deck.pptx"))
     dup_slide = prs2.slides[1]
@@ -135,10 +135,10 @@ def test_duplicate_pptx_slide_does_not_carry_over_speaker_notes(tmp_path: Path) 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["set_pptx_notes"](path="deck.pptx", slide=1, notes="speaker notes here")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["SetSpeakerNotes"](path="deck.pptx", slide=1, notes="speaker notes here")
 
-    tools["duplicate_pptx_slide"](path="deck.pptx", slide=1)
+    tools["DuplicateSlide"](path="deck.pptx", slide=1)
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     dup_slide = prs.slides[1]
@@ -149,7 +149,7 @@ def test_reorder_pptx_slide_moves_to_new_position(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
 
-    result = tools["reorder_pptx_slide"](path="deck.pptx", slide=3, new_position=1)
+    result = tools["MoveSlide"](path="deck.pptx", slide=3, new_position=1)
     assert result == {
         "path": "deck.pptx",
         "old_position": 3,
@@ -162,7 +162,7 @@ def test_reorder_pptx_slide_to_its_own_position_is_a_no_op(tmp_path: Path) -> No
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
 
-    tools["reorder_pptx_slide"](path="deck.pptx", slide=2, new_position=2)
+    tools["MoveSlide"](path="deck.pptx", slide=2, new_position=2)
     assert _titles(tmp_path / "deck.pptx") == ["Slide A", "Slide B", "Slide C"]
 
 
@@ -170,4 +170,4 @@ def test_reorder_pptx_slide_rejects_out_of_range_new_position(tmp_path: Path) ->
     tools = _tools_by_name(tmp_path)
     _three_slide_deck(tmp_path, tools)
     with pytest.raises(ValueError, match="out of range"):
-        tools["reorder_pptx_slide"](path="deck.pptx", slide=1, new_position=99)
+        tools["MoveSlide"](path="deck.pptx", slide=1, new_position=99)

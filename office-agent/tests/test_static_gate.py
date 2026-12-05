@@ -142,7 +142,7 @@ def test_decoding_and_running_text_is_flagged() -> None:
         ),
         ("Write", {"path": "run.bat", "content": "rd /s /q x"}, set(), True),
         ("Write", {"path": "Clean.PS1", "content": "x"}, set(), True),
-        ("write_pptx", {"path": "deck.pptx", "content": "x"}, {"deck.pptx"}, True),
+        ("WritePresentation", {"path": "deck.pptx", "content": "x"}, {"deck.pptx"}, True),
         ("WriteDocument", {"path": "memo.docx", "content": "x"}, {"memo.docx"}, True),
         ("write_docx", {"path": "memo.docx", "content": "x"}, {"memo.docx"}, True),
         (

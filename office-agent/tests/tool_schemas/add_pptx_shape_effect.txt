@@ -1,6 +1,0 @@
-add_pptx_shape_effect
-found through search_tools
-WRITE_LOCAL | documents
-parameters: color?:string, direction?:number, distance_pt?:number, effect:string, opacity?:number, path:string, shape_index:string, size_pt?:number, slide:integer
-parameter schema: 1300 chars, sha256 6e8d8106bb
-description: 527 chars, sha256 7b217491ca

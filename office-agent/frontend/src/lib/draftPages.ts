@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import { looksOnly } from "./fileMentions";
+import { originalToolId } from "./toolLabels";
 
 interface Call {
   toolName: string;
@@ -22,7 +23,7 @@ const folderOf = (path: string) => path.replace(/[^\\/]*$/, "");
 export function draftPages(entries: (Call | { kind: string })[], deck: string): DraftPage[] {
   const normalize = (path: string) => path.replaceAll("\\", "/").replace(/^\.\//, "");
   const build = [...entries].reverse().find((call) => "toolName" in call
-    && call.toolName === "build_pptx_from_pages"
+    && originalToolId(call.toolName) === "build_pptx_from_pages"
     && typeof call.arguments.path === "string" && normalize(call.arguments.path) === normalize(deck));
   if (!build || !("toolName" in build) || build.result !== undefined
       || (build.status && build.status !== "approved") || typeof build.arguments.pages_dir !== "string") return [];

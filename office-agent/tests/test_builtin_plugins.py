@@ -18,7 +18,7 @@ from coscribe.runtime import empty_hooks_config, get_tool_metadata
 
 from .web.helpers import FakeToolCallingChatModel
 
-PAGES_TOOL = "build_pptx_from_pages"
+PAGES_TOOL = "BuildPresentation"
 
 
 class _ContextWindow:
@@ -78,7 +78,7 @@ def test_pptx_pages_off_holds_its_tool_and_nothing_else() -> None:
     assert held_plugin_tools({"Word Documents"}) == {PAGES_TOOL: "pptx-pages"}
     assert held_plugin_tools({"PPTX Pages"}) == {}
     assert "Settings › Plugins" in (plugin_refusal(PAGES_TOOL, set()) or "")
-    assert plugin_refusal("write_pptx", set()) is None
+    assert plugin_refusal("WritePresentation", set()) is None
 
 
 def test_off_its_tool_is_not_found_and_refuses_with_the_same_schema(

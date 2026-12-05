@@ -1,7 +1,7 @@
 """Structural OOXML schema validation for this package's own hand-written
-XML -- originally just `presentations.py`'s (`set_pptx_transition`,
-`add_pptx_animation`, `edit_pptx_theme_colors`, the theme-blob edits inside
-`write_pptx`/`fill_pptx_template`), now also `office/docx/`'s `WriteDocument`
+XML -- originally just `presentations.py`'s (`SetTransition`,
+`AddAnimation`, `EditThemeColors`, the theme-blob edits inside
+`WritePresentation`/`FillTemplate`), now also `office/docx/`'s `WriteDocument`
 via `assert_wml_valid`. Those are places this package writes OOXML
 python-pptx/python-docx has no public API for, or edits a whole document
 tree by hand; this is the safety net a schema-conformant library call
@@ -24,7 +24,7 @@ which the ECMA-376 sequence requires the other way around).
 Every call site runs this *before* the mutated element is serialized back
 into the file being written -- `assert_ooxml_valid`/`assert_wml_valid`
 raising here means the user's file was never touched, the same guarantee
-`add_pptx_animation`'s own `verify_animation_readback` (`office/pptx/animation.py`) already
+`AddAnimation`'s own `verify_animation_readback` (`office/pptx/animation.py`) already
 makes for its own narrower, application-level check. This is a stronger, general
 check on top of that one, not a replacement for it: readback confirms
 *the specific animation we meant to add is there*; schema validation

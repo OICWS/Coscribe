@@ -15,9 +15,9 @@ from .helpers import (
 
 def test_write_pptx_then_read_pptx_round_trips_title_and_bullets(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# My Title\n- first\n- second")
+    tools["WritePresentation"](path="deck.pptx", content="# My Title\n- first\n- second")
 
-    text = tools["read_pptx"](path="deck.pptx")
+    text = tools["ReadPresentation"](path="deck.pptx")
 
     assert "## My Title" in text
     assert "- first" in text
@@ -27,21 +27,21 @@ def test_write_pptx_then_read_pptx_round_trips_title_and_bullets(tmp_path: Path)
 def test_pptx_edits_to_the_same_file_concurrently_do_not_corrupt_it(tmp_path: Path) -> None:
     """Same fix, same reasoning as spreadsheets_tool's identical
     concurrency regression test: any tool here that loads an existing
-    .pptx, edits it, and saves it back (add_pptx_chart/set_pptx_notes/
-    etc. -- unlike write_pptx itself, which always starts from a blank
+    .pptx, edits it, and saves it back (AddSlideChart/SetSpeakerNotes/
+    etc. -- unlike WritePresentation itself, which always starts from a blank
     Presentation()) races if two calls target the same file at once,
     since LangGraph runs one AIMessage's tool_calls concurrently on
     separate threads. Fixed via tools/_file_locks.py's per-path lock
-    (@locked_by_path); this drives 3 concurrent set_pptx_notes calls
+    (@locked_by_path); this drives 3 concurrent SetSpeakerNotes calls
     against 3 different slides of the same deck and asserts all 3
     notes survive with no corruption."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx", content="# One\n- a\n\n---\n\n# Two\n- b\n\n---\n\n# Three\n- c"
     )
 
     def set_notes(slide: int) -> dict[str, object]:
-        return tools["set_pptx_notes"](path="deck.pptx", slide=slide, notes=f"note-{slide}")  # type: ignore[operator]
+        return tools["SetSpeakerNotes"](path="deck.pptx", slide=slide, notes=f"note-{slide}")  # type: ignore[operator]
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
         results = list(executor.map(set_notes, [1, 2, 3]))
@@ -59,7 +59,7 @@ def test_write_pptx_default_canvas_is_real_16x9_widescreen(tmp_path: Path) -> No
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     assert (prs.slide_width, prs.slide_height) == (12192000, 6858000)
@@ -76,7 +76,7 @@ def test_write_pptx_default_canvas_title_placeholder_keeps_its_inherited_height(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     title = prs.slides[0].shapes.title
@@ -88,7 +88,7 @@ def test_write_pptx_bold_and_italic_markers_become_real_formatting(tmp_path: Pat
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# Title\nThis is **bold** and *italic* and plain text.",
     )
@@ -108,16 +108,16 @@ def test_write_pptx_bold_and_italic_markers_become_real_formatting(tmp_path: Pat
 
 def test_multi_slide_round_trip_and_single_slide_read(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    result = tools["write_pptx"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
+    result = tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
 
     assert result["slide_count"] == 2
 
-    full_text = tools["read_pptx"](path="deck.pptx")
+    full_text = tools["ReadPresentation"](path="deck.pptx")
     assert "## Intro" in full_text
     assert "## Data" in full_text
     assert "---" in full_text
 
-    slide_two = tools["read_pptx"](path="deck.pptx", slide=2)
+    slide_two = tools["ReadPresentation"](path="deck.pptx", slide=2)
     assert "## Data" not in slide_two  # no heading prefix for a single-slide read
     assert "| Alice | 9 |" in slide_two
     assert "point one" not in slide_two
@@ -125,12 +125,12 @@ def test_multi_slide_round_trip_and_single_slide_read(tmp_path: Path) -> None:
 
 def test_table_only_slide_round_trips(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# Data\n| a | b |\n| --- | --- |\n| 1 | 2 |",
     )
 
-    text = tools["read_pptx"](path="deck.pptx")
+    text = tools["ReadPresentation"](path="deck.pptx")
 
     assert "| a | b |" in text
     assert "| 1 | 2 |" in text
@@ -140,7 +140,7 @@ def test_mixing_table_and_bullets_on_one_slide_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="table or bullets"):
-        tools["write_pptx"](
+        tools["WritePresentation"](
             path="deck.pptx",
             content="# Mixed\n- a bullet\n| a | b |\n| --- | --- |\n| 1 | 2 |",
         )
@@ -148,15 +148,15 @@ def test_mixing_table_and_bullets_on_one_slide_raises(tmp_path: Path) -> None:
 
 def test_read_pptx_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
+    tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
 
     with pytest.raises(ValueError, match="2 slides"):
-        tools["read_pptx"](path="deck.pptx", slide=5)
+        tools["ReadPresentation"](path="deck.pptx", slide=5)
 
 
 def test_read_pptx_reads_text_inside_groups(tmp_path: Path) -> None:
     """A deck compiled from SVG keeps nearly all of its text in groups;
-    read_pptx showed only the slide headings of one."""
+    ReadPresentation showed only the slide headings of one."""
     from pptx import Presentation
     from pptx.util import Inches
 
@@ -171,13 +171,13 @@ def test_read_pptx_reads_text_inside_groups(tmp_path: Path) -> None:
     prs.save(str(tmp_path / "grouped.pptx"))
     tools = _tools_by_name(tmp_path)
 
-    text = tools["read_pptx"](path="grouped.pptx", slide=1)
+    text = tools["ReadPresentation"](path="grouped.pptx", slide=1)
 
     deck, note = text.split("\n\n", 1)
     assert deck.splitlines() == ["- 净收入 2,345.79 万元", "- 达成率 96.34%", "- 顶层文字"]
     assert note.startswith("Change only what the person asked for")
     # Matching boxes goes through the format tool, fill and border included.
-    assert "match_pptx_shape_format" in note and "fill and border" in note
+    assert "CopyShapeFormat" in note and "fill and border" in note
 
 
 def test_write_pptx_skips_qa_gracefully_when_soffice_missing(
@@ -186,7 +186,7 @@ def test_write_pptx_skips_qa_gracefully_when_soffice_missing(
     monkeypatch.setattr("shutil.which", lambda name: None)
     tools = _tools_by_name(tmp_path)
 
-    result = tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    result = tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     assert result["overflow_warnings"] == []
     assert result["qa_skipped_reason"]
@@ -202,12 +202,12 @@ def test_write_pptx_skips_qa_gracefully_when_soffice_missing(
 def test_write_pptx_detects_real_overflow_via_libreoffice(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    normal = tools["write_pptx"](path="normal.pptx", content="# Short\n- a short bullet")
+    normal = tools["WritePresentation"](path="normal.pptx", content="# Short\n- a short bullet")
     assert normal["overflow_warnings"] == []
     assert normal["qa_skipped_reason"] is None
 
     huge_bullet = " ".join(["overflow"] * 400)
-    overflowing = tools["write_pptx"](
+    overflowing = tools["WritePresentation"](
         path="overflowing.pptx", content=f"# Too Much\n- {huge_bullet}"
     )
     assert overflowing["overflow_warnings"] != []
@@ -216,7 +216,7 @@ def test_write_pptx_detects_real_overflow_via_libreoffice(tmp_path: Path) -> Non
 def test_write_pptx_skips_preview_without_state_dir(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)  # no state_dir passed
 
-    result = tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    result = tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     assert result["preview_path"] is None
     assert result["preview_skipped_reason"] == "no state_dir configured"
@@ -234,7 +234,7 @@ def test_write_pptx_generates_real_preview_via_libreoffice(tmp_path: Path) -> No
         for tool in build_presentation_tools(tmp_path / "workspace", state_dir=state_dir)  # type: ignore[attr-defined]
     }
 
-    result = tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    result = tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     assert result["preview_skipped_reason"] is None
     preview_path = state_dir / "previews" / result["preview_path"]
@@ -244,9 +244,9 @@ def test_write_pptx_generates_real_preview_via_libreoffice(tmp_path: Path) -> No
 
 def test_render_pptx_preview_skips_gracefully_without_state_dir(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)  # no state_dir passed
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    result = tools["render_pptx_preview"](path="deck.pptx")
+    result = tools["PreviewSlides"](path="deck.pptx")
 
     assert result["preview_paths"] == []
     assert result["preview_paths_csv"] == ""
@@ -268,14 +268,14 @@ def test_render_pptx_preview_needs_no_poppler(
         tool.__name__: tool
         for tool in build_presentation_tools(tmp_path / "workspace", state_dir=state_dir)  # type: ignore[attr-defined]
     }
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     real_which = shutil.which
     monkeypatch.setattr(
         "shutil.which",
         lambda name, *a, **k: None if name in ("pdftoppm", "pdftotext") else real_which(name),
     )
 
-    result = tools["render_pptx_preview"](path="deck.pptx")
+    result = tools["PreviewSlides"](path="deck.pptx")
 
     assert result["preview_skipped_reason"] is None
     assert len(result["preview_paths"]) >= 1
@@ -292,9 +292,9 @@ def test_render_pptx_preview_renders_every_slide_via_libreoffice(tmp_path: Path)
         tool.__name__: tool
         for tool in build_presentation_tools(tmp_path / "workspace", state_dir=state_dir)  # type: ignore[attr-defined]
     }
-    tools["write_pptx"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
+    tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
 
-    result = tools["render_pptx_preview"](path="deck.pptx")
+    result = tools["PreviewSlides"](path="deck.pptx")
 
     assert result["preview_skipped_reason"] is None
     assert len(result["preview_paths"]) == 2
@@ -312,9 +312,9 @@ def test_render_pptx_preview_flags_missing_visual_elements_without_state_dir_or_
     # needed, so they must still come back even when preview rendering is
     # entirely skipped (no state_dir passed here at all).
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- plain bullet, no visuals")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- plain bullet, no visuals")
 
-    result = tools["render_pptx_preview"](path="deck.pptx")
+    result = tools["PreviewSlides"](path="deck.pptx")
 
     assert result["preview_skipped_reason"] == "no state_dir configured"
     assert result["slides_missing_visual_elements"] == [1]
@@ -340,7 +340,7 @@ def test_read_pptx_shows_a_charts_data_and_the_pictures(tmp_path: Path) -> None:
     slide.shapes.add_picture(str(tmp_path / "photo.png"), Inches(6), Inches(1), Inches(2))
     prs.save(str(tmp_path / "deck.pptx"))
 
-    text = _tools_by_name(tmp_path)["read_pptx"](path="deck.pptx", slide=1)
+    text = _tools_by_name(tmp_path)["ReadPresentation"](path="deck.pptx", slide=1)
 
     lines = text.splitlines()
     assert lines[:2] == ["[chart column_clustered]", "  销售额: Q1 1180, Q2 1320.5"]
@@ -356,9 +356,9 @@ def test_extra_writable_dir_lets_write_pptx_land_outside_workspace(tmp_path: Pat
         for tool in build_presentation_tools(workspace, extra_writable=[shared])  # type: ignore[attr-defined]
     }
 
-    tools["write_pptx"](path=str(shared / "deck.pptx"), content="# Title\n- body")
+    tools["WritePresentation"](path=str(shared / "deck.pptx"), content="# Title\n- body")
 
-    text = tools["read_pptx"](path=str(shared / "deck.pptx"))
+    text = tools["ReadPresentation"](path=str(shared / "deck.pptx"))
     assert "## Title" in text
 
 
@@ -372,4 +372,4 @@ def test_extra_readable_dir_rejects_write_pptx(tmp_path: Path) -> None:
     }
 
     with pytest.raises(PermissionError):
-        tools["write_pptx"](path=str(downloads / "deck.pptx"), content="# Title\n- body")
+        tools["WritePresentation"](path=str(downloads / "deck.pptx"), content="# Title\n- body")

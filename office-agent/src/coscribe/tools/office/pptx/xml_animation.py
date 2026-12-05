@@ -43,14 +43,14 @@ if TYPE_CHECKING:
 
 class XmlAnimationMixin(ToolkitBase):
     def list_pptx_transition_types(self) -> list[str]:
-        """Every `transition` name `set_pptx_transition` accepts, sorted --
+        """Every `transition` name `SetTransition` accepts, sorted --
         PowerPoint's real native transition gallery (48 effects) plus 8
         legacy aliases. No path/slide argument: this is a static list, the
         same regardless of which file or slide you're working on."""
         return sorted(TRANSITIONS - {"none"})
 
     def list_pptx_animation_types(self) -> list[str]:
-        """Every `animation` name `add_pptx_animation` accepts, sorted --
+        """Every `animation` name `AddAnimation` accepts, sorted --
         PowerPoint's real native animation gallery (203 presets, grouped
         by the `entrance_`/`emphasis_`/`exit_`/`path_` prefix) plus the 6
         legacy short aliases. No path/slide argument: this is a static
@@ -63,11 +63,11 @@ class XmlAnimationMixin(ToolkitBase):
         self, path: str, slide: int, shape_index: int | str, part: str = "auto"
     ) -> dict[str, object]:
         """Raw OOXML for one shape -- the escape hatch for anything
-        python-pptx has no API for at all beyond what add_pptx_shape_effect/
-        add_pptx_animation/set_pptx_transition already hand-write (see this
+        python-pptx has no API for at all beyond what AddShapeEffect/
+        AddAnimation/SetTransition already hand-write (see this
         file's own module docstring): editing SmartArt node text, or
         inspecting/tweaking any other element this package's own tools
-        don't wrap. Always read before calling edit_pptx_xml -- the real
+        don't wrap. Always read before calling EditSlideXml -- the real
         element names/namespaces/nesting are what xpath there has to
         target, and this is the only way to see them."""
         from lxml import etree
@@ -148,7 +148,7 @@ class XmlAnimationMixin(ToolkitBase):
         if len(matches) != 1:
             raise ValueError(
                 f"xpath {xpath!r} matched {len(matches)} element(s) inside this {source} "
-                "XML -- must match exactly one. Call read_pptx_xml first to see the real "
+                "XML -- must match exactly one. Call ReadSlideXml first to see the real "
                 "structure and narrow the xpath."
             )
         element = matches[0]
@@ -182,7 +182,7 @@ class XmlAnimationMixin(ToolkitBase):
         if source == "shape":
             assert original_shape_element is not None  # narrows for mypy
             original_shape_element.getparent().replace(original_shape_element, root)
-            assert_ooxml_valid(target_slide.element, "edit_pptx_xml")
+            assert_ooxml_valid(target_slide.element, "EditSlideXml")
         else:
             assert data_part is not None  # narrows for mypy -- true whenever source != "shape"
             data_part.blob = etree.tostring(
@@ -215,7 +215,7 @@ class XmlAnimationMixin(ToolkitBase):
             )
         prs, file_path, target_slide = self._open_slide(path, slide)
         set_slide_transition(target_slide.element, transition, duration)
-        assert_ooxml_valid(target_slide.element, "set_pptx_transition")
+        assert_ooxml_valid(target_slide.element, "SetTransition")
         prs.save(str(file_path))
         return {"path": self._scope.relative(file_path), "slide": slide, "transition": transition}
 
@@ -254,7 +254,7 @@ class XmlAnimationMixin(ToolkitBase):
         if by_paragraph:
             if not shape.has_text_frame:
                 raise ValueError(
-                    f"add_pptx_animation: shape {shape_index} on slide {slide} has no text "
+                    f"AddAnimation: shape {shape_index} on slide {slide} has no text "
                     "frame -- by_paragraph needs a shape with text."
                 )
             paragraph_indexes = [
@@ -264,7 +264,7 @@ class XmlAnimationMixin(ToolkitBase):
             ]
             if not paragraph_indexes:
                 raise ValueError(
-                    f"add_pptx_animation: shape {shape_index} on slide {slide} has no "
+                    f"AddAnimation: shape {shape_index} on slide {slide} has no "
                     "non-empty paragraphs to animate by_paragraph."
                 )
             for paragraph_index in paragraph_indexes:
@@ -279,7 +279,7 @@ class XmlAnimationMixin(ToolkitBase):
                 target_slide.element, shape_id, animation, duration_ms, trigger, delay_ms, None
             )
 
-        assert_ooxml_valid(target_slide.element, "add_pptx_animation")
+        assert_ooxml_valid(target_slide.element, "AddAnimation")
 
         # Save to a temp file and verify before touching the real file --
         # if the read-back check fails, the user's file is left untouched
@@ -332,7 +332,7 @@ class XmlAnimationMixin(ToolkitBase):
         ext = audio_file.suffix.lower()
         if ext not in AUDIO_CONTENT_TYPES:
             raise ValueError(
-                f"add_pptx_audio: unsupported audio format {ext!r} on {audio_path!r} -- "
+                f"AddAudio: unsupported audio format {ext!r} on {audio_path!r} -- "
                 f"use one of: {', '.join(sorted(AUDIO_CONTENT_TYPES))}"
             )
         prs, file_path, target_slide = self._open_slide(path, slide)
@@ -388,7 +388,7 @@ class XmlAnimationMixin(ToolkitBase):
         )
         # `build_audio_pic_element` returns a plain lxml element -- python-
         # pptx's own shape factory (invoked whenever `target_slide.shapes`
-        # is iterated, which `render_pptx_preview`/`list_pptx_shapes` and
+        # is iterated, which `PreviewSlides`/`ListShapes` and
         # this method's own shape_index computation below all do) expects
         # its custom `CT_Picture` subclass instead, keyed off a parser
         # python-pptx registers globally -- round-tripping through
@@ -405,7 +405,7 @@ class XmlAnimationMixin(ToolkitBase):
         start_delay_ms = None if trigger == "on-click" else max(0, round(start_delay * 1000))
         root_child.append(build_audio_timing_node(shape_id, next_id, start_delay_ms))
 
-        assert_ooxml_valid(target_slide.element, "add_pptx_audio")
+        assert_ooxml_valid(target_slide.element, "AddAudio")
         prs.save(str(file_path))
 
         return {

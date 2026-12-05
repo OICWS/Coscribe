@@ -42,7 +42,7 @@ fi
 # could not be loaded" -- confirmed via `strace`: the failure is
 # `openat("/usr/lib/libreoffice/program/libswdlo.so", ...) = -1 ENOENT`
 # (and the Impress/Calc equivalents), not a sandboxing or rendering-
-# backend problem. This silently breaks write_pptx/write_docx/
+# backend problem. This silently breaks WritePresentation/write_docx/
 # write_xlsx's own visual-QA step (overflow_warnings/preview
 # generation), which degrades gracefully but was mistaken all session
 # for "this environment can't render PPTX at all" before this was

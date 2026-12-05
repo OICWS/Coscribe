@@ -109,7 +109,7 @@ dependencies = [
     # floor is what google-genai and ddgs already require. Pillow validates the
     # downloaded bytes actually decode as an image (a Content-Type header
     # alone isn't trustworthy) and reads real pixel dimensions for
-    # set_pptx_background_image's cover-crop math -- no image-processing
+    # SetSlideBackground's cover-crop math -- no image-processing
     # library existed in this codebase before this.
     "httpx>=0.28.1",
     "Pillow>=10.0.0",

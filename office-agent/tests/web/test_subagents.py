@@ -87,10 +87,10 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     the tools with category=="documents" and requires_approval==False,
     plus the read-only file tools (a reviewer that can't list the folder
     guesses file names and "reviews" files that don't exist) --
-    ReadDocument/read_pdf/search_documents/search_pdf/ReadSpreadsheet/read_pptx/render_pptx_preview/
-    list_pptx_shapes/list_pptx_shape_types/list_pptx_transition_types/
-    list_pptx_animation_types/list_pptx_icons/read_pptx_design/read_pptx_theme_colors/
-    read_pptx_xml/check_pptx_delivery/measure_picture today. This is the contract that
+    ReadDocument/read_pdf/search_documents/search_pdf/ReadSpreadsheet/ReadPresentation/PreviewSlides/
+    ListShapes/ListShapeTypes/ListTransitions/
+    ListAnimations/ListIcons/ReadPresentationDesign/ReadThemeColors/
+    ReadSlideXml/CheckPresentation/measure_picture today. This is the contract that
     filter depends on: if a future "documents" tool is added without
     requires_approval=True, it would silently become reviewer-callable
     too (fine if read-only, a real bug if not) -- and if one of these
@@ -112,25 +112,25 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     reviewer_tools = select_reviewer_tools(agent.tools)
     names = sorted(t.__name__ if hasattr(t, "__name__") else t.name for t in reviewer_tools)
     assert names == [
+        "CheckPresentation",
         "FileInfo",
         "Glob",
+        "ListAnimations",
+        "ListIcons",
+        "ListShapeTypes",
+        "ListShapes",
+        "ListTransitions",
+        "PreviewSlides",
         "Read",
         "ReadDocument",
         "ReadDocumentReview",
+        "ReadPresentation",
+        "ReadPresentationDesign",
+        "ReadSlideXml",
         "ReadSpreadsheet",
-        "check_pptx_delivery",
-        "list_pptx_animation_types",
-        "list_pptx_icons",
-        "list_pptx_shape_types",
-        "list_pptx_shapes",
-        "list_pptx_transition_types",
+        "ReadThemeColors",
         "measure_picture",
         "read_pdf",
-        "read_pptx",
-        "read_pptx_design",
-        "read_pptx_theme_colors",
-        "read_pptx_xml",
-        "render_pptx_preview",
         "search_documents",
         "search_pdf",
     ]

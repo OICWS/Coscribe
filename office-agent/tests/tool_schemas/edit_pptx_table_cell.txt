@@ -1,6 +1,0 @@
-edit_pptx_table_cell
-found through search_tools
-WRITE_LOCAL | documents
-parameters: col:integer, path:string, row:integer, shape_index:string, slide:integer, text:string
-parameter schema: 675 chars, sha256 3de4473642
-description: 489 chars, sha256 6676746634

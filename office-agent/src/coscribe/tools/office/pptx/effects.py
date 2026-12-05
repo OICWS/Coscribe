@@ -9,7 +9,7 @@ from typing import Any
 # real schema in _ooxml_schemas/transitional/dml-main.xsd. python-pptx has
 # zero public API for this (its own ShadowFormat can only *suppress* an
 # *inherited* theme shadow -- shape.shadow.inherit = False, used by
-# add_pptx_scrim -- never create/customize one), so every effect
+# AddTextBackdrop -- never create/customize one), so every effect
 # element below is hand-built. CT_EffectList's real child order is fixed
 # (blur, fillOverlay, glow, innerShdw, outerShdw, prstShdw, reflection,
 # softEdge), each optional and maxOccurs=1 -- apply_shape_effect below
@@ -38,7 +38,7 @@ SHAPE_EFFECT_TYPES = frozenset({"shadow", "glow", "soft_edge", "none"})
 
 def _shape_effect_color_element(color: str, opacity: float) -> Any:
     """<a:srgbClr val="RRGGBB"><a:alpha val="NNNNN"/></a:srgbClr> -- the same
-    EG_ColorChoice pattern add_pptx_scrim already hand-builds for its own
+    EG_ColorChoice pattern AddTextBackdrop already hand-builds for its own
     <a:solidFill>, reused here for <a:glow>/<a:outerShdw>."""
     from pptx.oxml.xmlchemy import OxmlElement
 

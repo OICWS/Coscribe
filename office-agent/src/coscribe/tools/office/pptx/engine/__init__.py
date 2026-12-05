@@ -1,7 +1,7 @@
 """The deck engine: a deck's page sources (SVG) compiled into native PowerPoint shapes, checked,
 and rebuilt only while the .pptx is still what they built (decision 0010).
 
-`tool.py` is its one tool, `build_pptx_from_pages`. New decks are built with it: the coordinator's
+`tool.py` is its one tool, `BuildPresentation`. New decks are built with it: the coordinator's
 instructions say so, and the built-in skill "PPTX Pages" (`builtin_skills/pptx-pages/`) is the
 guide the agent loads first.
 
