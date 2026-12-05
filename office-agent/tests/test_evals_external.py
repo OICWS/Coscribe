@@ -359,3 +359,32 @@ def test_a_docops_output_named_as_the_instruction_asks_is_graded_under_the_check
     assert renamed == [("clean.docx", "t_clean_doc.docx"), ("redline.docx", "t_redline_doc.docx")]
     assert report["score_fraction"] == 1.0
     assert (workspace / "submission" / "redline.docx").is_file()
+
+
+def test_a_wordeval_prediction_is_kept_and_laid_out_for_the_windows_evaluator(tmp_path):
+    from evals.external_wordeval import collect, wordeval_tasks
+
+    data = tmp_path / "wordeval"
+    for track in ("atomic", "compositional"):
+        (data / track / "inputs").mkdir(parents=True)
+    (data / "atomic" / "inputs" / "input-1.docx").write_bytes(b"in")
+    (data / "atomic" / "cases.jsonl").write_text(
+        json.dumps({"case_id": "case-atomic-1", "instruction": "Bold 'Target'.",
+                    "input_document": "inputs/input-1.docx"}) + "\n"
+    )  # fmt: skip
+    (data / "compositional" / "cases.jsonl").write_text("")
+    (task,) = wordeval_tasks(data, ["case-atomic-1"])
+    run = tmp_path / "run"
+    task_out = run / task.name
+    (task_out / "workspace").mkdir(parents=True)
+    (task_out / "workspace" / "pred.docx").write_bytes(b"out")
+
+    report = task.grade(task_out / "workspace", task_out)
+    (task_out / "grade.json").write_text(json.dumps(report))
+
+    assert "input-1.docx" in task.brief and "Bold 'Target'." in task.brief
+    assert report["score_fraction"] is None and report["made"] is True
+    assert collect(run, tmp_path / "preds") == 1
+    assert (tmp_path / "preds" / "atomic" / "case-atomic-1" / "pred.docx").read_bytes() == b"out"
+    with pytest.raises(ValueError, match="not empty"):
+        collect(run, tmp_path / "preds")

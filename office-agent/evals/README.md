@@ -422,6 +422,11 @@ python -m evals.external --bench spreadsheetbench --data <spreadsheetbench_verif
   runs them in Docker with inputs in `/root/` and checks in `/tests/`; here a copy of the checks
   has both paths pointed at the workspace and the copy. `--data` and `--grader` are both a
   checkout of the repository, and a task passes when every check passes.
+- **WordEval** (`external_wordeval.py`): 642 Word edits (546 atomic, 96 compositional), each
+  graded by opening the agent's `pred.docx` in Word and reading the properties the edit should
+  change. The agent runs here; `python -m evals.external_wordeval collect <run> <folder>` lays the
+  run out as the benchmark's submission, and the WordEval checkout's own `evaluate_wordeval.py`
+  grades that folder on Windows with desktop Word. `--data` is the checkout's `wordeval/` folder.
 - **SpreadsheetBench Verified**: 400 spreadsheet tasks. The agent saves `output.xlsx`;
   LibreOffice recalculates it as the benchmark does, and its `compare_workbooks` checks the
   answer range against the golden file (1 or 0).
