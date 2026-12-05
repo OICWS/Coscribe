@@ -3,7 +3,7 @@ name: PPTX Slides
 description: Color palettes, typography, layout rules, WritePresentation's prefab layout directives (icon-list/stat-callout/two-column/svg), and FillTemplate for filling coscribe's own pre-designed templates -- plus when a slide still needs run_node_script's real pptxgenjs scripting instead. Load before filling a template or writing a deck with WritePresentation; a new deck is built from pages (PPTX Pages).
 ---
 Deeper design guidance for `WritePresentation`/`run_node_script`/`AddSlideChart`/
-`AddSlideImage`/`search_images`/`download_image`/
+`AddSlideImage`/`SearchImages`/`DownloadImage`/
 `SetSlideBackground`/`AddTextBackdrop` -- on top of what's already in
 your base instructions (the `---`-slide-separator convention, the
 table-xor-bullets rule, and the overflow_warnings feedback loop). This is
@@ -59,11 +59,11 @@ syntax each of these uses:
 
 ## Icons without a background photo -- the default for a content slide's visual element
 
-`search_images`/`download_image` is for a genuine photo (a section-break
+`SearchImages`/`DownloadImage` is for a genuine photo (a section-break
 background, a hero image on a title slide) -- **not** the right tool for a
 generic icon, and not the default way to give a content slide (a bullet
 list of features, a problem statement) a visual element. Two real reasons:
-`search_images` results carry no license filtering, and this was verified
+`SearchImages` results carry no license filtering, and this was verified
 live, not assumed -- a downloaded "smart home" background image came back
 with a repeated visible watermark baked into the pixels. Say this plainly
 if the deck might leave the workspace; don't treat a downloaded image as
@@ -114,8 +114,8 @@ extra and should be the default.
 
 ## Backgrounds, images, and legibility
 
-For an actual photo (not a generic icon -- see above): `search_images(query)`
-to find candidates, `download_image(url, path)` to fetch the one you
+For an actual photo (not a generic icon -- see above): `SearchImages(query)`
+to find candidates, `DownloadImage(url, path)` to fetch the one you
 picked into the workspace, then `SetSlideBackground(path, slide,
 image_path)` to apply it -- cropped to cover the slide automatically.
 
@@ -453,7 +453,7 @@ filenames, not something you can look at.** `PreviewSlides` (or
 `WritePresentation`'s own `preview_path`) only gets you the rendered file; the
 only way to actually get a visual check done is `review_work`, whose
 reviewer *can* see an image passed as `preview_name`. For any deck of more
-than one slide, this is not optional the way a `web_search` call is --
+than one slide, this is not optional the way a `WebSearch` call is --
 call `PreviewSlides(path)` and pass its `preview_paths_csv` as
 `review_work`'s `preview_name` before considering the deck done. A
 single-slide check (just `WritePresentation`'s own `preview_path`, or slide 1

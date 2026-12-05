@@ -26,7 +26,7 @@ from typing import Any, Literal
 # every one of this package's ~25 tool_metadata(...) call sites.
 #
 # READ: no side effects, whether the data read is local (Read) or
-#   external (web_search, search_images -- reaching out to the internet
+#   external (WebSearch, SearchImages -- reaching out to the internet
 #   isn't itself a side effect, since nothing is written anywhere).
 # WRITE_LOCAL: side effects confined to this machine (Write,
 #   WritePresentation, task_create, ...).
@@ -39,7 +39,7 @@ from typing import Any, Literal
 # EXTERNAL: side effects that reach outside this machine -- any MCP tool
 #   (an arbitrary, opaque external server; runtime_lg/mcp.py classifies
 #   every one this way, since coscribe can't introspect what a given MCP
-#   tool actually does) and download_image (fetches attacker-influenceable
+#   tool actually does) and DownloadImage (fetches attacker-influenceable
 #   content from an arbitrary URL, distinct in kind from a pure local
 #   write). Gated tighter than WRITE_LOCAL once Phase 4's unattended/
 #   selfwake work lands (not yet -- today both are gated identically).

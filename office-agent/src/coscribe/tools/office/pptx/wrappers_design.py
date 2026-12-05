@@ -16,10 +16,10 @@ def build_design_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         body text sizes (in points and as pixels on a 1920 px wide slide, the
         size a Coscribe design system uses), the slide size, the names of its
         layouts, and the pictures the master and layouts draw (a logo, say),
-        each with the `file` save_design_system takes as an asset. Use it to
+        each with the `file` SaveDesignSystem takes as an asset. Use it to
         build a design system from a template: read this, look at a few slides
         with `PreviewSlides`, then save the system with
-        `save_design_system`. It reads the master only; colors or fonts a
+        `SaveDesignSystem`. It reads the master only; colors or fonts a
         slide sets by hand are not listed.
 
         Args:

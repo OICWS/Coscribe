@@ -54,7 +54,7 @@ _WHOLE_PLACEHOLDER = re.compile(r"\{\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}\}")
 
 _UNAVAILABLE = (
     "Coscribe's browser isn't reachable right now -- it runs inside the Coscribe "
-    "desktop app, which has to be open. Tell the user, or use read_web_page for a "
+    "desktop app, which has to be open. Tell the user, or use WebFetch for a "
     "page that doesn't need a login or clicking."
 )
 
@@ -80,7 +80,7 @@ def _sign_in(marked: str) -> NeedsPermission:
         "sign_in",
         host,
         f"{host} {asks}. Do that on its page in the browser panel, then continue.",
-        f"(The step failed: {failed}) If list_secrets has a login for {host}, sign in with "
+        f"(The step failed: {failed}) If ListSecrets has a login for {host}, sign in with "
         "it (Type); otherwise ask the person to do it in the browser panel, then try "
         "again. Never type a password or code yourself unless they give it to you for that.",
     )
@@ -297,7 +297,7 @@ def _browser_call(
         if _placeholders({k: v for k, v in args.items() if k != "secret"}):
             raise SecretError(
                 "A {{secret:NAME}} is put in only by Type, as its whole text "
-                "(or by http_request); anywhere else it would be typed as it is."
+                "(or by HttpRequest); anywhere else it would be typed as it is."
             )
         if not args.get("tab_id"):
             args.pop("tab_id", None)
@@ -408,7 +408,7 @@ def _type_tool(
     ) -> str:
         """Type into a text field in coscribe's browser, replacing what's in
         it, by the field's ref from the latest ReadPage. For a saved
-        login from list_secrets, type its username into the user field and
+        login from ListSecrets, type its username into the user field and
         {{secret:NAME}} as the whole text of the password field: Coscribe types
         the password only on that login's own hosts, and you never see it.
 

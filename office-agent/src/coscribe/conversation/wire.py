@@ -261,7 +261,7 @@ class QuestionRequiredEvent(TypedDict):
 
 
 class FolderAccessRequiredEvent(TypedDict):
-    """request_folder_access: the model needs a folder outside the workspace. Answered with
+    """RequestFolderAccess: the model needs a folder outside the workspace. Answered with
     question_response's `answer`: "allow:<access>" (Allowed folders, every workspace),
     "chat:<access>" (this conversation only), "workspace" (save there instead) or "deny"."""
 

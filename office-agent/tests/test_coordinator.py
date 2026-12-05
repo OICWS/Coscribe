@@ -34,7 +34,7 @@ def test_instructions_do_not_contain_the_current_date(tmp_path: Path) -> None:
     """Caching regression test: the real-world-date grounding (originally
     a live-reported-bug fix -- with no ground truth for "today," the model
     fell back to its training-cutoff guess, got real correctly-dated
-    web_search results back that didn't match that guess, and concluded
+    WebSearch results back that didn't match that guess, and concluded
     its own tool must be broken) used to be baked into instructions here,
     at build_coordinator_agent time. That put the one genuinely volatile
     string in this whole prompt at the very front of an otherwise-frozen

@@ -439,7 +439,7 @@ describe("summarizeItem for the file tools", () => {
     expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
     expect(summarizeItem(tool("Grep", { arguments: arguments_ }))).toBe("Searched text files: renewal");
     expect(summarizeItem(tool("SearchDocuments", { arguments: arguments_ }))).toBe("Searched documents: renewal");
-    expect(summarizeItem(tool("web_search", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+    expect(summarizeItem(tool("WebSearch", { arguments: arguments_ }))).toBe("Searched the web: renewal");
     expect(activityOf(tool("Grep", { arguments: arguments_ }))).toBe("Searching");
     expect(activityOf(tool("Glob"))).toBe("Reading");
     expect(activityOf(tool("Read"))).toBe("Reading");

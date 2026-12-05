@@ -166,7 +166,7 @@ class FileToolkit:
         if not file_path.is_file():
             raise ValueError(f"Path is not a file: {path}")
         if file_path.suffix.lower() in _PICTURES:
-            raise ValueError(f"{path} is a picture: look_at_image shows it to you.")
+            raise ValueError(f"{path} is a picture: ViewImage shows it to you.")
         decoded = _decode_text(file_path.read_bytes())
         if decoded is None:
             raise ValueError(

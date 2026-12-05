@@ -1,4 +1,4 @@
-look_at_page
+ViewPage
 found through search_tools
 READ | documents
 parameters: board?:string|null, path:string, scheme?:string|null

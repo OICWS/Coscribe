@@ -88,7 +88,7 @@ class Placement:
 
 @dataclass
 class Measured:
-    """Everything measure_picture lists, in working pixels with where they land on the page."""
+    """Everything MeasurePicture lists, in working pixels with where they land on the page."""
 
     picture_size: tuple[int, int]
     work_size: tuple[int, int]

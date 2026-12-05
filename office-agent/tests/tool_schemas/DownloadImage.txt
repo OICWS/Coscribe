@@ -1,6 +1,6 @@
-download_image
+DownloadImage
 found through search_tools
 EXTERNAL | web
 parameters: overwrite?:boolean, path:string, url:string
 parameter schema: 362 chars, sha256 a2a6a31037
-description: 230 chars, sha256 65e0363b61
+description: 229 chars, sha256 b24c671f52

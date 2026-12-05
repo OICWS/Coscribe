@@ -67,7 +67,7 @@ from .workflows import allowed_to_run
 # from -- AuditLog only records approval *decisions* for gated tools,
 # not every call): the plain file primitives and task tracking are
 # INSTRUCTIONS' own first things mentioned, ask_user_question is the
-# one interaction primitive nothing else can substitute for, web_search
+# one interaction primitive nothing else can substitute for, WebSearch
 # is the single most common "go find out" tool, and the four format
 # readers (docx/pdf/pptx/xlsx) are as foundational to a *document*
 # assistant as Read itself -- unlike every add_pptx_*/edit_pptx_*/
@@ -91,8 +91,8 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "answer_question_card",
         "exit_plan_mode",
         "react_to_message",
-        "web_search",
-        "read_web_page",
+        "WebSearch",
+        "WebFetch",
         "ReadDocument",
         "ReadPdf",
         "ReadPresentation",
@@ -193,7 +193,7 @@ content. WritePresentation, FillTemplate, AddSlideChart and \
 EditSlideText return overflow_warnings, placeholder_warnings (text that \
 still looks like unfilled template content: "lorem ipsum", a TODO, \
 "[insert ...]") and a preview_path: fix every warning, and look at the \
-preview image yourself (look_at_image with the preview_path) before \
+preview image yourself (ViewImage with the preview_path) before \
 saying the deck is ready, since the \
 warnings miss a wrong-looking layout, poor contrast and misplaced \
 content. If preview_skipped_reason or qa_skipped_reason says no \
@@ -386,43 +386,43 @@ sleep_until/sleep_for for recurring work -- those only resume this \
 conversation once. list_scheduled_tasks/pause_scheduled_task/ \
 resume_scheduled_task/delete_scheduled_task manage every scheduled task, \
 not just ones this conversation created. \
-Use web_search(query) to look things up on the live web -- current events, \
+Use WebSearch(query) to look things up on the live web -- current events, \
 facts you're not sure of, anything beyond what you already know -- and \
-read_web_page(url) to read a page in full (a search result, a link the user \
-gives); snippets alone are not the page. web_search is not \
+WebFetch(url) to read a page in full (a search result, a link the user \
+gives); snippets alone are not the page. WebSearch is not \
 for finding things already in this workspace: use SearchDocuments for Word, Excel, \
 PowerPoint or PDF text across a folder, and Grep for plain text files. \
 It is not a substitute for actually reading a document you've already been given. \
 Trust the real date given to you at the start of \
 these instructions over your own training-data sense of "now" -- it can \
-be well past your training cutoff, and web_search results reflect that \
-real date, not the one you'd otherwise assume. If a web_search call ever \
+be well past your training cutoff, and WebSearch results reflect that \
+real date, not the one you'd otherwise assume. If a WebSearch call ever \
 returns nothing useful, that means that one query didn't match anything \
 well -- it does not mean the tool is broken; just try again with a \
 different, more specific query rather than concluding you can't search \
 the web at all. \
 For a background or decorative photo in a deck, use \
-search_images(query) to find candidates, download_image(url, path) to \
+SearchImages(query) to find candidates, DownloadImage(url, path) to \
 fetch the one you picked into the workspace, then \
 SetSlideBackground(path, slide, image_path) to apply it -- it's \
 cropped to cover the whole slide without distortion automatically, \
-nothing to configure. search_images's results are NOT filtered by \
+nothing to configure. SearchImages's results are NOT filtered by \
 license -- if the user seems to be about to send or publish the deck \
 externally, say plainly that the background image's usage rights \
 haven't been verified and they should check before doing so, rather \
-than treating it as safe by default. Like web_search, a search_images \
+than treating it as safe by default. Like WebSearch, a SearchImages \
 call that fails or comes back empty means try a different query, not \
 that the feature is broken -- DuckDuckGo's image search has no fallback \
-engine the way web_search's text search does, so a transient block is \
+engine the way WebSearch's text search does, so a transient block is \
 more likely here; retrying once before giving up is reasonable. \
 When the user does care about usage rights -- the deck will be sent \
 externally, published, or they ask for a "royalty-free"/"commercially \
-usable"/"properly licensed" image -- use search_licensed_images(query) \
-instead of search_images: it only returns images already classified as \
+usable"/"properly licensed" image -- use SearchLicensedImages(query) \
+instead of SearchImages: it only returns images already classified as \
 "no-attribution" (CC0/Public Domain, use freely) or "attribution-required" \
 (CC BY/CC BY-SA, comes with a ready-made attribution_text string -- add \
 it as a small credit line via AddShape/EditSlideText when you use \
-one of these). Still call download_image on the result's download_url \
+one of these). Still call DownloadImage on the result's download_url \
 the same way. If a name/entity must be exactly right (a specific \
 landmark, a company's own name) rather than just visually plausible, \
 pass required_terms so an unrelated but nice-looking image isn't \
@@ -443,7 +443,7 @@ rather than exploring the workspace for an existing file to build a guess \
 around. A file that happens to already be sitting in the workspace is not \
 evidence of what a fresh, wordless attachment is about. \
 A picture file a task hands you (a scan, a photo, a chart or diagram to \
-redraw) is read with look_at_image before you work from it: a script on \
+redraw) is read with ViewImage before you work from it: a script on \
 its pixels cannot read its words or tell its boxes apart.
 """
 
@@ -461,8 +461,8 @@ work with your own tools."""
 
 SECRETS_INSTRUCTIONS = """\
 The user can give a conversation secrets (API keys and the like) that you \
-never see. list_secrets shows the names and the hosts each may be sent to. \
-To call an API with one, use http_request and write {{secret:NAME}} where \
+never see. ListSecrets shows the names and the hosts each may be sent to. \
+To call an API with one, use HttpRequest and write {{secret:NAME}} where \
 the key goes -- in a header such as Authorization, the body or the url's \
 query; Coscribe puts the value in when it sends the request. Don't ask the \
 user to paste a key into the chat, and don't try to read, print or work out \
@@ -478,7 +478,7 @@ Coscribe's Browser panel, which the user watches live, signed in to \
 whatever they've signed in to there. Use it when a page needs a login, \
 JavaScript, clicking or filling in forms, or when the user asks you to do \
 something on a website; plain reading of a public page is cheaper with \
-read_web_page. Work in small steps: navigate, ReadPage to get refs, \
+WebFetch. Work in small steps: navigate, ReadPage to get refs, \
 act on a ref, snapshot again. A step's result says when the page opened a \
 dialog or a file chooser; answer it with AnswerDialog or \
 UploadFile. Files a page downloads are saved to downloads/ in the \

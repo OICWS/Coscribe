@@ -45,7 +45,7 @@ test("the Simple activity robot finishes each gesture before using the latest ac
     ["ReadSpreadsheet", "Reading"],
     ["Write", "Writing"],
     ["Edit", "Editing"],
-    ["web_search", "Searching"],
+    ["WebSearch", "Searching"],
     ["OpenPage", "Browsing"],
     ["remember", "Working"],
   ] as const;
@@ -84,7 +84,7 @@ test("a system motion preference freezes the robot and leaves the activity visib
   await expect(dot).toHaveAttribute("cx", "19");
   await expect(robot.locator("[data-part=head]")).toHaveAttribute("opacity", "0");
 
-  send({ type: "tool_started", tool_name: "web_search", arguments: {} });
+  send({ type: "tool_started", tool_name: "WebSearch", arguments: {} });
   await expect(status.getByText("Searching", { exact: true })).toBeVisible();
   await expect(dot).toHaveAttribute("r", "3.25");
   await page.emulateMedia({ reducedMotion: "no-preference" });

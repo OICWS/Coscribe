@@ -245,7 +245,7 @@ class ReviewToolsMixin(ToolkitBase):
 
 def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, object]]:
     """The pictures the master and its layouts draw on every slide (a logo, a band), each once:
-    `file` names it inside the deck as save_design_system takes it, `on` where it is drawn and
+    `file` names it inside the deck as SaveDesignSystem takes it, `on` where it is drawn and
     `shown_px_on_1920` its size there; `pixels` is the image's own size."""
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 

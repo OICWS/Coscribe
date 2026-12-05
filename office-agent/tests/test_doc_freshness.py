@@ -5,7 +5,7 @@ A document that still says what a later decision overturned misleads every sessi
 (decision 0021), and the README described tools that had been removed. Three checks keep that
 from passing silently:
 
-- a code name in backticks (`write_xlsx`, `look_at_page()`) must still be a word of the code;
+- a code name in backticks (`write_xlsx`, `ViewPage()`) must still be a word of the code;
 - wording a decision retired (its `Retired wording:` line) must be gone from the living documents;
 - a decision that supersedes, replaces, narrows or changes another is named in that one's status
   line and in its row of the decisions index, so a reader of the old record learns it is not the
@@ -162,8 +162,8 @@ def test_a_superseded_decision_says_so_in_its_status_and_in_the_index() -> None:
 
 
 def test_the_checks_catch_what_they_are_for() -> None:
-    words = frozenset({"look_at_page", "WriteCells"})
-    text = "Use `look_at_page()`, `WriteCells`, `write_xlsx` and `COSCRIBE_NOT_A_NAME`."
+    words = frozenset({"ViewPage", "WriteCells"})
+    text = "Use `ViewPage()`, `WriteCells`, `write_xlsx` and `COSCRIBE_NOT_A_NAME`."
     assert gone_names(text, words) == ["write_xlsx"]
     assert _LATER.findall("accepted. Supersedes the part of 0015 and narrows 0019.") == ["0015"]
     assert _status("# 0001\n\nStatus: accepted; superseded by 0021.\n\n## Context") == (
