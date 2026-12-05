@@ -80,7 +80,7 @@ def current_date_note() -> str:
     """Real-world grounding the model has no other way to get: its own
     sense of "now" is anchored to its training cutoff, which is
     frequently well in the past by the time it's actually running here.
-    Live-reported symptom this fixes: asked to web_search for current
+    Live-reported symptom this fixes: asked to WebSearch for current
     news, the model assumed a stale date, got real (correctly dated)
     results back, and -- with no authoritative "today is actually X" to
     reconcile against -- concluded its *own* tool must be broken rather
@@ -144,7 +144,7 @@ _ARTIFACTS = {
         "tone, who it is for), read what they attached with the file and image tools (for a "
         ".pptx template, ReadPresentationDesign gives its colors, fonts, text sizes and the "
         "pictures its master draws), say the system you propose in words, and when they agree "
-        "save it with save_design_system (find it with search_tools), with the logos and icons "
+        "save it with SaveDesignSystem (find it with search_tools), with the logos and icons "
         "they attached or the template holds as its assets"
     ),
 }
@@ -415,7 +415,7 @@ def tool_result_value(content: Any) -> Any:
     """ToolMessage.content is usually a JSON-serialized string of the
     tool's real return value -- decode it back so callers see the raw
     object, not a JSON string. Falls back to the raw string if it isn't
-    JSON. A result of content blocks (text and pictures, as look_at_page
+    JSON. A result of content blocks (text and pictures, as ViewPage
     returns) is read from its text, with the number of pictures: the
     tab, the history and the hooks get no image data."""
     if isinstance(content, list) and any(_is_image_block(b) for b in content):

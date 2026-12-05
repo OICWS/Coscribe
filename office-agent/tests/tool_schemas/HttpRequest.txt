@@ -1,6 +1,6 @@
-http_request
+HttpRequest
 found through search_tools
 EXTERNAL | web
 parameters: body?:string|null, headers?:object|null, method:string, timeout?:number, url:string
 parameter schema: 709 chars, sha256 572a167acb
-description: 402 chars, sha256 bdbd5887fe
+description: 401 chars, sha256 5cbfd07ac5

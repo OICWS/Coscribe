@@ -83,7 +83,7 @@ after the page's own styles, and the person can change them on the canvas, so:
   in. Nothing loads from outside the canvas folder.
 - When the first message lists a design system's pictures (`brand/...`), use its logo on the
   artboards where a brand belongs (a header, a cover, a footer), the variant its note asks for;
-  never redraw, recolour or stretch it. look_at_page says when no artboard places it.
+  never redraw, recolour or stretch it. ViewPage says when no artboard places it.
 - A script may make the page work when the person presses Play: tabs, a menu that opens, a form
   that checks its fields. It reaches nothing outside the page.
 - Text a person might change is real text in the page, not drawn into an SVG.
@@ -153,7 +153,7 @@ detail at small sizes instead of shrinking it.
 
 ## Before you say it is done
 
-Look at the canvas with `look_at_page` (find it with `search_tools`): it draws every artboard as
+Look at the canvas with `ViewPage` (find it with `search_tools`): it draws every artboard as
 the app does and reports script errors, blocked loads, a page wider than its board, text over text
 and text past a board's edge. Fix what it reports and what you see in the pictures (text that runs
 into other text, a block crowding the footer, a colour that hides text), then look again; two rounds

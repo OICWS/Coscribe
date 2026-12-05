@@ -624,7 +624,7 @@ where to read more.
     panel, its artboards linked into clickable prototypes (the Design skill).
   - *Dashboard*: a page and its datasets; every figure shows where it came from, and Refresh asks
     coscribe to read the sources again (the Dashboard skill).
-  - `look_at_page` lets coscribe see a Design or Dashboard as the app draws it, with a report of
+  - `ViewPage` lets coscribe see a Design or Dashboard as the app draws it, with a report of
     what a look catches.
 - **Office files the person brings** are read with `ReadDocument`, `ReadSpreadsheet`, `ReadPresentation` and
   `ReadPdf`, and changed with the format's own tools: Word through `WriteDocument`,
@@ -670,11 +670,11 @@ under the permission mode.
 
 ## Web search
 
-`web_search(query, max_results=5)` queries the live web through the
+`WebSearch(query, max_results=5)` queries the live web through the
 `ddgs` package (no API key required) -- for grounding (current events,
 facts to verify, anything beyond training data), not document retrieval.
 It's a separate thing from `Grep`/`SearchPdf`, which only ever
-look at files already in the workspace; use `web_search` when the answer
+look at files already in the workspace; use `WebSearch` when the answer
 genuinely isn't something already on disk or already known. Returns a
 list of `{"title", "url", "snippet"}` per result. Low risk, no approval
 required -- it only reads from the public web, no side effects.
@@ -1431,7 +1431,7 @@ The **+** button next to the message box opens three things:
   as removable chips above the message box while queued.
 - **Add connectors** -- a small curated catalog (`office365`; Slack is
   set up by hand in the Custom tab; reading a web page is the built-in
-  `read_web_page` tool and using websites is the desktop app's own
+  `WebFetch` tool and using websites is the desktop app's own
   browser, so neither needs a connector) plus a form for any custom MCP server, backed by
   `GET`/`POST /api/mcp/servers` and `DELETE /api/mcp/servers/{name}` in
   `web/app.py`. These are the same stdio MCP servers the CLI's

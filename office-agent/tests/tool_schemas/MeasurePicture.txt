@@ -1,4 +1,4 @@
-measure_picture
+MeasurePicture
 found through search_tools
 READ | documents
 parameters: image_path:string, page_height?:number, page_width?:number

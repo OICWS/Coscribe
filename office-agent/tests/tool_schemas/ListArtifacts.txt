@@ -1,4 +1,4 @@
-list_artifacts
+ListArtifacts
 found through search_tools
 READ | documents
 parameters: kind?:string|null, limit?:integer, query?:string|null

@@ -1,4 +1,4 @@
-"""`look_at_page`: coscribe sees a Design or Dashboard page as the app draws it, with a report of
+"""`ViewPage`: coscribe sees a Design or Dashboard page as the app draws it, with a report of
 what a look catches. The page is served as the design route serves it (`served_page`), so a canvas's
 variables, a dashboard's data and the light or dark scheme are all in."""
 
@@ -156,7 +156,7 @@ def build_page_tools(
     state_dir: str | Path | None = None,
     thread_id: str | None = None,
 ) -> list[Callable[..., Any]]:
-    """`look_at_page` and `look_at_image`, read only and deferred like the other non-core tools
+    """`ViewPage` and `ViewImage`, read only and deferred like the other non-core tools
     (0001). With the
     conversation (`state_dir`, `thread_id`), a canvas is also checked for the logo of the library
     system the conversation started with."""
@@ -233,6 +233,6 @@ def build_page_tools(
         return image_blocks(file, workspace.relative(file))
 
     return [
-        tool_metadata(look_at_page, risk_category="READ", category="documents"),
-        tool_metadata(look_at_image, risk_category="READ", category="documents"),
+        tool_metadata(look_at_page, name="ViewPage", risk_category="READ", category="documents"),
+        tool_metadata(look_at_image, name="ViewImage", risk_category="READ", category="documents"),
     ]

@@ -121,7 +121,7 @@ def test_web_search_passes_no_proxy_when_unconfigured(
 
 def test_web_search_tool_metadata() -> None:
     tools = build_websearch_tools()
-    assert [t.__name__ for t in tools] == ["web_search", "read_web_page"]
+    assert [t.__name__ for t in tools] == ["WebSearch", "WebFetch"]
     for tool in tools:
         metadata = get_tool_metadata(tool)
         assert metadata.risk_category == "READ"

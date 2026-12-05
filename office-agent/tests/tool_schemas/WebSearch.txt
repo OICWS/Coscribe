@@ -1,4 +1,4 @@
-web_search
+WebSearch
 bound to the model
 READ | web
 parameters: max_results?:integer, query:string

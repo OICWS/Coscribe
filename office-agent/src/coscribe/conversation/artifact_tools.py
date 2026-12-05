@@ -19,7 +19,7 @@ _MAX_LISTED = 50
 def build_artifact_tools(
     state_dir: str | Path, scope: Callable[[], WorkspaceScope]
 ) -> list[Callable[..., Any]]:
-    """`list_artifacts`, read only. Deferred like the other non-core tools, so the fixed tool
+    """`ListArtifacts`, read only. Deferred like the other non-core tools, so the fixed tool
     list (0001) is unchanged."""
     registry = ArtifactRegistry(state_dir)
 
@@ -73,4 +73,8 @@ def build_artifact_tools(
         found.sort(key=lambda item: item["modified_at"], reverse=True)
         return found[: max(1, min(limit, _MAX_LISTED))]
 
-    return [tool_metadata(list_artifacts, risk_category="READ", category="documents")]
+    return [
+        tool_metadata(
+            list_artifacts, name="ListArtifacts", risk_category="READ", category="documents"
+        )
+    ]

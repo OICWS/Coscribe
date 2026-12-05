@@ -159,7 +159,7 @@ def main() -> None:
             )
         )
         env = {
-            # web_search's page reader sends every request through a configured proxy, NO_PROXY
+            # WebSearch's page reader sends every request through a configured proxy, NO_PROXY
             # or not, so the local test page is only reachable without one.
             **{k: v for k, v in os.environ.items() if "proxy" not in k.lower()},
             "HOME": str(tmp),
@@ -219,7 +219,7 @@ def main() -> None:
             )
             checks.append(("Word written", (workspace / "out.docx").exists()))
 
-            page = turns.call("read_web_page", {"url": f"http://127.0.0.1:{web_port}/"})
+            page = turns.call("WebFetch", {"url": f"http://127.0.0.1:{web_port}/"})
             checks.append(("web page read", "Hello" in json.dumps(page, ensure_ascii=False)))
         finally:
             server.terminate()

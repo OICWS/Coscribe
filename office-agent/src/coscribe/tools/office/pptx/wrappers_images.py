@@ -195,9 +195,9 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         The image is cropped (not stretched) to cover the whole slide
         without distortion, the same way CSS `background-size: cover`
         works -- picked automatically from the image's own aspect ratio,
-        nothing to configure. Use search_images + download_image first to
+        nothing to configure. Use SearchImages + DownloadImage first to
         find and fetch a candidate image, or point at one already in the
-        workspace. Images sourced via search_images are NOT filtered by
+        workspace. Images sourced via SearchImages are NOT filtered by
         license -- treat a deck built with one as a draft, and say so if
         the user seems to be about to send or publish it, rather than
         silently treating the image as clear to use externally.
@@ -304,7 +304,7 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         "SetSlideBackground": set_pptx_background_image,
         "AddTextBackdrop": add_pptx_scrim,
         "AddShapeEffect": add_pptx_shape_effect,
-        "measure_picture": _measure_tool(toolkit),
+        "MeasurePicture": _measure_tool(toolkit),
     }
 
 

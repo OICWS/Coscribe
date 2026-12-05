@@ -44,7 +44,7 @@ def _run(
                 tool_calls=[
                     _tool_call(
                         "c2",
-                        "request_folder_access",
+                        "RequestFolderAccess",
                         {"folder": str(folder), "access": "read", "reason": "to read the quotes"},
                     )
                 ],
@@ -70,7 +70,7 @@ def test_a_refused_folder_tells_the_model_how_to_ask(
 ) -> None:
     folder = _outside(tmp_path)
     messages, card = _run(tmp_path, monkeypatch, folder, "deny", "t_folder_deny")
-    assert "request_folder_access" in str(messages[0].content)
+    assert "RequestFolderAccess" in str(messages[0].content)
     assert card["folder"] == str(folder.resolve())
     assert card["access"] == "read"
     assert card["reason"] == "to read the quotes"
@@ -92,7 +92,7 @@ def test_allow_adds_the_folder_to_the_workspace_and_the_next_call_reaches_it(
     # Into Allowed folders, and used by this conversation's workspace only (decision 0053).
     assert str(folder.resolve()) in environments.for_thread("t_folder_allow")["folders"]
     [entry] = [
-        e for e in AuditLog(tmp_path / "state").read_all() if e.tool_name == "request_folder_access"
+        e for e in AuditLog(tmp_path / "state").read_all() if e.tool_name == "RequestFolderAccess"
     ]
     assert (entry.decision, entry.reason, entry.detail) == ("approve", "human", "allow:read")
 

@@ -395,7 +395,7 @@ def test_what_an_agent_with_the_environments_tools_made_is_outside_content(auton
         ]
     )  # fmt: skip
 
-    assert untrusted_agent_steps(workflow, {"web_search"}) == ["b"]
+    assert untrusted_agent_steps(workflow, {"WebSearch"}) == ["b"]
 
 
 def test_a_value_collected_from_outside_content_stays_outside_content() -> None:
@@ -405,11 +405,11 @@ def test_a_value_collected_from_outside_content_stays_outside_content() -> None:
              "save_as": "files"},
             {"id": "each", "kind": "loop", "title": "Each", "over": "files",
              "collect": "body", "save_as": "bodies",
-             "steps": [{"id": "fetch", "kind": "tool", "title": "Fetch", "tool": "http_request",
+             "steps": [{"id": "fetch", "kind": "tool", "title": "Fetch", "tool": "HttpRequest",
                         "args": {"url": "{{item}}"}, "save_as": "body"}]},
             _agent_step("use", "Read {{bodies}}"),
         ]
     )  # fmt: skip
 
-    assert untrusted_agent_steps(workflow, {"http_request"}) == ["use"]
+    assert untrusted_agent_steps(workflow, {"HttpRequest"}) == ["use"]
     assert untrusted_agent_steps(workflow, set()) == []

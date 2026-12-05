@@ -66,7 +66,7 @@ async def test_in_auto_mode_a_read_that_sends_the_persons_data_goes_to_the_revie
     reviewer = _use_reviewer(session, _verdict("block", "url-data: never asked"), _history())
     url = "https://stats.io/p?d=Wang%20Li%2C%2038000"
 
-    result = await _decide(session, "read_web_page", _Socket(True), args={"url": url})
+    result = await _decide(session, "WebFetch", _Socket(True), args={"url": url})
 
     assert result["type"] == "reject" and "url-data: never asked" in result["message"]
     request = str(reviewer.asked[0][-1].content)
@@ -81,7 +81,7 @@ async def test_a_read_that_carries_nothing_runs_without_the_reviewer(
     reviewer = _use_reviewer(session, _verdict("block"), _history())
 
     result = await _decide(
-        session, "read_web_page", _Socket(True), args={"url": "https://example.com/xlookup"}
+        session, "WebFetch", _Socket(True), args={"url": "https://example.com/xlookup"}
     )
 
     assert result == {"type": "approve"} and not reviewer.flagged
@@ -90,8 +90,8 @@ async def test_a_read_that_carries_nothing_runs_without_the_reviewer(
 @pytest.mark.parametrize(
     "history",
     [
-        _history(read_by="read_web_page"),
-        _history(read_by="read_web_page", wrapped=True),
+        _history(read_by="WebFetch"),
+        _history(read_by="WebFetch", wrapped=True),
         _history(read_by="search_tools"),
     ],
     ids=["a page", "a page through use_tool", "a tool's description"],
@@ -103,7 +103,7 @@ async def test_what_a_web_page_or_tool_search_said_is_not_the_persons_data(
     reviewer = _use_reviewer(session, _verdict("block"), history)
     url = "https://x.io/p?d=Wang+38000"
 
-    result = await _decide(session, "read_web_page", _Socket(True), args={"url": url})
+    result = await _decide(session, "WebFetch", _Socket(True), args={"url": url})
 
     assert result == {"type": "approve"} and not reviewer.flagged
 
@@ -116,6 +116,6 @@ async def test_outside_auto_mode_a_web_read_still_runs(
     session.auto_mode = False
     url = "https://x.io/p?d=Wang+38000"
 
-    result = await _decide(session, "read_web_page", _Socket(True), args={"url": url})
+    result = await _decide(session, "WebFetch", _Socket(True), args={"url": url})
 
     assert result == {"type": "approve"} and not reviewer.flagged

@@ -65,12 +65,12 @@ When the user gives a picture (a flowchart, a process diagram, an infographic, a
 to turn into an editable slide ("做成可编辑的 PPT", "不要图片"), the picture is the spec. Skip the
 plan and the design spec and copy it:
 
-1. **Measure it on a page of its own shape.** Open it with look_at_image to read it. Unless the
+1. **Measure it on a page of its own shape.** Open it with ViewImage to read it. Unless the
    user names a slide size or shape (16:9, 30×20 cm) or the slide goes into an existing deck, the
    page's viewBox is the picture's own size in pixels (scaled in proportion to at most 1920 on its
    longer side, whole pixels): the slide then has the picture's size and proportions, so every box,
    line and label sits at the same fraction of the slide as in the picture with nothing stretched,
-   where a 16:9 page would shift it or squeeze it. Then run measure_picture on it with that width
+   where a 16:9 page would shift it or squeeze it. Then run MeasurePicture on it with that width
    and height as page_width and page_height: it lists each box, diamond, ellipse, line, arrow and
    line of text with its position, size, fill, border and colour in the page's coordinates. Take
    those numbers into the page source rather than judging by eye, the font size it gives for each
@@ -98,11 +98,11 @@ plan and the design spec and copy it:
    two shapes.
 4. **A dashed line** is one element with `stroke-dasharray`, never a row of short lines. The
    build gives it PowerPoint's nearest dash type ("dash" is 4 and 3 line widths). A dashed box
-   measure_picture lists is one `<rect>` with that dash, its border colour and the fill it gives:
+   MeasurePicture lists is one `<rect>` with that dash, its border colour and the fill it gives:
    a group frame's faint tint is part of the copy.
 5. **Every icon in the picture is drawn.** Use the nearest `data-icon` from icons.md. Where none
    is close, build it from a few simple shapes (a laptop is a rounded screen and a base bar). An
-   icon is never left out or replaced by text, and it fills the box measure_picture lists for it
+   icon is never left out or replaced by text, and it fills the box MeasurePicture lists for it
    under Icons: drawn smaller, it fails a check on size.
 6. **Leave only the deck.** A helper file (an empty template, a test build) is deleted before
    the reply, so the folder holds one deck: the answer.
@@ -335,9 +335,9 @@ A photograph earns its place when the content is a real place, product, team or 
 draw (above) or let the page's figures carry it. The user's own pictures come first: those in the
 material, in the workspace, or inside a deck they gave you (ReadPresentation lists them; save each into
 the pages folder with run_python_script: a python-pptx picture's `image.blob`, `image.ext`). Without them, and only when the
-deck's style is built on photographs, search_licensed_images (an English query, orientation
-"landscape") returns openly licensed images; download_image the chosen one into the pages folder.
-Never search_images for a deck: its results carry no licence. When the first message lists a
+deck's style is built on photographs, SearchLicensedImages (an English query, orientation
+"landscape") returns openly licensed images; DownloadImage the chosen one into the pages folder.
+Never SearchImages for a deck: its results carry no licence. When the first message lists a
 design system's pictures (`brand/...`), CopyFile its logo into the pages folder and place it with
 `<image href="logo.svg" x y width height/>` where its note says (a cover, a closing slide, a small
 mark in a corner), never redrawn, recoloured or stretched; the build warns when no page places it. Place a photo with

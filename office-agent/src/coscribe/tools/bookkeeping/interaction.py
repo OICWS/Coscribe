@@ -8,7 +8,7 @@ busy isn't held up; they answer whenever, by a click or in their own words (deci
 click comes back as their next message; a reply in their own words gets a note naming the open
 card (conversation/turn_text.py), and answer_question_card records how it answered.
 
-The rest (exit_plan_mode, remember, request_folder_access, install_package) never run their own
+The rest (exit_plan_mode, remember, RequestFolderAccess, install_package) never run their own
 body: they're routed through LangGraph's HumanInTheLoopMiddleware with
 `allowed_decisions=["respond"]` (conversation/approvals.py's _decide_action_request and
 runtime_lg/agent.py's `question_tool_names`), and the person's answer is substituted as the
@@ -31,7 +31,7 @@ from typing_extensions import TypedDict
 from ...runtime import tool_metadata
 
 QUESTION_TOOL_NAMES: frozenset[str] = frozenset(
-    {"exit_plan_mode", "install_package", "remember", "request_folder_access"}
+    {"exit_plan_mode", "install_package", "remember", "RequestFolderAccess"}
 )
 
 QUESTIONS_SHOWN = (
@@ -276,7 +276,7 @@ def request_folder_access(folder: str, access: Literal["read", "write"], reason:
             wrote in, e.g. "to read the 2025 quotes".
     """
     raise RuntimeError(
-        "request_folder_access must be resolved via HumanInTheLoopMiddleware's 'respond' "
+        "RequestFolderAccess must be resolved via HumanInTheLoopMiddleware's 'respond' "
         "decision -- reaching this body means the graph never registered it in "
         "question_tool_names."
     )
@@ -342,7 +342,12 @@ def build_interaction_tools() -> list[Callable[..., Any]]:
         tool_metadata(answer_question_card, risk_category="READ", category="interaction"),
         tool_metadata(exit_plan_mode, risk_category="READ", category="interaction"),
         tool_metadata(remember, risk_category="READ", category="interaction"),
-        tool_metadata(request_folder_access, risk_category="READ", category="interaction"),
+        tool_metadata(
+            request_folder_access,
+            name="RequestFolderAccess",
+            risk_category="READ",
+            category="interaction",
+        ),
         tool_metadata(install_package, risk_category="READ", category="interaction"),
         tool_metadata(
             react_to_message, risk_category="READ", category="interaction", ends_turn=True

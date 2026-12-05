@@ -33,7 +33,7 @@ against this project's actual dependency tree, not guessed:
   - uvicorn/fastapi/starlette load ASGI protocol/lifespan implementations
     dynamically -> collect_all.
   - certifi's CA bundle must ship for TLS (calling out to Gemini/
-    Anthropic/OpenAI/DeepSeek/etc., and web_search's DuckDuckGo calls).
+    Anthropic/OpenAI/DeepSeek/etc., and WebSearch's DuckDuckGo calls).
 
 Cross-platform: paths are derived from this spec's own location
 (SPECPATH), never hardcoded, so the same spec builds native binaries on

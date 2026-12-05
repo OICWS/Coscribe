@@ -328,9 +328,9 @@ A photograph earns its place when the content is a real place, product, team or 
 draw (above) or let the slide's figures carry it. The user's own pictures come first: those in
 the material, in the workspace, or inside a deck they gave you (ReadPresentation lists them; save each
 into the deck folder with run_python_script: a python-pptx picture's `image.blob`, `image.ext`).
-Without them, and only when the deck's style is built on photographs, search_licensed_images (an
-English query, orientation "landscape") returns openly licensed images; download_image the chosen
-one into the deck folder. Never search_images for a deck: its results carry no licence. When the
+Without them, and only when the deck's style is built on photographs, SearchLicensedImages (an
+English query, orientation "landscape") returns openly licensed images; DownloadImage the chosen
+one into the deck folder. Never SearchImages for a deck: its results carry no licence. When the
 first message lists a design system's pictures (`brand/...`), CopyFile its logo into the deck
 folder and place the file itself with `<img src="logo.svg" style="...; object-fit:contain"/>`
 where its note says (a cover, a closing slide, a small mark in a corner), never redrawn,

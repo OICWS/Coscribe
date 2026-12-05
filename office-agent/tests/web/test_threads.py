@@ -151,8 +151,8 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["ReadDocument"]["category"] == "documents"
     assert tools["WriteCells"]["requires_approval"] is True
     assert tools["task_create"]["category"] == "tasks"
-    assert tools["web_search"]["category"] == "web"
-    assert tools["web_search"]["requires_approval"] is False
+    assert tools["WebSearch"]["category"] == "web"
+    assert tools["WebSearch"]["requires_approval"] is False
     assert tools["EditSpreadsheet"]["category"] == "documents"
     assert tools["EditSpreadsheet"]["requires_approval"] is True
     assert tools["RecalculateSpreadsheet"]["category"] == "documents"
@@ -217,10 +217,10 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["EditTableCell"]["requires_approval"] is True
     assert tools["MergeTableCells"]["category"] == "documents"
     assert tools["MergeTableCells"]["requires_approval"] is True
-    assert tools["search_images"]["category"] == "web"
-    assert tools["search_images"]["requires_approval"] is False
-    assert tools["download_image"]["category"] == "web"
-    assert tools["download_image"]["requires_approval"] is True
+    assert tools["SearchImages"]["category"] == "web"
+    assert tools["SearchImages"]["requires_approval"] is False
+    assert tools["DownloadImage"]["category"] == "web"
+    assert tools["DownloadImage"]["requires_approval"] is True
     assert tools["AddTextBackdrop"]["category"] == "documents"
     assert tools["AddTextBackdrop"]["requires_approval"] is True
     assert tools["sleep_until"]["category"] == "selfwake"
