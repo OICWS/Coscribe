@@ -16,6 +16,8 @@ benchmark's own checker.
   repository, whose `evaluation/evaluation.py` compares the answer range of the agent's workbook,
   recalculated by LibreOffice as its `open_spreadsheet.py` does, with the golden one.
 - DocOps (`external_docops.py`): `--data` and `--grader` are both a checkout of the repository.
+- WordEval (`external_wordeval.py`): `--data` is the checkout's `wordeval/` folder; graded
+  afterwards on Windows with Word, as that module says.
 
 Neither benchmark nor its data is copied into this repository. The agent session, usage and cost
 are the ones `evals.run` records; a task's folder holds `result.json`, `grade.json` and the
@@ -429,7 +431,9 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
-        "--bench", choices=("officeval", "spreadsheetbench", "docops"), required=True
+        "--bench",
+        choices=("officeval", "spreadsheetbench", "docops", "wordeval"),
+        required=True,
     )
     parser.add_argument("--data", type=Path, required=True, help="the benchmark's dataset")
     parser.add_argument("--grader", type=Path, required=True, help="the benchmark's repository")
@@ -454,6 +458,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"skip {', '.join(skipped)}: the checker needs Word on Windows", flush=True)
         wanted = [t for t in wanted if t not in OFFICEVAL_COM or sys.platform == "win32"]
         tasks = officeval_tasks(args.data, args.grader, wanted, args.grader_python)
+    elif args.bench == "wordeval":
+        from .external_wordeval import wordeval_tasks
+
+        tasks = wordeval_tasks(args.data, wanted)
     elif args.bench == "docops":
         from .external_docops import docops_tasks
 
