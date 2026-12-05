@@ -18,3 +18,6 @@ Why: #1207 step 2, the PDF family after the file, Word, Excel and PowerPoint too
 
 ## Follow-ups
 - The web, browser and remaining families, in `docs/plan.md`.
+- Auto mode's static check (`static_gate.WRITERS`) does not list `EditPdf` or `ConvertFile` with
+  an `output_path`, as before this rename; whether an in-place PDF edit or a conversion over an
+  existing file should go to the reviewer is open.

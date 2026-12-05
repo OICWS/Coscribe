@@ -104,7 +104,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         """
         return toolkit.search_pdf(query=query, path=path, pattern=pattern, regex=regex)
 
-    def _pdf(func: Any, name: str, risk: Literal["READ", "WRITE_LOCAL"]) -> Any:
+    def _pdf(func: Callable[..., Any], name: str, risk: Literal["READ", "WRITE_LOCAL"]) -> Any:
         return tool_metadata(func, name=name, risk_category=risk, category="documents")
 
     return [

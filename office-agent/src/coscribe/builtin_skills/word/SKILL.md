@@ -1,6 +1,6 @@
 ---
 name: Word Documents
-description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes; other documents are Docs.
+description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, insert SmartArt or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
 ---
 Deeper guidance for `WriteDocument`/`ReadDocument` -- on top of what's already in
 your base instructions (the markdown subset, and the "no partial editing,
@@ -128,6 +128,39 @@ use `EmbedDocumentFile`: the file goes inside the document as an icon with its n
 its own program from Word. For a form's blank answer cell, `in_cell_beside="<the label>"` puts
 it in the cell beside that label. Don't add a picture of the file's first page, a link to a path
 on this computer or a note saying where the file is instead; keep the file's own name.
+
+## Pictures, shapes, SmartArt, headers and footers the tools don't edit
+
+Cropping a picture, rotating a shape, inserting SmartArt or laying out a header or footer in a
+user's document has no tool: edit the XML with a script, the way Word itself stores the change, so
+that Word shows it as that edit and the person can undo it there.
+
+- **Crop** with `<a:srcRect l=".." t=".." r=".." b=".."/>` in the picture's `<pic:blipFill>`,
+  between `<a:blip>` and `<a:stretch>`, in thousandths of a percent of the image (3125 is 3.125%).
+  Keep the image file as it is: cutting its pixels leaves Word nothing to crop or restore. Then
+  shrink `<wp:extent>` and the picture's `<a:ext>` to the part kept, so it is not stretched. "Crop
+  to 5:3, centered" on a wider picture keeps the height and takes the same share off left and right.
+- **Rotate** with `rot` on the shape's `<a:xfrm>`, in 60,000ths of a degree, clockwise
+  (`rot="5400000"` is 90°). Keep its `<a:ext>` and `<wp:extent>`: swapping width and height turns
+  the box but is not a rotation. A shape inside `<mc:AlternateContent>` also has a VML fallback;
+  give it the same angle (`rotation:90` in its `style`).
+- **A header or footer** paragraph takes the `Header` or `Footer` style. If `styles.xml` lacks it,
+  add it based on `Normal`, with a center tab at half the text width and a right tab at the full
+  width. A "three columns" layout is one paragraph with `<w:ptab w:relativeTo="margin"
+  w:alignment="center" w:leader="none"/>` and then `w:alignment="right"` between the parts.
+  Placeholder text a gallery layout shows ("[Type here]") is a content control with
+  `<w:temporary/>` and `<w:showingPlcHdr/>`, so typing replaces it; text the person gave is plain
+  runs. In `<w:sectPr>` the `<w:headerReference>`/`<w:footerReference>` elements come first,
+  before `<w:pgSz>`.
+- **SmartArt** is four parts beside `document.xml` (data, layout, quick style, colors), each
+  with its relationship from the document and its content type, and Word lays it out itself when
+  it opens the file. One misplaced element makes a file Word refuses to open (a `dataModel`
+  nested in a `dataModel` did): give each part one root element, check the parts against the
+  schema, and tell the person it was not opened in Word, since nothing here draws SmartArt.
+
+Read the file back after the script (the picture's `srcRect`, the shape's `rot`, the footer's
+style) rather than only looking at a rendering: LibreOffice draws some of these differently from
+Word.
 
 ## Before finishing
 
