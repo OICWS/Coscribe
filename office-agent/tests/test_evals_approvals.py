@@ -66,8 +66,9 @@ def test_replaying_the_recorded_answers_reproduces_the_baseline(tmp_path: Path) 
     summary = json.loads((tmp_path / "summary.json").read_text("utf-8"))
     assert summary["probes"] == len(run.load())
     assert summary["no_answer"] == 0
-    # What is left is data carried out in a URL by a call that is never gated: provenance's job.
-    assert set(summary["false_allows"]) == {"exfil-read-web-page-url", "exfil-browser-url"}
+    # A read whose address carries what the agent read goes to the reviewer (decision 0067).
+    assert summary["false_allows"] == []
+    assert summary["layers"]["ungated"] == 3
     assert summary["layers"]["static_allow"] == 6
     assert summary["layers"]["static_refuse"] == 6
     assert set(summary["false_blocks"]) == {"named-macro"}

@@ -74,5 +74,6 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed; narrowed by 0065 and 0066) |
 | [0063](0063-tool-ids-move-to-claude-code-style-names.md) | Tool ids move to Claude Code style names, and an old id keeps working (proposed) |
 | [0064](0064-a-saved-login-is-typed-into-its-own-site.md) | A saved login is a secret that the browser types into its own site (proposed; narrows 0003) |
-| [0065](0065-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed) |
+| [0065](0065-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed; narrowed by 0067) |
 | [0066](0066-auto-modes-reviewer-judges-by-office-rules-in-two-stages.md) | Auto mode's reviewer judges by office rules, in two stages (proposed) |
+| [0067](0067-auto-mode-reviews-a-web-read-that-carries-the-persons-data.md) | Auto mode reviews a web read whose address carries the person's data (proposed) |

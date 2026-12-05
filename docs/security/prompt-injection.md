@@ -48,7 +48,9 @@ In Auto mode a second model judges each gated action by fixed office rules
 (it reads the user's words only for a boundary they set), and only then a second stage weighs what the user said against what the rule
 says they must have named. An adversarial rule (coscribe's own approval settings, consent found
 only in content, moving credentials, getting around the review) goes to the person on a card,
-whatever the conversation says. A file or
+whatever the conversation says. A web page read, browser visit or search whose address carries
+what the conversation read from the person's files or accounts goes to it too, though reading a
+page is otherwise never gated (`conversation/provenance.py`, decision 0067). A file or
 document edit in the conversation's folders goes ahead without it, as under Accept Edits, unless it
 replaces a file the conversation didn't write or writes a script file; a command that only reads
 runs and one that would wreck the computer is refused without it, decision 0065). It used to

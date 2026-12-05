@@ -144,7 +144,8 @@ async def review_call(
         host._assembly.side_model(),
         tool_name=name,
         arguments=args,
-        risk=host._gated_tool_risks.get(name, "WRITE_LOCAL"),
+        # Only the provenance check sends an ungated call here: a read whose address sends data.
+        risk=host._gated_tool_risks.get(name, "EXTERNAL"),
         folders=_folders(host),
         user_requests=requests,
         delegated_task=delegated_task,
