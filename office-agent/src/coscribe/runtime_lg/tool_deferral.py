@@ -314,8 +314,9 @@ def bound_tool_names(core_tool_names: Iterable[str]) -> set[str]:
 
 def unwrap_use_tool_call(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """The (name, args) a `UseTool` call stands for; any other call, or a
-    malformed `UseTool` one, comes back unchanged."""
-    if name != USE_TOOL_NAME:
+    malformed `UseTool` one, comes back unchanged. A history saved before the rename (decision
+    0063) still calls it `use_tool`."""
+    if current_tool_name(name) != USE_TOOL_NAME:
         return name, args
     inner = args.get("name")
     inner_args = args.get("arguments")

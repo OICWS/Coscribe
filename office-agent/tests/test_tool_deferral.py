@@ -246,6 +246,8 @@ def test_unwrap_use_tool_call() -> None:
         {"x": 1},
     )
     assert unwrap_use_tool_call("a", {"x": 1}) == ("a", {"x": 1})
+    # A history saved before the rename still says use_tool.
+    assert unwrap_use_tool_call("use_tool", {"name": "a", "arguments": {"x": 1}}) == ("a", {"x": 1})
     for malformed in (
         {"name": "a", "arguments": "not json"},
         {"name": "a"},
