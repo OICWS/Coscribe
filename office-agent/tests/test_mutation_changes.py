@@ -144,6 +144,7 @@ def test_the_tests_picked_are_the_nearest_ring_that_has_one(mutation: ModuleType
     assert picked == ["tests/test_files.py"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="mutmut forks: the job runs on Linux")
 def test_a_mutmut_run_past_its_budget_is_stopped_with_its_workers(
     mutation: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
