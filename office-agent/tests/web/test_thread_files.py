@@ -268,3 +268,33 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
 
     assert found == {"季度 deck.pptx"}
     assert own == set()
+
+
+async def test_a_file_changed_while_the_delete_runs_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.conversation import ChatFiles
+    from coscribe.conversation.chat_files import MadeFiles
+
+    first, second = tmp_path / "a.md", tmp_path / "b.md"
+    record = MadeFiles(tmp_path / "state", "t1")
+    for path in (first, second):
+        path.write_text("x", encoding="utf-8")
+        record.wrote(path, True)
+    files = ChatFiles(tmp_path / "state", None, None, {}, {})  # type: ignore[arg-type]
+    listed = [{"absolute_path": str(first)}, {"absolute_path": str(second)}]
+
+    async def of(_: str) -> list[dict[str, str]]:
+        return listed
+
+    def trash(location: str) -> None:
+        trashed.append(location)
+        second.write_text("saved by the person meanwhile", encoding="utf-8")
+
+    trashed: list[str] = []
+    monkeypatch.setattr(files, "of", of)
+    monkeypatch.setattr("coscribe.conversation.chat_files._trash_one", trash)
+    files._registry = type("R", (), {"entries": staticmethod(list)})()  # type: ignore[assignment]
+
+    assert await files.trash("t1") == [str(first)]
+    assert trashed == [str(first)]

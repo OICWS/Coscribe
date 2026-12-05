@@ -214,8 +214,13 @@ class ChatFiles:
         """Moves the conversation's own files to the Recycle Bin; returns the paths that went. A
         file that can't be moved stays, and the conversation is deleted all the same."""
         moved: list[str] = []
+        record = self.record(self._state_dir, thread_id)
         for file in await self.of(thread_id):
             location = file["absolute_path"]
+            # Checked again just before it goes: the person may have saved it while the other
+            # conversations were being read.
+            if record is None or location not in {e["location"] for e in record.unchanged()}:
+                continue
             try:
                 await asyncio.to_thread(_trash_one, location)
             except OSError:
