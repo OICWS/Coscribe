@@ -15,6 +15,9 @@ saw the same three failures: `artifacts.spec.ts:134`, `tool-rows.spec.ts:53` and
   history has arrived and keeps it in the box, and the spec typed into the new conversation a
   Docs tile opens before that. `waitForConnected` now also waits until "Loading conversation…" is
   gone, and the spec waits for it before typing.
+- `doc-editor.spec.ts`: a written Doc has two "Open <name>.md" buttons once the notices above the
+  message box are fetched again, the card at the end of the answer and the notice; the spec clicked
+  whichever was there and failed when both were. It now clicks the card, as `chat-files.spec.ts` does.
 - Locally, against the servers started as `e2e.yml` starts them: the three specs pass three times
   in a row, and the whole `SPECS` list passes.
 
