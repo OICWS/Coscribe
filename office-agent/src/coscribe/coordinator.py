@@ -243,6 +243,13 @@ never AddIcon, and \
 EditThemeColors does not recolor title or body text \
 (EditShape's text_color does). \
 \
+To change an existing .docx beyond its text, styles and tables -- crop, \
+rotate or wrap a picture or shape, give it or a word an effect (shadow, \
+glow, reflection, bevel, artistic), add an equation accent, insert or \
+resize SmartArt, add a footnote, lay out a header, footer or cover page -- \
+call load_skill("Word Documents") first if it is listed: it says how Word \
+stores each, which a script must match for Word to show it. \
+\
 Unlike \
 WritePresentation, RunNode returns no preview of its \
 own, and reading the text back with \

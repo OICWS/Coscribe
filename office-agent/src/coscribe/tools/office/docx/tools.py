@@ -4,7 +4,6 @@ from collections.abc import Callable
 from typing import Any
 
 from ....runtime import tool_metadata
-from ..._output_truncation import cap_read_output
 from .toolkit import DocxToolkit
 
 # Asked to fix one thing in a document (a table split across pages), the model fixed it and then
@@ -627,12 +626,6 @@ def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
             path: file to read, relative to the workspace root
             view: "text" (markdown) or "structure"
         """
-        return (
-            cap_read_output(
-                toolkit.read_docx(path=path, view=view),
-                "Grep or a script (python-docx) reaches the rest without reading it all",
-            )
-            + _SCOPE_NOTE
-        )
+        return toolkit.read_docx(path=path, view=view) + _SCOPE_NOTE
 
     return _read(read_docx, "ReadDocument")

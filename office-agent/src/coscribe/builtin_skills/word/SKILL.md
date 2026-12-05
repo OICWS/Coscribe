@@ -1,6 +1,6 @@
 ---
 name: Word Documents
-description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, insert SmartArt, add a footnote or endnote or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
+description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, apply a picture, shape or text effect or text wrapping, add an equation accent, insert SmartArt or resize a node, add a footnote or endnote or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
 ---
 Deeper guidance for `WriteDocument`/`ReadDocument` -- on top of what's already in
 your base instructions (the markdown subset, and the "no partial editing,
@@ -129,10 +129,11 @@ its own program from Word. For a form's blank answer cell, `in_cell_beside="<the
 it in the cell beside that label. Don't add a picture of the file's first page, a link to a path
 on this computer or a note saying where the file is instead; keep the file's own name.
 
-## Pictures, shapes, SmartArt, notes, headers and footers the tools don't edit
+## Pictures, shapes, effects, SmartArt, notes, headers and footers the tools don't edit
 
-Cropping a picture, rotating a shape, inserting SmartArt, adding a footnote or endnote or laying out
-a header or footer in a user's document has no tool: edit the XML with a script, the way Word itself stores the change, so
+Cropping a picture, rotating a shape, an effect or text wrapping, an equation accent, inserting
+SmartArt or resizing one of its nodes, adding a footnote or endnote or laying out a header or
+footer in a user's document has no tool: edit the XML with a script, the way Word itself stores the change, so
 that Word shows it as that edit and the person can undo it there.
 
 - **Crop** with `<a:srcRect l=".." t=".." r=".." b=".."/>` in the picture's `<pic:blipFill>`,
@@ -165,6 +166,46 @@ that Word shows it as that edit and the person can undo it there.
   the separator notes Word keeps there. A place named once applies to every note the same sentence
   asks for: "a footnote after 'TARGET' ... and an endnote ..." puts both marks right after that
   word, the footnote's first, not the endnote at the end of the paragraph.
+
+- **Effects from Word's Format menu** sit in the shape's or picture's `spPr` after its geometry
+  and outline, in the schema's order: `<a:effectLst>` (glow, shadow, reflection, soft edges), then
+  `<a:scene3d>`, then `<a:sp3d>`. A bevel or 3D depth shows only with a scene:
+  `<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>
+  <a:sp3d><a:bevelT prst="angle"/></a:sp3d>` is the "Angle" top bevel. Text effects are `w14:`
+  elements at the end of the run's `<w:rPr>` (`w14:glow`, `w14:shadow`, `w14:reflection`,
+  `w14:textOutline`, `w14:textFill`, `w14:props3d`), with `w14` in the root's `mc:Ignorable`.
+  Word's reflection presets are tight, half and full, touching or with a 4 pt or 8 pt offset; its
+  numbered types run 1 to 9 in that order (1 tight touching, 2 half, 3 full, 4 to 6 the same at
+  4 pt, 7 to 9 at 8 pt). Word writes them as these values (`stA endA endPos dist`, read from Word):
+  on a shape or picture, `<a:reflection blurRad="6350" stA endA endPos [dist] dir="5400000"
+  sy="-100000" algn="bl" rotWithShape="0"/>` with 1: 52000 300 35000 -, 2: 50000 300 55000 -,
+  3: 50000 300 90000 -, 4: 50000 300 38500 50800, 5: 50000 300 55500 50800, 6: 50000 300 90000
+  50800, 7: 50000 275 40000 101600, 8: 50000 300 55500 101600, 9: 50000 295 92000 101600; on
+  text, `<w14:reflection w14:blurRad="6350" w14:stA w14:stPos="0" w14:endA w14:endPos w14:dist
+  w14:dir="5400000" w14:fadeDir="5400000" w14:sx="100000" w14:sy="-100000" w14:kx="0" w14:ky="0"
+  w14:algn="bl"/>` with 1: 55000 300 45500 0, 2: 60000 900 58000 0, 3: 55000 50 85000 0,
+  4: 50000 300 50000 29997, 5: 60000 900 60000 29997, 6: 55000 50 85000 29997, 7: 50000 300 50000
+  60007, 8: 60000 900 60000 60007, 9: 55000 50 85000 60007.
+- **An artistic effect** ("Paint Strokes", "Blur", ...) cannot be made here: Word keeps the
+  original as an HD Photo (`.wdp`) layer under `<a14:imgProps>` and shows a picture it rendered
+  with the effect, and checked in Word, a layer that is not a `.wdp` is dropped and no effect
+  shows. Say so, and offer the nearest effect this XML can carry (soft edges, glow, recolor).
+- **Text wrapping** is the one wrap element of a floating shape's `<wp:anchor>`, after its
+  position and extent: `wp:wrapNone`, `wp:wrapSquare`, `wp:wrapTight` (around the outline),
+  `wp:wrapThrough` (also through the shape's open parts, such as a crescent's hollow),
+  `wp:wrapTopAndBottom`; tight and through take a `<wp:wrapPolygon>` of the outline on a 21600
+  grid and `wrapText="bothSides"`. A VML fallback gets the same `<w10:wrap type="..."/>`. An
+  inline picture has no wrap until it becomes an anchor.
+- **An equation accent** ("add a double-dot accented a") is an object around its base, never a
+  precomposed letter such as `ä` typed into the run, which Word shows as plain text:
+  `<m:acc><m:accPr><m:chr m:val="&#x308;"/></m:accPr><m:e><m:r><m:t>a</m:t></m:r></m:e></m:acc>`
+  inside the `<m:oMath>`, the accent a combining mark (U+0308 double dot, U+0307 dot, U+0302 hat,
+  U+0303 tilde, U+20D7 vector arrow; no `m:chr` is a hat). A bar over is `<m:bar>`.
+- **A SmartArt node made larger or smaller** keeps its text and box in the data part and gets
+  `custScaleX` and `custScaleY` on its presentation point's `<dgm:prSet>` (the point whose
+  `presName` is the layout's node shape and whose `presAssocID` is the node's id), in thousandths
+  of a percent: one step of Word's Larger is `121000`, of Smaller `82645`, and steps multiply.
+  Word lays out the siblings around it.
 
 Read the file back after the script (the picture's `srcRect`, the shape's `rot`, the footer's
 style) rather than only looking at a rendering: LibreOffice draws some of these differently from
