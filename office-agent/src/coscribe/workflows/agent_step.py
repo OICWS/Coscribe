@@ -27,12 +27,12 @@ from .permissions import outside_declared
 Decision = Literal["approve", "reject", "ask"]
 
 # The code module never runs inside a workflow (decisions 0005, 0028).
-CODE_TOOLS = frozenset({"run_code_task", "run_code_command"})
+CODE_TOOLS = frozenset({"DelegateToCode", "run_code_command"})
 
 # The tool a high or full step's agent hands part of its task to a sub-agent with (decision
 # 0051), and how many it may start in one pass of the step: each costs a run of its own, and a
 # step that needs more is a step to split.
-SUB_AGENT_TOOL = "spawn_agent"
+SUB_AGENT_TOOL = "Agent"
 MAX_SUB_AGENTS = 4
 
 

@@ -236,7 +236,7 @@ def start(
         raise IsolationRefused(
             "Commands don't run on this computer: in the isolated space Windows' shell can't "
             "use the folders. Run the work as a Python or Node script instead "
-            "(run_background_script, run_python_script or run_node_script)."
+            "(RunScriptInBackground, RunPython or RunNode)."
         )
     if argv and PureWindowsPath(argv[0]).stem.lower() == "node":
         argv = [argv[0], *_NODE_CONTAINED, *argv[1:]]

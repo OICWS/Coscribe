@@ -129,6 +129,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 - **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). The title a
   person reads (PascalCase, in Claude Code's style) comes from one table,
   `coscribe/tool_titles.py`, which a plugin's MCP `title` reuses. Shipped: Search documents and the table.
+  Open at the plugin step: whether a plugin's MCP tool `name` keeps the PascalCase id or the
+  snake_case most connectors use (Claude Code's own tools are PascalCase, its connectors' are not).
   The ids move to those names too (decision 0063, #1207): an old id keeps working through
   `RENAMED` (shipped). Renamed so far: the file tools (`Glob`, `Grep`, `Read`, `Write`, `Edit`,
   `MultiEdit`, `CopyFile`, `MoveFile`, `DeleteFile`, `FileInfo`), the Word tools (`ReadDocument`,
@@ -138,13 +140,16 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   PDF tools (`ReadPdf`, `SearchPdf`, `WritePdf`, `EditPdf`) with `SearchDocuments` and
   `ConvertFile`, and the 24 browser tools (`OpenPage`, `ReadPage`, `Click`, `Type` and the
   rest), and the web and picture tools (`WebSearch`, `WebFetch`, `HttpRequest`, `ViewPage`,
-  `ViewImage` and the rest). Next for #1207, one PR each: rename the other families (scripts,
-  background tasks, sub-agents and waits, then the rest; a tool's kind is read from
-  its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED` rows);
+  `ViewImage` and the rest), and the scripts, background tasks, sub-agents and waits (`RunPython`,
+  `RunNode`, `InstallPackage`, `DelegateToCode`, `Agent`, `BackgroundAgent`, `ReviewWork`,
+  `Wait`, `WaitUntil` and the rest). Next for #1207, one PR each: rename the rest (tasks,
+  questions, conversations, skills, connectors, scheduled tasks and workflows; a tool's kind is
+  read from its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED`
+  rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
-  structured findings (Excel's cell findings, `CheckPresentation` and `review_work` in one
+  structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one
   shape: file, location, evidence, fix) that open the preview at the cited place; the final
   deliverables shown together at the end of a task; opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and

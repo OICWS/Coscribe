@@ -1,4 +1,4 @@
-"""Page previews of an office file, shared by the write tools, `preview_pptx`, `review_work`
+"""Page previews of an office file, shared by the write tools, `preview_pptx`, `ReviewWork`
 and the approval card's slide preview (conversation/edit_preview.py).
 
 No office program is needed for a PDF (PDFium) or for a deck still as its SVG pages built it

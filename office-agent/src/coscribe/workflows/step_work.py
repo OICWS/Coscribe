@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 SCRIPT_TIMEOUT_SECONDS = 300.0
 # About three times what a bounded agent step used to write one short file (decision 0043).
 STEP_TOKENS = 300_000
-SCRIPT_TOOLS = frozenset({"run_python_script", "run_node_script"})
+SCRIPT_TOOLS = frozenset({"RunPython", "RunNode"})
 _PREVIEW_TEXT_CHARS = 2000
 _PREVIEW_LIST_ITEMS = 50
 

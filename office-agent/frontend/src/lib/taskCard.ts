@@ -48,7 +48,7 @@ function taskOf(value: unknown): ProgressItem | null {
   return { id: String(record.id), content: record.content, status };
 }
 
-const BACKGROUND_STARTERS: readonly string[] = ["spawn_agent_background", "run_background_script", "run_background_command"];
+const BACKGROUND_STARTERS: readonly string[] = ["BackgroundAgent", "RunScriptInBackground", "RunCommandInBackground"];
 
 /** The background task a call started: one of the starters, or a script that moved to the
  * background (at its time limit, or because the person wrote mid-turn). Not known until the

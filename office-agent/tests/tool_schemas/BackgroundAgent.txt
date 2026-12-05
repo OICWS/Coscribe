@@ -1,6 +1,6 @@
-spawn_agent_background
+BackgroundAgent
 found through search_tools
 READ | subagents
 parameters: description:string, instructions?:string, kind?:string, model?:string, prompt:string, tool_names?:string
 parameter schema: 1240 chars, sha256 aaf9af4a95
-description: 355 chars, sha256 7253f0aa2c
+description: 336 chars, sha256 7e80f8a21a

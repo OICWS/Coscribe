@@ -1,4 +1,4 @@
-"""A dedicated Node.js/npm package directory for `run_node_script` to
+"""A dedicated Node.js/npm package directory for `RunNode` to
 execute pptxgenjs-based (and any other) scripts against -- the Node
 sibling of `tools/exec/script_env.py`'s Python venv, for the same reason:
 `WritePresentation`'s markdown-to-fixed-layout model can't express custom
@@ -20,7 +20,7 @@ reason still applies identically to the Python side.
 Unlike a Python venv, there is no bundled/isolated Node *interpreter*
 here -- Node has no equivalent of `venv`'s "bake a fixed interpreter+
 site-packages path into one binary." Isolation is just `node_modules`
-being local to this one directory; `run_node_script` (tools/
+being local to this one directory; `RunNode` (tools/
 node_scripts.py) makes `require()` find packages installed here via the
 `NODE_PATH` environment variable, verified empirically (a real throwaway
 script resolving `require('pptxgenjs')` from a script file and `cwd` both
@@ -58,7 +58,7 @@ def _require_node_and_npm() -> None:
     if missing:
         raise RuntimeError(
             f"{' and '.join(missing)} not found on PATH -- install Node.js "
-            "(https://nodejs.org) to use run_node_script."
+            "(https://nodejs.org) to use RunNode."
         )
 
 
@@ -89,7 +89,7 @@ def _ensure_node_env(state_dir: Path) -> Path:
     that already exists and works; raises RuntimeError with the real
     failure otherwise -- same "don't swallow a seeding failure" philosophy
     script_env.py's ensure_script_env documents, for the same reason:
-    run_node_script's own docstring promises pptxgenjs is there."""
+    RunNode's own docstring promises pptxgenjs is there."""
     node_env_dir = state_dir / "node-env"
     if (node_env_dir / "node_modules" / "pptxgenjs").is_dir():
         return node_env_dir
@@ -145,7 +145,7 @@ def install_package(
     (a typo'd package name, a real network failure) is exactly the useful,
     specific error to surface to whoever's adding this from the settings
     panel, so it comes back as `{"success": False, "error": ...}` rather
-    than an exception, same contract as the Python side's install_package."""
+    than an exception, same contract as the Python side's InstallPackage."""
     node_env_dir = ensure_node_env(state_dir)
     try:
         # No child_env: the person's mirror, registry and proxy variables must reach the installer.

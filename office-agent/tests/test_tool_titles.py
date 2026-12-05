@@ -55,18 +55,19 @@ def test_an_unknown_tool_is_spelled_out_from_its_id() -> None:
 
 
 def test_an_old_id_stands_for_the_tool_it_was_renamed_to(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "run_python_script")
+    monkeypatch.setitem(tool_titles.TOOL_TITLES, "make_report", "MakeReport")
+    monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "make_report")
     monkeypatch.setitem(tool_titles.RENAMED, "sheet_reader", "read_sheet")
     monkeypatch.setitem(tool_titles.RENAMED, "loop_a", "loop_b")
     monkeypatch.setitem(tool_titles.RENAMED, "loop_b", "loop_a")
 
-    assert current_tool_name("sheet_reader") == "run_python_script", "follows every rename"
-    assert current_tool_name("run_python_script") == "run_python_script"
+    assert current_tool_name("sheet_reader") == "make_report", "follows every rename"
+    assert current_tool_name("make_report") == "make_report"
     assert current_tool_name("gmail_search") == "gmail_search"
     assert current_tool_name("loop_a") in {"loop_a", "loop_b"}, "a mistaken cycle ends"
-    assert sorted(former_tool_names("run_python_script")) == ["read_sheet", "sheet_reader"]
+    assert sorted(former_tool_names("make_report")) == ["read_sheet", "sheet_reader"]
     assert former_tool_names("gmail_search") == []
-    assert tool_title("sheet_reader") == "RunPython"
+    assert tool_title("sheet_reader") == "MakeReport"
 
 
 def test_the_ui_titles_carry_old_ids_too(monkeypatch: pytest.MonkeyPatch) -> None:

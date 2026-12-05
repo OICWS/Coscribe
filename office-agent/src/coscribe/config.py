@@ -112,8 +112,8 @@ class Settings(BaseSettings):
 
     exec_policy_path: Path | None = None
     """Path to a JSON file with a {"rules": [{"pattern", "decision",
-    "justification"}]} list, deciding whether a run_python_script/
-    run_node_script call can skip live approval -- see
+    "justification"}]} list, deciding whether a RunPython/
+    RunNode call can skip live approval -- see
     runtime_lg/exec_policy.py's own docstring for the rule shape and why
     this is a human-authored allowlist, not something Coscribe infers on
     its own. Unset = every call still asks, same as before this setting
@@ -170,7 +170,7 @@ class Settings(BaseSettings):
     compatible providers (see runtime_lg/README.md's "max_turns and
     auto_compact_threshold" section for why). Only applies to the
     top-level conversation loop, same as the old runtime's
-    maybe_auto_compact did -- spawn_agent/review_work's own sub-agents
+    maybe_auto_compact did -- Agent/ReviewWork's own sub-agents
     never ran it either. Manual /compact (web/session.py's
     _handle_compact) still works independently of this threshold.
     """
@@ -187,7 +187,7 @@ class Settings(BaseSettings):
     _TurnModelCallLimitMiddleware), so resuming after an approval doesn't
     reset it. A scheduled task's run follows its task's `max_steps`
     instead. Sub-agents have their own budget
-    (subagents.SUBAGENT_MAX_STEPS) and review_work its own reviewer cap;
+    (subagents.SUBAGENT_MAX_STEPS) and ReviewWork its own reviewer cap;
     neither follows this setting.
     """
 
@@ -229,7 +229,7 @@ class Settings(BaseSettings):
 
     background_agents: bool = True
     """Whether the model may start sub-agents that run in the background, in parallel with the
-    conversation (`spawn_agent_background`). Off, the tool stays bound (the tool list is cached
+    conversation (`BackgroundAgent`). Off, the tool stays bound (the tool list is cached
     by the provider) and answers that it is turned off."""
 
     archive_inactive_days: int | None = None
@@ -258,7 +258,7 @@ class Settings(BaseSettings):
     ChatSessionLG._build_lg_agent, which passes this straight through to
     build_langgraph_agent's own `defer_tools`/`core_tool_names`
     parameters. Only applies to the top-level conversation loop --
-    spawn_agent/spawn_agent_background's own sub-agent graphs already
+    Agent/BackgroundAgent's own sub-agent graphs already
     get an explicit, small, parent-chosen tool_names subset, so they
     have no version of this problem to solve.
     """
@@ -290,8 +290,8 @@ class Settings(BaseSettings):
     keeps working; 0 picks a free one (tests)."""
 
     wake_poll_seconds: int = 30
-    """How often the web server checks for due sleep_until/sleep_for/
-    wake_on/wake_on_event requests (tools/bookkeeping/selfwake.py) and resumes their
+    """How often the web server checks for due WaitUntil/Wait/
+    wake_on/WaitForEvent requests (tools/bookkeeping/selfwake.py) and resumes their
     threads, while the server process is running -- see
     runtime_lg/selfwake.py's poll_due_wakes, run from web/app.py's
     lifespan. Has no effect on the CLI's --check-wakes flag, which is a

@@ -218,7 +218,7 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         photo background instead of leaving it low-contrast.
 
         Not applied automatically by SetSlideBackground -- add it
-        only when text actually needs it (e.g. review_work flags a
+        only when text actually needs it (e.g. ReviewWork flags a
         legibility problem after you set a background image), not as a
         blanket default on every background -- an unnecessary scrim reads
         as decorative filler the same way an unnecessary accent bar does.

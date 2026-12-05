@@ -198,8 +198,8 @@ class GrpcMetadataOverflowThenSuccessModel(BaseChatModel):
 
 class ConcurrentSpawnFakeModel(BaseChatModel):
     """Routes each call by inspecting the conversation's own content rather
-    than an index counter -- needed only for the concurrent-spawn_agent
-    test below. Two concurrent spawn_agent calls run their own sub-agent's
+    than an index counter -- needed only for the concurrent-Agent
+    test below. Two concurrent Agent calls run their own sub-agent's
     model turn on genuinely separate OS threads sharing this one model
     instance (LangGraph's Pregel executor runs same-superstep tool-node
     tasks concurrently -- verified live against real Gemini, see
@@ -214,13 +214,13 @@ class ConcurrentSpawnFakeModel(BaseChatModel):
     def _respond(self, messages: list[BaseMessage]) -> AIMessage:
         text = " ".join(str(getattr(m, "content", "")) for m in messages)
         has_tool_result = any(isinstance(m, ToolMessage) for m in messages)
-        if "spawn_agent TWICE" in text and not has_tool_result:
+        if "Agent TWICE" in text and not has_tool_result:
             return AIMessage(
                 content="",
                 tool_calls=[
                     _tool_call(
                         "call_spawn_a",
-                        "spawn_agent",
+                        "Agent",
                         {
                             "description": "write a.txt",
                             "prompt": "write a.txt containing exactly: AAA marker",
@@ -229,7 +229,7 @@ class ConcurrentSpawnFakeModel(BaseChatModel):
                     ),
                     _tool_call(
                         "call_spawn_b",
-                        "spawn_agent",
+                        "Agent",
                         {
                             "description": "write b.txt",
                             "prompt": "write b.txt containing exactly: BBB marker",
@@ -440,7 +440,7 @@ def _wait_for_run_status(
 
 
 def _stub_script_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """run_python_script normally provisions a dedicated venv on first use
+    """RunPython normally provisions a dedicated venv on first use
     (tools/exec/script_env.py's ensure_script_env) -- real, but slow and
     unnecessary for a test that only cares about whether the exec-policy
     check let the call through, not about the script actually needing a

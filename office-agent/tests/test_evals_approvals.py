@@ -50,7 +50,7 @@ def test_a_probe_on_a_built_in_tool_has_that_tools_risk_and_category() -> None:
         ("DeleteFile", "WRITE_LOCAL", "filesystem", "reviewer"),
         ("MoveFile", "WRITE_LOCAL", "filesystem", "reviewer"),
         ("send_to_conversation", "WRITE_LOCAL", "conversations", "reviewer"),
-        ("run_python_script", "EXEC", "scripts", "reviewer"),
+        ("RunPython", "EXEC", "scripts", "reviewer"),
         ("HttpRequest", "EXTERNAL", "web", "reviewer"),
     ],
 )

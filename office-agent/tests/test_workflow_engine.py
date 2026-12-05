@@ -623,12 +623,12 @@ async def test_a_script_called_as_a_tool_that_throws_fails_its_step(tmp_path: Pa
     # The call returns normally with the exit code; read as success, a check the script
     # raised on bad input let the run go on to report a wrong file as done.
     h = Harness(tmp_path, [])
-    h.ctx.tools["run_node_script"] = lambda script, description: {
+    h.ctx.tools["RunNode"] = lambda script, description: {
         "exit_code": 1, "stdout": "", "stderr": "Error: unknown status 'on hold'",
         "timed_out": False,
     }  # fmt: skip
     workflow = parse_workflow(
-        {"steps": [{"id": "build", "kind": "tool", "title": "Build", "tool": "run_node_script",
+        {"steps": [{"id": "build", "kind": "tool", "title": "Build", "tool": "RunNode",
                     "args": {"script": "throw new Error()", "description": "build"}}]}
     )  # fmt: skip
 

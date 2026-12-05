@@ -156,12 +156,12 @@ def test_search_tools_caps_at_max_results() -> None:
 
 def test_search_tools_leaves_out_weak_matches() -> None:
     tools = [
-        _FakeTool("run_python_script", "Run a Python script."),
+        _FakeTool("RunPython", "Run a Python script."),
         _FakeTool("AddLink", "Link text on a slide to a script or page. " * 5),
     ]
     search_tools = build_search_tools_tool(tools)
     names = [entry["name"] for entry in json.loads(search_tools("run python script"))]
-    assert names == ["run_python_script"]
+    assert names == ["RunPython"]
 
 
 def test_search_tools_sends_only_the_best_matches_in_full() -> None:
@@ -190,14 +190,14 @@ def test_a_summary_is_the_first_sentence_and_not_cut_at_an_abbreviation() -> Non
 
 
 def test_searching_a_tools_exact_name_brings_it_back_first_and_only_it_in_full() -> None:
-    # The background tool's description names spawn_agent, so it outscores it on words.
+    # The background tool's description names Agent, so it outscores it on words.
     tools = [
-        _FakeTool("spawn_agent_background", "Like spawn_agent, but in the background."),
-        _FakeTool("spawn_agent", "Hand a task to a sub-agent."),
-        _FakeTool("spawn_agent_status", "Whether a spawn_agent task is done."),
+        _FakeTool("BackgroundAgent", "Like Agent, but in the background."),
+        _FakeTool("Agent", "Hand a task to a sub-agent."),
+        _FakeTool("spawn_agent_status", "Whether a Agent task is done."),
     ]
-    first, *rest = json.loads(build_search_tools_tool(tools)("spawn_agent"))
-    assert first["name"] == "spawn_agent"
+    first, *rest = json.loads(build_search_tools_tool(tools)("Agent"))
+    assert first["name"] == "Agent"
     assert "parameters" in first
     assert rest and all(set(match) == {"name", "summary"} for match in rest)
 
@@ -665,7 +665,7 @@ async def test_deepseek_binds_every_built_in_tool_from_the_first_request(
     uncached -- 22-56% of a long task's cost."""
     tools = await _first_request_tools(tmp_path, monkeypatch, "deepseek:deepseek-flash", [])
 
-    assert {"WritePresentation", "AddSlideChart", "run_python_script", "WriteDocument"} <= set(
+    assert {"WritePresentation", "AddSlideChart", "RunPython", "WriteDocument"} <= set(
         tools
     )
     assert SEARCH_TOOLS_NAME not in tools

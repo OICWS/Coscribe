@@ -1,6 +1,6 @@
-check_subagent_task
+CheckAgent
 found through search_tools
 READ | subagent_tasks
 parameters: task_id:string
-parameter schema: 164 chars, sha256 03ccccb256
+parameter schema: 151 chars, sha256 0244de5567
 description: 184 chars, sha256 3a7ed67fac

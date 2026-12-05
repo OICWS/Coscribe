@@ -135,11 +135,11 @@ async def test_outside_auto_mode_the_person_still_approves_the_command(
 
 
 SIMILAR = {
-    "git status": SimilarCall("run_background_command:git", "Allow git commands in this chat"),
+    "git status": SimilarCall("RunCommandInBackground:git", "Allow git commands in this chat"),
     '"C:\\Program Files\\Git\\bin\\git.exe" log': SimilarCall(
-        "run_background_command:git", "Allow git commands in this chat"
+        "RunCommandInBackground:git", "Allow git commands in this chat"
     ),
-    "npm.cmd install": SimilarCall("run_background_command:npm", "Allow npm commands in this chat"),
+    "npm.cmd install": SimilarCall("RunCommandInBackground:npm", "Allow npm commands in this chat"),
     "git status && del notes.txt": None,
     "git log | more": None,
     "echo $(whoami)": None,
@@ -207,7 +207,7 @@ BYPASS_ROWS: dict[str, BypassRow] = {
     "an_unsandboxed_command": BypassRow(COMMAND, {"command": "git push"}),
     "the_setting_turned_off_since": BypassRow(allowed=False, reasons=["human"]),
     "exec_policy_forbids_it": BypassRow(
-        "run_python_script",
+        "RunPython",
         {"script": "print(1)"},
         exec_rule="forbidden",
         decision="reject",

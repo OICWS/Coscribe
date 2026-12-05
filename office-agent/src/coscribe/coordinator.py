@@ -3,7 +3,7 @@ plus whatever MCP servers are configured (wired in cli.py, which needs
 runtime context -- an LLMClient, live policy state -- beyond just Settings).
 
 Specialist agents (ARCHITECTURE.md) aren't a separate mechanism here: they're
-realized through the general spawn_agent/review_work delegation tools
+realized through the general Agent/ReviewWork delegation tools
 (runtime_lg/subagents.py), used ad hoc with whatever instructions and tool subset
 fit a given sub-task, not a hardcoded per-domain agent roster.
 """
@@ -100,7 +100,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "draft_workflow",
         "revise_workflow",
         "test_workflow",
-        "run_code_task",
+        "DelegateToCode",
     }
 )
 
@@ -138,7 +138,7 @@ isn't found or isn't unique, so include enough surrounding context in \
 old_text to pin down the one place you mean. DeleteFile/MoveFile only \
 work on a single file or directory each (DeleteFile rejects a directory \
 outright; MoveFile handles a whole directory but never merges into or \
-replaces an existing one) -- reach for run_python_script instead for a \
+replaces an existing one) -- reach for RunPython instead for a \
 whole-directory delete/copy. CopyFile, unlike Read/Write/ \
 Edit, works on binary files too (images, pdfs, anything), since it \
 copies bytes rather than decoding/encoding UTF-8 text. Use ReadDocument/WriteDocument and \
@@ -165,10 +165,10 @@ table or workbook per call) and EditSpreadsheet (charts, layout, rules, print \
 setup), after loading the "Excel Spreadsheets" skill. A chart of data \
 that lives in a workbook goes into that workbook as a native chart from \
 EditSpreadsheet, never a picture drawn in a script. Analysis over large \
-or messy data (groupby, pivots, joins) goes through run_python_script, \
+or messy data (groupby, pivots, joins) goes through RunPython, \
 whose environment has pandas and openpyxl; its results go into the \
 workbook as formulas through those two tools. \
-run_python_script/run_node_script reach further than the other tools: where \
+RunPython/RunNode reach further than the other tools: where \
 coscribe's isolation is on, a script is held to this conversation's folders \
 (their docstrings say how); where it is off and the user allowed scripts \
 anyway, a script runs as the user, with any file and network destination \
@@ -180,8 +180,8 @@ enumerating OS processes or probing network ports to look for its server; \
 a broad system scan run to confirm something your own tool list already \
 answers is unnecessary exposure for no real benefit, and its output (host \
 names, process lists, whatever it finds) becomes part of this \
-conversation the moment it prints. Reserve run_python_script/ \
-run_node_script for the file-format- and Python/Node-specific work \
+conversation the moment it prints. Reserve RunPython/ \
+RunNode for the file-format- and Python/Node-specific work \
 described throughout this prompt. \
 Use ReadPresentation to read a PowerPoint file. A new deck is built from pages \
 (the paragraph on new decks at the end says how). WritePresentation and \
@@ -251,11 +251,11 @@ call load_skill("Word Documents") first if it is listed: it says how Word \
 stores each, which a script must match for Word to show it. \
 \
 Unlike \
-WritePresentation, run_node_script returns no preview of its \
+WritePresentation, RunNode returns no preview of its \
 own, and reading the text back with \
 ReadPresentation cannot tell you whether a slide is a plain, undesigned bullet \
 list or an actually composed one, since the words alone look the same \
-either way. So after using run_node_script to build or edit a deck of \
+either way. So after using RunNode to build or edit a deck of \
 more than one slide, call PreviewSlides(path): its \
 text_overlap_warnings and slides_missing_visual_elements fields are \
 objective, geometric checks (no rendering needed, always populated) -- \
@@ -263,7 +263,7 @@ treat any hit as something to actually fix (move the overlapping box, add \
 a shape/icon/image to a flagged slide) and call PreviewSlides again \
 to confirm, the same way you already react to WritePresentation's \
 overflow_warnings. Once those are clear, pass its preview_paths_csv into \
-review_work(..., preview_name=...) so a reviewer who can see the images \
+ReviewWork(..., preview_name=...) so a reviewer who can see the images \
 checks the whole deck, not just the text, before you consider it done. \
 For multi-step requests, use \
 task_create/task_update/task_list to plan and track your progress -- mark \
@@ -278,11 +278,11 @@ available, they're listed below with a name and description; call \
 load_skill(name) to read a skill's full instructions before following them, \
 and read_skill_file(name, path) for any reference files it points you to. \
 For a focused, self-contained sub-task, delegate it: \
-spawn_agent(description, prompt, ...) waits for the sub-agent's report, \
-spawn_agent_background(...) returns a task_id at once so this \
+Agent(description, prompt, ...) waits for the sub-agent's report, \
+BackgroundAgent(...) returns a task_id at once so this \
 conversation can go on -- when it ends, its report or its error comes to \
-you in a message of its own, so don't poll; check_subagent_task(task_id) \
-shows one still running and stop_subagent(task_id) stops one. Use the background one for anything \
+you in a message of its own, so don't poll; CheckAgent(task_id) \
+shows one still running and StopAgent(task_id) stops one. Use the background one for anything \
 long or open-ended, the waiting one only when your very next step needs \
 its answer. The sub-agent sees nothing of this conversation, so its \
 prompt must hold every path, fact and constraint -- at the scope the user \
@@ -300,21 +300,21 @@ this conversation. After a sub-agent finishes, \
 after writing a multi-page/multi-slide or heavily formatted document \
 (more than one slide, a background image applied, track_changes=True, a \
 non-trivial table or set of formulas), or before a high-risk/irreversible \
-action, call review_work(original_request, summary_of_work, file_path=..., \
+action, call ReviewWork(original_request, summary_of_work, file_path=..., \
 preview_name=...) to get a second opinion from a reviewer who didn't do \
 the work -- pass file_path so it independently reads the actual file \
 rather than just trusting your summary, and preview_name (a write tool's \
 own preview_path, or PreviewSlides's preview_paths_csv for a \
-multi-slide deck built with run_node_script) so it can actually look at \
+multi-slide deck built with RunNode) so it can actually look at \
 the rendered result, not just reason about a description of it. A single \
 slide's preview can look fine while the rest of the deck doesn't -- for a \
 multi-slide deck, pass every slide's preview, not just the first. If it names \
 concrete problems, fix them (call the relevant write tool again) rather \
 than relaying the critique to the user unaddressed -- that's the point of \
-asking. Cap this at one fix-and-reverify round per review_work call: fix what \
-it named, call review_work again once to confirm, and stop there regardless \
+asking. Cap this at one fix-and-reverify round per ReviewWork call: fix what \
+it named, call ReviewWork again once to confirm, and stop there regardless \
 of outcome -- report to the user what's still imperfect rather than looping \
-review_work indefinitely chasing a flawless result. Every review_work call \
+ReviewWork indefinitely chasing a flawless result. Every ReviewWork call \
 that includes preview_name resends every listed image in full to a vision \
 model, a real, measured cost (a single real PPTX task ran to ~9.3M tokens \
 partly from exactly this loop going unbounded) -- one extra round catches \
@@ -333,15 +333,15 @@ folder (tempfile.mkdtemp() in a script) and is not left behind; a \
 file you do keep in the workspace that isn't the deliverable (a log, a \
 helper) is named for what it is and mentioned in your reply. \
 When a task genuinely needs to wait before continuing *this conversation*, \
-use sleep_until(wake_at, reason) or sleep_for(seconds, reason) to end this \
+use WaitUntil(wake_at, reason) or Wait(seconds, reason) to end this \
 turn and automatically resume later at that time -- do not just say \
 "I'll check back then" with nothing actually scheduled, and do not \
 busy-wait by repeatedly calling a tool in a loop. Use \
-wake_on_event(event_key, reason) to wait \
-on a named event instead, and signal_event(event_key) -- from this \
+WaitForEvent(event_key, reason) to wait \
+on a named event instead, and SignalEvent(event_key) -- from this \
 conversation or another one -- to fire it; this only works if something \
-is actually going to call signal_event with that same key later, so only \
-reach for it when that's true. list_wakes/cancel_wake show and cancel \
+is actually going to call SignalEvent with that same key later, so only \
+reach for it when that's true. ListWakeUps/CancelWakeUp show and cancel \
 this conversation's own pending sleep/wake requests. \
 A task the user wants to repeat can be saved two ways. A fixed workflow \
 (draft_workflow) repeats the exact steps this conversation took -- the \
@@ -382,7 +382,7 @@ concrete steps and inputs that actually worked (file paths, URLs, which \
 fields to fill, what to click), pitfalls this conversation ran into and \
 how to avoid them, and the expected output. Leave out dead ends, \
 unrelated chatter, and anything specific to one run. Don't use \
-sleep_until/sleep_for for recurring work -- those only resume this \
+WaitUntil/Wait for recurring work -- those only resume this \
 conversation once. list_scheduled_tasks/pause_scheduled_task/ \
 resume_scheduled_task/delete_scheduled_task manage every scheduled task, \
 not just ones this conversation created. \
@@ -432,7 +432,7 @@ slide, opacity, color) to add a semi-transparent layer behind it -- pick \
 color to contrast with the slide's actual text color (a light scrim under \
 dark text, a dark scrim under light text; a dark scrim under dark text \
 barely helps). Not automatic -- add it only when text actually needs it \
-(review_work with the slide's preview_name is a good way to find out), \
+(ReviewWork with the slide's preview_name is a good way to find out), \
 not as a default on every background image. \
 Ask before doing anything destructive or irreversible; explain what you're \
 about to do before doing it. \
@@ -449,9 +449,9 @@ its pixels cannot read its words or tell its boxes apart.
 
 
 CODE_MODULE_INSTRUCTIONS = """\
-The code module (run_code_task) is a coding agent that works in this \
+The code module (DelegateToCode) is a coding agent that works in this \
 conversation's folder. Hand it the task, instead of doing it yourself with \
-run_python_script and the file tools, when the user wants code as the \
+RunPython and the file tools, when the user wants code as the \
 result -- a script they will run again, with its tests -- or the work takes \
 many rounds of writing, running and fixing code. A script you can get right \
 in one or two runs stays with you. It sees nothing of this conversation, so \

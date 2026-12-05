@@ -20,14 +20,14 @@ def _past_iso(seconds: int = 3600) -> str:
     return (datetime.now(UTC) - timedelta(seconds=seconds)).isoformat()
 
 
-# -- sleep_until / sleep_for --
+# -- WaitUntil / Wait --
 
 
 def test_sleep_until_creates_a_pending_timer_wake(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
     wake_at = _future_iso()
 
-    result = tools["sleep_until"](wake_at=wake_at, reason="check the report")
+    result = tools["WaitUntil"](wake_at=wake_at, reason="check the report")
 
     assert result["kind"] == "timer"
     assert result["status"] == "pending"
@@ -45,7 +45,7 @@ def test_sleep_until_normalizes_non_utc_offset_to_utc(tmp_path: Path) -> None:
     wake_at = future_plus5.isoformat()
     assert not wake_at.endswith("+00:00")  # sanity: the input really is non-UTC
 
-    result = tools["sleep_until"](wake_at=wake_at, reason="x")
+    result = tools["WaitUntil"](wake_at=wake_at, reason="x")
 
     assert result["wake_at"].endswith("+00:00")
     assert datetime.fromisoformat(result["wake_at"]) == future_plus5
@@ -55,21 +55,21 @@ def test_sleep_until_rejects_past_timestamp(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
     with pytest.raises(ValueError, match="must be in the future"):
-        tools["sleep_until"](wake_at=_past_iso(), reason="x")
+        tools["WaitUntil"](wake_at=_past_iso(), reason="x")
 
 
 def test_sleep_until_rejects_unparseable_timestamp(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
     with pytest.raises(ValueError, match="ISO-8601"):
-        tools["sleep_until"](wake_at="not a date", reason="x")
+        tools["WaitUntil"](wake_at="not a date", reason="x")
 
 
 def test_sleep_for_computes_wake_at_from_seconds(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
     before = datetime.now(UTC)
 
-    result = tools["sleep_for"](seconds=120, reason="check back soon")
+    result = tools["Wait"](seconds=120, reason="check back soon")
 
     wake_at = datetime.fromisoformat(result["wake_at"])
     assert timedelta(seconds=110) < (wake_at - before) < timedelta(seconds=130)
@@ -79,7 +79,7 @@ def test_sleep_for_rejects_non_positive_seconds(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
     with pytest.raises(ValueError, match="must be positive"):
-        tools["sleep_for"](seconds=0, reason="x")
+        tools["Wait"](seconds=0, reason="x")
 
 
 # -- wake_on --
@@ -92,20 +92,20 @@ def test_no_tool_waits_on_a_background_task_since_its_end_reports_itself(tmp_pat
     tools = _tools_by_name("thread-1", tmp_path)
 
     assert "wake_on_task" not in tools
-    assert "wake_on_event" in tools
+    assert "WaitForEvent" in tools
 
 
-# -- wake_on_event / signal_event --
+# -- WaitForEvent / SignalEvent --
 
 
 def test_wake_on_event_then_signal_event_round_trip(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    wake = tools["wake_on_event"](event_key="deploy-done", reason="tell the user")
+    wake = tools["WaitForEvent"](event_key="deploy-done", reason="tell the user")
     signal_store = SignalStore(tmp_path)
 
     assert signal_store.fired_since("deploy-done", wake["created_at"], wake["seq"]) is False
 
-    tools["signal_event"](event_key="deploy-done", payload="all green")
+    tools["SignalEvent"](event_key="deploy-done", payload="all green")
 
     assert signal_store.fired_since("deploy-done", wake["created_at"], wake["seq"]) is True
 
@@ -117,7 +117,7 @@ def test_signal_event_before_wake_registered_does_not_retroactively_fire_it(
     signal_store.signal("deploy-done", "earlier signal")
     tools = _tools_by_name("thread-1", tmp_path)
 
-    wake = tools["wake_on_event"](event_key="deploy-done", reason="x")
+    wake = tools["WaitForEvent"](event_key="deploy-done", reason="x")
 
     assert signal_store.fired_since("deploy-done", wake["created_at"], wake["seq"]) is False
 
@@ -141,7 +141,7 @@ def test_signal_then_wake_in_the_same_clock_tick_does_not_fire(
 ) -> None:
     signal_store = SignalStore(tmp_path)
     signal_store.signal("deploy-done", "earlier signal")
-    wake = _tools_by_name("thread-1", tmp_path)["wake_on_event"](
+    wake = _tools_by_name("thread-1", tmp_path)["WaitForEvent"](
         event_key="deploy-done", reason="x"
     )
 
@@ -152,7 +152,7 @@ def test_wake_then_signal_in_the_same_clock_tick_fires(
     tmp_path: Path, frozen_clock: None
 ) -> None:
     signal_store = SignalStore(tmp_path)
-    wake = _tools_by_name("thread-1", tmp_path)["wake_on_event"](
+    wake = _tools_by_name("thread-1", tmp_path)["WaitForEvent"](
         event_key="deploy-done", reason="x"
     )
     signal_store.signal("deploy-done", "later signal")
@@ -180,45 +180,45 @@ def test_sequence_only_grows_and_survives_a_corrupt_counter_file(tmp_path: Path)
     assert sequence.next() > second
 
 
-# -- list_wakes / cancel_wake --
+# -- ListWakeUps / CancelWakeUp --
 
 
 def test_list_wakes_is_scoped_to_its_own_thread(tmp_path: Path) -> None:
     thread_a = _tools_by_name("thread-a", tmp_path)
     thread_b = _tools_by_name("thread-b", tmp_path)
-    thread_a["sleep_for"](seconds=60, reason="a's wake")
-    thread_b["sleep_for"](seconds=60, reason="b's wake")
+    thread_a["Wait"](seconds=60, reason="a's wake")
+    thread_b["Wait"](seconds=60, reason="b's wake")
 
-    assert [w["reason"] for w in thread_a["list_wakes"]()] == ["a's wake"]
-    assert [w["reason"] for w in thread_b["list_wakes"]()] == ["b's wake"]
+    assert [w["reason"] for w in thread_a["ListWakeUps"]()] == ["a's wake"]
+    assert [w["reason"] for w in thread_b["ListWakeUps"]()] == ["b's wake"]
 
 
 def test_cancel_wake_marks_it_cancelled_and_removes_it_from_list(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    wake = tools["sleep_for"](seconds=60, reason="x")
+    wake = tools["Wait"](seconds=60, reason="x")
 
-    cancelled = tools["cancel_wake"](wake_id=wake["wake_id"])
+    cancelled = tools["CancelWakeUp"](wake_id=wake["wake_id"])
 
     assert cancelled["status"] == "cancelled"
-    assert tools["list_wakes"]() == []
+    assert tools["ListWakeUps"]() == []
 
 
 def test_cancel_wake_rejects_wake_from_another_thread(tmp_path: Path) -> None:
     thread_a = _tools_by_name("thread-a", tmp_path)
     thread_b = _tools_by_name("thread-b", tmp_path)
-    wake = thread_a["sleep_for"](seconds=60, reason="x")
+    wake = thread_a["Wait"](seconds=60, reason="x")
 
     with pytest.raises(KeyError):
-        thread_b["cancel_wake"](wake_id=wake["wake_id"])
+        thread_b["CancelWakeUp"](wake_id=wake["wake_id"])
 
 
 def test_cancel_wake_rejects_already_resolved_wake(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
-    wake = tools["sleep_for"](seconds=60, reason="x")
-    tools["cancel_wake"](wake_id=wake["wake_id"])
+    wake = tools["Wait"](seconds=60, reason="x")
+    tools["CancelWakeUp"](wake_id=wake["wake_id"])
 
     with pytest.raises(ValueError, match="already"):
-        tools["cancel_wake"](wake_id=wake["wake_id"])
+        tools["CancelWakeUp"](wake_id=wake["wake_id"])
 
 
 # -- risk classification --
@@ -228,11 +228,11 @@ def test_mutating_selfwake_tools_are_write_local_and_gated(tmp_path: Path) -> No
     tools = _tools_by_name("thread-1", tmp_path)
 
     for name in (
-        "sleep_until",
-        "sleep_for",
-        "wake_on_event",
-        "signal_event",
-        "cancel_wake",
+        "WaitUntil",
+        "Wait",
+        "WaitForEvent",
+        "SignalEvent",
+        "CancelWakeUp",
     ):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "WRITE_LOCAL"
@@ -242,7 +242,7 @@ def test_mutating_selfwake_tools_are_write_local_and_gated(tmp_path: Path) -> No
 def test_list_wakes_is_read_and_ungated(tmp_path: Path) -> None:
     tools = _tools_by_name("thread-1", tmp_path)
 
-    metadata = get_tool_metadata(tools["list_wakes"])
+    metadata = get_tool_metadata(tools["ListWakeUps"])
 
     assert metadata.risk_category == "READ"
     assert metadata.requires_approval is False
@@ -253,8 +253,8 @@ def test_list_wakes_is_read_and_ungated(tmp_path: Path) -> None:
 
 def test_wake_store_persists_and_resumes_across_instances(tmp_path: Path) -> None:
     first = _tools_by_name("thread-1", tmp_path)
-    first["sleep_for"](seconds=60, reason="persisted")
+    first["Wait"](seconds=60, reason="persisted")
 
     second = _tools_by_name("thread-1", tmp_path)
 
-    assert [w["reason"] for w in second["list_wakes"]()] == ["persisted"]
+    assert [w["reason"] for w in second["ListWakeUps"]()] == ["persisted"]

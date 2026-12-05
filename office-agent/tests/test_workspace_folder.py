@@ -125,7 +125,7 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
         {
             "permissions": {
                 "allow": [
-                    "run_background_command(git status*)",
+                    "RunCommandInBackground(git status*)",
                     "Write(docs/*)",
                     "github_*",
                     "*",
@@ -136,11 +136,11 @@ def test_a_folder_rule_matches_a_tool_and_its_main_argument_only(tmp_path: Path)
         },
         tmp_path,
     )
-    command = "run_background_command"
+    command = "RunCommandInBackground"
 
     assert rules.decide(command, {"command": "git status -s"}) == (
         "allow",
-        "run_background_command(git status*)",
+        "RunCommandInBackground(git status*)",
     )
     # The allowed text in another field doesn't allow the call.
     assert rules.decide(command, {"description": "git status", "command": "rm -rf /"}) is None

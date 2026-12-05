@@ -334,7 +334,7 @@ a plain area of its own: never on top of the drawing's busy part.
 A photograph earns its place when the content is a real place, product, team or event; otherwise
 draw (above) or let the page's figures carry it. The user's own pictures come first: those in the
 material, in the workspace, or inside a deck they gave you (ReadPresentation lists them; save each into
-the pages folder with run_python_script: a python-pptx picture's `image.blob`, `image.ext`). Without them, and only when the
+the pages folder with RunPython: a python-pptx picture's `image.blob`, `image.ext`). Without them, and only when the
 deck's style is built on photographs, SearchLicensedImages (an English query, orientation
 "landscape") returns openly licensed images; DownloadImage the chosen one into the pages folder.
 Never SearchImages for a deck: its results carry no licence. When the first message lists a

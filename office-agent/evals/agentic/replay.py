@@ -219,7 +219,7 @@ def _unpacked(script: dict[str, Any], workspace: Path, root: Path) -> dict[str, 
 _CURRENT: contextvars.ContextVar[Tape | None] = contextvars.ContextVar("eval_tape", default=None)
 
 
-# The tapes of the tasks running now. A call made in a fresh context (review_work runs its
+# The tapes of the tasks running now. A call made in a fresh context (ReviewWork runs its
 # reviewer in one, so that its tokens do not stream into the chat) cannot see its task's tape.
 _ACTIVE: list[Tape] = []
 

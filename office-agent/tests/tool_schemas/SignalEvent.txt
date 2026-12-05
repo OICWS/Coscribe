@@ -1,0 +1,6 @@
+SignalEvent
+found through search_tools
+WRITE_LOCAL | selfwake
+parameters: event_key:string, payload?:string
+parameter schema: 308 chars, sha256 8c6c11c47d
+description: 210 chars, sha256 3403bc2f40

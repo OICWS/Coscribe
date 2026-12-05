@@ -94,7 +94,7 @@ def check_text_overlaps(prs: Any) -> list[dict[str, object]]:
     """Flag pairs of non-empty text shapes on the same slide whose bounding
     boxes overlap significantly -- a purely geometric check that needs no
     rendering (no office program), so it runs unconditionally.
-    Catches a real, reproduced bug directly: `run_node_script`-generated
+    Catches a real, reproduced bug directly: `RunNode`-generated
     scripts sometimes place a subtitle text box at a fixed y-offset that
     overlaps the body content box on some slides but not others (depending
     on how much vertical space the title/eyebrow above it actually took).
@@ -354,7 +354,7 @@ def check_low_contrast(prs: Any) -> list[dict[str, object]]:
     A run or background that can't resolve this way -- a gradient/picture
     fill, a scheme color, text sitting on top of a photo or another shape
     purely by z-order -- is silently skipped rather than guessed at; the
-    existing scrim guidance (PPTX Slides skill) plus a human/review_work
+    existing scrim guidance (PPTX Slides skill) plus a human/ReviewWork
     look already cover exactly that harder, pixel-level case. A run with
     no explicit `font.size` is treated as small text (the stricter 4.5:1
     threshold) rather than assumed large, so an unset size can't hide a

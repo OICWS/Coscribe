@@ -9,7 +9,7 @@ A new PowerPoint deck is built from pages, whether or not the user names a style
 picture (a flowchart, a diagram, a slide screenshot) to redraw as an editable slide: call \
 load_skill("PPTX Pages") first, write one SVG file per slide into a folder next to the deck with \
 Write, then build the deck with BuildPresentation (find it with search_tools) and fix \
-what it reports. Do not use WritePresentation, FillTemplate, run_node_script or a python-pptx \
+what it reports. Do not use WritePresentation, FillTemplate, RunNode or a python-pptx \
 script for a new deck, and do not ask the user to pick a template for it; on the user's own \
 template, pass it as BuildPresentation's template. A deck the user already has stays on the \
 PowerPoint tools above. To revise a deck built from pages, edit its existing source pages and \

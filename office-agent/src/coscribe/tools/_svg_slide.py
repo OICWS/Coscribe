@@ -24,7 +24,7 @@ of a diffusion image-generation API -- deterministic, zero licensing risk,
 zero per-call cost, and stays on-theme) to also cover ``<path>`` (a fixed
 subset of path commands) and gradient fills, the two primitives real flat-
 illustration/abstract-decoration SVGs actually rely on. Still not a general
-renderer: anything else raises ``ValueError`` naming ``run_node_script`` as
+renderer: anything else raises ``ValueError`` naming ``RunNode`` as
 the real fallback, the same "fail loud, name the alternative" pattern
 already used by ``AddSlideChart`` (bar/line/pie only) and
 ``AddAnimation`` (fade/fly-in only) elsewhere in this package.
@@ -47,7 +47,7 @@ Supported elements:
   uppercase or relative lowercase), including SVG's own implicit-repeat
   grammar (extra coordinate pairs after ``M``/``L`` without a new command
   letter). No arcs (``A``) and no shorthand curves (``S``/``T``) -- a
-  model wanting those should fall back to ``run_node_script``. Converted
+  model wanting those should fall back to ``RunNode``. Converted
   to a native DrawingML freeform shape (``<a:custGeom>``); python-pptx's
   own ``FreeformBuilder`` only supports straight line segments, so
   ``<a:cubicBezTo>``/``<a:quadBezTo>`` are hand-appended, the same
@@ -484,7 +484,7 @@ def _parse_svg_path(d: str) -> list[tuple[str, bool, list[float]]]:
             if tok.upper() not in _PATH_ARITY:
                 raise ValueError(
                     f"layout: svg <path> command {tok!r} is not supported -- only "
-                    "M/L/H/V/C/Q/Z (upper- or lowercase) are. Use run_node_script "
+                    "M/L/H/V/C/Q/Z (upper- or lowercase) are. Use RunNode "
                     "instead for arcs or shorthand curves."
                 )
             current = tok.upper()
@@ -732,6 +732,6 @@ def add_svg_slide(prs: PresentationType, svg_markup: str) -> None:
                 f"layout: svg does not support <{tag}> -- only <rect>, "
                 "<circle>, <ellipse>, <text>, and <path> are supported "
                 "(plus <linearGradient>/<radialGradient> for fill="
-                "\"url(#id)\"). Use run_node_script instead for anything "
+                "\"url(#id)\"). Use RunNode instead for anything "
                 "needing images, groups, arcs, or shorthand curves."
             )

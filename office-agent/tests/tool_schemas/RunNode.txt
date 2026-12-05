@@ -1,6 +1,6 @@
-run_node_script
+RunNode
 found through search_tools
 EXEC | scripts
 parameters: description:string, script:string, timeout?:number
 parameter schema: 468 chars, sha256 065ecc5ab1
-description: 1908 chars, sha256 d55ef762eb
+description: 1907 chars, sha256 6de7a923ef

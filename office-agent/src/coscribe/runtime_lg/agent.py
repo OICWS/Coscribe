@@ -49,7 +49,7 @@ from .turn_checks import repeat_note, turn_end
 def tool_name(tool: Callable[..., Any] | BaseTool) -> str:
     """A tool's name regardless of its underlying shape -- a plain function
     has `__name__` but no `.name`; a LangChain
-    `BaseTool` (spawn_agent/review_work, or an MCP tool converted by
+    `BaseTool` (Agent/ReviewWork, or an MCP tool converted by
     langchain-mcp-adapters) has `.name` but no `__name__`. Shared here
     rather than duplicated inline in both this module and subagents.py's
     build_delegation_tools, which needs the identical lookup for its own
@@ -158,8 +158,8 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     **Both hooks are implemented, deliberately, not just the async one --
     a real bug caught by this project's own tests, not assumed away.**
     `build_langgraph_agent` (this module) is also how `runtime_lg/
-    subagents.py`'s `spawn_agent` builds its *child* graph -- and
-    `spawn_agent`'s own tool body drives that child graph *synchronously*
+    subagents.py`'s `Agent` builds its *child* graph -- and
+    `Agent`'s own tool body drives that child graph *synchronously*
     (`sub_agent.invoke(...)`/`sub_agent.get_state(...)`), even though the
     top-level graph it's itself called from always runs async
     (`astream`/`ainvoke`). A first version of this fix defined only
@@ -168,7 +168,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     resolves inside a *sub-agent's* own sync `.invoke()`, LangGraph needs the
     *sync* `wrap_tool_call` hook and raises `NotImplementedError` when only
     the async one exists. That `NotImplementedError`, raised from inside
-    `spawn_agent`'s own tool body, then got caught by *this exact
+    `Agent`'s own tool body, then got caught by *this exact
     middleware* on the *parent* graph and silently turned into a bogus
     successful-looking tool result -- `test_concurrent_spawn_agent_
     approvals_resolve_independently` caught it immediately: no `error` WS
@@ -463,14 +463,14 @@ def build_langgraph_agent(
     already assembles from tools/__init__.py's build_*_tools factories --
     passed straight through, no @tool wrapping needed (create_agent accepts
     plain callables directly). A `BaseTool` (e.g. runtime_lg/subagents.py's
-    spawn_agent, which needs @tool for InjectedToolCallId) works too --
+    Agent, which needs @tool for InjectedToolCallId) works too --
     `.__name__` doesn't exist on those, so `.name` is tried first below.
 
     Approval gating: every tool whose existing ToolMetadata.requires_approval
     is True is added to a HumanInTheLoopMiddleware interrupt_on map --
     it reuses the *same* per-tool metadata rather than a parallel
     tagging system. A bare BaseTool with no coscribe
-    ToolMetadata attached (spawn_agent today) just gets the all-tools-
+    ToolMetadata attached (Agent today) just gets the all-tools-
     auto-approved default, same as any other untagged callable.
 
     `extra_interrupt_tool_names`: additional tool names to route through

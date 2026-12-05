@@ -199,9 +199,9 @@ class AgentAssembly:
     def build_lg_tools(self, model: Any) -> list[Callable[..., Any] | BaseTool]:
         # self._host._base_tools ("domain" tools) combined with self._host._extra_tools
         # (MCP connector tools -- see __init__'s comment on why these are
-        # kept separate) *before* appending spawn_agent itself below -- a
+        # kept separate) *before* appending Agent itself below -- a
         # sub-agent's own
-        # selectable tool_names never includes spawn_agent, and does include
+        # selectable tool_names never includes Agent, and does include
         # MCP tools.
         combined_tools = [
             *self._host._base_tools,

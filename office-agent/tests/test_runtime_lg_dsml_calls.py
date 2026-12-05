@@ -49,7 +49,7 @@ def test_arguments_sent_beside_the_name_go_into_arguments() -> None:
 
 def test_a_closing_tag_and_several_parameters_are_read_in_order() -> None:
     value = (
-        f'run_python_script">\n<{_DSML} parameter name="arguments" string="false">'
+        f'RunPython">\n<{_DSML} parameter name="arguments" string="false">'
         f'{{"script": "print(1)"}}</{_DSML}parameter>\n'
         f'<{_DSML} parameter name="note" string="true">twice</{_DSML}parameter>'
     )
@@ -57,41 +57,41 @@ def test_a_closing_tag_and_several_parameters_are_read_in_order() -> None:
     fixed = repaired_call("use_tool", {"name": value})
 
     assert fixed == {
-        "name": "run_python_script",
+        "name": "RunPython",
         "arguments": {"note": "twice", "script": "print(1)"},
     }
 
 
 def test_every_closing_tag_after_the_last_value_is_dropped() -> None:
     value = (
-        f'run_python_script">\n<{_DSML} parameter name="arguments" string="false">'
+        f'RunPython">\n<{_DSML} parameter name="arguments" string="false">'
         f'{{"script": "print(1)"}}</{_DSML}parameter>\n</{_DSML}invoke>\n</{_DSML}function_calls>'
     )
 
     fixed = repaired_call("use_tool", {"name": value})
 
-    assert fixed == {"name": "run_python_script", "arguments": {"script": "print(1)"}}
+    assert fixed == {"name": "RunPython", "arguments": {"script": "print(1)"}}
 
 
 def test_plain_parameter_tags_without_dsml_are_read_too() -> None:
-    name = 'run_python_script">\n<interface name="run_python_script">\n<parameter name="arguments">'
+    name = 'RunPython">\n<interface name="RunPython">\n<parameter name="arguments">'
     name += '{"script": "print(1)"}'
 
     fixed = repaired_call("use_tool", {"name": name})
 
-    assert fixed == {"name": "run_python_script", "arguments": {"script": "print(1)"}}
+    assert fixed == {"name": "RunPython", "arguments": {"script": "print(1)"}}
 
 
 def test_a_sound_call_is_left_alone() -> None:
     assert repaired_call("use_tool", {"name": "ReadPdf", "arguments": {"path": "a.pdf"}}) is None
     assert repaired_call("use_tool", {"name": "ReadPdf", "arguments": '{"path": "a.pdf"}'}) is None
     script = f'<a href="x">\n<{_DSML} parameter name="y" string="true">z'
-    assert repaired_call("run_python_script", {"script": script}) is None
+    assert repaired_call("RunPython", {"script": script}) is None
     assert repaired_call("use_tool", {"name": f"two words{script}"}) is None
 
 
 def test_the_message_carries_the_repaired_call_everywhere_an_adapter_reads_it() -> None:
-    name = f'run_python_script">\n<{_DSML} parameter name="arguments" string="false">'
+    name = f'RunPython">\n<{_DSML} parameter name="arguments" string="false">'
     name += '{"script": "print(1)"}'
     message = AIMessage(
         content="",
@@ -101,7 +101,7 @@ def test_the_message_carries_the_repaired_call_everywhere_an_adapter_reads_it() 
     fixed = repair_dsml_calls(message)
 
     assert fixed.tool_calls[0]["args"] == {
-        "name": "run_python_script",
+        "name": "RunPython",
         "arguments": {"script": "print(1)"},
     }
     assert fixed.tool_calls[0]["name"] == "use_tool"

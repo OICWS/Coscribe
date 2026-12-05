@@ -92,14 +92,14 @@ describe("rawJson", () => {
 
 describe("commandOf", () => {
   it("reads the script of a script tool and the command of a shell tool", () => {
-    expect(commandOf("run_python_script", { script: "print(1)", description: "x" })).toBe("print(1)");
+    expect(commandOf("RunPython", { script: "print(1)", description: "x" })).toBe("print(1)");
     expect(commandOf("run_code_command", { script: "ls" })).toBe("ls");
-    expect(commandOf("run_background_command", { command: "npm test" })).toBe("npm test");
+    expect(commandOf("RunCommandInBackground", { command: "npm test" })).toBe("npm test");
   });
 
   it("is null for any other tool or a missing text", () => {
     expect(commandOf("Read", { script: "x" })).toBeNull();
-    expect(commandOf("run_python_script", {})).toBeNull();
+    expect(commandOf("RunPython", {})).toBeNull();
   });
 });
 

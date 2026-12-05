@@ -279,8 +279,8 @@ def chat(
     check_wakes: bool = typer.Option(
         False,
         "--check-wakes",
-        help="Resume every thread with a currently-due sleep_until/sleep_for/"
-        "wake_on/wake_on_event request, run every due Scheduled Task, print "
+        help="Resume every thread with a currently-due WaitUntil/Wait/"
+        "wake_on/WaitForEvent request, run every due Scheduled Task, print "
         "a one-line summary of what fired, and exit -- instead of starting "
         "a chat session. Meant to be "
         "scheduled on a tight interval (e.g. every 5 minutes) via external "

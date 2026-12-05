@@ -48,9 +48,9 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
 
     def render_pptx_preview(path: str, max_slides: int = 8) -> dict[str, object]:
         """Render every slide of a PowerPoint file to an image so you (or
-        review_work) can actually look at the rendered result, not just its
+        ReviewWork) can actually look at the rendered result, not just its
         text content. Call this after building/editing a deck with
-        run_node_script, which -- unlike WritePresentation -- returns no
+        RunNode, which -- unlike WritePresentation -- returns no
         preview_path of its own; ReadPresentation alone can't catch a plain,
         undesigned slide, since bullet text reads the same whether or not
         the slide behind it looks good.
@@ -61,7 +61,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         why; this is never an error.
 
         Pass the returned `preview_paths_csv` straight through as
-        review_work's `preview_name` argument to have the reviewer look at
+        ReviewWork's `preview_name` argument to have the reviewer look at
         every rendered slide in one call.
 
         Three more fields need no rendering at all, so they're always
@@ -76,7 +76,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         resolved background (computed directly from the known colors, not
         a rendered pixel check -- so it only catches text/background pairs
         with an explicit solid color on both sides; text on a photo or a
-        gradient needs the existing scrim guidance and a human/review_work
+        gradient needs the existing scrim guidance and a human/ReviewWork
         look instead). All three are objective checks, not a design
         opinion: treat any hit as something to actually fix (move the
         overlapping box, add a shape/icon/image to a flagged slide, darken/
@@ -106,7 +106,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """Read-only audit of a finished .pptx before sending it --
         package integrity, font portability, media footprint, hidden
         slides, and a motion summary. Doesn't render or open the file
-        visually (pair with PreviewSlides/review_work for that);
+        visually (pair with PreviewSlides/ReviewWork for that);
         this is about problems that only show up in the file's own
         structure.
 

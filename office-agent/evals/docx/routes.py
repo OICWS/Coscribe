@@ -25,8 +25,8 @@ _END = "## Changing an existing document's structure"
 SCRIPT_SECTION = """\
 ## A new document
 
-Write a new document whole in one `run_python_script` with python-docx, then check it with
-`ReadDocument` and `review_work`; if it looks crowded or plain, fix it and run the script again.
+Write a new document whole in one `RunPython` with python-docx, then check it with
+`ReadDocument` and `ReviewWork`; if it looks crowded or plain, fix it and run the script again.
 
 - Styles before text: the Normal font and size once (for Chinese also the East Asian font), line
   and paragraph spacing; Title, Heading 1 and Heading 2 defined and used for every heading.

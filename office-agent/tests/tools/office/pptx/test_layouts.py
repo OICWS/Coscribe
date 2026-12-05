@@ -388,7 +388,7 @@ def test_layout_svg_rejects_unsupported_element_naming_run_node_script(
         '<image href="photo.png" x="0" y="0" width="100" height="100"/>'
         "</svg>"
     )
-    with pytest.raises(ValueError, match="run_node_script"):
+    with pytest.raises(ValueError, match="RunNode"):
         tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 
@@ -497,7 +497,7 @@ def test_layout_svg_path_rejects_unsupported_command_naming_run_node_script(
         '<path d="M10,10 A50,50 0 0 1 90,90" fill="FF0000"/>'
         "</svg>"
     )
-    with pytest.raises(ValueError, match="run_node_script"):
+    with pytest.raises(ValueError, match="RunNode"):
         tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg_markup}\n")
 
 

@@ -105,7 +105,7 @@ A reply has no cap on its steps: you stop one that runs on. `COSCRIBE_MAX_TURNS`
 (`.env`, unset by default) ends a conversation's turn with a note after that many model
 calls. A scheduled task's run, which nobody watches, stops at the task's own number: 150
 unless you change "Most steps" in the task's form (1 to 1000);
-`spawn_agent`/`review_work` sub-agents have their own smaller budgets.
+`Agent`/`ReviewWork` sub-agents have their own smaller budgets.
 
 Settings › Capabilities also has "Create and edit files" and, under it, "Artifacts".
 With the first off, coscribe's own tools write, change and delete nothing (a script or a
@@ -265,13 +265,13 @@ schedule. For a task where the *agent itself* decides when to check back
 entry per task. A background script, command or sub-agent needs none: its
 end comes back to the conversation as a turn of its own.
 
-- `sleep_until(wake_at, reason)` / `sleep_for(seconds, reason)` -- pause
+- `WaitUntil(wake_at, reason)` / `Wait(seconds, reason)` -- pause
   this conversation and automatically resume it at a wall-clock time or
   after a delay.
-- `wake_on_event(event_key, reason)` / `signal_event(event_key, payload)`
-  -- pause until a named event fires; `signal_event` is how another turn
+- `WaitForEvent(event_key, reason)` / `SignalEvent(event_key, payload)`
+  -- pause until a named event fires; `SignalEvent` is how another turn
   (this thread, another thread, or a future connector/webhook) fires it.
-- `list_wakes()` / `cancel_wake(wake_id)` -- see or cancel this
+- `ListWakeUps()` / `CancelWakeUp(wake_id)` -- see or cancel this
   conversation's own pending sleep/wake requests.
 
 Resuming needs *something* to periodically check whether a pending
@@ -299,7 +299,7 @@ reconnect, not pushed live (see `ARCHITECTURE.md` for why).
 ### Scheduled Tasks -- a real, product-level scheduler
 
 Both patterns above still need *something*: an external cron entry, or a
-conversation already open to call `sleep_until`/`sleep_for` from. Scheduled
+conversation already open to call `WaitUntil`/`Wait` from. Scheduled
 Tasks is the built-in alternative that needs neither -- a named,
 independently-managed trigger that runs once at a future time, or daily/
 weekly/monthly, entirely on its own.
@@ -516,7 +516,7 @@ the passes before it are kept, not re-run.
 conversation -- each tool call numbered, with its real arguments and a
 trimmed result, failed calls marked -- and keeps only the calls that did
 the work: copied arguments, the values that change from run to run
-turned into inputs (the original as default), `run_python_script` calls
+turned into inputs (the original as default), `RunPython` calls
 as script steps, judgment as model steps, and checks grounded in what the
 conversation verified. Its reply is held to the same save-time rules plus
 the real tool catalog (the tool exists, takes those arguments, has its
@@ -645,10 +645,10 @@ where to read more.
 
 ## Scripts and commands
 
-`run_python_script`, `run_node_script` and `run_background_script` run code the model writes, in a
+`RunPython`, `RunNode` and `RunScriptInBackground` run code the model writes, in a
 Python venv and an npm directory of their own (Settings › Capabilities installs packages and
 chooses the Python; a missing package can also be installed from a card in the chat, decision
-0057); `run_background_command` runs a command line. All are `EXEC` and approved
+0057); `RunCommandInBackground` runs a command line. All are `EXEC` and approved
 under the permission mode.
 
 - On Windows, where the machine passed the self-test, scripts run in an AppContainer that reaches
@@ -915,10 +915,10 @@ full body is loaded on demand via `load_skill(name)`, and
 `read_skill_file(name, path)` reads any bundled reference/asset file the
 instructions point to. Both are low risk, no approval needed — same tier as
 `Read`. Whether to actually call `load_skill` (and, later,
-`review_work`) is left to the model's judgment, the same "instructed, not
+`ReviewWork`) is left to the model's judgment, the same "instructed, not
 enforced" philosophy the [Subagent delegation and
 review](#subagent-delegation-and-review) section below explains for
-`review_work` itself — a skill toggle widens what's on offer, it doesn't
+`ReviewWork` itself — a skill toggle widens what's on offer, it doesn't
 force a review step.
 
 ## Memory
@@ -944,8 +944,8 @@ and more urgent problem than a short memory file).
 The Coordinator can hand a self-contained task to a sub-agent
 (`runtime_lg/subagents.py`'s `build_delegation_tools`):
 
-- `spawn_agent(description, prompt, instructions="", model="", tool_names="", kind="")`
-  waits for the sub-agent's report; `spawn_agent_background(...)` returns a
+- `Agent(description, prompt, instructions="", model="", tool_names="", kind="")`
+  waits for the sub-agent's report; `BackgroundAgent(...)` returns a
   `task_id` at once. Only the report re-enters the conversation.
 - **Kinds** (`runtime_lg/subagent_kinds.py`): `kind="research"` finds things
   in files and on the web and reports each with its source, with read-only
@@ -960,7 +960,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   wake to set up. With nobody typing, a chain of these turns (a report,
   another sub-agent, its report...) is asked to wind down on the third and
   stops starting turns after the fifth, until the user speaks.
-  `check_subagent_task` shows one still running; `stop_subagent` stops one.
+  `CheckAgent` shows one still running; `StopAgent` stops one.
 - **A step budget**: a sub-agent runs under Settings → General → Max
   turns and is told so, with an instruction to keep the work in
   proportion to the task. One that uses every step is asked for its
@@ -995,10 +995,10 @@ The Coordinator can hand a self-contained task to a sub-agent
   sub-agents it's waiting for; background ones keep going.
 - A sub-agent's transcript lives in memory, so a server restart loses it
   (its record and report stay).
-- `review_work(original_request, summary_of_work, file_path="", preview_name="")`
+- `ReviewWork(original_request, summary_of_work, file_path="", preview_name="")`
   -- runs a fixed Reviewer persona (a fresh agent that didn't do the work)
   to check a result against what was actually asked, before the Coordinator
-  finalizes or acts on it. Unlike `spawn_agent`, the Reviewer isn't given a
+  finalizes or acts on it. Unlike `Agent`, the Reviewer isn't given a
   free tool whitelist -- it always gets the same fixed, read-only toolset
   (`ReadDocument`/`ReadPdf`/`SearchPdf`/`ReadSpreadsheet`/`ReadPresentation` today, every
   tool with `category="documents"` and no approval requirement), so passing
@@ -1012,7 +1012,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   fix (a semi-transparent overlay), and separately caught a stray bullet
   point and an alignment inconsistency nobody had pointed out to it.
   **Cross-provider verification** (a follow-up pass to the initial
-  Gemini-only test above): `review_work`'s image content block is the
+  Gemini-only test above): `ReviewWork`'s image content block is the
   standard LangChain OpenAI-style shape (`{"type": "image_url",
   "image_url": {"url": "data:image/png;base64,..."}}`). Reading the
   installed `langchain-anthropic`/`langchain-google-genai`/
@@ -1035,16 +1035,16 @@ The Coordinator can hand a self-contained task to a sub-agent
   that endpoint not having real vision capability rather than a
   conversion bug. Net: the format-conversion code itself is verified
   correct; whether a genuinely vision-capable Claude model gives
-  `review_work` useful judgment on a real screenshot is still unconfirmed,
+  `ReviewWork` useful judgment on a real screenshot is still unconfirmed,
   for lack of a real Anthropic API key to test against.
 
 `ARCHITECTURE.md` describes "Specialist agents" as domain-divided experts
 with tool sets decided by configured MCP/Skills -- in practice that's not a
-fixed roster of named agent types, it's `spawn_agent` used ad hoc with
+fixed roster of named agent types, it's `Agent` used ad hoc with
 whatever instructions and tool subset fit the sub-task at hand. The Reviewer
 is the one genuinely new, dedicated agent role.
 
-A sub-agent can never be given `spawn_agent`, `review_work`,
+A sub-agent can never be given `Agent`, `ReviewWork`,
 `ask_user_question`, `create_scheduled_task` or `draft_workflow`, so
 delegation can't recurse and questions stay with the user's own
 conversation.
@@ -1059,7 +1059,7 @@ and the chat hands over what needs real code.
 
 - **From a chat**: with *Chats can hand tasks to Code* on (Settings › Capabilities,
   or `COSCRIBE_CODE_MODULE_ENABLED=true`), a chat can hand a programming
-  task to it through `run_code_task`; the run shows in the Sub Agents panel,
+  task to it through `DelegateToCode`; the run shows in the Sub Agents panel,
   where you watch, approve and stop it.
 - **Follow-ups**: when you ask for changes to what a code task made, the
   chat carries on from that task (`continue_task`): Codex resumes the same

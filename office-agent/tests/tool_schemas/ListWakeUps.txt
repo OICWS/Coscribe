@@ -1,6 +1,6 @@
-list_subagent_tasks
+ListWakeUps
 found through search_tools
-READ | subagent_tasks
+READ | selfwake
 parameters: -
 parameter schema: 36 chars, sha256 9e2fcd061b
-description: 57 chars, sha256 21efb81849
+description: 111 chars, sha256 88b974a2c2

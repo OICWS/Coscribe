@@ -67,7 +67,7 @@ class SkillSave:
         """Same "plain chat bubble, not a new WS event type" reasoning as
         _present_save_proposal -- the description/body preview is shown
         in full (not truncated) for the same reason a script's full text
-        is shown before a run_python_script approval: this is exactly
+        is shown before a RunPython approval: this is exactly
         the kind of content worth reading before confirming a write, not
         something to skim a summary of."""
         if proposal.decision == "clarify":

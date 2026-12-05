@@ -1,7 +1,7 @@
 # tools.exec: Python and Node script tools, their environments and the folder guard
 
 ## Purpose
-Owns `run_python_script` and `run_node_script` (`scripts.py`, `node_scripts.py`), the process they wait on, which goes to the background tasks when the person lets it go, writes mid-turn or it reaches its time limit (`running.py`), the dedicated
+Owns `RunPython` and `RunNode` (`scripts.py`, `node_scripts.py`), the process they wait on, which goes to the background tasks when the person lets it go, writes mid-turn or it reaches its time limit (`running.py`), the dedicated
 Python venv and the npm directory the scripts run in (`script_env.py`, `node_env.py`), the Pythons offered for that venv (`find_python.py`, and coscribe's own Python, downloaded only on request, `own_python.py`) and the
 guard that catches a script's mistaken writes outside the conversation's folders
 (`script_guard.py`), and the Windows AppContainer that will hold a script to its folders
@@ -18,7 +18,7 @@ the Settings routes that install packages (`web/routes/settings/environments.py`
 twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_override`,
 `working_interpreters`, `fallbacks_for_platform`), the folder-guard helpers (`suggested_folder`,
 `blocked_write`, `refusal_note`, `node_guard_args`, `writable_roots`, `write_python_wrapper`,
-`without_guard_warnings`) and `run_python_script`, and for letting a running script go on in the background (`running.py`) `RunningCommand`, `Detachable`, `HandOff`, `request_detach`, `stop_commands`, and for the container `Isolation`,
+`without_guard_warnings`) and `RunPython`, and for letting a running script go on in the background (`running.py`) `RunningCommand`, `Detachable`, `HandOff`, `request_detach`, `stop_commands`, and for the container `Isolation`,
 `FolderGrants`, `sweep_folder_grants`, `self_test`, `SelfTest`, `isolation_available`, `isolation_for_scripts`,
 `new_scratch_dir`, and for the command sandbox `start_command`, `sandboxed_command`, `sandbox_status`,
 `bundled_sandbox`, `sandbox_codex`, `sandbox_mode`, `sandbox_home`, `record_sandbox_setup`, `sandbox_setup_argv`,

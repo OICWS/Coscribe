@@ -21,7 +21,7 @@ const items: LogItem[] = [
   say("a1", "I'll read the sheet first."),
   call("t1", "ReadSpreadsheet", { result: "ok" }),
   say("a2", "Now I'll fix the totals."),
-  call("t2", "run_python_script", { result: "ok" }),
+  call("t2", "RunPython", { result: "ok" }),
   say("a3", "Done: the totals add up now."),
 ];
 
@@ -46,7 +46,7 @@ describe("simpleEntries", () => {
   });
 
   it("draws a waiting run as its approval alone, without the calls finished before it", () => {
-    const approval: LogItem = { id: "p1", kind: "approval", toolName: "run_python_script", arguments: {}, status: "pending" };
+    const approval: LogItem = { id: "p1", kind: "approval", toolName: "RunPython", arguments: {}, status: "pending" };
     const [run] = entriesOf([user, call("t1", "Read", { result: "ok" }), approval], true).filter((entry) => entry.kind === "tool_run");
     expect(run.kind === "tool_run" && onlyPendingApprovals(run).items.map((item) => item.id)).toEqual(["p1"]);
   });

@@ -26,8 +26,8 @@ describe("touchedFiles", () => {
       call("Grep", "report.docx"),
       call("ReadDocument", "report.docx"),
       call("ReadDocumentReview", "report.docx"),
-      { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ files_written: ["out/deck.pptx", "notes.txt"] }) },
-      { toolName: "run_python_script", arguments: { script: "x" }, result: JSON.stringify({ stdout: "hi" }) },
+      { toolName: "RunPython", arguments: { script: "x" }, result: JSON.stringify({ files_written: ["out/deck.pptx", "notes.txt"] }) },
+      { toolName: "RunPython", arguments: { script: "x" }, result: JSON.stringify({ stdout: "hi" }) },
     ];
     expect(touchedFiles(calls)).toEqual(["out/deck.pptx"]);
   });

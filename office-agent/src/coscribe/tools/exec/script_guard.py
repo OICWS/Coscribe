@@ -1,4 +1,4 @@
-"""A guard rail around `run_python_script`/`run_node_script`: a script may
+"""A guard rail around `RunPython`/`RunNode`: a script may
 only write inside the workspace and the folders the conversation added --
 the same folders the file tools are held to.
 

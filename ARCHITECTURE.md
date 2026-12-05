@@ -79,12 +79,12 @@ standing roster of agents.
   large task outside Plan mode is also put to the user as a plan first. A
   turn that worked on the list and stops with tasks open gets them back once.
   A read repeated in a turn gets a note on its result.
-- **Reflection** needs someone who didn't do the work: `review_work` runs a
+- **Reflection** needs someone who didn't do the work: `ReviewWork` runs a
   fresh reviewer with read-only tools, the rendered pages, and a log of what
   the work's scripts and reads actually returned, so a figure that nothing
   produced stands out. The model decides when to use it, since forcing it
   would double the cost of a three-line memo.
-- **Delegation**: `spawn_agent` runs a sub-agent in its own context with a
+- **Delegation**: `Agent` runs a sub-agent in its own context with a
   chosen tool set and a step budget; background ones report back when done.
 - **Every unattended loop is bounded.** A reply in a conversation has no cap on
   its model calls: the person watching stops one that runs on, as in Claude Code
@@ -117,7 +117,7 @@ calls, tokens and failed tools, never its words) is kept in a file on the machin
 (decision 0045); one failed turn leaves it only as a file the person saves from the
 conversation's menu (decision 0052).
 
-Scripts (`run_python_script`, `run_node_script`, background scripts and
+Scripts (`RunPython`, `RunNode`, background scripts and
 commands) are approved like any other action, and on Windows they also run in
 an AppContainer when the machine passed coscribe's self-test (decision 0021):
 they reach only the conversation's folders (read only, or read and write without
@@ -127,7 +127,7 @@ trusted tools stay outside. Where the self-test failed, scripts are refused
 unless the person lets that one conversation run them without isolation
 (audited). Then, and off Windows, only a folder guard
 remains (Codex's code module runs no commands); it refuses writes outside the folders and is not a security boundary.
-A command line (`run_background_command`) runs in Codex's Windows sandbox once the person set it
+A command line (`RunCommandInBackground`) runs in Codex's Windows sandbox once the person set it
 up in Settings › Capabilities (decision 0022): it writes only the conversation's folders and is
 offline unless the workspace's network is Full. It can't read the person's private folders
 (Documents, Desktop, Downloads, AppData and the like, and another drive's `Users` folder) unless
@@ -222,8 +222,8 @@ refused, waits for a person. A heal fixes only its run: the report offers the sa
 it changed as a fix the person saves into the task, and a heal that changed more is drafted as a
 revision in a conversation, as a failed run's investigation is.
 
-A conversation can also pause itself and resume later (`sleep_until`,
-`wake_on_event`), which is separate from scheduled tasks: a wake belongs to
+A conversation can also pause itself and resume later (`WaitUntil`,
+`WaitForEvent`), which is separate from scheduled tasks: a wake belongs to
 one conversation, a task is a global record that starts its own. A background
 script, command or sub-agent needs no wake: its end comes back to its conversation
 as a turn of its own (`conversation/subagents.py`).
@@ -233,7 +233,7 @@ as a turn of its own (`conversation/subagents.py`).
 Programming work goes to Codex (`openai/codex`, Apache-2.0) run as an
 external process over its app-server JSON-RPC protocol (`code_runtime/`),
 rather than to a coding graph rebuilt inside `runtime_lg`. It is the chat's
-assistant, not a mode of its own: the chat hands it a task (`run_code_task`)
+assistant, not a mode of its own: the chat hands it a task (`DelegateToCode`)
 that runs as a sub-agent, so code ability comes to the conversation instead
 of a second place to work in. It is optional and off by default: the pinned
 binary is downloaded on first use, not bundled. Its commands and file

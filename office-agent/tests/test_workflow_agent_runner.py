@@ -125,7 +125,9 @@ class Env:
             tool_metadata(
                 browser_snapshot, name="ReadPage", risk_category="READ", category="browser"
             ),
-            tool_metadata(run_code_task, risk_category="EXEC", category="code"),
+            tool_metadata(
+                run_code_task, name="DelegateToCode", risk_category="EXEC", category="code"
+            ),
         ]
 
     def runner(self) -> WorkflowAgentRunner:
@@ -302,7 +304,7 @@ def test_the_code_module_is_never_given_to_an_agent_step(tmp_path: Path) -> None
 
     names = [t.__name__ for t in workflow_agent_tools(env.tools)]
 
-    assert "run_code_task" not in names
+    assert "DelegateToCode" not in names
     assert names == ["Read", "Write", "send_mail", "ReadPage"]
 
 
@@ -402,7 +404,7 @@ async def test_a_step_that_waits_for_a_person_leaves_a_line_per_pass(tmp_path: P
 
 
 def _spawn(prompt: str = "Count the urgent mails in in.txt") -> AIMessage:
-    return _calls(("spawn_agent", {"description": "Count urgent mails", "prompt": prompt}))
+    return _calls(("Agent", {"description": "Count urgent mails", "prompt": prompt}))
 
 
 async def test_a_high_step_hands_part_of_its_task_to_a_sub_agent(tmp_path: Path) -> None:
@@ -430,7 +432,7 @@ async def test_a_high_step_hands_part_of_its_task_to_a_sub_agent(tmp_path: Path)
     ]
     done = next(r for r in env.records if r.status == "done")
     assert done.agent == {"tool_calls": 2, "tokens": 0,
-                          "tools_used": ["Read", "spawn_agent"], "sub_agents": 1}  # fmt: skip
+                          "tools_used": ["Agent", "Read"], "sub_agents": 1}  # fmt: skip
 
 
 async def test_a_sub_agents_call_that_needs_a_person_is_refused_not_waited_on(
@@ -492,7 +494,7 @@ async def test_a_bounded_step_starts_no_sub_agent(tmp_path: Path) -> None:
     assert env.model.i == 2
     assert "can't start sub-agents" in env.tool_results()[-1]
     assert [(e["tool_name"], e["reason"]) for e in env.audit()] == [
-        ("spawn_agent", "workflow_step")
+        ("Agent", "workflow_step")
     ]
 
 

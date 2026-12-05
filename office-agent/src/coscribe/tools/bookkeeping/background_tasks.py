@@ -1,6 +1,6 @@
-"""``run_background_script`` and friends: a script started in the background, for a job that
-would hold a turn too long (a long OCR job, a batch pipeline). ``run_python_script`` and
-``run_node_script`` hand a script over here too: when the person lets it go, writes mid-turn,
+"""``RunScriptInBackground`` and friends: a script started in the background, for a job that
+would hold a turn too long (a long OCR job, a batch pipeline). ``RunPython`` and
+``RunNode`` hand a script over here too: when the person lets it go, writes mid-turn,
 or it reaches its time limit (``tools/exec/running.py``).
 
 A separate tool rather than a flag on the exec tools, as `pi-background-tasks`
@@ -10,7 +10,7 @@ boolean the model has to remember to check.
 
 **Fire-and-forget, not fire-and-stream.** Pi's own design deliberately
 doesn't push live output either -- a durable log file plus a *bounded*,
-on-demand read (`check_background_task`'s `tail_bytes`), not a live
+on-demand read (`CheckBackgroundTask`'s `tail_bytes`), not a live
 WebSocket stream. When a task ends, its conversation gets the outcome and the
 end of the log as a turn of its own (conversation/subagents.py), as it does for
 a background sub-agent, so the model never has to poll or ask to be woken.
@@ -50,7 +50,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from ...runtime import tool_metadata
 from .._file_locks import read_text_with_retry, replace_with_retry
@@ -83,7 +83,7 @@ TASK_KINDS = (*VALID_LANGUAGES, "shell")
 VALID_STATUSES = ("running", "succeeded", "failed", "timed_out", "killed", "interrupted")
 FINISHED_STATUSES = tuple(status for status in VALID_STATUSES if status != "running")
 
-# Deliberately much larger than run_python_script/run_node_script's own
+# Deliberately much larger than RunPython/RunNode's own
 # 120s default / 600s cap -- the whole reason to reach for the background
 # version instead of the synchronous one is a script expected to run past
 # that cap. 30 minutes covers the OCR/batch-processing scale this was
@@ -115,12 +115,12 @@ _KILL_GRACE_SECONDS = 10.0
 _RUNNING_SUPERVISORS: set[asyncio.Task[None]] = set()
 
 # task_id -> (the live BackgroundTask object _supervise itself owns, its
-# Process handle). kill_background_task mutates the *same* BackgroundTask
+# Process handle). StopBackgroundTask mutates the *same* BackgroundTask
 # object here (not a freshly disk-reloaded copy) specifically so
 # _supervise's own finally block -- which also has this exact object, not
 # a copy -- can tell "killed on purpose" apart from "just exited/timed
 # out" once the process actually dies; a copy would lose that distinction
-# to a real race (kill_background_task's own status="killed" write getting
+# to a real race (StopBackgroundTask's own status="killed" write getting
 # silently clobbered by _supervise's post-exit "failed", since a killed
 # process's exit code looks like any other failure). Populated when a task
 # starts, popped by the supervisor's own finally block -- see this
@@ -316,12 +316,12 @@ async def _supervise(
     timeout_seconds: float,
 ) -> None:
     """Owns a started process end to end: streams its combined stdout/
-    stderr into the durable log file as it arrives (so check_background_task
+    stderr into the durable log file as it arrives (so CheckBackgroundTask
     can read partial output while still running, not just after), then
     finalizes the JSON record's terminal status. Runs as its own
     asyncio.Task, independent of whatever tool call originally started
     it -- by the time this coroutine finishes, the turn that called
-    run_background_script is long over."""
+    RunScriptInBackground is long over."""
     log_path = store.log_path(task.task_id)
     timed_out = False
     try:
@@ -367,7 +367,7 @@ def _settle(
     if timed_out:
         task.status = "timed_out"
     elif task.status == "killed":
-        # kill_background_task already mutated this *same* BackgroundTask
+        # StopBackgroundTask already mutated this *same* BackgroundTask
         # object (see _LIVE's own docstring) and saved it -- don't
         # overwrite a deliberate kill with "failed" just because the
         # process's own exit code (from being killed) looks like any
@@ -569,7 +569,7 @@ def read_background_log(
     state_dir: str | Path, task_id: str, tail_bytes: int = _DEFAULT_TAIL_BYTES
 ) -> dict[str, Any] | None:
     """The task's record and the end of its log, for the panel. None when
-    there is no such task. Output is filtered the way check_background_task's
+    there is no such task. Output is filtered the way CheckBackgroundTask's
     is, so the script guard's own notices never read as the script's."""
     store = BackgroundTaskStore(state_dir)
     task = store.load(task_id)
@@ -599,7 +599,7 @@ def build_background_task_tools(
     session_env: Callable[[], Mapping[str, str]] | None = None,
 ) -> list[Callable[..., Any]]:
     """Return the tool callables the Coordinator agent can call. `state_dir`
-    is required for the same reason run_python_script's is -- the script-env/
+    is required for the same reason RunPython's is -- the script-env/
     node-env directories a background script depends on have nowhere else
     to live, and so do this module's own task records/log files."""
     root = Path(workspace_root)
@@ -616,7 +616,7 @@ def build_background_task_tools(
     ) -> dict[str, Any]:
         """Start a Python or Node.js script running in the background and return
         immediately -- for a script expected to take longer than
-        run_python_script/run_node_script's own 600-second hard cap (a big
+        RunPython/RunNode's own 600-second hard cap (a big
         OCR/data-processing job, a long batch pipeline), where waiting
         synchronously would tie up the whole conversation. It is held to the
         same folders as those two tools: on Windows, when this computer passed
@@ -628,12 +628,12 @@ def build_background_task_tools(
         it; unisolated, only writes outside those folders are refused. Runs with
         its working directory set to the workspace root and against the exact
         same dedicated Python/Node environment
-        run_python_script/run_node_script use (same packages; ask for a
-        missing one with install_package).
+        RunPython/RunNode use (same packages; ask for a
+        missing one with InstallPackage).
 
         This call does NOT return the script's output -- only a task_id
         confirming it started. When it ends, its outcome and the end of its
-        output come to you in a message of their own; check_background_task
+        output come to you in a message of their own; CheckBackgroundTask
         (task_id) reads its output so far while it runs.
 
         Args:
@@ -641,10 +641,10 @@ def build_background_task_tools(
             script: the complete source to run.
             description: one sentence, plain language, what this script
                 does -- shown alongside the script text wherever this call
-                is presented for approval, same as run_python_script's own.
+                is presented for approval, same as RunPython's own.
             timeout_seconds: how long the script may run before being
                 killed (capped at 21600 = 6 hours). Far more generous than
-                run_python_script's 600s cap on purpose -- the whole point
+                RunPython's 600s cap on purpose -- the whole point
                 of reaching for this tool instead is a script expected to
                 run long.
         """
@@ -684,13 +684,13 @@ def build_background_task_tools(
         write only this conversation's folders and is offline unless the
         environment's network is Full (it can still read most files);
         otherwise it runs as the user, can change any file, and
-        the person approves each one. Prefer run_background_script when you
+        the person approves each one. Prefer RunScriptInBackground when you
         can.
 
         This call does NOT return the command's output -- only a task_id
         confirming it started. When it ends, its outcome and the end of its
-        output come to you in a message of their own; check_background_task
-        (task_id) reads its output so far, and kill_background_task(task_id)
+        output come to you in a message of their own; CheckBackgroundTask
+        (task_id) reads its output so far, and StopBackgroundTask(task_id)
         stops it (the command and the processes it started).
 
         Args:
@@ -744,7 +744,7 @@ def build_background_task_tools(
         its own; this reads output partway through, or more than the report holds.
 
         Args:
-            task_id: id returned by run_background_script.
+            task_id: id returned by RunScriptInBackground.
             tail_bytes: how many bytes of output to return, counted from
                 the end (capped at 200000) -- a long-running script's
                 output can be large; this bounds one call's result to the
@@ -782,16 +782,17 @@ def build_background_task_tools(
         this module's docstring).
 
         Args:
-            task_id: id returned by run_background_script.
+            task_id: id returned by RunScriptInBackground.
         """
         return stop_background_task(state, task_id, thread_id, by_model=True)
 
+    table: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL", "EXEC"]], ...] = (
+        (run_background_script, "RunScriptInBackground", "EXEC"),
+        (run_background_command, "RunCommandInBackground", "EXEC"),
+        (check_background_task, "CheckBackgroundTask", "READ"),
+        (list_background_tasks, "ListBackgroundTasks", "READ"),
+        (kill_background_task, "StopBackgroundTask", "WRITE_LOCAL"),
+    )
     return [
-        tool_metadata(run_background_script, risk_category="EXEC", category="background_tasks"),
-        tool_metadata(run_background_command, risk_category="EXEC", category="background_tasks"),
-        tool_metadata(check_background_task, risk_category="READ", category="background_tasks"),
-        tool_metadata(list_background_tasks, risk_category="READ", category="background_tasks"),
-        tool_metadata(
-            kill_background_task, risk_category="WRITE_LOCAL", category="background_tasks"
-        ),
+        tool_metadata(f, name=n, risk_category=r, category="background_tasks") for f, n, r in table
     ]

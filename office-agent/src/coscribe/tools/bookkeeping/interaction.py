@@ -8,7 +8,7 @@ busy isn't held up; they answer whenever, by a click or in their own words (deci
 click comes back as their next message; a reply in their own words gets a note naming the open
 card (conversation/turn_text.py), and answer_question_card records how it answered.
 
-The rest (exit_plan_mode, remember, RequestFolderAccess, install_package) never run their own
+The rest (exit_plan_mode, remember, RequestFolderAccess, InstallPackage) never run their own
 body: they're routed through LangGraph's HumanInTheLoopMiddleware with
 `allowed_decisions=["respond"]` (conversation/approvals.py's _decide_action_request and
 runtime_lg/agent.py's `question_tool_names`), and the person's answer is substituted as the
@@ -31,7 +31,7 @@ from typing_extensions import TypedDict
 from ...runtime import tool_metadata
 
 QUESTION_TOOL_NAMES: frozenset[str] = frozenset(
-    {"exit_plan_mode", "install_package", "remember", "RequestFolderAccess"}
+    {"exit_plan_mode", "InstallPackage", "remember", "RequestFolderAccess"}
 )
 
 QUESTIONS_SHOWN = (
@@ -284,7 +284,7 @@ def request_folder_access(folder: str, access: Literal["read", "write"], reason:
 
 def install_package(runtime: Literal["python", "node"], package: str, reason: str) -> str:
     """Ask the user to install a package your script needs into the environment
-    run_python_script or run_node_script runs in. Call it when a script failed
+    RunPython or RunNode runs in. Call it when a script failed
     because a module is missing (ModuleNotFoundError, "Cannot find module"), then
     run the script again once the result says it is installed. The user installs
     or declines on a card; a declined package stays declined in this conversation.
@@ -292,7 +292,7 @@ def install_package(runtime: Literal["python", "node"], package: str, reason: st
     in your result instead.
 
     Args:
-        runtime: "python" for run_python_script, "node" for run_node_script.
+        runtime: "python" for RunPython, "node" for RunNode.
         package: the package's name as pip or npm knows it, optionally with one
             version, e.g. "python-docx", "openpyxl==3.1.2", "sharp@0.33.5". No
             URLs, paths, options or several packages.
@@ -300,7 +300,7 @@ def install_package(runtime: Literal["python", "node"], package: str, reason: st
             the user wrote in, e.g. "to read the .msg emails".
     """
     raise RuntimeError(
-        "install_package must be resolved via HumanInTheLoopMiddleware's 'respond' decision -- "
+        "InstallPackage must be resolved via HumanInTheLoopMiddleware's 'respond' decision -- "
         "reaching this body means the graph never registered it in question_tool_names."
     )
 
@@ -348,7 +348,9 @@ def build_interaction_tools() -> list[Callable[..., Any]]:
             risk_category="READ",
             category="interaction",
         ),
-        tool_metadata(install_package, risk_category="READ", category="interaction"),
+        tool_metadata(
+            install_package, name="InstallPackage", risk_category="READ", category="interaction"
+        ),
         tool_metadata(
             react_to_message, risk_category="READ", category="interaction", ends_turn=True
         ),

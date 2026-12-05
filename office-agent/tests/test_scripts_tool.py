@@ -14,7 +14,7 @@ from coscribe.tools.exec.scripts import build_script_tools
 
 
 def _network_reachable() -> bool:
-    """run_python_script's first call triggers ensure_script_env, which
+    """RunPython's first call triggers ensure_script_env, which
     needs pypi.org to seed baseline packages -- skip cleanly offline,
     same reasoning as test_script_env.py's identical helper."""
     try:
@@ -50,7 +50,7 @@ def tools(tmp_path: Path, shared_state_dir: Path) -> ScriptTools:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     by_name = {tool.__name__: tool for tool in build_script_tools(workspace, shared_state_dir)}
-    return ScriptTools(workspace=workspace, run_python_script=by_name["run_python_script"])
+    return ScriptTools(workspace=workspace, run_python_script=by_name["RunPython"])
 
 
 def test_run_python_script_returns_stdout_and_exit_code(tools: ScriptTools) -> None:
@@ -96,7 +96,7 @@ def test_run_python_script_truncates_a_huge_stdout(tools: ScriptTools) -> None:
     back into context completely uncapped -- a real ~9.3M-token PPTX-
     generation run spent a meaningful, avoidable slice of that on exactly
     this. See tools/_output_truncation.py's own docstring/unit tests for
-    the truncation logic itself; this confirms run_python_script actually
+    the truncation logic itself; this confirms RunPython actually
     applies it, not just that the helper works in isolation."""
     result = tools.run_python_script(
         script="print('x' * 30000)",
@@ -238,7 +238,7 @@ def test_run_python_script_writes_to_a_folder_the_conversation_added(
         tool.__name__: tool
         for tool in build_script_tools(workspace, shared_state_dir, extra_writable=[added])
     }
-    result = by_name["run_python_script"](
+    result = by_name["RunPython"](
         script=f"open({str(added / 'r.txt')!r}, 'w').write('x')", description="save a report"
     )
 
@@ -259,9 +259,9 @@ def test_run_python_script_gets_the_conversations_variables_read_at_each_run(
     }
     script = "import os; print(os.environ.get('REPORT_REGION'), os.environ['PYTHONUTF8'])"
 
-    first = by_name["run_python_script"](script=script, description="read the variables")
+    first = by_name["RunPython"](script=script, description="read the variables")
     current["REPORT_REGION"] = "south"
-    second = by_name["run_python_script"](script=script, description="read them again")
+    second = by_name["RunPython"](script=script, description="read them again")
 
     # Changed in between, and not able to undo what the runner itself needs.
     assert first["stdout"] == "north 1\n"

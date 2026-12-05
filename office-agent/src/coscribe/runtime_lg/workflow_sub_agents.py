@@ -118,7 +118,7 @@ class SubAgents:
     core_tool_names: frozenset[str]
 
     def tool(self) -> Callable[..., Any]:
-        """The step's `spawn_agent`, as its agent sees it."""
+        """The step's `Agent`, as its agent sees it."""
         tools_by_name = {tool_name(t): t for t in self.tools}
 
         async def spawn_agent(
@@ -177,7 +177,7 @@ class SubAgents:
             text, usage = await run
             return answer(text, usage)
 
-        return tool_metadata(spawn_agent, risk_category="READ", category="subagents")
+        return tool_metadata(spawn_agent, name="Agent", risk_category="READ", category="subagents")
 
     def _tokens_left(self, messages: Sequence[Any]) -> int | None:
         if self.request.max_tokens is None:

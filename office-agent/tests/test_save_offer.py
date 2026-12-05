@@ -49,10 +49,10 @@ def test_only_succeeded_changes_count() -> None:
         ("Read", {"path": "in.txt"}, "data", "success"),
         ("Write", {"path": "a.txt"}, "ok", "success"),
         ("Write", {"path": "b.txt"}, "denied", "error"),
-        ("run_python_script", {"script": "..."}, script, "success"),
-        ("run_python_script", {"script": "..."}, idle_script, "success"),
+        ("RunPython", {"script": "..."}, script, "success"),
+        ("RunPython", {"script": "..."}, idle_script, "success"),
     )
-    assert changing_steps(messages, CATALOG) == ["Write a.txt", "run_python_script"]
+    assert changing_steps(messages, CATALOG) == ["Write a.txt", "RunPython"]
 
 
 def test_this_turn_starts_after_the_last_message_of_the_person() -> None:

@@ -274,7 +274,7 @@ class FolderAccessRequiredEvent(TypedDict):
 
 
 class PackageInstallRequiredEvent(TypedDict):
-    """install_package: a script needs a package missing from coscribe's environment for
+    """InstallPackage: a script needs a package missing from coscribe's environment for
     `runtime`. Answered with question_response's `answer`: "install", or anything else to
     decline; package_install_finished follows an install."""
 

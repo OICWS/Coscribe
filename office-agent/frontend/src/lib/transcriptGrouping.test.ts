@@ -271,21 +271,21 @@ describe("isRunning", () => {
 
 describe("blockedWriteOf", () => {
   it("is null before the call has a result", () => {
-    expect(blockedWriteOf(tool("run_python_script"))).toBeNull();
+    expect(blockedWriteOf(tool("RunPython"))).toBeNull();
   });
 
   it("reads the blocked path and folder from an object result", () => {
-    const t = tool("run_python_script", { result: { blocked_write: "D:\\x\\a.txt", blocked_folder: "D:\\x" } });
+    const t = tool("RunPython", { result: { blocked_write: "D:\\x\\a.txt", blocked_folder: "D:\\x" } });
     expect(blockedWriteOf(t)).toEqual({ path: "D:\\x\\a.txt", folder: "D:\\x" });
   });
 
   it("reads a JSON string result", () => {
-    const t = tool("run_python_script", { result: JSON.stringify({ blocked_write: "/a/b" }) });
+    const t = tool("RunPython", { result: JSON.stringify({ blocked_write: "/a/b" }) });
     expect(blockedWriteOf(t)).toEqual({ path: "/a/b", folder: null });
   });
 
   it("has no folder to offer when blocked_folder is not a string", () => {
-    const t = tool("run_python_script", { result: { blocked_write: "/a/b", blocked_folder: null } });
+    const t = tool("RunPython", { result: { blocked_write: "/a/b", blocked_folder: null } });
     expect(blockedWriteOf(t)).toEqual({ path: "/a/b", folder: null });
   });
 
@@ -466,7 +466,7 @@ describe("summarizeItem for the file tools", () => {
 describe("an approval's summary", () => {
   const script = { script: "print(1)", description: "Print one" };
   it("names the action to come while it waits, and what was done once decided", () => {
-    const waiting: LogItem = { id: "p", kind: "approval", toolName: "run_python_script", arguments: script, status: "pending" };
+    const waiting: LogItem = { id: "p", kind: "approval", toolName: "RunPython", arguments: script, status: "pending" };
     const approved: LogItem = { ...waiting, status: "approved", result: "1" };
     expect(summarizeItem(waiting as Extract<LogItem, { kind: "approval" }>)).toBe("Run a command: Print one");
     expect(summarizeItem(approved as Extract<LogItem, { kind: "approval" }>)).toBe("Ran a command: Print one");

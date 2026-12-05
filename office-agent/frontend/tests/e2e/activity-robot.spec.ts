@@ -41,7 +41,7 @@ test("the Simple activity robot finishes each gesture before using the latest ac
   expect(atEntrance).toBeTruthy();
 
   const activities = [
-    ["run_python_script", "Running commands"],
+    ["RunPython", "Running commands"],
     ["ReadSpreadsheet", "Reading"],
     ["Write", "Writing"],
     ["Edit", "Editing"],
@@ -68,7 +68,7 @@ test("the Simple activity robot finishes each gesture before using the latest ac
   }
 
   send({
-    type: "approval_required", id: "confirm", tool_name: "run_python_script", arguments: {},
+    type: "approval_required", id: "confirm", tool_name: "RunPython", arguments: {},
     before_preview: null, after_preview: null, reviewer_note: null, asked_because: "approval_mode",
   });
   await expect(robot).toHaveCount(0);

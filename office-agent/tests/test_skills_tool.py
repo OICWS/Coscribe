@@ -419,7 +419,7 @@ def test_a_plugin_skill_tells_what_its_plugin_is_and_what_coscribe_leaves_unused
     (plugin / ".codex-plugin").mkdir(parents=True)
     (plugin / ".codex-plugin" / "plugin.json").write_text(
         '{"name": "kit", "version": "1.2.0", "description": "A kit.", "author": {"name": "Acme"},'
-        ' "coscribe": {"tools": ["run_python_script"]}}',
+        ' "coscribe": {"tools": ["RunPython"]}}',
         encoding="utf-8",
     )
     (plugin / "hooks.json").write_text("{}", encoding="utf-8")

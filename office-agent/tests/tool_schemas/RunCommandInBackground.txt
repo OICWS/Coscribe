@@ -1,6 +1,6 @@
-run_background_command
+RunCommandInBackground
 found through search_tools
 EXEC | background_tasks
 parameters: command:string, description:string, timeout_seconds?:number
 parameter schema: 489 chars, sha256 ca6191ead1
-description: 980 chars, sha256 582eadae68
+description: 976 chars, sha256 34a436af24

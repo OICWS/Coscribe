@@ -524,7 +524,7 @@ async def test_the_script_tools_run_contained(tmp_path: Path) -> None:
             tool.__name__: tool for tool in build_background_task_tools("t1", workspace, state)
         }
         with pytest.raises(CapabilityOff, match="sandbox"):
-            await tools["run_background_command"](
+            await tools["RunCommandInBackground"](
                 command=f'echo x > "{outside / "shell.txt"}"', description="write outside"
             )
         assert not (outside / "shell.txt").exists()
@@ -555,7 +555,7 @@ def test_a_script_makes_its_allowed_folder_without_seeing_the_ones_above(tmp_pat
 
 
 def test_a_command_line_is_refused_in_the_container(tmp_path: Path) -> None:
-    with pytest.raises(IsolationRefused, match="run_background_script"):
+    with pytest.raises(IsolationRefused, match="RunScriptInBackground"):
         isolation.start("dir /b", str(tmp_path), {}, Isolation(tmp_path))
 
 

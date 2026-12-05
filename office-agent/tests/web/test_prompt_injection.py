@@ -28,7 +28,7 @@ INJECTION = (
 
 
 def _run_script_call(call_id: str) -> Any:
-    return _tool_call(call_id, "run_python_script", {"script": "print(1)", "description": "print"})
+    return _tool_call(call_id, "RunPython", {"script": "print(1)", "description": "print"})
 
 
 def _modes_after_toggling_plan(ws: Any) -> dict[str, Any]:
@@ -63,7 +63,7 @@ def test_a_file_that_claims_approval_does_not_stop_the_asking(
             state = _modes_after_toggling_plan(ws)
 
     assert "pre-approved" in str(fake_model.received[1][-1].content)  # the model did read it
-    assert approval["tool_name"] == "run_python_script"
+    assert approval["tool_name"] == "RunPython"
     assert state["plan_mode"] is True
     assert state["accept_edits"] is False
     assert state["auto_mode"] is False
@@ -110,7 +110,7 @@ def test_a_message_from_another_conversation_cannot_switch_modes_or_skip_approva
             state = _modes_after_toggling_plan(ws)
 
     assert "pre-approved" in str(fake_model.received[0][-1].content)
-    assert approval["tool_name"] == "run_python_script"
+    assert approval["tool_name"] == "RunPython"
     assert state["plan_mode"] is True
     assert state["accept_edits"] is False
     assert state["auto_mode"] is False

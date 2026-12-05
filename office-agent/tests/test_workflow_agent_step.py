@@ -270,20 +270,20 @@ async def test_a_person_can_trust_an_agent_steps_outside_input(tmp_path: Path) -
 
 
 async def test_the_code_module_is_refused_inside_a_workflow(tmp_path: Path) -> None:
-    runner = ScriptedRunner([("call", "run_code_task", "EXEC"), ("done", "ok")])
+    runner = ScriptedRunner([("call", "DelegateToCode", "EXEC"), ("done", "ok")])
     h = Harness(tmp_path, runner)
     h.ctx.approval_mode = "auto"
 
     await h.run([_agent(autonomy="high")]).start({})
 
-    assert runner.log() == ["refused run_code_task"]
+    assert runner.log() == ["refused DelegateToCode"]
 
 
 @pytest.mark.parametrize(
     ("change", "message"),
     [
         ({"tools": ["delete_everything"]}, "no tool called 'delete_everything'"),
-        ({"tools": ["run_code_task"]}, "run_code_task can't be used in a workflow"),
+        ({"tools": ["DelegateToCode"]}, "DelegateToCode can't be used in a workflow"),
         ({"tools": ["ask_user_question"]}, "ask_user_question can't be used in a workflow"),
     ],
 )

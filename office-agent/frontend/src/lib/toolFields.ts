@@ -73,8 +73,8 @@ export function rawJson(value: unknown): string {
 
 /** The tools that run a script or a shell command. Their text is the
  * whole safety review, so they are drawn as a terminal line, not as fields. */
-const SHELL_COMMAND_TOOLS = new Set(["run_background_command"]);
-const SCRIPT_TOOLS = new Set(["run_python_script", "run_node_script", "run_code_command", "run_background_script"]);
+const SHELL_COMMAND_TOOLS = new Set(["RunCommandInBackground"]);
+const SCRIPT_TOOLS = new Set(["RunPython", "RunNode", "run_code_command", "RunScriptInBackground"]);
 
 /** What a command-like call runs, or null for any other tool. */
 export function commandOf(toolName: string, args: Record<string, unknown>): string | null {

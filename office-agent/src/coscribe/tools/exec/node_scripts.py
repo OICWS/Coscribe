@@ -1,11 +1,11 @@
-"""``run_node_script`` -- the Node.js sibling of ``tools/exec/scripts.py``'s
-``run_python_script``, added specifically so the model can write real
+"""``RunNode`` -- the Node.js sibling of ``tools/exec/scripts.py``'s
+``RunPython``, added specifically so the model can write real
 ``pptxgenjs`` generation scripts (custom shapes, multi-column layouts,
 precise positioning, icons) when ``WritePresentation``'s fixed Title-and-Content/
 Title-Only layouts can't express the slide being asked for -- the same
 approach Anthropic's own pptx Skill uses.
 
-Same safety posture as ``run_python_script``, restated here rather than
+Same safety posture as ``RunPython``, restated here rather than
 just cross-referenced since it's the whole justification for this tool's
 existence: the AppContainer where the machine passed the self-test, the
 approval prompt showing the full script text, and the write guard of
@@ -13,7 +13,7 @@ approval prompt showing the full script text, and the write guard of
 has it), a guard rail rather than a boundary -- and deliberately no
 import/library allowlist (trivially bypassable, same reasoning as Claude
 Code's own Bash tool). The one thing genuinely different from
-``run_python_script``: which packages the script can ``require()`` comes
+``RunPython``: which packages the script can ``require()`` comes
 from ``tools/exec/node_env.py``'s ``state_dir/node-env`` directory via the
 ``NODE_PATH`` environment variable, not a baked-in interpreter path --
 see that module's docstring for why Node has no venv equivalent and how
@@ -44,7 +44,7 @@ from .script_guard import (
     writable_roots,
 )
 
-# Matches run_python_script's own timeout constants exactly -- same
+# Matches RunPython's own timeout constants exactly -- same
 # already-battle-tested balance (120s default, 600s/10min hard cap), no
 # reason for arbitrary-code-execution scripts to behave differently by
 # language.
@@ -152,7 +152,7 @@ def build_node_script_tools(
     detachable: Detachable | None = None,
 ) -> list[Callable[..., Any]]:
     """Return the tool callables the Coordinator agent can call. `state_dir`
-    is required for the same reason run_python_script's is -- the node-env
+    is required for the same reason RunPython's is -- the node-env
     directory this tool depends on has nowhere else to live."""
     root = Path(workspace_root)
     state = Path(state_dir)
@@ -186,7 +186,7 @@ def build_node_script_tools(
         rendering icons) must be installed in that environment first --
         `require()` a package that isn't there and the script fails with the
         normal Node.js "Cannot find module" error; then ask the user to
-        install it with install_package and run the script again.
+        install it with InstallPackage and run the script again.
 
         `description` is a short, plain-language summary of what the
         script does (e.g. "Build a 3-slide deck comparing Q1-Q3 revenue
@@ -213,5 +213,5 @@ def build_node_script_tools(
         )
 
     return [
-        tool_metadata(run_node_script, risk_category="EXEC", category="scripts"),
+        tool_metadata(run_node_script, name="RunNode", risk_category="EXEC", category="scripts"),
     ]

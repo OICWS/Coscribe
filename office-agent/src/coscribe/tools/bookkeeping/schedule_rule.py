@@ -137,7 +137,7 @@ def compute_next_run_at(rule: ScheduleRule, after: datetime) -> str | None:
     via an explicit run-now), for a "folder" or "webhook" rule (a new file or an event starts it),
     and for a "once" rule whose `at` is already in the past -- create_trigger
     rejects the latter case up front (same "reject a past timestamp" posture
-    sleep_until already has); pause/resume_scheduled_task never re-run
+    WaitUntil already has); pause/resume_scheduled_task never re-run
     this against a "once" rule that already fired (it disables itself
     instead, see poll_due_scheduled_tasks).
 

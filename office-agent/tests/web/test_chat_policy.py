@@ -136,7 +136,7 @@ def test_exec_policy_allow_rule_skips_approval_and_runs_lg(
         json.dumps({"rules": [{"pattern": r"print\(", "decision": "allow"}]}), encoding="utf-8"
     )
     call = _tool_call(
-        "call_1", "run_python_script", {"script": "print('ok')", "description": "print ok"}
+        "call_1", "RunPython", {"script": "print('ok')", "description": "print ok"}
     )
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
@@ -154,7 +154,7 @@ def test_exec_policy_allow_rule_skips_approval_and_runs_lg(
 
     entries = AuditLog(tmp_path / "state").read_all()
     assert len(entries) == 1
-    assert entries[0].tool_name == "run_python_script"
+    assert entries[0].tool_name == "RunPython"
     assert entries[0].decision == "approve"
     assert entries[0].reason == "exec_policy"
 
@@ -180,7 +180,7 @@ def test_exec_policy_forbidden_rule_rejects_without_approval_lg(
     )
     call = _tool_call(
         "call_1",
-        "run_python_script",
+        "RunPython",
         {"script": "import shutil; shutil.rmtree('/tmp/x')", "description": "delete a dir"},
     )
     fake_model = FakeToolCallingChatModel(
@@ -200,7 +200,7 @@ def test_exec_policy_forbidden_rule_rejects_without_approval_lg(
 
     entries = AuditLog(tmp_path / "state").read_all()
     assert len(entries) == 1
-    assert entries[0].tool_name == "run_python_script"
+    assert entries[0].tool_name == "RunPython"
     assert entries[0].decision == "reject"
     assert entries[0].reason == "exec_policy"
     assert entries[0].detail == "no bulk deletes"
@@ -216,7 +216,7 @@ def test_exec_policy_no_match_falls_through_to_normal_approval_lg(
         encoding="utf-8",
     )
     call = _tool_call(
-        "call_1", "run_python_script", {"script": "print('ok')", "description": "print ok"}
+        "call_1", "RunPython", {"script": "print('ok')", "description": "print ok"}
     )
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
@@ -244,7 +244,7 @@ def test_exec_policy_allow_does_not_override_plan_mode_lg(
         json.dumps({"rules": [{"pattern": r"print\(", "decision": "allow"}]}), encoding="utf-8"
     )
     call = _tool_call(
-        "call_1", "run_python_script", {"script": "print('ok')", "description": "print ok"}
+        "call_1", "RunPython", {"script": "print('ok')", "description": "print ok"}
     )
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]

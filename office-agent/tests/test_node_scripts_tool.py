@@ -17,7 +17,7 @@ def _node_and_npm_available() -> bool:
 
 
 def _network_reachable() -> bool:
-    """run_node_script's first call triggers ensure_node_env, which needs
+    """RunNode's first call triggers ensure_node_env, which needs
     the npm registry to seed pptxgenjs -- skip cleanly offline, same
     reasoning as test_node_env.py's identical helper."""
     try:
@@ -54,7 +54,7 @@ def tools(tmp_path: Path, shared_state_dir: Path) -> NodeScriptTools:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     by_name = {tool.__name__: tool for tool in build_node_script_tools(workspace, shared_state_dir)}
-    return NodeScriptTools(workspace=workspace, run_node_script=by_name["run_node_script"])
+    return NodeScriptTools(workspace=workspace, run_node_script=by_name["RunNode"])
 
 
 def test_run_node_script_returns_stdout_and_exit_code(tools: NodeScriptTools) -> None:
@@ -96,7 +96,7 @@ def test_run_node_script_times_out_and_reports_partial_output(tools: NodeScriptT
 
 
 def test_run_node_script_truncates_a_huge_stdout(tools: NodeScriptTools) -> None:
-    """Same real, live-reported cost problem as run_python_script's
+    """Same real, live-reported cost problem as RunPython's
     identical test -- see tools/_output_truncation.py's own docstring."""
     result = tools.run_node_script(
         script="console.log('x'.repeat(30000))",
@@ -130,7 +130,7 @@ def test_run_node_script_handles_chinese_text_in_the_script_and_its_output(
     """Regression test for the same real Windows charmap bug covered in
     test_scripts_tool.py's Python counterpart -- see that test's docstring.
     Node's own stdout is UTF-8 by default when piped (not a TTY), so the
-    part of this bug specific to run_node_script was purely the host-side
+    part of this bug specific to RunNode was purely the host-side
     write_text(script) call; this confirms the round-trip still works."""
     result = tools.run_node_script(
         script="// 这是一个中文注释\nconsole.log('你好，世界')",
@@ -150,7 +150,7 @@ def test_run_node_script_can_use_pptxgenjs(tools: NodeScriptTools) -> None:
     script = """
 const pptxgen = require("pptxgenjs");
 const pres = new pptxgen();
-pres.addSlide().addText("hello from run_node_script", { x: 0.5, y: 0.5 });
+pres.addSlide().addText("hello from RunNode", { x: 0.5, y: 0.5 });
 pres.writeFile({ fileName: "deck.pptx" }).then(() => console.log("done"));
 """
     result = tools.run_node_script(script=script, description="build a one-slide deck")
@@ -203,7 +203,7 @@ def test_run_node_script_gets_the_conversations_variables(
         )
     }
 
-    result = by_name["run_node_script"](
+    result = by_name["RunNode"](
         script="console.log(process.env.REPORT_REGION, process.env.NODE_PATH !== '/nowhere')",
         description="read the variables",
     )

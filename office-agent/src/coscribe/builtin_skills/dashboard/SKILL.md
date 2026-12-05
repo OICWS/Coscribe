@@ -45,7 +45,7 @@ For a dashboard named `test-results`:
   from the rows when you write the data, put the result in `value` and say how in `formula`.
 
 Read the sources with the file tools (`ReadSpreadsheet`, `Read`, a connector), and write the data
-with `Write`, or with `run_python_script` when the rows need to be computed or are many.
+with `Write`, or with `RunPython` when the rows need to be computed or are many.
 Every number on the page comes from the person's data: never make one up. If the data they named
 is not there, ask.
 

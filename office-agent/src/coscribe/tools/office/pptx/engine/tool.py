@@ -23,7 +23,7 @@ from .template import describe
 # cost about as much time as all the rest of the checking together.
 _AFTER_A_CLEAN_BUILD = (
     "PreviewSlides once and change only what is clearly wrong; this deck needs no "
-    "review_work, the build has checked every page"
+    "ReviewWork, the build has checked every page"
 )
 _REBUILD_CONFLICT = (
     "Use the edit_pptx_* tools on the original if they can preserve its existing edits. "

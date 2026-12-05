@@ -1,6 +1,0 @@
-signal_event
-found through search_tools
-WRITE_LOCAL | selfwake
-parameters: event_key:string, payload?:string
-parameter schema: 309 chars, sha256 dfb0010641
-description: 211 chars, sha256 8f5e74e73b

@@ -52,13 +52,13 @@ class SubAgentTask:
     last_tool: dict[str, Any] | None = None
     # The approval_required payload it's waiting on, if any.
     pending_approval: dict[str, Any] | None = None
-    # Whether the parent is waiting on the result (spawn_agent) or went
-    # on without it (spawn_agent_background).
+    # Whether the parent is waiting on the result (Agent) or went
+    # on without it (BackgroundAgent).
     background: bool = False
     # The parent has seen how a background run ended, so it needn't be
     # told again.
     reported: bool = False
-    # "user" (the panel) or "assistant" (stop_subagent) for a stopped run.
+    # "user" (the panel) or "assistant" (StopAgent) for a stopped run.
     stopped_by: str = ""
     # A code task: the Codex thread it ran in, so a later task can carry on
     # in it, and the task it carries on from (its own record, not a rewrite
@@ -286,7 +286,7 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         anyway; this is for checking on one that's still running.
 
         Args:
-            task_id: id returned by spawn_agent_background (or spawn_agent).
+            task_id: id returned by BackgroundAgent (or Agent).
         """
         task = store.load(task_id)
         if task is None or task.thread_id != thread_id:
@@ -298,7 +298,7 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         whose work you no longer need.
 
         Args:
-            task_id: id returned by spawn_agent_background.
+            task_id: id returned by BackgroundAgent.
         """
         task = store.load(task_id)
         if task is None or task.thread_id != thread_id:
@@ -307,7 +307,13 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         return {"task_id": task_id, "status": "stopped"}
 
     return [
-        tool_metadata(list_subagent_tasks, risk_category="READ", category="subagent_tasks"),
-        tool_metadata(check_subagent_task, risk_category="READ", category="subagent_tasks"),
-        tool_metadata(stop_subagent, risk_category="READ", category="subagent_tasks"),
+        tool_metadata(
+            list_subagent_tasks, name="ListAgents", risk_category="READ", category="subagent_tasks"
+        ),
+        tool_metadata(
+            check_subagent_task, name="CheckAgent", risk_category="READ", category="subagent_tasks"
+        ),
+        tool_metadata(
+            stop_subagent, name="StopAgent", risk_category="READ", category="subagent_tasks"
+        ),
     ]

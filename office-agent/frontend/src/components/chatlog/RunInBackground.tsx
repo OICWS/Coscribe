@@ -3,7 +3,7 @@ import { isRunning } from "../../lib/transcriptGrouping";
 import { DetachScript } from "./contexts";
 import { type ToolOrApprovalItem } from "./types";
 
-const SCRIPT_TOOLS = new Set(["run_python_script", "run_node_script"]);
+const SCRIPT_TOOLS = new Set(["RunPython", "RunNode"]);
 
 /** Lets a script that is still running carry on as a background task, so the conversation
  * can go on. Only the two script tools have it, and only in the main conversation. */

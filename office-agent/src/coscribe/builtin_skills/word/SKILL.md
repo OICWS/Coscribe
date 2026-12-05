@@ -215,7 +215,7 @@ Word.
 
 For a document with real structure (a TOC, multiple sections, a template
 applied, tracked changes), look at the rendered `preview_path` or consider
-asking `review_work` to check it -- whether that extra step is worth it is
+asking `ReviewWork` to check it -- whether that extra step is worth it is
 your judgment call for the specific document, not a fixed rule. A one-
 paragraph memo doesn't need it; a multi-section report going to someone
 else usually does.

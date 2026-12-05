@@ -167,8 +167,8 @@ describe("background tasks on the card", () => {
     const items = [
       create("1", "Research"),
       update("1", "Research", "in_progress"),
-      tool("spawn_agent_background", { prompt: "look" }, { task_id: "agent-1", status: "running" }),
-      tool("run_background_script", { script: "x" }, JSON.stringify({ task_id: "script-1" })),
+      tool("BackgroundAgent", { prompt: "look" }, { task_id: "agent-1", status: "running" }),
+      tool("RunScriptInBackground", { script: "x" }, JSON.stringify({ task_id: "script-1" })),
     ];
     expect(card(items).bound).toEqual({ "1": ["agent-1", "script-1"] });
   });
@@ -177,7 +177,7 @@ describe("background tasks on the card", () => {
     const approved: Of<"approval"> = {
       id: id(),
       kind: "approval",
-      toolName: "run_background_script",
+      toolName: "RunScriptInBackground",
       arguments: { language: "python", script: "x" },
       status: "approved",
       result: { task_id: "script-9", status: "running" },
@@ -190,16 +190,16 @@ describe("background tasks on the card", () => {
     const items = [
       create("1", "Crunch"),
       update("1", "Crunch", "in_progress"),
-      tool("run_python_script", { script: "x" }, { status: "running_in_background", task_id: "moved-1" }),
-      tool("run_python_script", { script: "y" }, { returncode: 0, task_id: "not-a-task" }),
+      tool("RunPython", { script: "x" }, { status: "running_in_background", task_id: "moved-1" }),
+      tool("RunPython", { script: "y" }, { returncode: 0, task_id: "not-a-task" }),
     ];
     expect(card(items).bound).toEqual({ "1": ["moved-1"] });
   });
 
   it("binds nothing before the starter's result is in, or with no item in progress", () => {
-    const pending = [create("1", "A"), update("1", "A", "in_progress"), tool("spawn_agent_background", { prompt: "p" })];
+    const pending = [create("1", "A"), update("1", "A", "in_progress"), tool("BackgroundAgent", { prompt: "p" })];
     expect(card(pending).bound).toEqual({});
-    const idle = [create("1", "A"), tool("spawn_agent_background", { prompt: "p" }, { task_id: "agent-1" })];
+    const idle = [create("1", "A"), tool("BackgroundAgent", { prompt: "p" }, { task_id: "agent-1" })];
     expect(card(idle).bound).toEqual({});
   });
 
@@ -209,9 +209,9 @@ describe("background tasks on the card", () => {
       create("2", "B"),
       update("1", "A", "in_progress"),
       update("2", "B", "in_progress"),
-      tool("run_background_command", { command: "build" }, { task_id: "cmd-1" }),
+      tool("RunCommandInBackground", { command: "build" }, { task_id: "cmd-1" }),
       update("2", "B", "completed"),
-      tool("run_background_command", { command: "test" }, { task_id: "cmd-2" }),
+      tool("RunCommandInBackground", { command: "test" }, { task_id: "cmd-2" }),
     ];
     expect(card(items).bound).toEqual({ "2": ["cmd-1"], "1": ["cmd-2"] });
   });
@@ -220,7 +220,7 @@ describe("background tasks on the card", () => {
     const items = [
       create("1", "A"),
       update("1", "A", "in_progress"),
-      tool("spawn_agent_background", { prompt: "p" }, { task_id: "agent-1" }),
+      tool("BackgroundAgent", { prompt: "p" }, { task_id: "agent-1" }),
       agent("waiting on it"),
       create("2", "B"),
     ];

@@ -19,7 +19,7 @@ from coscribe.tools.exec import ensure_script_env
 
 
 def _network_reachable() -> bool:
-    """run_background_script's python path triggers ensure_script_env, the
+    """RunScriptInBackground's python path triggers ensure_script_env, the
     same one-time-venv-seeding cost tests/test_scripts_tool.py's identical
     helper skips offline for."""
     try:
@@ -68,10 +68,10 @@ def _make_tools(thread_id: str, workspace: Path, state_dir: Path) -> BgTools:
         workspace=workspace,
         state_dir=state_dir,
         thread_id=thread_id,
-        run_background_script=by_name["run_background_script"],
-        check_background_task=by_name["check_background_task"],
-        list_background_tasks=by_name["list_background_tasks"],
-        kill_background_task=by_name["kill_background_task"],
+        run_background_script=by_name["RunScriptInBackground"],
+        check_background_task=by_name["CheckBackgroundTask"],
+        list_background_tasks=by_name["ListBackgroundTasks"],
+        kill_background_task=by_name["StopBackgroundTask"],
     )
 
 
@@ -85,7 +85,7 @@ def tools(tmp_path: Path, shared_state_dir: Path) -> BgTools:
 async def _wait_until_finished(
     tools: BgTools, task_id: str, *, timeout: float = 20.0
 ) -> dict[str, Any]:
-    """check_background_task until status leaves "running" -- the tool
+    """CheckBackgroundTask until status leaves "running" -- the tool
     itself is deliberately non-blocking (that's the whole point), so a
     test asserting on a *finished* task's fields has to poll for it, same
     as a real caller reading partial output would."""
@@ -261,8 +261,8 @@ async def test_run_background_script_handles_chinese_text_in_the_script_and_its_
     tools: BgTools,
 ) -> None:
     """Regression test for the same real Windows charmap bug fixed in
-    tools/exec/scripts.py's run_python_script (see test_scripts_tool.py's
-    identical test docstring) -- run_background_script has its own,
+    tools/exec/scripts.py's RunPython (see test_scripts_tool.py's
+    identical test docstring) -- RunScriptInBackground has its own,
     independent copy of the write_text(script) call and its own subprocess
     environment, so it needed its own fix (explicit encoding="utf-8" on
     the write, PYTHONIOENCODING/PYTHONUTF8 forced for the python child)
@@ -361,7 +361,7 @@ async def test_a_background_script_gets_the_conversations_variables(
         )
     }
     tools = _make_tools("thread-1", workspace, shared_state_dir)
-    tools.run_background_script = by_name["run_background_script"]
+    tools.run_background_script = by_name["RunScriptInBackground"]
 
     started = await tools.run_background_script(
         language="python",

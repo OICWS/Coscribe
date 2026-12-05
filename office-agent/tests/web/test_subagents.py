@@ -47,7 +47,7 @@ def test_concurrent_sub_agents_ask_for_approval_in_the_panel_independently(
             ws.send_json(
                 {
                     "type": "user_message",
-                    "text": "Call spawn_agent TWICE in this turn, one for a.txt one for b.txt.",
+                    "text": "Call Agent TWICE in this turn, one for a.txt one for b.txt.",
                 }
             )
 
@@ -83,7 +83,7 @@ def test_concurrent_sub_agents_ask_for_approval_in_the_panel_independently(
 def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """session.py's _build_lg_tools hands review_work's reviewer exactly
+    """session.py's _build_lg_tools hands ReviewWork's reviewer exactly
     the tools with category=="documents" and requires_approval==False,
     plus the read-only file tools (a reviewer that can't list the folder
     guesses file names and "reviews" files that don't exist) --
@@ -139,7 +139,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
 def _delegating_model(child_reply: str = "child done") -> FakeToolCallingChatModel:
     spawn = _tool_call(
         "call_spawn",
-        "spawn_agent",
+        "Agent",
         {"description": "write the note", "prompt": "write note.txt", "tool_names": "Write"},
     )
     write = _tool_call("call_write", "Write", {"path": "note.txt", "content": "hi"})
@@ -215,7 +215,7 @@ class _BackgroundDelegationModel(ConcurrentSpawnFakeModel):
             return AIMessage(content="it's running")
         spawn = _tool_call(
             "call_bg",
-            "spawn_agent_background",
+            "BackgroundAgent",
             {"description": "write bg.txt", "prompt": "write bg.txt -- BG marker"},
         )
         return AIMessage(content="", tool_calls=[spawn])
@@ -359,7 +359,7 @@ def test_a_background_sub_agent_is_reviewed_against_its_task_and_reports_back_lg
             tool_calls=[
                 _tool_call(
                     "s1",
-                    "spawn_agent_background",
+                    "BackgroundAgent",
                     {"description": "write the note", "prompt": child_prompt},
                 )
             ],

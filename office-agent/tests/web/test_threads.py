@@ -171,12 +171,12 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["AddLink"]["requires_approval"] is True
     assert tools["EditThemeColors"]["category"] == "documents"
     assert tools["EditThemeColors"]["requires_approval"] is True
-    assert tools["run_python_script"]["category"] == "scripts"
-    assert tools["run_python_script"]["risk_category"] == "EXEC"
-    assert tools["run_python_script"]["requires_approval"] is True
-    assert tools["run_node_script"]["category"] == "scripts"
-    assert tools["run_node_script"]["risk_category"] == "EXEC"
-    assert tools["run_node_script"]["requires_approval"] is True
+    assert tools["RunPython"]["category"] == "scripts"
+    assert tools["RunPython"]["risk_category"] == "EXEC"
+    assert tools["RunPython"]["requires_approval"] is True
+    assert tools["RunNode"]["category"] == "scripts"
+    assert tools["RunNode"]["risk_category"] == "EXEC"
+    assert tools["RunNode"]["requires_approval"] is True
     assert tools["SetSlideBackground"]["category"] == "documents"
     assert tools["SetSlideBackground"]["requires_approval"] is True
     assert tools["EditSlideText"]["category"] == "documents"
@@ -223,10 +223,10 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["DownloadImage"]["requires_approval"] is True
     assert tools["AddTextBackdrop"]["category"] == "documents"
     assert tools["AddTextBackdrop"]["requires_approval"] is True
-    assert tools["sleep_until"]["category"] == "selfwake"
-    assert tools["sleep_until"]["requires_approval"] is True
-    assert tools["list_wakes"]["category"] == "selfwake"
-    assert tools["list_wakes"]["requires_approval"] is False
+    assert tools["WaitUntil"]["category"] == "selfwake"
+    assert tools["WaitUntil"]["requires_approval"] is True
+    assert tools["ListWakeUps"]["category"] == "selfwake"
+    assert tools["ListWakeUps"]["requires_approval"] is False
 
 
 def test_get_commands_leaves_out_what_a_control_does(

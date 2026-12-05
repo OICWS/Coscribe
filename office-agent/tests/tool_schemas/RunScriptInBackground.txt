@@ -1,6 +1,6 @@
-run_background_script
+RunScriptInBackground
 found through search_tools
 EXEC | background_tasks
 parameters: description:string, language:string, script:string, timeout_seconds?:number
-parameter schema: 757 chars, sha256 be5e1d1846
-description: 1279 chars, sha256 b8d36cb622
+parameter schema: 741 chars, sha256 a553e68d81
+description: 1244 chars, sha256 2d3befc286

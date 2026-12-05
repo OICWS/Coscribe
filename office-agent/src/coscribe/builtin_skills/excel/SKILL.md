@@ -23,7 +23,7 @@ one.
 
 For a large input (hundreds of rows), give the block `"from_csv": "明细.csv"` instead of
 `rows`: the tool copies the file and you never retype it. If the data is messy, clean it into
-a CSV with `run_python_script` (pandas) first. The totals stay formulas in the workbook.
+a CSV with `RunPython` (pandas) first. The totals stay formulas in the workbook.
 
 ## Formulas over typed numbers, always
 

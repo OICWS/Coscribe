@@ -21,9 +21,9 @@ compaction (Settings.auto_compact_threshold) and a turn cap
 which passes both through to build_langgraph_agent as
 SummarizationMiddleware/ModelCallLimitMiddleware. Still narrower than
 ChatSession in one documented way: Hooks configured on a top-level
-session don't propagate into spawn_agent's/review_work's own nested
+session don't propagate into Agent's/ReviewWork's own nested
 sub-agent graphs -- a sub-agent's own tool calls run without PreToolUse/
-PostToolUse checks. spawn_agent/review_work delegation *is* wired in
+PostToolUse checks. Agent/ReviewWork delegation *is* wired in
 (see runtime_lg/README.md's "spawn_agent's nested-interrupt bridge" section --
 live-verified against Gemini before being added here, including that a
 nested approval bridges up through _resolve_pending_approvals below with
@@ -286,7 +286,7 @@ class ChatSessionLG(PermissionModes):
             skill.slug: skill for skill in load_builtin_skills() + load_skills(settings.skills_dir)
         }
 
-        # Kept for switch_model, which rebuilds the tool list (spawn_agent/review_work
+        # Kept for switch_model, which rebuilds the tool list (Agent/ReviewWork
         # are bound to a model) and the compiled graph against a *new* model, reusing
         # everything else unchanged (checkpointer/thread_id, base tools, instructions).
         self._custom_providers = custom_providers
@@ -309,8 +309,8 @@ class ChatSessionLG(PermissionModes):
         # "genuinely risky, blocked outright" apart from "only gated so a
         # hook gets a look," and this is the one place that distinction is
         # still visible. See _resolve_pending_approvals. Tool *names* don't
-        # change across a model switch (same base tools, same spawn_agent/
-        # review_work names every time), so this set is computed once here
+        # change across a model switch (same base tools, same Agent/
+        # ReviewWork names every time), so this set is computed once here
         # and never needs recomputing anywhere else.
         self._gated_tool_risks = risks_of_gated_tools(lg_tools)
         self.lg_agent = self._build_lg_agent(self.model, self._model_string, lg_tools)

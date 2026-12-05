@@ -24,7 +24,7 @@ from ..tools import ScheduledTriggerStore, parse_run_thread_id, sandbox_codex, s
 from ..workflows import AgentCall
 from .wire import AskReason
 
-_COMMAND_TOOLS = ("run_background_command",)
+_COMMAND_TOOLS = ("RunCommandInBackground",)
 # A line that runs more than one program: its first word doesn't say what it does.
 _CHAINED = re.compile(r"&&|\|\||[|;&\n`]|\$\(")
 
