@@ -590,7 +590,7 @@ async def draft_workflow(
     problem = ""
     for _attempt in range(MAX_ATTEMPTS):
         # Untagged, a call made inside the chat's own graph (the
-        # draft_workflow tool) streams into the chat as if the assistant
+        # DraftWorkflow tool) streams into the chat as if the assistant
         # were typing the draft.
         reply = await model.ainvoke(conversation, config={"tags": [TAG_NOSTREAM]})
         text = _reply_text(reply)

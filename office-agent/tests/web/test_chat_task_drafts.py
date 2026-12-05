@@ -40,17 +40,17 @@ def test_the_chat_model_tests_its_draft_and_fixes_what_failed_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[_tool_call("c1", "Read", {"path": "input.txt"})]),
-            AIMessage(content="", tool_calls=[_tool_call("c2", "draft_workflow", {"name": ""})]),
+            AIMessage(content="", tool_calls=[_tool_call("c2", "DraftWorkflow", {"name": ""})]),
             AIMessage(content=json.dumps({"name": "Read", "workflow": reading("inptu.txt")})),
             AIMessage(
-                content="", tool_calls=[_tool_call("c3", "test_workflow", {"draft_id": "d1"})]
+                content="", tool_calls=[_tool_call("c3", "TestWorkflow", {"draft_id": "d1"})]
             ),
             AIMessage(
                 content="",
                 tool_calls=[
                     _tool_call(
                         "c4",
-                        "revise_workflow",
+                        "ReviseWorkflow",
                         {"draft_id": "d1", "request": "step read failed: the file is input.txt"},
                     )
                 ],
@@ -61,7 +61,7 @@ def test_the_chat_model_tests_its_draft_and_fixes_what_failed_lg(
                 )
             ),
             AIMessage(
-                content="", tool_calls=[_tool_call("c5", "test_workflow", {"draft_id": "d2"})]
+                content="", tool_calls=[_tool_call("c5", "TestWorkflow", {"draft_id": "d2"})]
             ),
             AIMessage(content="The test passed; review it on the card."),
         ]
@@ -77,7 +77,7 @@ def test_the_chat_model_tests_its_draft_and_fixes_what_failed_lg(
             while not messages or messages[-1]["type"] != "tasks_changed":
                 messages.append(ws.receive_json())
                 if messages[-1]["type"] == "approval_required":
-                    assert messages[-1]["tool_name"] == "test_workflow"
+                    assert messages[-1]["tool_name"] == "TestWorkflow"
                     ws.send_json(
                         {"type": "approval_response", "id": messages[-1]["id"], "approved": True}
                     )
@@ -85,15 +85,15 @@ def test_the_chat_model_tests_its_draft_and_fixes_what_failed_lg(
     first, second = [
         m["result"]
         for m in messages
-        if m["type"] == "tool_result" and m["tool_name"] == "test_workflow"
+        if m["type"] == "tool_result" and m["tool_name"] == "TestWorkflow"
     ]
     assert first["draft_id"] == "d1" and first["status"] == "failed", first
     assert first["failed_step"] == "read" and "inptu.txt" in first["error"]
-    assert "revise_workflow" in first["next"]
+    assert "ReviseWorkflow" in first["next"]
     [revised] = [
         m["result"]
         for m in messages
-        if m["type"] == "tool_result" and m["tool_name"] == "revise_workflow"
+        if m["type"] == "tool_result" and m["tool_name"] == "ReviseWorkflow"
     ]
     assert revised["draft_id"] == "d2" and "trigger_id" not in revised
     assert revised["changes"] == ["Reads input.txt"]
@@ -114,7 +114,7 @@ def test_testing_an_unknown_draft_says_so_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(
-                content="", tool_calls=[_tool_call("c1", "test_workflow", {"draft_id": "nope"})]
+                content="", tool_calls=[_tool_call("c1", "TestWorkflow", {"draft_id": "nope"})]
             ),
             AIMessage(content="There's no such draft."),
         ]
@@ -141,7 +141,7 @@ def test_editing_a_saved_task_asks_the_user_with_the_whole_task_lg(
     task = create_trigger(
         store, name="Morning digest", kind="daily", at="09:00", prompt="Summarize the news."
     )
-    edit = _tool_call("c1", "edit_scheduled_task", {"trigger_id": task.trigger_id, "at": "08:00"})
+    edit = _tool_call("c1", "EditScheduledTask", {"trigger_id": task.trigger_id, "at": "08:00"})
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[edit]), AIMessage(content="Left it as is.")]
     )

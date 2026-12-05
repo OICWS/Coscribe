@@ -316,7 +316,7 @@ to its own address on 127.0.0.1 with its key (decision 0040).
 
 **Creating one starts in conversation.** Work the task out in chat first,
 then ask for it to be saved. The
-Coordinator calls `create_scheduled_task`, which doesn't save anything by
+Coordinator calls `CreateScheduledTask`, which doesn't save anything by
 itself -- it drafts the task, and the web UI shows a review card that
 opens the task form prefilled with the model's draft: you edit any field,
 then save or dismiss, and the model is told which. An unattended turn
@@ -324,14 +324,14 @@ then save or dismiss, and the model is told which. An unattended turn
 menu has the same two routes: **Create with Coscribe** (a new chat,
 prefilled to describe the task) or **Set up manually** (the blank form).
 
-- `create_scheduled_task(name, kind, at, prompt, weekday=None, day_of_month=None, start_date=None, model=None, approval_mode="manual")`
+- `CreateScheduledTask(name, kind, at, prompt, weekday=None, day_of_month=None, start_date=None, model=None, approval_mode="manual")`
   -- drafts a task for review, as above. `kind` is `"manual"` / `"hourly"`
   / `"daily"` / `"weekdays"` / `"weekly"` / `"monthly"`; `at` is `"HH:MM"`.
   `weekday` (0=Monday..6=Sunday) is required for `"weekly"`,
   `day_of_month` for `"monthly"` (clamped to a short month's real last
   day). The CLI asks `y/N` in place of the review form.
-- `list_scheduled_tasks()` / `pause_scheduled_task(trigger_id)` /
-  `resume_scheduled_task(trigger_id)` / `delete_scheduled_task(trigger_id)`
+- `ListScheduledTasks()` / `PauseScheduledTask(trigger_id)` /
+  `ResumeScheduledTask(trigger_id)` / `DeleteScheduledTask(trigger_id)`
   -- manage every scheduled task, not just ones the current conversation
   created. Resuming recomputes the next run time from *now*, so a task
   paused for a week doesn't fire a backlog of missed runs.
@@ -350,7 +350,7 @@ also deletes its run conversations.
 **Notes carry memory between runs** (on by default; per task, "Remember
 between runs" on the task page). Every run is shown the task's current
 notes at the start of its prompt and asked to rewrite them before it
-finishes, via `update_task_notes(notes)` -- a tool that only exists inside
+finishes, via `UpdateTaskNotes(notes)` -- a tool that only exists inside
 a run's own conversation. Progress markers ("processed through row 480"),
 what changed, pitfalls worth remembering. You can read and edit the notes
 yourself on the task page (`GET`/`PUT /api/scheduled-tasks/{id}/notes`);
@@ -528,7 +528,7 @@ saved, and **Save as task…** picks when it runs. Nothing is saved until
 then.
 
 The chat model can do the same when asked in plain words ("make this a
-fixed workflow I can rerun"): its `draft_workflow` tool runs the same
+fixed workflow I can rerun"): its `DraftWorkflow` tool runs the same
 curator on the conversation so far, and the result shows in the chat as
 a **Fixed workflow draft** card -- step tiles, inputs, the number of
 things worth checking -- whose **Review and save** opens the draft page.
@@ -539,7 +539,7 @@ which, so the user can ask for the other.
 **Changing a saved task from chat.** Asked to change a task that already
 exists, the model changes it in place rather than drafting a copy:
 
-- `revise_workflow(task_id, request)` for a fixed workflow's steps. A
+- `ReviseWorkflow(task_id, request)` for a fixed workflow's steps. A
   reviser model gets the saved workflow, the request and the conversation,
   changes only what the request needs (other steps and ids kept), and is
   checked like a new draft; tools it adds that it wasn't shown come back
@@ -547,7 +547,7 @@ exists, the model changes it in place rather than drafting a copy:
   changes** card listing each change; **Review changes** opens the step
   editor with a "What changes" list, and **Save changes** replaces the
   workflow on the same task.
-- `edit_scheduled_task(trigger_id, ...)` for the instructions, name,
+- `EditScheduledTask(trigger_id, ...)` for the instructions, name,
   schedule, model or approval setting. The review opens the task's edit
   form filled in with the whole task as it would be saved.
 
@@ -556,9 +556,9 @@ the user saves.
 
 **Tested before review.** A fixed workflow runs without a model deciding
 anything; the assistant works outside the run. After drafting, it runs
-the draft once for real with `test_workflow` (every step, stopping at the
+the draft once for real with `TestWorkflow` (every step, stopping at the
 first failure or before an approval step), fixes what failed with
-`revise_workflow(draft_id=...)` and tests again, at most 3 rounds, then
+`ReviseWorkflow(draft_id=...)` and tests again, at most 3 rounds, then
 says whether the last test passed. The draft card leads with that
 result: passed or failed at which step, the files the steps wrote (rows x
 columns for xlsx/csv), and a screenshot of the page the test ended on.
@@ -569,7 +569,7 @@ while its card is out of view.
 step produces data -- and its page shows the step, the error and a
 screenshot of the page at that moment. **Let AI look into it** (with the
 default model or one picked beside it) opens a new conversation that
-reproduces the failure with `test_workflow(task_id=...)`, finds the
+reproduces the failure with `TestWorkflow(task_id=...)`, finds the
 cause, and drafts a tested revision for the user to save; it never saves
 anything itself. A task's **Look into failures automatically** switch
 does this on its own after a failed run (reproducing the task's steps
@@ -1045,7 +1045,7 @@ whatever instructions and tool subset fit the sub-task at hand. The Reviewer
 is the one genuinely new, dedicated agent role.
 
 A sub-agent can never be given `Agent`, `ReviewWork`,
-`AskUserQuestion`, `create_scheduled_task` or `draft_workflow`, so
+`AskUserQuestion`, `CreateScheduledTask` or `DraftWorkflow`, so
 delegation can't recurse and questions stay with the user's own
 conversation.
 

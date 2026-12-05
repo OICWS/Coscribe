@@ -186,7 +186,7 @@ describe("history and older messages", () => {
   it("restores a scheduled-task draft as saved only when the result starts with the saved prefix", () => {
     const draftEntry = (result: unknown): HistoryEntry => ({
       kind: "tool",
-      tool_name: "create_scheduled_task",
+      tool_name: "CreateScheduledTask",
       arguments: { name: "Daily" },
       result,
       is_error: false,
@@ -528,7 +528,7 @@ describe("tool results", () => {
   it("clears the running workflow test only when test_workflow returns", () => {
     const busy = stateWith({ workflowTest: { done: 1, total: 3 } });
     const other = run(busy, { type: "tool_result", tool_name: "Read", arguments: {}, result: 1, is_error: false });
-    const test = run(busy, { type: "tool_result", tool_name: "test_workflow", arguments: {}, result: 1, is_error: false });
+    const test = run(busy, { type: "tool_result", tool_name: "TestWorkflow", arguments: {}, result: 1, is_error: false });
     expect(other.workflowTest).toEqual({ done: 1, total: 3 });
     expect(test.workflowTest).toBeNull();
   });

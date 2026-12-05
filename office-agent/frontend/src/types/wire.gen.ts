@@ -419,7 +419,7 @@ export interface WorkflowStepEvent {
   record: WorkflowStepRecord;
 }
 
-/** A step of a test_workflow run started or ended; `done` of `total` steps have finished. */
+/** A step of a TestWorkflow run started or ended; `done` of `total` steps have finished. */
 export interface WorkflowTestProgressEvent {
   type: "workflow_test_progress";
   tool_call_id: string;
@@ -431,8 +431,8 @@ export interface WorkflowTestProgressEvent {
 }
 
 /**
- * create_scheduled_task's arguments as the model drafted them, or for edit_scheduled_task
- * the whole task as it would be saved. Nothing is saved until the user reviews it.
+ * CreateScheduledTask's arguments as the model drafted them, or for EditScheduledTask the
+ * whole task as it would be saved. Nothing is saved until the user reviews it.
  */
 export interface TaskDraft {
   name?: string;

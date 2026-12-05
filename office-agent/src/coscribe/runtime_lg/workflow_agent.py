@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 # The code module never runs inside a workflow (decisions 0005, 0028), and
 # nobody is there to answer a question.
 _NOT_IN_WORKFLOWS = frozenset(
-    {"DelegateToCode", "run_code_command", "AskUserQuestion", "create_scheduled_task"}
+    {"DelegateToCode", "run_code_command", "AskUserQuestion", "CreateScheduledTask"}
 )
 
 

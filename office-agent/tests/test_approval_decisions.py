@@ -955,8 +955,8 @@ async def test_the_decision_for_a_code_module_call(
 REMEMBER, PLAN, CREATE_TASK, EDIT_TASK = (
     "Remember",
     "ExitPlanMode",
-    "create_scheduled_task",
-    "edit_scheduled_task",
+    "CreateScheduledTask",
+    "EditScheduledTask",
 )
 NO_ONE_QUESTION = "No one is available to answer this question"
 NO_ONE_DRAFT = "No one is available to review this draft"
@@ -1083,7 +1083,7 @@ QUESTION_ROWS: dict[str, QuestionRow] = {
         sent="plan_ready",
         plan_after=True,
     ),
-    # -- create_scheduled_task and edit_scheduled_task
+    # -- CreateScheduledTask and EditScheduledTask
     "a_draft_is_answered": QuestionRow(
         CREATE_TASK,
         "Saved as Daily.",
@@ -1539,7 +1539,7 @@ EDIT_ROWS: dict[str, EditRow] = {
     "a_document_edit_goes_ahead_unreviewed": EditRow("EditSlideText", False, "documents"),
     "a_delete_is_still_reviewed": EditRow("DeleteFile", True),
     "a_move_is_still_reviewed": EditRow("MoveFile", True),
-    "another_local_change_is_still_reviewed": EditRow("pause_scheduled_task", True, "tasks"),
+    "another_local_change_is_still_reviewed": EditRow("PauseScheduledTask", True, "tasks"),
     "a_run_keeps_its_own_tier": EditRow("Write", False, mode="run"),
 }
 

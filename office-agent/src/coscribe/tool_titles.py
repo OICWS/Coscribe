@@ -189,16 +189,16 @@ TOOL_TITLES: dict[str, str] = {
     "SaveConnectorFile": "SaveConnectorFile",
     "ListSecrets": "ListSecrets",
     # Scheduled tasks and workflows
-    "list_scheduled_tasks": "ListScheduledTasks",
-    "create_scheduled_task": "CreateScheduledTask",
-    "edit_scheduled_task": "EditScheduledTask",
-    "pause_scheduled_task": "PauseScheduledTask",
-    "resume_scheduled_task": "ResumeScheduledTask",
-    "delete_scheduled_task": "DeleteScheduledTask",
-    "update_task_notes": "UpdateTaskNotes",
-    "draft_workflow": "DraftWorkflow",
-    "revise_workflow": "ReviseWorkflow",
-    "test_workflow": "TestWorkflow",
+    "ListScheduledTasks": "ListScheduledTasks",
+    "CreateScheduledTask": "CreateScheduledTask",
+    "EditScheduledTask": "EditScheduledTask",
+    "PauseScheduledTask": "PauseScheduledTask",
+    "ResumeScheduledTask": "ResumeScheduledTask",
+    "DeleteScheduledTask": "DeleteScheduledTask",
+    "UpdateTaskNotes": "UpdateTaskNotes",
+    "DraftWorkflow": "DraftWorkflow",
+    "ReviseWorkflow": "ReviseWorkflow",
+    "TestWorkflow": "TestWorkflow",
 }
 
 # Old id -> the id the tool has now. An entry is never removed: a name stored before the rename
@@ -356,6 +356,16 @@ RENAMED: dict[str, str] = {
     "find_connector": "FindConnector",
     "offer_connector": "OfferConnector",
     "save_connector_file": "SaveConnectorFile",
+    "list_scheduled_tasks": "ListScheduledTasks",
+    "create_scheduled_task": "CreateScheduledTask",
+    "edit_scheduled_task": "EditScheduledTask",
+    "pause_scheduled_task": "PauseScheduledTask",
+    "resume_scheduled_task": "ResumeScheduledTask",
+    "delete_scheduled_task": "DeleteScheduledTask",
+    "update_task_notes": "UpdateTaskNotes",
+    "draft_workflow": "DraftWorkflow",
+    "revise_workflow": "ReviseWorkflow",
+    "test_workflow": "TestWorkflow",
 }
 
 

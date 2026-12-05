@@ -7,7 +7,7 @@ function drafted(name: string, draftId: string, extra: Record<string, unknown> =
   return {
     id: `call-${++seq}`,
     kind: "tool",
-    toolName: "draft_workflow",
+    toolName: "DraftWorkflow",
     arguments: args,
     result: { status: "drafted", name, draft_id: draftId, workflow: { steps: [] }, ...extra },
   };

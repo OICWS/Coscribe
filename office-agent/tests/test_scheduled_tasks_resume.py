@@ -393,7 +393,7 @@ async def test_notes_are_in_the_run_prompt_and_the_run_can_update_them(
 
     settings = _settings(tmp_path)
     call = ToolCall(
-        name="update_task_notes", args={"notes": "Processed through invoice 1043."}, id="n1"
+        name="UpdateTaskNotes", args={"notes": "Processed through invoice 1043."}, id="n1"
     )
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
@@ -413,7 +413,7 @@ async def test_notes_are_in_the_run_prompt_and_the_run_can_update_them(
     [prompt] = _human_texts(fake_model.received[0])
     assert "Reconcile new invoices" in prompt
     assert "Processed through invoice 1000." in prompt
-    assert "update_task_notes" in prompt
+    assert "UpdateTaskNotes" in prompt
     assert store.read_notes("trig-notes") == "Processed through invoice 1043."
 
 
@@ -433,7 +433,7 @@ async def test_notes_disabled_leaves_them_out_of_the_prompt(
 
     [prompt] = _human_texts(fake_model.received[0])
     assert "stale secret" not in prompt
-    assert "update_task_notes" not in prompt
+    assert "UpdateTaskNotes" not in prompt
 
 
 def test_reconcile_interrupted_runs_marks_leftover_running_runs_failed(tmp_path: Path) -> None:

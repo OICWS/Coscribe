@@ -64,8 +64,8 @@ def _draft_from(messages: list[Any], draft_id: str) -> dict[str, Any]:
     conversation itself is where drafts live, so one survives a restart."""
     for message in reversed(messages):
         if not isinstance(message, ToolMessage) or message.name not in {
-            "draft_workflow",
-            "revise_workflow",
+            "DraftWorkflow",
+            "ReviseWorkflow",
         }:
             continue
         try:
@@ -150,7 +150,7 @@ class WorkflowDrafting:
                     "draft_id": self._host._next_draft_id(),
                     **draft.to_dict(),
                     "environment": self._host.environment,
-                    "next": "Test it now with test_workflow, unless it only sends or deletes "
+                    "next": "Test it now with TestWorkflow, unless it only sends or deletes "
                     "things the user hasn't agreed to repeat -- then ask first. Nothing is "
                     "saved: the user reviews it on a card after testing.",
                 },
@@ -159,7 +159,7 @@ class WorkflowDrafting:
 
         return StructuredTool.from_function(
             coroutine=draft_workflow_tool,
-            name="draft_workflow",
+            name="DraftWorkflow",
             description=(
                 "Draft a fixed workflow from what this conversation did: the tool calls "
                 "that worked become fixed steps (values that change become inputs), with "
@@ -168,10 +168,10 @@ class WorkflowDrafting:
                 "saved: the user reviews the draft on a card and saves it. Needs this "
                 "conversation to have done the task with tools already. Call it after "
                 "the work is finished -- a draft made before more changes is already "
-                "out of date -- then test it: test_workflow, and on a failure "
-                "revise_workflow with its draft_id and what failed, then test again, at "
+                "out of date -- then test it: TestWorkflow, and on a failure "
+                "ReviseWorkflow with its draft_id and what failed, then test again, at "
                 "most 3 rounds. Then tell the user whether the last test passed and, if "
-                "not, what still fails. Call draft_workflow again only when the user asks "
+                "not, what still fails. Call DraftWorkflow again only when the user asks "
                 "for a new draft. If the task downloads files and the user hasn't said "
                 "where those should be kept, ask them first: the draft makes that folder "
                 "an input. `name`: a short name for it, or empty to let the draft name "
@@ -204,7 +204,7 @@ class WorkflowDrafting:
                         "draft_id": self._host._next_draft_id(),
                         **draft.to_dict(),
                         "environment": _draft_from(messages, draft_id).get("environment"),
-                        "next": "Test this version with test_workflow; the user reviews "
+                        "next": "Test this version with TestWorkflow; the user reviews "
                         "it on a card after that.",
                     },
                     ensure_ascii=False,
@@ -216,7 +216,7 @@ class WorkflowDrafting:
                     **draft.to_dict(),
                     "trigger_id": trigger.trigger_id,
                     "environment": trigger.environment,
-                    "next": "Test this version with test_workflow; the user reviews the "
+                    "next": "Test this version with TestWorkflow; the user reviews the "
                     "changes on a card after that, and the task is unchanged until they "
                     "save them.",
                 },
@@ -225,17 +225,17 @@ class WorkflowDrafting:
 
         return StructuredTool.from_function(
             coroutine=revise_workflow_tool,
-            name="revise_workflow",
+            name="ReviseWorkflow",
             description=(
                 "Change a fixed workflow the way asked -- add, remove or edit steps, inputs "
                 "or checks: a saved one (a scheduled task that runs steps; `task_id` from "
-                "list_scheduled_tasks) or a draft in this conversation (`draft_id` from "
-                "draft_workflow, revise_workflow or test_workflow). Nothing is saved: the "
+                "ListScheduledTasks) or a draft in this conversation (`draft_id` from "
+                "DraftWorkflow, ReviseWorkflow or TestWorkflow). Nothing is saved: the "
                 "user reviews the new version on a card, and a saved task keeps its "
                 "schedule, runs and notes. `request`: the change, complete and specific -- "
                 "the user's words, or after a failed test the step, its error and the fix. "
                 "For a task that runs written instructions, or to change a task's name, "
-                "schedule or approval setting, use edit_scheduled_task."
+                "schedule or approval setting, use EditScheduledTask."
             ),
         )
 
@@ -249,7 +249,7 @@ class WorkflowDrafting:
             send_for_real: bool = False,
         ) -> str:
             messages = list(state.get("messages", []))
-            if send_for_real and "test_workflow" in self._host.preapproved_tools:
+            if send_for_real and "TestWorkflow" in self._host.preapproved_tools:
                 # Pre-approved means no one is watching (an unattended
                 # investigation): no one has agreed to send for real.
                 return json.dumps(
@@ -312,7 +312,7 @@ class WorkflowDrafting:
             }.get(
                 result["status"],
                 "Find the cause from the failed step, its error and the page, fix it with "
-                "revise_workflow (draft_id, and what failed and how to fix it), then test "
+                "ReviseWorkflow (draft_id, and what failed and how to fix it), then test "
                 "again. After 3 failed tests, stop and tell the user what keeps failing.",
             )
             key = {"draft_id": draft_id} if draft_id else {"task_id": task_id}
@@ -320,7 +320,7 @@ class WorkflowDrafting:
 
         tool = StructuredTool.from_function(
             coroutine=test_workflow_tool,
-            name="test_workflow",
+            name="TestWorkflow",
             description=(
                 "Run a fixed workflow once for real to check it works: every step, in "
                 "order, with real effects -- files written, pages clicked. Stops at the "
@@ -329,7 +329,7 @@ class WorkflowDrafting:
                 "-- only when the user agreed to that. Reports each "
                 "step's status, time, output and error, and for a failed browser workflow "
                 "the page at that moment. Nothing is saved to a task's runs. `draft_id`: "
-                "a draft from draft_workflow or revise_workflow; or `task_id`: a saved "
+                "a draft from DraftWorkflow or ReviseWorkflow; or `task_id`: a saved "
                 "task, to reproduce a failure. `inputs`: values for the workflow's inputs "
                 "-- give realistic ones; an input left out takes its default."
             ),
@@ -359,7 +359,7 @@ class WorkflowDrafting:
         if not trigger.workflow:
             raise DraftFailed(
                 "That task runs written instructions, not fixed steps; "
-                "change it with edit_scheduled_task."
+                "change it with EditScheduledTask."
             )
         return trigger.name, trigger.workflow, trigger
 

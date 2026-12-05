@@ -135,7 +135,7 @@ describe("groupToolRuns", () => {
 
   it("shows a finished draft_workflow call as a draft card and ends the run around it", () => {
     const before = tool("Read");
-    const drafted = tool("draft_workflow", { result: draftResult({ name: "Weekly report" }) });
+    const drafted = tool("DraftWorkflow", { result: draftResult({ name: "Weekly report" }) });
     const after = tool("Glob");
     const entries = groupToolRuns([before, drafted, after]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run", "workflow_draft", "tool_run"]);
@@ -143,21 +143,21 @@ describe("groupToolRuns", () => {
   });
 
   it("keeps a draft_workflow call that has no result yet as an ordinary tool", () => {
-    const entries = groupToolRuns([tool("draft_workflow")]);
+    const entries = groupToolRuns([tool("DraftWorkflow")]);
     expect(entries.map((e) => e.kind)).toEqual(["tool_run"]);
   });
 
   it("keeps a draft_workflow call whose result is not a drafted workflow as an ordinary tool", () => {
-    const failed = tool("draft_workflow", { result: { status: "invalid", workflow } });
-    const noWorkflow = tool("draft_workflow", { result: { status: "drafted" } });
-    const nullWorkflow = tool("draft_workflow", { result: { status: "drafted", workflow: null } });
+    const failed = tool("DraftWorkflow", { result: { status: "invalid", workflow } });
+    const noWorkflow = tool("DraftWorkflow", { result: { status: "drafted" } });
+    const nullWorkflow = tool("DraftWorkflow", { result: { status: "drafted", workflow: null } });
     for (const t of [failed, noWorkflow, nullWorkflow]) {
       expect(groupToolRuns([t]).map((e) => e.kind)).toEqual(["tool_run"]);
     }
   });
 
   it("reads the draft out of a JSON string result, with defaults for missing fields", () => {
-    const t = tool("revise_workflow", { result: JSON.stringify(draftResult()) });
+    const t = tool("ReviseWorkflow", { result: JSON.stringify(draftResult()) });
     const [entry] = groupToolRuns([t]);
     expect(entry).toEqual({
       kind: "workflow_draft",
@@ -173,7 +173,7 @@ describe("groupToolRuns", () => {
   });
 
   it("carries every field of a full draft onto the card", () => {
-    const t = tool("revise_workflow", {
+    const t = tool("ReviseWorkflow", {
       result: draftResult({
         name: "Nightly sync",
         notes: ["a", 2],
@@ -195,7 +195,7 @@ describe("groupToolRuns", () => {
   });
 
   it("does not turn an approval item into a draft card", () => {
-    const ap = approval("draft_workflow", "approved", { result: draftResult() });
+    const ap = approval("DraftWorkflow", "approved", { result: draftResult() });
     expect(groupToolRuns([ap]).map((e) => e.kind)).toEqual(["tool_run"]);
   });
 
@@ -300,7 +300,7 @@ describe("blockedWriteOf", () => {
 
 describe("workflowTests", () => {
   const testCall = (draftId: unknown, rest: Partial<Omit<Of<"tool">, "kind" | "toolName">> = {}) =>
-    tool("test_workflow", { arguments: { draft_id: draftId }, ...rest });
+    tool("TestWorkflow", { arguments: { draft_id: draftId }, ...rest });
   const passed = {
     status: "passed",
     seconds: 1.5,
@@ -331,7 +331,7 @@ describe("workflowTests", () => {
 
   it("runs an approval-gated test only once it is approved", () => {
     const gated = (status: Of<"approval">["status"]) =>
-      approval("test_workflow", status, { arguments: { draft_id: "d1" } });
+      approval("TestWorkflow", status, { arguments: { draft_id: "d1" } });
     expect(workflowTests([user(), gated("approved")], true).get("d1")?.running).toBe(true);
     expect(workflowTests([user(), gated("pending")], true).get("d1")?.running).toBe(false);
     expect(workflowTests([user(), gated("denied")], true).get("d1")?.running).toBe(false);
@@ -380,8 +380,8 @@ describe("workflowTests", () => {
 
 describe("draftsInTheWorks", () => {
   it("is the drafts made since the last message, while the reply runs", () => {
-    const earlier = tool("draft_workflow", { result: draftResult() });
-    const now = tool("revise_workflow", { result: draftResult() });
+    const earlier = tool("DraftWorkflow", { result: draftResult() });
+    const now = tool("ReviseWorkflow", { result: draftResult() });
     const items = [user(), earlier, agent(), user(), now, tool("Read")];
     expect([...draftsInTheWorks(items, true)]).toEqual([now.id]);
     expect(draftsInTheWorks(items, false).size).toBe(0);
@@ -394,15 +394,15 @@ describe("currentWorkflowDrafts", () => {
 
   it("is empty when there is no draft, and skips a call that did not produce one", () => {
     expect(currentWorkflowDrafts([user(), tool("Read"), agent()])).toEqual([]);
-    const good = tool("draft_workflow", { result: draftResult({ name: "good" }) });
-    const bad = tool("revise_workflow", { result: { status: "invalid" } });
+    const good = tool("DraftWorkflow", { result: draftResult({ name: "good" }) });
+    const bad = tool("ReviseWorkflow", { result: { status: "invalid" } });
     expect(names([good, bad])).toEqual(["good"]);
   });
 
   it("keeps the newest draft of each workflow", () => {
-    const report = tool("draft_workflow", { result: draftResult({ name: "Report", draft_id: "d1" }) });
-    const mail = tool("draft_workflow", { result: draftResult({ name: "Mail", draft_id: "d2" }) });
-    const renamed = tool("revise_workflow", {
+    const report = tool("DraftWorkflow", { result: draftResult({ name: "Report", draft_id: "d1" }) });
+    const mail = tool("DraftWorkflow", { result: draftResult({ name: "Mail", draft_id: "d2" }) });
+    const renamed = tool("ReviseWorkflow", {
       arguments: { draft_id: "d1" },
       result: draftResult({ name: "Weekly report", draft_id: "d3" }),
     });
@@ -411,10 +411,10 @@ describe("currentWorkflowDrafts", () => {
   });
 
   it("groups changes to a saved task, and redrafts of the same name", () => {
-    const a = tool("revise_workflow", { result: draftResult({ name: "A", trigger_id: "t1" }) });
-    const b = tool("revise_workflow", { result: draftResult({ name: "A2", trigger_id: "t1" }) });
-    const c = tool("draft_workflow", { result: draftResult({ name: "C" }) });
-    const c2 = tool("draft_workflow", { result: draftResult({ name: "C" }) });
+    const a = tool("ReviseWorkflow", { result: draftResult({ name: "A", trigger_id: "t1" }) });
+    const b = tool("ReviseWorkflow", { result: draftResult({ name: "A2", trigger_id: "t1" }) });
+    const c = tool("DraftWorkflow", { result: draftResult({ name: "C" }) });
+    const c2 = tool("DraftWorkflow", { result: draftResult({ name: "C" }) });
     expect(names([a, c, b, c2])).toEqual(["A2", "C"]);
   });
 });

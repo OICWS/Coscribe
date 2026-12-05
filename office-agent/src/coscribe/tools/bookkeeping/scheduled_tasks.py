@@ -1,4 +1,4 @@
-"""Scheduled tasks: global, named and persisted, made in a conversation (create_scheduled_task)
+"""Scheduled tasks: global, named and persisted, made in a conversation (CreateScheduledTask)
 or on the Scheduled page -- unlike tools/bookkeeping/selfwake.py's one-off, thread-scoped pauses.
 This module holds the triggers, their store and the model's tools; firing a due one needs a live
 session and lives in runtime_lg/scheduled_tasks.py. ARCHITECTURE.md's "Repeated work becomes
@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import ValidationError
 
@@ -48,9 +48,9 @@ RUN_STATUSES = ("running", "completed", "failed", "needs_approval", "waiting", "
 
 # Respond-only interrupt tools (like AskUserQuestion): the call becomes a draft the user reviews
 # and edits, and what they decide is the tool's result; the bodies below run only outside a graph.
-TASK_DRAFT_TOOL_NAMES: frozenset[str] = frozenset({"create_scheduled_task", "edit_scheduled_task"})
+TASK_DRAFT_TOOL_NAMES: frozenset[str] = frozenset({"CreateScheduledTask", "EditScheduledTask"})
 
-# edit_scheduled_task's fields, as the draft the user reviews names them.
+# EditScheduledTask's fields, as the draft the user reviews names them.
 _EDITABLE_FIELDS = tuple(
     "name kind at prompt weekday day_of_month start_date model approval_mode".split()
 )
@@ -488,7 +488,7 @@ def create_trigger(
     watch: dict[str, Any] | None = None,
     how: str = "created",
 ) -> ScheduledTrigger:
-    """Validate and persist a new ScheduledTrigger. Shared by the model's create_scheduled_task
+    """Validate and persist a new ScheduledTrigger. Shared by the model's CreateScheduledTask
     and POST /api/scheduled-tasks (the UI's form), so the two can't drift apart."""
     rule, next_run_at, normalized_workflow = _validate_and_build_schedule(
         kind=kind,
@@ -640,7 +640,7 @@ def record_draft(store: ScheduledTriggerStore, trigger: ScheduledTrigger, draft_
 
 
 def edit_draft(store: ScheduledTriggerStore, changes: dict[str, Any]) -> dict[str, Any]:
-    """The whole task as edit_scheduled_task would leave it -- what the user
+    """The whole task as EditScheduledTask would leave it -- what the user
     reviews -- with `trigger_id` and the names of the fields it changes."""
     trigger = store.load(str(changes.get("trigger_id", "")))
     if trigger is None:
@@ -668,7 +668,7 @@ def build_scheduled_task_tools(
     state_dir: str | Path, thread_id: str | None = None
 ) -> list[Callable[..., Any]]:
     """The Scheduled Tasks tools. A task belongs to no conversation, so they reach every task;
-    update_task_notes is there only when `thread_id` is a run's own thread, for that run's task."""
+    UpdateTaskNotes is there only when `thread_id` is a run's own thread, for that run's task."""
     store = ScheduledTriggerStore(state_dir)
 
     # Optional[X], not X | None: aisuite's schema inference unwraps typing.Optional only, and a
@@ -750,11 +750,11 @@ def build_scheduled_task_tools(
         name, schedule, model or approval setting. The user reviews the
         changed task and saves or dismisses it; the result tells you which.
         Its runs, notes and (for a workflow task) steps are kept; to change a
-        workflow's steps, use revise_workflow. Pass only what changes, as
-        create_scheduled_task describes each field.
+        workflow's steps, use ReviseWorkflow. Pass only what changes, as
+        CreateScheduledTask describes each field.
 
         Args:
-            trigger_id: the task's id, from list_scheduled_tasks.
+            trigger_id: the task's id, from ListScheduledTasks.
             name: new name.
             kind: new frequency: "manual", "hourly", "daily", "weekdays",
                 "weekly" or "monthly".
@@ -806,8 +806,8 @@ def build_scheduled_task_tools(
         """Pause a scheduled task -- it won't fire again until resumed.
 
         Args:
-            trigger_id: id of the task, as returned by create_scheduled_task
-                or list_scheduled_tasks.
+            trigger_id: id of the task, as returned by CreateScheduledTask
+                or ListScheduledTasks.
         """
         trigger = _load_or_raise(trigger_id)
         trigger.enabled = False
@@ -820,8 +820,8 @@ def build_scheduled_task_tools(
         back to back on resume).
 
         Args:
-            trigger_id: id of the task, as returned by create_scheduled_task
-                or list_scheduled_tasks.
+            trigger_id: id of the task, as returned by CreateScheduledTask
+                or ListScheduledTasks.
         """
         trigger = _load_or_raise(trigger_id)
         trigger.enabled = True
@@ -833,8 +833,8 @@ def build_scheduled_task_tools(
         """Permanently delete a scheduled task.
 
         Args:
-            trigger_id: id of the task, as returned by create_scheduled_task
-                or list_scheduled_tasks.
+            trigger_id: id of the task, as returned by CreateScheduledTask
+                or ListScheduledTasks.
         """
         if not store.delete(trigger_id):
             raise KeyError(f"No scheduled task with id {trigger_id!r}")
@@ -862,12 +862,15 @@ def build_scheduled_task_tools(
         # READ tier: the notes are the task's own bookkeeping, not user
         # content -- gating them would park every "ask first" run on an
         # approval nobody is there to give.
-        extra.append(tool_metadata(update_task_notes, risk_category="READ", category=category))
+        extra.append(tool_metadata(update_task_notes, name="UpdateTaskNotes", category=category))
+    named: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL"]], ...] = (
+        (create_scheduled_task, "CreateScheduledTask", "WRITE_LOCAL"),
+        (edit_scheduled_task, "EditScheduledTask", "WRITE_LOCAL"),
+        (list_scheduled_tasks, "ListScheduledTasks", "READ"),
+        (pause_scheduled_task, "PauseScheduledTask", "WRITE_LOCAL"),
+        (resume_scheduled_task, "ResumeScheduledTask", "WRITE_LOCAL"),
+        (delete_scheduled_task, "DeleteScheduledTask", "WRITE_LOCAL"),
+    )
     return extra + [
-        tool_metadata(create_scheduled_task, risk_category="WRITE_LOCAL", category=category),
-        tool_metadata(edit_scheduled_task, risk_category="WRITE_LOCAL", category=category),
-        tool_metadata(list_scheduled_tasks, risk_category="READ", category=category),
-        tool_metadata(pause_scheduled_task, risk_category="WRITE_LOCAL", category=category),
-        tool_metadata(resume_scheduled_task, risk_category="WRITE_LOCAL", category=category),
-        tool_metadata(delete_scheduled_task, risk_category="WRITE_LOCAL", category=category),
+        tool_metadata(f, name=n, risk_category=r, category=category) for f, n, r in named
     ]

@@ -687,20 +687,20 @@ class ApprovalDecider:
     async def _decide_task_draft_request(
         self, name: str, args: dict[str, Any], websocket: EventSink
     ) -> dict[str, Any]:
-        """create_scheduled_task's review flow: the frontend shows the
+        """CreateScheduledTask's review flow: the frontend shows the
         draft, the user edits and saves it (through the ordinary REST
         create endpoint, with its full validation) or dismisses it, and
         answers with a sentence saying which -- substituted as the tool's
         result. Shares the pending-question plumbing, since the answer is
         likewise a string and stop/reconnect treat it the same way."""
         draft = args
-        if name == "edit_scheduled_task":
+        if name == "EditScheduledTask":
             # The whole task as it would be saved, so the review shows it
             # in the edit form rather than as a partial list of fields.
             try:
                 draft = edit_draft(ScheduledTriggerStore(self._host.settings.state_dir), args)
             except KeyError as exc:
-                message = f"{exc.args[0]} -- check list_scheduled_tasks."
+                message = f"{exc.args[0]} -- check ListScheduledTasks."
                 return {"type": "respond", "message": message}
         request_id = uuid.uuid4().hex
         future: Future[str] = get_running_loop().create_future()
