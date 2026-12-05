@@ -144,8 +144,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `RunNode`, `InstallPackage`, `DelegateToCode`, `Agent`, `BackgroundAgent`, `ReviewWork`,
   `Wait`, `WaitUntil` and the rest), and the task, question, memory and conversation tools
   (`TaskCreate`, `AskUserQuestion`, `ExitPlanMode`, `Remember`, `React`, `ListConversations` and
-  the rest). Next for #1207, one PR each: rename the rest (skills, connectors and the deferral
-  pair `ToolSearch`/`UseTool`, then scheduled tasks and workflows; a tool's kind is
+  the rest), and the skill, connector and deferral tools (`Skill`, `ReadSkillFile`, `ToolSearch`,
+  `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`). Next for #1207: rename the
+  scheduled task and workflow tools, the last family (a tool's kind is
   read from its original snake_case id, `original_tool_id`, so a rename adds only its `RENAMED`
   rows);
   permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
