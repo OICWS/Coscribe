@@ -1,4 +1,4 @@
-"""Slide builders for write_pptx's Markdown input."""
+"""Slide builders for WritePresentation's Markdown input."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ TITLE_ONLY_LAYOUT = 5
 
 TWO_CONTENT_LAYOUT = 3
 
-# write_pptx's prefab layout library (see builtin_skills/pptx/SKILL.md) --
+# WritePresentation's prefab layout library (see builtin_skills/pptx/SKILL.md) --
 # a slide chunk's first non-blank line, if it matches this, selects a
 # pre-positioned layout instead of the default title+bullets/table shape.
 # Positions for each are computed once by the layout functions below from
@@ -106,7 +106,7 @@ def widen_stock_layouts(prs: PresentationType, original_width: int) -> None:
     just derived): the resulting margins/gaps on every stock layout used
     by this file (Title Slide, Title and Content, Title Only, Two
     Content) render at the same *proportional* position as before, just
-    scaled up -- see the write_pptx docstring and SKILL.md for the live
+    scaled up -- see the WritePresentation docstring and SKILL.md for the live
     render this was checked against.
 
     Critical detail, found live: these stock placeholders start with no
@@ -160,7 +160,7 @@ def add_inline_runs(paragraph: Any, text: str) -> None:
 def set_title(slide: Any, title: str) -> None:
     # .clear() first -- see fill_content_placeholder's docstring for why:
     # a freshly-added slide's title placeholder is already empty, so this
-    # is a no-op there, but fill_pptx_template reuses this same helper on
+    # is a no-op there, but FillTemplate reuses this same helper on
     # an *existing* template slide's title, which a real-world template
     # (anyone's own uploaded .pptx, not just coscribe's own bundled ones)
     # almost always ships with real placeholder/sample text already in it.
@@ -263,7 +263,7 @@ def add_table_slide(prs: PresentationType, title: str, rows: list[list[str]]) ->
     Real, live-reported bug this `content_area` call fixes too: the
     previous hardcoded `Inches(0.5), Inches(9)` placement was sized for
     python-pptx's own default 10in-wide blank Presentation(), but
-    write_pptx always resizes the deck to widescreen
+    WritePresentation always resizes the deck to widescreen
     (`_WIDESCREEN_WIDTH_EMU` in `template_tools.py`, 13.333in) -- on the real slide width the
     table actually ends up on, that fixed 9in width left ~3.8in of dead
     space on the right, visibly off-center. icon-list/stat-callout
@@ -285,7 +285,7 @@ def add_table_slide(prs: PresentationType, title: str, rows: list[list[str]]) ->
     table.horz_banding = False
 
     # theme_color, not a literal RGB -- follows whatever the deck's own
-    # <a:clrScheme> dk1 is (the stock near-black default, or write_pptx's
+    # <a:clrScheme> dk1 is (the stock near-black default, or WritePresentation's
     # `theme` token's `text` value), so a table stays readable if the
     # deck sets a dark background instead of staying hardcoded dark-gray-
     # on-white. flagged_color stays a literal: "over 100%" is a semantic
@@ -332,7 +332,7 @@ def parse_layout_directive(chunk: str) -> tuple[str, str, str]:
     ``accent_hex`` is ``""`` when no explicit hex was given -- the
     icon-list/stat-callout builders treat that as "follow the deck's
     theme accent color" rather than a hardcoded fallback hex, so a
-    slide's accent tracks whatever `write_pptx`'s `theme` parameter (or
+    slide's accent tracks whatever `WritePresentation`'s `theme` parameter (or
     the stock theme, if none was given) sets accent1 to. A line that
     *does* start with ``layout:`` but doesn't fully match (bad id,
     malformed hex) raises rather than silently falling through as plain
@@ -454,7 +454,7 @@ def add_icon_list_slide(
         icon.fill.solid()
         # No explicit per-slide accent (empty string) follows the deck's
         # own theme accent color (accent1) instead of a hardcoded literal
-        # -- so a write_pptx `theme` token actually reaches this shape,
+        # -- so a WritePresentation `theme` token actually reaches this shape,
         # not just the background/title text. See PPTX_DESIGN.md's
         # theme_color-migration note.
         if accent:
@@ -630,7 +630,7 @@ def fill_content_placeholder(placeholder: Any, blocks: list[Block]) -> None:
     """Real, live-found bug this .clear() fixes: every existing caller
     hands this a placeholder from a slide this code itself just added
     (always empty), so appending straight into paragraphs[0] was
-    invisible. fill_pptx_template reuses this same helper on an *existing*
+    invisible. FillTemplate reuses this same helper on an *existing*
     template slide's own body placeholder instead -- which, for any
     real-world template (a user's own uploaded .pptx, not just coscribe's
     own bundled ones, which are deliberately authored with empty
@@ -653,7 +653,7 @@ def fill_content_placeholder(placeholder: Any, blocks: list[Block]) -> None:
     "paragraph")`` (a plain flowing line, no leading ``-``/``*``) from
     ``Block(kind="bullet")`` at the XML level -- every block just became
     a new paragraph with no bullet-related formatting touched at all.
-    Harmless for coscribe's own bundled templates/write_pptx layouts,
+    Harmless for coscribe's own bundled templates/WritePresentation layouts,
     whose "Title and Content" placeholder happens to auto-bullet every
     paragraph by inherited layout default -- but that same inheritance
     means a single flowing paragraph (a dense-text slide, no bullets
@@ -697,16 +697,16 @@ def find_body_placeholder(slide: Any, index: int = 0) -> Any | None:
     have (confirmed live against python-pptx's own stock layouts: "Title
     and Content" uses OBJECT for its content placeholder, not BODY; "Title
     Slide" uses SUBTITLE for its second placeholder). Used by
-    fill_pptx_template/edit_pptx_text to fill an *existing* slide's own
+    FillTemplate/EditSlideText to fill an *existing* slide's own
     placeholder, unlike fill_content_placeholder's other callers, which
     always operate on a placeholder from a slide this code itself just
     added.
 
-    `index` exists for edit_pptx_text's placeholder_index parameter --
+    `index` exists for EditSlideText's placeholder_index parameter --
     real templates commonly have a "two column" layout with *two*
     independent content placeholders on one slide (confirmed against a
     real Microsoft-authored template), and index=0 (the default, and
-    fill_pptx_template's only behavior) can only ever reach the first one.
+    FillTemplate's only behavior) can only ever reach the first one.
 
     Real, live-found bug this .has_text_frame check fixes: an OBJECT
     placeholder slot can already hold a native table (a GraphicFrame, not

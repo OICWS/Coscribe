@@ -1,6 +1,0 @@
-match_pptx_shape_format
-found through search_tools
-WRITE_LOCAL | documents
-parameters: parts?:array|null, path:string, slide:integer, source:string, targets:array
-parameter schema: 944 chars, sha256 192fbf72a9
-description: 450 chars, sha256 57aac3a4bb

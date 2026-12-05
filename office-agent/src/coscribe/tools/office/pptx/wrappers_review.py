@@ -17,7 +17,7 @@ _SCOPE_NOTE = (
     "\n\nChange only what the person asked for in this deck. Every other shape keeps its "
     "text, font, size, colour and position, even where you would lay it out differently; "
     'the "PPTX Editing" skill lists the tool for each edit. To make boxes look like another '
-    "one, match_pptx_shape_format copies its size, outline, fill, border and text format in "
+    "one, CopyShapeFormat copies its size, outline, fill, border and text format in "
     "one call; a box's format includes its fill and border, not only its size and font."
 )
 
@@ -50,8 +50,8 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """Render every slide of a PowerPoint file to an image so you (or
         review_work) can actually look at the rendered result, not just its
         text content. Call this after building/editing a deck with
-        run_node_script, which -- unlike write_pptx -- returns no
-        preview_path of its own; read_pptx alone can't catch a plain,
+        run_node_script, which -- unlike WritePresentation -- returns no
+        preview_path of its own; ReadPresentation alone can't catch a plain,
         undesigned slide, since bullet text reads the same whether or not
         the slide behind it looks good.
 
@@ -106,7 +106,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """Read-only audit of a finished .pptx before sending it --
         package integrity, font portability, media footprint, hidden
         slides, and a motion summary. Doesn't render or open the file
-        visually (pair with render_pptx_preview/review_work for that);
+        visually (pair with PreviewSlides/review_work for that);
         this is about problems that only show up in the file's own
         structure.
 
@@ -129,7 +129,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         by byte size -- a quick way to see what's bloating the file
         before emailing it.
         `motion`: which 1-based slide numbers have a transition, a real
-        object animation, or an add_pptx_audio-style audio track --
+        object animation, or an AddAudio-style audio track --
         useful to sanity-check a complex deck's own motion actually
         landed where expected.
         `advisories`: human-readable summary strings for anything above
@@ -151,7 +151,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         through `accent6`, and `hlink`/`folHlink` (hyperlink colors) --
         each a 6-hex-digit string (no `#`), or `None` if that slot is
         genuinely missing (shouldn't happen in a real, valid template).
-        Call this before `edit_pptx_theme_colors` to see what's actually
+        Call this before `EditThemeColors` to see what's actually
         there rather than guessing which slot is "the primary blue."
 
         Args:
@@ -169,7 +169,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         can genuinely re-color an entire already-designed deck's accent
         identity (or restyle a client's branded template) in one call --
         but for that exact reason it's also the most far-reaching edit
-        in this whole tool file: call `read_pptx_theme_colors` first to
+        in this whole tool file: call `ReadThemeColors` first to
         see the current palette, and confirm with the user which slot
         (`accent1`? `dk1`?) actually corresponds to the color they mean
         before changing it, since slot names don't self-evidently map to
@@ -194,9 +194,9 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         return toolkit.edit_pptx_theme_colors(path=path, colors=colors)
 
     return {
-        "read_pptx": read_pptx,
-        "render_pptx_preview": render_pptx_preview,
-        "check_pptx_delivery": check_pptx_delivery,
-        "read_pptx_theme_colors": read_pptx_theme_colors,
-        "edit_pptx_theme_colors": edit_pptx_theme_colors,
+        "ReadPresentation": read_pptx,
+        "PreviewSlides": render_pptx_preview,
+        "CheckPresentation": check_pptx_delivery,
+        "ReadThemeColors": read_pptx_theme_colors,
+        "EditThemeColors": edit_pptx_theme_colors,
     }

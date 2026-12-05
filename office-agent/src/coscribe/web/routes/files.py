@@ -201,7 +201,7 @@ def router(state: AppState) -> APIRouter:
 
     @router.get("/api/previews/{name}")
     async def get_preview(name: str) -> Response:
-        # Serves the WriteDocument/write_xlsx/write_pptx thumbnails written by
+        # Serves the WriteDocument/write_xlsx/WritePresentation thumbnails written by
         # tools/_thumbnail.py's render_thumbnail under
         # settings.state_dir/previews/ -- not a general file-access endpoint
         # (unlike a WorkspaceScope-backed route, there's no user-supplied
@@ -222,12 +222,12 @@ def router(state: AppState) -> APIRouter:
         # (ChatLog.tsx's PptxShapeOverlay): the frontend already has
         # `path` from the tool call's own `arguments.path` and picks
         # `slide` from `arguments.slide` (edits) or defaults to 1 (a
-        # fresh write_pptx), then overlays clickable regions on top of
+        # fresh WritePresentation), then overlays clickable regions on top of
         # the already-rendered preview image using this endpoint's
         # inch-based bboxes (converted to on-screen percentages -- see
         # PresentationToolkit.list_pptx_shapes's own docstring for why
         # inches, not pixels). Same underlying method the LLM-facing
-        # list_pptx_shapes tool calls -- this is a plain, ungated REST
+        # ListShapes tool calls -- this is a plain, ungated REST
         # read, not a tool call, since it's UI-only (never reaches the
         # model, never touches the audit log a real tool call would).
         scope = _scope(thread_id)

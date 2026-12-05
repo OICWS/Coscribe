@@ -21,7 +21,7 @@ any other vendor's derived work -- see `_ooxml_validate.py` for how
 they're used (structural validation of hand-written OOXML fragments
 before they're allowed to reach a user's file).
 
-`pml.xsd` (the presentationml schema `write_pptx`/`add_pptx_animation`/
+`pml.xsd` (the presentationml schema `WritePresentation`/`AddAnimation`/
 etc. actually validate against) transitively imports a subset of the
 other files here (drawingml, shared types, VML, math) -- the full
 26-file set is kept together rather than hand-pruned, so a future schema

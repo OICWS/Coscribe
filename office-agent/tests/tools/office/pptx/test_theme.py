@@ -6,7 +6,7 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- write_pptx `theme` parameter (deck-wide color/typography identity) ---
+# --- WritePresentation `theme` parameter (deck-wide color/typography identity) ---
 
 
 def _theme_xml_parts(pptx_path: Path) -> tuple[object, object, object]:
@@ -31,19 +31,19 @@ def _theme_xml_parts(pptx_path: Path) -> tuple[object, object, object]:
 def test_theme_token_rejects_malformed_pair(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(ValueError, match="Malformed theme token"):
-        tools["write_pptx"](path="deck.pptx", content="# Title\n- x", theme="bg")
+        tools["WritePresentation"](path="deck.pptx", content="# Title\n- x", theme="bg")
 
 
 def test_theme_token_rejects_unknown_key(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(ValueError, match="Unknown theme token"):
-        tools["write_pptx"](path="deck.pptx", content="# Title\n- x", theme="foo=bar")
+        tools["WritePresentation"](path="deck.pptx", content="# Title\n- x", theme="foo=bar")
 
 
 def test_theme_token_rejects_non_hex_color(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(ValueError, match="6-hex-digit color"):
-        tools["write_pptx"](path="deck.pptx", content="# Title\n- x", theme="bg=notacolor")
+        tools["WritePresentation"](path="deck.pptx", content="# Title\n- x", theme="bg=notacolor")
 
 
 def test_theme_sets_background_and_clr_scheme_and_font_scheme(tmp_path: Path) -> None:
@@ -54,7 +54,7 @@ def test_theme_sets_background_and_clr_scheme_and_font_scheme(tmp_path: Path) ->
     background fill) picks up the new identity too, not only the parts
     of the deck this test can see without reopening the raw XML."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# Title\n- bullet\n",
         theme="bg=0F172A,text=F8FAFC,surface=1E293B,accent=38BDF8,heading_font=Georgia",
@@ -84,7 +84,7 @@ def test_no_theme_parameter_leaves_stock_colors_and_plain_background(tmp_path: P
     """Omitting `theme` entirely (the existing, default call shape) must
     change nothing -- no regression for every deck that doesn't opt in."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     clr_scheme, _major_font, master = _theme_xml_parts(tmp_path / "deck.pptx")
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
@@ -99,7 +99,7 @@ def test_icon_list_and_stat_callout_follow_theme_accent_when_unspecified(
     """A `layout: icon-list`/`layout: stat-callout` slide with no
     explicit ACCENTHEX in its own directive line must render its accent
     shapes as a theme_color reference (accent1), not a literal color --
-    otherwise write_pptx's `theme` parameter would have no visible effect
+    otherwise WritePresentation's `theme` parameter would have no visible effect
     on these two prefab layouts at all, repeating the exact "theme
     editing is inert for decorative shapes" gap independently confirmed
     in a competing tool's own output (see PPTX_DESIGN.md)."""
@@ -119,7 +119,7 @@ def test_icon_list_and_stat_callout_follow_theme_accent_when_unspecified(
         "| --- | --- |\n"
         "| 5 | Five |\n"
     )
-    tools["write_pptx"](path="deck.pptx", content=content, theme="accent=38BDF8")
+    tools["WritePresentation"](path="deck.pptx", content=content, theme="accent=38BDF8")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon = next(s for s in prs.slides[0].shapes if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE)
@@ -146,7 +146,7 @@ def test_icon_list_explicit_accent_still_overrides_theme(tmp_path: Path) -> None
 
     tools = _tools_by_name(tmp_path)
     content = "layout: icon-list FF0000\n# Icons\n- [A] alpha\n"
-    tools["write_pptx"](path="deck.pptx", content=content, theme="accent=38BDF8")
+    tools["WritePresentation"](path="deck.pptx", content=content, theme="accent=38BDF8")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon = next(s for s in prs.slides[0].shapes if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE)
@@ -160,7 +160,7 @@ def test_write_pptx_default_deck_gets_cjk_typeface(tmp_path: Path) -> None:
     unpredictably depending on the opening machine's own font fallback.
     Applies unconditionally, not just when `theme` is given."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# 标题\n- 内容\n")
+    tools["WritePresentation"](path="deck.pptx", content="# 标题\n- 内容\n")
 
     _clr_scheme, major_font, _master = _theme_xml_parts(tmp_path / "deck.pptx")
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
@@ -170,18 +170,18 @@ def test_write_pptx_default_deck_gets_cjk_typeface(tmp_path: Path) -> None:
 def test_write_pptx_template_path_deck_keeps_its_own_fonts(tmp_path: Path) -> None:
     """The CJK-typeface fix must NOT touch a user-supplied template_path
     file -- silently rewriting fonts in someone's own uploaded/branded
-    template would be an unwanted side effect, unlike write_pptx's own
+    template would be an unwanted side effect, unlike WritePresentation's own
     freshly-created default deck or coscribe's own bundled templates."""
     from lxml import etree
     from pptx import Presentation
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
     tools = _tools_by_name(tmp_path)
-    # Build a template.pptx via write_pptx (gets the CJK fix applied),
+    # Build a template.pptx via WritePresentation (gets the CJK fix applied),
     # then blank its ea typeface back out directly via XML -- simulating
     # a real user-authored template that never had one configured, since
     # that's the state this test needs to start from.
-    tools["write_pptx"](path="template.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="template.pptx", content="# Title\n- bullet\n")
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
     prs = Presentation(str(tmp_path / "template.pptx"))
     theme_part = prs.slide_masters[0].part.part_related_by(RT.THEME)
@@ -190,7 +190,7 @@ def test_write_pptx_template_path_deck_keeps_its_own_fonts(tmp_path: Path) -> No
     theme_part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
     prs.save(str(tmp_path / "template.pptx"))
 
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx", content="# Title\n- bullet\n", template_path="template.pptx"
     )
     _clr_scheme, major_font, _master = _theme_xml_parts(tmp_path / "deck.pptx")

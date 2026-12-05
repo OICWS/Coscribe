@@ -17,13 +17,15 @@ def test_write_pptx_with_template_path_reuses_theme_and_drops_old_slides(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="template.pptx", content="# Old\n- old bullet\n\n---\n\n# Old 2\n- x")
+    tools["WritePresentation"](
+        path="template.pptx", content="# Old\n- old bullet\n\n---\n\n# Old 2\n- x"
+    )
 
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="new.pptx", content="# New Title\n- new bullet", template_path="template.pptx"
     )
 
-    text = tools["read_pptx"](path="new.pptx")
+    text = tools["ReadPresentation"](path="new.pptx")
     assert "New Title" in text
     assert "new bullet" in text
     assert "Old" not in text
@@ -46,7 +48,9 @@ def test_write_pptx_with_missing_template_path_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["write_pptx"](path="new.pptx", content="# Hi\n- x", template_path="missing.pptx")
+        tools["WritePresentation"](
+            path="new.pptx", content="# Hi\n- x", template_path="missing.pptx"
+        )
 
 
 def test_write_pptx_with_template_missing_required_layouts_raises(tmp_path: Path) -> None:
@@ -54,7 +58,7 @@ def test_write_pptx_with_template_missing_required_layouts_raises(tmp_path: Path
     from pptx.oxml.ns import qn
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="template.pptx", content="# Old\n- old bullet")
+    tools["WritePresentation"](path="template.pptx", content="# Old\n- old bullet")
 
     prs = Presentation(tmp_path / "template.pptx")
     layout_master = prs.slide_masters[0]
@@ -67,10 +71,12 @@ def test_write_pptx_with_template_missing_required_layouts_raises(tmp_path: Path
     prs.save(tmp_path / "template.pptx")
 
     with pytest.raises(ValueError, match="slide layout"):
-        tools["write_pptx"](path="new.pptx", content="# Hi\n- x", template_path="template.pptx")
+        tools["WritePresentation"](
+            path="new.pptx", content="# Hi\n- x", template_path="template.pptx"
+        )
 
 
-# --- fill_pptx_template ---
+# --- FillTemplate ---
 
 
 def _make_fake_template(
@@ -141,7 +147,7 @@ def test_fill_pptx_template_happy_path_preserves_decorative_shape_and_fills_plac
     decorative = _make_fake_template(tmp_path, monkeypatch, [1], add_decorative_shape=True)
     tools = _tools_by_name(tmp_path / "workspace")
 
-    tools["fill_pptx_template"](
+    tools["FillTemplate"](
         path="out.pptx",
         template_id="fake",
         content="# My Title\n- one\n- two",
@@ -205,7 +211,9 @@ def test_leftover_placeholder_warnings_does_not_flag_real_content() -> None:
 def test_write_pptx_flags_leftover_todo_in_generated_content(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    result = tools["write_pptx"](path="deck.pptx", content="# Title\n- TODO: add real figures")
+    result = tools["WritePresentation"](
+        path="deck.pptx", content="# Title\n- TODO: add real figures"
+    )
 
     assert result["placeholder_warnings"] == [{"slide": 1, "text": "TODO"}]
 
@@ -213,7 +221,7 @@ def test_write_pptx_flags_leftover_todo_in_generated_content(tmp_path: Path) -> 
 def test_write_pptx_placeholder_warnings_empty_for_clean_content(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
-    result = tools["write_pptx"](path="deck.pptx", content="# Title\n- real content here")
+    result = tools["WritePresentation"](path="deck.pptx", content="# Title\n- real content here")
 
     assert result["placeholder_warnings"] == []
 
@@ -228,9 +236,7 @@ def test_fill_pptx_template_too_few_chunks_for_fixed_slides_raises(
     tools = _tools_by_name(tmp_path / "workspace")
 
     with pytest.raises(ValueError, match="needs at least 2 chunk"):
-        tools["fill_pptx_template"](
-            path="out.pptx", template_id="fake", content="# Only One Chunk\n- x"
-        )
+        tools["FillTemplate"](path="out.pptx", template_id="fake", content="# Only One Chunk\n- x")
 
 
 def test_fill_pptx_template_repeats_content_slide_when_given_more_chunks(
@@ -250,7 +256,7 @@ def test_fill_pptx_template_repeats_content_slide_when_given_more_chunks(
         "# Title\n- t\n---\n# First\n- a\n---\n# Second\n- b\n"
         "---\n# Third\n- c\n---\n# Closing\n- done"
     )
-    result = tools["fill_pptx_template"](path="out.pptx", template_id="fake", content=content)
+    result = tools["FillTemplate"](path="out.pptx", template_id="fake", content=content)
     assert result["slide_count"] == 5
 
     prs = Presentation(str(tmp_path / "workspace" / "out.pptx"))
@@ -272,7 +278,7 @@ def test_fill_pptx_template_trims_content_slides_when_given_fewer_chunks(
     tools = _tools_by_name(tmp_path / "workspace")
 
     content = "# Title\n- t\n---\n# Only One\n- a\n---\n# Closing\n- done"
-    result = tools["fill_pptx_template"](path="out.pptx", template_id="fake", content=content)
+    result = tools["FillTemplate"](path="out.pptx", template_id="fake", content=content)
     assert result["slide_count"] == 3
 
     prs = Presentation(str(tmp_path / "workspace" / "out.pptx"))
@@ -294,7 +300,7 @@ def test_fill_pptx_template_zero_content_chunks_drops_all_content_slides(
     tools = _tools_by_name(tmp_path / "workspace")
 
     content = "# Title\n- t\n---\n# Closing\n- done"
-    result = tools["fill_pptx_template"](path="out.pptx", template_id="fake", content=content)
+    result = tools["FillTemplate"](path="out.pptx", template_id="fake", content=content)
     assert result["slide_count"] == 2
 
     prs = Presentation(str(tmp_path / "workspace" / "out.pptx"))
@@ -321,7 +327,7 @@ def test_fill_pptx_template_duplicated_content_slide_keeps_decorative_shape(
     tools = _tools_by_name(tmp_path / "workspace")
 
     content = "# First\n- a\n---\n# Second\n- b\n---\n# Closing\n- done"
-    tools["fill_pptx_template"](path="out.pptx", template_id="fake", content=content)
+    tools["FillTemplate"](path="out.pptx", template_id="fake", content=content)
 
     prs = Presentation(str(tmp_path / "workspace" / "out.pptx"))
     for slide in (prs.slides[0], prs.slides[1]):
@@ -342,16 +348,12 @@ def test_fill_pptx_template_real_bundled_template_grows_and_shrinks(tmp_path: Pa
         "# Title\nSubtitle\n---\n# One\n- a\n---\n# Two\n- b\n---\n# Three\n- c\n"
         "---\n# Four\n- d\n---\n# Closing\nThanks\n"
     )
-    tools["fill_pptx_template"](
-        path="grow.pptx", template_id="bold-statement", content=grow_content
-    )
+    tools["FillTemplate"](path="grow.pptx", template_id="bold-statement", content=grow_content)
     prs_grow = Presentation(str(tmp_path / "grow.pptx"))
     assert len(prs_grow.slides) == 6
 
     shrink_content = "# Title\nSubtitle\n---\n# Only\n- a\n---\n# Closing\nThanks\n"
-    tools["fill_pptx_template"](
-        path="shrink.pptx", template_id="bold-statement", content=shrink_content
-    )
+    tools["FillTemplate"](path="shrink.pptx", template_id="bold-statement", content=shrink_content)
     prs_shrink = Presentation(str(tmp_path / "shrink.pptx"))
     assert len(prs_shrink.slides) == 3
 
@@ -381,7 +383,7 @@ def test_extract_pptx_template_classifies_roles_matching_the_real_manifest(
     shutil.copy(bundled, workspace / "reference.pptx")
     tools = _tools_with_custom_templates_dir(workspace, templates_dir)
 
-    result = tools["extract_pptx_template"](
+    result = tools["ExtractTemplate"](
         source_path="reference.pptx",
         template_id="test-extracted",
         name="Test Extracted",
@@ -412,14 +414,14 @@ def test_extract_pptx_template_is_immediately_usable_by_fill_pptx_template(
     )
     shutil.copy(bundled, workspace / "reference.pptx")
     tools = _tools_with_custom_templates_dir(workspace, templates_dir)
-    tools["extract_pptx_template"](
+    tools["ExtractTemplate"](
         source_path="reference.pptx",
         template_id="my-brand",
         name="My Brand",
         description="test",
     )
 
-    result = tools["fill_pptx_template"](
+    result = tools["FillTemplate"](
         path="out.pptx",
         template_id="my-brand",
         content="# Real Title\n- point one\n---\n# Closing\nThanks",
@@ -449,7 +451,7 @@ def test_extract_pptx_template_rejects_slide_with_no_usable_placeholder(
     tools = _tools_with_custom_templates_dir(workspace, templates_dir)
 
     with pytest.raises(ValueError, match="Slide 2 of 'messy.pptx' has no usable"):
-        tools["extract_pptx_template"](
+        tools["ExtractTemplate"](
             source_path="messy.pptx", template_id="messy", name="Messy", description="test"
         )
 
@@ -459,18 +461,18 @@ def test_extract_pptx_template_rejects_duplicate_id_without_overwrite(tmp_path: 
     workspace.mkdir()
     templates_dir = tmp_path / "custom_templates"
     tools = _tools_with_custom_templates_dir(workspace, templates_dir)
-    tools["write_pptx"](path="ref.pptx", content="# Title\n- bullet")
-    tools["extract_pptx_template"](
+    tools["WritePresentation"](path="ref.pptx", content="# Title\n- bullet")
+    tools["ExtractTemplate"](
         source_path="ref.pptx", template_id="dup", name="Dup", description="test"
     )
 
     with pytest.raises(FileExistsError, match="already exists"):
-        tools["extract_pptx_template"](
+        tools["ExtractTemplate"](
             source_path="ref.pptx", template_id="dup", name="Dup Again", description="test"
         )
 
     # overwrite=True is the escape hatch
-    tools["extract_pptx_template"](
+    tools["ExtractTemplate"](
         source_path="ref.pptx",
         template_id="dup",
         name="Dup Replaced",
@@ -484,20 +486,20 @@ def test_extract_pptx_template_rejects_bad_template_id(tmp_path: Path) -> None:
     workspace.mkdir()
     templates_dir = tmp_path / "custom_templates"
     tools = _tools_with_custom_templates_dir(workspace, templates_dir)
-    tools["write_pptx"](path="ref.pptx", content="# Title\n- bullet")
+    tools["WritePresentation"](path="ref.pptx", content="# Title\n- bullet")
 
     with pytest.raises(ValueError, match="lowercase letters/digits/hyphens"):
-        tools["extract_pptx_template"](
+        tools["ExtractTemplate"](
             source_path="ref.pptx", template_id="Not Valid!", name="X", description="test"
         )
 
 
 def test_extract_pptx_template_requires_custom_templates_dir_configured(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)  # no custom_templates_dir passed
-    tools["write_pptx"](path="ref.pptx", content="# Title\n- bullet")
+    tools["WritePresentation"](path="ref.pptx", content="# Title\n- bullet")
 
     with pytest.raises(ValueError, match="No custom templates directory"):
-        tools["extract_pptx_template"](
+        tools["ExtractTemplate"](
             source_path="ref.pptx", template_id="x", name="X", description="test"
         )
 
@@ -508,7 +510,7 @@ def test_extract_pptx_template_is_write_local_and_gated(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     tools = _tools_with_custom_templates_dir(workspace, tmp_path / "custom_templates")
-    metadata = get_tool_metadata(tools["extract_pptx_template"])
+    metadata = get_tool_metadata(tools["ExtractTemplate"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -520,7 +522,7 @@ def test_fill_pptx_template_chunk_with_heading_but_no_title_placeholder_raises(
     tools = _tools_by_name(tmp_path / "workspace")
 
     with pytest.raises(ValueError, match="no title placeholder"):
-        tools["fill_pptx_template"](path="out.pptx", template_id="fake", content="# A Title")
+        tools["FillTemplate"](path="out.pptx", template_id="fake", content="# A Title")
 
 
 def test_fill_pptx_template_chunk_with_body_but_no_body_placeholder_raises(
@@ -530,9 +532,7 @@ def test_fill_pptx_template_chunk_with_body_but_no_body_placeholder_raises(
     tools = _tools_by_name(tmp_path / "workspace")
 
     with pytest.raises(ValueError, match="no body"):
-        tools["fill_pptx_template"](
-            path="out.pptx", template_id="fake", content="# Title\n- a bullet"
-        )
+        tools["FillTemplate"](path="out.pptx", template_id="fake", content="# Title\n- a bullet")
 
 
 def test_fill_pptx_template_replaces_existing_placeholder_text_instead_of_appending(
@@ -548,7 +548,7 @@ def test_fill_pptx_template_replaces_existing_placeholder_text_instead_of_append
     A", and any of the template's *own* extra paragraphs past the first
     survived untouched. This pre-fills a fake template's title and body
     placeholder with sample text/multiple paragraphs the way a real
-    template would, then asserts fill_pptx_template's output has *only*
+    template would, then asserts FillTemplate's output has *only*
     the new content, cleanly."""
     from pptx import Presentation
 
@@ -567,9 +567,7 @@ def test_fill_pptx_template_replaces_existing_placeholder_text_instead_of_append
     prs.save(str(template_path))
 
     tools = _tools_by_name(tmp_path / "workspace")
-    tools["fill_pptx_template"](
-        path="out.pptx", template_id="fake", content="# New Title\n- new bullet"
-    )
+    tools["FillTemplate"](path="out.pptx", template_id="fake", content="# New Title\n- new bullet")
 
     result_prs = Presentation(str(tmp_path / "workspace" / "out.pptx"))
     result_slide = result_prs.slides[0]
@@ -591,7 +589,7 @@ def test_find_body_placeholder_skips_a_table_occupying_the_content_placeholder(
     confirmed live against a real Microsoft-authored template's "Agenda"
     slide. Before this fix, _find_body_placeholder still matched it (its
     placeholder_format.type is OBJECT, same as a text one), and
-    fill_pptx_template's caller then crashed with an opaque
+    FillTemplate's caller then crashed with an opaque
     AttributeError: 'PlaceholderGraphicFrame' object has no attribute
     'text_frame' trying to write into it -- rather than the same clean,
     actionable "no body/content placeholder" ValueError a slide with no
@@ -599,7 +597,7 @@ def test_find_body_placeholder_skips_a_table_occupying_the_content_placeholder(
     _find_body_placeholder directly against lightweight stand-ins (no real
     OOXML table-in-placeholder XML needed -- python-pptx's own creation
     API in this version can't build one, only read one) rather than
-    fill_pptx_template's full public path, which the happy-path/no-body
+    FillTemplate's full public path, which the happy-path/no-body
     tests above already cover end to end."""
     from pptx.enum.shapes import PP_PLACEHOLDER
 
@@ -638,8 +636,8 @@ def test_fill_pptx_template_rejects_layout_directive_naming_write_pptx(
     _make_fake_template(tmp_path, monkeypatch, [1])
     tools = _tools_by_name(tmp_path / "workspace")
 
-    with pytest.raises(ValueError, match="write_pptx"):
-        tools["fill_pptx_template"](
+    with pytest.raises(ValueError, match="WritePresentation"):
+        tools["FillTemplate"](
             path="out.pptx",
             template_id="fake",
             content="layout: icon-list\n# Title\n- x",
@@ -652,8 +650,8 @@ def test_fill_pptx_template_rejects_table_naming_write_pptx(
     _make_fake_template(tmp_path, monkeypatch, [1])
     tools = _tools_by_name(tmp_path / "workspace")
 
-    with pytest.raises(ValueError, match="write_pptx"):
-        tools["fill_pptx_template"](
+    with pytest.raises(ValueError, match="WritePresentation"):
+        tools["FillTemplate"](
             path="out.pptx",
             template_id="fake",
             content="# Title\n| a | b |\n| --- | --- |\n| 1 | 2 |",
@@ -667,14 +665,14 @@ def test_fill_pptx_template_unknown_template_id_raises(
     tools = _tools_by_name(tmp_path / "workspace")
 
     with pytest.raises(ValueError, match="Unknown template"):
-        tools["fill_pptx_template"](path="out.pptx", template_id="nope", content="# Title")
+        tools["FillTemplate"](path="out.pptx", template_id="nope", content="# Title")
 
 
 def test_fill_pptx_template_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["fill_pptx_template"])
+    metadata = get_tool_metadata(tools["FillTemplate"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -684,9 +682,9 @@ def test_fill_pptx_template_respects_overwrite_false(
 ) -> None:
     _make_fake_template(tmp_path, monkeypatch, [1])
     tools = _tools_by_name(tmp_path / "workspace")
-    tools["fill_pptx_template"](path="out.pptx", template_id="fake", content="# Title\n- x")
+    tools["FillTemplate"](path="out.pptx", template_id="fake", content="# Title\n- x")
 
     with pytest.raises(FileExistsError):
-        tools["fill_pptx_template"](
+        tools["FillTemplate"](
             path="out.pptx", template_id="fake", content="# Title\n- x", overwrite=False
         )

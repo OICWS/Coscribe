@@ -157,36 +157,36 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["EditSpreadsheet"]["requires_approval"] is True
     assert tools["RecalculateSpreadsheet"]["category"] == "documents"
     assert tools["RecalculateSpreadsheet"]["requires_approval"] is True
-    assert tools["add_pptx_chart"]["category"] == "documents"
-    assert tools["add_pptx_chart"]["requires_approval"] is True
-    assert tools["add_pptx_image"]["category"] == "documents"
-    assert tools["add_pptx_image"]["requires_approval"] is True
-    assert tools["set_pptx_notes"]["category"] == "documents"
-    assert tools["set_pptx_notes"]["requires_approval"] is True
-    assert tools["set_pptx_transition"]["category"] == "documents"
-    assert tools["set_pptx_transition"]["requires_approval"] is True
-    assert tools["add_pptx_animation"]["category"] == "documents"
-    assert tools["add_pptx_animation"]["requires_approval"] is True
-    assert tools["add_pptx_hyperlink"]["category"] == "documents"
-    assert tools["add_pptx_hyperlink"]["requires_approval"] is True
-    assert tools["edit_pptx_theme_colors"]["category"] == "documents"
-    assert tools["edit_pptx_theme_colors"]["requires_approval"] is True
+    assert tools["AddSlideChart"]["category"] == "documents"
+    assert tools["AddSlideChart"]["requires_approval"] is True
+    assert tools["AddSlideImage"]["category"] == "documents"
+    assert tools["AddSlideImage"]["requires_approval"] is True
+    assert tools["SetSpeakerNotes"]["category"] == "documents"
+    assert tools["SetSpeakerNotes"]["requires_approval"] is True
+    assert tools["SetTransition"]["category"] == "documents"
+    assert tools["SetTransition"]["requires_approval"] is True
+    assert tools["AddAnimation"]["category"] == "documents"
+    assert tools["AddAnimation"]["requires_approval"] is True
+    assert tools["AddLink"]["category"] == "documents"
+    assert tools["AddLink"]["requires_approval"] is True
+    assert tools["EditThemeColors"]["category"] == "documents"
+    assert tools["EditThemeColors"]["requires_approval"] is True
     assert tools["run_python_script"]["category"] == "scripts"
     assert tools["run_python_script"]["risk_category"] == "EXEC"
     assert tools["run_python_script"]["requires_approval"] is True
     assert tools["run_node_script"]["category"] == "scripts"
     assert tools["run_node_script"]["risk_category"] == "EXEC"
     assert tools["run_node_script"]["requires_approval"] is True
-    assert tools["set_pptx_background_image"]["category"] == "documents"
-    assert tools["set_pptx_background_image"]["requires_approval"] is True
-    assert tools["edit_pptx_text"]["category"] == "documents"
-    assert tools["edit_pptx_text"]["requires_approval"] is True
-    assert tools["delete_pptx_slide"]["category"] == "documents"
-    assert tools["delete_pptx_slide"]["requires_approval"] is True
-    assert tools["duplicate_pptx_slide"]["category"] == "documents"
-    assert tools["duplicate_pptx_slide"]["requires_approval"] is True
-    assert tools["reorder_pptx_slide"]["category"] == "documents"
-    assert tools["reorder_pptx_slide"]["requires_approval"] is True
+    assert tools["SetSlideBackground"]["category"] == "documents"
+    assert tools["SetSlideBackground"]["requires_approval"] is True
+    assert tools["EditSlideText"]["category"] == "documents"
+    assert tools["EditSlideText"]["requires_approval"] is True
+    assert tools["DeleteSlide"]["category"] == "documents"
+    assert tools["DeleteSlide"]["requires_approval"] is True
+    assert tools["DuplicateSlide"]["category"] == "documents"
+    assert tools["DuplicateSlide"]["requires_approval"] is True
+    assert tools["MoveSlide"]["category"] == "documents"
+    assert tools["MoveSlide"]["requires_approval"] is True
     assert tools["Edit"]["category"] == "filesystem"
     assert tools["Edit"]["requires_approval"] is True
     assert tools["MultiEdit"]["category"] == "filesystem"
@@ -199,30 +199,30 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["MoveFile"]["requires_approval"] is True
     assert tools["CopyFile"]["category"] == "filesystem"
     assert tools["CopyFile"]["requires_approval"] is True
-    assert tools["list_pptx_shapes"]["category"] == "documents"
-    assert tools["list_pptx_shapes"]["requires_approval"] is False
-    assert tools["edit_pptx_shape"]["category"] == "documents"
-    assert tools["edit_pptx_shape"]["requires_approval"] is True
-    assert tools["delete_pptx_shape"]["category"] == "documents"
-    assert tools["delete_pptx_shape"]["requires_approval"] is True
-    assert tools["replace_pptx_image"]["category"] == "documents"
-    assert tools["replace_pptx_image"]["requires_approval"] is True
-    assert tools["list_pptx_icons"]["category"] == "documents"
-    assert tools["list_pptx_icons"]["requires_approval"] is False
-    assert tools["add_pptx_icon"]["category"] == "documents"
-    assert tools["add_pptx_icon"]["requires_approval"] is True
-    assert tools["recolor_pptx_icon"]["category"] == "documents"
-    assert tools["recolor_pptx_icon"]["requires_approval"] is True
-    assert tools["edit_pptx_table_cell"]["category"] == "documents"
-    assert tools["edit_pptx_table_cell"]["requires_approval"] is True
-    assert tools["merge_pptx_table_cells"]["category"] == "documents"
-    assert tools["merge_pptx_table_cells"]["requires_approval"] is True
+    assert tools["ListShapes"]["category"] == "documents"
+    assert tools["ListShapes"]["requires_approval"] is False
+    assert tools["EditShape"]["category"] == "documents"
+    assert tools["EditShape"]["requires_approval"] is True
+    assert tools["DeleteShape"]["category"] == "documents"
+    assert tools["DeleteShape"]["requires_approval"] is True
+    assert tools["ReplaceImage"]["category"] == "documents"
+    assert tools["ReplaceImage"]["requires_approval"] is True
+    assert tools["ListIcons"]["category"] == "documents"
+    assert tools["ListIcons"]["requires_approval"] is False
+    assert tools["AddIcon"]["category"] == "documents"
+    assert tools["AddIcon"]["requires_approval"] is True
+    assert tools["RecolorIcon"]["category"] == "documents"
+    assert tools["RecolorIcon"]["requires_approval"] is True
+    assert tools["EditTableCell"]["category"] == "documents"
+    assert tools["EditTableCell"]["requires_approval"] is True
+    assert tools["MergeTableCells"]["category"] == "documents"
+    assert tools["MergeTableCells"]["requires_approval"] is True
     assert tools["search_images"]["category"] == "web"
     assert tools["search_images"]["requires_approval"] is False
     assert tools["download_image"]["category"] == "web"
     assert tools["download_image"]["requires_approval"] is True
-    assert tools["add_pptx_scrim"]["category"] == "documents"
-    assert tools["add_pptx_scrim"]["requires_approval"] is True
+    assert tools["AddTextBackdrop"]["category"] == "documents"
+    assert tools["AddTextBackdrop"]["requires_approval"] is True
     assert tools["sleep_until"]["category"] == "selfwake"
     assert tools["sleep_until"]["requires_approval"] is True
     assert tools["list_wakes"]["category"] == "selfwake"

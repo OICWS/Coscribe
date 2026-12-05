@@ -1,5 +1,5 @@
 """A small, deliberately limited SVG-subset -> native PowerPoint shapes
-converter, powering ``write_pptx``'s ``layout: svg`` directive
+converter, powering ``WritePresentation``'s ``layout: svg`` directive
 (``presentations.py``).
 
 This is **not** a general SVG renderer. Live research this session (see
@@ -26,8 +26,8 @@ subset of path commands) and gradient fills, the two primitives real flat-
 illustration/abstract-decoration SVGs actually rely on. Still not a general
 renderer: anything else raises ``ValueError`` naming ``run_node_script`` as
 the real fallback, the same "fail loud, name the alternative" pattern
-already used by ``add_pptx_chart`` (bar/line/pie only) and
-``add_pptx_animation`` (fade/fly-in only) elsewhere in this package.
+already used by ``AddSlideChart`` (bar/line/pie only) and
+``AddAnimation`` (fade/fly-in only) elsewhere in this package.
 
 Supported elements:
 
@@ -52,7 +52,7 @@ Supported elements:
   own ``FreeformBuilder`` only supports straight line segments, so
   ``<a:cubicBezTo>``/``<a:quadBezTo>`` are hand-appended, the same
   "reach into python-pptx's oxml layer directly" pattern already used
-  elsewhere in this package (e.g. ``add_pptx_scrim``'s hand-appended
+  elsewhere in this package (e.g. ``AddTextBackdrop``'s hand-appended
   ``<a:alpha>``). The shape's bounding box is computed from *all* path
   points including bezier control points (a safe overestimate per the
   convex-hull property, not a pixel-tight fit -- acceptable for a
@@ -88,7 +88,7 @@ if TYPE_CHECKING:
 # model-authored SVG -- not the full CSS named-color list (147 entries),
 # just enough common ground that a model reaching for "white"/"navy"/"gold"
 # instead of a hex code doesn't hit a wall. Anything else must be a 6-hex-
-# digit color, same convention write_pptx's other layouts already use.
+# digit color, same convention WritePresentation's other layouts already use.
 _NAMED_COLORS = {
     "white": "FFFFFF", "black": "000000", "red": "FF0000", "green": "008000",
     "blue": "0000FF", "yellow": "FFFF00", "orange": "FFA500", "purple": "800080",
@@ -103,10 +103,10 @@ _NAMED_COLORS = {
 
 _HEX_COLOR_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 _URL_REF_RE = re.compile(r"^url\(#([^)]+)\)$")
-# write_pptx's own default canvas (see presentations.py's
+# WritePresentation's own default canvas (see presentations.py's
 # _WIDESCREEN_WIDTH_EMU) -- 16:9 widescreen, 13.333in x 7.5in. This is a
 # defensive fallback only: add_svg_slide always operates on a prs already
-# created by write_pptx or loaded by fill_pptx_template, so
+# created by WritePresentation or loaded by FillTemplate, so
 # prs.slide_width/height are never actually None in practice.
 _DEFAULT_SLIDE_WIDTH_EMU = 12192000
 _DEFAULT_SLIDE_HEIGHT_EMU = 6858000
@@ -630,7 +630,7 @@ def _add_path(
         elif kind in ("cubic", "quad"):
             # python-pptx's FreeformBuilder only supports straight line
             # segments -- <a:cubicBezTo>/<a:quadBezTo> have no public API,
-            # hand-appended here the same way add_pptx_scrim hand-appends
+            # hand-appended here the same way AddTextBackdrop hand-appends
             # <a:alpha> elsewhere in this package. Both element types have
             # an empty `successors` list in python-pptx's own oxml schema
             # (verified by reading CT_Path2D's ZeroOrMore declarations), so
@@ -653,7 +653,7 @@ def _add_path(
 def add_svg_slide(prs: PresentationType, svg_markup: str) -> None:
     """Parse ``svg_markup`` (one complete ``<svg>...</svg>`` document) and
     append one new slide built from real, native shapes -- the entry point
-    for ``write_pptx``'s ``layout: svg`` directive."""
+    for ``WritePresentation``'s ``layout: svg`` directive."""
     from lxml import etree
 
     parser = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)

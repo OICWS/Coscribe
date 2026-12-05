@@ -1,6 +1,6 @@
 ---
 name: Slides
-description: How to build a new PowerPoint deck as one HTML section per slide with build_pptx_from_pages -- the workflow, the section language, layout and colour choices, and how to edit a deck built this way. Load before writing any new deck.
+description: How to build a new PowerPoint deck as one HTML section per slide with BuildPresentation -- the workflow, the section language, layout and colour choices, and how to edit a deck built this way. Load before writing any new deck.
 ---
 A deck built this way is a folder of slide sections, one `.html` file per slide, compiled into a
 .pptx whose text, shapes, tables and charts stay editable in PowerPoint. The sections are the
@@ -29,16 +29,16 @@ is condensed in part from ppt-master's design references (MIT licence, copyright
    money. Speaker notes for a talk deck, or when the user asks for them (讲稿, 演讲者备注): what
    the presenter says on that slide, in its `<aside>`, a few sentences, not the slide's text
    again.
-5. **Build once**: build_pptx_from_pages(pages_dir="q3-review.slides", path, sources=[the
+5. **Build once**: BuildPresentation(pages_dir="q3-review.slides", path, sources=[the
    material's files]). It builds a folder of `.html` sections as it builds SVG pages; the page
    language in its own description is for SVG pages, this skill's is for sections. Fix every
    error it reports by editing the named slide, then build again; at most two repair rounds. Fix
    the warnings that are real (an invented number, faint body text) in the same edits; do not
    rebuild for a warning you decide to keep (an axis tick, a watermark).
-6. **Look once**: when the build has no errors, render_pptx_preview(path) once and change only
+6. **Look once**: when the build has no errors, PreviewSlides(path) once and change only
    what is clearly wrong, with one more build at most.
 
-To redesign a deck the user made ("美化", a rough draft to make presentable): read_pptx gives
+To redesign a deck the user made ("美化", a rough draft to make presentable): ReadPresentation gives
 every slide's text, tables, chart data and pictures; keep all of it, the pictures saved into the
 deck folder, pass the old deck in `sources` so the number check holds the new slides to it, and
 write the new deck under a new name.
@@ -86,7 +86,7 @@ A slide is one `<section>` of well-formed XHTML on a 1920 x 1080 canvas. Close e
   box). Defaults: h1 64 px bold, h2 48, h3 36, others 28 px; line height 1.15 for h1-h2, 1.35
   for body.
 - **The slide's title** is the text with `id="title"`: it becomes the slide title (outline view,
-  accessibility, edit_pptx_text).
+  accessibility, EditSlideText).
 - **Shapes**: `<x-shape data-shape="rect|round-rect|ellipse|triangle|arrow|line">` with
   `background`, `border` ("2px solid #RRGGBB" or "dashed"), `border-radius` (round-rect) and
   `opacity`. A shape holds no text: put a `p` over it. A `line` is drawn by its border, from the
@@ -326,7 +326,7 @@ a plain area of its own: never on top of the drawing's busy part.
 
 A photograph earns its place when the content is a real place, product, team or event; otherwise
 draw (above) or let the slide's figures carry it. The user's own pictures come first: those in
-the material, in the workspace, or inside a deck they gave you (read_pptx lists them; save each
+the material, in the workspace, or inside a deck they gave you (ReadPresentation lists them; save each
 into the deck folder with run_python_script: a python-pptx picture's `image.blob`, `image.ext`).
 Without them, and only when the deck's style is built on photographs, search_licensed_images (an
 English query, orientation "landscape") returns openly licensed images; download_image the chosen

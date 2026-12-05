@@ -16,9 +16,9 @@ def test_add_pptx_animation_fade_is_structurally_present(tmp_path: Path) -> None
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
 
     prs = Presentation(tmp_path / "deck.pptx")
     title_id = prs.slides[0].shapes.title.shape_id
@@ -39,9 +39,9 @@ def test_add_pptx_animation_fly_in_is_structurally_present(tmp_path: Path) -> No
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=1, animation="fly-in")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=1, animation="fly-in")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -70,8 +70,8 @@ def test_add_pptx_animation_default_trigger_uses_click_effect_node_type(tmp_path
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -103,8 +103,8 @@ def test_add_pptx_animation_new_effect_types_are_structurally_present(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation=animation)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation=animation)
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -131,9 +131,9 @@ def test_add_pptx_animation_exit_fade_and_entrance_fade_are_distinguishable(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=1, animation="exit-fade")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=1, animation="exit-fade")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -150,10 +150,10 @@ def test_add_pptx_animation_two_calls_produce_unique_ids(tmp_path: Path) -> None
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=1, animation="fly-in")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=1, animation="fly-in")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -174,9 +174,9 @@ def test_add_pptx_animation_with_previous_chains_into_the_same_group(tmp_path: P
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=1, animation="fly-in", trigger="with-previous"
     )
 
@@ -196,9 +196,9 @@ def test_add_pptx_animation_with_previous_starts_at_same_time_as_previous_step(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=1, animation="fly-in", trigger="with-previous"
     )
 
@@ -223,11 +223,11 @@ def test_add_pptx_animation_after_previous_starts_once_previous_duration_elapses
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=0, animation="fade", duration=0.4
     )
-    tools["add_pptx_animation"](
+    tools["AddAnimation"](
         path="deck.pptx",
         slide=1,
         shape_index=1,
@@ -260,8 +260,8 @@ def test_add_pptx_animation_after_previous_with_no_existing_animation_auto_ancho
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=0, animation="fade", trigger="after-previous"
     )
 
@@ -280,10 +280,10 @@ def test_add_pptx_animation_after_previous_with_no_existing_animation_auto_ancho
 
 def test_add_pptx_animation_rejects_unknown_trigger(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="Unknown trigger"):
-        tools["add_pptx_animation"](
+        tools["AddAnimation"](
             path="deck.pptx", slide=1, shape_index=0, animation="fade", trigger="bogus"
         )
 
@@ -294,9 +294,9 @@ def test_add_pptx_animation_by_paragraph_targets_each_non_empty_paragraph(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- one\n- two\n- three")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- one\n- two\n- three")
 
-    result = tools["add_pptx_animation"](
+    result = tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=1, animation="fade", by_paragraph=True
     )
     assert result["paragraph_count"] == 3
@@ -321,8 +321,8 @@ def test_add_pptx_animation_by_paragraph_adds_one_bldp_entry(tmp_path: Path) -> 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- one\n- two")
-    tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- one\n- two")
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=1, animation="fade", by_paragraph=True
     )
 
@@ -339,43 +339,43 @@ def test_add_pptx_animation_by_paragraph_rejects_shape_without_text_frame(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n| a | b |\n| - | - |\n| 1 | 2 |")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n| a | b |\n| - | - |\n| 1 | 2 |")
 
     with pytest.raises(ValueError, match="no text frame"):
-        tools["add_pptx_animation"](
+        tools["AddAnimation"](
             path="deck.pptx", slide=1, shape_index=1, animation="fade", by_paragraph=True
         )
 
 
 def test_add_pptx_animation_rejects_unknown_animation(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="Unknown animation"):
-        tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="spin")
+        tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="spin")
 
 
 def test_add_pptx_animation_rejects_out_of_range_shape_index(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="2 shape"):
-        tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=99, animation="fade")
+        tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=99, animation="fade")
 
 
 def test_add_pptx_animation_out_of_range_slide_names_real_count(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     with pytest.raises(ValueError, match="1 slides"):
-        tools["add_pptx_animation"](path="deck.pptx", slide=5, shape_index=0, animation="fade")
+        tools["AddAnimation"](path="deck.pptx", slide=5, shape_index=0, animation="fade")
 
 
 def test_add_pptx_animation_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["add_pptx_animation"])
+    metadata = get_tool_metadata(tools["AddAnimation"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
 
@@ -388,9 +388,9 @@ def test_add_pptx_animation_is_medium_risk_and_requires_approval(tmp_path: Path)
 def test_add_pptx_animation_survives_libreoffice_conversion(tmp_path: Path) -> None:
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=1, animation="fly-in")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=1, animation="fly-in")
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
@@ -402,7 +402,7 @@ def test_add_pptx_animation_writes_the_registered_preset_for_every_animation(
     """Every single one of the 203 vendored presets + 6 legacy aliases
     actually produces schema-valid, read-back-verified OOXML (via the
     real assert_ooxml_valid/_verify_animation_readback calls
-    add_pptx_animation itself makes) -- not just the few spot-checked
+    AddAnimation itself makes) -- not just the few spot-checked
     above. A real, cheap way to catch a bad id-renumbering/spid-retarget/
     duration-scaling edge case across the whole catalog at once, the same
     role test_set_pptx_transition_writes_the_registered_effect_for_
@@ -416,7 +416,7 @@ def test_add_pptx_animation_writes_the_registered_preset_for_every_animation(
     )
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
     def effect_nodes() -> list[Any]:
         slide_el = Presentation(tmp_path / "deck.pptx").slides[0].element
@@ -425,7 +425,7 @@ def test_add_pptx_animation_writes_the_registered_preset_for_every_animation(
         return [cTn for cTn in timing.iter(f"{{{_P_NS}}}cTn") if cTn.get("presetClass")]
 
     for added, animation in enumerate(sorted(ANIMATIONS), start=1):
-        tools["add_pptx_animation"](
+        tools["AddAnimation"](
             path="deck.pptx", slide=1, shape_index=0, animation=animation, trigger="with-previous"
         )
 
@@ -449,7 +449,7 @@ def test_list_pptx_animation_types_matches_the_real_registry(tmp_path: Path) -> 
 
     tools = _tools_by_name(tmp_path)
 
-    result = tools["list_pptx_animation_types"]()
+    result = tools["ListAnimations"]()
 
     assert result == sorted({*load_animation_presets(), *ANIMATION_ALIASES})
     assert len(result) == 203 + 6
@@ -465,8 +465,8 @@ def test_add_pptx_animation_new_catalog_preset_is_structurally_present(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="path_circle")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="path_circle")
 
     prs = Presentation(tmp_path / "deck.pptx")
     title_id = prs.slides[0].shapes.title.shape_id
@@ -491,8 +491,8 @@ def test_add_pptx_animation_scales_duration_from_the_presets_own_default(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    result = tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    result = tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=0, animation="entrance_fly", duration=2.0
     )
     assert result["duration_ms"] == 2000
@@ -517,9 +517,9 @@ def test_add_pptx_animation_non_scalable_preset_ignores_requested_duration(
     result must report the real duration actually used, not a value that
     implies the request took effect."""
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
 
-    result = tools["add_pptx_animation"](
+    result = tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=0, animation="entrance_appear", duration=5.0
     )
 
@@ -539,9 +539,9 @@ def test_add_pptx_animation_legacy_alias_and_full_name_produce_identical_xml(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- body")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=1, animation="entrance_fade")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=1, animation="entrance_fade")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -562,7 +562,7 @@ def test_list_pptx_animation_types_is_read_and_no_approval(tmp_path: Path) -> No
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["list_pptx_animation_types"])
+    metadata = get_tool_metadata(tools["ListAnimations"])
     assert metadata.risk_category == "READ"
     assert metadata.requires_approval is False
 
@@ -586,18 +586,18 @@ def test_add_pptx_animation_all_four_categories_survive_libreoffice_conversion(
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- alpha\n- beta\n- gamma")
-    tools["add_pptx_animation"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- alpha\n- beta\n- gamma")
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=0, animation="entrance_bounce", trigger="on-click"
     )
-    tools["add_pptx_animation"](
+    tools["AddAnimation"](
         path="deck.pptx",
         slide=1,
         shape_index=1,
         animation="emphasis_teeter",
         trigger="with-previous",
     )
-    tools["add_pptx_animation"](
+    tools["AddAnimation"](
         path="deck.pptx",
         slide=1,
         shape_index=1,
@@ -605,10 +605,10 @@ def test_add_pptx_animation_all_four_categories_survive_libreoffice_conversion(
         trigger="after-previous",
         delay=0.2,
     )
-    tools["add_pptx_animation"](
+    tools["AddAnimation"](
         path="deck.pptx", slide=1, shape_index=0, animation="exit_bounce", trigger="after-previous"
     )
-    tools["add_pptx_animation"](
+    tools["AddAnimation"](
         path="deck.pptx",
         slide=1,
         shape_index=1,

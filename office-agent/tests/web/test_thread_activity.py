@@ -139,8 +139,9 @@ def test_conversation_files_keep_the_forks_shared_path_and_local_edit(
         assert not any(file["exists"] for file in after_delete["outputs"])
 
 
+@pytest.mark.parametrize("build", ["BuildPresentation", "build_pptx_from_pages"])
 def test_activity_marks_only_svg_pages_used_by_the_build(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build: str
 ) -> None:
     from ..test_deck_engine import COVER
 
@@ -156,9 +157,7 @@ def test_activity_marks_only_svg_pages_used_by_the_build(
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call(
-                        "p3", "build_pptx_from_pages", {"pages_dir": "pages", "path": "deck.pptx"}
-                    ),
+                    _tool_call("p3", build, {"pages_dir": "pages", "path": "deck.pptx"}),
                 ],
             ),
             AIMessage(content="done"),

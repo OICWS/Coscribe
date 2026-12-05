@@ -1,0 +1,6 @@
+AddIcon
+found through search_tools
+WRITE_LOCAL | documents
+parameters: color?:string, icon_name:string, left_in?:number, path:string, size_in?:number, slide:integer, top_in?:number
+parameter schema: 878 chars, sha256 00749c9218
+description: 460 chars, sha256 50653de377

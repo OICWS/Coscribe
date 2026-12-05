@@ -51,8 +51,8 @@ def replace_text(
     if not found:
         where = "any slide" if slide == 0 else f"slide {slide}"
         raise ValueError(
-            f"{find!r} is not on {where}. read_pptx shows the text as it is (spaces, full-width "
-            f"characters, a number's separators, a line break inside the phrase)."
+            f"{find!r} is not on {where}. ReadPresentation shows the text as it is (spaces, "
+            f"full-width characters, a number's separators, a line break inside the phrase)."
         )
     return found
 

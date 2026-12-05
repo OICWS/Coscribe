@@ -171,16 +171,16 @@ def check_template_kept(deck_layouts: set[str], template_layouts: set[str]) -> d
 
 def check_editability(path: Path, workspace: Path) -> dict[str, Any]:
     """What coscribe's own tools can do with the deck: every slide must have a title that
-    `read_pptx` shows and a shape list that `list_pptx_shapes` returns."""
+    `ReadPresentation` shows and a shape list that `ListShapes` returns."""
     from coscribe.tools.presentations import build_presentation_tools
 
     tools = {t.__name__: t for t in build_presentation_tools(workspace)}
     relative = str(path.relative_to(workspace))
     result: dict[str, Any] = {"untitled_slides": [], "shape_list_errors": []}
     try:
-        overview = tools["read_pptx"](path=relative)
+        overview = tools["ReadPresentation"](path=relative)
     except Exception as exc:  # noqa: BLE001
-        return {**result, "ok": False, "error": f"read_pptx: {type(exc).__name__}: {exc}"}
+        return {**result, "ok": False, "error": f"ReadPresentation: {type(exc).__name__}: {exc}"}
     pages = overview.split("\n\n---\n\n")
     for number, page in enumerate(pages, start=1):
         heading = page.split("\n", 1)[0]
@@ -188,7 +188,7 @@ def check_editability(path: Path, workspace: Path) -> dict[str, Any]:
             result["untitled_slides"].append(number)
     for number in range(1, len(pages) + 1):
         try:
-            tools["list_pptx_shapes"](path=relative, slide=number)
+            tools["ListShapes"](path=relative, slide=number)
         except Exception as exc:  # noqa: BLE001 -- a crash on one slide is what is measured
             result["shape_list_errors"].append(
                 {"slide": number, "error": f"{type(exc).__name__}: {exc}"}

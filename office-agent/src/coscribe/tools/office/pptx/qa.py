@@ -34,8 +34,8 @@ def check_overflow(pdf_path: Path) -> list[dict[str, object]]:
     return warnings
 
 
-# Leftover template/placeholder text write_pptx's own model-written content
-# or fill_pptx_template's untouched template shapes (see that tool's own
+# Leftover template/placeholder text WritePresentation's own model-written content
+# or FillTemplate's untouched template shapes (see that tool's own
 # "Template slots != source items" docstring paragraph) can leave behind --
 # the same class of defect Anthropic's own pptx skill's QA step greps
 # `markitdown` output for (`\bx{3,}\b|lorem|ipsum|\bTODO|\[insert`). Kept
@@ -54,7 +54,7 @@ _PLACEHOLDER_LEFTOVER_RE = re.compile(
 def leftover_placeholder_warnings(prs: PresentationType) -> list[dict[str, object]]:
     """Flag every shape whose text still matches `_PLACEHOLDER_LEFTOVER_RE`.
     Scans every shape on every slide, not just title/body placeholders --
-    fill_pptx_template only ever writes into those two, so a template's
+    FillTemplate only ever writes into those two, so a template's
     own other, undesigned-for text (a decorative caption, a leftover
     sample stat) never gets touched by that tool at all, and this is the
     QA net that catches it reaching the user's file regardless."""
@@ -107,7 +107,7 @@ def check_text_overlaps(prs: Any) -> list[dict[str, object]]:
     is a `GraphicFrame`, not a text-frame shape, so it was invisible to
     the text-vs-text scan above even when its own rendered content (axis
     labels, a chart title, cell text) visually collided with a nearby
-    placeholder's text. `add_pptx_chart`'s own positioning now avoids
+    placeholder's text. `AddSlideChart`'s own positioning now avoids
     this (see its docstring), but this check catches the general case --
     any tool or hand-edit that places a chart/table too close to text."""
     from pptx.enum.shapes import MSO_SHAPE_TYPE

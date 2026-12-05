@@ -21,7 +21,7 @@ P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 # `_ooxml_validate.py` implements the matching strip-before-validate side.
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
-# add_pptx_formula's own pair: the PowerPoint-2010 DrawingML extension
+# AddFormula's own pair: the PowerPoint-2010 DrawingML extension
 # namespace real PowerPoint uses to embed a native Office Math equation
 # inside a text paragraph (`<a14:m>`, wrapping `<m:oMathPara>`/`<m:oMath>`),
 # and Office Math's own namespace -- confirmed against
@@ -34,7 +34,7 @@ MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 # validate side), reused unmodified rather than duplicated.
 A14_NS = "http://schemas.microsoft.com/office/drawing/2010/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-# DrawingML's base namespace -- add_pptx_audio's own <a:audioFile>/
+# DrawingML's base namespace -- AddAudio's own <a:audioFile>/
 # <a:blip>/<a:xfrm> below, none of which needed a dedicated constant
 # until now (every earlier hand-XML feature only ever needed the "p"/
 # "p14"/"a14"/"m" namespaces above).
@@ -47,7 +47,7 @@ A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 # a:hlinkClick r:id, c:chart r:id, a:videoFile r:link, ...).
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
-# PowerPoint 2012/2015 extension namespaces -- set_pptx_transition's own
+# PowerPoint 2012/2015 extension namespaces -- SetTransition's own
 # pair beyond P14_NS above, needed for the newer transition effects below
 # (Morph is p159; the 2013 "Exciting"-category ones -- Fracture, Crush,
 # Airplane, Origami, etc. -- are p15). Same foreign-namespace-extension

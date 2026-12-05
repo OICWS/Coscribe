@@ -1,0 +1,6 @@
+CopyShapeFormat
+found through search_tools
+WRITE_LOCAL | documents
+parameters: parts?:array|null, path:string, slide:integer, source:string, targets:array
+parameter schema: 938 chars, sha256 807cb078cf
+description: 450 chars, sha256 57aac3a4bb

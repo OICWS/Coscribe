@@ -1,6 +1,0 @@
-read_pptx
-bound to the model
-READ | documents
-parameters: path:string, slide?:integer|null
-parameter schema: 162 chars, sha256 54aa554c70
-description: 505 chars, sha256 6b4ee562f7

@@ -18,7 +18,7 @@ def build_design_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         layouts, and the pictures the master and layouts draw (a logo, say),
         each with the `file` save_design_system takes as an asset. Use it to
         build a design system from a template: read this, look at a few slides
-        with `render_pptx_preview`, then save the system with
+        with `PreviewSlides`, then save the system with
         `save_design_system`. It reads the master only; colors or fonts a
         slide sets by hand are not listed.
 
@@ -27,4 +27,4 @@ def build_design_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """
         return toolkit.read_pptx_design(path=path)
 
-    return {"read_pptx_design": read_pptx_design}
+    return {"ReadPresentationDesign": read_pptx_design}

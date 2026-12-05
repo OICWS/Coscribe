@@ -138,7 +138,7 @@ def test_load_pptx_templates_auto_creates_a_missing_directory(tmp_path: Path) ->
 def test_load_pptx_templates_is_separate_from_the_bundled_set(tmp_path: Path) -> None:
     """A custom templates directory never surfaces coscribe's own bundled
     templates and vice versa -- two genuinely separate sources, merged
-    only by presentations.py's fill_pptx_template, not conflated here."""
+    only by presentations.py's FillTemplate, not conflated here."""
     root = tmp_path / "custom_templates"
     _write_manifest(
         root / "acme", id="acme", name="Acme", description="x", accent="112233",
@@ -213,7 +213,7 @@ def test_format_template_listing_tags_aspect_ratio() -> None:
 
 def test_every_bundled_template_has_no_geometric_text_overlaps_or_missing_visuals() -> None:
     """Structural QA for every real, shipped template -- runs the exact
-    same geometry-only/color checks write_pptx runs on a model-generated
+    same geometry-only/color checks WritePresentation runs on a model-generated
     deck (no LibreOffice needed, so this runs everywhere, unlike the
     overflow check). scripts/build_pptx_templates.py deliberately
     positions each template's decorative shapes to never overlap a
@@ -244,12 +244,12 @@ def test_fill_pptx_template_round_trips_through_every_real_bundled_template(
     tmp_path: Path,
 ) -> None:
     """Behavioral proof that each real, shipped template (not a synthetic
-    fixture -- see the other fill_pptx_template tests in
+    fixture -- see the other FillTemplate tests in
     test_presentations_tool.py for those) actually works through the real
     tool end to end: title/body content round-trips back out via
-    read_pptx for every template currently bundled, one call per
+    ReadPresentation for every template currently bundled, one call per
     template.id, each with exactly as many '---'-separated chunks as
-    that template's own slide_count (fill_pptx_template's own fixed-
+    that template's own slide_count (FillTemplate's own fixed-
     count constraint, see its docstring)."""
     from coscribe.tools.presentations import PresentationToolkit
 

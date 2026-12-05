@@ -17,7 +17,7 @@ system that the rest of its codebase is built around. `formula.py`/
 `inline_formula.py` (ppt-master's own callers of this compiler) were
 deliberately *not* vendored -- they import `drawingml.context`/
 `drawingml.utils`, i.e. they are workspace-coupled; coscribe's own
-`tools/presentations.py` (`add_pptx_formula`) does that gluing itself,
+`tools/presentations.py` (`AddFormula`) does that gluing itself,
 using its own existing python-pptx shape/run conventions instead.
 
 The same five files also ship upstream in the SVG emitter's `native_objects/`, which

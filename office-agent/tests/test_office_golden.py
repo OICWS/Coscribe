@@ -35,14 +35,14 @@ def _tools(root: Path) -> dict[str, Callable[..., object]]:
 
 
 def _bullets(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# Quarterly review\n- Revenue up 12%\n- **Two** new markets\n- *Hiring* on track",
     )
 
 
 def _table(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# Results\n| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 10 | 12 |\n"
         "| South | 8 | 9 |",
@@ -50,7 +50,7 @@ def _table(tools: dict[str, Callable[..., object]]) -> None:
 
 
 def _two_column(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="layout: two-column\n# Before vs after\n- Manual tracking\n- No alerts\n>>>\n"
         "- Live dashboards\n- Proactive alerts",
@@ -58,16 +58,18 @@ def _two_column(tools: dict[str, Callable[..., object]]) -> None:
 
 
 def _transition_and_animation(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](path="deck.pptx", content="# Intro\n- one\n- two\n\n---\n# Next\n- three")
-    tools["set_pptx_transition"](path="deck.pptx", slide=1, transition="fade", duration=0.8)
-    tools["add_pptx_animation"](path="deck.pptx", slide=2, shape_index=0, animation="fade")
+    tools["WritePresentation"](
+        path="deck.pptx", content="# Intro\n- one\n- two\n\n---\n# Next\n- three"
+    )
+    tools["SetTransition"](path="deck.pptx", slide=1, transition="fade", duration=0.8)
+    tools["AddAnimation"](path="deck.pptx", slide=2, shape_index=0, animation="fade")
 
 
 def _theme(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx", content="# Dark deck\n- body text", theme="bg=111827,text=F8FAFC"
     )
-    tools["edit_pptx_theme_colors"](path="deck.pptx", colors="accent1=0F6B5C,accent2=C2410C")
+    tools["EditThemeColors"](path="deck.pptx", colors="accent1=0F6B5C,accent2=C2410C")
 
 
 # Committed files, not written by Pillow at test time: a PNG's bytes depend on the encoder and
@@ -84,17 +86,17 @@ def _wav(name: str) -> None:
 
 
 def _image(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](path="deck.pptx", content="# Our logo\n- placed top right")
+    tools["WritePresentation"](path="deck.pptx", content="# Our logo\n- placed top right")
     _png("logo.png")
-    tools["add_pptx_image"](
+    tools["AddSlideImage"](
         path="deck.pptx", slide=1, image_path="logo.png", left=8.0, top=0.5, width=2.0
     )
 
 
 def _chart(chart_type: str, data: str) -> Callable[[dict[str, Callable[..., object]]], None]:
     def build(tools: dict[str, Callable[..., object]]) -> None:
-        tools["write_pptx"](path="deck.pptx", content=f"# A {chart_type} chart\n- see below")
-        tools["add_pptx_chart"](
+        tools["WritePresentation"](path="deck.pptx", content=f"# A {chart_type} chart\n- see below")
+        tools["AddSlideChart"](
             path="deck.pptx", slide=1, chart_type=chart_type, data=data, title="Results"
         )
 
@@ -110,7 +112,7 @@ _SHARES = "| Region | Share |\n| --- | --- |\n| North | 60 |\n| South | 40 |"
 
 
 def _icon_list(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="layout: icon-list FF0000\n# Feature highlights\n- [*] Real-time tracking\n"
         "- Mobile app control\n- [!] Alerts",
@@ -118,7 +120,7 @@ def _icon_list(tools: dict[str, Callable[..., object]]) -> None:
 
 
 def _stat_callout(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="layout: stat-callout 028090\n# Q4 highlights\n| Stat | Label |\n| --- | --- |\n"
         "| 3x | Revenue growth |\n| 12 | New markets |\n| 98% | Retention |",
@@ -135,22 +137,22 @@ def _svg(tools: dict[str, Callable[..., object]]) -> None:
         '<text x="220" y="260" font-size="36" fill="#FFFFFF">Real-time tracking</text>'
         "</svg>"
     )
-    tools["write_pptx"](path="deck.pptx", content=f"layout: svg\n{svg}\n")
+    tools["WritePresentation"](path="deck.pptx", content=f"layout: svg\n{svg}\n")
 
 
 def _icon(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](path="deck.pptx", content="# With an icon\n- a star, top right")
-    tools["add_pptx_icon"](
+    tools["WritePresentation"](path="deck.pptx", content="# With an icon\n- a star, top right")
+    tools["AddIcon"](
         path="deck.pptx", slide=1, icon_name="star", left_in=8.0, top_in=0.5, color="F59E0B"
     )
 
 
 def _shapes(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](path="deck.pptx", content="# Process\n- three steps")
+    tools["WritePresentation"](path="deck.pptx", content="# Process\n- three steps")
     for index, (shape_type, fill) in enumerate(
         (("RECTANGLE", "1D4ED8"), ("ROUNDED_RECTANGLE", "059669"), ("OVAL", "DC2626"))
     ):
-        tools["add_pptx_shape"](
+        tools["AddShape"](
             path="deck.pptx",
             slide=1,
             shape_type=shape_type,
@@ -165,34 +167,30 @@ def _shapes(tools: dict[str, Callable[..., object]]) -> None:
 
 
 def _picture_index(tools: dict[str, Callable[..., object]]) -> int:
-    shapes = tools["list_pptx_shapes"](path="deck.pptx", slide=1)["shapes"]  # type: ignore[index]
+    shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]  # type: ignore[index]
     return next(shape["index"] for shape in shapes if shape["is_picture"])
 
 
 def _image_cropped_and_replaced(tools: dict[str, Callable[..., object]]) -> None:
     _image(tools)
     index = _picture_index(tools)
-    tools["crop_pptx_image"](
-        path="deck.pptx", slide=1, shape_index=index, crop_left=0.1, crop_right=0.2
-    )
+    tools["CropImage"](path="deck.pptx", slide=1, shape_index=index, crop_left=0.1, crop_right=0.2)
     _png("logo2.png")
-    tools["replace_pptx_image"](
-        path="deck.pptx", slide=1, shape_index=index, image_path="logo2.png"
-    )
+    tools["ReplaceImage"](path="deck.pptx", slide=1, shape_index=index, image_path="logo2.png")
 
 
 def _image_effects(tools: dict[str, Callable[..., object]]) -> None:
     _image(tools)
     index = _picture_index(tools)
     for effect in ("soft_edge", "shadow", "glow"):
-        tools["add_pptx_shape_effect"](path="deck.pptx", slide=1, shape_index=index, effect=effect)
+        tools["AddShapeEffect"](path="deck.pptx", slide=1, shape_index=index, effect=effect)
 
 
 def _background_image(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](path="deck.pptx", content="# Over a photo\n- with a scrim")
+    tools["WritePresentation"](path="deck.pptx", content="# Over a photo\n- with a scrim")
     _png("photo.png")
-    tools["set_pptx_background_image"](path="deck.pptx", slide=1, image_path="photo.png")
-    tools["add_pptx_scrim"](path="deck.pptx", slide=1, opacity=0.4, color="000000")
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="photo.png")
+    tools["AddTextBackdrop"](path="deck.pptx", slide=1, opacity=0.4, color="000000")
 
 
 def _template_tools(root: Path) -> dict[str, Callable[..., object]]:
@@ -212,7 +210,7 @@ def _template_tools(root: Path) -> dict[str, Callable[..., object]]:
         tool.__name__: tool  # type: ignore[attr-defined]
         for tool in build_presentation_tools(root, custom_templates_dir=root / "_templates")
     }
-    tools["extract_pptx_template"](
+    tools["ExtractTemplate"](
         source_path="reference.pptx", template_id="fixed", name="Fixed", description="a fixture"
     )
     return tools
@@ -221,7 +219,7 @@ def _template_tools(root: Path) -> dict[str, Callable[..., object]]:
 def _template_fill(content: str) -> Callable[[dict[str, Callable[..., object]]], None]:
     def build(_: dict[str, Callable[..., object]]) -> None:
         tools = _template_tools(Path.cwd())
-        tools["fill_pptx_template"](path="deck.pptx", template_id="fixed", content=content)
+        tools["FillTemplate"](path="deck.pptx", template_id="fixed", content=content)
 
     return build
 
@@ -237,19 +235,19 @@ _FILL_FIXED_ONLY = "# Annual review\nA year of growth\n---\n# Thanks"
 
 
 def _write_with_template_path(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="template.pptx",
         content="# Old\n- old bullet",
         theme="bg=111827,text=F8FAFC",
     )
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx", content="# New title\n- new bullet", template_path="template.pptx"
     )
 
 
 def _smartart_text_edit(tools: dict[str, Callable[..., object]]) -> None:
     write_smartart_fixture(Path("deck.pptx"))
-    tools["edit_pptx_xml"](
+    tools["EditSlideXml"](
         path="deck.pptx",
         slide=1,
         shape_index=0,
@@ -261,7 +259,7 @@ def _smartart_text_edit(tools: dict[str, Callable[..., object]]) -> None:
 def _smartart_shape_attributes(tools: dict[str, Callable[..., object]]) -> None:
     # The same escape hatch on the graphicFrame itself (part="shape"), schema-validated.
     write_smartart_fixture(Path("deck.pptx"))
-    tools["edit_pptx_xml"](
+    tools["EditSlideXml"](
         path="deck.pptx",
         slide=1,
         shape_index=0,
@@ -278,16 +276,16 @@ _CJK_FILL = "# 年度回顾\n增长的一年\n---\n# 亮点\n- 收入增长\n---
 
 
 def _cjk_bullets(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](path="deck.pptx", content=_CJK_CONTENT)
+    tools["WritePresentation"](path="deck.pptx", content=_CJK_CONTENT)
 
 
 def _cjk_table_and_chart(tools: dict[str, Callable[..., object]]) -> None:
-    tools["write_pptx"](
+    tools["WritePresentation"](
         path="deck.pptx",
         content="# 区域业绩\n| 区域 | 第一季度 | 第二季度 |\n| --- | --- | --- |\n"
         "| 华北 | 10 | 12 |\n| 华南 | 8 | 9 |",
     )
-    tools["add_pptx_chart"](
+    tools["AddSlideChart"](
         path="deck.pptx",
         slide=1,
         chart_type="bar",
@@ -298,19 +296,19 @@ def _cjk_table_and_chart(tools: dict[str, Callable[..., object]]) -> None:
 
 def _audio_deck(**options: object) -> Callable[[dict[str, Callable[..., object]]], None]:
     def build(tools: dict[str, Callable[..., object]]) -> None:
-        tools["write_pptx"](path="deck.pptx", content="# Narrated\n- first\n- second")
+        tools["WritePresentation"](path="deck.pptx", content="# Narrated\n- first\n- second")
         _wav("narration.wav")
-        tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav", **options)
+        tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", **options)
 
     return build
 
 
 def _audio_after_animation(tools: dict[str, Callable[..., object]]) -> None:
     # The audio shares the slide's existing timing tree instead of making a second one.
-    tools["write_pptx"](path="deck.pptx", content="# Narrated\n- first\n- second")
-    tools["add_pptx_animation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
+    tools["WritePresentation"](path="deck.pptx", content="# Narrated\n- first\n- second")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade")
     _wav("narration.wav")
-    tools["add_pptx_audio"](path="deck.pptx", slide=1, audio_path="narration.wav", hidden=True)
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", hidden=True)
 
 
 DECKS: dict[str, Callable[[dict[str, Callable[..., object]]], None]] = {
@@ -364,7 +362,7 @@ def _no_libreoffice(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # The slide master, layouts and theme are the same in nearly every deck; stored once, they
-# would otherwise be most of every golden. There are two masters: the 16:9 one `write_pptx`
+# would otherwise be most of every golden. There are two masters: the 16:9 one `WritePresentation`
 # makes, and python-pptx's stock 4:3 one (SmartArt and template decks). A deck whose copy
 # differs from both (the theme deck) still shows its own full text, so theme code stays covered.
 SHARED_GOLDEN = GOLDEN_DIR / "_shared.txt"

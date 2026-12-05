@@ -22,7 +22,7 @@ from .template import describe
 # A reviewer round sends every slide image to a vision model: on a deck the build has checked, it
 # cost about as much time as all the rest of the checking together.
 _AFTER_A_CLEAN_BUILD = (
-    "render_pptx_preview once and change only what is clearly wrong; this deck needs no "
+    "PreviewSlides once and change only what is clearly wrong; this deck needs no "
     "review_work, the build has checked every page"
 )
 _REBUILD_CONFLICT = (
@@ -31,6 +31,12 @@ _REBUILD_CONFLICT = (
     "Do not build a temporary deck and move or copy it over the original. "
     "Create a separate version only if the user requests one."
 )
+
+
+def _as_tool(func: Callable[..., Any]) -> Callable[..., Any]:
+    return tool_metadata(
+        func, name="BuildPresentation", risk_category="WRITE_LOCAL", category="documents"
+    )
 
 
 def build_engine_tools(
@@ -66,7 +72,7 @@ def build_engine_tools(
           fonts, HTML entities (write characters; escape & < > as &amp; &lt; &gt;).
         - Colours as #RRGGBB; transparency with fill-opacity, stroke-opacity or opacity.
         - The page's title is one <text id="title">: it becomes the slide title (outline view,
-          accessibility, edit_pptx_text).
+          accessibility, EditSlideText).
         - Text never wraps: one <text> per paragraph, each further line a
           <tspan x="(same x)" dy="(line height)">; a styled word is a <tspan> without x/dy.
         - A <g id="..."> per logical unit (card, chart, list item), and an id on a figure the
@@ -131,7 +137,7 @@ def build_engine_tools(
         clean = report.ok and not report.warning_count()
         return {**result, "next": _AFTER_A_CLEAN_BUILD} if clean else result
 
-    return [tool_metadata(build_pptx_from_pages, risk_category="WRITE_LOCAL", category="documents")]
+    return [_as_tool(build_pptx_from_pages)]
 
 
 def _refuse_pages_away_from(out: Path, folder: Path, scope: WorkspaceScope, pages_dir: str) -> None:

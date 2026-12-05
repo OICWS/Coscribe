@@ -7,12 +7,12 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- list_pptx_icons / add_pptx_icon (Tier 1 #3: bundled Lucide icons) ---
+# --- ListIcons / AddIcon (Tier 1 #3: bundled Lucide icons) ---
 
 
 def test_list_pptx_icons_returns_a_sorted_nonempty_list_of_known_names(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    names = tools["list_pptx_icons"]()
+    names = tools["ListIcons"]()
     assert names == sorted(names)
     assert len(names) > 30
     assert "check" in names
@@ -24,9 +24,9 @@ def test_add_pptx_icon_inserts_a_square_picture_at_the_given_position(tmp_path: 
     from pptx.util import Inches
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
-    result = tools["add_pptx_icon"](
+    result = tools["AddIcon"](
         path="deck.pptx",
         slide=1,
         icon_name="check",
@@ -53,8 +53,8 @@ def test_add_pptx_icon_recolors_to_the_requested_color(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check", color="38BDF8")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check", color="38BDF8")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon = list(prs.slides[0].shapes)[-1]
@@ -83,8 +83,8 @@ def test_add_pptx_icon_default_color_is_applied_when_omitted(tmp_path: Path) -> 
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon = list(prs.slides[0].shapes)[-1]
@@ -95,28 +95,28 @@ def test_add_pptx_icon_default_color_is_applied_when_omitted(tmp_path: Path) -> 
 
 def test_add_pptx_icon_rejects_unknown_icon_name(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
     with pytest.raises(ValueError, match="Unknown icon"):
-        tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="not-a-real-icon")
+        tools["AddIcon"](path="deck.pptx", slide=1, icon_name="not-a-real-icon")
 
 
 def test_add_pptx_icon_rejects_bad_color(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
     with pytest.raises(ValueError, match="6-hex-digit color"):
-        tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check", color="#38BDF8")
+        tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check", color="#38BDF8")
 
 
 def test_add_pptx_icon_rejects_out_of_range_slide(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
     with pytest.raises(ValueError, match="out of range"):
-        tools["add_pptx_icon"](path="deck.pptx", slide=2, icon_name="check")
+        tools["AddIcon"](path="deck.pptx", slide=2, icon_name="check")
 
 
 def _solid_opaque_pixel(img: Any) -> tuple[int, int, int, int]:
     """First solidly-opaque pixel (avoid anti-aliased edges), matching
-    the same avoid-edge-pixels pattern add_pptx_icon's own recolor test
+    the same avoid-edge-pixels pattern AddIcon's own recolor test
     already uses."""
     bbox = img.getbbox()
     assert bbox is not None
@@ -135,10 +135,10 @@ def test_recolor_pptx_icon_changes_pixel_color_in_place(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check", color="1F2937")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check", color="1F2937")
 
-    result = tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=2, color="c2410c")
+    result = tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=2, color="c2410c")
     assert result == {
         "path": "deck.pptx",
         "slide": 1,
@@ -158,8 +158,8 @@ def test_recolor_pptx_icon_position_and_size_are_untouched(tmp_path: Path) -> No
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](
         path="deck.pptx", slide=1, icon_name="check", left_in=2.0, top_in=3.0, size_in=1.5
     )
     before = Presentation(str(tmp_path / "deck.pptx"))
@@ -167,7 +167,7 @@ def test_recolor_pptx_icon_position_and_size_are_untouched(tmp_path: Path) -> No
     left, top = icon_before.left, icon_before.top
     width, height = icon_before.width, icon_before.height
 
-    tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=2, color="C2410C")
+    tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=2, color="C2410C")
 
     after = Presentation(str(tmp_path / "deck.pptx"))
     icon_after = list(after.slides[0].shapes)[2]
@@ -186,10 +186,10 @@ def test_recolor_pptx_icon_works_on_an_already_recolored_icon(tmp_path: Path) ->
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check", color="1F2937")
-    tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=2, color="C2410C")
-    tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=2, color="0F6B5C")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check", color="1F2937")
+    tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=2, color="C2410C")
+    tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=2, color="0F6B5C")
 
     prs = Presentation(str(tmp_path / "deck.pptx"))
     icon = list(prs.slides[0].shapes)[2]
@@ -203,9 +203,9 @@ def test_recolor_pptx_icon_survives_round_trip(tmp_path: Path) -> None:
     from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check")
-    tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=2, color="C2410C")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check")
+    tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=2, color="C2410C")
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -224,33 +224,33 @@ def test_recolor_pptx_icon_survives_round_trip(tmp_path: Path) -> None:
 
 def test_recolor_pptx_icon_rejects_non_picture_shape(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     with pytest.raises(ValueError, match="isn't a picture"):
-        tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=1, color="C2410C")
+        tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=1, color="C2410C")
 
 
 def test_recolor_pptx_icon_rejects_bad_color(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
-    tools["add_pptx_icon"](path="deck.pptx", slide=1, icon_name="check")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["AddIcon"](path="deck.pptx", slide=1, icon_name="check")
 
     with pytest.raises(ValueError, match="6-hex-digit color"):
-        tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=2, color="#C2410C")
+        tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=2, color="#C2410C")
 
 
 def test_recolor_pptx_icon_rejects_out_of_range_shape_index(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["write_pptx"](path="deck.pptx", content="# Title\n- bullet\n")
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- bullet\n")
 
     with pytest.raises(ValueError, match="out of range"):
-        tools["recolor_pptx_icon"](path="deck.pptx", slide=1, shape_index=99, color="C2410C")
+        tools["RecolorIcon"](path="deck.pptx", slide=1, shape_index=99, color="C2410C")
 
 
 def test_recolor_pptx_icon_is_medium_risk_and_requires_approval(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["recolor_pptx_icon"])
+    metadata = get_tool_metadata(tools["RecolorIcon"])
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True

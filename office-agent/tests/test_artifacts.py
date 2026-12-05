@@ -14,7 +14,7 @@ from coscribe.runtime import ToolMetadata
 from coscribe.tools import WorkspaceScope
 
 _CATALOG = {
-    "read_pptx": ToolMetadata("READ"),
+    "ReadPresentation": ToolMetadata("READ"),
     "edit_pptx": ToolMetadata("WRITE_LOCAL"),
     "WriteDocument": ToolMetadata("WRITE_LOCAL"),
 }
@@ -76,16 +76,16 @@ def test_a_deck_is_an_artifact_only_when_the_conversation_made_it(tmp_path: Path
     scope = WorkspaceScope(tmp_path)
     script = {"script": "...", "description": "rewrite"}
     messages = _calls(
-        ("read_pptx", {"path": "brought.pptx"}, "ok"),
+        ("ReadPresentation", {"path": "brought.pptx"}, "ok"),
         (
             "run_python_script",
             script,
             {"exit_code": 0, "files_written": ["brought.pptx", "made.pptx"]},
         ),
-        ("read_pptx", {"path": "template.pptx"}, "ok"),
-        ("read_pptx", {"path": "edited.pptx"}, "ok"),
+        ("ReadPresentation", {"path": "template.pptx"}, "ok"),
+        ("ReadPresentation", {"path": "edited.pptx"}, "ok"),
         ("edit_pptx", {"path": "edited.pptx"}, {"lines_removed": 2}),
-        ("read_pptx", {"path": "report.docx"}, "ok"),
+        ("ReadPresentation", {"path": "report.docx"}, "ok"),
         ("WriteDocument", {"path": "report.docx"}, {"lines_removed": 5}),
     )
 

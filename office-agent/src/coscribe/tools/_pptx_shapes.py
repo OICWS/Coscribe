@@ -40,7 +40,7 @@ def find_shape(slide: Any, slide_number: int, ref: ShapeRef) -> Any:
             if not 0 <= int(step) < len(members):
                 raise ValueError(
                     f"shape_index {text!r} out of range: slide {slide_number} has "
-                    f"{len(members)} shape(s) at that level -- call list_pptx_shapes first."
+                    f"{len(members)} shape(s) at that level -- call ListShapes first."
                 )
             shape = members[int(step)]
             shapes = shape.shapes if _is_group(shape) else None
@@ -50,7 +50,7 @@ def find_shape(slide: Any, slide_number: int, ref: ShapeRef) -> Any:
         return named[0][1]
     if not named:
         raise ValueError(
-            f"No shape named {text!r} on slide {slide_number} -- call list_pptx_shapes for "
+            f"No shape named {text!r} on slide {slide_number} -- call ListShapes for "
             f"the names and paths."
         )
     paths = ", ".join(path for path, _ in named)
@@ -63,7 +63,7 @@ def find_shape(slide: Any, slide_number: int, ref: ShapeRef) -> Any:
 def describe_members(
     group: Any, path: str, describe: Callable[[int, Any], dict[str, object]]
 ) -> list[dict[str, object]]:
-    """`list_pptx_shapes`' entries for a group's members, by path, placed on the slide."""
+    """`ListShapes`' entries for a group's members, by path, placed on the slide."""
     members = []
     for index, shape in enumerate(group.shapes):
         info = describe(index, shape)

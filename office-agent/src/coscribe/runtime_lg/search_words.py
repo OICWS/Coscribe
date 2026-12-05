@@ -1,6 +1,6 @@
 """The words `search_tools` matches on: a query's tokens, plus the words tool names use for them.
 
-Tool names are literal (`write_pptx`, `run_node_script`), and a model asks in its own words
+Tool names are literal (`WritePresentation`, `run_node_script`), and a model asks in its own words
 ("powerpoint", "spreadsheet", "javascript", "幻灯片"). Measured on the real catalog with 52 such
 queries, matching the query's words alone found the tool for 32; the misses returned nothing, and
 the model then concluded the thing could not be done. The table is small on purpose: it holds
@@ -19,10 +19,10 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 # A word a model asks with, and the words the catalog's names use for it.
 _SAME_AS: dict[str, tuple[str, ...]] = {
-    "powerpoint": ("pptx",),
-    "ppt": ("pptx",),
+    "powerpoint": ("pptx", "presentation"),
+    "ppt": ("pptx", "presentation"),
     "presentation": ("pptx",),
-    "deck": ("pptx",),
+    "deck": ("pptx", "presentation"),
     "slide": ("pptx",),
     "excel": ("xlsx",),
     "spreadsheet": ("xlsx",),
@@ -32,10 +32,12 @@ _SAME_AS: dict[str, tuple[str, ...]] = {
     "document": ("docx",),
     "picture": ("image",),
     "photo": ("image",),
+    "stock": ("licensed",),
     "javascript": ("node",),
     "js": ("node",),
     "code": ("script",),
     "execute": ("run",),
+    "make": ("write",),
     "shell": ("command",),
     "terminal": ("command",),
     "reminder": ("wake", "sleep"),

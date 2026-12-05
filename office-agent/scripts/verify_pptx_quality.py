@@ -9,7 +9,7 @@ established) so the run completes unattended.
 
 What this actually caught, live: with the skill and coordinator
 instructions as they were before this script's own first run, the model
-never called load_skill("pptx") at all and went straight to write_pptx --
+never called load_skill("pptx") at all and went straight to WritePresentation --
 producing exactly the reported bare-template look for 3 of 4 slides (only
 the one slide getting a background image looked designed). Fixed by
 coordinator.py's INSTRUCTIONS now explicitly telling the model to

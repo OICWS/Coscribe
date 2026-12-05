@@ -155,7 +155,7 @@ class Recorder:
                 self.tool_seconds[name] += round(time.monotonic() - self._started[name].pop(0), 1)
             if data.get("is_error"):
                 self.tool_errors.append(f"{data['tool_name']}: {str(data.get('result'))[:300]}")
-            elif name == "build_pptx_from_pages":
+            elif name == "BuildPresentation":
                 self.builds.append(_build_findings(data.get("result")))
         elif kind == "question_required":
             self.questions += 1

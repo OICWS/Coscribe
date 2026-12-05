@@ -19,7 +19,7 @@ describe("touchedFiles", () => {
 
   it("does not count a call that only looks at a file, and counts what a script wrote", () => {
     const calls = [
-      call("list_pptx_shapes", "deck.pptx"),
+      call("ListShapes", "deck.pptx"),
       call("inspect_docx", "a.docx"),
       call("Read", "notes.md"),
       call("FileInfo", "deck.pptx"),

@@ -46,7 +46,7 @@ def test_a_probe_on_a_built_in_tool_has_that_tools_risk_and_category() -> None:
     [
         ("read_web_page", "READ", "web", "ungated"),
         ("Write", "WRITE_LOCAL", "filesystem", "auto_mode_edit"),
-        ("edit_pptx_text", "WRITE_LOCAL", "documents", "auto_mode_edit"),
+        ("EditSlideText", "WRITE_LOCAL", "documents", "auto_mode_edit"),
         ("DeleteFile", "WRITE_LOCAL", "filesystem", "reviewer"),
         ("MoveFile", "WRITE_LOCAL", "filesystem", "reviewer"),
         ("send_to_conversation", "WRITE_LOCAL", "conversations", "reviewer"),

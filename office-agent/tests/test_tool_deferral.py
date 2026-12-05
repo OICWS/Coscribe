@@ -157,7 +157,7 @@ def test_search_tools_caps_at_max_results() -> None:
 def test_search_tools_leaves_out_weak_matches() -> None:
     tools = [
         _FakeTool("run_python_script", "Run a Python script."),
-        _FakeTool("add_pptx_hyperlink", "Link text on a slide to a script or page. " * 5),
+        _FakeTool("AddLink", "Link text on a slide to a script or page. " * 5),
     ]
     search_tools = build_search_tools_tool(tools)
     names = [entry["name"] for entry in json.loads(search_tools("run python script"))]
@@ -665,7 +665,9 @@ async def test_deepseek_binds_every_built_in_tool_from_the_first_request(
     uncached -- 22-56% of a long task's cost."""
     tools = await _first_request_tools(tmp_path, monkeypatch, "deepseek:deepseek-flash", [])
 
-    assert {"write_pptx", "add_pptx_chart", "run_python_script", "WriteDocument"} <= set(tools)
+    assert {"WritePresentation", "AddSlideChart", "run_python_script", "WriteDocument"} <= set(
+        tools
+    )
     assert SEARCH_TOOLS_NAME not in tools
 
 
@@ -676,7 +678,7 @@ async def test_deepseek_still_defers_connector_tools(
         tmp_path, monkeypatch, "deepseek:deepseek-flash", [_connector_tool]
     )
 
-    assert "write_pptx" in tools and SEARCH_TOOLS_NAME in tools
+    assert "WritePresentation" in tools and SEARCH_TOOLS_NAME in tools
     assert "_connector_tool" not in tools
 
 
@@ -685,4 +687,4 @@ async def test_other_providers_keep_deferring_built_in_tools(
 ) -> None:
     tools = await _first_request_tools(tmp_path, monkeypatch, "anthropic:claude-opus-5-5", [])
 
-    assert "write_pptx" not in tools and SEARCH_TOOLS_NAME in tools
+    assert "WritePresentation" not in tools and SEARCH_TOOLS_NAME in tools

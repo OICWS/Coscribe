@@ -1,4 +1,4 @@
-"""How `list_pptx_shapes` describes one shape: its kind, geometry, fill, text and links."""
+"""How `ListShapes` describes one shape: its kind, geometry, fill, text and links."""
 
 from __future__ import annotations
 
@@ -23,13 +23,13 @@ def _describe_fill_color(color: Any) -> str | None:
 def _describe_shape_fill(shape: Any) -> str | dict[str, object] | None:
     """A shape's fill: a solid fill's color as `"#RRGGBB"` (literal) or
     `"theme:ACCENT_1"` (a `theme_color` reference); a gradient fill (see
-    `edit_pptx_shape`'s `fill_color_2`) as `{"type": "gradient", "colors":
+    `EditShape`'s `fill_color_2`) as `{"type": "gradient", "colors":
     [...], "angle": <degrees or None>}`, one entry in `colors` per stop,
     in gradient order -- lets a model confirm what it just set via
-    `list_pptx_shapes` the same way it can for a solid color. `None` when
+    `ListShapes` the same way it can for a solid color. `None` when
     the shape has no fill concept at all (a table/chart `GraphicFrame`,
     which has no `.fill` attribute), no fill set, or a picture/pattern
-    fill (out of scope -- `list_pptx_shapes` only needs enough to target
+    fill (out of scope -- `ListShapes` only needs enough to target
     or verify a plain accent-colored/gradient shape, not describe every
     fill type OOXML supports)."""
     from pptx.enum.dml import MSO_FILL
@@ -52,7 +52,7 @@ def _describe_shape_fill(shape: Any) -> str | dict[str, object] | None:
             # `fill.gradient()`'s <a:lin> element has no `ang` attribute
             # at all (angle "inherited"), and gradient_angle's own getter
             # does `360.0 - None` in that case instead of treating it the
-            # same as no <a:lin> at all. edit_pptx_shape works around this
+            # same as no <a:lin> at all. EditShape works around this
             # by always setting an explicit angle after calling
             # `.gradient()` (see below), but a gradient from an externally
             # -authored file could still hit this, so this is defensive
@@ -69,14 +69,14 @@ def _describe_shape_fill(shape: Any) -> str | dict[str, object] | None:
 
 
 def describe_shape(index: int | str, shape: Any) -> dict[str, object]:
-    """One `list_pptx_shapes` entry -- enough for a text-only model to
-    pick a target (`shape_index`) for `edit_pptx_shape`/`replace_pptx_image`/
+    """One `ListShapes` entry -- enough for a text-only model to
+    pick a target (`shape_index`) for `EditShape`/`ReplaceImage`/
     the table-cell-editing tools without guessing: type, a short text
-    preview, position/size in inches (matching `edit_pptx_shape`'s own
+    preview, position/size in inches (matching `EditShape`'s own
     `*_in` parameters), rotation, fill color if it's a plain solid fill,
-    whole-shape hyperlink address (matching `add_pptx_hyperlink`'s own
+    whole-shape hyperlink address (matching `AddLink`'s own
     whole-shape mode) if one is set -- `"#slide-N"` for an internal slide
-    jump, same syntax `add_pptx_hyperlink`'s own `url` accepts, not the
+    jump, same syntax `AddLink`'s own `url` accepts, not the
     raw internal relationship target -- and whether it's real SmartArt
     (`is_smartart`) -- if so, `smartart_text` lists every node's own
     text, since neither python-pptx nor this tool can generate or edit
@@ -99,9 +99,9 @@ def describe_shape(index: int | str, shape: Any) -> dict[str, object]:
         jump_target = None
     if jump_target is not None:
         slides = shape.part.package.presentation_part.presentation.slides
-        # The same "#slide-N" syntax add_pptx_hyperlink's own `url`
+        # The same "#slide-N" syntax AddLink's own `url`
         # accepts -- reading this field back and feeding it straight into
-        # another add_pptx_hyperlink call must round-trip, not show the
+        # another AddLink call must round-trip, not show the
         # raw internal relationship target (e.g. "slide2.xml", which
         # isn't even guaranteed to match display order after slides are
         # reordered/duplicated).
