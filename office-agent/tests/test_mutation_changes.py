@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -115,3 +116,49 @@ def test_mutmut_runs_its_tests_in_the_same_order_every_time(
     env = seen["env"]
     assert isinstance(env, dict) and env["PYTHONHASHSEED"] == "0"
     assert env["PATH"] == mutation.os.environ["PATH"]
+
+
+def test_the_tests_picked_are_the_nearest_ring_that_has_one(mutation: ModuleType) -> None:
+    # A tool module imported only by its toolkit: the toolkit's tests, not every test that
+    # reaches the toolkit through the app.
+    class Scope:
+        PREFIX = "office-agent/"
+        ALWAYS = ("tests/test_ratchet.py",)
+        DOCS_TESTS = ()
+
+        @staticmethod
+        def module_of(path: str) -> str:
+            return path.removeprefix("office-agent/").removesuffix(".py").replace("/", ".")
+
+    class Graph:
+        imports = {
+            "coscribe.tools.files": {"coscribe.tools._search"},
+            "coscribe.web.app": {"coscribe.tools.files"},
+            "tests.test_files": {"coscribe.tools.files", "conftest:coscribe.tools._search"},
+            "tests.test_app": {"coscribe.web.app"},
+            "tests.test_ratchet": {"coscribe.tools._search"},
+        }
+        files = {name: "office-agent/" + name.replace(".", "/") + ".py" for name in imports}
+
+    picked = mutation._own_tests(Graph, Scope, "office-agent/coscribe/tools/_search.py")
+    assert picked == ["tests/test_files.py"]
+
+
+def test_a_mutmut_run_past_its_budget_is_stopped_with_its_workers(
+    mutation: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = tmp_path / "slow.py"
+    script.write_text(
+        "import os, time\nif os.fork() == 0:\n    time.sleep(60)\ntime.sleep(60)\n",
+        encoding="utf-8",
+    )
+    real_popen = mutation.subprocess.Popen
+
+    def popen(command: list[str], **kwargs: object) -> object:
+        return real_popen([sys.executable, str(script)], **kwargs)
+
+    monkeypatch.setattr(mutation.subprocess, "Popen", popen)
+    started = time.monotonic()
+    result = mutation._mutmut(tmp_path, "run", timeout=0.5)
+    # The forked worker holds the output pipe: had it lived, this would wait for its sleep.
+    assert result.returncode is None and time.monotonic() - started < 30
