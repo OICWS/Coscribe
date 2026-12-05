@@ -17,6 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ...conversation import ChatFiles
 from ...tools import (
     PresentationToolkit,
     WorkspaceScope,
@@ -157,6 +158,8 @@ def router(state: AppState) -> APIRouter:
                 {"error": f"Couldn't save it in {scope.root}: the folder can't be written."},
                 status_code=409,
             )
+        if thread_id and (record := ChatFiles.record(settings.state_dir, thread_id)):
+            record.uploaded(path)
         return JSONResponse({"path": scope.relative(path), "bytes_written": len(content)})
 
     def _attachment_pdf(path: str, thread_id: str) -> Path | JSONResponse:

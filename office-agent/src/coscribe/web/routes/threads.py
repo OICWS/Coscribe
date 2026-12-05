@@ -8,7 +8,7 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ...conversation import (
     OPENABLE_EXTENSIONS,
+    ChatFiles,
     eval_candidate,
     failed_turns,
     find_turn,
@@ -274,19 +275,37 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
     checkpointer_holder = state.checkpointer_holder
     _delete_thread_data = state.delete_thread_data
     adoption = ArtifactAdoption(settings, state.thread_files, state.sessions, checkpointer_holder)
+    chat_files = ChatFiles(
+        settings.state_dir,
+        adoption.registry,
+        state.thread_files.workspace_scope,
+        state.sessions,
+        checkpointer_holder,
+    )
+
+    async def own_files(thread_id: str) -> JSONResponse:
+        """What deleting the conversation with `files=trash` would move to the Recycle Bin."""
+        return JSONResponse({"files": await chat_files.of(thread_id)})
+
+    router.add_api_route("/api/threads/{thread_id}/own-files", own_files, methods=["GET"])
 
     @router.delete("/api/threads/{thread_id}")
-    async def delete_thread(thread_id: str) -> JSONResponse:
+    async def delete_thread(
+        thread_id: str, files: Literal["keep", "trash"] = "keep"
+    ) -> JSONResponse:
         # A poll already preparing the session must see the cancellation before starting a turn.
         WakeStore(settings.state_dir).cancel_for_thread(thread_id)
         session = state.sessions.get(thread_id)
         if session is not None:
             await session.stop_and_wait()
-        await adoption.adopt([thread_id])  # what it made stays
+        await adoption.adopt([thread_id])  # what it made stays, unless it goes below
+        # Read again here rather than taken from the page: what the dialog listed may have
+        # changed since, and a path from the page is never trusted with a delete.
+        trashed = await chat_files.trash(thread_id) if files == "trash" else []
         existed = await _delete_thread_data(thread_id)
         if not existed:
             return JSONResponse({"error": f"No thread {thread_id!r}"}, status_code=404)
-        return JSONResponse({"deleted": thread_id})
+        return JSONResponse({"deleted": thread_id, "trashed": trashed})
 
     @router.post("/api/threads/{thread_id}/rename")
     async def rename_thread(thread_id: str, payload: ThreadRename) -> JSONResponse:

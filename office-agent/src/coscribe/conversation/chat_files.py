@@ -1,0 +1,242 @@
+"""The files a conversation brought into being, offered for the Recycle Bin when the conversation
+is deleted: what its own tool calls created and what was uploaded into it.
+
+A workspace is the person's own folder, so a file is offered only on evidence: the conversation
+recorded creating it as it happened (a write that found a file there is not), the file is still
+as the conversation last left it (a change since, the person's or a program's, makes it theirs),
+and no other conversation touched it or mentions it."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
+
+from ..runtime import ToolMetadata
+from ..thread_paths import InvalidThreadId, validate_thread_id
+from ..tools import WorkspaceScope
+from .activity import summarize_activity
+from .artifacts import ArtifactRegistry
+
+if TYPE_CHECKING:
+    from .session import ChatSessionLG
+
+CREATED = "created"
+UPLOADED = "uploaded"
+
+
+def file_key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+class MadeFiles:
+    """One conversation's record: per file it created or was given, its size and time then."""
+
+    def __init__(self, state_dir: str | Path, thread_id: str) -> None:
+        # The name as `thread_file` would make it, with the containment check in the
+        # normalized-prefix form that code scanning recognizes.
+        validate_thread_id(thread_id)
+        root = os.path.normpath(os.path.abspath(state_dir))
+        full = os.path.normpath(os.path.join(root, quote(thread_id, safe="") + ".made.json"))
+        if not full.startswith(root + os.sep):
+            raise InvalidThreadId("Conversation file is outside its state directory")
+        self._path = Path(full)
+
+    def entries(self) -> dict[str, dict[str, Any]]:
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def wrote(self, path: Path, created: bool) -> None:
+        """After a write: a file it created is recorded, and one it recorded is brought up to
+        date; a write over a file that was already there records nothing."""
+        known = self.entries()
+        key = file_key(str(path))
+        if created or key in known:
+            self._record(known, key, path, known.get(key, {}).get("origin", CREATED))
+
+    def uploaded(self, path: Path) -> None:
+        known = self.entries()
+        self._record(known, file_key(str(path)), path, UPLOADED)
+
+    def _record(self, known: dict[str, Any], key: str, path: Path, origin: str) -> None:
+        try:
+            info = path.stat()
+        except OSError:
+            return
+        known[key] = {
+            "location": str(path),
+            "origin": origin,
+            "mtime_ns": info.st_mtime_ns,
+            "size": info.st_size,
+        }
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self._path)
+
+    def unchanged(self) -> list[dict[str, Any]]:
+        """The recorded files still exactly as the conversation left them."""
+        found = []
+        for entry in self.entries().values():
+            try:
+                info = Path(entry["location"]).stat()
+            except (OSError, KeyError, TypeError):
+                continue
+            if (info.st_mtime_ns, info.st_size) == (entry.get("mtime_ns"), entry.get("size")):
+                found.append(entry)
+        return found
+
+    def forget(self) -> None:
+        self._path.unlink(missing_ok=True)
+
+
+def touched_files(activity: dict[str, Any]) -> set[str]:
+    """Every file a conversation created, changed, read or was given."""
+    return {
+        file_key(f["absolute_path"])
+        for kind in ("outputs", "references", "attachments")
+        for f in activity.get(kind, [])
+    }
+
+
+async def latest_activity(
+    checkpointer: Any, thread_id: str, catalog: dict[str, ToolMetadata], scope: WorkspaceScope
+) -> dict[str, Any]:
+    state = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+    messages = list(state.checkpoint["channel_values"].get("messages", [])) if state else []
+    return summarize_activity(messages, catalog, scope)
+
+
+async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) -> set[str]:
+    """Which of `names` another conversation's stored messages mention, at any time: a
+    conversation compacted since keeps its old messages in the store, not in its history."""
+    if not names:
+        return set()
+    # Windows names ignore case, and matching more only keeps more.
+    wanted = {name: name.lower().encode("utf-8") for name in names}
+    found: set[str] = set()
+    cursor = await checkpointer.conn.execute(
+        "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'", (thread_id,)
+    )
+    async for (value,) in cursor:
+        data = bytes(value).lower() if value is not None else b""
+        found.update(name for name, raw in wanted.items() if name not in found and raw in data)
+        if len(found) == len(wanted):
+            break
+    return found
+
+
+class ChatFiles:
+    """A conversation's own files, read for the delete dialog and moved by the delete."""
+
+    def __init__(
+        self,
+        state_dir: str | Path,
+        registry: ArtifactRegistry,
+        scope_of: Callable[[str], WorkspaceScope],
+        sessions: Mapping[str, ChatSessionLG],
+        checkpointer_holder: dict[str, Any],
+    ) -> None:
+        self._state_dir = state_dir
+        self._registry = registry
+        self._scope_of = scope_of
+        self._sessions = sessions
+        self._checkpointer_holder = checkpointer_holder
+        # Per conversation, the files it touched as of its newest checkpoint: every delete reads
+        # all the others, and most of them have not moved on since the last one.
+        self._touched: dict[str, tuple[str, set[str]]] = {}
+
+    @staticmethod
+    def record(state_dir: str | Path, thread_id: str) -> MadeFiles | None:
+        """The conversation's record, None for an id no record can be kept under."""
+        try:
+            return MadeFiles(state_dir, thread_id)
+        except InvalidThreadId:
+            return None
+
+    async def of(self, thread_id: str) -> list[dict[str, Any]]:
+        record = self.record(self._state_dir, thread_id)
+        made = record.unchanged() if record is not None else []
+        if not made:
+            return []
+        checkpointer = self._checkpointer_holder["checkpointer"]
+        await checkpointer.setup()
+        # Which tools write a file is known to the sessions; one of them is enough, and a read
+        # must not start one. With none, nothing can be shown to be this conversation's alone.
+        session = next(iter(self._sessions.values()), None)
+        if session is None:
+            return []
+        elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        elsewhere.update(
+            file_key(e["location"]) for e in self._registry.entries() if e["thread_id"] != thread_id
+        )
+        candidates = [e for e in made if file_key(e["location"]) not in elsewhere]
+        names = {Path(e["location"]).name for e in candidates}
+        named = await named_elsewhere(checkpointer, thread_id, names)
+        scope = self._scope_of(thread_id)
+        return [
+            {
+                "path": scope.relative(Path(e["location"])),
+                "absolute_path": e["location"],
+                "name": Path(e["location"]).name,
+                "origin": e["origin"],
+            }
+            for e in candidates
+            if Path(e["location"]).name not in named
+        ]
+
+    async def _elsewhere(self, thread_id: str, catalog: dict[str, Any]) -> set[str]:
+        checkpointer = self._checkpointer_holder["checkpointer"]
+        cursor = await checkpointer.conn.execute(
+            "SELECT thread_id, MAX(checkpoint_id) FROM checkpoints GROUP BY thread_id"
+        )
+        touched: set[str] = set()
+        for other, latest in await cursor.fetchall():
+            if other == thread_id:
+                continue
+            cached = self._touched.get(other)
+            if cached is None or cached[0] != latest:
+                activity = await latest_activity(
+                    checkpointer, other, catalog, self._scope_of(other)
+                )
+                cached = (latest, touched_files(activity))
+                self._touched[other] = cached
+            touched |= cached[1]
+        return touched
+
+    async def trash(self, thread_id: str) -> list[str]:
+        """Moves the conversation's own files to the Recycle Bin; returns the paths that went. A
+        file that can't be moved stays, and the conversation is deleted all the same."""
+        moved: list[str] = []
+        record = self.record(self._state_dir, thread_id)
+        for file in await self.of(thread_id):
+            location = file["absolute_path"]
+            # Checked again just before it goes: the person may have saved it while the other
+            # conversations were being read.
+            if record is None or location not in {e["location"] for e in record.unchanged()}:
+                continue
+            try:
+                await asyncio.to_thread(_trash_one, location)
+            except OSError:
+                continue
+            moved.append(location)
+        gone = {file_key(m) for m in moved}
+        for entry in self._registry.entries():
+            if file_key(entry["location"]) in gone:
+                self._registry.remove(entry["id"])
+        return moved
+
+
+def _trash_one(location: str) -> None:
+    # Not `trash_file`: a deck's pages and a Doc's side folder were not checked one by one, and
+    # may hold the person's own files or another conversation's.
+    from send2trash import send2trash
+
+    send2trash(location)

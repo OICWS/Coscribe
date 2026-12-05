@@ -2,3 +2,4 @@
 // the feature's files, so the files can move and change behind this list.
 
 export { SessionsPage } from "./SessionsPage";
+export { DeleteChatsDialog } from "./DeleteChatsDialog";

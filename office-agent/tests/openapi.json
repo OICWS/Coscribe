@@ -7126,6 +7126,20 @@
               "title": "Thread Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "files",
+            "required": false,
+            "schema": {
+              "default": "keep",
+              "enum": [
+                "keep",
+                "trash"
+              ],
+              "title": "Files",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8895,6 +8909,44 @@
           }
         },
         "summary": "Patch Thread Meta"
+      }
+    },
+    "/api/threads/{thread_id}/own-files": {
+      "get": {
+        "description": "What deleting the conversation with `files=trash` would move to the Recycle Bin.",
+        "operationId": "own_files_api_threads__thread_id__own_files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Own Files"
       }
     },
     "/api/threads/{thread_id}/rename": {
