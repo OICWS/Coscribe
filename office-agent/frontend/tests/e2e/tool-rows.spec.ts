@@ -53,14 +53,16 @@ test("long tool summaries wrap without making the conversation scroll sideways",
 test("an opened tool call shows plain lines, and its JSON only behind Raw", async ({ page }) => {
   await page.goto(freshThreadPath("tool-rows"));
   await waitForConnected(page);
-  await page.locator("textarea").fill('list them [[stub-tool list_files {"path":".","pattern":"*.md"}]]');
+  await page.locator("textarea").fill('list them [[stub-tool Glob {"path":".","pattern":"*.md"}]]');
   await page.keyboard.press("Enter");
 
-  const header = page.getByRole("button", { name: /Listed files/ });
+  const header = page.getByRole("button", { name: "Found files matching *.md" });
   await header.click();
 
-  await expect(page.getByText("pattern:", { exact: true })).toBeVisible();
-  await expect(page.getByText("*.md", { exact: true })).toBeVisible();
+  // The header names the pattern too, so the value is read from its own line.
+  const pattern = page.getByText("pattern:", { exact: true });
+  await expect(pattern).toBeVisible();
+  await expect(pattern.locator("..")).toContainText("*.md");
   const raw = page.locator("details pre");
   await expect(raw).toBeHidden();
 
