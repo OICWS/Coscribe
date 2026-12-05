@@ -660,7 +660,7 @@ const SUMMARY_CAP = 3;
 type Category = "command" | "write" | "edit" | "read" | "search" | "fetch" | "subagent" | "connector" | "other";
 
 const SUBAGENT_TOOL_NAMES = new Set(["spawn_agent", "review_work", "run_code_task"]);
-const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "OpenPage"]);
+const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_navigate"]);
 // The office-document tools that change a file; their reading, listing and checking
 // siblings share the _docx/_pptx/_xlsx infix.
 const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)/;
@@ -671,8 +671,8 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
   if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "run_background_script" || toolName === "run_background_command")
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
-  if (FETCH_TOOL_NAMES.has(toolName)) return "fetch";
   const id = originalToolId(toolName);
+  if (FETCH_TOOL_NAMES.has(id)) return "fetch";
   if (id === "web_search" || (id.startsWith("search_") && id !== "search_tools")) return "search";
   if (id.startsWith("write_") || id === "convert_office_file") return "write";
   if (id === "edit_file" || id === "edit_file_batch" || id === "apply_code_change") return "edit";

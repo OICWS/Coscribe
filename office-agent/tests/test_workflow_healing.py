@@ -82,6 +82,17 @@ async def test_a_fixed_task_fails_a_browser_step_as_it_always_did(tmp_path: Path
     assert runner.requests == []
 
 
+async def test_a_workflow_saved_with_the_old_browser_ids_still_heals(tmp_path: Path) -> None:
+    runner = ScriptedRunner([("call", "Type", "EXTERNAL"), _done("typed")])
+    h = Harness(tmp_path, runner, browser_type=_fails)
+    old = [{**OPEN, "tool": "browser_navigate"}, {**NAME, "tool": "browser_type"}]
+
+    outcome = await h.run(old, autonomy="self_healing").start({})
+
+    assert outcome.status == "completed"
+    assert runner.log() == ["ran Type"]
+
+
 async def test_a_self_healing_task_has_an_agent_do_what_the_step_meant(tmp_path: Path) -> None:
     did = 'Typed "Acme" into "Legal name", the field that replaced "Company name".'
     runner = ScriptedRunner(

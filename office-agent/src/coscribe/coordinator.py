@@ -465,7 +465,7 @@ is a saved login: on its site's sign-in page, type the username with \
 Type, then {{secret:NAME}} as the whole text of the password field."""
 
 BROWSER_INSTRUCTIONS = """\
-You have your own browser: the browser_* tools (OpenPage, \
+You have your own browser: the browser tools (OpenPage, \
 ReadPage, Click, Type, ...) drive the tabs in \
 Coscribe's Browser panel, which the user watches live, signed in to \
 whatever they've signed in to there. Use it when a page needs a login, \
