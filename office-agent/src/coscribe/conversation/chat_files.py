@@ -119,13 +119,14 @@ async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) ->
     conversation compacted since keeps its old messages in the store, not in its history."""
     if not names:
         return set()
-    wanted = {name: name.encode("utf-8") for name in names}
+    # Windows names ignore case, and matching more only keeps more.
+    wanted = {name: name.lower().encode("utf-8") for name in names}
     found: set[str] = set()
     cursor = await checkpointer.conn.execute(
         "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'", (thread_id,)
     )
     async for (value,) in cursor:
-        data = bytes(value) if value is not None else b""
+        data = bytes(value).lower() if value is not None else b""
         found.update(name for name, raw in wanted.items() if name not in found and raw in data)
         if len(found) == len(wanted):
             break

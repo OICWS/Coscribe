@@ -261,7 +261,7 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
         await saver.setup()
         config = {"configurable": {"thread_id": "other", "checkpoint_ns": "", "checkpoint_id": "1"}}
         await saver.aput_writes(
-            config, [("messages", [HumanMessage("Summarize 季度 deck.pptx")])], "task"
+            config, [("messages", [HumanMessage("Summarize 季度 DECK.pptx")])], "task"
         )
         found = await named_elsewhere(saver, "mine", {"季度 deck.pptx", "notes.md"})
         own = await named_elsewhere(saver, "other", {"季度 deck.pptx"})
