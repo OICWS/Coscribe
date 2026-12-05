@@ -5,6 +5,7 @@ from typing import Any
 
 from ..._file_locks import locked_by_path
 from ..._ooxml_validate import assert_wml_valid
+from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
@@ -91,10 +92,12 @@ class DocxToolkit(WorkspaceToolkit):
         from markdownify import markdownify
 
         file_path = self._check_readable(path)
+        # The cap cuts the document's own text, never the notes after it.
+        rest = "Grep or a script (python-docx) reaches the rest without reading it all"
         if view == "structure":
             from docx import Document
 
-            return describe(Document(str(file_path)))
+            return cap_read_output(describe(Document(str(file_path))), rest)
         if view != "text":
             raise ValueError('view is "text" or "structure"')
         with file_path.open("rb") as docx_file:
@@ -112,6 +115,7 @@ class DocxToolkit(WorkspaceToolkit):
                 ),
             ).value
         text = markdownify(html, heading_style="ATX", bullets="-", table_infer_header=True).strip()
+        text = cap_read_output(text, rest)
         from docx import Document
 
         document = Document(str(file_path))

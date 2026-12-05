@@ -86,3 +86,21 @@ def test_a_picture_gets_only_the_pointer_and_a_floating_one_is_named() -> None:
     graphic.getparent().replace(graphic, anchor)
 
     assert "Not in the text above: 1 floating picture." in unshown_objects(document)
+
+
+def test_a_long_document_keeps_its_note_after_the_cut(tmp_path: Any) -> None:
+    from coscribe.tools.office.docx import DocxToolkit
+
+    document = Document()
+    for _ in range(3000):
+        document.add_paragraph(
+            "A long line of ordinary words to fill the document well past the cap."
+        )
+    _add(document, "<m:oMath><m:r><m:t>y=</m:t></m:r></m:oMath>", _M)
+    document.save(str(tmp_path / "long.docx"))
+
+    text = DocxToolkit(tmp_path).read_docx("long.docx")
+
+    assert "[Showing the first" in text
+    assert text.rstrip().endswith("which a script must match.")
+    assert 'Not in the text above: 1 equation ("y=")' in text

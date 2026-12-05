@@ -186,13 +186,10 @@ that Word shows it as that edit and the person can undo it there.
   w14:algn="bl"/>` with 1: 55000 300 45500 0, 2: 60000 900 58000 0, 3: 55000 50 85000 0,
   4: 50000 300 50000 29997, 5: 60000 900 60000 29997, 6: 55000 50 85000 29997, 7: 50000 300 50000
   60007, 8: 60000 900 60000 60007, 9: 55000 50 85000 60007.
-- **An artistic effect** ("Paint Strokes", "Blur", ...) is `<a14:imgProps>` in an `<a:ext
-  uri="{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}">` of the picture's `<a:blip>`:
-  `<a14:imgLayer r:embed="..."><a14:imgEffect><a14:artisticPaintStrokes/></a14:imgEffect>
-  </a14:imgLayer>`. The layer is the untouched original, a copy of the picture under the
-  relationship type `http://schemas.microsoft.com/office/2007/relationships/hdphoto`, and the blip
-  is the picture as drawn with the effect. Nothing here draws the effect, so the blip stays the
-  original: say Word shows the effect once it redraws the picture.
+- **An artistic effect** ("Paint Strokes", "Blur", ...) cannot be made here: Word keeps the
+  original as an HD Photo (`.wdp`) layer under `<a14:imgProps>` and shows a picture it rendered
+  with the effect, and checked in Word, a layer that is not a `.wdp` is dropped and no effect
+  shows. Say so, and offer the nearest effect this XML can carry (soft edges, glow, recolor).
 - **Text wrapping** is the one wrap element of a floating shape's `<wp:anchor>`, after its
   position and extent: `wp:wrapNone`, `wp:wrapSquare`, `wp:wrapTight` (around the outline),
   `wp:wrapThrough` (also through the shape's open parts, such as a crescent's hollow),
