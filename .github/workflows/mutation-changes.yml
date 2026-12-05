@@ -3,7 +3,8 @@ name: Mutation of the changes
 # Coverage says a changed line ran; mutation says a test would notice it changing. On a pull
 # request that changes code under src/coscribe, this mutates only the functions the pull request
 # changed (at most CHANGED_MODULES modules, `scripts/mutation.py changed`) and runs the tests
-# that reach them through the import graph (decision 0059). It reports and never fails because
+# nearest them in the import graph (decision 0059); a module's run stops at CHANGED_BUDGET_S
+# with a note, inside this job's time limit. It reports and never fails because
 # of a survivor: some mutants change nothing a test could see, so the author reads each one and
 # either adds a check or says in the description why it can't matter. Not a required check.
 "on":

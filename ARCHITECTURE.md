@@ -163,7 +163,10 @@ user has, through COM. LibreOffice is an optional engine, found on the machine
 or installed when the person asks, never bundled; without any of them, previews
 and conversion are skipped with a reason, never the write itself. The app's
 read-only Excel preview needs none of them: the server reads the sheet with
-`openpyxl` (`web/spreadsheet_preview.py`).
+`openpyxl` (`web/spreadsheet_preview.py`). One edit also goes through the
+installed Word: a gallery design the person names (a cover page, header, footer,
+page number, text box or watermark) is Word's own building block, so Word inserts
+it into a copy of the file (decision 0068); without Word nothing is inserted.
 
 ### Repeated work becomes fixed steps; autonomy is chosen per step
 

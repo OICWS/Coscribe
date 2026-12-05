@@ -146,6 +146,11 @@ def installed_office() -> str | None:
     return None
 
 
+def installed(prog_id: str) -> bool:
+    """True when `prog_id` can be started here through PowerShell."""
+    return shutil.which("powershell") is not None and _registered(prog_id)
+
+
 def program_for(source: Path) -> str | None:
     """The COM name of the installed program that opens `source`, or None."""
     kind = _KIND.get(source.suffix.lower())
@@ -195,13 +200,25 @@ def convert(source: Path, target: Path, to_format: str, timeout: float) -> str |
     code = "pdf" if (kind, to_format) == ("excel", "pdf") else _FORMATS.get((kind, to_format))
     if code is None:
         return None
-    command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script(source, prog_id)]
     env = {
-        **os.environ,
         "COSCRIBE_SOURCE": str(source.resolve()),
         "COSCRIBE_TARGET": str(target.resolve()),
         "COSCRIBE_FORMAT": str(code),
     }
+    run_job(prog_id, _OPEN_AND_SAVE[kind], env, timeout, "convert this file")
+    if not target.is_file():
+        raise ValueError(f"{prog_id} produced no file.")
+    return prog_id
+
+
+def run_job(prog_id: str, body: str, env: dict[str, str], timeout: float, doing: str) -> None:
+    """Runs `body` in PowerShell with `$app` set to a new `prog_id` object and `env` added to the
+    environment, one job at a time. `body` prints the saved marker once its file is written.
+    Raises ValueError, naming what it was `doing`, when the program fails or takes longer than
+    `timeout` seconds."""
+    text = f"$ErrorActionPreference = 'Stop'\n$app = New-Object -ComObject '{prog_id}'\n" + body
+    command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", text]
+    full_env = {**os.environ, **env}
     global _exiting
     with _LOCK:
         if _exiting is not None:
@@ -210,21 +227,18 @@ def convert(source: Path, target: Path, to_format: str, timeout: float) -> str |
         started = datetime.now(UTC)
         deadline = time.monotonic() + timeout
         try:
-            still_running = run_until_marker(command, timeout, _SAVED, env=env)
+            still_running = run_until_marker(command, timeout, _SAVED, env=full_env)
         except subprocess.TimeoutExpired:
             _end_started_since(prog_id, started)
-            raise ValueError(f"{prog_id} took too long to convert this file.") from None
+            raise ValueError(f"{prog_id} took too long to {doing}.") from None
         except (subprocess.CalledProcessError, OSError) as error:
             detail = getattr(error, "stderr", b"") or b""
             message = detail.decode(errors="replace").strip().splitlines()
             raise ValueError(
-                f"{prog_id} could not convert this file: {message[0] if message else error}"
+                f"{prog_id} could not {doing}: {message[0] if message else error}"
             ) from None
         if still_running is not None:
             _exiting = threading.Thread(
                 target=_let_exit, args=(still_running, deadline, prog_id, started), daemon=True
             )
             _exiting.start()
-    if not target.is_file():
-        raise ValueError(f"{prog_id} produced no file.")
-    return prog_id

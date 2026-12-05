@@ -47,6 +47,7 @@ TOOL_TITLES: dict[str, str] = {
     "AddDocumentChart": "AddDocumentChart",
     "AddDocumentImage": "AddDocumentImage",
     "EmbedDocumentFile": "EmbedDocumentFile",
+    "InsertWordDesign": "InsertWordDesign",
     "ReadDocumentReview": "ReadDocumentReview",
     "EditDocumentReview": "EditDocumentReview",
     "AcceptTrackedChanges": "AcceptTrackedChanges",

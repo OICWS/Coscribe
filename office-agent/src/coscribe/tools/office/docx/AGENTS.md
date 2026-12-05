@@ -4,7 +4,8 @@
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
 `_style.py`; joining a table shown in two pieces, `_tables.py`), tracked-change edits and the review tools (`_review.py`), a file embedded as an
-icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`),
+icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
+own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
 implementation in `toolkit.py`; a changed signature also changes the tool's file in `tests/tool_schemas/`. Does not own PDF, Excel or PowerPoint, the shared markdown blocks and table
 layout (`tools/office/`), or an editor for a Word file: the app has none (decision 0027).
@@ -15,7 +16,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`,
-`coscribe.tools._file_locks`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._ooxml_validate`,
+`coscribe.tools._file_locks`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe.tools._ooxml_validate`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
@@ -32,11 +33,12 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Tests
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_evals_docx.py`, `tests/test_docx_embed.py`,
-`tests/test_docx_join_tables.py`.
+`tests/test_docx_join_tables.py`, `tests/test_word_designs.py`.
 
 ## Verify by hand
 A written and an edited document opened in the real Word on Windows, tracked changes shown and
-accepted there; an embedded file's icon double-clicked there opens the file.
+accepted there; an embedded file's icon double-clicked there opens the file; a gallery design
+inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`).
