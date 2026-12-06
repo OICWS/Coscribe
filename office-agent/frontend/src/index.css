@@ -488,6 +488,9 @@ body {
 }
 
 /* Settings > General > Interface font: the whole interface follows --font-sans. */
+:root[data-interface-font="simplified-chinese"] {
+  --font-sans: "Figtree", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", system-ui, "Segoe UI", sans-serif;
+}
 :root[data-interface-font="system"] {
   --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
 }
