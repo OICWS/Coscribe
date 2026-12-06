@@ -1,4 +1,5 @@
 import { useState, type RefObject } from "react";
+import "./interactiveVisuals.css";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 

@@ -74,11 +74,13 @@ function ChartFigure({ chart }: { chart: Chart }) {
           <div className="chat-chart-title">{chart.title}</div>
           {chart.unit && !chart.percent && <div className="chat-chart-unit">{chart.unit}</div>}
         </div>
-        <div className="chat-chart-view" role="group" aria-label="Spreadsheet chart view">
-          <button type="button" aria-pressed={view === "chart"} onClick={() => setView("chart")}>Chart</button>
-          <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>Table</button>
+        <div className="chat-chart-tools">
+          <div className="chat-chart-view" role="group" aria-label="Spreadsheet chart view">
+            <button type="button" aria-pressed={view === "chart"} onClick={() => setView("chart")}>Chart</button>
+            <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>Table</button>
+          </div>
+          <VisualExport title={chart.title} body={body} />
         </div>
-        <div className="interactive-visual"><VisualExport title={chart.title} body={body} /></div>
       </figcaption>
       <div ref={body}>
         {view === "chart" && chart.kind === "pie" ? (

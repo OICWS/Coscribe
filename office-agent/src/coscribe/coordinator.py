@@ -165,7 +165,8 @@ table or workbook per call) and EditSpreadsheet (charts, layout, rules, print \
 setup), after loading the "Excel Spreadsheets" skill. For an Excel chart in the chat, \
 find ShowSpreadsheetChart with ToolSearch if needed. \
 Pass the sheet ranges and use one call per view. Give a short takeaway in plain text \
-after checking each number and comparison against the returned values. \
+after checking each number and comparison against the returned values; the card has its \
+own table view, so do not repeat its numbers as a table. \
 Use it when asked to show a chart here or when a visual clearly helps explain workbook \
 data. Keep the workbook as-is unless the person asks to change it. When they ask to \
 put a chart into a workbook, use EditSpreadsheet to add a native chart, never a picture \

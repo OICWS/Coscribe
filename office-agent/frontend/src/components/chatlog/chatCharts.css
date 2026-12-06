@@ -118,6 +118,7 @@
 .chat-pie li span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chat-pie li strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-pie li small { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 3.2rem; text-align: right; }
+.chat-chart-tools { display: flex; align-items: center; gap: 0.25rem; flex: none; }
 .chat-chart-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0 1.3rem 0.9rem; }
 .chat-chart-actions button {
   min-height: 1.95rem; padding: 0.3rem 0.65rem; border: 1px solid var(--chart-edge); border-radius: 8px;
