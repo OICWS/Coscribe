@@ -1768,3 +1768,44 @@ async def test_an_ask_from_the_reviewer_puts_the_action_to_the_person_with_its_r
     assert result["type"] == "approve"  # the person's answer
     assert "only the user can change" in cards[0]["reviewer_note"]
     assert session._auto_blocks_in_row == 0
+
+
+def test_a_request_paused_under_a_tool_s_old_id_is_decided_under_its_new_one() -> None:
+    from coscribe.conversation.approval_resume import ApprovalResumer
+
+    paused = SimpleNamespace(
+        next=("tools",),
+        tasks=[
+            SimpleNamespace(
+                interrupts=[
+                    SimpleNamespace(
+                        id="i1",
+                        value={"action_requests": [{"name": "create_scheduled_task", "args": {}}]},
+                    )
+                ]
+            )
+        ],
+    )
+    states = iter([paused, SimpleNamespace(next=(), tasks=[])])
+    decided: list[str] = []
+
+    async def aget_state(config: Any) -> Any:
+        return next(states)
+
+    async def decide(request: dict[str, Any], websocket: Any) -> dict[str, Any]:
+        decided.append(request["name"])
+        return {"type": "respond", "message": "Saved."}
+
+    async def stream_turn(turn_input: Any, websocket: Any) -> str:
+        return ""
+
+    host = SimpleNamespace(
+        lg_agent=SimpleNamespace(aget_state=aget_state),
+        config={},
+        _decide_action_request=decide,
+        _stream_turn=stream_turn,
+    )
+
+    asyncio.run(ApprovalResumer(host).resolve_pending_approvals(SimpleNamespace()))  # type: ignore[arg-type]
+
+    assert decided == ["CreateScheduledTask"]

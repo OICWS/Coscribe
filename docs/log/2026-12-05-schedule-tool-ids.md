@@ -12,13 +12,14 @@ and skill tools (#1224 to #1256); decision 0063.
   built-in tool now has its PascalCase id.
 - A workflow draft in a conversation saved before the update is still found by its `draft_id`:
   the reader of the saved history compares through `current_tool_name`.
+- A card left waiting across the update is decided under the tool's new id when the
+  conversation resumes, so a task draft is shown for review again instead of being approved
+  unasked (`approval_resume.py`).
 - Names that only look like a tool id kept theirs: the `workflows` package's Python functions
   `draft_workflow` and `revise_workflow`.
 
 ## Not verified
 - On Windows (no platform-specific code). A real model run with the new names.
-- A draft card left waiting for an answer across the update: its saved call keeps the old id,
-  which fails closed as decision 0063 says (nothing runs; the model drafts again).
 
 ## Follow-ups
 - #1207's next steps (permission rules in Claude Code's form first), in `docs/plan.md`.

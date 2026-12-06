@@ -51,6 +51,8 @@ skills and earlier turns. Changing the id without a bridge breaks every one of t
   tool the graph no longer has. Its result is LangGraph's "is not a valid tool, try one of [...]",
   which lists the current ids, so the model calls the tool again under its new id and the person
   sees one failed step before it. Not worth a migration of checkpoints.
+  The card itself is decided under the new id (`approval_resume.py`), so a question or a task
+  draft is shown again and its answer becomes the result, as before the upgrade.
 - A connector's tools are named by its server and never renamed.
 - A hook command is handed the current id as `tool_name`; one that tests for an old id must be
   changed by whoever wrote it.
