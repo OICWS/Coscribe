@@ -63,6 +63,22 @@ def _path_matches(path: str, pattern: str) -> bool:
     return pattern.startswith("**/") and fnmatchcase(path, pattern[3:])
 
 
+def _search_matches(
+    argument: str, verdict: FolderVerdict, args: dict[str, Any], root: Path
+) -> bool:
+    folder, pattern = args.get("path") or ".", args.get("pattern") or ""
+    if not isinstance(folder, str) or not isinstance(pattern, str):
+        return verdict != "allow"
+    folder, climbs = _normalized_path(folder, root), bool(_CLIMBS.search(pattern))
+    if verdict == "allow":
+        # `docs/**` allows searching `docs` itself, as every file found is under it.
+        return not climbs and _path_matches(folder + "/", argument)
+    # Deny and ask hold for any search that can reach a file the rule names.
+    named = _WILDCARD.split(argument.removeprefix("./"), maxsplit=1)[0]
+    inside = folder + "/"
+    return climbs or folder == "." or inside.startswith(named) or named.startswith(inside)
+
+
 @dataclass(frozen=True)
 class _Rule:
     tool: str
@@ -78,7 +94,7 @@ class _Rule:
         if self.argument is None:
             return True
         if name in _SEARCHES:
-            return self._search_matches(verdict, args, root)
+            return _search_matches(self.argument, verdict, args, root)
         present = [key for key in _MAIN_ARGUMENTS if key in args]
         if verdict == "allow" and len(present) != 1:
             return False
@@ -95,18 +111,6 @@ class _Rule:
             if fnmatchcase(value, self.argument):
                 return True
         return False
-
-    def _search_matches(self, verdict: FolderVerdict, args: dict[str, Any], root: Path) -> bool:
-        folder, pattern = args.get("path") or ".", args.get("pattern") or ""
-        if not isinstance(folder, str) or not isinstance(pattern, str):
-            return verdict != "allow"
-        folder, climbs = _normalized_path(folder, root), bool(_CLIMBS.search(pattern))
-        if verdict == "allow":
-            # `docs/**` allows searching `docs` itself, as every file found is under it.
-            return not climbs and _path_matches(folder + "/", self.argument)
-        # Deny and ask hold for any search that can reach a file the rule names.
-        named = _WILDCARD.split(self.argument.removeprefix("./"), maxsplit=1)[0]
-        return climbs or folder == "." or (folder + "/").startswith(named) or named.startswith(folder + "/")
 
     def shown(self) -> str:
         return self.tool if self.argument is None else f"{self.tool}({self.argument})"
