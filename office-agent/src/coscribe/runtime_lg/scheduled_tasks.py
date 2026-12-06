@@ -7,7 +7,7 @@ need one, so it lives here.
 Every run gets its own fresh conversation (ScheduledRun.thread_id); what
 carries over between runs is the task's notes, injected into each run's
 prompt (see build_run_prompt) and updated by the run itself through the
-update_task_notes tool.
+UpdateTaskNotes tool.
 
 Same get_session callback shape as runtime_lg/selfwake.py's poll_due_wakes
 -- web/app.py's background poll loop and cli.py's --check-wakes flag call
@@ -90,7 +90,7 @@ def stop_run(run_id: str, thread_id: str) -> bool:
 
 
 _NOTES_INSTRUCTIONS = (
-    "Before you finish, call update_task_notes with the complete updated "
+    "Before you finish, call UpdateTaskNotes with the complete updated "
     "notes -- what the next run needs to know: progress markers, where you "
     "left off, anything that changed, pitfalls worth remembering. Keep them "
     "short and drop anything stale."
@@ -391,10 +391,10 @@ def build_investigation_prompt(trigger: ScheduledTrigger, run: ScheduledRun, req
         lines += ["", "The page when it failed:", run.page]
     lines += [
         "",
-        "1. Reproduce it: test_workflow(task_id, the same inputs).",
+        "1. Reproduce it: TestWorkflow(task_id, the same inputs).",
         "2. Find the cause from the failed step, its error and the page.",
-        "3. Fix it with revise_workflow(task_id, request=the cause and the fix), then test the "
-        "revision with test_workflow(draft_id) -- at most 3 rounds.",
+        "3. Fix it with ReviseWorkflow(task_id, request=the cause and the fix), then test the "
+        "revision with TestWorkflow(draft_id) -- at most 3 rounds.",
         "4. Tell the user in a few sentences what went wrong and what the revision changes, in "
         "the language of their request above.",
         "A test stops before a step marked irreversible (a submit, a send, a payment): "
@@ -432,9 +432,9 @@ def build_revision_prompt(
         lines.append(f"What the user asked for when the task was made: {request}")
     lines += [
         "",
-        "1. Fix it with revise_workflow(task_id, request=what changed on the page and how each "
+        "1. Fix it with ReviseWorkflow(task_id, request=what changed on the page and how each "
         "healed step should do it now), so the steps do what the agent did, without an agent.",
-        "2. Test the revision with test_workflow(draft_id, the same inputs) -- at most 3 rounds.",
+        "2. Test the revision with TestWorkflow(draft_id, the same inputs) -- at most 3 rounds.",
         "3. Tell the user in a few sentences what changed on the page and what the revision "
         "changes, in the language of their request above.",
         "A test stops before a step marked irreversible (a submit, a send, a payment), by "
@@ -482,7 +482,7 @@ async def start_investigation(
     await socket.send_json({"type": "scheduled_run_started", "text": prompt})
     # Turning on auto-investigation is consent to replay the task's own
     # steps; anything else the assistant tries still waits for the user.
-    session.preapproved_tools = frozenset() if attended else frozenset({"test_workflow"})
+    session.preapproved_tools = frozenset() if attended else frozenset({"TestWorkflow"})
     try:
         await session.handle_user_message(prompt, socket)
     finally:

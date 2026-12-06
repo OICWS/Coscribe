@@ -32,7 +32,7 @@ history, so this package does not import `runtime_lg`).
   (`agent_step.decide`, `permissions.outside_declared`), never runs unasked, and it starts no sub-agent (decision 0051).
 - A test run stops before an approval step, an ask step without defaults (it doesn't wait at a wait step) and before a step marked `irreversible` (unless
   `send_for_real`, refused when no one is watching; decision 0029), and writes no run history.
-  A revision (`revise_workflow`) keeps every step the workflow it revises marks `irreversible`.
+  A revision (`ReviseWorkflow`) keeps every step the workflow it revises marks `irreversible`.
 - Healing (decision 0030) acts only for a browser tool step, only at `self_healing` or above,
   with the page tools on the sites `granted_by` lists, and on a step marked `irreversible` every
   call that does more than read waits for a person. To reach its step it may fill a field the

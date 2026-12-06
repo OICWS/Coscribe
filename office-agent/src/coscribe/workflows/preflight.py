@@ -27,7 +27,7 @@ from .step_work import StepContext
 
 # Tools that need a person in the loop mid-call; a workflow asks through an
 # approval step instead.
-UNAVAILABLE_TOOLS = frozenset({"AskUserQuestion", "create_scheduled_task"})
+UNAVAILABLE_TOOLS = frozenset({"AskUserQuestion", "CreateScheduledTask"})
 
 NO_STEPS = "This workflow has no steps yet -- add some on its task page."
 

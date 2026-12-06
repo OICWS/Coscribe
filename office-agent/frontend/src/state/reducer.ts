@@ -301,7 +301,7 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
       lastPlan = plan;
       return { id: genId(), kind: "plan", plan, previous, status: planStatusOf(result), ...planTasksField(result) };
     }
-    if (entry.tool_name === "create_scheduled_task" || entry.tool_name === "edit_scheduled_task") {
+    if (entry.tool_name === "CreateScheduledTask" || entry.tool_name === "EditScheduledTask") {
       const saved = typeof entry.result === "string" && entry.result.startsWith(TASK_DRAFT_SAVED_PREFIX);
       return {
         id: genId(),
@@ -326,7 +326,7 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
   // itself unchanged when there's nothing to close -- items[i] = ...
   // below must never end up mutating that shared reference in place.
   const items = [...closeStreamingBubble(state.items)];
-  const workflowTest = action.tool_name === "test_workflow" ? null : state.workflowTest;
+  const workflowTest = action.tool_name === "TestWorkflow" ? null : state.workflowTest;
   // Parallel calls of one tool all start before any result arrives, and each result comes back
   // with its own arguments: the started call with the same arguments is the one that ran.
   const args = JSON.stringify(action.arguments);

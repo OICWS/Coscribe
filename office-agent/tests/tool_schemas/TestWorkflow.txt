@@ -1,6 +1,6 @@
-test_workflow
+TestWorkflow
 bound to the model
 EXTERNAL | workflows
 parameters: draft_id?:string, inputs?:object|null, send_for_real?:boolean, task_id?:string
 parameter schema: 291 chars, sha256 52273a353f
-description: 677 chars, sha256 4732f34b60
+description: 675 chars, sha256 0e1a3f04aa

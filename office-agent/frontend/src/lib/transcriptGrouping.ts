@@ -187,7 +187,7 @@ export function workflowTests(items: LogItem[], turnInFlight: boolean): Map<stri
   const tests = new Map<string, DraftTest>();
   const lastUser = items.map((i) => i.kind).lastIndexOf("user");
   for (const [index, item] of items.entries()) {
-    if ((item.kind !== "tool" && item.kind !== "approval") || item.toolName !== "test_workflow") continue;
+    if ((item.kind !== "tool" && item.kind !== "approval") || item.toolName !== "TestWorkflow") continue;
     const draftId = item.arguments.draft_id;
     if (typeof draftId !== "string" || !draftId) continue;
     if (item.result === undefined) {
@@ -273,7 +273,7 @@ export function draftsInTheWorks(items: LogItem[], turnInFlight: boolean): Set<s
 
 function workflowDraftOf(item: ToolOrApprovalItem): WorkflowDraftEntry | null {
   if (item.kind !== "tool" || item.result === undefined) return null;
-  if (item.toolName !== "draft_workflow" && item.toolName !== "revise_workflow") return null;
+  if (item.toolName !== "DraftWorkflow" && item.toolName !== "ReviseWorkflow") return null;
   const draft = parsedResult(item.result);
   if (draft === null) return null;
   if (draft.status !== "drafted" || typeof draft.workflow !== "object" || draft.workflow === null) return null;
@@ -509,11 +509,11 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   StopAgent: () => ({ verb: "Stopped a sub-agent", object: null }),
   ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
   Skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
-  draft_workflow: () => ({ verb: "Drafted a workflow", object: null }),
+  DraftWorkflow: () => ({ verb: "Drafted a workflow", object: null }),
   FindConnector: (a) => ({ verb: "Looked for a connector", object: str(a, "need") ?? null, glue: ": " }),
-  revise_workflow: () => ({ verb: "Revised a workflow", object: null }),
-  test_workflow: () => ({ verb: "Tested a workflow", object: null }),
-  edit_scheduled_task: () => ({ verb: "Proposed changes to a task", object: null }),
+  ReviseWorkflow: () => ({ verb: "Revised a workflow", object: null }),
+  TestWorkflow: () => ({ verb: "Tested a workflow", object: null }),
+  EditScheduledTask: () => ({ verb: "Proposed changes to a task", object: null }),
   ToolSearch: (a) => ({ verb: "Searched tools", object: str(a, "query") ?? null, glue: ": " }),
   WebFetch: (a) => ({ verb: "Read", object: str(a, "url") ?? "a web page" }),
 };

@@ -88,9 +88,9 @@ _NOT_FOR_SUBAGENTS = frozenset(
         "Agent",
         "BackgroundAgent",
         "DelegateToCode",
-        "draft_workflow",
-        "revise_workflow",
-        "test_workflow",
+        "DraftWorkflow",
+        "ReviseWorkflow",
+        "TestWorkflow",
         # The card would be drawn in no conversation the person sees.
         "AskUserQuestion",
         "AnswerQuestion",

@@ -1,4 +1,4 @@
-list_scheduled_tasks
+ListScheduledTasks
 found through ToolSearch
 READ | scheduled_tasks
 parameters: -

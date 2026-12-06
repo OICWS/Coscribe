@@ -136,10 +136,10 @@ def _marks(notice: bool) -> dict[str, Any]:
 _SubAgentApprovalChannel = SubAgentApprovalChannel
 
 # /saveworkflow <name>: the model distills the conversation into a draft
-# scheduled task via create_scheduled_task, which the user then reviews.
+# scheduled task via CreateScheduledTask, which the user then reviews.
 SAVE_WORKFLOW_PROMPT = (
     'Save what we did in this conversation as a reusable workflow named "{name}": '
-    'call create_scheduled_task with name="{name}", kind="manual" unless I asked '
+    'call CreateScheduledTask with name="{name}", kind="manual" unless I asked '
     "for a schedule, and a prompt distilled from this conversation -- the steps and "
     "inputs that actually worked, pitfalls we ran into and how to avoid them, and "
     "the expected output. Leave out dead ends and unrelated chatter. If there's no "

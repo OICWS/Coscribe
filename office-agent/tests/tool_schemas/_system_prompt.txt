@@ -1,1 +1,1 @@
-system prompt: 28789 chars, ~7197 tokens, sha256 d42ab7e4db
+system prompt: 28767 chars, ~7191 tokens, sha256 bc5857b300

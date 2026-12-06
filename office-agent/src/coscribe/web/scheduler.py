@@ -221,7 +221,7 @@ class Scheduler:
     async def sweep_orphaned_run_threads(self) -> int:
         """Delete run conversations no task still lists -- left behind by
         paths with no checkpointer to delete through (the model's
-        delete_scheduled_task, `coscribe --check-wakes` pruning old runs).
+        DeleteScheduledTask, `coscribe --check-wakes` pruning old runs).
         Thread ids are read before the store: a run is recorded before its
         conversation exists, so one starting concurrently (a CLI poll) is
         never mistaken for an orphan."""
