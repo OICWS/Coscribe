@@ -96,7 +96,9 @@ def _spreadsheet_read_tools(toolkit: SpreadsheetToolkit) -> list[Callable[..., A
 
     return [
         _excel(read_xlsx, "ReadSpreadsheet", "READ"),
-        _excel(show_chart, "ShowSpreadsheetChart", "READ"),
+        tool_metadata(
+            show_chart, name="ShowSpreadsheetChart", risk_category="READ", category="interaction"
+        ),
     ]
 
 
