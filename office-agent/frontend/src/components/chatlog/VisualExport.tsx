@@ -40,7 +40,45 @@ function diagramSnapshot(svg: SVGSVGElement, edges: SVGSVGElement, width: number
   return frame;
 }
 
-function snapshot(svg: SVGSVGElement) {
+/** The legend and slice labels are HTML beside the plot, so a picture of the SVG alone would
+ * have colours nobody can name; they are redrawn as SVG rows under it. */
+function withLegend(frame: SVGSVGElement, body: HTMLElement, width: number, height: number) {
+  const entries = [...body.querySelectorAll<HTMLElement>(".chat-pie li, .chat-chart-legend button, .visual-plot-legend button")]
+    .filter((entry) => entry.getAttribute("aria-pressed") !== "false")
+    .map((entry) => {
+      const swatch = entry.querySelector(".chat-chart-swatch");
+      return { color: swatch ? getComputedStyle(swatch).color : "currentColor",
+        text: [...entry.children].filter((part) => part !== swatch).map((part) => part.textContent?.trim()).filter(Boolean).join(" · ")
+          || entry.textContent?.trim() || "" };
+    });
+  if (!entries.length) return { frame, width, height };
+  const font = getComputedStyle(body);
+  const measure = document.createElement("canvas").getContext("2d");
+  if (measure) measure.font = `13px ${font.fontFamily}`;
+  const widest = Math.max(...entries.map(({ text }) => measure?.measureText(text).width ?? text.length * 8));
+  const full = Math.ceil(Math.max(width, 42 + widest));
+  const row = 22;
+  const total = height + 12 + entries.length * row;
+  const outer = document.createElementNS(SVG_NS, "svg");
+  outer.setAttribute("xmlns", SVG_NS);
+  outer.setAttribute("width", String(full));
+  outer.setAttribute("height", String(total));
+  outer.setAttribute("viewBox", `0 0 ${full} ${total}`);
+  outer.style.background = frame.style.background;
+  outer.append(frame);
+  entries.forEach(({ color, text }, i) => {
+    const y = height + 12 + i * row;
+    const box = document.createElementNS(SVG_NS, "rect");
+    for (const [key, value] of [["x", "12"], ["y", String(y + 5)], ["width", "11"], ["height", "11"], ["rx", "3"], ["fill", color]]) box.setAttribute(key, value);
+    const label = document.createElementNS(SVG_NS, "text");
+    for (const [key, value] of [["x", "30"], ["y", String(y + 15)], ["font-size", "13"], ["font-family", font.fontFamily], ["fill", font.color]]) label.setAttribute(key, value);
+    label.textContent = text;
+    outer.append(box, label);
+  });
+  return { frame: outer, width: full, height: total };
+}
+
+function snapshot(svg: SVGSVGElement, body: HTMLElement) {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   const bounds = svg.getBoundingClientRect();
   const width = Math.ceil(bounds.width);
@@ -57,8 +95,8 @@ function snapshot(svg: SVGSVGElement) {
     }
   });
   clone.style.background = getComputedStyle(svg.closest("section") ?? svg).backgroundColor;
-  const markup = new XMLSerializer().serializeToString(diagramSnapshot(svg, clone, width, height));
-  return { markup, width, height };
+  const figure = withLegend(diagramSnapshot(svg, clone, width, height), body, width, height);
+  return { markup: new XMLSerializer().serializeToString(figure.frame), width: figure.width, height: figure.height };
 }
 
 function save(blob: Blob, name: string) {
@@ -110,14 +148,15 @@ export function VisualExport({ title, body }: { title: string; body: RefObject<H
   const [status, setStatus] = useState("");
   async function handle(format: Format) {
     setStatus("");
-    const visual = body.current?.querySelector<SVGSVGElement>("svg");
-    if (!visual) {
+    const root = body.current;
+    const visual = root?.querySelector<SVGSVGElement>("svg");
+    if (!root || !visual) {
       setStatus("Open the chart view to export it.");
       return;
     }
     const file = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim() || "visual";
     try {
-      const { markup, width, height } = snapshot(visual);
+      const { markup, width, height } = snapshot(visual, root);
       const svg = new Blob([markup], { type: "image/svg+xml;charset=utf-8" });
       if (format === "svg") save(svg, `${file}.svg`);
       else if (format === "html") save(new Blob([htmlSnapshot(title, markup)], { type: "text/html;charset=utf-8" }), `${file}.html`);

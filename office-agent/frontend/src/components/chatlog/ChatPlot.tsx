@@ -194,12 +194,8 @@ function slicePath(start: number, end: number) {
 export function PiePlot({ labels, values, display }: { labels: string[]; values: number[]; display: string[] }) {
   const [active, setActive] = useState<number | null>(null);
   const total = values.reduce((sum, value) => sum + value, 0) || 1;
-  let start = 0;
-  const slices = values.map((value, i) => {
-    const slice = { i, start, end: start + value / total };
-    start = slice.end;
-    return slice;
-  });
+  const ends = values.map((_, i) => values.slice(0, i + 1).reduce((sum, value) => sum + value, 0) / total);
+  const slices = values.map((value, i) => ({ i, start: ends[i] - value / total, end: ends[i] }));
   const share = (value: number) => `${(100 * value / total).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
   return (
     <div className="chat-pie">
