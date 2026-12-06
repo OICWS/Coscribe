@@ -955,8 +955,8 @@ async def test_the_decision_for_a_code_module_call(
 REMEMBER, PLAN, CREATE_TASK, EDIT_TASK = (
     "Remember",
     "ExitPlanMode",
-    "create_scheduled_task",
-    "edit_scheduled_task",
+    "CreateScheduledTask",
+    "EditScheduledTask",
 )
 NO_ONE_QUESTION = "No one is available to answer this question"
 NO_ONE_DRAFT = "No one is available to review this draft"
@@ -1083,7 +1083,7 @@ QUESTION_ROWS: dict[str, QuestionRow] = {
         sent="plan_ready",
         plan_after=True,
     ),
-    # -- create_scheduled_task and edit_scheduled_task
+    # -- CreateScheduledTask and EditScheduledTask
     "a_draft_is_answered": QuestionRow(
         CREATE_TASK,
         "Saved as Daily.",
@@ -1539,7 +1539,7 @@ EDIT_ROWS: dict[str, EditRow] = {
     "a_document_edit_goes_ahead_unreviewed": EditRow("EditSlideText", False, "documents"),
     "a_delete_is_still_reviewed": EditRow("DeleteFile", True),
     "a_move_is_still_reviewed": EditRow("MoveFile", True),
-    "another_local_change_is_still_reviewed": EditRow("pause_scheduled_task", True, "tasks"),
+    "another_local_change_is_still_reviewed": EditRow("PauseScheduledTask", True, "tasks"),
     "a_run_keeps_its_own_tier": EditRow("Write", False, mode="run"),
 }
 
@@ -1768,3 +1768,44 @@ async def test_an_ask_from_the_reviewer_puts_the_action_to_the_person_with_its_r
     assert result["type"] == "approve"  # the person's answer
     assert "only the user can change" in cards[0]["reviewer_note"]
     assert session._auto_blocks_in_row == 0
+
+
+def test_a_request_paused_under_a_tool_s_old_id_is_decided_under_its_new_one() -> None:
+    from coscribe.conversation.approval_resume import ApprovalResumer
+
+    paused = SimpleNamespace(
+        next=("tools",),
+        tasks=[
+            SimpleNamespace(
+                interrupts=[
+                    SimpleNamespace(
+                        id="i1",
+                        value={"action_requests": [{"name": "create_scheduled_task", "args": {}}]},
+                    )
+                ]
+            )
+        ],
+    )
+    states = iter([paused, SimpleNamespace(next=(), tasks=[])])
+    decided: list[str] = []
+
+    async def aget_state(config: Any) -> Any:
+        return next(states)
+
+    async def decide(request: dict[str, Any], websocket: Any) -> dict[str, Any]:
+        decided.append(request["name"])
+        return {"type": "respond", "message": "Saved."}
+
+    async def stream_turn(turn_input: Any, websocket: Any) -> str:
+        return ""
+
+    host = SimpleNamespace(
+        lg_agent=SimpleNamespace(aget_state=aget_state),
+        config={},
+        _decide_action_request=decide,
+        _stream_turn=stream_turn,
+    )
+
+    asyncio.run(ApprovalResumer(host).resolve_pending_approvals(SimpleNamespace()))  # type: ignore[arg-type]
+
+    assert decided == ["CreateScheduledTask"]

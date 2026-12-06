@@ -187,7 +187,7 @@ def test_only_a_task_with_steps_starts_on_events_and_the_agent_cant_switch_one(
     task = create_trigger(store, name="t", kind="manual", at="", prompt="", workflow=_WORKFLOW)
     tools = {t.__name__: t for t in build_scheduled_task_tools(store.state_dir)}
     with pytest.raises(ValueError, match="Only the person"):
-        tools["edit_scheduled_task"](task.trigger_id, kind="webhook")
+        tools["EditScheduledTask"](task.trigger_id, kind="webhook")
 
 
 def test_a_sender_that_stalls_or_nests_deep_gets_an_answer_and_holds_nothing_up(
@@ -250,6 +250,6 @@ def test_an_edit_that_says_nothing_of_the_events_keeps_their_mapping_and_limit(
     task = create_trigger(store, name="t", kind="webhook", at="", prompt="", workflow=_WORKFLOW,
                           watch={"per_hour": 1, "inputs_from": {"amount": "total"}})  # fmt: skip
     tools = {t.__name__: t for t in build_scheduled_task_tools(store.state_dir)}
-    tools["edit_scheduled_task"](task.trigger_id, name="Renamed")
+    tools["EditScheduledTask"](task.trigger_id, name="Renamed")
     rule = store.load(task.trigger_id).schedule  # type: ignore[union-attr]
     assert (rule.per_hour, rule.inputs_from) == (1, {"amount": "total"})

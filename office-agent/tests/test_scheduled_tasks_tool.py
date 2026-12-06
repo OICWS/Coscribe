@@ -146,7 +146,7 @@ def test_compute_next_run_at_start_date_in_the_past_is_a_no_op() -> None:
     assert compute_next_run_at(rule, now) == "2026-01-16T09:00:00"
 
 
-# -- create_trigger / create_scheduled_task validation --
+# -- create_trigger / CreateScheduledTask validation --
 
 
 def test_create_trigger_rejects_unknown_kind(tmp_path: Path) -> None:
@@ -316,21 +316,21 @@ def test_update_trigger_same_validation_as_create(tmp_path: Path) -> None:
 
 def test_create_scheduled_task_tool_persists_and_lists(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    created = tools["create_scheduled_task"](
+    created = tools["CreateScheduledTask"](
         name="Daily standup notes", kind="daily", at="09:00", prompt="Summarize yesterday"
     )
     assert created["name"] == "Daily standup notes"
     assert created["enabled"] is True
 
-    listed = tools["list_scheduled_tasks"]()
+    listed = tools["ListScheduledTasks"]()
     assert [t["trigger_id"] for t in listed] == [created["trigger_id"]]
 
 
 def test_pause_then_resume_recomputes_next_run_at(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    created = tools["create_scheduled_task"](name="x", kind="daily", at="09:00", prompt="p")
+    created = tools["CreateScheduledTask"](name="x", kind="daily", at="09:00", prompt="p")
 
-    paused = tools["pause_scheduled_task"](trigger_id=created["trigger_id"])
+    paused = tools["PauseScheduledTask"](trigger_id=created["trigger_id"])
     assert paused["enabled"] is False
 
     # Directly mutate the stored next_run_at to a stale past value (as if
@@ -345,7 +345,7 @@ def test_pause_then_resume_recomputes_next_run_at(tmp_path: Path) -> None:
     stale.next_run_at = stale_value
     store.save(stale)
 
-    resumed = tools["resume_scheduled_task"](trigger_id=created["trigger_id"])
+    resumed = tools["ResumeScheduledTask"](trigger_id=created["trigger_id"])
     assert resumed["enabled"] is True
     assert resumed["next_run_at"] > datetime.now().isoformat()
     assert resumed["next_run_at"] != stale_value
@@ -354,23 +354,23 @@ def test_pause_then_resume_recomputes_next_run_at(tmp_path: Path) -> None:
 def test_pause_unknown_trigger_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     with pytest.raises(KeyError):
-        tools["pause_scheduled_task"](trigger_id="does-not-exist")
+        tools["PauseScheduledTask"](trigger_id="does-not-exist")
 
 
 def test_delete_scheduled_task(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    created = tools["create_scheduled_task"](name="x", kind="daily", at="09:00", prompt="p")
+    created = tools["CreateScheduledTask"](name="x", kind="daily", at="09:00", prompt="p")
 
     store = ScheduledTriggerStore(tmp_path)
     _, run, _ = store.start_run(created["trigger_id"], "manual")
     with pytest.raises(ValueError, match="Stop the running task"):
-        tools["delete_scheduled_task"](trigger_id=created["trigger_id"])
+        tools["DeleteScheduledTask"](trigger_id=created["trigger_id"])
     store.finish_run(created["trigger_id"], run.run_id, "completed")
-    tools["delete_scheduled_task"](trigger_id=created["trigger_id"])
+    tools["DeleteScheduledTask"](trigger_id=created["trigger_id"])
 
-    assert tools["list_scheduled_tasks"]() == []
+    assert tools["ListScheduledTasks"]() == []
     with pytest.raises(KeyError):
-        tools["delete_scheduled_task"](trigger_id=created["trigger_id"])
+        tools["DeleteScheduledTask"](trigger_id=created["trigger_id"])
 
 
 def test_listing_is_global_not_scoped_to_a_single_thread(tmp_path: Path) -> None:
@@ -378,9 +378,9 @@ def test_listing_is_global_not_scoped_to_a_single_thread(tmp_path: Path) -> None
     # each other's tasks -- tasks aren't scoped to the creating thread.
     tools_a = _tools_by_name(tmp_path)
     tools_b = _tools_by_name(tmp_path)
-    tools_a["create_scheduled_task"](name="from a", kind="daily", at="09:00", prompt="p")
+    tools_a["CreateScheduledTask"](name="from a", kind="daily", at="09:00", prompt="p")
 
-    listed_from_b = tools_b["list_scheduled_tasks"]()
+    listed_from_b = tools_b["ListScheduledTasks"]()
 
     assert [t["name"] for t in listed_from_b] == ["from a"]
 
@@ -391,10 +391,10 @@ def test_listing_is_global_not_scoped_to_a_single_thread(tmp_path: Path) -> None
 def test_mutating_tools_are_write_local_and_gated(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     for name in (
-        "create_scheduled_task",
-        "pause_scheduled_task",
-        "resume_scheduled_task",
-        "delete_scheduled_task",
+        "CreateScheduledTask",
+        "PauseScheduledTask",
+        "ResumeScheduledTask",
+        "DeleteScheduledTask",
     ):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "WRITE_LOCAL"
@@ -403,7 +403,7 @@ def test_mutating_tools_are_write_local_and_gated(tmp_path: Path) -> None:
 
 def test_list_scheduled_tasks_is_read_and_ungated(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["list_scheduled_tasks"])
+    metadata = get_tool_metadata(tools["ListScheduledTasks"])
     assert metadata.risk_category == "READ"
     assert metadata.requires_approval is False
 
@@ -519,11 +519,11 @@ def test_update_task_notes_tool_exists_only_in_a_run_thread_and_targets_its_task
 ) -> None:
     store = ScheduledTriggerStore(tmp_path)
     created = create_trigger(store, name="x", kind="manual", at="", prompt="p")
-    assert "update_task_notes" not in _tools_by_name(tmp_path)
-    assert "update_task_notes" not in _tools_by_name(tmp_path, "t_ordinary")
+    assert "UpdateTaskNotes" not in _tools_by_name(tmp_path)
+    assert "UpdateTaskNotes" not in _tools_by_name(tmp_path, "t_ordinary")
 
     tools = _tools_by_name(tmp_path, run_thread_id(created.trigger_id, "r1"))
-    tools["update_task_notes"](notes="  remember the new login URL  ")  # type: ignore[operator]
+    tools["UpdateTaskNotes"](notes="  remember the new login URL  ")  # type: ignore[operator]
 
     assert store.read_notes(created.trigger_id) == "remember the new login URL"
-    assert get_tool_metadata(tools["update_task_notes"]).requires_approval is False  # type: ignore[arg-type]
+    assert get_tool_metadata(tools["UpdateTaskNotes"]).requires_approval is False  # type: ignore[arg-type]

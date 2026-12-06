@@ -1,6 +1,6 @@
-draft_workflow
+DraftWorkflow
 bound to the model
 READ | -
 parameters: name?:string
 parameter schema: 77 chars, sha256 54f305d4aa
-description: 983 chars, sha256 e91334c9ee
+description: 980 chars, sha256 210b633793

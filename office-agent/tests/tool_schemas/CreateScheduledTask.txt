@@ -1,4 +1,4 @@
-create_scheduled_task
+CreateScheduledTask
 found through ToolSearch
 WRITE_LOCAL | scheduled_tasks
 parameters: approval_mode?:string, at:string, day_of_month?:integer|null, kind:string, model?:string|null, name:string, prompt:string, start_date?:string|null, weekday?:integer|null

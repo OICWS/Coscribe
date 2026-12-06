@@ -1,6 +1,6 @@
-pause_scheduled_task
+PauseScheduledTask
 found through ToolSearch
 WRITE_LOCAL | scheduled_tasks
 parameters: trigger_id:string
-parameter schema: 192 chars, sha256 e524325995
+parameter schema: 188 chars, sha256 3b7c922951
 description: 60 chars, sha256 53a449b0cb

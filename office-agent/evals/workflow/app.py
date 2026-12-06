@@ -173,7 +173,7 @@ class App:
             return
         if not isinstance(data, dict):
             return
-        if name == "revise_workflow" and data.get("status") == "drafted":
+        if name == "ReviseWorkflow" and data.get("status") == "drafted":
             seen.revision = data
-        elif name == "test_workflow":
+        elif name == "TestWorkflow":
             seen.tests.append(str(data.get("status") or data.get("run", {}).get("status")))

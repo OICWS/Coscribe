@@ -205,7 +205,7 @@ def _task_routes(router: APIRouter, state: AppState) -> None:
     # create-without-a-conversation entry point; direct ScheduledTriggerStore
     # reads/writes, no session/graph involved. POST reuses create_trigger
     # (tools/bookkeeping/scheduled_tasks.py) -- the exact same validation
-    # create_scheduled_task (the model tool) uses, so the two creation
+    # CreateScheduledTask (the model tool) uses, so the two creation
     # paths can't silently drift apart.
 
     @router.get("/api/scheduled-tasks")

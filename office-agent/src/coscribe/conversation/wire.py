@@ -421,7 +421,7 @@ class WorkflowStepEvent(TypedDict):
 
 
 class WorkflowTestProgressEvent(TypedDict):
-    """A step of a test_workflow run started or ended; `done` of `total` steps have
+    """A step of a TestWorkflow run started or ended; `done` of `total` steps have
     finished."""
 
     type: Literal["workflow_test_progress"]
@@ -434,8 +434,8 @@ class WorkflowTestProgressEvent(TypedDict):
 
 
 class TaskDraft(TypedDict):
-    """create_scheduled_task's arguments as the model drafted them, or for
-    edit_scheduled_task the whole task as it would be saved. Nothing is saved until
+    """CreateScheduledTask's arguments as the model drafted them, or for
+    EditScheduledTask the whole task as it would be saved. Nothing is saved until
     the user reviews it."""
 
     name: NotRequired[str]

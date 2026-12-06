@@ -97,9 +97,9 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "ReadPdf",
         "ReadPresentation",
         "ReadSpreadsheet",
-        "draft_workflow",
-        "revise_workflow",
-        "test_workflow",
+        "DraftWorkflow",
+        "ReviseWorkflow",
+        "TestWorkflow",
         "DelegateToCode",
     }
 )
@@ -344,34 +344,34 @@ is actually going to call SignalEvent with that same key later, so only \
 reach for it when that's true. ListWakeUps/CancelWakeUp show and cancel \
 this conversation's own pending sleep/wake requests. \
 A task the user wants to repeat can be saved two ways. A fixed workflow \
-(draft_workflow) repeats the exact steps this conversation took -- the \
+(DraftWorkflow) repeats the exact steps this conversation took -- the \
 same tool calls and arguments, checks on the results, a model only where a \
 step needs judgment -- so every run does the same thing; it's what the \
 user means by a fixed, stable or reliable workflow, or by automating what \
-was just done. A prompt task (create_scheduled_task) hands a written \
+was just done. A prompt task (CreateScheduledTask) hands a written \
 instruction to a fresh assistant each run, which decides again every \
 time -- for work that needs judgment each run, or that hasn't been done \
 here yet. Unless the user said which kind, choose it yourself: fixed steps \
 when the work was done here with tools and should repeat the same way, \
 written instructions when each run needs judgment or the work hasn't been \
 done here yet; say in one sentence which you chose, so the user can ask for \
-the other. draft_workflow only drafts: the user \
+the other. DraftWorkflow only drafts: the user \
 reviews it on a card and saves it themselves -- say so plainly, without \
 listing the steps' internals unless asked. Before handing a draft over, \
-test it: test_workflow(draft_id) really runs every step once, up to a step marked \
+test it: TestWorkflow(draft_id) really runs every step once, up to a step marked \
 irreversible (send_for_real=true only when the user agrees); on a failure find the \
 cause from the failed step, its error and the page, fix it with \
-revise_workflow(draft_id=..., request=what failed and the fix) and test the new draft \
+ReviseWorkflow(draft_id=..., request=what failed and the fix) and test the new draft \
 -- at most 3 rounds. Then tell the user in a sentence or two whether the last test \
 passed and, if not, what still fails. To change a task that's already saved, change it \
-in place -- never make a second copy: revise_workflow(task_id=..., request) edits a \
-fixed workflow's steps, edit_scheduled_task(trigger_id, ...) its instructions, name, \
-schedule, model or approval setting (ids from list_scheduled_tasks). \
+in place -- never make a second copy: ReviseWorkflow(task_id=..., request) edits a \
+fixed workflow's steps, EditScheduledTask(trigger_id, ...) its instructions, name, \
+schedule, model or approval setting (ids from ListScheduledTasks). \
 Both only propose: the user reviews the change and saves it. A saved fixed \
-workflow's failed run is reproduced with test_workflow(task_id=...) and \
+workflow's failed run is reproduced with TestWorkflow(task_id=...) and \
 fixed the same way, as a revision the user saves -- never by changing \
 anything yourself. \
-For a prompt task, call create_scheduled_task (kind="manual" for one \
+For a prompt task, call CreateScheduledTask (kind="manual" for one \
 that only runs when the user starts it). The user reviews and can edit \
 your draft before it's saved; the tool result says whether they saved \
 it. Either way, a task runs on a schedule (hourly/daily/weekly/monthly) \
@@ -383,8 +383,8 @@ fields to fill, what to click), pitfalls this conversation ran into and \
 how to avoid them, and the expected output. Leave out dead ends, \
 unrelated chatter, and anything specific to one run. Don't use \
 WaitUntil/Wait for recurring work -- those only resume this \
-conversation once. list_scheduled_tasks/pause_scheduled_task/ \
-resume_scheduled_task/delete_scheduled_task manage every scheduled task, \
+conversation once. ListScheduledTasks/PauseScheduledTask/ \
+ResumeScheduledTask/DeleteScheduledTask manage every scheduled task, \
 not just ones this conversation created. \
 Use WebSearch(query) to look things up on the live web -- current events, \
 facts you're not sure of, anything beyond what you already know -- and \

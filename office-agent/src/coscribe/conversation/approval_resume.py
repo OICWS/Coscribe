@@ -10,6 +10,7 @@ from langgraph.types import Command
 
 from ..config import Settings
 from ..runtime_lg import EXEC_POLICY_TOOL_NAMES, AutoApproveReason, ExecPolicy
+from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
@@ -52,6 +53,12 @@ class ApprovalResumeHost(Protocol):
 
     @property
     def _turn_streamer(self) -> Any: ...
+
+
+def _under_current_name(request: dict[str, Any]) -> dict[str, Any]:
+    """A request checkpointed before a tool was renamed still carries the old id, which no
+    approval rule names: undecided, it would reach the ungated path and run unasked."""
+    return {**request, "name": current_tool_name(request["name"])}
 
 
 class ApprovalResumer:
@@ -99,7 +106,7 @@ class ApprovalResumer:
         state = await agent.aget_state(config)
         while state.next:
             if not can_resolve_approvals(websocket) and not all(
-                self.decidable_unattended(request)
+                self.decidable_unattended(_under_current_name(request))
                 for task in state.tasks
                 for interrupt in task.interrupts
                 for request in interrupt.value.get("action_requests", [])
@@ -110,7 +117,7 @@ class ApprovalResumer:
                 for interrupt in task.interrupts:
                     action_requests = interrupt.value.get("action_requests", [])
                     decisions = [
-                        await host._decide_action_request(request, websocket)
+                        await host._decide_action_request(_under_current_name(request), websocket)
                         for request in action_requests
                     ]
                     resume_map[interrupt.id] = {"decisions": decisions}

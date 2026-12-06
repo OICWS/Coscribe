@@ -27,6 +27,7 @@ describe("originalToolId", () => {
     expect(originalToolId("RunPython")).toBe("run_python_script");
     expect(originalToolId("TaskCreate")).toBe("task_create");
     expect(originalToolId("Skill")).toBe("load_skill");
+    expect(originalToolId("DraftWorkflow")).toBe("draft_workflow");
     expect(originalToolId("gmail_search")).toBe("gmail_search");
   });
 });

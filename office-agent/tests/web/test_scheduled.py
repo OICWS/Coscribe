@@ -340,7 +340,7 @@ def test_startup_sweeps_run_conversations_no_task_lists_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A task deleted without a checkpointer at hand (the model's
-    delete_scheduled_task) leaves its run conversations behind; the next
+    DeleteScheduledTask) leaves its run conversations behind; the next
     startup removes them and keeps every run a task still lists."""
     from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore
 
@@ -395,7 +395,7 @@ def test_scheduled_task_notes_endpoints_lg(tmp_path: Path, monkeypatch: pytest.M
 def test_create_scheduled_task_is_a_draft_the_user_reviews_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The model's create_scheduled_task call never creates anything
+    """The model's CreateScheduledTask call never creates anything
     itself: the user gets the draft, saves (or dismisses) it from the UI,
     and their answer becomes the tool's result."""
     from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore
@@ -404,7 +404,7 @@ def test_create_scheduled_task_is_a_draft_the_user_reviews_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(
-                content="", tool_calls=[_tool_call("d1", "create_scheduled_task", draft_args)]
+                content="", tool_calls=[_tool_call("d1", "CreateScheduledTask", draft_args)]
             ),
             AIMessage(content="Saved it."),
         ]
@@ -447,7 +447,7 @@ def test_saveworkflow_asks_the_model_to_draft_a_task_lg(
     assert usage == {"type": "error", "message": "Usage: /saveworkflow <name>"}
     [human] = [m for m in fake_model.received[-1] if isinstance(m, HumanMessage)]
     assert 'named "Monthly close"' in str(human.content)
-    assert "create_scheduled_task" in str(human.content)
+    assert "CreateScheduledTask" in str(human.content)
 
 
 def test_create_scheduled_task_endpoint_persists_a_prompt_backed_trigger_lg(
@@ -806,12 +806,12 @@ def test_a_failed_run_of_a_task_set_to_is_looked_into_and_announced_lg(
         responses=[
             _structured({"words": 0}),
             AIMessage(
-                content="", tool_calls=[_tool_call("c1", "test_workflow", {"task_id": "gone"})]
+                content="", tool_calls=[_tool_call("c1", "TestWorkflow", {"task_id": "gone"})]
             ),
             AIMessage(
                 content="",
                 tool_calls=[
-                    _tool_call("c2", "test_workflow", {"task_id": "gone", "send_for_real": True})
+                    _tool_call("c2", "TestWorkflow", {"task_id": "gone", "send_for_real": True})
                 ],
             ),
             AIMessage(content="The file was empty."),
@@ -855,7 +855,7 @@ def test_a_failed_run_of_a_task_set_to_is_looked_into_and_announced_lg(
     assert failed["investigation"] == event["thread_id"]
     assert '[Look into a failed run of "Word count"' in str(fake_model.received[1][-1].content)
     # Nobody is there to approve the reproduction, and it didn't wait.
-    tested, for_real = [e for e in history if e.get("tool_name") == "test_workflow"]
+    tested, for_real = [e for e in history if e.get("tool_name") == "TestWorkflow"]
     assert tested["result"] == {
         "status": "failed",
         "error": "There's no scheduled task with id 'gone'.",
@@ -1205,7 +1205,7 @@ def test_the_chat_model_drafts_a_fixed_workflow_without_saving_it_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[read]),
-            AIMessage(content="", tool_calls=[_tool_call("c2", "draft_workflow", {"name": ""})]),
+            AIMessage(content="", tool_calls=[_tool_call("c2", "DraftWorkflow", {"name": ""})]),
             AIMessage(content=json.dumps(draft)),
             AIMessage(content="Drafted -- review it on the card."),
         ]
@@ -1222,14 +1222,14 @@ def test_the_chat_model_drafts_a_fixed_workflow_without_saving_it_lg(
             ws.receive_json()  # state
             history = ws.receive_json()
 
-    [result] = [e for e in history["entries"] if e.get("tool_name") == "draft_workflow"]
+    [result] = [e for e in history["entries"] if e.get("tool_name") == "DraftWorkflow"]
     assert result["result"]["status"] == "drafted", result["result"]
     assert result["result"]["workflow"]["steps"][0]["tool"] == "Read"
     assert result["result"]["environment"] == "default"
     # The curator saw the read that worked, not the draft call itself.
     curator_request = str(fake_model.received[2][-1].content)
     assert '[tool call #1] Read({"path": "input.txt"})' in curator_request
-    assert "draft_workflow(" not in curator_request
+    assert "DraftWorkflow(" not in curator_request
     # The curator's own reply isn't the assistant talking.
     chat_text = "".join(
         str(m.get("text", "")) for m in streamed if m["type"] in ("agent_delta", "agent_message")
@@ -1321,7 +1321,7 @@ def test_revising_a_saved_workflow_proposes_changes_without_saving_them_lg(
         "notes": [],
     }  # fmt: skip
     revise = _tool_call(
-        "c1", "revise_workflow", {"task_id": task.trigger_id, "request": "stop if it's empty"}
+        "c1", "ReviseWorkflow", {"task_id": task.trigger_id, "request": "stop if it's empty"}
     )
     fake_model = FakeToolCallingChatModel(
         responses=[
@@ -1337,7 +1337,7 @@ def test_revising_a_saved_workflow_proposes_changes_without_saving_them_lg(
             ws.send_json({"type": "user_message", "text": "make it stop if the file is empty"})
             messages = _receive_until(ws, "tasks_changed")
 
-    [result] = [m for m in messages if m.get("tool_name") == "revise_workflow" and "result" in m]
+    [result] = [m for m in messages if m.get("tool_name") == "ReviseWorkflow" and "result" in m]
     raw = result["result"]
     proposal = json.loads(raw) if isinstance(raw, str) else raw
     assert proposal["status"] == "drafted", proposal
@@ -1373,11 +1373,11 @@ def test_a_revised_draft_of_a_saved_workflow_stays_a_change_to_that_task_lg(
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="", tool_calls=[_tool_call(
-                "c1", "revise_workflow", {"task_id": task.trigger_id, "request": "read it twice"}
+                "c1", "ReviseWorkflow", {"task_id": task.trigger_id, "request": "read it twice"}
             )]),
             proposal("read", "again"),
             AIMessage(content="", tool_calls=[_tool_call(
-                "c2", "revise_workflow", {"draft_id": "d1", "request": "and a third time"}
+                "c2", "ReviseWorkflow", {"draft_id": "d1", "request": "and a third time"}
             )]),
             proposal("read", "again", "third"),
             AIMessage(content="Review the changes on the card."),
@@ -1391,7 +1391,7 @@ def test_a_revised_draft_of_a_saved_workflow_stays_a_change_to_that_task_lg(
             messages = _receive_until(ws, "tasks_changed")
 
     results = [
-        m["result"] for m in messages if m.get("tool_name") == "revise_workflow" and "result" in m
+        m["result"] for m in messages if m.get("tool_name") == "ReviseWorkflow" and "result" in m
     ]
     second = json.loads(results[-1]) if isinstance(results[-1], str) else results[-1]
     assert second["draft_id"] == "d2", second
