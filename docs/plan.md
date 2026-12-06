@@ -148,7 +148,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`), and the scheduled task and
   workflow tools (`CreateScheduledTask`, `ListScheduledTasks`, `DraftWorkflow`, `TestWorkflow` and
   the rest), so every built-in tool now has its PascalCase id (a tool's kind is still read from
-  its original snake_case id, `original_tool_id`). Next for #1207: permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  its original snake_case id, `original_tool_id`). Permission rules take Claude Code's form: `Read(path)` also covers Grep and Glob, `Edit(path)`
+  Write and MultiEdit; Claude Code's `Bash(...)` rules are still open. Next for #1207: Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one

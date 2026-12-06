@@ -3,9 +3,10 @@ like Claude Code's `.claude/settings.json`: `deny`, `ask` and `allow` lists of r
 
 A rule is a coscribe tool name, a `*` pattern of names (`fetch_*`, a connector's `github_*`),
 or either with a pattern of its main argument in brackets: `RunCommandInBackground(git status*)`,
-`Write(docs/*)`. Claude Code's own tool names (`Bash`, `Read`) and its `:*` prefix syntax
-mean nothing here. They decide only the calls that would otherwise wait for an approval. Deny
-wins over ask, ask over allow.
+`Write(docs/*)`. As in Claude Code, `Read` also names Grep and Glob, `Edit` also Write and
+MultiEdit, and a path pattern may start with `./` or use `**` (decision 0063). Claude Code's
+`Bash` and its `:*` prefix syntax mean nothing here. Rules decide only the calls that would
+otherwise wait for an approval. Deny wins over ask, ask over allow.
 """
 
 from __future__ import annotations
@@ -31,6 +32,12 @@ _COMMAND_ARGUMENTS = ("script", "command")
 _CHAINING = re.compile(r"[;&|`\n\r]|\$\(")
 _RULE = re.compile(r"^([A-Za-z0-9_*.\-]+)(?:\((.*)\))?$", re.DOTALL)
 _MAX_RULES = 200
+_FAMILIES = {"Read": ("Grep", "Glob"), "Edit": ("Write", "MultiEdit")}
+# A search reads the folder at `path` (the root when absent), whatever its query says; its
+# file `pattern` can climb out of that folder.
+_SEARCHES = ("Grep", "Glob")
+_CLIMBS = re.compile(r"(^|[\\/])\.\.([\\/]|$)|^[\\/~]|^[A-Za-z]:")
+_WILDCARD = re.compile(r"[*?\[]")
 
 
 def _normalized_path(value: str, root: Path) -> str:
@@ -47,6 +54,31 @@ def _normalized_path(value: str, root: Path) -> str:
     return shown.replace("\\", "/")
 
 
+def _path_matches(path: str, pattern: str) -> bool:
+    """`*` already crosses `/`, so `**` needs nothing of its own except where it stands for no
+    folder at all: `**/*.env` also covers a `.env` at the root."""
+    pattern = pattern.removeprefix("./")
+    if fnmatchcase(path, pattern):
+        return True
+    return pattern.startswith("**/") and fnmatchcase(path, pattern[3:])
+
+
+def _search_matches(
+    argument: str, verdict: FolderVerdict, args: dict[str, Any], root: Path
+) -> bool:
+    folder, pattern = args.get("path") or ".", args.get("pattern") or ""
+    if not isinstance(folder, str) or not isinstance(pattern, str):
+        return verdict != "allow"
+    folder, climbs = _normalized_path(folder, root), bool(_CLIMBS.search(pattern))
+    if verdict == "allow":
+        # `docs/**` allows searching `docs` itself, as every file found is under it.
+        return not climbs and _path_matches(folder + "/", argument)
+    # Deny and ask hold for any search that can reach a file the rule names.
+    named = _WILDCARD.split(argument.removeprefix("./"), maxsplit=1)[0]
+    inside = folder + "/"
+    return climbs or folder == "." or inside.startswith(named) or named.startswith(inside)
+
+
 @dataclass(frozen=True)
 class _Rule:
     tool: str
@@ -54,10 +86,15 @@ class _Rule:
 
     def matches(self, verdict: FolderVerdict, name: str, args: dict[str, Any], root: Path) -> bool:
         # A rule written before a tool was renamed still reaches it (decision 0063).
-        if not any(fnmatchcase(each, self.tool) for each in (name, *former_tool_names(name))):
+        names = (name, *former_tool_names(name))
+        if not any(fnmatchcase(each, self.tool) for each in names) and not any(
+            each in _FAMILIES.get(self.tool, ()) for each in names
+        ):
             return False
         if self.argument is None:
             return True
+        if name in _SEARCHES:
+            return _search_matches(self.argument, verdict, args, root)
         present = [key for key in _MAIN_ARGUMENTS if key in args]
         if verdict == "allow" and len(present) != 1:
             return False
@@ -66,7 +103,9 @@ class _Rule:
             if not isinstance(value, str):
                 continue
             if key in _PATH_ARGUMENTS:
-                value = _normalized_path(value, root)
+                if _path_matches(_normalized_path(value, root), self.argument):
+                    return True
+                continue
             if verdict == "allow" and key in _COMMAND_ARGUMENTS and _CHAINING.search(value):
                 return False
             if fnmatchcase(value, self.argument):
