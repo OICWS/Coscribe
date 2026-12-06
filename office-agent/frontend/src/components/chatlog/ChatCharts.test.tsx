@@ -1,0 +1,39 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import { ChatCharts } from "./ChatCharts";
+
+vi.mock("./FileChip", () => ({ FileChip: ({ path }: { path: string }) => path }));
+
+const chart = {
+  version: 1,
+  kind: "bar",
+  title: "July sales",
+  unit: "CAD",
+  percent: false,
+  path: "sales.xlsx",
+  sheet: "Quarter",
+  label_range: "A2:A2",
+  labels: ["July"],
+  series: [{ name: "Actual", range: "B1:B2", values: [-5], display: ["-5"] }],
+};
+
+function render(result: unknown, isError = false) {
+  return renderToStaticMarkup(<ChatCharts items={[
+    { id: "chart", kind: "tool", toolName: "ShowSpreadsheetChart", arguments: {}, result, isError },
+  ]} />);
+}
+
+it("renders a saved spreadsheet chart with its data view and displayed values", () => {
+  const html = render(chart);
+  expect(html).toContain("July sales");
+  expect(html).toContain("<rect");
+  expect(html).toContain("Spreadsheet chart view");
+  expect(html).toContain("Actual · -5");
+});
+
+it("leaves the reply readable if a chart fails or a saved result cannot be drawn", () => {
+  expect(render(chart, true)).toBe("");
+  expect(render({ ...chart, version: 2 })).toBe("");
+  expect(render({ ...chart, labels: ["July", "August"] })).toBe("");
+  expect(render({ ...chart, series: [{ ...chart.series[0], values: [Number.NaN] }] })).toBe("");
+});

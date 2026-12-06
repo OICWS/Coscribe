@@ -17,7 +17,8 @@ _LARGE = (
 # the chart belongs in this workbook, editable and tied to the cells. Asked for boxes to tick,
 # it typed "□" or built a dropdown, not knowing a real check box was one op away.
 _CHART_NOTE = (
-    "\n\nA chart or graph of this data goes into this workbook as a native Excel chart "
+    "\n\nUse ShowSpreadsheetChart for a chart in the chat. A chart placed in the workbook goes "
+    "in as a native Excel chart "
     "(EditSpreadsheet's chart op: column, bar, line, pie, pie of pie, area, scatter, with axis "
     'ranges, reference lines, point labels and fonts; the "Excel Spreadsheets" skill shows how), '
     "not a picture drawn by a script or a copy in another file, unless the person asked for "
@@ -43,19 +44,7 @@ def _excel(
     return tool_metadata(func, name=name, risk_category=risk, category="documents")
 
 
-def build_spreadsheet_tools(
-    root: str | Path,
-    *,
-    state_dir: str | Path | None = None,
-    extra_readable: Sequence[str | Path] = (),
-    extra_writable: Sequence[str | Path] = (),
-) -> list[Callable[..., Any]]:
-    """Return the tool callables the Coordinator agent can call, bound to `root`
-    (plus any user-configured extra_readable/extra_writable directories)."""
-    toolkit = SpreadsheetToolkit(
-        root, state_dir=state_dir, extra_readable=extra_readable, extra_writable=extra_writable
-    )
-
+def _spreadsheet_read_tools(toolkit: SpreadsheetToolkit) -> list[Callable[..., Any]]:
     # `Optional[str]`, not `str | None`: aisuite unwraps only typing.Optional and writes a PEP 604
     # union as the type "str | None", which Gemini's strict OpenAPI-subset schema rejects.
     def read_xlsx(path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
@@ -72,6 +61,57 @@ def build_spreadsheet_tools(
             sheet: sheet name to read; omit to read every sheet
         """
         return cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE) + _NOTES
+
+    def show_chart(
+        path: str,
+        sheet: str,
+        kind: Literal["bar", "line"],
+        title: str,
+        label_range: str,
+        series_ranges: list[str],
+        unit: str = "",
+    ) -> dict[str, object]:
+        """Show a read-only chart of workbook data directly in the chat.
+
+        Choose line for a trend and bar for a comparison. Use this when asked to show a
+        chart in the chat, or when a chart makes an analysis easier to read. Continue with
+        a plain-text takeaway or explain what data is missing if the chart cannot be drawn.
+
+        A label range lists up to 24 categories without a header (A2:A7). Each of one
+        to four series ranges starts with its heading followed by the numbers (B1:B7).
+        Horizontal ranges work too. For example, label B1:E1 and series A2:E2. All series
+        use the same unit. Provide a unit only when the workbook makes it clear (e.g. CAD).
+        Percent-formatted Excel cells retain their percentages automatically.
+
+        Args:
+            path: workbook path relative to the workspace
+            sheet: worksheet name
+            kind: bar or line
+            title: short chart title in the user's language
+            label_range: A1 range for the category labels, without the heading
+            series_ranges: A1 ranges for numeric series, including a heading per series
+            unit: shared unit such as CAD or orders, or empty if there is no explicit unit
+        """
+        return toolkit.chart_xlsx(path, sheet, kind, title, label_range, series_ranges, unit)
+
+    return [
+        _excel(read_xlsx, "ReadSpreadsheet", "READ"),
+        _excel(show_chart, "ShowSpreadsheetChart", "READ"),
+    ]
+
+
+def build_spreadsheet_tools(
+    root: str | Path,
+    *,
+    state_dir: str | Path | None = None,
+    extra_readable: Sequence[str | Path] = (),
+    extra_writable: Sequence[str | Path] = (),
+) -> list[Callable[..., Any]]:
+    """Return the tool callables the Coordinator agent can call, bound to `root`
+    (plus any user-configured extra_readable/extra_writable directories)."""
+    toolkit = SpreadsheetToolkit(
+        root, state_dir=state_dir, extra_readable=extra_readable, extra_writable=extra_writable
+    )
 
     def recalc_xlsx(path: str) -> dict[str, object]:
         """Recalculate every formula in an existing Excel (.xlsx) file and
@@ -181,8 +221,7 @@ def build_spreadsheet_tools(
         """
         return toolkit.modify_xlsx(path=path, ops=ops)
 
-    return [
-        _excel(read_xlsx, "ReadSpreadsheet", "READ"),
+    return _spreadsheet_read_tools(toolkit) + [
         _excel(recalc_xlsx, "RecalculateSpreadsheet", "WRITE_LOCAL"),
         _excel(write_xlsx_cells, "WriteCells", "WRITE_LOCAL"),
         _excel(modify_xlsx, "EditSpreadsheet", "WRITE_LOCAL"),

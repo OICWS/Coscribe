@@ -3,12 +3,13 @@ from __future__ import annotations
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
 from .build import modify_workbook, write_cells
 from .calc import recalculate
+from .chat_chart import read_chat_chart
 from .csv_blocks import expand_blocks
 from .helpers import _render_sheet_table
 from .overview import sheet_layout
@@ -72,6 +73,21 @@ class SpreadsheetToolkit:
             table = _with_layout(_render_sheet_table(workbook[name]), formulas and formulas[name])
             sections.append(f"## {name}\n\n{table}")
         return "\n\n".join(sections)
+
+    @locked_by_path
+    def chart_xlsx(
+        self,
+        path: str,
+        sheet: str,
+        kind: Literal["bar", "line"],
+        title: str,
+        label_range: str,
+        series_ranges: list[str],
+        unit: str = "",
+    ) -> dict[str, object]:
+        file_path = self._check_readable(path)
+        chart = read_chat_chart(file_path, sheet, kind, title, label_range, series_ranges, unit)
+        return {**chart, "path": self._scope.relative(file_path)}
 
     @locked_by_path
     def recalc_xlsx(self, path: str) -> dict[str, object]:
