@@ -180,6 +180,27 @@ def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(
     assert rules.decide("Read", {"path": "docs/a.md"}) is None
 
 
+def test_read_and_edit_rules_cover_their_tools_as_in_claude_code(tmp_path: Path) -> None:
+    rules = WorkspacePermissions(
+        {
+            "permissions": {
+                "allow": ["Edit(./docs/**)"],
+                "deny": ["Read(**/*.env)", "Edit(secrets/*)"],
+            }
+        },
+        tmp_path,
+    )
+
+    for tool in ("Edit", "Write", "MultiEdit"):
+        assert rules.decide(tool, {"path": "docs/a/b.md"}) == ("allow", "Edit(./docs/**)")
+        assert rules.decide(tool, {"file_path": "secrets/k"}) == ("deny", "Edit(secrets/*)")
+    for tool in ("Read", "Grep", "Glob"):
+        assert rules.decide(tool, {"path": ".env"}) == ("deny", "Read(**/*.env)")
+        assert rules.decide(tool, {"path": "app/prod.env"}) == ("deny", "Read(**/*.env)")
+    assert rules.decide("Read", {"path": "docs/a.md"}) is None
+    assert rules.decide("WriteDocument", {"path": "docs/a.docx"}) is None
+
+
 def test_a_folders_env_reaches_scripts_only_once_accepted_and_as_plain_text(tmp_path: Path) -> None:
     folder = tmp_path / "Sales"
     (folder / ".coscribe").mkdir(parents=True)
