@@ -33,6 +33,11 @@ _CHAINING = re.compile(r"[;&|`\n\r]|\$\(")
 _RULE = re.compile(r"^([A-Za-z0-9_*.\-]+)(?:\((.*)\))?$", re.DOTALL)
 _MAX_RULES = 200
 _FAMILIES = {"Read": ("Grep", "Glob"), "Edit": ("Write", "MultiEdit")}
+# A search reads the folder at `path` (the root when absent), whatever its query says; its
+# file `pattern` can climb out of that folder.
+_SEARCHES = ("Grep", "Glob")
+_CLIMBS = re.compile(r"(^|[\\/])\.\.([\\/]|$)|^[\\/~]|^[A-Za-z]:")
+_WILDCARD = re.compile(r"[*?\[]")
 
 
 def _normalized_path(value: str, root: Path) -> str:
@@ -72,6 +77,8 @@ class _Rule:
             return False
         if self.argument is None:
             return True
+        if name in _SEARCHES:
+            return self._search_matches(verdict, args, root)
         present = [key for key in _MAIN_ARGUMENTS if key in args]
         if verdict == "allow" and len(present) != 1:
             return False
@@ -88,6 +95,18 @@ class _Rule:
             if fnmatchcase(value, self.argument):
                 return True
         return False
+
+    def _search_matches(self, verdict: FolderVerdict, args: dict[str, Any], root: Path) -> bool:
+        folder, pattern = args.get("path") or ".", args.get("pattern") or ""
+        if not isinstance(folder, str) or not isinstance(pattern, str):
+            return verdict != "allow"
+        folder, climbs = _normalized_path(folder, root), bool(_CLIMBS.search(pattern))
+        if verdict == "allow":
+            # `docs/**` allows searching `docs` itself, as every file found is under it.
+            return not climbs and _path_matches(folder + "/", self.argument)
+        # Deny and ask hold for any search that can reach a file the rule names.
+        named = _WILDCARD.split(self.argument.removeprefix("./"), maxsplit=1)[0]
+        return climbs or folder == "." or (folder + "/").startswith(named) or named.startswith(folder + "/")
 
     def shown(self) -> str:
         return self.tool if self.argument is None else f"{self.tool}({self.argument})"

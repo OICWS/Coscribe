@@ -201,6 +201,24 @@ def test_read_and_edit_rules_cover_their_tools_as_in_claude_code(tmp_path: Path)
     assert rules.decide("WriteDocument", {"path": "docs/a.docx"}) is None
 
 
+def test_a_search_is_judged_by_the_folder_it_reads(tmp_path: Path) -> None:
+    rules = WorkspacePermissions(
+        {"permissions": {"allow": ["Read(docs/**)"], "deny": ["Read(secrets/*)"]}}, tmp_path
+    )
+    allowed = ("allow", "Read(docs/**)")
+    denied = ("deny", "Read(secrets/*)")
+
+    assert rules.decide("Grep", {"query": "x", "path": "docs/sub"}) == allowed
+    assert rules.decide("Glob", {"path": "docs", "pattern": "*.md"}) == allowed
+    # The query is text to find, not where to look; with no path the search reads the root.
+    assert rules.decide("Grep", {"query": "docs/x"}) == denied
+    # A file pattern that climbs out of the folder reaches what it names.
+    for climbing in ("../../secrets/*", "/etc/*", "~/x", "C:/x"):
+        assert rules.decide("Glob", {"path": "docs/sub", "pattern": climbing}) == denied
+    assert rules.decide("Glob", {"path": "secrets"}) == denied
+    assert rules.decide("Grep", {"query": "x", "path": "other"}) is None
+
+
 def test_a_folders_env_reaches_scripts_only_once_accepted_and_as_plain_text(tmp_path: Path) -> None:
     folder = tmp_path / "Sales"
     (folder / ".coscribe").mkdir(parents=True)
