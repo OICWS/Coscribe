@@ -3,13 +3,13 @@ from __future__ import annotations
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
 from .build import modify_workbook, write_cells
 from .calc import recalculate
-from .chat_chart import read_chat_chart
+from .chat_chart import ChartKind, read_chat_chart
 from .csv_blocks import expand_blocks
 from .helpers import _render_sheet_table
 from .overview import sheet_layout
@@ -79,15 +79,22 @@ class SpreadsheetToolkit:
         self,
         path: str,
         sheet: str,
-        kind: Literal["bar", "line"],
+        kind: ChartKind,
         title: str,
         label_range: str,
         series_ranges: list[str],
         unit: str = "",
+        top: int = 0,
+        rest_label: str = "Other",
     ) -> dict[str, object]:
         file_path = self._check_readable(path)
-        chart = read_chat_chart(file_path, sheet, kind, title, label_range, series_ranges, unit)
-        return {**chart, "path": self._scope.relative(file_path)}
+        chart = read_chat_chart(
+            file_path, sheet, kind, title, label_range, series_ranges, unit, top, rest_label
+        )
+        # The chat opens a relative path against the workspace root, so a workbook in another
+        # allowed folder keeps its absolute path.
+        inside = file_path.is_relative_to(self._scope.root)
+        return {**chart, "path": self._scope.relative(file_path) if inside else str(file_path)}
 
     @locked_by_path
     def recalc_xlsx(self, path: str) -> dict[str, object]:

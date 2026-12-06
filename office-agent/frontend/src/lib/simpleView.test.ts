@@ -51,12 +51,14 @@ describe("simpleEntries", () => {
     expect(run.kind === "tool_run" && onlyPendingApprovals(run).items.map((item) => item.id)).toEqual(["p1"]);
   });
 
-  it("keeps visuals and the explanation between them in a finished reply", () => {
+  it("keeps visuals with their lead-in and the explanation between them in a finished reply", () => {
     const visual = (id: string) => call(id, "ShowInteractiveVisual", { result: { version: 1 } });
-    const kept = entriesOf([user, say("lead", "Working on it."), visual("v1"),
-      say("between", "Compare the next plot."), visual("v2"), say("end", "The curves differ.")], false);
+    const chart = call("c1", "ShowSpreadsheetChart", { result: { version: 1 } });
+    const kept = entriesOf([user, say("plan", "Reading the workbook."), call("r", "ReadSpreadsheet", { result: "ok" }),
+      say("lead", "Here are the totals."), visual("v1"), say("between", "Compare the next plot."), chart,
+      say("end", "The curves differ.")], false);
     expect(kept.map((entry) => entry.kind === "tool_run" ? entry.items[0].id : entry.id))
-      .toEqual(["u", "v1", "between", "v2", "end"]);
+      .toEqual(["u", "lead", "v1", "between", "c1", "end"]);
   });
 
   it("keeps the cards the person answers", () => {

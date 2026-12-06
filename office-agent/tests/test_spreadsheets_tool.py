@@ -225,3 +225,23 @@ def test_chat_chart_refuses_unbounded_or_incomplete_series(
             path="report.xlsx", sheet="Scores", kind="bar", title="Scores",
             label_range="A2:A3", series_ranges=[bad_range],
         )
+
+
+def test_chat_chart_of_a_workbook_in_another_folder_keeps_its_absolute_path(tmp_path: Path) -> None:
+    outside = tmp_path / "downloads"
+    outside.mkdir()
+    book = Workbook()
+    book.active.append(["Month", "Sales"])
+    book.active.append(["Jan", 3])
+    book.save(outside / "sales.xlsx")
+    tools = {
+        t.__name__: t
+        for t in build_spreadsheet_tools(tmp_path / "workspace", extra_readable=[outside])
+    }
+
+    chart = tools["ShowSpreadsheetChart"](  # type: ignore[operator]
+        path=str(outside / "sales.xlsx"), sheet="Sheet", kind="bar", title="Sales",
+        label_range="A2", series_ranges=["B1:B2"],
+    )
+
+    assert chart["path"] == str((outside / "sales.xlsx").resolve())

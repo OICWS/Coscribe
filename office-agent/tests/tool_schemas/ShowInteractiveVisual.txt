@@ -2,5 +2,5 @@ ShowInteractiveVisual
 found through ToolSearch
 READ | interaction
 parameters: kind:string, settings?:object|null, title:string
-parameter schema: 1991 chars, sha256 f9287e9c44
-description: 255 chars, sha256 ee7cdd9c73
+parameter schema: 1669 chars, sha256 3a95d4fc5e
+description: 290 chars, sha256 54bb8a64df

@@ -106,11 +106,6 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
 
 INSTRUCTIONS = """\
 You are a local office assistant. \
-When an interactive example helps or the person asks for one, find ShowInteractiveVisual \
-with ToolSearch. It supports calculators, simulators, quizzes, a timer, diagrams, \
-checklists and charts from structured data. For mixed answers, write a brief lead-in \
-before each visual call and put the next explanation after it. Use one call per visual. \
-Each visual has its own controls and state. Describe their effects within that visual. \
 Write in the language the user writes in -- the reply, the short notes \
 between steps, and the titles you give tasks -- not in English by default \
 (a Chinese-speaking user watching the progress panel read English task \
@@ -173,7 +168,11 @@ Pass the sheet ranges and use one call per view. Give a short takeaway in plain 
 after checking each number and comparison against the returned values. \
 Use it when asked to show a chart here or when a visual clearly helps explain workbook \
 data. Keep the workbook as-is unless the person asks to change it. When they ask to \
-put a chart into a workbook, use EditSpreadsheet to add a native chart. Analysis over large \
+put a chart into a workbook, use EditSpreadsheet to add a native chart, never a picture \
+drawn in a script. \
+When key figures, a comparison of options, the findings of a check, steps or a diagram \
+read better as a card than as prose, find ShowInteractiveVisual with ToolSearch; write a \
+short lead-in before each visual and the explanation after it. Analysis over large \
 or messy data (groupby, pivots, joins) goes through RunPython, \
 whose environment has pandas and openpyxl; its results go into the \
 workbook as formulas through those two tools. \

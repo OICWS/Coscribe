@@ -545,7 +545,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on
   attention and keep the computer awake while a turn runs (only the open conversation counts). Capabilities items that are not
   built: AI-powered artifacts and a domain allowlist for the web tools.
-- Chat visuals (#1235): workbook bar and line charts are available in chat, with a source
-  worksheet and a data table. Native simulations, comparisons, diagrams and study controls
-  can also appear between passages of a chat reply. A more general way to make new interactive
-  visuals and carry a person’s current control state across reloads are follow-ups.
+- Chat visuals (#1235): workbook bar, line, stacked and pie charts in chat with their source,
+  a data table, image export and buttons to add them to a workbook, deck or Word document; office
+  cards (metrics, comparisons, check findings, steps, diagrams). Open: a finding that opens its
+  file at the named cell, a refresh when the workbook changed, and a stable chart spec the
+  standalone plugins can draw as SVG.

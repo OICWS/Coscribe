@@ -37,3 +37,12 @@ it("leaves the reply readable if a chart fails or a saved result cannot be drawn
   expect(render({ ...chart, labels: ["July", "August"] })).toBe("");
   expect(render({ ...chart, series: [{ ...chart.series[0], values: [Number.NaN] }] })).toBe("");
 });
+
+it("draws a pie and names the categories added up into the last one", () => {
+  const html = render({ ...chart, kind: "pie", labels: ["East", "West", "Other"], label_range: "A2:A9", grouped: 5,
+    series: [{ ...chart.series[0], values: [5, 3, 2], display: ["5", "3", "2"] }] });
+  expect(html).toContain("Pie chart");
+  expect(html).toContain("50%");
+  expect(html).toContain("5 smaller categories added up as “Other”");
+  expect(render({ ...chart, kind: "pie", series: [{ ...chart.series[0], values: [-1] }] })).toBe("");
+});

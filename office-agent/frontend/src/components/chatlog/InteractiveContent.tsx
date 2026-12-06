@@ -1,14 +1,17 @@
 import { useId, useState } from "react";
-import { ChatPlot, type PlotData } from "./ChatPlot";
+import { ChatPlot, PiePlot, type PlotData } from "./ChatPlot";
 import { decimal, Presets } from "./InteractiveControls";
 import { list, object, word, words, type Settings } from "./interactiveData";
 
-function readPlot(settings: Settings): PlotData | null {
+type GeneratedPlot = PlotData & { pie: boolean; unit: string; source: string; sample: boolean };
+
+export function readPlot(settings: Settings): GeneratedPlot | null {
   const labels = words(settings.labels, 120);
   if (!Array.isArray(settings.labels) || labels.length !== settings.labels.length || labels.length === 0) return null;
-  const style = settings.style === "stacked" || settings.style === "bar" ? settings.style : "line";
-  if ((style !== "line" && labels.length > 24) || (style === "line" && labels.length < 2)) return null;
-  const supplied = list(settings.series, 4);
+  const style = ["stacked", "bar", "pie"].includes(settings.style as string) ? settings.style : "line";
+  if ((style !== "line" && labels.length > 24) || (style === "line" && labels.length < 2)
+    || (style === "pie" && labels.length > 8)) return null;
+  const supplied = list(settings.series, style === "pie" ? 1 : 4);
   const series = supplied.flatMap((entry) => {
     const item = object(entry);
     const name = word(item?.name, 120);
@@ -18,21 +21,31 @@ function readPlot(settings: Settings): PlotData | null {
     return [{ name, values, display: values.map((n) => decimal(n, 6)) }];
   });
   if (series.length !== supplied.length || series.length === 0) return null;
+  if (style === "pie" && (series[0].values.some((n) => n < 0) || series[0].values.every((n) => n === 0))) return null;
   const reference = settings.reference;
-  return { kind: style === "line" ? "line" : "bar", stacked: style === "stacked", labels, series, percent: false,
-    reference: typeof reference === "number" && Number.isFinite(reference) && Math.abs(reference) <= 1e100 ? reference : undefined };
+  return { kind: style === "line" ? "line" : "bar", stacked: style === "stacked", pie: style === "pie", labels, series, percent: false,
+    reference: typeof reference === "number" && Number.isFinite(reference) && Math.abs(reference) <= 1e100 ? reference : undefined,
+    unit: word(settings.unit, 50), source: word(settings.source, 160), sample: settings.sample === true };
 }
 
-function GeneratedChart({ chart, settings }: { chart: PlotData; settings: Settings }) {
+/** The numbers of a generated chart come from the model, not a file, so the card always says
+ * where they came from. */
+function provenance(chart: GeneratedPlot) {
+  if (chart.sample) return "Illustrative data";
+  return chart.source ? `Source: ${chart.source}` : "Numbers given by the assistant";
+}
+
+export function GeneratedChart({ chart }: { chart: GeneratedPlot }) {
   const [mode, setMode] = useState("chart");
   const [hidden, setHidden] = useState<Set<number>>(() => new Set());
   return <div className="visual-stack">
     <div className="visual-toolbar">
-      <span>{word(settings.unit, 50)}{settings.sample === true && " · Illustrative data"}</span>
+      <span>{chart.unit && `${chart.unit} · `}{provenance(chart)}</span>
       <Presets values={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]}
         segmented selected={mode} onSelect={setMode} />
     </div>
-    {mode === "chart" ? <>
+    {mode === "chart" && chart.pie ? <PiePlot labels={chart.labels} values={chart.series[0].values} display={chart.series[0].display} />
+      : mode === "chart" ? <>
       <div className="chat-chart-legend visual-plot-legend">{chart.series.map((item, i) =>
         <button key={i} type="button" aria-pressed={!hidden.has(i)}
           disabled={!hidden.has(i) && chart.series.length - hidden.size === 1} onClick={() => {
@@ -52,8 +65,9 @@ function GeneratedChart({ chart, settings }: { chart: PlotData; settings: Settin
   </div>;
 }
 
-function TopicBoard({ settings }: { settings: Settings }) {
-  const [selected, setSelected] = useState("");
+type Board = { label: string; items: { name: string; detail: string }[] }[];
+
+export function readBoard(settings: Settings): Board | null {
   const groups = list(settings.groups, 6).flatMap((entry) => {
     const item = object(entry);
     const label = word(item?.label, 100);
@@ -64,6 +78,11 @@ function TopicBoard({ settings }: { settings: Settings }) {
     });
     return label && items.length ? [{ label, items }] : [];
   });
+  return groups.length ? groups : null;
+}
+
+export function TopicBoard({ groups }: { groups: Board }) {
+  const [selected, setSelected] = useState("");
   return <div className="visual-stack">
     <div className="visual-board">{groups.map((group, i) => (
       <section key={i}><h4>{group.label}</h4><ul>{group.items.map((item, j) => {
@@ -75,7 +94,6 @@ function TopicBoard({ settings }: { settings: Settings }) {
         </li>;
       })}</ul></section>
     ))}</div>
-    {settings.sample === true && <p className="visual-note">Illustrative topics.</p>}
   </div>;
 }
 
@@ -97,17 +115,21 @@ function nodeLayout(nodes: DiagramNode[], center: string) {
     y: (Math.floor(i / columns) + 0.5) * 100 / rows }));
 }
 
-function Diagram({ settings }: { settings: Settings }) {
-  const [focus, setFocus] = useState("");
-  const arrow = useId();
+export function readDiagram(settings: Settings) {
   const nodes = list(settings.nodes, 12).flatMap((entry) => {
     const item = object(entry);
     const id = word(item?.id, 60);
     const label = word(item?.label, 120);
     return id && label ? [{ id, label, detail: word(item?.detail) }] : [];
   }).filter((node, i, all) => all.findIndex((entry) => entry.id === node.id) === i);
-  const positioned = nodeLayout(nodes, word(settings.center, 60));
-  const edges = list(settings.edges, 32).flatMap((entry) => {
+  return nodes.length ? { nodes, center: word(settings.center, 60), edges: list(settings.edges, 32) } : null;
+}
+
+export function Diagram({ nodes, center, edges: links }: { nodes: DiagramNode[]; center: string; edges: unknown[] }) {
+  const [focus, setFocus] = useState("");
+  const arrow = useId();
+  const positioned = nodeLayout(nodes, center);
+  const edges = links.flatMap((entry) => {
     const edge = object(entry);
     const from = positioned.find((node) => node.id === edge?.from);
     const to = positioned.find((node) => node.id === edge?.to);
@@ -119,7 +141,6 @@ function Diagram({ settings }: { settings: Settings }) {
     return [{ from, x: to.x - inset * dx / length, y: to.y - inset * dy / length }];
   });
   const selected = nodes.find((node) => node.id === focus);
-  if (!nodes.length) return null;
   return <div className="visual-stack">
     <div className="visual-diagram" style={{ minHeight: Math.max(180, Math.ceil(nodes.length / 3) * 70) }}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -135,14 +156,4 @@ function Diagram({ settings }: { settings: Settings }) {
     </div>
     {selected && <p className="visual-note" role="status"><strong>{selected.label}</strong>{selected.detail && ` · ${selected.detail}`}</p>}
   </div>;
-}
-
-export function ContentVisual({ kind, settings }: { kind: string; settings: Settings }) {
-  if (kind === "diagram") return <Diagram settings={settings} />;
-  if (kind === "board") return <TopicBoard settings={settings} />;
-  if (kind === "chart") {
-    const chart = readPlot(settings);
-    return chart ? <GeneratedChart chart={chart} settings={settings} /> : null;
-  }
-  return null;
 }

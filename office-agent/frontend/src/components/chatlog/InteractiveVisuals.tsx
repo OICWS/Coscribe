@@ -1,48 +1,83 @@
-import type { ToolOrApprovalItem } from "./types";
-import { CalculationVisual } from "./InteractiveCalculations";
-import { ContentVisual } from "./InteractiveContent";
-import { GeometryVisual } from "./InteractiveGeometry";
-import { LearningVisual } from "./InteractiveLearning";
-import { object, word } from "./interactiveData";
+import { useRef, type ReactNode } from "react";
+import type { LogItem } from "../../state/reducer";
+import { Diagram, GeneratedChart, readBoard, readDiagram, readPlot, TopicBoard } from "./InteractiveContent";
+import { readListItems, StepList } from "./InteractiveLists";
+import { ComparisonTable, FindingsList, MetricCards, readComparison, readFindings, readMetrics } from "./InteractiveOffice";
+import { object, word, type Settings } from "./interactiveData";
 import { VisualExport } from "./VisualExport";
-import { useRef } from "react";
 import "./interactiveVisuals.css";
 
-const views = new Map([
-  ["matrix", GeometryVisual], ["eigenvector", GeometryVisual], ["trajectory", GeometryVisual],
-  ["receptive_field", CalculationVisual], ["receptive_comparison", CalculationVisual], ["coin", CalculationVisual], ["bayes", CalculationVisual],
-  ["forgetting", CalculationVisual], ["interest", CalculationVisual],
-  ["quiz", LearningVisual], ["timer", LearningVisual], ["checklist", LearningVisual], ["steps", LearningVisual], ["timeline", LearningVisual],
-  ["board", ContentVisual], ["diagram", ContentVisual], ["chart", ContentVisual],
-]);
+/** Each kind reads its settings into what it draws, or null when it cannot draw them. */
+function draw<T>(read: (settings: Settings) => T | null, view: (data: T, kind: string) => ReactNode) {
+  return (settings: Settings, kind: string) => {
+    const data = read(settings);
+    return data === null ? null : () => view(data, kind);
+  };
+}
 
-const exportable = new Set(["matrix", "eigenvector", "trajectory", "receptive_field", "receptive_comparison", "coin", "forgetting", "interest", "diagram", "chart"]);
+const VIEWS: Record<string, (settings: Settings, kind: string) => (() => ReactNode) | null> = {
+  metrics: draw(readMetrics, (items) => <MetricCards items={items} />),
+  comparison: draw(readComparison, (data) => <ComparisonTable data={data} />),
+  findings: draw(readFindings, (data) => <FindingsList data={data} />),
+  chart: draw(readPlot, (chart) => <GeneratedChart chart={chart} />),
+  diagram: draw(readDiagram, (data) => <Diagram {...data} />),
+  board: draw(readBoard, (groups) => <TopicBoard groups={groups} />),
+  steps: draw(readListItems, (items, kind) => <StepList kind={kind} items={items} />),
+  checklist: draw(readListItems, (items, kind) => <StepList kind={kind} items={items} />),
+  timeline: draw(readListItems, (items, kind) => <StepList kind={kind} items={items} />),
+};
 
-function VisualCard({ title, kind, settings }: { title: string; kind: string; settings: Record<string, unknown> }) {
+const EXPORTABLE = new Set(["chart", "diagram"]);
+
+type Visual = { title: string; kind: string; settings: Settings };
+
+function readVisual(item: LogItem): Visual | null {
+  if ((item.kind !== "tool" && item.kind !== "approval") || item.toolName !== "ShowInteractiveVisual"
+    || item.isError || item.result === undefined) return null;
+  const result = object(item.result);
+  if (result?.version !== 1) return { title: "", kind: "", settings: {} };
+  return { title: word(result.title, 160), kind: word(result.kind, 40), settings: object(result.settings) ?? {} };
+}
+
+/** Whether a finished visual call shows as a card (drawn, or as text when it cannot be drawn),
+ * which then stands in for its tool row. */
+export const showsVisualCard = (item: LogItem) => readVisual(item) !== null;
+
+/** The readable leaves of a visual a client cannot draw (an older or newer kind, or settings it
+ * cannot read), so the reply still carries what the visual said. */
+function plainLines(value: unknown, path = "", out: string[] = []): string[] {
+  if (out.length >= 40) return out;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    out.push(path ? `${path}: ${String(value)}` : String(value));
+  } else if (Array.isArray(value)) {
+    value.forEach((entry, i) => plainLines(entry, path ? `${path} ${i + 1}` : String(i + 1), out));
+  } else if (value && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) plainLines(entry, path ? `${path} · ${key}` : key, out);
+  }
+  return out;
+}
+
+function VisualCard({ visual }: { visual: Visual }) {
   const body = useRef<HTMLDivElement>(null);
-  const View = views.get(kind);
-  if (!View) return null;
-  return <section className="interactive-visual chat-chart" aria-label={title} data-visual-kind={kind}>
+  const render = VIEWS[visual.kind]?.(visual.settings, visual.kind);
+  const title = visual.title || "Visual";
+  return <section className="interactive-visual chat-chart" aria-label={title} data-visual-kind={visual.kind || "unknown"}>
     <header className="visual-header">
       <h3>{title}</h3>
-      {exportable.has(kind) && <VisualExport title={title} body={body} receptive={kind === "receptive_field" ? settings : undefined} />}
+      {render && EXPORTABLE.has(visual.kind) && <VisualExport title={title} body={body} />}
     </header>
     <div className="visual-body" ref={body}>
-      <View kind={kind} settings={settings} />
+      {render ? render() : <div className="visual-stack">
+        <p className="visual-note">This visual can't be drawn in this version of Coscribe. Its content:</p>
+        <ul className="visual-plain">{plainLines(visual.settings).map((line, i) => <li key={i}>{line}</li>)}</ul>
+      </div>}
     </div>
   </section>;
 }
 
-export function InteractiveVisuals({ items }: { items: ToolOrApprovalItem[] }) {
+export function InteractiveVisuals({ items }: { items: LogItem[] }) {
   return items.map((item) => {
-    if (item.toolName !== "ShowInteractiveVisual" || item.isError) return null;
-    const result = object(item.result);
-    if (result?.version !== 1) return null;
-    const kind = word(result.kind, 40);
-    const title = word(result.title, 160);
-    const settings = object(result.settings);
-    return title && settings && views.has(kind)
-      ? <VisualCard key={item.id} title={title} kind={kind} settings={settings} />
-      : null;
+    const visual = readVisual(item);
+    return visual ? <VisualCard key={item.id} visual={visual} /> : null;
   });
 }

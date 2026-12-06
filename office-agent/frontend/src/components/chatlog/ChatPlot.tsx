@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
-export type PlotSeries = { name: string; values: number[]; display: string[] };
+type PlotSeries = { name: string; values: number[]; display: string[] };
 export type PlotData = {
   kind: "line" | "bar";
   labels: string[];
@@ -175,6 +175,52 @@ export function ChatPlot({ chart, hidden }: { chart: PlotData; hidden?: Readonly
           top={Math.max(5, Math.min(height - 41 - active.length * 26,
             y(Math.max(...active.map((series) => series.values[index]))) - 26))} />}
       </div>
+    </div>
+  );
+}
+
+function slicePath(start: number, end: number) {
+  const point = (turn: number) => {
+    const angle = 2 * Math.PI * turn - Math.PI / 2;
+    return `${50 + 48 * Math.cos(angle)} ${50 + 48 * Math.sin(angle)}`;
+  };
+  // An arc whose two ends meet draws nothing, so a slice that is the whole pie is two halves.
+  if (end - start >= 0.9999) return `M ${point(0)} A 48 48 0 1 1 ${point(0.5)} A 48 48 0 1 1 ${point(0)} Z`;
+  return `M 50 50 L ${point(start)} A 48 48 0 ${end - start > 0.5 ? 1 : 0} 1 ${point(end)} Z`;
+}
+
+/** One series as shares of its total; each slice is named and valued in the list beside it, so
+ * no slice depends on its colour alone. */
+export function PiePlot({ labels, values, display }: { labels: string[]; values: number[]; display: string[] }) {
+  const [active, setActive] = useState<number | null>(null);
+  const total = values.reduce((sum, value) => sum + value, 0) || 1;
+  let start = 0;
+  const slices = values.map((value, i) => {
+    const slice = { i, start, end: start + value / total };
+    start = slice.end;
+    return slice;
+  });
+  const share = (value: number) => `${(100 * value / total).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+  return (
+    <div className="chat-pie">
+      <svg viewBox="0 0 100 100" role="img" aria-label="Pie chart" onPointerLeave={() => setActive(null)}>
+        {slices.filter(({ start: from, end }) => end > from).map(({ i, start: from, end }) => (
+          <path key={i} d={slicePath(from, end)} fill="currentColor" className={`chat-chart-series-${i}`}
+            data-active={active === i} onPointerEnter={() => setActive(i)}>
+            <title>{`${labels[i]} · ${display[i]} · ${share(values[i])}`}</title>
+          </path>
+        ))}
+      </svg>
+      <ul>
+        {labels.map((label, i) => (
+          <li key={i} data-active={active === i} onPointerEnter={() => setActive(i)} onPointerLeave={() => setActive(null)}>
+            <span aria-hidden="true" className={`chat-chart-swatch chat-chart-series-${i}`} />
+            <span>{label}</span>
+            <strong>{display[i]}</strong>
+            <small>{share(values[i])}</small>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

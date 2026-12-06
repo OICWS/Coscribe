@@ -16,19 +16,27 @@ export function waitsOnThePerson(turn: Turn): boolean {
   );
 }
 
-function hasChatVisual(entry: TurnEntry): boolean {
-  return entry.kind === "tool_run" && entry.items.some((item) =>
-    item.toolName === "ShowInteractiveVisual" && item.result !== undefined && !item.isError);
+const VISUAL_TOOLS = new Set(["ShowInteractiveVisual", "ShowSpreadsheetChart"]);
+
+function hasChatVisual(entry: TurnEntry | undefined): boolean {
+  return entry?.kind === "tool_run" && entry.items.some((item) =>
+    VISUAL_TOOLS.has(item.toolName) && item.result !== undefined && !item.isError);
 }
 
-/** Keep visuals and the explanations between them together, even when the tool rows are hidden. */
+/** Which of a turn's entries the simple view draws. A tool run stays while it holds an approval,
+ * which is never hidden, a write a folder refused, whose card offers access, or a chat visual. The
+ * model's words show only once the turn ends: its reply, and around visuals the lead-in just
+ * before each one and the explanations between them, since the visuals read with those. */
 export function simpleEntries(entries: TurnEntry[], live: boolean, finalAgentItem: LogItem | null): TurnEntry[] {
   const firstVisual = entries.findIndex(hasChatVisual);
   const lastVisual = entries.findLastIndex(hasChatVisual);
   return entries.filter((entry, index) => {
     if (entry.kind === "tool_run") return hasChatVisual(entry) || groupHasPendingApproval(entry)
       || entry.items.some((item) => blockedWriteOf(item) !== null);
-    if (entry.kind === "agent") return !live && (entry === finalAgentItem || (index > firstVisual && index < lastVisual));
+    if (entry.kind === "agent") {
+      return !live && (entry === finalAgentItem || hasChatVisual(entries[index + 1])
+        || (index > firstVisual && index < lastVisual));
+    }
     return true;
   });
 }

@@ -3,6 +3,10 @@
   --series-1: #526db1;
   --series-2: #ac630c;
   --series-3: #a24a79;
+  --series-4: #6f8a12;
+  --series-5: #1f8fd6;
+  --series-6: #d0453f;
+  --series-7: #8a63d2;
   --chart-surface: #fff;
   --chart-inset: color-mix(in srgb, var(--fg) 3%, var(--chart-surface));
   --chart-edge: color-mix(in srgb, var(--fg) 11%, transparent);
@@ -23,6 +27,10 @@
   --series-1: #9aa9ee;
   --series-2: #e4a951;
   --series-3: #e997c3;
+  --series-4: #b5cf5a;
+  --series-5: #6cc3f0;
+  --series-6: #f27c72;
+  --series-7: #c3a6ff;
   --chart-surface: color-mix(in srgb, var(--card-bg) 38%, var(--bg));
 }
 
@@ -96,6 +104,27 @@
 .chat-chart-series-1 { color: var(--series-1); }
 .chat-chart-series-2 { color: var(--series-2); }
 .chat-chart-series-3 { color: var(--series-3); }
+.chat-chart-series-4 { color: var(--series-4); }
+.chat-chart-series-5 { color: var(--series-5); }
+.chat-chart-series-6 { color: var(--series-6); }
+.chat-chart-series-7 { color: var(--series-7); }
+.chat-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; padding: 0.4rem 1.3rem 1rem; }
+.chat-pie svg { flex: none; width: 11rem; height: 11rem; }
+.chat-pie path { stroke: var(--chart-surface); stroke-width: 2; }
+.chat-pie path[data-active="true"] { opacity: 0.82; }
+.chat-pie ul { flex: 1 1 12rem; display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; font-size: 0.82rem; }
+.chat-pie li { display: flex; align-items: center; gap: 0.5rem; padding: 0.15rem 0.3rem; border-radius: 6px; }
+.chat-pie li[data-active="true"] { background: var(--chart-inset); }
+.chat-pie li span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chat-pie li strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chat-pie li small { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 3.2rem; text-align: right; }
+.chat-chart-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0 1.3rem 0.9rem; }
+.chat-chart-actions button {
+  min-height: 1.95rem; padding: 0.3rem 0.65rem; border: 1px solid var(--chart-edge); border-radius: 8px;
+  background: var(--chart-surface); font-size: 0.8rem; cursor: pointer;
+}
+.chat-chart-actions button:hover:not(:disabled) { background: var(--chart-inset); }
+.chat-chart-actions button:disabled { opacity: 0.55; cursor: default; }
 .chat-chart-scroll { overflow-x: auto; }
 .chat-chart-plot { display: block; width: 100%; }
 .chat-chart-plot text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }

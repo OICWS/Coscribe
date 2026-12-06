@@ -65,34 +65,44 @@ def _spreadsheet_read_tools(toolkit: SpreadsheetToolkit) -> list[Callable[..., A
     def show_chart(
         path: str,
         sheet: str,
-        kind: Literal["bar", "line"],
+        kind: Literal["bar", "line", "stacked", "pie"],
         title: str,
         label_range: str,
         series_ranges: list[str],
         unit: str = "",
+        top: int = 0,
+        rest_label: str = "Other",
     ) -> dict[str, object]:
         """Show a read-only chart of workbook data directly in the chat.
 
-        Choose line for a trend and bar for a comparison. Use this when asked to show a
-        chart in the chat, or when a chart makes an analysis easier to read. Continue with
-        a plain-text takeaway or explain what data is missing if the chart cannot be drawn.
+        Line for a trend, bar for a comparison, stacked for parts of each total, pie for the
+        shares of one total. Use this when asked to show a chart in the chat, or when a chart
+        makes an analysis easier to read. Continue with a plain-text takeaway, or explain what
+        data is missing if the chart cannot be drawn. The person can then add it to the
+        workbook or a document from the card.
 
-        A label range lists up to 24 categories without a header (A2:A7). Each of one
-        to four series ranges starts with its heading followed by the numbers (B1:B7).
-        Horizontal ranges work too. For example, label B1:E1 and series A2:E2. All series
-        use the same unit. Provide a unit only when the workbook makes it clear (e.g. CAD).
-        Percent-formatted Excel cells retain their percentages automatically.
+        A label range lists the categories without a header (A2:A7): up to 24, 8 for a pie
+        and 120 for a line. Each of one to four series ranges (exactly one for pie) starts with its
+        heading followed by the numbers (B1:B7). Horizontal ranges work too: label B1:E1 and
+        series A2:E2. With more categories, set top to keep the largest ones by the first
+        series and add up the rest as one category named rest_label (in the user's language).
+        All series use the same unit. Provide a unit only when the workbook makes it clear
+        (e.g. CAD). Percent-formatted Excel cells retain their percentages automatically.
 
         Args:
             path: workbook path relative to the workspace
             sheet: worksheet name
-            kind: bar or line
+            kind: bar, line, stacked or pie
             title: short chart title in the user's language
             label_range: A1 range for the category labels, without the heading
             series_ranges: A1 ranges for numeric series, including a heading per series
             unit: shared unit such as CAD or orders, or empty if there is no explicit unit
+            top: 0 to show every category, or how many of the largest to keep
+            rest_label: the name of the category that adds up the rest when top is set
         """
-        return toolkit.chart_xlsx(path, sheet, kind, title, label_range, series_ranges, unit)
+        return toolkit.chart_xlsx(
+            path, sheet, kind, title, label_range, series_ranges, unit, top, rest_label
+        )
 
     return [
         _excel(read_xlsx, "ReadSpreadsheet", "READ"),

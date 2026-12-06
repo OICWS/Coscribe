@@ -1,6 +1,4 @@
 import { useState, type RefObject } from "react";
-import { numberSetting, type Settings } from "./interactiveData";
-import { receptiveFieldHtml } from "./receptiveField";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -107,21 +105,10 @@ function htmlSnapshot(title: string, markup: string) {
   return `<!doctype html>\n${doc.documentElement.outerHTML}`;
 }
 
-export function VisualExport({ title, body, receptive }: {
-  title: string; body: RefObject<HTMLDivElement | null>; receptive?: Settings;
-}) {
+export function VisualExport({ title, body }: { title: string; body: RefObject<HTMLElement | null> }) {
   const [status, setStatus] = useState("");
   async function handle(format: Format) {
     setStatus("");
-    if (format === "html" && receptive) {
-      const html = receptiveFieldHtml(title, {
-        kernel: numberSetting(receptive, "kernel", 3, 3, 5) >= 4 ? 5 : 3,
-        stride: Math.round(numberSetting(receptive, "stride", 1, 1, 2)),
-        layers: Math.round(numberSetting(receptive, "layers", 2, 1, 6)),
-      });
-      save(new Blob([html], { type: "text/html;charset=utf-8" }), "receptive-field.html");
-      return;
-    }
     const visual = body.current?.querySelector<SVGSVGElement>("svg");
     if (!visual) {
       setStatus("Open the chart view to export it.");
@@ -154,7 +141,7 @@ export function VisualExport({ title, body, receptive }: {
       <button type="button" onClick={() => void handle("copy")}>Copy as image</button>
       <button type="button" onClick={() => void handle("svg")}>Download SVG</button>
       <button type="button" onClick={() => void handle("png")}>Download PNG</button>
-      <button type="button" onClick={() => void handle("html")}>{receptive ? "Download interactive HTML" : "Download HTML snapshot"}</button>
+      <button type="button" onClick={() => void handle("html")}>Download HTML snapshot</button>
       {status && <span role="status">{status}</span>}
     </div>
   </details>;

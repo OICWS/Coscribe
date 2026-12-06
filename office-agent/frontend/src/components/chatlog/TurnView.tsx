@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { foldTaskCard } from "../../lib/taskCard";
 import { groupToolRuns, type Turn } from "../../lib/transcriptGrouping";
 import { takeReaction } from "../../lib/reactions";
@@ -32,7 +32,6 @@ import { VisualToolRun } from "./VisualToolRun";
 import { SimpleStatus } from "./SimpleView";
 import { UserMessageView, SteerView } from "./UserMessageView";
 import { FileCards } from "./FileCards";
-import { ChatCharts } from "./ChatCharts";
 import { SystemCards } from "./SystemCards";
 import { splitStopped } from "./helpers";
 import { StoppedNote } from "./StoppedNote";
@@ -118,13 +117,9 @@ export function TurnView({
         ) : entry.kind === "steer" ? (
           <SteerView key={entry.id} item={entry} />
         ) : (
-          <Fragment key={entry.id}>
-            {entry === finalAgentItem && <ChatCharts items={turn.items} />}
-            <LogItemView item={entry} reaction={entry.kind === "user" ? reaction : null} />
-          </Fragment>
+          <LogItemView key={entry.id} item={entry} reaction={entry.kind === "user" ? reaction : null} />
         ),
       )}
-      {(!finalAgentItem || !entries.includes(finalAgentItem)) && <ChatCharts items={turn.items} />}
       <FileCards items={calls} />
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}

@@ -1,15 +1,18 @@
-# Native interactive visuals in chat (partly shipped)
+# Office cards in chat (partly shipped)
 
-A chat reply can put an interactive explanation next to the words that introduce it.
-See [#1235](https://github.com/OICWS/Coscribe/issues/1235).
+A chat reply can put a card next to the words that introduce it. See
+[#1235](https://github.com/OICWS/Coscribe/issues/1235).
 
 ## Shipped
 
-- The interaction tool describes native simulations, diagrams, chart comparisons, learning
-  cards and timers. The client renders each response at its position in the tool run.
-- Controls change the application’s own calculations and graphics. The chat retains each
-  visual’s description for replay. A receptive-field example can also be saved as a standalone
-  HTML file with working controls.
+- `ShowInteractiveVisual` describes key figures (metrics with their change), a comparison of
+  options, the findings of a check, a chart from given numbers, steps, a checklist, a timeline,
+  a board and a diagram. The tool checks each kind's data and returns what is wrong to the
+  model, so a bad visual never reaches the person as an empty card.
+- A chart drawn from numbers the model gives always says where they came from: a named
+  source, illustrative data, or the assistant.
+- A visual the client cannot draw (an older or unknown kind) shows its content as text, and
+  the simple view keeps the lead-in before each visual and the explanation between them.
 
 ## Not verified
 
@@ -17,4 +20,5 @@ See [#1235](https://github.com/OICWS/Coscribe/issues/1235).
 
 ## Follow-ups
 
-- A general mechanism for new visualization behavior and durable user control state.
+- A finding that opens its file at the cell or paragraph it names; today it opens the file.
+- Keeping a person's control state (a ticked checklist) across reloads.
