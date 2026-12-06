@@ -16,14 +16,19 @@ export function waitsOnThePerson(turn: Turn): boolean {
   );
 }
 
-/** Which of a turn's entries the simple view draws. A tool run stays only while it holds an
- * approval, which is never hidden, or a write a folder refused, whose card offers access; the
- * model's words only as the finished turn's reply, since until the turn ends any of them may be
- * narration before another call. */
+function hasChatVisual(entry: TurnEntry): boolean {
+  return entry.kind === "tool_run" && entry.items.some((item) =>
+    item.toolName === "ShowInteractiveVisual" && item.result !== undefined && !item.isError);
+}
+
+/** Keep visuals and the explanations between them together, even when the tool rows are hidden. */
 export function simpleEntries(entries: TurnEntry[], live: boolean, finalAgentItem: LogItem | null): TurnEntry[] {
-  return entries.filter((entry) => {
-    if (entry.kind === "tool_run") return groupHasPendingApproval(entry) || entry.items.some((item) => blockedWriteOf(item) !== null);
-    if (entry.kind === "agent") return !live && entry === finalAgentItem;
+  const firstVisual = entries.findIndex(hasChatVisual);
+  const lastVisual = entries.findLastIndex(hasChatVisual);
+  return entries.filter((entry, index) => {
+    if (entry.kind === "tool_run") return hasChatVisual(entry) || groupHasPendingApproval(entry)
+      || entry.items.some((item) => blockedWriteOf(item) !== null);
+    if (entry.kind === "agent") return !live && (entry === finalAgentItem || (index > firstVisual && index < lastVisual));
     return true;
   });
 }

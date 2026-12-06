@@ -1,0 +1,140 @@
+.chat-chart {
+  --series-0: #087d71;
+  --series-1: #526db1;
+  --series-2: #ac630c;
+  --series-3: #a24a79;
+  --chart-surface: #fff;
+  --chart-inset: color-mix(in srgb, var(--fg) 3%, var(--chart-surface));
+  --chart-edge: color-mix(in srgb, var(--fg) 11%, transparent);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--chart-edge);
+  border-radius: 16px;
+  background: var(--chart-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 4%, transparent);
+  color: var(--fg);
+}
+
+[data-theme="dark"] .chat-chart {
+  --series-0: #55c9b4;
+  --series-1: #9aa9ee;
+  --series-2: #e4a951;
+  --series-3: #e997c3;
+  --chart-surface: color-mix(in srgb, var(--card-bg) 38%, var(--bg));
+}
+
+.chat-chart-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 1.18rem 1.3rem 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-chart-view {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9px;
+  gap: 2px;
+  padding: 3px;
+  background: var(--chart-inset);
+}
+
+.chat-chart-view button {
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.chat-chart-view button[aria-pressed="true"] {
+  background: var(--chart-surface);
+  color: var(--fg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+.chat-chart-title {
+  font-size: 1.06rem;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.chat-chart-unit {
+  margin-top: 0.28rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.chat-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  margin: 0.72rem 1.15rem 0.58rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-chart-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 5px;
+  padding: 0.22rem 0.35rem;
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-chart-legend button:not(:disabled):hover { background: var(--card-bg); }
+.chat-chart-legend button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.chat-chart-swatch { width: 0.62rem; height: 0.62rem; flex: none; border-radius: 3px; background: currentColor; }
+.chat-chart-series-0 { color: var(--series-0); }
+.chat-chart-series-1 { color: var(--series-1); }
+.chat-chart-series-2 { color: var(--series-2); }
+.chat-chart-series-3 { color: var(--series-3); }
+.chat-chart-scroll { overflow-x: auto; }
+.chat-chart-plot { display: block; width: 100%; }
+.chat-chart-plot text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chat-chart-gridline { stroke: var(--chart-edge); }
+.chat-chart-baseline { stroke: var(--muted); stroke-opacity: 0.6; }
+.chat-chart-point { stroke: var(--chart-surface); stroke-width: 1.5; }
+
+.chat-chart-canvas { position: relative; }
+.chat-chart-guide { stroke: var(--muted); stroke-opacity: 0.7; stroke-dasharray: 3 3; }
+.chat-chart-tooltip {
+  position: absolute;
+  max-width: 15rem;
+  margin: 0 0.68rem;
+  padding: 0.56rem 0.7rem;
+  pointer-events: none;
+  border: 1px solid var(--chart-edge);
+  border-radius: 10px;
+  background: var(--chart-surface);
+  box-shadow: 0 5px 18px rgb(0 0 0 / 11%);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.chat-chart-tooltip-label { margin-bottom: 0.34rem; font-weight: 650; }
+.chat-chart-tooltip-value { display: flex; align-items: center; gap: 0.45rem; min-height: 1.35rem; }
+.chat-chart-tooltip-value strong { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.chat-chart-footer {
+  border-top: 1px solid var(--chart-edge);
+  padding: 0.72rem 1.3rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-chart-table { padding: 0.72rem 1.3rem 1.06rem; }
+.chat-chart-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.825rem; }
+.chat-chart-table th, .chat-chart-table td { padding: 0.6rem 0.35rem; border-bottom: 1px solid var(--chart-edge); text-align: right; }
+.chat-chart-table th:first-child { text-align: left; }
+.chat-chart-table tbody th { font-weight: 400; }
+.chat-chart-table td { white-space: nowrap; }
+.chat-chart-table tbody tr:last-child > * { border-bottom: 0; }
+.chat-chart-table thead span { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; }

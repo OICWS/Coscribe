@@ -1,0 +1,6 @@
+ShowSpreadsheetChart
+found through ToolSearch
+READ | interaction
+parameters: kind:string, label_range:string, path:string, series_ranges:array, sheet:string, title:string, unit?:string
+parameter schema: 818 chars, sha256 5a7fb7b759
+description: 701 chars, sha256 6de89446a1

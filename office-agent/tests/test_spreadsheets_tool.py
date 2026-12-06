@@ -1,6 +1,7 @@
-"""The Excel tools as the agent calls them: ReadSpreadsheet, RecalculateSpreadsheet, WriteCells
-and EditSpreadsheet, bound to a workspace. What the blocks and operations do is in
-test_xlsx_blocks.py."""
+"""The Excel tools as the agent calls them, bound to a workspace.
+
+What the blocks and operations do is in test_xlsx_blocks.py.
+"""
 
 import concurrent.futures
 import threading
@@ -23,16 +24,18 @@ def _scores(tools: dict[str, object], path: str, sheet: str = "Scores") -> None:
     tools["WriteCells"](path=path, blocks=[{"sheet": sheet, "rows": _SCORES}])  # type: ignore[operator]
 
 
-def test_the_agent_has_exactly_the_four_excel_tools(tmp_path: Path) -> None:
+def test_the_agent_has_the_excel_tools(tmp_path: Path) -> None:
     tools = _tools(tmp_path)
 
     assert sorted(tools) == [
         "EditSpreadsheet",
         "ReadSpreadsheet",
         "RecalculateSpreadsheet",
+        "ShowSpreadsheetChart",
         "WriteCells",
     ]
-    assert get_tool_metadata(tools["ReadSpreadsheet"]).risk_category == "READ"
+    for name in ("ReadSpreadsheet", "ShowSpreadsheetChart"):
+        assert get_tool_metadata(tools[name]).risk_category == "READ"
     for name in ("RecalculateSpreadsheet", "WriteCells", "EditSpreadsheet"):
         metadata = get_tool_metadata(tools[name])
         assert metadata.risk_category == "WRITE_LOCAL" and metadata.requires_approval is True
@@ -175,3 +178,50 @@ def test_reading_a_workbook_says_new_figures_join_the_row_already_there(tmp_path
     text = tools["ReadSpreadsheet"](path="report.xlsx")  # type: ignore[operator]
 
     assert "existing row" in text and "insert_rows" in text
+
+
+def test_chat_chart_reads_horizontal_percent_ranges_without_writing(tmp_path: Path) -> None:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "September"
+    sheet.append(["Week", "Week 1", "Week 2", "Week 3"])
+    sheet.append(["Actual", -0.034, 0, 0.087])
+    for cell in sheet["B2:D2"][0]:
+        cell.number_format = "0.0%"
+    path = tmp_path / "report.xlsx"
+    book.save(path)
+    before = path.read_bytes()
+
+    chart = _tools(tmp_path)["ShowSpreadsheetChart"](  # type: ignore[operator]
+        path="report.xlsx", sheet="September", kind="line", title="Actual rate",
+        label_range="B1:D1", series_ranges=["A2:D2"],
+    )
+
+    assert chart == {
+        "version": 1,
+        "kind": "line",
+        "title": "Actual rate",
+        "unit": "%",
+        "percent": True,
+        "path": "report.xlsx",
+        "sheet": "September",
+        "label_range": "B1:D1",
+        "labels": ["Week 1", "Week 2", "Week 3"],
+        "series": [{
+            "name": "Actual", "range": "A2:D2", "values": [-0.034, 0, 0.087],
+            "display": ["-3.4%", "0.0%", "8.7%"],
+        }],
+    }
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("bad_range", ["A1:A1000000", "B1:C2", "B1:B4", "C1:C3"])
+def test_chat_chart_refuses_unbounded_or_incomplete_series(
+    tmp_path: Path, bad_range: str,
+) -> None:
+    _scores(_tools(tmp_path), "report.xlsx")
+    with pytest.raises(ValueError):
+        _tools(tmp_path)["ShowSpreadsheetChart"](  # type: ignore[operator]
+            path="report.xlsx", sheet="Scores", kind="bar", title="Scores",
+            label_range="A2:A3", series_ranges=[bad_range],
+        )

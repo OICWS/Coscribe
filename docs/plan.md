@@ -545,4 +545,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. Not built: a
   bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on
   attention and keep the computer awake while a turn runs (only the open conversation counts). Capabilities items that are not
-  built: AI-powered artifacts, inline charts, a domain allowlist for the web tools.
+  built: AI-powered artifacts and a domain allowlist for the web tools.
+- Chat visuals (#1235): workbook bar and line charts are available in chat, with a source
+  worksheet and a data table. Native simulations, comparisons, diagrams and study controls
+  can also appear between passages of a chat reply. A more general way to make new interactive
+  visuals and carry a person’s current control state across reloads are follow-ups.
