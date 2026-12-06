@@ -8,7 +8,8 @@ export const INVESTIGATION_PREFIX = "[Look into a failed run of ";
 export const REVISION_PREFIX = "[Revise the healed steps of ";
 const INVESTIGATION_HEADER_RE = /^\[(?:Look into a failed run|Revise the healed steps) of "(.*?)" ·/;
 const NOTES_MARKER = "\n\n---\nNotes from earlier runs of this task:\n";
-const NOTES_INSTRUCTIONS_START = "\n\nBefore you finish, call update_task_notes";
+// A run saved before the tool ids changed names update_task_notes.
+const NOTES_INSTRUCTIONS_START = /\n\nBefore you finish, call (?:UpdateTaskNotes|update_task_notes)/;
 const HEADER_RE = /^\[Scheduled run of ".*?" · (started manually|on schedule) · (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\./;
 
 interface ParsedRunPrompt {
@@ -18,7 +19,7 @@ interface ParsedRunPrompt {
   notes: string | null;
 }
 
-function parseRunPrompt(text: string): ParsedRunPrompt {
+export function parseRunPrompt(text: string): ParsedRunPrompt {
   const headerEnd = text.indexOf("]\n\n");
   const header = headerEnd === -1 ? text : text.slice(0, headerEnd + 1);
   let body = headerEnd === -1 ? "" : text.slice(headerEnd + 3);
@@ -26,7 +27,7 @@ function parseRunPrompt(text: string): ParsedRunPrompt {
   const notesAt = body.indexOf(NOTES_MARKER);
   if (notesAt !== -1) {
     notes = body.slice(notesAt + NOTES_MARKER.length);
-    const instructionsAt = notes.indexOf(NOTES_INSTRUCTIONS_START);
+    const instructionsAt = notes.search(NOTES_INSTRUCTIONS_START);
     if (instructionsAt !== -1) notes = notes.slice(0, instructionsAt);
     body = body.slice(0, notesAt);
   }
