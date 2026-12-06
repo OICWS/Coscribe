@@ -541,6 +541,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 - A callback helper so a script can use a secret (needs its own local
   authentication).
 - A terminal UI.
+- Appearance uses installed Simplified Chinese fonts with Figtree when selected
+  or when the browser's primary language uses Simplified Chinese.
 - Settings in Claude's grouping (2026-10-22): the code module under Capabilities (#537), and a
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. Not built: a
   bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on

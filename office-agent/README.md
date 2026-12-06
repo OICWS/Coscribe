@@ -1453,8 +1453,10 @@ The **+** button next to the message box opens three things:
   [Custom LLM providers](#custom-llm-providers) above).
 - **Appearance** (top of Settings → General) -- Theme (match the system,
   light or dark), Interface font for the whole interface (Figtree, the
-  default; the system's own UI font; or OpenDyslexic -- Figtree and
-  OpenDyslexic bundled under the OFL), Motion (follow
+  default; Figtree with an installed Simplified Chinese fallback; the
+  system's own UI font; or OpenDyslexic). Default Figtree also prefers the
+  Simplified Chinese fallback when the browser's primary language uses
+  Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
   turn; or Simple, the reply and, while it works, one status line). Applied
   the moment you pick it, and saved as `COSCRIBE_THEME`,
