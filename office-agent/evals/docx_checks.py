@@ -142,6 +142,9 @@ def _canonical(node: Any) -> str:
             continue
         for name in [n for n in element.attrib if "rsid" in n]:
             del element.attrib[name]
+    # An empty properties element sets nothing: it looks as an absent one does.
+    if not len(copy) and not copy.attrib:
+        return ""
     return etree.tostring(copy, method="c14n").decode()
 
 

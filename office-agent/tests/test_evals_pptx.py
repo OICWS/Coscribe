@@ -663,3 +663,31 @@ def test_a_picture_is_kept_when_re_saved_and_missing_when_swapped() -> None:
 
     assert pptx_checks.check_pictures_kept([red, blue], [blue, red_again])["ok"]
     assert pptx_checks.check_pictures_kept([red, blue], [blue, blue])["missing"] == [1]
+
+
+def test_a_script_that_only_reads_the_font_changes_nothing(tmp_path: Path) -> None:
+    def read_fonts(prs: Any) -> None:
+        for slide in prs.slides:
+            for shape in pptx_checks._leaf_shapes(slide.shapes):
+                if shape.has_text_frame:
+                    for paragraph in shape.text_frame.paragraphs:
+                        for text_run in paragraph.runs:
+                            text_run._r.remove(text_run._r.get_or_add_rPr())
+                            _ = text_run.font.bold  # adds an empty a:rPr back
+
+    original, result, may_change = _edit_built_deck(tmp_path)
+    stripped = tmp_path / "stripped.pptx"
+    prs = Presentation(str(original))
+    for slide in prs.slides:
+        for shape in pptx_checks._leaf_shapes(slide.shapes):
+            if shape.has_text_frame:
+                for paragraph in shape.text_frame.paragraphs:
+                    for text_run in paragraph.runs:
+                        text_run._r.remove(text_run._r.get_or_add_rPr())
+    prs.save(stripped)
+    again = tmp_path / "again.pptx"
+    prs = Presentation(str(stripped))
+    read_fonts(prs)
+    prs.save(again)
+
+    assert pptx_checks.check_unchanged(stripped, again, may_change)["ok"]

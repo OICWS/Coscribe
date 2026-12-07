@@ -90,9 +90,10 @@ def message_text(message: AnyMessage) -> str:
 
 
 def notes_in(notes: Sequence[str], texts: Iterable[str]) -> list[str]:
-    """The notes that appear in any of `texts`, in the order given."""
+    """The notes that appear in any of `texts`, in the order given. A note is matched without
+    the blank lines around it: it is put back on its own, so stripped."""
     joined = list(texts)
-    return [note for note in notes if any(note in text for text in joined)]
+    return [note for note in notes if any(note.strip() in text for text in joined)]
 
 
 def clear_old_tool_results_middleware(

@@ -937,3 +937,17 @@ def test_a_paragraph_restyled_or_dropped_outside_the_ask_fails_the_unchanged_che
         {"paragraph": "客户满意度调查回收 38 份，平均 4.6 分。", "changed": "format"}
     ]
     assert report["unchanged"]["missing"] == ["宁波项目缺少一名测试工程师。"]
+
+
+def test_an_empty_run_format_left_by_a_script_is_no_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def clear_bold(document: Any) -> None:
+        for paragraph in document.paragraphs:
+            for word in paragraph.runs:
+                if word._r.rPr is None:
+                    word.bold = None  # leaves an empty w:rPr
+
+    report = _broken("11-restructure-report", tmp_path, monkeypatch, clear_bold)
+
+    assert report["unchanged"]["ok"] is True

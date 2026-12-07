@@ -172,10 +172,23 @@ def check_template_kept(deck_layouts: set[str], template_layouts: set[str]) -> d
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
+# Marks for the editor (a spelling-check flag, "needs re-layout"), not how text looks.
+_NOT_LOOK = ("dirty", "err")
+
+
 def _canonical(node: Any) -> str:
+    """The element as text, where an empty one (no format set) reads as an absent one: a script
+    that only reads `run.font` adds an empty `a:rPr`."""
     from lxml import etree
 
-    return etree.tostring(node, method="c14n").decode() if node is not None else ""
+    if node is None:
+        return ""
+    copy = etree.fromstring(etree.tostring(node))
+    for name in _NOT_LOOK:
+        copy.attrib.pop(name, None)
+    if not len(copy) and not copy.attrib and not (copy.text or "").strip():
+        return ""
+    return etree.tostring(copy, method="c14n").decode()
 
 
 def _shape_state(element: Any, frames: tuple[str, ...]) -> dict[str, str]:

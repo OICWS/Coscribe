@@ -292,6 +292,23 @@ def test_auto_compact_puts_back_a_standing_note_the_summarized_part_carried() ->
     assert sum(rule in str(m.content) for m in messages) == 1
 
 
+def test_a_standing_note_put_back_alone_is_found_again_and_not_doubled() -> None:
+    from coscribe.runtime import tool_metadata
+
+    rule = "Change only what the person asked for in this other test deck."
+
+    def read_deck(path: str) -> str:
+        """Read a deck."""
+        return path
+
+    reader = tool_metadata(read_deck, standing_note="\n\n" + rule)
+    # No open tasks: the note goes back on its own, stripped, and later compactions must still
+    # recognise it there rather than drop it.
+    messages = _long_thread(first="Read q3.pptx\n\n" + rule, tools=[reader])
+
+    assert sum(rule in str(m.content) for m in messages) == 1
+
+
 def test_old_tool_results_are_cleared_from_the_request_before_compaction() -> None:
     from coscribe.runtime_lg.context_editing import PLACEHOLDER
 

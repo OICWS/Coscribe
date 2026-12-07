@@ -397,8 +397,8 @@ class _CompactMiddleware(SummarizationMiddleware):
         retained_user_turns = sum(starts_a_turn(message) for message in messages[2:])
         note = self.open_tasks() if self.open_tasks else ""
         # A rule a tool result gave (edit only what was asked) must outlive the summary that
-        # replaces the result; the summary is free to leave it out.
-        kept = notes_in(self.notes, (message_text(m) for m in messages[2:]))
+        # replaces the result; the summary is free to leave it out, or to keep it.
+        kept = notes_in(self.notes, (message_text(m) for m in messages[1:]))
         lost = [
             n.strip()
             for n in notes_in(self.notes, (message_text(m) for m in state["messages"]))
