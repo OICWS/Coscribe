@@ -40,6 +40,31 @@ def test_write_file_overwriting_reports_a_real_line_diff(tmp_path: Path) -> None
     assert result["lines_removed"] == 1
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("Write", {"content": "second session"}),
+        ("Edit", {"old_text": "shared", "new_text": "second session"}),
+        ("MultiEdit", {"edits": "shared\n---\nsecond session"}),
+    ],
+)
+def test_text_tools_refuse_a_write_based_on_another_sessions_old_revision(
+    tmp_path: Path, tool: str, arguments: dict[str, str]
+) -> None:
+    first = _tools_by_name(tmp_path)
+    second = _tools_by_name(tmp_path)
+    first["Write"](path="notes.txt", content="shared")
+    assert second["Read"](path="notes.txt") == "shared"
+    first["Write"](path="notes.txt", content="shared with an update")
+
+    with pytest.raises(ValueError, match="changed since this conversation"):
+        second[tool](path="notes.txt", **arguments)
+
+    assert second["Read"](path="notes.txt") == "shared with an update"
+    second[tool](path="notes.txt", **arguments)
+    assert first["Read"](path="notes.txt").startswith("second session")
+
+
 def test_read_file_head_returns_only_the_first_n_lines(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="one\ntwo\nthree\nfour\n")

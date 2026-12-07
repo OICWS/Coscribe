@@ -19,6 +19,9 @@ import { useDocCommentFlow } from "./useDocCommentFlow";
 import { useAddPicture } from "./useAddPicture";
 import { useDocSave, type SaveState } from "./useDocSave";
 
+// The draft belongs to this conversation even when its editor is closed or reloaded.
+const conflictDrafts = new Map<string, string>();
+
 const SAVE_LABELS: Record<SaveState["kind"], string> = {
   saved: "Saved",
   unsaved: "Unsaved changes",
@@ -71,7 +74,17 @@ export function DocEditor({
     editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
-  const { state, loaded, flush } = useDocSave(editor, threadId, path, version, initial, onReload);
+  const draftKey = JSON.stringify([threadId, path]);
+  const [draft, setDraft] = useState(() => conflictDrafts.get(draftKey));
+  const rememberConflict = useCallback((text: string) => {
+    conflictDrafts.set(draftKey, text);
+    setDraft(text);
+  }, [draftKey]);
+  const dismissDraft = () => {
+    conflictDrafts.delete(draftKey);
+    setDraft(undefined);
+  };
+  const { state, loaded, flush } = useDocSave(editor, threadId, path, version, initial, onReload, rememberConflict);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
   useAddPicture(addPicture, editor, threadId, path, comments.setProblem);
@@ -94,8 +107,8 @@ export function DocEditor({
     <>
       {slot && createPortal(SAVE_LABELS[state.kind], slot)}
       <CommentsToggle shown={comments.show} dot={comments.open.length > 0} onToggle={() => comments.setShow((now) => !now)} />
-      {editor && <div inert={previewing}><DocToolbar editor={editor} look={look} onLook={changeLook} onPicture={() => choosePicture((file) => addPicture.current(file))} /></div>}
-      {editor && !previewing && (
+      {editor && <div inert={previewing || state.kind === "conflict"}><DocToolbar editor={editor} look={look} onLook={changeLook} onPicture={() => choosePicture((file) => addPicture.current(file))} /></div>}
+      {editor && !previewing && state.kind !== "conflict" && (
         <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={(text, send) => void comments.add(text, send)} />
       )}
       <DocNotices
@@ -103,6 +116,8 @@ export function DocEditor({
         onDismissProblem={() => comments.setProblem(null)}
         state={state}
         onReload={onReload}
+        draft={draft}
+        onDismissDraft={dismissDraft}
       />
       {frame && comments.show && !previewing && createPortal(
           <CommentsPopover

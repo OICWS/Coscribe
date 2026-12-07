@@ -9,6 +9,8 @@ ARCHITECTURE.md.
 from __future__ import annotations
 
 import difflib
+import hashlib
+import os
 import re
 import shutil
 from collections.abc import Callable, Sequence
@@ -18,7 +20,7 @@ from typing import Any, Optional
 
 from ..runtime import tool_metadata
 from ._doc_marker import is_doc
-from ._file_locks import locked_by_path, write_atomically
+from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import build_office_search_tool
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
@@ -107,6 +109,21 @@ class FileToolkit:
             protected=protected,
         )
 
+        self._revisions: dict[Path, bytes] = {}
+
+    def _check_revision(self, path: Path, data: bytes | None) -> None:
+        expected = self._revisions.get(path)
+        if expected is not None and (data is None or hashlib.sha256(data).digest() != expected):
+            raise ValueError(
+                f"{self._relative(path)} changed since this conversation last read or saved it. "
+                "Read the current file and review the proposed changes before trying again."
+            )
+
+    def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
+        data = text.replace("\n", os.linesep).encode(encoding)
+        _save_text(path, text, encoding, previous)
+        self._revisions[path] = hashlib.sha256(data).digest()
+
     @property
     def root(self) -> Path:
         return self._scope.root
@@ -167,7 +184,11 @@ class FileToolkit:
             raise ValueError(f"Path is not a file: {path}")
         if file_path.suffix.lower() in _PICTURES:
             raise ValueError(f"{path} is a picture: ViewImage shows it to you.")
-        decoded = _decode_text(file_path.read_bytes())
+        with file_lock(file_path):
+            data = file_path.read_bytes()
+            decoded = _decode_text(data)
+            if decoded is not None:
+                self._revisions[file_path] = hashlib.sha256(data).digest()
         if decoded is None:
             raise ValueError(
                 f"{path} is not a text file, so Read can't show it. "
@@ -249,20 +270,17 @@ class FileToolkit:
             raise ValueError(f"Path is a directory: {path}")
         if file_path.exists() and not overwrite:
             raise FileExistsError(f"File already exists: {path}")
+        data = file_path.read_bytes() if file_path.exists() else None
+        self._check_revision(file_path, data)
         old_content = ""
-        if file_path.exists():
+        if data is not None:
             try:
-                old_content = file_path.read_text(encoding="utf-8")
+                old_content = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
             except UnicodeDecodeError:
-                # The file being replaced isn't UTF-8 text (e.g. a stray
-                # binary at this path) -- Write itself only ever
-                # produces UTF-8 text, so there's no meaningful line diff
-                # against it; treat the whole new content as added rather
-                # than failing a write that would have succeeded before
-                # this diff-stat feature existed.
+                # A non-UTF-8 file can be replaced, but has no meaningful line diff.
                 pass
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        _save_text(file_path, content, "utf-8", old_content)
+        self._save(file_path, content, "utf-8", old_content)
         added, removed = _line_diff_stat(old_content, content)
         return {
             "path": self._relative(file_path),
@@ -271,12 +289,13 @@ class FileToolkit:
             "lines_removed": removed,
         }
 
-    @staticmethod
-    def _read_for_edit(path: str, file_path: Path) -> tuple[str, str]:
+    def _read_for_edit(self, path: str, file_path: Path) -> tuple[str, str]:
         """The text and the encoding to write it back in, so editing a GBK
         file doesn't silently turn it into UTF-8 the program that made it
         can't read."""
-        decoded = _decode_text(file_path.read_bytes())
+        data = file_path.read_bytes()
+        self._check_revision(file_path, data)
+        decoded = _decode_text(data)
         if decoded is None:
             raise ValueError(f"{path} is not a text file, so it can't be edited as text.")
         return decoded
@@ -307,7 +326,7 @@ class FileToolkit:
                 "or pass replace_all=True to replace every occurrence."
             )
         new_content = content.replace(old_text, new_text)
-        _save_text(file_path, new_content, encoding, content)
+        self._save(file_path, new_content, encoding, content)
         added, removed = _line_diff_stat(content, new_content)
         return {
             "path": self._relative(file_path),
@@ -387,7 +406,7 @@ class FileToolkit:
                 )
             content = content.replace(old_text, new_text)
 
-        _save_text(file_path, content, encoding, original_content)
+        self._save(file_path, content, encoding, original_content)
         added, removed = _line_diff_stat(original_content, content)
         return {
             "path": self._relative(file_path),
