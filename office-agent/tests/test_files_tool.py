@@ -789,3 +789,21 @@ def test_edit_file_keeps_a_gbk_file_in_gbk(tmp_path: Path) -> None:
     tools["MultiEdit"](path="rates.csv", edits="月份\n---\n月")
 
     assert target.read_bytes().decode("gbk").replace("\r\n", "\n") == "月,汇率\n2026-07,7.20\n"
+
+
+def test_glob_reads_double_star_as_any_number_of_folders(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    for name in ("top.txt", "reports/a.txt", "reports/deep/b.txt", "reports/deep/more/c.txt"):
+        tools["Write"](path=name, content="x")
+
+    def listed(**kwargs: object) -> list[str]:
+        return sorted(tools["Glob"](**kwargs)["files"])
+
+    assert listed(pattern="**/*.txt") == [
+        "reports/a.txt", "reports/deep/b.txt", "reports/deep/more/c.txt", "top.txt",
+    ]  # fmt: skip
+    assert listed(pattern="reports/**/*.txt") == [
+        "reports/a.txt", "reports/deep/b.txt", "reports/deep/more/c.txt",
+    ]  # fmt: skip
+    assert listed(pattern="reports/*.txt", recursive=False) == ["reports/a.txt"]
+    assert listed(pattern="deep/[ab].txt") == ["reports/deep/b.txt"]

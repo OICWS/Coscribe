@@ -11,6 +11,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import re
 import shutil
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -40,6 +41,39 @@ def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
         path.write_text(text, encoding=encoding)
+
+
+def _glob_part(part: str) -> str:
+    out, i = "", 0
+    while i < len(part):
+        char = part[i]
+        close = part.find("]", i + 2) if char == "[" else -1
+        if char == "*":
+            out += "[^/]*"
+        elif char == "?":
+            out += "[^/]"
+        elif close != -1:
+            inner = part[i + 1 : close]
+            out += "[" + ("^" + inner[1:] if inner.startswith("!") else inner) + "]"
+            i = close
+        else:
+            out += re.escape(char)
+        i += 1
+    return out
+
+
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    """A glob as `Path.rglob` reads it, `**` standing for any number of folders, matched against
+    a `/`-separated relative path (case-blind on Windows, as its file names are)."""
+    parts = pattern.replace("\\", "/").split("/")
+    regex = ""
+    for index, part in enumerate(parts):
+        last = index == len(parts) - 1
+        if part == "**":
+            regex += ".*" if last else "(?:[^/]+/)*"
+        else:
+            regex += _glob_part(part) + ("" if last else "/")
+    return re.compile(regex, re.IGNORECASE if os.name == "nt" else 0)
 
 
 def _decode_text(raw: bytes) -> tuple[str, str] | None:
@@ -144,15 +178,22 @@ class FileToolkit:
             raise ValueError(f"Path does not exist: {path}")
         if not base.is_dir():
             raise ValueError(f"Path is not a directory: {path}")
+        # As rglob did: a recursive pattern matches at any depth below `path`.
+        matches = _glob_regex(f"**/{pattern}" if recursive else pattern).fullmatch
+        depth = None if recursive or "**" in pattern else pattern.count("/") + 1
         found: list[tuple[float, str]] = []
         for folder, dirs, names in os.walk(base):
-            dirs[:] = sorted(d for d in dirs if d not in DEFAULT_IGNORES)
             here = Path(folder)
+            level = len(here.relative_to(base).parts) + 1
+            keep = depth is None or level < depth
+            dirs[:] = sorted(d for d in dirs if d not in DEFAULT_IGNORES)
             entries = [here / name for name in names] + (
                 [here / name for name in dirs] if folders else []
             )
+            if not keep:
+                dirs.clear()
             for entry in entries:
-                if not entry.relative_to(base).match(pattern):
+                if not matches(entry.relative_to(base).as_posix()):
                     continue
                 try:
                     item = self._resolve(str(entry))
@@ -161,8 +202,6 @@ class FileToolkit:
                     continue
                 shown = self._relative(item) + ("/" if item.is_dir() else "")
                 found.append((-modified, shown))
-            if not recursive:
-                break
         results = [shown for _, shown in sorted(found)]
         return {
             "files": results[:200],
