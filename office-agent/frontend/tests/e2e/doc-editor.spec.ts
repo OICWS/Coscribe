@@ -116,9 +116,17 @@ test("a conflicting Doc draft survives loading the other session's revision", as
   await heading.click();
   await page.keyboard.press("End");
   await page.keyboard.insertText(" with my draft");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("A paragraph of my own");
   await expect(page.getByText("This document changed in the workspace.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Load latest version" }).click();
   await expect(heading).toHaveText("Saved by the other session");
-  await page.getByText("Conflict draft", { exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Conflict draft" })).toHaveValue(/# Guide with my draft/);
+  await page.getByText("Your unsaved changes (2)", { exact: true }).click();
+  const changes = page.getByRole("list", { name: "Your unsaved changes" }).getByRole("listitem");
+  // Only what the person changed, not the whole old page; an added block says where it went.
+  await expect(changes).toHaveCount(2);
+  await expect(changes.nth(0)).toContainText("Changed");
+  await expect(changes.nth(0)).toContainText("# Guide with my draft");
+  await expect(changes.nth(1)).toContainText("Added after “# Guide”");
+  await expect(changes.nth(1)).toContainText("A paragraph of my own");
 });

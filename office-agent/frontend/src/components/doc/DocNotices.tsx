@@ -1,5 +1,5 @@
 import type { Step } from "./DocPanel";
-import type { SaveState } from "./useDocSave";
+import type { DraftEdit, SaveState } from "./useDocSave";
 
 const bar = "flex items-center gap-3 border-b border-[var(--border)] px-4 py-2 text-xs";
 const small = "rounded-md border border-[var(--border)] px-2 py-1 text-[var(--fg)] hover:bg-[var(--card-bg)]";
@@ -18,7 +18,7 @@ export function DocNotices({
   onDismissProblem: () => void;
   state: SaveState;
   onReload: () => void;
-  draft: string | undefined;
+  draft: DraftEdit[] | undefined;
   onDismissDraft: () => void;
 }) {
   return (
@@ -33,7 +33,7 @@ export function DocNotices({
       )}
       {(state.kind === "conflict" || state.kind === "error") && (
         <div className={`${bar} text-[var(--danger)]`}>
-          <span className="flex-1">{state.kind === "conflict" ? "This document changed in the workspace. Your edits are available in the conflict draft." : state.message}</span>
+          <span className="flex-1">{state.kind === "conflict" ? "This document changed in the workspace. Your unsaved changes are listed below; load the latest version and apply them again." : state.message}</span>
           {state.kind === "conflict" && (
             <button type="button" className={small} onClick={onReload}>
               Load latest version
@@ -43,13 +43,41 @@ export function DocNotices({
       )}
       {draft !== undefined && (
         <details className="shrink-0 border-b border-[var(--border)] px-4 py-2 text-xs">
-          <summary className="cursor-pointer">Conflict draft</summary>
-          <textarea aria-label="Conflict draft" className="mt-2 w-full resize-y rounded border border-[var(--border)] p-2" readOnly rows={5} value={draft} />
-          <button type="button" className={small} onClick={onDismissDraft}>Discard draft</button>
+          <summary className="cursor-pointer">Your unsaved changes ({draft.length})</summary>
+          <ul aria-label="Your unsaved changes" className="mt-2 max-h-60 space-y-2 overflow-y-auto">
+            {draft.map((edit, i) => <DraftEntry key={i} edit={edit} />)}
+          </ul>
+          <button type="button" className={`${small} mt-2`} onClick={onDismissDraft}>Discard</button>
         </details>
       )}
     </>
   );
+}
+
+const DRAFT_LABEL = { replace: "Changed", insert: "Added", delete: "Removed" } as const;
+
+function DraftEntry({ edit }: { edit: DraftEdit }) {
+  const text = edit.op === "delete" ? edit.expected : edit.text;
+  return (
+    <li className="rounded border border-[var(--border)] p-2">
+      <div className="mb-1 flex items-center gap-2 text-[var(--muted)]">
+        <span className="min-w-0 flex-1 truncate">
+          {DRAFT_LABEL[edit.op]}
+          {edit.op === "insert" && (edit.afterText ? ` after “${firstLine(edit.afterText)}”` : " at the start")}
+        </span>
+        {edit.op !== "delete" && (
+          <button type="button" className={small} onClick={() => void navigator.clipboard.writeText(text)}>Copy</button>
+        )}
+      </div>
+      <p className={`whitespace-pre-wrap ${edit.op === "delete" ? "line-through text-[var(--muted)]" : ""}`}>{text}</p>
+      {edit.op === "replace" && <p className="mt-1 whitespace-pre-wrap text-[var(--muted)] line-through">{edit.expected}</p>}
+    </li>
+  );
+}
+
+function firstLine(text: string): string {
+  const line = text.split("\n", 1)[0];
+  return line.length > 60 ? `${line.slice(0, 60)}…` : line;
 }
 
 export function DocStepControl({ step, onStep, onDismiss }: {
