@@ -51,6 +51,7 @@
   "EditSlideXml": "edit_pptx_xml",
   "EditSpreadsheet": "modify_xlsx",
   "EditTableCell": "edit_pptx_table_cell",
+  "EditTableCells": "edit_pptx_table_cells",
   "EditThemeColors": "edit_pptx_theme_colors",
   "EmbedDocumentFile": "embed_docx_file",
   "ExitPlanMode": "exit_plan_mode",

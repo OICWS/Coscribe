@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Optional
 
+from ....runtime import current_agent
 from ..._output_truncation import cap_read_output
 from .toolkit import PresentationToolkit
 
@@ -22,7 +23,12 @@ _SCOPE_NOTE = (
 )
 
 
-def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
+def _read_presentation_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
+    # The note is guidance each agent needs once, when it first has a deck in hand; repeating
+    # it on every later read spends tokens on words the model already has. Keyed by agent:
+    # a sub-agent calls this same closure with a context of its own.
+    noted: set[str] = set()
+
     # `Optional[int]`, not `int | None`: aisuite's Tools.__infer_from_signature
     # only unwraps typing.Optional (checks `get_origin(t) is Union`), and PEP
     # 604 `X | None` has origin `types.UnionType` instead -- it slips through
@@ -41,11 +47,20 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             path: file to read, relative to the workspace root
             slide: 1-based slide number to read; omit to read every slide
         """
-        deck = toolkit.read_pptx(path=path, slide=slide)
-        return (
-            cap_read_output(deck, "read one slide at a time with the slide argument") + _SCOPE_NOTE
+        deck = cap_read_output(
+            toolkit.read_pptx(path=path, slide=slide),
+            "read one slide at a time with the slide argument",
         )
+        agent = current_agent.get()
+        if agent in noted:
+            return deck
+        noted.add(agent)
+        return deck + _SCOPE_NOTE
 
+    return read_pptx
+
+
+def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     def render_pptx_preview(path: str, max_slides: int = 8) -> dict[str, object]:
         """Render every slide of a PowerPoint file to an image so you (or
         ReviewWork) can actually look at the rendered result, not just its
@@ -194,7 +209,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         return toolkit.edit_pptx_theme_colors(path=path, colors=colors)
 
     return {
-        "ReadPresentation": read_pptx,
+        "ReadPresentation": _read_presentation_tool(toolkit),
         "PreviewSlides": render_pptx_preview,
         "CheckPresentation": check_pptx_delivery,
         "ReadThemeColors": read_pptx_theme_colors,

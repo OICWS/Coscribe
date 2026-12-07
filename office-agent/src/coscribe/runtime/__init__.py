@@ -45,6 +45,7 @@ from .secrets import (
 from .types import (
     Agent,
     ToolMetadata,
+    current_agent,
     get_tool_metadata,
     tool_metadata,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "SessionEnvironments",
     "ToolMetadata",
     "configured_proxy",
+    "current_agent",
     "DEFAULT_BYPASS",
     "PROXY_ENV_VARS",
     "PROXY_MODES",

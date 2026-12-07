@@ -776,3 +776,26 @@ async def test_a_stalled_sub_agent_leaves_a_line_that_says_it_failed(tmp_path: P
     [line] = _turn_lines(tmp_path)
     assert line["outcome"] == "error"
     assert line["error"] == "ModelStalled"
+
+
+async def test_a_sub_agents_tools_run_as_that_sub_agent(tmp_path: Path) -> None:
+    from coscribe.runtime import current_agent
+
+    seen: list[str] = []
+
+    def _who() -> str:
+        """Who is asking."""
+        seen.append(current_agent.get())
+        return "noted"
+
+    who = tool_metadata(_who, risk_category="READ", category="files")
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[_call("_who", {})]), AIMessage(content="ok")]
+    )
+    spawn, _ = build_delegation_tools(_host(tmp_path, model), [*_tools(), who])
+
+    await spawn(description="ask", prompt="ask", tool_names="_who")
+
+    [task] = SubAgentTaskStore(tmp_path).list_for_thread("thread-1")
+    assert seen == [f"subagent-{task.task_id}"]
+    assert current_agent.get() == ""

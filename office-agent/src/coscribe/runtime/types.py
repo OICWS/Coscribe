@@ -16,6 +16,7 @@ Design is modeled on aisuite's `agents` module (see ARCHITECTURE.md).
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -113,3 +114,9 @@ class Agent:
     instructions: str | None = None
     tools: list[Callable[..., Any]] = field(default_factory=list)
     model_settings: dict[str, Any] = field(default_factory=dict)
+
+
+# Which agent a tool call runs for: "" for the conversation's own, a sub-agent's own key for
+# a child. Sub-agents share the parent's tool callables, so a tool that says something only
+# once (a note on the first read) keys that by this, or a child would never hear it.
+current_agent: ContextVar[str] = ContextVar("coscribe_current_agent", default="")

@@ -6,6 +6,7 @@ from .format_match import FormatMatchMixin
 from .image_tools import ImageToolsMixin
 from .review_tools import ReviewToolsMixin
 from .shape_tools import ShapeToolsMixin
+from .table_tools import TableToolsMixin
 from .template_tools import TemplateToolsMixin
 from .toolkit_base import ToolkitBase
 from .video import VideoMixin
@@ -16,6 +17,7 @@ class PresentationToolkit(
     ReviewToolsMixin,
     TemplateToolsMixin,
     ShapeToolsMixin,
+    TableToolsMixin,
     FormatMatchMixin,
     XmlAnimationMixin,
     VideoMixin,
