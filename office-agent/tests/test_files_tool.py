@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -145,9 +146,26 @@ def test_list_files_not_truncated_stays_false_with_accurate_count(tmp_path: Path
     tools["Write"](path="a.txt", content="x")
     tools["Write"](path="b.txt", content="x")
 
+    os.utime(tmp_path / "a.txt", (1, 1))
+
     result = tools["Glob"](path=".", pattern="*.txt")
 
-    assert result == {"files": ["a.txt", "b.txt"], "truncated": False, "total_count": 2}
+    assert result == {"files": ["b.txt", "a.txt"], "truncated": False, "total_count": 2}
+
+
+def test_glob_lists_newest_first_with_folders_and_stays_in_scope(tmp_path: Path) -> None:
+    root = tmp_path / "work"
+    tools = _tools_by_name(root)
+    for name, when in (("old.md", 100), ("reports/new.md", 300), ("reports/mid.md", 200)):
+        tools["Write"](path=name, content="x")
+        os.utime(root / name, (when, when))
+    os.utime(root / "reports", (50, 50))
+    (tmp_path / "secret.md").write_text("x")
+    (root / "link.md").symlink_to(tmp_path / "secret.md")
+
+    assert tools["Glob"](pattern="*.md")["files"] == ["reports/new.md", "reports/mid.md", "old.md"]
+    assert tools["Glob"](folders=True, recursive=False)["files"] == ["old.md", "reports/"]
+    assert tools["Glob"](pattern="../*.md")["files"] == []
 
 
 def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
@@ -771,3 +789,21 @@ def test_edit_file_keeps_a_gbk_file_in_gbk(tmp_path: Path) -> None:
     tools["MultiEdit"](path="rates.csv", edits="月份\n---\n月")
 
     assert target.read_bytes().decode("gbk").replace("\r\n", "\n") == "月,汇率\n2026-07,7.20\n"
+
+
+def test_glob_reads_double_star_as_any_number_of_folders(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    for name in ("top.txt", "reports/a.txt", "reports/deep/b.txt", "reports/deep/more/c.txt"):
+        tools["Write"](path=name, content="x")
+
+    def listed(**kwargs: object) -> list[str]:
+        return sorted(tools["Glob"](**kwargs)["files"])
+
+    assert listed(pattern="**/*.txt") == [
+        "reports/a.txt", "reports/deep/b.txt", "reports/deep/more/c.txt", "top.txt",
+    ]  # fmt: skip
+    assert listed(pattern="reports/**/*.txt") == [
+        "reports/a.txt", "reports/deep/b.txt", "reports/deep/more/c.txt",
+    ]  # fmt: skip
+    assert listed(pattern="reports/*.txt", recursive=False) == ["reports/a.txt"]
+    assert listed(pattern="deep/[ab].txt") == ["reports/deep/b.txt"]

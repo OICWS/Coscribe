@@ -11,6 +11,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import re
 import shutil
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -40,6 +41,39 @@ def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
         path.write_text(text, encoding=encoding)
+
+
+def _glob_part(part: str) -> str:
+    out, i = "", 0
+    while i < len(part):
+        char = part[i]
+        close = part.find("]", i + 2) if char == "[" else -1
+        if char == "*":
+            out += "[^/]*"
+        elif char == "?":
+            out += "[^/]"
+        elif close != -1:
+            inner = part[i + 1 : close]
+            out += "[" + ("^" + inner[1:] if inner.startswith("!") else inner) + "]"
+            i = close
+        else:
+            out += re.escape(char)
+        i += 1
+    return out
+
+
+def _glob_regex(pattern: str) -> re.Pattern[str]:
+    """A glob as `Path.rglob` reads it, `**` standing for any number of folders, matched against
+    a `/`-separated relative path (case-blind on Windows, as its file names are)."""
+    parts = pattern.replace("\\", "/").split("/")
+    regex = ""
+    for index, part in enumerate(parts):
+        last = index == len(parts) - 1
+        if part == "**":
+            regex += ".*" if last else "(?:[^/]+/)*"
+        else:
+            regex += _glob_part(part) + ("" if last else "/")
+    return re.compile(regex, re.IGNORECASE if os.name == "nt" else 0)
 
 
 def _decode_text(raw: bytes) -> tuple[str, str] | None:
@@ -133,26 +167,42 @@ class FileToolkit:
     def _relative(self, path: Path) -> str:
         return self._scope.relative(path)
 
-    def _ignored(self, path: Path) -> bool:
-        # DEFAULT_IGNORES only makes sense relative to *some* allowed root
-        # (whichever one the path is actually under) -- a path outside all
-        # of them never reaches here, since _resolve() already rejected it.
-        relative = self._relative(path)
-        return any(part in DEFAULT_IGNORES for part in Path(relative).parts)
-
     def list_files(
-        self, path: str = ".", pattern: str = "*", recursive: bool = True
+        self, path: str = ".", pattern: str = "*", recursive: bool = True, folders: bool = False
     ) -> dict[str, object]:
-        """List files under the workspace, optionally filtered by glob pattern."""
+        """List files (and with `folders`, folders) under the workspace matching a glob pattern,
+        newest first. The walk never follows a pattern out of `path`, and every entry is
+        resolved through the scope again, so a link pointing outside is left out."""
         base = self._resolve(path)
         if not base.exists():
             raise ValueError(f"Path does not exist: {path}")
         if not base.is_dir():
             raise ValueError(f"Path is not a directory: {path}")
-        iterator = base.rglob(pattern) if recursive else base.glob(pattern)
-        results = sorted(
-            self._relative(item) for item in iterator if item.is_file() and not self._ignored(item)
-        )
+        # As rglob did: a recursive pattern matches at any depth below `path`.
+        matches = _glob_regex(f"**/{pattern}" if recursive else pattern).fullmatch
+        depth = None if recursive or "**" in pattern else pattern.count("/") + 1
+        found: list[tuple[float, str]] = []
+        for folder, dirs, names in os.walk(base):
+            here = Path(folder)
+            level = len(here.relative_to(base).parts) + 1
+            keep = depth is None or level < depth
+            dirs[:] = sorted(d for d in dirs if d not in DEFAULT_IGNORES)
+            entries = [here / name for name in names] + (
+                [here / name for name in dirs] if folders else []
+            )
+            if not keep:
+                dirs.clear()
+            for entry in entries:
+                if not matches(entry.relative_to(base).as_posix()):
+                    continue
+                try:
+                    item = self._resolve(str(entry))
+                    modified = item.stat().st_mtime
+                except (OSError, ValueError):
+                    continue
+                shown = self._relative(item) + ("/" if item.is_dir() else "")
+                found.append((-modified, shown))
+        results = [shown for _, shown in sorted(found)]
         return {
             "files": results[:200],
             "truncated": len(results) > 200,
@@ -491,26 +541,23 @@ def build_file_tools(
     toolkit = FileToolkit(root, protected=protected, extra_deletable=extra_deletable, **kept)
 
     def list_files(
-        path: str = ".", pattern: str = "*", recursive: bool = True
+        path: str = ".", pattern: str = "*", recursive: bool = True, folders: bool = False
     ) -> dict[str, object]:
-        """List files under the workspace. An absolute path outside the
-        workspace root is also allowed if it falls under a directory the
-        user has explicitly configured as extra-readable/extra-writable.
+        """List files under the workspace (or an allowed extra folder) by glob pattern,
+        newest first, so the file just made or changed comes at the top. With `folders`,
+        folders are listed too, each ending in "/".
 
-        Returns `{"files": [...], "truncated": bool, "total_count": int}` --
-        `files` is capped at 200 entries; if `truncated` is true, `files` is
-        only the first 200 of `total_count` real matches, not the whole
-        list. Narrow `path` and/or `pattern` (e.g. a specific subdirectory,
-        or "*.pdf" instead of "*") and call again to see the rest, rather
-        than assuming `files` is complete.
+        Returns `{"files": [...], "truncated": bool, "total_count": int}`, capped at 200
+        entries: when `truncated` is true, narrow `path` or `pattern` (a subfolder, "*.pdf")
+        and call again rather than assuming the list is complete.
 
         Args:
-            path: directory to list, relative to the workspace root (or an
-                allowed absolute path)
-            pattern: glob pattern to filter by, e.g. "*.txt"
+            path: directory to list, relative to the workspace root (or an allowed absolute path)
+            pattern: glob pattern to filter by, e.g. "*.txt" or "reports/*.docx"
             recursive: whether to descend into subdirectories
+            folders: list folders as well as files
         """
-        return toolkit.list_files(path=path, pattern=pattern, recursive=recursive)
+        return toolkit.list_files(path=path, pattern=pattern, recursive=recursive, folders=folders)
 
     def read_file(
         path: str,
