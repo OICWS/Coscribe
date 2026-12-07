@@ -552,7 +552,7 @@ def source_text(path: Path) -> str:
         deck = Presentation(str(path))
         return "\n".join(render_slide(slide, with_heading=True) for slide in deck.slides)
     if suffix == ".pdf":
-        from ...pdf.text import _pdf_page_texts
+        from coscribe_pdf import page_texts
 
-        return "\n".join(text for _page, text in _pdf_page_texts(path))
+        return "\n".join(text for _page, text in page_texts(path))
     return path.read_text(encoding="utf-8", errors="replace")

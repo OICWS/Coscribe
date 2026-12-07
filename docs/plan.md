@@ -114,9 +114,11 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
       animation on a person's own template without breaking it; the largest split.
    Not now: Word and Excel (Claude's own skills cover most of it; the tracked-change core is
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
-   The standalone office MCP server (#1261) supports local stdio and bearer-authenticated
-   Streamable HTTP with an operator-managed folder. Next, validate an office client and
-   evaluate per-user authorization and writable tools.
+   Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
+   uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
+   as the smallest engine (#1261, #1273); PPTX Pages is the first of the order above to follow.
+   Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
+   authorization before any writable tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 

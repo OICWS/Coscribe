@@ -1,24 +1,29 @@
-# Standalone CoScribe office MCP server (partly shipped)
+# Coscribe's PDF engine as a package of its own, and a standalone MCP server over it (partly shipped)
 
-A user can read office content from any compatible MCP client and cite its source.
+Why: the maintainer's direction ships Coscribe's office engines as plugins for other agents
+that share one engine with the app (#1261). Decision 0069 sets the shape: engines in
+`office-agent/packages/`, the app using them from the checkout, MCP as a thin adapter.
 
 ## Shipped
-
-- A separate `coscribe-mcp` package exposes `read_pdf` over local stdio and shares the
-  PDFium reader with the desktop app. An explicit folder limits the file paths the tool accepts.
-- Word, Excel, PowerPoint and text readers and directory discovery use the same shared
-  root as the PDF tool. The package documents standalone installation and client configuration.
-- Streamable HTTP accepts bearer credentials on loopback, with HTTPS reverse proxy
-  instructions for remote deployments.
-- Standalone wheel CI builds and installs the package on Linux and Windows. It calls the
-  installed console command to find a sample document and read page 2 in isolation.
+- `coscribe-pdf` (`office-agent/packages/coscribe-pdf/`): page text via PDFium with physical
+  page numbers, the CJK radical check and `readable`, and the process-wide PDFium lock. It needs
+  only `pypdfium2`. The app's `ReadPdf`, `SearchPdf`, `EditPdf`, the grep over office formats
+  and the deck checker read through it; `tools/office/pdf/text.py` is gone, and with it the
+  import-linter exception for the deck checker importing the PDF format.
+- `coscribe-mcp` (`office-agent/packages/coscribe-mcp/`): `list_files` and `read_pdf` over
+  stdio or bearer-authenticated Streamable HTTP on loopback, scoped to one shared folder. Reads
+  run off the event loop. Its README says what the app adds.
+- Both are uv workspace members; `scripts/install_locked.py` installs the engines editable after
+  the locked list. `lint-imports` keeps the engine free of the app and of transports, and keeps
+  the app off the adapter.
+- The `Standalone MCP wheel` workflow builds both wheels on Linux and Windows, calls the
+  installed command over stdio and runs each package's tests against the wheels.
 
 ## Not verified
-
-- A paid Claude model turn, dsh, WorkBuddy, or the native Windows desktop app.
+- A paid model turn in Claude Code, OpenCode, dsh or WorkBuddy, a deployed HTTPS proxy, and the
+  native Windows desktop app (its sidecar now bundles `coscribe_pdf` through PyInstaller).
 
 ## Follow-ups
-
-- PyPI distribution and MCP Registry submission are tracked in #1275.
-
-- Validate an office client and evaluate per-user authorization, uploads, and writes (#1261).
+- PPTX Pages as the next engine (`docs/plan.md` item 6.1), in the same shape.
+- PyPI and MCP Registry publication (#1275), after review.
+- Per-user authorization, uploads and writable tools for remote use (#1261).

@@ -5,14 +5,15 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
+from coscribe_pdf import page_texts, read_pages
+
 from ..._thumbnail import render_thumbnail
 from ...files import DEFAULT_IGNORES
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
-from .edit import apply_edits, readable
+from .edit import apply_edits
 from .fonts import _pdf_cjk_font
-from .text import _pdf_page_texts
 
 
 class PdfToolkit(WorkspaceToolkit):
@@ -20,10 +21,10 @@ class PdfToolkit(WorkspaceToolkit):
         file_path = self._check_readable(path)
         pages = []
         radicals = []
-        for index, text in _pdf_page_texts(file_path, start_page, end_page):
-            pages.append(f"--- Page {index} ---\n{text.strip()}")
-            if any(readable(c) != c for c in text):
-                radicals.append(index)
+        for page in read_pages(file_path, start_page, end_page):
+            pages.append(f"--- Page {page.number} ---\n{page.text.strip()}")
+            if page.cjk_radicals:
+                radicals.append(page.number)
         if radicals:
             pages.append(
                 f"(Pages {radicals}: Chinese text here comes out as radicals such as ⽬ for 目, "
@@ -76,7 +77,7 @@ class PdfToolkit(WorkspaceToolkit):
             relative_parts = item.relative_to(self._scope.root).parts
             if any(part in DEFAULT_IGNORES for part in relative_parts):
                 continue
-            for page_number, text in _pdf_page_texts(item):
+            for page_number, text in page_texts(item):
                 for line in text.splitlines():
                     if is_match(line):
                         matches.append(

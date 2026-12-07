@@ -78,3 +78,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0066](0066-auto-modes-reviewer-judges-by-office-rules-in-two-stages.md) | Auto mode's reviewer judges by office rules, in two stages (proposed) |
 | [0067](0067-auto-mode-reviews-a-web-read-that-carries-the-persons-data.md) | Auto mode reviews a web read whose address carries the person's data (proposed) |
 | [0068](0068-word-inserts-its-own-gallery-designs.md) | Word inserts its own gallery designs when it is installed (proposed; adds to 0012) |
+| [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |

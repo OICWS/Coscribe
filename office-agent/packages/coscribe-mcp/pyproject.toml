@@ -5,17 +5,18 @@ build-backend = "hatchling.build"
 [project]
 name = "coscribe-mcp"
 version = "0.1.0"
-description = "Standalone CoScribe office tools for MCP clients"
+description = "Coscribe's office engines as tools for any MCP client"
 readme = "README.md"
 requires-python = ">=3.11.5"
 license = "MIT"
 dependencies = [
+    # The engine releases with this adapter; a pin keeps a published adapter on the engine
+    # it was tested with.
+    "coscribe-pdf==0.1.0",
+    "anyio>=4",
     "mcp>=1.30,<2",
-    "openpyxl>=3.1.0",
     "pydantic>=2",
     "pypdfium2>=4.18.0",
-    "python-docx>=1.2.0",
-    "python-pptx>=1.0.0",
     "starlette>=0.27",
     "uvicorn>=0.31",
 ]
@@ -24,7 +25,10 @@ dependencies = [
 coscribe-mcp = "coscribe_mcp.server:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["coscribe_mcp"]
+packages = ["src/coscribe_mcp"]
 
-[tool.hatch.build.targets.sdist]
-include = ["/coscribe_mcp", "/pyproject.toml", "/README.md", "/server.json"]
+[tool.uv.sources]
+coscribe-pdf = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

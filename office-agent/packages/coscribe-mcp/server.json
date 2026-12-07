@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.oicws/coscribe-mcp",
-  "title": "CoScribe Office MCP",
-  "description": "Browse and read PDF, Word, Excel, PowerPoint and text files in a local folder.",
+  "title": "Coscribe Office MCP",
+  "description": "Read PDFs in a local folder with physical page numbers, using Coscribe's PDF engine.",
   "repository": {"url": "https://github.com/OICWS/Coscribe", "source": "github"},
   "version": "0.1.0",
   "packages": [
@@ -20,7 +20,7 @@
           "isRequired": true,
           "variables": {
             "folder": {
-              "description": "Absolute path to the folder to share with CoScribe.",
+              "description": "Absolute path to the folder to share with Coscribe.",
               "isRequired": true
             }
           }

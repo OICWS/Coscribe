@@ -4,9 +4,10 @@ CJK text that reads back as the characters on the page."""
 from __future__ import annotations
 
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any
+
+from coscribe_pdf import readable
 
 from .running_text import apply_running_text, page_label
 
@@ -36,18 +37,6 @@ def page_numbers(spec: Any, count: int) -> list[int]:
             raise ValueError(f"pages {spec!r}: the file has pages 1 to {count}")
         found.extend(range(low - 1, high))
     return found
-
-
-def readable(character: str) -> str:
-    """The ideograph a radical or compatibility code point stands for. Chrome's PDF output maps a
-    Noto Sans CJK glyph it shares with a Kangxi radical to the radical (U+2F6C for 目), so the
-    page shows 目录 while copying or searching it yields ⽬录."""
-    code = ord(character)
-    if 0x2E80 <= code <= 0x2FDF or 0xF900 <= code <= 0xFAFF:
-        normal = unicodedata.normalize("NFKC", character)
-        if len(normal) == 1:
-            return normal
-    return character
 
 
 def _fixed_hex(value: bytes) -> bytes:

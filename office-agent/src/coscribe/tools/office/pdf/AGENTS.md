@@ -1,8 +1,10 @@
 # tools.office.pdf: PDF read, search, write and modify tools
 
 ## Purpose
-Owns reading and searching a PDF's text. `text.py` uses the reader shared with the standalone
-`coscribe_mcp.pdf` package. This component also owns the page fonts used when
+Owns the PDF tools of the app. Page text and the CJK radical check come from the PDF engine,
+`coscribe_pdf` (`office-agent/packages/coscribe-pdf/`), which the standalone `coscribe-mcp`
+server reads with too, so a reading change goes there, not here. This component owns the page
+fonts used when
 writing (`fonts.py`) and `WritePdf`, which renders the shared markdown subset with
 `reportlab`, and `EditPdf` (`edit.py`), which puts pages in, takes them out or moves them with
 `pypdf`, keeps the file's properties and repairs ToUnicode maps that send CJK text to radicals,
@@ -16,13 +18,13 @@ PowerPoint.
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
+`coscribe_pdf` (the engine), `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
 `coscribe.tools.files`, `coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
 `coscribe.tools.office.toolkit`.
 
 ## Invariants
-- `pypdfium2` is not thread-safe: the shared reader and the renderers in
-  `tools/pdf_pages.py` and `pptx` use the same process-wide lock.
+- `pypdfium2` is not thread-safe: the engine's reader and the renderers in
+  `tools/pdf_pages.py` and `pptx` hold the same process-wide lock, `coscribe_pdf.PDFIUM_LOCK`.
 - `reportlab` and `pypdf` are imported inside the method that needs them (startup time).
 - `EditPdf` writes to a temporary file next to the target and replaces it only when every op
   succeeded, so a refused op leaves the file as it was.
