@@ -145,13 +145,18 @@ def test_a_failing_draft_does_not_reach_the_turn(tmp_path: Path) -> None:
 _DOC = "---\ncoscribe: doc\n---\n\n# Report\n\nFirst.\n\nSecond.\n"
 
 
-def test_batch_edits_apply_only_complete_pairs_that_match_once() -> None:
-    edits = "First.\n---\nOne.\n---\nSecond.\n---\nTw"
+def test_batch_edits_apply_only_edits_whose_old_text_matches_once() -> None:
+    edits = [{"old_text": "First.", "new_text": "One."}, {"old_text": "Second.", "new_text": "Tw"}]
     shown = doc_drafts._candidate("MultiEdit", {"edits": edits}, "", _DOC)
     assert shown == _DOC.replace("First.", "One.").replace("Second.", "Tw")
+    half = [{"old_text": "First."}]
+    assert doc_drafts._candidate("MultiEdit", {"edits": half}, "", _DOC) is None
+    missing = [{"old_text": "c", "new_text": "x"}]
+    assert doc_drafts._candidate("MultiEdit", {"edits": missing}, "", _DOC) is None
     assert doc_drafts._candidate("MultiEdit", {"edits": "First."}, "", _DOC) is None
-    assert doc_drafts._candidate("MultiEdit", {"edits": "c\n---\nx"}, "", _DOC) is None
-    assert doc_drafts._candidate("MultiEdit", {"edits": 3}, "", _DOC) is None
+    twice = [{"old_text": "d.", "new_text": "D.", "replace_all": True}]
+    shown = doc_drafts._candidate("MultiEdit", {"edits": twice}, "", _DOC)
+    assert shown == _DOC.replace("d.", "D.")
 
 
 def test_a_draft_never_shows_what_the_tool_would_refuse() -> None:

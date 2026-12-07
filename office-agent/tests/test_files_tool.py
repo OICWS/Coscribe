@@ -1,9 +1,10 @@
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from coscribe.runtime import get_tool_metadata
+from coscribe.runtime import SAVED_STEP, current_agent, get_tool_metadata
 from coscribe.tools.files import build_file_tools
 
 
@@ -46,7 +47,7 @@ def test_write_file_overwriting_reports_a_real_line_diff(tmp_path: Path) -> None
     [
         ("Write", {"content": "second session"}),
         ("Edit", {"old_text": "shared", "new_text": "second session"}),
-        ("MultiEdit", {"edits": "shared\n---\nsecond session"}),
+        ("MultiEdit", {"edits": [{"old_text": "shared", "new_text": "second session"}]}),
     ],
 )
 def test_text_tools_refuse_a_write_based_on_another_sessions_old_revision(
@@ -336,7 +337,10 @@ def test_edit_file_batch_applies_all_edits_in_order(tmp_path: Path) -> None:
 
     result = tools["MultiEdit"](
         path="a.txt",
-        edits="world\n---\nthere\n---\nsecond line\n---\nSECOND LINE",
+        edits=[
+            {"old_text": "world", "new_text": "there"},
+            {"old_text": "second line", "new_text": "SECOND LINE"},
+        ],
     )
 
     assert result == {
@@ -354,7 +358,11 @@ def test_edit_file_batch_later_edit_can_match_text_an_earlier_edit_introduced(
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="foo\n")
 
-    result = tools["MultiEdit"](path="a.txt", edits="foo\n---\nbar\n---\nbar\n---\nbaz")
+    result = tools["MultiEdit"](path="a.txt", edits=[
+            {"old_text": "foo", "new_text": "bar"},
+            {"old_text": "bar", "new_text": "baz"},
+        ],
+    )
 
     assert result == {
         "path": "a.txt",
@@ -374,38 +382,38 @@ def test_edit_file_batch_is_atomic_a_bad_edit_leaves_the_file_untouched(
     with pytest.raises(ValueError, match="not found"):
         tools["MultiEdit"](
             path="a.txt",
-            edits="world\n---\nthere\n---\ndoes-not-exist\n---\nx",
+            edits=[
+                {"old_text": "world", "new_text": "there"},
+                {"old_text": "does-not-exist", "new_text": "x"},
+            ],
         )
 
     assert tools["Read"](path="a.txt") == "hello world\n"
 
 
-def test_edit_file_batch_rejects_an_ambiguous_edit_with_no_per_edit_replace_all(
+def test_edit_file_batch_replaces_every_occurrence_only_where_an_edit_asks(
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="foo\nfoo\n")
 
     with pytest.raises(ValueError, match="appears 2 times"):
-        tools["MultiEdit"](path="a.txt", edits="foo\n---\nbar")
-
+        tools["MultiEdit"](path="a.txt", edits=[{"old_text": "foo", "new_text": "bar"}])
     assert tools["Read"](path="a.txt") == "foo\nfoo\n"
 
+    edits = [{"old_text": "foo", "new_text": "bar", "replace_all": True}]
+    tools["MultiEdit"](path="a.txt", edits=edits)
+    assert tools["Read"](path="a.txt") == "bar\nbar\n"
 
-def test_edit_file_batch_rejects_an_empty_edits_string(tmp_path: Path) -> None:
+
+def test_edit_file_batch_rejects_no_edits_or_an_edit_without_old_text(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="at least one"):
-        tools["MultiEdit"](path="a.txt", edits="")
-
-
-def test_edit_file_batch_rejects_an_odd_number_of_chunks(tmp_path: Path) -> None:
-    tools = _tools_by_name(tmp_path)
-    tools["Write"](path="a.txt", content="hello world\n")
-
-    with pytest.raises(ValueError, match="odd number"):
-        tools["MultiEdit"](path="a.txt", edits="world\n---\nthere\n---\nsecond line")
+        tools["MultiEdit"](path="a.txt", edits=[])
+    with pytest.raises(ValueError, match="edit 0 has no old_text"):
+        tools["MultiEdit"](path="a.txt", edits=[{"new_text": "x"}])
 
 
 def test_edit_file_batch_rejects_identical_old_and_new_text(tmp_path: Path) -> None:
@@ -413,14 +421,14 @@ def test_edit_file_batch_rejects_identical_old_and_new_text(tmp_path: Path) -> N
     tools["Write"](path="a.txt", content="hello world\n")
 
     with pytest.raises(ValueError, match="identical"):
-        tools["MultiEdit"](path="a.txt", edits="world\n---\nworld")
+        tools["MultiEdit"](path="a.txt", edits=[{"old_text": "world", "new_text": "world"}])
 
 
 def test_edit_file_batch_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     with pytest.raises(ValueError, match="does not exist"):
-        tools["MultiEdit"](path="missing.txt", edits="a\n---\nb")
+        tools["MultiEdit"](path="missing.txt", edits=[{"old_text": "a", "new_text": "b"}])
 
 
 def test_path_cannot_escape_workspace_root(tmp_path: Path) -> None:
@@ -784,9 +792,10 @@ def test_edit_file_keeps_a_gbk_file_in_gbk(tmp_path: Path) -> None:
     target = tmp_path / "rates.csv"
     target.write_bytes("月份,汇率\r\n2026-07,7.18\r\n".encode("gbk"))
     tools = _tools_by_name(tmp_path)
+    tools["Read"](path="rates.csv")
 
     tools["Edit"](path="rates.csv", old_text="2026-07,7.18\n", new_text="2026-07,7.20\n")
-    tools["MultiEdit"](path="rates.csv", edits="月份\n---\n月")
+    tools["MultiEdit"](path="rates.csv", edits=[{"old_text": "月份", "new_text": "月"}])
 
     assert target.read_bytes().decode("gbk").replace("\r\n", "\n") == "月,汇率\n2026-07,7.20\n"
 
@@ -807,3 +816,54 @@ def test_glob_reads_double_star_as_any_number_of_folders(tmp_path: Path) -> None
     ]  # fmt: skip
     assert listed(pattern="reports/*.txt", recursive=False) == ["reports/a.txt"]
     assert listed(pattern="deep/[ab].txt") == ["reports/deep/b.txt"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("Write", {"content": "replaced"}),
+        ("Edit", {"old_text": "kept", "new_text": "replaced"}),
+        ("MultiEdit", {"edits": [{"old_text": "kept", "new_text": "replaced"}]}),
+    ],
+)
+def test_a_file_this_conversation_has_not_read_is_not_changed(
+    tmp_path: Path, tool: str, arguments: dict[str, Any]
+) -> None:
+    (tmp_path / "notes.txt").write_text("kept", encoding="utf-8")
+    tools = _tools_by_name(tmp_path)
+
+    with pytest.raises(ValueError, match="Read notes.txt before changing it"):
+        tools[tool](path="notes.txt", **arguments)
+    assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "kept"
+
+    tools["Read"](path="notes.txt", head=1)
+    tools[tool](path="notes.txt", **arguments)
+    assert (tmp_path / "notes.txt").read_text(encoding="utf-8") == "replaced"
+
+
+def test_a_saved_workflow_step_may_change_a_file_no_model_read(tmp_path: Path) -> None:
+    (tmp_path / "report.md").write_text("last run", encoding="utf-8")
+    tools = _tools_by_name(tmp_path)
+
+    token = current_agent.set(SAVED_STEP)
+    try:
+        tools["Write"](path="report.md", content="this run")
+    finally:
+        current_agent.reset(token)
+
+    assert (tmp_path / "report.md").read_text(encoding="utf-8") == "this run"
+
+
+def test_a_moved_or_copied_file_stays_read_at_its_new_place(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    tools["Write"](path="a.txt", content="draft")
+    tools["CopyFile"](source="a.txt", destination="copy.txt")
+    tools["MoveFile"](source="a.txt", destination="moved.txt")
+
+    tools["Edit"](path="copy.txt", old_text="draft", new_text="copy")
+    tools["Edit"](path="moved.txt", old_text="draft", new_text="moved")
+
+    (tmp_path / "unread.txt").write_text("other", encoding="utf-8")
+    tools["MoveFile"](source="unread.txt", destination="moved.txt", overwrite=True)
+    with pytest.raises(ValueError, match="before changing it"):
+        tools["Edit"](path="moved.txt", old_text="other", new_text="x")

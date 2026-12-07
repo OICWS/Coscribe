@@ -493,23 +493,31 @@ def test_narration_before_an_ungated_tool_call_does_not_get_glued_onto_the_final
 def test_edit_file_batch_tool_works_end_to_end_through_the_agent_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Real, live verification that MultiEdit's `edits` string
+    """Real, live verification that MultiEdit's `edits` list
     argument round-trips correctly through the actual LangGraph/
     LangChain tool-schema machinery (build_langgraph_agent -> a real
     StructuredTool, not just this function called directly in Python
     the way test_files_tool.py's unit tests do)."""
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
     (tmp_path / "workspace" / "a.txt").write_text("hello world\nsecond line\n", encoding="utf-8")
+    read = _tool_call("call_0", "Read", {"path": "a.txt"})
     call = _tool_call(
         "call_1",
         "MultiEdit",
         {
             "path": "a.txt",
-            "edits": "world\n---\nthere\n---\nsecond line\n---\nSECOND LINE",
+            "edits": [
+                {"old_text": "world", "new_text": "there"},
+                {"old_text": "second line", "new_text": "SECOND LINE"},
+            ],
         },
     )
     fake_model = FakeToolCallingChatModel(
-        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+        responses=[
+            AIMessage(content="", tool_calls=[read]),
+            AIMessage(content="", tool_calls=[call]),
+            AIMessage(content="done"),
+        ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         with client.websocket_connect("/ws/t_batch_edit") as ws:
@@ -517,8 +525,7 @@ def test_edit_file_batch_tool_works_end_to_end_through_the_agent_lg(
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "make both edits"})
 
-            approval = ws.receive_json()
-            assert approval["type"] == "approval_required"
+            approval = _receive_until(ws, "approval_required")[-1]
             assert approval["tool_name"] == "MultiEdit"
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             messages = _receive_until(ws, "tasks_changed")

@@ -120,3 +120,6 @@ class Agent:
 # a child. Sub-agents share the parent's tool callables, so a tool that says something only
 # once (a note on the first read) keys that by this, or a child would never hear it.
 current_agent: ContextVar[str] = ContextVar("coscribe_current_agent", default="")
+# A saved workflow's tool step: the person approved its arguments when saving it, so it may
+# change a file no model in the run has read.
+SAVED_STEP = "saved-step"

@@ -3,4 +3,4 @@ bound to the model
 WRITE_LOCAL | filesystem
 parameters: content:string, overwrite?:boolean, path:string
 parameter schema: 177 chars, sha256 f75fc827be
-description: 453 chars, sha256 aeffcdc340
+description: 537 chars, sha256 3f873c83d2

@@ -67,15 +67,17 @@ def _candidate(name: str, args: dict[str, Any], raw: str, base: str | None) -> s
         return None
     if name == "MultiEdit":
         batch = args.get("edits")
-        if not isinstance(batch, str):
+        if not isinstance(batch, list):
             return None
-        chunks = [part for part in batch.split("\n---\n") if part.strip()]
-        pairs = zip(chunks[::2], chunks[1::2], strict=False)
         changed = False
-        for before, after in pairs:
-            if base.count(before) != 1:
+        for edit in batch:
+            before, after = edit.get("old_text"), edit.get("new_text")
+            if not isinstance(before, str) or not before or not isinstance(after, str):
                 return None
-            base = base.replace(before, after, 1)
+            count = base.count(before)
+            if count != 1 and not (count and edit.get("replace_all") is True):
+                return None
+            base = base.replace(before, after)
             changed = True
         return base if changed else None
     old, new = args.get("old_text"), args.get("new_text")
