@@ -28,9 +28,9 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphBubbleUp
 
-from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata, standing_notes_in
+from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
-from .context_editing import clear_old_tool_results_middleware, message_text
+from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
 from .messages import pictures_as_user_message, starts_a_turn, steer_message
@@ -378,6 +378,7 @@ class _CompactMiddleware(SummarizationMiddleware):
         model: Any,
         trigger_tokens: int,
         open_tasks: Callable[[], str] | None,
+        notes: Sequence[str] = (),
     ) -> None:
         super().__init__(
             model=model,
@@ -387,6 +388,7 @@ class _CompactMiddleware(SummarizationMiddleware):
             trim_tokens_to_summarize=None,
         )
         self.open_tasks = open_tasks
+        self.notes = list(notes)
 
     def _with_tasks(self, update: dict[str, Any] | None, state: Any) -> dict[str, Any] | None:
         if update is None:
@@ -396,10 +398,10 @@ class _CompactMiddleware(SummarizationMiddleware):
         note = self.open_tasks() if self.open_tasks else ""
         # A rule a tool result gave (edit only what was asked) must outlive the summary that
         # replaces the result; the summary is free to leave it out.
-        kept = standing_notes_in(message_text(m) for m in messages[2:])
+        kept = notes_in(self.notes, (message_text(m) for m in messages[2:]))
         lost = [
             n.strip()
-            for n in standing_notes_in(message_text(m) for m in state["messages"])
+            for n in notes_in(self.notes, (message_text(m) for m in state["messages"]))
             if n not in kept
         ]
         note = "\n\n".join(part for part in (note, *lost) if part)
@@ -435,6 +437,22 @@ def _writer_names(
         for t in tools
         if get_tool_metadata(cast(Callable[..., Any], t)).risk_category == risk
     }
+
+
+def _compaction(
+    model: Any,
+    trigger_tokens: int,
+    open_tasks: Callable[[], str] | None,
+    tools: Sequence[Callable[..., Any] | BaseTool],
+) -> list[Any]:
+    """The automatic compaction, and the clearing of old tool results from half its size; both
+    keep the tools' standing notes in front of the model."""
+    found = (get_tool_metadata(cast(Callable[..., Any], t)).standing_note for t in tools)
+    notes = list(dict.fromkeys(note for note in found if note))
+    return [
+        _CompactMiddleware(model, trigger_tokens, open_tasks, notes),
+        clear_old_tool_results_middleware(trigger_tokens // 2, notes),
+    ]
 
 
 def _edit_guard(
@@ -599,8 +617,7 @@ def build_langgraph_agent(
     if max_tokens is not None:
         middleware.append(TokenLimitMiddleware(*max_tokens))
     if auto_compact_tokens is not None:
-        middleware.append(_CompactMiddleware(model, auto_compact_tokens, open_tasks))
-        middleware.append(clear_old_tool_results_middleware(auto_compact_tokens // 2))
+        middleware += _compaction(model, auto_compact_tokens, open_tasks, tools)
 
     middleware += turn_end(open_tasks, tools, resolve_file)
     middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]

@@ -5,8 +5,9 @@ that did this re-encoded the file, played every video at once or needed a click 
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ..._file_locks import locked_by_path
 from ..._ooxml_validate import assert_ooxml_valid
@@ -113,9 +114,9 @@ def _rounded_box(
     box = shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, width, height)
     box.adjustments[0] = radius
     box.fill.solid()
-    box.fill.fore_color.rgb = RGBColor.from_string(fill)
+    # python-pptx leaves RGBColor untyped.
+    box.fill.fore_color.rgb = cast(Callable[[str], Any], RGBColor.from_string)(fill)
     box.line.fill.background()
-    box.shadow.inherit = False
     return box
 
 

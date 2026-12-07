@@ -12,12 +12,12 @@ still read them whole.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from langchain.agents.middleware import ContextEditingMiddleware
 from langchain_core.messages import AnyMessage, ToolMessage
 
-from ..runtime import standing_notes_in
 from ..tool_titles import current_tool_name
 
 KEEP = 6
@@ -46,10 +46,15 @@ KEPT_TOOLS = frozenset(
 
 
 class ClearOldToolResults:
-    """A `ContextEdit` (LangChain's protocol): edits the request's copy of the messages."""
+    """A `ContextEdit` (LangChain's protocol): edits the request's copy of the messages.
 
-    def __init__(self, trigger_tokens: int) -> None:
+    `notes` are the tools' standing notes (`ToolMetadata.standing_note`): a note leaves with the
+    result that carried it unless it is kept, so it stays on the last cleared result that held
+    it, when no message still shown in full holds it."""
+
+    def __init__(self, trigger_tokens: int, notes: Sequence[str] = ()) -> None:
         self.trigger_tokens = trigger_tokens
+        self.notes = list(notes)
 
     def apply(self, messages: list[AnyMessage], *, count_tokens: Any) -> None:
         if count_tokens(messages) <= self.trigger_tokens:
@@ -61,14 +66,12 @@ class ClearOldToolResults:
         ]
         count = (max(0, len(clearable) - KEEP) // STEP) * STEP
         cleared = clearable[:count]
-        # A standing note leaves with the result that carried it unless it is kept: on the last
-        # cleared result that held it, when no message still in full holds it.
         gone = set(cleared)
         kept_texts = [message_text(m) for i, m in enumerate(messages) if i not in gone]
-        still_shown = set(standing_notes_in(kept_texts))
+        still_shown = set(notes_in(self.notes, kept_texts))
         carrier: dict[str, int] = {}
         for i in cleared:
-            for note in standing_notes_in([message_text(messages[i])]):
+            for note in notes_in(self.notes, [message_text(messages[i])]):
                 if note not in still_shown:
                     carrier[note] = i
         for i in cleared:
@@ -86,5 +89,13 @@ def message_text(message: AnyMessage) -> str:
     )
 
 
-def clear_old_tool_results_middleware(trigger_tokens: int) -> ContextEditingMiddleware:
-    return ContextEditingMiddleware(edits=[ClearOldToolResults(trigger_tokens)])
+def notes_in(notes: Sequence[str], texts: Iterable[str]) -> list[str]:
+    """The notes that appear in any of `texts`, in the order given."""
+    joined = list(texts)
+    return [note for note in notes if any(note in text for text in joined)]
+
+
+def clear_old_tool_results_middleware(
+    trigger_tokens: int, notes: Sequence[str] = ()
+) -> ContextEditingMiddleware:
+    return ContextEditingMiddleware(edits=[ClearOldToolResults(trigger_tokens, notes)])

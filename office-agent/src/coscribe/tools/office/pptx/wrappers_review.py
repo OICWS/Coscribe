@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Optional
 
-from ....runtime import current_agent, standing_note
+from ....runtime import current_agent
 from ..._output_truncation import cap_read_output
 from .toolkit import PresentationToolkit
 
@@ -15,7 +15,7 @@ from .toolkit import PresentationToolkit
 # named here because the model reaches for a script before it loads the skill that names it, and
 # a script tends to copy a box's size and font but not its fill and border. A marked-up picture
 # was misread: a box already the model's size looked done though its fill and border were not.
-_SCOPE_NOTE = standing_note(
+SCOPE_NOTE = (
     "\n\nChange only what the person asked for in this deck. Every other shape keeps its "
     "text, font, size, colour and position, even where you would lay it out differently; "
     'the "PPTX Editing" skill lists the tool for each edit. To make boxes look like another '
@@ -59,7 +59,7 @@ def _read_presentation_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
         if agent in noted:
             return deck
         noted.add(agent)
-        return deck + _SCOPE_NOTE
+        return deck + SCOPE_NOTE
 
     return read_pptx
 

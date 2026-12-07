@@ -42,7 +42,6 @@ from .secrets import (
     resolve_secret,
     store_secret,
 )
-from .standing_notes import standing_note, standing_notes_in
 from .types import (
     Agent,
     ToolMetadata,
@@ -73,8 +72,6 @@ __all__ = [
     "ToolMetadata",
     "configured_proxy",
     "current_agent",
-    "standing_note",
-    "standing_notes_in",
     "DEFAULT_BYPASS",
     "PROXY_ENV_VARS",
     "PROXY_MODES",

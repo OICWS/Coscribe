@@ -3639,20 +3639,22 @@ result carrying it is the only place the model has it. Two things take that
 result away: the automatic compaction replaces it with a summary (which may
 leave the rule out), and `ClearOldToolResults` replaces it with a
 placeholder once the conversation passes half the compaction size. A tool now
-registers such a note with `runtime.standing_note`; the compaction middleware
+names such a note in its metadata (`ToolMetadata.standing_note`); the compaction middleware
 appends every registered note found in the summarized part, and not in the
 kept tail, after the summary (beside the open tasks), and the clearing puts
 it on the placeholder of the last cleared result that carried it, unless a
 message still shown in full holds it. Found by exact text, so nothing per
-conversation goes into a tool schema or the prompt. `read_docx`'s note is
-registered the same way.
+conversation goes into a tool schema or the prompt. `ReadDocument`'s note is
+declared the same way.
 
 **Marked-up pictures.** The note and the PPTX Editing skill say how a
 picture marks an edit: a coloured frame holds the targets, the arrow of the
 same colour points at the model, and every shape in the frame is a target
 even when it already has the model's size (OfficeVal 069's year boxes had
-the size and lacked the fill and border). A limit ("no wider than 8 cm")
-changes only the shapes that break it (073 scaled the whole slide).
+the size and lacked the fill and border). The skill alone adds that a limit
+("no wider than 8 cm") changes only the shapes that break it: in the read
+note it did not stop one 073 run from scaling the whole slide, which that
+request ("图宽不超过8cm") also allows, so it does not earn its tokens there.
 
 **Phone frames.** `AddVideo(frame="phone")` draws the phone the video plays
 in: a near-black rounded body with the same bezel on all four sides, three
