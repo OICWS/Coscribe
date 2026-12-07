@@ -7,7 +7,7 @@ that share one engine with the app (#1261). Decision 0069 sets the shape: engine
 ## Shipped
 - `coscribe-pdf` (`office-agent/packages/coscribe-pdf/`): page text via PDFium with physical
   page numbers, the CJK radical check and `readable`, and the process-wide PDFium lock. It needs
-  only `pypdfium2`. The app's `ReadPdf`, `SearchPdf`, `EditPdf`, the grep over office formats
+  only `pypdfium2`. The app's `ReadPdf`, `EditPdf`, `Grep`
   and the deck checker read through it; `tools/office/pdf/text.py` is gone, and with it the
   import-linter exception for the deck checker importing the PDF format.
 - `coscribe-mcp` (`office-agent/packages/coscribe-mcp/`): `list_files` and `read_pdf` over

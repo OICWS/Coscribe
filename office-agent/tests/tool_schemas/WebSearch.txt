@@ -3,4 +3,4 @@ bound to the model
 READ | web
 parameters: max_results?:integer, query:string
 parameter schema: 136 chars, sha256 351221f764
-description: 373 chars, sha256 095da734ff
+description: 362 chars, sha256 97631598a0

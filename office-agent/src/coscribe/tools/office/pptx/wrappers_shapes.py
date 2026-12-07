@@ -312,7 +312,11 @@ def _shapes_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
 
         Call ListShapes(path, slide) first to find the table's
         shape_index and its table_dimensions (rows/cols) -- row/col here
-        are 0-based and must be within those dimensions.
+        are 0-based and must be within those dimensions. For several
+        cells at once use EditTableCells (one call, one save).
+
+        The result echoes the cell's new `text`, so no re-read is needed
+        to confirm the write.
 
         Args:
             path: path to an existing .pptx already in the workspace
@@ -497,6 +501,45 @@ def _shapes_tools_7(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
     return {"CopyShapeFormat": match_pptx_shape_format}
 
 
+def _shapes_tools_8(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
+    def edit_pptx_table_cells(
+        path: str, slide: int, shape_index: str, edits: str
+    ) -> dict[str, object]:
+        """Replace several cells of one existing table on an existing
+        PowerPoint (.pptx) file's slide in a single call and a single
+        save -- the tool for updating many values of an already-built
+        table at once (a real uploaded template's table, or one coscribe
+        already generated), instead of one EditTableCell call per cell.
+        Every other cell and shape is untouched.
+
+        Call ListShapes(path, slide) first to find the table's
+        shape_index and its table_dimensions (rows/cols) -- row/col are
+        0-based and must be within those dimensions. Every entry is
+        checked before any cell is written, so one bad entry leaves the
+        file unchanged; naming the same cell twice in one call is
+        refused. Each cell keeps its font (face, size, colour, bold); a
+        cell hidden under a merged cell is refused -- write its merged
+        cell's top-left cell.
+
+        The result echoes every written cell's row, col and text, so no
+        re-read is needed to confirm the writes.
+
+        Args:
+            path: path to an existing .pptx already in the workspace
+            slide: 1-based slide index the table is on
+            shape_index: ListShapes's index, a member's path, or a name
+            edits: JSON array of {"row": 0-based row, "col": 0-based
+                column, "text": new text} objects, e.g.
+                [{"row": 1, "col": 2, "text": "42"},
+                {"row": 2, "col": 0, "text": "Q3"}]
+        """
+        return toolkit.edit_pptx_table_cells(
+            path=path, slide=slide, shape_index=shape_index, edits=edits
+        )
+
+    return {"EditTableCells": edit_pptx_table_cells}
+
+
 def build_shapes_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     return {
         **_shapes_tools_1(toolkit),
@@ -506,4 +549,5 @@ def build_shapes_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         **_shapes_tools_5(toolkit),
         **_shapes_tools_6(toolkit),
         **_shapes_tools_7(toolkit),
+        **_shapes_tools_8(toolkit),
     }

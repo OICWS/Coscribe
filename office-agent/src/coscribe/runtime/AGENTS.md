@@ -15,7 +15,7 @@ Secrets: `store_secret`, `resolve_secret`, `delete_secret`, `harden_file_permiss
 `resolve_env_keyring_refs`; the secret store: `SecretStore`, `SessionEnvironments`, `SecretError`,
 `KeychainUnavailable`, `keychain_available`, `MIN_VALUE`, `host_allowed`, `placeholders_in`,
 `substitute`, `redactor` (and `SecretStore.blank_also` for keys kept elsewhere). Environments: `Environments`, `EnvironmentRefused`, `DEFAULT_ENVIRONMENT`. Network: `NetworkAccess`, `NetworkGuard`, `NetworkError`. Hooks: `HookResult`, `empty_hooks_config`, `load_hooks_config`,
-`run_hook`. Types: `Agent`, `ToolMetadata`, `tool_metadata`, `get_tool_metadata`. Other:
+`run_hook`. Types: `Agent`, `ToolMetadata`, `tool_metadata`, `get_tool_metadata`, `current_agent` (which agent a tool call runs for; set by the sub-agent runner). Other:
 `LLMClient`, `load_custom_providers`, `COMPACT_INSTRUCTIONS`; the proxy setting (`proxy.py`):
 `configured_proxy`, `ProxySetting`, `ProxyError`, `PROXY_MODES`, `PROXY_ENV_VARS`, `DEFAULT_BYPASS`,
 `parse_address`, `clean_bypass`, `proxy_url`, `proxy_env`, `try_connection`, `without_credentials`, and where `.env`

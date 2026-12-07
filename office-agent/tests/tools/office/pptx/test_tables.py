@@ -191,3 +191,273 @@ def test_merge_pptx_table_cells_rejects_non_table_shape(tmp_path: Path) -> None:
             end_row=0,
             end_col=1,
         )
+
+
+def test_edit_pptx_table_cell_echoes_the_written_text(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+
+    result = tools["EditTableCell"](
+        path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="CHANGED"
+    )
+
+    assert result["text"] == "CHANGED"
+
+
+def test_edit_pptx_table_cells_writes_every_cell_in_one_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx import Presentation
+    from pptx.presentation import Presentation as PresentationClass
+
+    saves: list[str] = []
+    original_save = PresentationClass.save
+
+    def counting_save(self: PresentationClass, path: str) -> None:
+        saves.append(path)
+        original_save(self, path)
+
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    monkeypatch.setattr(PresentationClass, "save", counting_save)
+    saves.clear()
+
+    result = tools["EditTableCells"](
+        path="deck.pptx",
+        slide=1,
+        shape_index=table_index,
+        edits=(
+            '[{"row": 1, "col": 0, "text": "10"}, {"row": 2, "col": 2, "text": "**60**"},'
+            ' {"row": 0, "col": 1, "text": "B2"}]'
+        ),
+    )
+
+    assert result["edited"] == 3
+    assert result["cells"] == [
+        {"row": 1, "col": 0, "text": "10"},
+        {"row": 2, "col": 2, "text": "**60**"},
+        {"row": 0, "col": 1, "text": "B2"},
+    ]
+    assert len(saves) == 1
+    prs = Presentation(str(tmp_path / "deck.pptx"))
+    table = list(prs.slides[0].shapes)[table_index].table
+    assert table.cell(1, 0).text == "10"
+    assert table.cell(2, 2).text == "60"
+    assert table.cell(0, 1).text == "B2"
+    # A cell the call did not name keeps its text.
+    assert table.cell(1, 1).text == "2"
+
+
+def test_edit_pptx_table_cells_bad_entry_leaves_the_file_untouched(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    before = (tmp_path / "deck.pptx").read_bytes()
+
+    with pytest.raises(ValueError, match="out of range"):
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=table_index,
+            edits='[{"row": 1, "col": 1, "text": "ok"}, {"row": 9, "col": 0, "text": "x"}]',
+        )
+
+    assert (tmp_path / "deck.pptx").read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        "not json",
+        "{}",
+        "[]",
+        '"x"',
+        "[5]",
+        '[{"row": 0, "col": 0}]',
+        '[{"row": "0", "col": 0, "text": "x"}]',
+        '[{"row": true, "col": 0, "text": "x"}]',
+        '[{"row": 0, "col": false, "text": "x"}]',
+    ],
+)
+def test_edit_pptx_table_cells_rejects_malformed_edits(tmp_path: Path, edits: str) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    with pytest.raises(ValueError, match="EditTableCells"):
+        tools["EditTableCells"](
+            path="deck.pptx", slide=1, shape_index=table_index, edits=edits
+        )
+
+
+def test_edit_pptx_table_cells_rejects_a_cell_named_twice(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    with pytest.raises(ValueError, match="named twice"):
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=table_index,
+            edits='[{"row": 1, "col": 1, "text": "a"}, {"row": 1, "col": 1, "text": "b"}]',
+        )
+
+
+def test_edit_pptx_table_cells_rejects_non_table_shape(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    _table_deck(tmp_path, tools)
+    title_index = next(
+        s["index"]
+        for s in tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
+        if not s["is_table"]
+    )
+    with pytest.raises(ValueError, match="isn't a table"):
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=title_index,
+            edits='[{"row": 0, "col": 0, "text": "x"}]',
+        )
+
+
+def _format_cell(tmp_path: Path, table_index: int) -> None:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+
+    prs = Presentation(str(tmp_path / "deck.pptx"))
+    cell = list(prs.slides[0].shapes)[table_index].table.cell(1, 1)
+    run = cell.text_frame.paragraphs[0].runs[0]
+    run.font.bold = True
+    run.font.size = Pt(30)
+    run.font.color.rgb = RGBColor(0xC0, 0x10, 0x20)
+    prs.save(str(tmp_path / "deck.pptx"))
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_rewritten_cell_keeps_its_font(tmp_path: Path, batch: bool) -> None:
+    from pptx import Presentation
+    from pptx.util import Pt
+
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    _format_cell(tmp_path, table_index)
+
+    if batch:
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=table_index,
+            edits='[{"row": 1, "col": 1, "text": "new *value*"}]',
+        )
+    else:
+        tools["EditTableCell"](
+            path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="new *value*"
+        )
+
+    prs = Presentation(str(tmp_path / "deck.pptx"))
+    cell = list(prs.slides[0].shapes)[table_index].table.cell(1, 1)
+    assert cell.text == "new value"
+    runs = cell.text_frame.paragraphs[0].runs
+    for run in runs:
+        assert run.font.bold is True
+        assert run.font.size == Pt(30)
+        assert str(run.font.color.rgb) == "C01020"
+    assert [run.font.italic for run in runs] == [None, True]
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_cell_hidden_under_a_merge_is_refused(tmp_path: Path, batch: bool) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    tools["MergeTableCells"](
+        path="deck.pptx",
+        slide=1,
+        shape_index=table_index,
+        start_row=1,
+        start_col=0,
+        end_row=1,
+        end_col=1,
+    )
+    before = (tmp_path / "deck.pptx").read_bytes()
+
+    with pytest.raises(ValueError, match="covered by a merged cell"):
+        if batch:
+            tools["EditTableCells"](
+                path="deck.pptx",
+                slide=1,
+                shape_index=table_index,
+                edits='[{"row": 2, "col": 0, "text": "ok"}, {"row": 1, "col": 1, "text": "x"}]',
+            )
+        else:
+            tools["EditTableCell"](
+                path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="x"
+            )
+    assert (tmp_path / "deck.pptx").read_bytes() == before
+
+
+def test_cell_helpers_keep_the_look_and_refuse_hidden_cells() -> None:
+    # Direct on the helpers: the mutation run of table_tools.py picks the tests that import it.
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+
+    from coscribe.tools.office.pptx.table_tools import replace_cell_text, table_cell
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    table = slide.shapes.add_table(2, 3, 0, 0, Inches(6), Inches(2)).table
+    table.cell(0, 0).text = "old"
+    table.cell(0, 0).text_frame.paragraphs[0].runs[0].font.size = Pt(28)
+    table.cell(1, 0).merge(table.cell(1, 1))
+
+    replace_cell_text(table_cell(table, 0, 0), "**new** text")
+    runs = table.cell(0, 0).text_frame.paragraphs[0].runs
+    assert [r.text for r in runs] == ["new", " text"]
+    assert [r.font.size for r in runs] == [Pt(28), Pt(28)]
+    assert [r.font.bold for r in runs] == [True, None]
+    # One rPr per run, and first: a second one, or one after a:t, is invalid DrawingML.
+    for run in runs:
+        assert [child.tag.rsplit("}", 1)[1] for child in run._r] == ["rPr", "t"]
+
+    # A plain first run sets the look, not a later formatted one.
+    cell = table.cell(1, 2)
+    cell.text = "Revenue "
+    later = cell.text_frame.paragraphs[0].add_run()
+    later.text = "2026"
+    later.font.bold = True
+    replace_cell_text(table_cell(table, 1, 2), "Total")
+    assert [r.font.bold for r in cell.text_frame.paragraphs[0].runs] == [None]
+
+    replace_cell_text(table_cell(table, 0, 1), "plain")
+    assert table.cell(0, 1).text_frame.paragraphs[0].runs[0].font.size is None
+
+    assert table_cell(table, 1, 0).is_merge_origin
+    for row, col in [(2, 0), (0, 3), (-1, 0), (0, -1)]:
+        with pytest.raises(ValueError, match="out of range"):
+            table_cell(table, row, col)
+    with pytest.raises(ValueError, match="covered by a merged cell"):
+        table_cell(table, 1, 1)
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_table_edit_is_checked_against_the_schema_before_it_is_saved(
+    tmp_path: Path, batch: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx import shape_tools, table_tools
+
+    def refuse(element: object, tool: str) -> None:
+        raise ValueError(f"{tool}: not valid OOXML")
+
+    monkeypatch.setattr(table_tools, "assert_ooxml_valid", refuse)
+    monkeypatch.setattr(shape_tools, "assert_ooxml_valid", refuse)
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    before = (tmp_path / "deck.pptx").read_bytes()
+
+    with pytest.raises(ValueError, match="EditTableCells?: not valid OOXML"):
+        if batch:
+            tools["EditTableCells"](
+                path="deck.pptx", slide=1, shape_index=table_index,
+                edits='[{"row": 1, "col": 1, "text": "x"}]',
+            )
+        else:
+            tools["EditTableCell"](
+                path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="x"
+            )
+    assert (tmp_path / "deck.pptx").read_bytes() == before

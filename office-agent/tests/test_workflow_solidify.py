@@ -59,7 +59,7 @@ def run_node_script(script: str, description: str) -> dict[str, Any]:
     return {}
 
 
-TOOLS = {"SearchPdf": search_pdf, "Write": write_file}
+TOOLS = {"Grep": search_pdf, "Write": write_file}
 
 
 def _call(call_id: str, name: str, args: dict[str, Any]) -> AIMessage:
@@ -70,9 +70,9 @@ CONVERSATION = [
     HumanMessage("Find every 'Error code' line in big.pdf and write a report."),
     _call("c1", "list_directory", {"path": "."}),
     ToolMessage('["big.pdf"]', tool_call_id="c1"),
-    _call("c2", "SearchPdf", {"path": "big.pdf", "query": "Eror code"}),
+    _call("c2", "Grep", {"path": "big.pdf", "query": "Eror code"}),
     ToolMessage("no such page", tool_call_id="c2", status="error"),
-    _call("c3", "SearchPdf", {"path": "big.pdf", "query": "Error code"}),
+    _call("c3", "Grep", {"path": "big.pdf", "query": "Error code"}),
     ToolMessage('[{"page": 97, "text": "Error code E-0097"}]', tool_call_id="c3"),
     _call("c4", "Write", {"path": "report.md", "content": "1 error", "overwrite": True}),
     ToolMessage('"ok"', tool_call_id="c4"),
@@ -87,7 +87,7 @@ GOOD_WORKFLOW = {
             "id": "search",
             "kind": "tool",
             "title": "Search",
-            "tool": "SearchPdf",
+            "tool": "Grep",
             "args": {"path": "{{pdf_path}}", "query": "Error code"},
             "save_as": "matches",
         },
@@ -107,11 +107,11 @@ def _reply(workflow: dict[str, Any], **extra: Any) -> str:
 
 def test_the_transcript_numbers_calls_and_marks_failures() -> None:
     transcript, used = render_conversation(serialize_history_for_ws_lg(CONVERSATION))
-    assert '[tool call #3] SearchPdf({"path": "big.pdf", "query": "Error code"})' in transcript
-    assert "[tool call #2, FAILED] SearchPdf" in transcript
+    assert '[tool call #3] Grep({"path": "big.pdf", "query": "Error code"})' in transcript
+    assert "[tool call #2, FAILED] Grep" in transcript
     assert "error: no such page" in transcript
     assert transcript.startswith("[user] Find every 'Error code' line")
-    assert used == ["list_directory", "SearchPdf", "Write"]
+    assert used == ["list_directory", "Grep", "Write"]
 
 
 def test_a_note_written_while_a_turn_ran_reads_as_the_persons() -> None:
@@ -128,7 +128,7 @@ def test_a_note_written_while_a_turn_ran_reads_as_the_persons() -> None:
 def test_a_long_transcript_keeps_its_beginning_and_end() -> None:
     messages: list[Any] = [HumanMessage("the task")]
     for n in range(400):
-        messages += [_call(f"c{n}", "SearchPdf", {"path": "a.pdf", "query": "x" * 200})]
+        messages += [_call(f"c{n}", "Grep", {"path": "a.pdf", "query": "x" * 200})]
         messages += [ToolMessage("[]", tool_call_id=f"c{n}")]
     messages.append(AIMessage("all done"))
     transcript, _ = render_conversation(serialize_history_for_ws_lg(messages))
@@ -144,7 +144,7 @@ async def test_drafts_a_workflow_that_holds_up() -> None:
     assert draft.notes == ["check"]
     assert draft.workflow == parse_workflow(GOOD_WORKFLOW).model_dump(mode="json")
     [system, human] = model.received[0]
-    assert "SearchPdf(path: text -- the PDF to search" in str(human.content)
+    assert "Grep(path: text -- the PDF to search" in str(human.content)
     # Tools it never used successfully aren't offered.
     assert "list_directory(" not in str(human.content).split("The conversation:")[0]
 
@@ -199,7 +199,7 @@ async def test_a_bounded_agent_step_is_drafted_with_the_read_tools() -> None:
     broad = {"id": "more", "kind": "agent", "title": "More", "goal": "Tidy up",
              "autonomy": "high"}
     loop = {"id": "each", "kind": "loop", "title": "Each", "over": "files", "item": "f",
-            "steps": [{**agent, "id": "inner", "tools": ["SearchPdf"]}]}
+            "steps": [{**agent, "id": "inner", "tools": ["Grep"]}]}
     workflow = {"version": 2, "inputs": [{"name": "files", "label": "Files", "type": "text"}],
                 "steps": [agent, broad, loop]}  # fmt: skip
     tools = {**TOOLS, "Glob": print, "Read": print, "FileInfo": print}
@@ -210,14 +210,14 @@ async def test_a_bounded_agent_step_is_drafted_with_the_read_tools() -> None:
     outer, more, each = draft.workflow["steps"]
     assert outer["tools"] == ["Read", "RunPython", "Glob", "FileInfo"]
     assert more["tools"] == []
-    assert each["steps"][0]["tools"] == ["SearchPdf", "Glob", "FileInfo", "Read"]
+    assert each["steps"][0]["tools"] == ["Grep", "Glob", "FileInfo", "Read"]
 
 
 def test_check_draft_catches_what_the_spec_cant() -> None:
     workflow = parse_workflow(
         {
             "steps": [
-                {"id": "a", "kind": "tool", "title": "A", "tool": "SearchPdf", "args": {}},
+                {"id": "a", "kind": "tool", "title": "A", "tool": "Grep", "args": {}},
                 {"id": "b", "kind": "tool", "title": "B", "tool": "RunPython"},
                 {"id": "c", "kind": "tool", "title": "C", "tool": "AskUserQuestion"},
             ]
@@ -225,7 +225,7 @@ def test_check_draft_catches_what_the_spec_cant() -> None:
     )
     problems = check_draft(workflow, {**TOOLS, "RunPython": print})
     assert problems == [
-        "step 1: SearchPdf needs path, query",
+        "step 1: Grep needs path, query",
         "step 2: use a script step instead of calling RunPython",
         "step 3: there's no tool called 'AskUserQuestion' to use",
     ]
@@ -282,7 +282,7 @@ def test_check_draft_wants_a_field_not_a_whole_model_result_collected() -> None:
 
 SAVED = {
     "steps": [
-        {"id": "find", "kind": "tool", "title": "Find errors", "tool": "SearchPdf",
+        {"id": "find", "kind": "tool", "title": "Find errors", "tool": "Grep",
          "args": {"path": "big.pdf", "query": "Error code"}, "save_as": "hits"},
     ],
 }  # fmt: skip
@@ -308,7 +308,7 @@ async def test_a_revision_keeps_the_saved_steps_and_lists_its_changes() -> None:
     assert [s["id"] for s in draft.workflow["steps"]] == ["find", "save"]
     request = str(model.received[0][-1].content)
     assert "save them to report.md" in request
-    assert "SearchPdf(path: text" in request
+    assert "Grep(path: text" in request
 
 
 async def test_a_revision_using_an_undescribed_tool_gets_its_parameters_on_retry() -> None:

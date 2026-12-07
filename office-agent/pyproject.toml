@@ -59,7 +59,7 @@ dependencies = [
     "mammoth>=1.7.0",
     "markdownify>=0.13.0",
     "pdfplumber>=0.11.0",
-    # Coscribe's PDF engine (packages/coscribe-pdf): page text for ReadPdf, SearchPdf and the
+    # Coscribe's PDF engine (packages/coscribe-pdf): page text for ReadPdf, Grep and the
     # deck checker, shared with the standalone MCP server so the two read PDFs the same way.
     "coscribe-pdf",
     # Page images and thumbnails (tools/pdf_pages.py, _thumbnail.py) import it directly.

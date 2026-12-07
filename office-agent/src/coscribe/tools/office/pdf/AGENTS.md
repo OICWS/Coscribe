@@ -1,9 +1,9 @@
-# tools.office.pdf: PDF read, search, write and modify tools
+# tools.office.pdf: PDF read, write and modify tools
 
 ## Purpose
 Owns the PDF tools of the app. Page text and the CJK radical check come from the PDF engine,
-`coscribe_pdf` (`office-agent/packages/coscribe-pdf/`), which the standalone `coscribe-mcp`
-server reads with too, so a reading change goes there, not here. This component owns the page
+`coscribe_pdf` (`office-agent/packages/coscribe-pdf/`), which Grep and the standalone `coscribe-mcp`
+server read with too, so a reading change goes there, not here. This component owns the page
 fonts used when
 writing (`fonts.py`) and `WritePdf`, which renders the shared markdown subset with
 `reportlab`, and `EditPdf` (`edit.py`), which puts pages in, takes them out or moves them with
@@ -19,7 +19,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe_pdf` (the engine), `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
-`coscribe.tools.files`, `coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
+`coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
 `coscribe.tools.office.toolkit`.
 
 ## Invariants
@@ -40,4 +40,4 @@ reaches them through `coscribe.tools.office.document_tools`.
 A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
-2026-11-30 (EditPdf added; running_text added).
+2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).

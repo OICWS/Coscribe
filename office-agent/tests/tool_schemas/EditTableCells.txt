@@ -1,0 +1,6 @@
+EditTableCells
+found through ToolSearch
+WRITE_LOCAL | documents
+parameters: edits:string, path:string, shape_index:string, slide:integer
+parameter schema: 602 chars, sha256 27187529a8
+description: 907 chars, sha256 1165e92e63
