@@ -453,6 +453,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   ReadDocument: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
   ReadPdf: (a) => ({ verb: "Read", object: fileArg(a) ?? "a PDF" }),
   ReadSpreadsheet: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
+  ShowSpreadsheetChart: (a) => ({ verb: "Charted", object: fileArg(a) ?? "a spreadsheet" }),
   ReadPresentation: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
   Read: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
   Glob: (a) => {

@@ -29,9 +29,9 @@ Coscribe 自己从不写 `memory.md`、`settings.json` 或 `mcp.json`，只有�
 ```json
 {
   "permissions": {
-    "allow": ["write_file(reports/*)"],
-    "ask": ["run_background_command"],
-    "deny": ["delete_file"]
+    "allow": ["Edit(reports/**)"],
+    "ask": ["RunCommandInBackground"],
+    "deny": ["DeleteFile", "Read(**/*.env)"]
   },
   "env": {
     "REPORT_REGION": "East"
@@ -39,7 +39,7 @@ Coscribe 自己从不写 `memory.md`、`settings.json` 或 `mcp.json`，只有�
 }
 ```
 
-一条规则是一个 Coscribe 工具名、一个用 `*` 匹配名称的模式，或者在它们后面用括号加上主参数的模式，比如 `write_file(docs/*)`。规则只决定那些本来要等你批准的操作。**deny** 优先于 **ask**，**ask** 优先于 **allow**。
+一条规则是一个 Coscribe 工具名、一个用 `*` 匹配名称的模式，或者在它们后面用括号加上主参数的模式，比如 `Write(docs/*)`。和 Claude Code 一样，`Read` 也包括 Grep 和 Glob，`Edit` 也包括 Write 和 MultiEdit；路径模式可以用 `./` 开头，也可以用 `**`。用改名前的工具名写的规则（比如 `write_file`）仍然有效。规则只决定那些本来要等你批准的操作。**deny** 优先于 **ask**，**ask** 优先于 **allow**。
 
 有几条限制始终有效：
 

@@ -59,7 +59,7 @@ _REFUSED_ASSET = {
     "not_a_picture": "That file is not a picture",
     "format": "Pictures are PNG, JPEG, GIF or WebP files",
 }
-_CHANGED = "This Doc changed since it was opened; it has been read again"
+_CHANGED = "This Doc changed since it was opened. Review the latest version before saving again."
 # The texts of a refused comment: written here, so no exception's own text reaches the client.
 _REFUSED_COMMENT = {
     "no_block": "There is no such block",

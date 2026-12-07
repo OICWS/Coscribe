@@ -30,7 +30,7 @@ async function openDeck(page: Page, name: string) {
   });
   await page.goto(freshThreadPath("slides"));
   await waitForConnected(page);
-  await page.locator("textarea").fill(`open it [[stub-tool read_pptx {"path":"${name}.pptx"}]]`);
+  await page.locator("textarea").fill(`open it [[stub-tool ReadPresentation {"path":"${name}.pptx"}]]`);
   await page.keyboard.press("Enter");
   await page.getByTitle("Show task details").click();
   await page.getByRole("button", { name: `${name}.pptx Read` }).click();
@@ -72,6 +72,28 @@ test("the format bar leaves text near the top of a slide clickable", async ({ pa
   const editor = page.locator('[contenteditable="true"]');
   await expect(editor).toBeFocused();
   await expect(editor).toHaveText("区域表现");
+});
+
+test("slight pointer movement while selecting text keeps the slide preview still", async ({ page }) => {
+  const name = `steady-${Math.random().toString(36).slice(2, 8)}`;
+  await openDeck(page, name);
+  const stage = page.locator("[data-slide]");
+  const slide = (await stage.boundingBox())!;
+  const zoom = slide.width / 1920;
+  const x = slide.x + 462 * zoom;
+  const y = slide.y + 525 * zoom;
+  await page.mouse.click(x, y);
+  await expect(page.getByLabel("Text style")).toBeVisible();
+
+  const drawing = page.locator("[data-slide-edit-drawing]");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 2, y + 1);
+  await expect(drawing).toHaveCSS("opacity", "0");
+  await page.mouse.up();
+  await expect(page.getByLabel("Text style")).toBeVisible();
+  expect(await stage.boundingBox()).toEqual(slide);
+  expect(sources(name)).toEqual(["01-cover.svg", "02-cards.svg"]);
 });
 
 test("the Slides panel: view, comment, edit, arrange and undo, each checked on the server", async ({ page }) => {

@@ -18,7 +18,8 @@ interface Call {
 const LOOKS_ONLY = /^(read|list|inspect|get|check|render|preview|search|find|describe|count)_/;
 
 /** Whether a call of this tool only looks at the file it names. */
-export const looksOnly = (toolName: string) => LOOKS_ONLY.test(originalToolId(toolName));
+export const looksOnly = (toolName: string) =>
+  toolName === "ShowSpreadsheetChart" || LOOKS_ONLY.test(originalToolId(toolName));
 
 /** The files a script reported writing: scripts name no path of their own. */
 function scriptFiles(result: unknown): string[] {

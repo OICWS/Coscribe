@@ -5,11 +5,10 @@ as for a Word file (decision 0019); the per-block text each edit carries is the 
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
 from typing import Any
 
-from ..._file_locks import file_lock, replace_with_retry
+from ..._file_locks import file_lock, write_atomically
 from .blocks import BlocksRefused, Delete, Edit, Insert, Replace, apply_edits, read_doc
 
 _MAX_BYTES = 5 * 1024 * 1024
@@ -40,6 +39,10 @@ def read_doc_file(path: Path) -> dict[str, Any]:
     """The Doc's version, title and blocks (`index`, `kind`, `text`). `NotADoc` for a markdown
     file without the marker, `ValueError` for one that is not text."""
     data, source = _read_text(path)
+    return _describe_doc(path, data, source)
+
+
+def _describe_doc(path: Path, data: bytes, source: str) -> dict[str, Any]:
     doc = read_doc(source)
     heading = next((b.text.lstrip("# ").strip() for b in doc.blocks if b.kind == "heading"), "")
     return {
@@ -66,9 +69,7 @@ def _edit_of(raw: Any) -> Edit:
 
 
 def _write_atomically(path: Path, data: bytes) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_bytes(data)
-    replace_with_retry(tmp, path)
+    write_atomically(path, lambda tmp: tmp.write_bytes(data))
 
 
 def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]:
@@ -80,5 +81,10 @@ def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]
         data, source = _read_text(path)
         if version_of(data) != version:
             raise DocFileChanged
-        _write_atomically(path, apply_edits(source, parsed).encode("utf-8"))
-    return read_doc_file(path)
+        updated = apply_edits(source, parsed)
+        data = updated.encode("utf-8")
+        if len(data) > _MAX_BYTES:
+            raise ValueError("This Doc is too large to edit here")
+        saved = _describe_doc(path, data, updated)
+        _write_atomically(path, data)
+        return saved

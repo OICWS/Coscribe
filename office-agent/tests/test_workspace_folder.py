@@ -180,6 +180,45 @@ def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(
     assert rules.decide("Read", {"path": "docs/a.md"}) is None
 
 
+def test_read_and_edit_rules_cover_their_tools_as_in_claude_code(tmp_path: Path) -> None:
+    rules = WorkspacePermissions(
+        {
+            "permissions": {
+                "allow": ["Edit(./docs/**)"],
+                "deny": ["Read(**/*.env)", "Edit(secrets/*)"],
+            }
+        },
+        tmp_path,
+    )
+
+    for tool in ("Edit", "Write", "MultiEdit"):
+        assert rules.decide(tool, {"path": "docs/a/b.md"}) == ("allow", "Edit(./docs/**)")
+        assert rules.decide(tool, {"file_path": "secrets/k"}) == ("deny", "Edit(secrets/*)")
+    for tool in ("Read", "Grep", "Glob"):
+        assert rules.decide(tool, {"path": ".env"}) == ("deny", "Read(**/*.env)")
+        assert rules.decide(tool, {"path": "app/prod.env"}) == ("deny", "Read(**/*.env)")
+    assert rules.decide("Read", {"path": "docs/a.md"}) is None
+    assert rules.decide("WriteDocument", {"path": "docs/a.docx"}) is None
+
+
+def test_a_search_is_judged_by_the_folder_it_reads(tmp_path: Path) -> None:
+    rules = WorkspacePermissions(
+        {"permissions": {"allow": ["Read(docs/**)"], "deny": ["Read(secrets/*)"]}}, tmp_path
+    )
+    allowed = ("allow", "Read(docs/**)")
+    denied = ("deny", "Read(secrets/*)")
+
+    assert rules.decide("Grep", {"query": "x", "path": "docs/sub"}) == allowed
+    assert rules.decide("Glob", {"path": "docs", "pattern": "*.md"}) == allowed
+    # The query is text to find, not where to look; with no path the search reads the root.
+    assert rules.decide("Grep", {"query": "docs/x"}) == denied
+    # A file pattern that climbs out of the folder reaches what it names.
+    for climbing in ("../../secrets/*", "/etc/*", "~/x", "C:/x"):
+        assert rules.decide("Glob", {"path": "docs/sub", "pattern": climbing}) == denied
+    assert rules.decide("Glob", {"path": "secrets"}) == denied
+    assert rules.decide("Grep", {"query": "x", "path": "other"}) is None
+
+
 def test_a_folders_env_reaches_scripts_only_once_accepted_and_as_plain_text(tmp_path: Path) -> None:
     folder = tmp_path / "Sales"
     (folder / ".coscribe").mkdir(parents=True)

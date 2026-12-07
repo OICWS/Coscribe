@@ -5,7 +5,8 @@ Owns the spreadsheet tools: reading each sheet with its layout, writing engine-n
 of cells (`blocks.py`, `csv_blocks.py`) through openpyxl (`engine_openpyxl.py`,
 `engine_objects.py`, with `chart_labels.py` for data labels that carry their own text), column widths and layout, the guard that stops a user's workbook losing
 content (`guard.py`), check boxes written and kept as parts openpyxl cannot hold (`form_controls.py`) with the list of what is ticked (`ticked_list.py`), the findings checks (`findings.py`) and formula recalculation with IronCalc
-(`calc.py`). Does not own Word, PDF or PowerPoint, or how the viewer draws a workbook.
+(`calc.py`). `chat_chart.py` snapshots worksheet ranges for charts in chat. Does not own Word, PDF
+or PowerPoint, or how the viewer draws a workbook.
 
 ## Public interface
 `SpreadsheetToolkit`, `build_spreadsheet_tools`, `displayed_text` for common numeric formats. Import them from `coscribe.tools.office.xlsx`.
