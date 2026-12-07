@@ -4,8 +4,16 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import * as rest from "../lib/rest";
 import type { BackgroundScriptTask } from "../types/session";
-window.matchMedia ??= (query) =>
-  ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as MediaQueryList;
+window.matchMedia ??= (query) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener() {},
+  removeListener() {},
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent: () => true,
+});
 
 const { BackgroundTasksPanel } = await import("./BackgroundTasksPanel");
 
