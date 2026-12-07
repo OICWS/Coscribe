@@ -389,3 +389,35 @@ def test_a_cell_hidden_under_a_merge_is_refused(tmp_path: Path, batch: bool) -> 
                 path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="x"
             )
     assert (tmp_path / "deck.pptx").read_bytes() == before
+
+
+def test_cell_helpers_keep_the_look_and_refuse_hidden_cells() -> None:
+    # Direct on the helpers: the mutation run of table_tools.py picks the tests that import it.
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+
+    from coscribe.tools.office.pptx.table_tools import replace_cell_text, table_cell
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    table = slide.shapes.add_table(2, 3, 0, 0, Inches(6), Inches(2)).table
+    table.cell(0, 0).text = "old"
+    table.cell(0, 0).text_frame.paragraphs[0].runs[0].font.size = Pt(28)
+    table.cell(1, 0).merge(table.cell(1, 1))
+
+    replace_cell_text(table_cell(table, 0, 0), "**new** text")
+    runs = table.cell(0, 0).text_frame.paragraphs[0].runs
+    assert [r.text for r in runs] == ["new", " text"]
+    assert [r.font.size for r in runs] == [Pt(28), Pt(28)]
+    assert [r.font.bold for r in runs] == [True, None]
+
+    replace_cell_text(table_cell(table, 0, 1), "plain")
+    assert table.cell(0, 1).text_frame.paragraphs[0].runs[0].font.size is None
+
+    assert table_cell(table, 1, 2) is not None
+    assert table_cell(table, 1, 0).is_merge_origin
+    for row, col in [(2, 0), (0, 3), (-1, 0), (0, -1)]:
+        with pytest.raises(ValueError, match="out of range"):
+            table_cell(table, row, col)
+    with pytest.raises(ValueError, match="covered by a merged cell"):
+        table_cell(table, 1, 1)
