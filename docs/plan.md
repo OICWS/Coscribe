@@ -165,7 +165,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   Write and MultiEdit; Claude Code's `Bash(...)` rules are still open. `Grep` searches
   text, Word, Excel, PowerPoint and PDF files with output modes, context and paging, and took in
   `SearchDocuments` and `SearchPdf` (a saved workflow using either gets Grep's result and may need
-  saving again). Next for #1207: Glob sorted by modification time and listing folders; Read with a `view`, Edit, Write
+  saving again). `Glob` lists newest first and can list folders. Next for #1207: Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one
