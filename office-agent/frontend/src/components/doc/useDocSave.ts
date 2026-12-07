@@ -1,8 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import { Mapping } from "@tiptap/pm/transform";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DocChangedError, saveDoc, type DocRead } from "../../lib/docFile";
-import { docEdits, nodeMarkdown, type Loaded } from "../../lib/docModel";
+import { DocChangedError, saveDoc, type DocEdit, type DocRead } from "../../lib/docFile";
+import { docEdits, type Loaded } from "../../lib/docModel";
 
 export type SaveState = { kind: "saved" } | { kind: "unsaved" } | { kind: "saving" } | { kind: "conflict" } | { kind: "error"; message: string };
 
@@ -14,7 +14,7 @@ const INDEXES_META = "docIndexes";
  * names only the blocks that changed; the answer carries the indexes the blocks now have, which are put on
  * their nodes through whatever the person typed meanwhile. A save over a file that changed meanwhile
  * (coscribe's turn) is not forced: the person is offered the file as it is. */
-export function useDocSave(editor: Editor | null, threadId: string, path: string, version: { current: string }, initial: Map<number, Loaded>, onLost: () => void, onConflict: (draft: string) => void) {
+export function useDocSave(editor: Editor | null, threadId: string, path: string, version: { current: string }, initial: Map<number, Loaded>, onLost: () => void, onConflict: (draft: DocEdit[]) => void) {
   const [state, setState] = useState<SaveState>({ kind: "saved" });
   const timer = useRef<number | undefined>(undefined);
   const flight = useRef<Mapping | null>(null);
@@ -45,7 +45,9 @@ export function useDocSave(editor: Editor | null, threadId: string, path: string
       dirty.current = true;
       if (error instanceof DocChangedError) {
         stopped.current = true;
-        onConflict(editor.state.doc.content.content.map(nodeMarkdown).join("\n\n"));
+        // Only the person's own changes against the revision they edited: the rest of the page is
+        // the old revision, which the newer file has replaced.
+        onConflict(docEdits(editor.state.doc, loaded.current).edits);
         if (!editor.isDestroyed) editor.setEditable(false);
         setState({ kind: "conflict" });
       } else setState({ kind: "error", message: error instanceof Error ? error.message : String(error) });
@@ -79,14 +81,14 @@ export function useDocSave(editor: Editor | null, threadId: string, path: string
 }
 
 // Keep a conflict draft with its conversation when the editor closes or loads a newer revision.
-const conflictDrafts = new Map<string, string>();
+const conflictDrafts = new Map<string, DocEdit[]>();
 
 export function useDocConflictDraft(threadId: string, path: string) {
   const key = JSON.stringify([threadId, path]);
   const [draft, setDraft] = useState(() => conflictDrafts.get(key));
-  const rememberConflict = useCallback((text: string) => {
-    conflictDrafts.set(key, text);
-    setDraft(text);
+  const rememberConflict = useCallback((edits: DocEdit[]) => {
+    conflictDrafts.set(key, edits);
+    setDraft(edits);
   }, [key]);
   const dismissDraft = () => {
     conflictDrafts.delete(key);
