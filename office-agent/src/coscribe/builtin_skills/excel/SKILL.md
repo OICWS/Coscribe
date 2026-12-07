@@ -54,8 +54,9 @@ refuses.
     inserted, and never a chart a script writes with openpyxl.
   - Its source is the table the person sees, such as each question's own rows for a chart per
     question. Use a helper sheet only when the data must be reshaped first.
-  - A chart of the person's workbook goes into that workbook, beside their table, charting
-    their cells as they are. Never copy the data into a new workbook to chart it there, and
+  - For a chart requested in the chat, use `ShowSpreadsheetChart` with the source ranges and
+    keep the workbook as-is. For a chart requested in the workbook, chart the cells as they
+    are beside their table. Never copy the data into a new workbook to chart it there, and
     never split, rename or retype their columns for the chart. The `chart` op itself turns
     counts written as text ("82") under the chart into numbers, which Excel would plot as 0.
   - A chart on another sheet, or of columns that are not side by side, still charts their

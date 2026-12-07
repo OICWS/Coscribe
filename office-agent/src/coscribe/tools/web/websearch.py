@@ -1,6 +1,6 @@
 """Live web search for grounding -- current events, facts to verify,
 anything beyond what the model already knows from training. Distinct
-from Grep/SearchPdf (which search *local* workspace content) and
+from Grep (which search *local* workspace content) and
 not a RAG/document-retrieval system: this queries the open web directly
 through a search engine, no local index or embedding store involved.
 
@@ -32,8 +32,8 @@ _SEARCH_RETRY_SECONDS = 1.5
 def web_search(query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[dict[str, str]]:
     """Search the live web for current information beyond your training
     data -- news, facts to verify, anything time-sensitive. Not for
-    finding things already in this workspace (use Grep/
-    SearchPdf instead), and not a substitute for actually reading a
+    finding things already in this workspace (use Grep
+    instead), and not a substitute for actually reading a
     document you've already been given.
 
     Args:

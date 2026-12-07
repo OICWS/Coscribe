@@ -453,6 +453,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   ReadDocument: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
   ReadPdf: (a) => ({ verb: "Read", object: fileArg(a) ?? "a PDF" }),
   ReadSpreadsheet: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
+  ShowSpreadsheetChart: (a) => ({ verb: "Charted", object: fileArg(a) ?? "a spreadsheet" }),
   ReadPresentation: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
   Read: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
   Glob: (a) => {
@@ -461,9 +462,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
     if (pattern && pattern !== "*") return { verb: "Found files matching", object: pattern };
     return path && path !== "." ? { verb: "Listed", object: basename(path) } : { verb: "Listed files", object: null };
   },
-  Grep: (a) => ({ verb: "Searched text files", object: str(a, "query") ?? null, glue: ": " }),
-  SearchDocuments: (a) => ({ verb: "Searched documents", object: str(a, "query") ?? null, glue: ": " }),
-  SearchPdf: (a) => ({ verb: "Searched PDF", object: str(a, "query") ?? null, glue: ": " }),
+  Grep: (a) => ({ verb: "Searched files", object: str(a, "query") ?? null, glue: ": " }),
   SearchImages: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
   WebSearch: (a) => ({ verb: "Searched the web", object: str(a, "query") ?? null, glue: ": " }),
   DownloadImage: (a) => ({ verb: "Downloaded", object: fileArg(a) ?? "an image" }),

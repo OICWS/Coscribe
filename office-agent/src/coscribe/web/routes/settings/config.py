@@ -122,7 +122,7 @@ DESKTOP_ENV_VARS = [
 # doesn't survive an origin change.
 APPEARANCE_ENV_VARS: dict[str, tuple[str, ...]] = {
     "COSCRIBE_THEME": ("system", "light", "dark"),
-    "COSCRIBE_INTERFACE_FONT": ("default", "system", "dyslexic"),
+    "COSCRIBE_INTERFACE_FONT": ("default", "system", "dyslexic", "simplified-chinese"),
     "COSCRIBE_MOTION": ("system", "reduced"),
     "COSCRIBE_CONVERSATION_VIEW": ("detailed", "simple"),
 }

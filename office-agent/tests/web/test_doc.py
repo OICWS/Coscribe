@@ -1,9 +1,11 @@
 # ruff: noqa: E402
 """Web tests: the Doc editor's routes (decision 0025)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from httpx import Response
 
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
@@ -39,6 +41,40 @@ def test_the_blocks_are_read_and_the_changed_one_is_saved_lg(
         "First paragraph.", "Changed."
     )
     assert stale.status_code == 409 and stale.json()["changed"] is True
+
+
+def test_two_sessions_cannot_both_save_the_same_doc_revision_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _workspace(tmp_path)
+    other_url = URL.replace("t_one", "t_two")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        first = client.get(URL, params={"path": "plan.md"}).json()
+        second = client.get(other_url, params={"path": "plan.md"}).json()
+        assert first == second
+
+        def save(url: str, text: str) -> Response:
+            return client.put(
+                url,
+                json={
+                    "path": "plan.md",
+                    "version": first["version"],
+                    "edits": [
+                        {"op": "replace", "index": 1, "expected": "First paragraph.", "text": text}
+                    ],
+                },
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writes = [pool.submit(save, URL, "From A."), pool.submit(save, other_url, "From B.")]
+            winner, conflict = sorted(
+                (write.result() for write in writes), key=lambda r: r.status_code
+            )
+        assert winner.status_code == 200
+        assert conflict.status_code == 409
+        assert conflict.json()["changed"] is True
+        for url in (URL, other_url):
+            assert client.get(url, params={"path": "plan.md"}).json() == winner.json()
 
 
 def test_what_is_not_a_doc_or_cannot_be_saved_is_refused_lg(

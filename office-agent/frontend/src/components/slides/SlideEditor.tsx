@@ -13,8 +13,8 @@ import { useStackDrop } from "./useStackDrop";
 import { useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
 
-/** A move shorter than this (canvas px) is a click, not a drag. */
-const DRAG_FROM = 2;
+// Screen pixels keep the click tolerance the same at every slide zoom.
+const DRAG_FROM = 4;
 
 interface Drag {
   index: number;
@@ -23,8 +23,9 @@ interface Drag {
   fixed?: Point;
   rises?: boolean;
   start: Box;
-  x: number;
-  y: number;
+  clientX: number;
+  clientY: number;
+  active: boolean;
   box: Box;
 }
 
@@ -97,7 +98,7 @@ export function SlideEditor({
   const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
   const selectedLine = lineAt(slide.doc, selected);
   // Retain the preview until an edit needs the live canvas.
-  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || hasMoved(drag);
+  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active;
   return (
     <div
       className="absolute inset-0"
@@ -126,15 +127,11 @@ export function SlideEditor({
           <Selection box={shown} zoom={zoom} handles={!placedByLayout} line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }} onHandle={(e, handle) => startDrag(e, selected, handle)} onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)} />
         )}
       </div>
-      {shown && !drag && selected !== null && (
+      {shown && !drag?.active && selected !== null && (
         <EditorBar slide={slide} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore} />
       )}
     </div>
   );
-}
-
-function hasMoved(drag: Drag | null): boolean {
-  return drag?.box.some((value, index) => Math.abs(value - drag.start[index]) >= DRAG_FROM) ?? false;
 }
 
 /** A press on the stage's own grey, beside the slide, clears the selection as a press on an empty
@@ -368,30 +365,33 @@ function useEditorInput(
       if (!e || !el || !box || (inStack(el) && (handle[0] !== 0 || handle[1] !== 0))) return;
       e.currentTarget.setPointerCapture(e.pointerId);
       layerRef.current?.focus({ preventScroll: true });
-      const rect = layerRef.current!.getBoundingClientRect();
       const rises = el.getAttribute("data-direction") === "up";
-      setDrag({ index: at as number, handle, fixed, rises, start: box, box, x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom });
+      setDrag({ index: at as number, handle, fixed, rises, start: box, box, clientX: e.clientX, clientY: e.clientY, active: false });
     },
-    [slide.doc, slide.parts, zoom, layerRef],
+    [slide.doc, slide.parts, layerRef],
   );
   const onMove = (e: PointerEvent) => {
     if (!drag) return;
+    const dx = e.clientX - drag.clientX;
+    const dy = e.clientY - drag.clientY;
+    if (!drag.active && Math.hypot(dx, dy) < DRAG_FROM) return;
     const now = point(e);
     if (drag.fixed) {
       // A line's end follows the pointer; the other end stays, and the line turns when they cross.
       const { box, rises } = lineBetween(drag.fixed, [now.x, now.y]);
       place(drag.index, box, rises);
-      setDrag({ ...drag, box, rises });
+      setDrag({ ...drag, box, rises, active: true });
       return;
     }
-    const box = dragBox(drag.start, drag.handle, now.x - drag.x, now.y - drag.y, e.shiftKey);
+    const box = dragBox(drag.start, drag.handle, dx / zoom, dy / zoom, e.shiftKey);
     place(drag.index, box);
-    setDrag({ ...drag, box });
+    setDrag({ ...drag, box, active: true });
     if (drag.handle[0] === 0 && drag.handle[1] === 0) stackDrop.track(drag.index, now.x, now.y);
   };
   const onUp = () => {
     if (!drag) return;
     setDrag(null);
+    if (!drag.active) return;
     // A change redraws the slide, which drops focus; the keys (Ctrl+Z, arrows, Delete) need it back.
     // Only when it was dropped: a cell or a text box being typed into holds it, inside the shadow
     // root, where the page's active element is the root's host, not the body.
@@ -399,7 +399,7 @@ function useEditorInput(
       const active = document.activeElement;
       if (!active || active === document.body) layerRef.current?.focus({ preventScroll: true });
     });
-    const moved = hasMoved(drag);
+    const moved = drag.box.some((value, i) => value !== drag.start[i]);
     if (drag.fixed) {
       const rises = drag.rises;
       // Both ends on one point is no line: it goes back to where it was.

@@ -40,6 +40,31 @@ def test_write_file_overwriting_reports_a_real_line_diff(tmp_path: Path) -> None
     assert result["lines_removed"] == 1
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("Write", {"content": "second session"}),
+        ("Edit", {"old_text": "shared", "new_text": "second session"}),
+        ("MultiEdit", {"edits": "shared\n---\nsecond session"}),
+    ],
+)
+def test_text_tools_refuse_a_write_based_on_another_sessions_old_revision(
+    tmp_path: Path, tool: str, arguments: dict[str, str]
+) -> None:
+    first = _tools_by_name(tmp_path)
+    second = _tools_by_name(tmp_path)
+    first["Write"](path="notes.txt", content="shared")
+    assert second["Read"](path="notes.txt") == "shared"
+    first["Write"](path="notes.txt", content="shared with an update")
+
+    with pytest.raises(ValueError, match="changed since this conversation"):
+        second[tool](path="notes.txt", **arguments)
+
+    assert second["Read"](path="notes.txt") == "shared with an update"
+    second[tool](path="notes.txt", **arguments)
+    assert first["Read"](path="notes.txt").startswith("second session")
+
+
 def test_read_file_head_returns_only_the_first_n_lines(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="one\ntwo\nthree\nfour\n")
@@ -134,6 +159,7 @@ def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
     assert result == {
         "matches": [{"path": "a.txt", "line": 2, "text": "second target line"}],
         "truncated": False,
+        "files_searched": 1,
     }
 
 
@@ -171,6 +197,7 @@ def test_search_files_regex_finds_pattern_matches(tmp_path: Path) -> None:
             {"path": "a.txt", "line": 3, "text": "port: 22"},
         ],
         "truncated": False,
+        "files_searched": 1,
     }
 
 
@@ -409,6 +436,7 @@ def test_delete_file_sends_it_to_the_recycle_bin(tmp_path: Path, recycled: list[
     assert result == {"path": "a.txt", "deleted": True, "recycle_bin": True}
     assert recycled == [(tmp_path / "a.txt").resolve()]
     assert not (tmp_path / "a.txt").exists()
+    tools["Write"](path="a.txt", content="recreated")
 
 
 def _with_folders(tmp_path: Path) -> tuple[dict[str, object], Path, Path]:
@@ -511,6 +539,8 @@ def test_move_file_with_overwrite_replaces_existing_file(tmp_path: Path) -> None
     tools["MoveFile"](source="a.txt", destination="b.txt", overwrite=True)
 
     assert (tmp_path / "b.txt").read_text() == "new"
+    tools["Edit"](path="b.txt", old_text="new", new_text="updated")
+    tools["Write"](path="a.txt", content="recreated")
 
 
 def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite(
@@ -535,11 +565,13 @@ def test_copy_file_leaves_source_in_place(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="hi")
 
-    result = tools["CopyFile"](source="a.txt", destination="b.txt")
+    tools["Write"](path="b.txt", content="old")
+    result = tools["CopyFile"](source="a.txt", destination="b.txt", overwrite=True)
 
     assert result == {"source": "a.txt", "destination": "b.txt"}
     assert (tmp_path / "a.txt").read_text() == "hi"
     assert (tmp_path / "b.txt").read_text() == "hi"
+    tools["Edit"](path="b.txt", old_text="hi", new_text="updated")
 
 
 def test_copy_file_preserves_binary_content_byte_for_byte(tmp_path: Path) -> None:

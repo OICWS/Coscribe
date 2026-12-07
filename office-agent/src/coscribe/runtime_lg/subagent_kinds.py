@@ -7,6 +7,8 @@ run a script (approved as any other) to recompute a figure.
 
 from __future__ import annotations
 
+import re
+import textwrap
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -79,3 +81,16 @@ def subagent_role(kind: str, instructions: str) -> SubAgentRole:
     if instructions.strip():
         return SubAgentRole(instructions.strip(), role.risks)
     return role
+
+
+def describe_delegation_tools(
+    foreground: Callable[..., Any], background: Callable[..., Any], models_note: str
+) -> None:
+    # One argument list for both: they take the same arguments. Python 3.13 strips a
+    # docstring's indentation, so it is read from the docstring rather than assumed.
+    head, pad, args = re.split(r"\n( *)Args:", foreground.__doc__ or "", maxsplit=1)
+    args = args.rstrip() + textwrap.indent(KIND_ARG_DOC, pad + "    ")
+    for delegate in (foreground, background):
+        head = re.split(r"\n *Args:", delegate.__doc__ or "", maxsplit=1)[0].rstrip()
+        models = f"{pad}Configured models: {models_note}."
+        delegate.__doc__ = f"{head}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"

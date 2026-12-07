@@ -26,6 +26,7 @@ describe("touchedFiles", () => {
       call("Grep", "report.docx"),
       call("ReadDocument", "report.docx"),
       call("ReadDocumentReview", "report.docx"),
+      call("ShowSpreadsheetChart", "quarter.xlsx"),
       { toolName: "RunPython", arguments: { script: "x" }, result: JSON.stringify({ files_written: ["out/deck.pptx", "notes.txt"] }) },
       { toolName: "RunPython", arguments: { script: "x" }, result: JSON.stringify({ stdout: "hi" }) },
     ];

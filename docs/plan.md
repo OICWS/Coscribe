@@ -36,6 +36,7 @@ This run and its file previews in the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
 ordinary subagent retry coverage. The Code command failure limit is in review.
+Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
 
@@ -119,6 +120,18 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 
 ## Open, smaller
 
+- **Revision checks beyond the Doc editor and text tools** (#1264). The pptx, xlsx and docx
+  write tools still save over a file another conversation changed. Their toolkit methods all run
+  under `locked_by_path`, but that decorator cannot tell a reader from a writer; the tool tables
+  that give each tool its risk tier (`tool_wrappers.py`, `xlsx/tools.py`) can: hash on a READ
+  tool, check before a WRITE_LOCAL one, under the same file lock. Open before building it: the
+  conversation's own scripts (RunPython with openpyxl or python-pptx) change these files all the
+  time, and each would then cost a refused edit and a re-read, so a script's own writes have to
+  refresh the hashes first. Also the future MCP write tools (#1261).
+- **The mutation run never picks `tests/test_doc_files.py`**: it is in `scripts/ci_scope.py`'s
+  ALWAYS list (it reads no tree), so a change to `tools/office/doc/history.py` finds only tests
+  that never call it and the run stops with "could not find any test case" (#1267).
+
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
   Wanted: select several there, and filter by the chat that made them. Also open: a file another
@@ -137,7 +150,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `WriteDocument`, `ReplaceDocumentText` and the rest) and the Excel tools (`ReadSpreadsheet`,
   `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`) and the 43 PowerPoint tools
   (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest), the
-  PDF tools (`ReadPdf`, `SearchPdf`, `WritePdf`, `EditPdf`) with `SearchDocuments` and
+  PDF tools (`ReadPdf`, `WritePdf`, `EditPdf`) with
   `ConvertFile`, and the 24 browser tools (`OpenPage`, `ReadPage`, `Click`, `Type` and the
   rest), and the web and picture tools (`WebSearch`, `WebFetch`, `HttpRequest`, `ViewPage`,
   `ViewImage` and the rest), and the scripts, background tasks, sub-agents and waits (`RunPython`,
@@ -148,7 +161,11 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`), and the scheduled task and
   workflow tools (`CreateScheduledTask`, `ListScheduledTasks`, `DraftWorkflow`, `TestWorkflow` and
   the rest), so every built-in tool now has its PascalCase id (a tool's kind is still read from
-  its original snake_case id, `original_tool_id`). Next for #1207: permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  its original snake_case id, `original_tool_id`). Permission rules take Claude Code's form: `Read(path)` also covers Grep and Glob, `Edit(path)`
+  Write and MultiEdit; Claude Code's `Bash(...)` rules are still open. `Grep` searches
+  text, Word, Excel, PowerPoint and PDF files with output modes, context and paging, and took in
+  `SearchDocuments` and `SearchPdf` (a saved workflow using either gets Grep's result and may need
+  saving again). Next for #1207: Glob sorted by modification time and listing folders; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one
@@ -542,8 +559,15 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 - A callback helper so a script can use a secret (needs its own local
   authentication).
 - A terminal UI.
+- Appearance uses installed Simplified Chinese fonts with Figtree when selected
+  or when the browser's primary language uses Simplified Chinese.
 - Settings in Claude's grouping (2026-10-22): the code module under Capabilities (#537), and a
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. Not built: a
   bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on
   attention and keep the computer awake while a turn runs (only the open conversation counts). Capabilities items that are not
-  built: AI-powered artifacts, inline charts, a domain allowlist for the web tools.
+  built: AI-powered artifacts and a domain allowlist for the web tools.
+- Chat visuals (#1235): workbook bar, line, stacked and pie charts in chat with their source,
+  a data table, image export and buttons to add them to a workbook, deck or Word document; office
+  cards (metrics, comparisons, check findings, steps, diagrams). Open: a finding that opens its
+  file at the named cell, a refresh when the workbook changed, and a stable chart spec the
+  standalone plugins can draw as SVG.
