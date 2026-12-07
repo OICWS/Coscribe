@@ -434,9 +434,6 @@ name = "coscribe.tools.office.pdf is entered through its package"
 type = "protected"
 protected_modules = ["coscribe.tools.office.pdf.*"]
 allowed_importers = ["coscribe.tools.office.pdf"]
-ignore_imports = [
-    "coscribe.tools.office.pptx.engine.checker -> coscribe.tools.office.pdf.text",
-]
 broken_contract_guidance = "Import from coscribe.tools.office.pdf (the names in its __all__, listed on its card), not from a submodule. If the name is missing, export it from coscribe.tools.office.pdf/__init__.py and put it on the card. Do not add an ignore line."
 
 [[tool.importlinter.contracts]]
