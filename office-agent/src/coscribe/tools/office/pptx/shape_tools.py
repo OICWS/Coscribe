@@ -408,6 +408,7 @@ class ShapeToolsMixin(ToolkitBase):
         prs, file_path, target_slide = self._open_slide(path, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
         replace_cell_text(table_cell(shape.table, row, col), text)
+        assert_ooxml_valid(target_slide.element, "EditTableCell")
         prs.save(str(file_path))
 
         return {

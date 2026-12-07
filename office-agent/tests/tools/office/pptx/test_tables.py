@@ -415,13 +415,49 @@ def test_cell_helpers_keep_the_look_and_refuse_hidden_cells() -> None:
     for run in runs:
         assert [child.tag.rsplit("}", 1)[1] for child in run._r] == ["rPr", "t"]
 
+    # A plain first run sets the look, not a later formatted one.
+    cell = table.cell(1, 2)
+    cell.text = "Revenue "
+    later = cell.text_frame.paragraphs[0].add_run()
+    later.text = "2026"
+    later.font.bold = True
+    replace_cell_text(table_cell(table, 1, 2), "Total")
+    assert [r.font.bold for r in cell.text_frame.paragraphs[0].runs] == [None]
+
     replace_cell_text(table_cell(table, 0, 1), "plain")
     assert table.cell(0, 1).text_frame.paragraphs[0].runs[0].font.size is None
 
-    assert table_cell(table, 1, 2) is not None
     assert table_cell(table, 1, 0).is_merge_origin
     for row, col in [(2, 0), (0, 3), (-1, 0), (0, -1)]:
         with pytest.raises(ValueError, match="out of range"):
             table_cell(table, row, col)
     with pytest.raises(ValueError, match="covered by a merged cell"):
         table_cell(table, 1, 1)
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_table_edit_is_checked_against_the_schema_before_it_is_saved(
+    tmp_path: Path, batch: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx import shape_tools, table_tools
+
+    def refuse(element: object, tool: str) -> None:
+        raise ValueError(f"{tool}: not valid OOXML")
+
+    monkeypatch.setattr(table_tools, "assert_ooxml_valid", refuse)
+    monkeypatch.setattr(shape_tools, "assert_ooxml_valid", refuse)
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    before = (tmp_path / "deck.pptx").read_bytes()
+
+    with pytest.raises(ValueError, match="EditTableCells?: not valid OOXML"):
+        if batch:
+            tools["EditTableCells"](
+                path="deck.pptx", slide=1, shape_index=table_index,
+                edits='[{"row": 1, "col": 1, "text": "x"}]',
+            )
+        else:
+            tools["EditTableCell"](
+                path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="x"
+            )
+    assert (tmp_path / "deck.pptx").read_bytes() == before

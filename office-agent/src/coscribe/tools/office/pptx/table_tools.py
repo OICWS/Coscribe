@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 from ..._file_locks import locked_by_path
+from ..._ooxml_validate import assert_ooxml_valid
 from . import slide_builders as sb
 from . import toolkit_helpers as th
 from .toolkit_base import ToolkitBase
@@ -41,7 +42,10 @@ def replace_cell_text(cell: Any, text: str) -> None:
     """Replaces the cell's text and keeps how it looked: the new runs take the first existing
     run's font (size, colour, bold, face), which python-pptx's clear() would otherwise drop,
     leaving the table style's defaults. `**bold**` / `*italic*` markup still applies on top."""
-    first = cell.text_frame._txBody.find(f".//{{{A_NS}}}r/{{{A_NS}}}rPr")
+    # The first run's own properties, if it has any: not the first run that has some, which would
+    # give a plain "Revenue " the bold of a later "2026".
+    run = cell.text_frame._txBody.find(f".//{{{A_NS}}}r")
+    first = run.find(f"{{{A_NS}}}rPr") if run is not None else None
     look = copy.deepcopy(first) if first is not None else None
     cell.text_frame.clear()
     paragraph = cell.text_frame.paragraphs[0]
@@ -112,6 +116,7 @@ class TableToolsMixin(ToolkitBase):
         planned = _planned_edits(edits, table)
         for row, col, text in planned:
             replace_cell_text(table.cell(row, col), text)
+        assert_ooxml_valid(target_slide.element, "EditTableCells")
         prs.save(str(file_path))
 
         return {
