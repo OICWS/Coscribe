@@ -36,6 +36,7 @@ import { PlanPanel } from "./components/PlanPanel";
 import { FilesPanel } from "./components/files";
 import { TaskPanel } from "./components/TaskPanel";
 import { usePlanState } from "./lib/planState";
+import { useTaskDetailsPreference } from "./lib/taskView";
 import { PanelDock } from "./components/dock";
 import { PanelToggles } from "./components/dock";
 import { NoticeStack } from "./components/NoticeStack";
@@ -136,8 +137,6 @@ function App() {
     });
   const [subAgentsTick, setSubAgentsTick] = useState(0);
   const [subAgentFocus, setSubAgentFocus] = useState<{ threadId: string; taskId: string } | null>(null);
-  // Keep the person's choice when they switch between conversations.
-  const [taskPanelChoice, setTaskPanelChoice] = useState<Record<string, boolean>>({});
   // Set by BrowserPanel's "Send to chat" (an element it picked, screenshot
   // + a short description) -- Composer watches this prop and appends it to
   // its own pendingImages the moment it changes, same "external image
@@ -407,9 +406,10 @@ function App() {
     !isScheduledTaskThread &&
     threadWorkflow === null &&
     !viewerFile; // the start page has no panels, so a file opened into a new conversation would not show
+  const [taskPanelWanted, chooseTaskPanel] = useTaskDetailsPreference(threadId);
   const taskPanelShown =
     navMode === "create" &&
-    taskPanelChoice[threadId] === true &&
+    taskPanelWanted &&
     (threadWorkflow !== null || (state.historyReceived && (state.items.length > 0 || state.olderItems.length > 0)));
   const finishedToolCalls = state.items.filter((item) => item.kind === "tool" && item.result !== undefined).length;
   const toggleTaskPanel = () => {
@@ -417,8 +417,7 @@ function App() {
       focusPanelWindow("task");
       return;
     }
-    const next = !taskPanelShown;
-    setTaskPanelChoice((choices) => ({ ...choices, [threadId]: next }));
+    chooseTaskPanel(!taskPanelShown);
   };
   const selectedTask = scheduledTasks.find((t) => t.trigger_id === selectedTaskId) ?? null;
   // Browser and Background tasks belong to a conversation, not the Scheduled pages.
@@ -722,7 +721,7 @@ function App() {
 
   const closePanel = (panel: PanelId) => {
     if (panel === "task") {
-      setTaskPanelChoice((choices) => ({ ...choices, [threadId]: false }));
+      chooseTaskPanel(false);
       return;
     }
     setPanelOpen(panel, false);

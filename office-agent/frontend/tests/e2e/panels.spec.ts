@@ -21,7 +21,13 @@ test("Task Details stays closed when the conversation gets a task list", async (
   await page.getByTitle("Show task details").click();
   await expect(details).toBeVisible();
   await expect(details.getByText("Open plan", { exact: true })).toBeVisible();
+  await page.reload();
+  await waitForConnected(page);
+  await expect(details).toBeVisible();
   await page.getByTitle("Hide task details").click();
+  await expect(details).toBeHidden();
+  await page.reload();
+  await waitForConnected(page);
   await expect(details).toBeHidden();
 });
 
@@ -67,10 +73,10 @@ test("panels open together, move by dragging and from the menu, and fill the win
   await page.keyboard.press("Escape");
   await expect(page.getByRole("region", { name: "Background tasks", exact: true })).toBeVisible();
 
-  // The arrangement is kept on this computer.
+  // The arrangement and the last Task Details preference are kept on this computer.
   await page.reload();
   await waitForConnected(page);
-  await page.getByTitle("Show task details").click();
+  await expect(page.getByRole("region", { name: "Task details", exact: true })).toBeVisible();
   await page.getByTitle("Background tasks", { exact: true }).click();
   await expect(async () => {
     const [t, b] = [await box(page, "Task details"), await box(page, "Background tasks")];
