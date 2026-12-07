@@ -1,6 +1,6 @@
 Glob
 bound to the model
 READ | filesystem
-parameters: path?:string, pattern?:string, recursive?:boolean
-parameter schema: 176 chars, sha256 324a69f7fd
-description: 774 chars, sha256 ce1c2b76c3
+parameters: folders?:boolean, path?:string, pattern?:string, recursive?:boolean
+parameter schema: 226 chars, sha256 1f5e03fac6
+description: 693 chars, sha256 98bfd36bc9

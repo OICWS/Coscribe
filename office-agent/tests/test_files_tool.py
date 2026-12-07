@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -145,9 +146,26 @@ def test_list_files_not_truncated_stays_false_with_accurate_count(tmp_path: Path
     tools["Write"](path="a.txt", content="x")
     tools["Write"](path="b.txt", content="x")
 
+    os.utime(tmp_path / "a.txt", (1, 1))
+
     result = tools["Glob"](path=".", pattern="*.txt")
 
-    assert result == {"files": ["a.txt", "b.txt"], "truncated": False, "total_count": 2}
+    assert result == {"files": ["b.txt", "a.txt"], "truncated": False, "total_count": 2}
+
+
+def test_glob_lists_newest_first_with_folders_and_stays_in_scope(tmp_path: Path) -> None:
+    root = tmp_path / "work"
+    tools = _tools_by_name(root)
+    for name, when in (("old.md", 100), ("reports/new.md", 300), ("reports/mid.md", 200)):
+        tools["Write"](path=name, content="x")
+        os.utime(root / name, (when, when))
+    os.utime(root / "reports", (50, 50))
+    (tmp_path / "secret.md").write_text("x")
+    (root / "link.md").symlink_to(tmp_path / "secret.md")
+
+    assert tools["Glob"](pattern="*.md")["files"] == ["reports/new.md", "reports/mid.md", "old.md"]
+    assert tools["Glob"](folders=True, recursive=False)["files"] == ["old.md", "reports/"]
+    assert tools["Glob"](pattern="../*.md")["files"] == []
 
 
 def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
