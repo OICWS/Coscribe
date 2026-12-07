@@ -59,7 +59,7 @@ function useDocRevisions(threadId: string, path: string, refreshKey: string, com
           if (!force && (doc.version === version.current || unsaved.current)) return;
           const held = version.current;
           version.current = doc.version;
-          if (held) setStep({ kind: "undo", to: held });
+          setStep(!force && held ? { kind: "undo", to: held } : null);
           setLoaded((now) => ({ round: (now?.round ?? 0) + 1, doc }));
         },
         (e: unknown) => {

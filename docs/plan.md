@@ -120,6 +120,10 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **Revision checks beyond the Doc editor and text tools** (#1264). Apply the shared-workspace
+  revision contract to future MCP write tools (#1261). Office binaries and files changed
+  directly by scripts or external programs use their own write paths.
+
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
   Wanted: select several there, and filter by the chat that made them. Also open: a file another
