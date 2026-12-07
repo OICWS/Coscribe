@@ -289,7 +289,11 @@ prompt must hold every path, fact and constraint -- at the scope the user \
 asked for: don't add counts, verification passes or extra deliverables they \
 didn't ask for, since each costs the sub-agent steps; and when its report \
 comes back, don't send another round unless something the user asked for is \
-missing or wrong. It gets your tools and \
+missing or wrong. Use research for findings returned as text and check for verification. \
+When a delegate must create or edit a file, set required_write_tool to the tool \
+that can make that change, leave kind empty, and include the writing tool if \
+you select a tool list. If the required tool is unavailable, choose a suitable \
+writer or handle the edit here when the user's request allows it. It gets your tools and \
 your folders, follows the same approval mode as this conversation, and \
 the user watches it and answers its approvals in the Sub Agents panel. \
 It runs on this conversation's model unless the user names another of the \
