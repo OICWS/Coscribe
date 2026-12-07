@@ -70,6 +70,8 @@ def test_read_shows_one_sheet_of_a_workbook(tmp_path: Path) -> None:
     one = read(path="book.xlsx", sheet="Costs")
     assert "Rent" in one and "North" not in one
     assert "## Sales" in read(path="book.xlsx")
+    workbook.save(str(tmp_path / "macros.xlsm"))
+    assert "Rent" in read(path="macros.xlsm", sheet="Costs"), "a macro workbook reads as one"
 
 
 def test_read_shows_one_slide_of_a_deck(tmp_path: Path) -> None:

@@ -11,6 +11,8 @@ _FORMAT_READERS = {
     ".docx": "ReadDocument", ".xlsx": "ReadSpreadsheet", ".pptx": "ReadPresentation",
     ".pdf": "ReadPdf",
 }  # fmt: skip
+# openpyxl opens macro workbooks and templates as it opens an .xlsx.
+_SAME_AS = {".xlsm": ".xlsx", ".xltx": ".xlsx", ".xltm": ".xlsx"}
 _TEXT_ARGUMENTS = {"head", "tail", "start_line"}
 _FORMAT_ARGUMENTS = {
     ".docx": {"view"}, ".xlsx": {"sheet"}, ".pptx": {"slide"}, ".pdf": {"start_page", "end_page"},
@@ -64,7 +66,8 @@ def fold_office_readers(
             start_page: PDF: the first page to read (1-based)
             end_page: PDF: the last page, inclusive; 0 reads through the last page
         """
-        suffix = Path(path).suffix.lower()
+        named = Path(path).suffix.lower()
+        suffix = _SAME_AS.get(named, named)
         given = {
             "head": bool(head), "tail": bool(tail), "start_line": start_line != 1,
             "view": view != "text", "sheet": bool(sheet), "slide": bool(slide),
@@ -72,7 +75,7 @@ def fold_office_readers(
         }  # fmt: skip
         fits = _FORMAT_ARGUMENTS.get(suffix, _TEXT_ARGUMENTS)
         if stray := sorted(name for name, used in given.items() if used and name not in fits):
-            kind = suffix or "this file"
+            kind = named or "this file"
             raise ValueError(f"{', '.join(stray)} does not apply to {kind}; use {sorted(fits)}.")
         if suffix not in readers:
             return read_text(path, head=head or None, tail=tail or None, start_line=start_line)
