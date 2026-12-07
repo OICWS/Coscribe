@@ -100,6 +100,10 @@ def test_conversation_files_keep_the_forks_shared_path_and_local_edit(
             AIMessage(content="done"),
             AIMessage(
                 content="",
+                tool_calls=[_tool_call("c2a", "Read", {"path": "report.md"})],
+            ),
+            AIMessage(
+                content="",
                 tool_calls=[
                     _tool_call("c2", "Write", {"path": "report.md", "content": "# Second"}),
                 ],
@@ -192,6 +196,7 @@ def test_thread_activity_marks_files_created_edited_and_read_lg(
                 tool_calls=[
                     _tool_call("c1", "Read", {"path": "notes.txt"}),
                     _tool_call("c2", "Read", {"path": "plan.md"}),
+                    _tool_call("c2b", "Read", {"path": "draft.md"}),
                 ],
             ),
             AIMessage(
