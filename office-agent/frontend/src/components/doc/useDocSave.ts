@@ -14,7 +14,7 @@ const INDEXES_META = "docIndexes";
  * names only the blocks that changed; the answer carries the indexes the blocks now have, which are put on
  * their nodes through whatever the person typed meanwhile. A save over a file that changed meanwhile
  * (coscribe's turn) is not forced: the person is offered the file as it is. */
-export function useDocSave(editor: Editor | null, threadId: string, path: string, version: { current: string }, initial: Map<number, Loaded>, onLost: () => void, onConflict: (draft: DocEdit[]) => void) {
+export function useDocSave(editor: Editor | null, threadId: string, path: string, version: { current: string }, initial: Map<number, Loaded>, onLost: () => void, onConflict: (draft: DraftEdit[]) => void) {
   const [state, setState] = useState<SaveState>({ kind: "saved" });
   const timer = useRef<number | undefined>(undefined);
   const flight = useRef<Mapping | null>(null);
@@ -47,7 +47,7 @@ export function useDocSave(editor: Editor | null, threadId: string, path: string
         stopped.current = true;
         // Only the person's own changes against the revision they edited: the rest of the page is
         // the old revision, which the newer file has replaced.
-        onConflict(docEdits(editor.state.doc, loaded.current).edits);
+        onConflict(docEdits(editor.state.doc, loaded.current).edits.map((edit) => draftEdit(edit, loaded.current)));
         if (!editor.isDestroyed) editor.setEditable(false);
         setState({ kind: "conflict" });
       } else setState({ kind: "error", message: error instanceof Error ? error.message : String(error) });
@@ -81,12 +81,21 @@ export function useDocSave(editor: Editor | null, threadId: string, path: string
 }
 
 // Keep a conflict draft with its conversation when the editor closes or loads a newer revision.
-const conflictDrafts = new Map<string, DocEdit[]>();
+/** An edit as the person reads it once the revision it was made on is gone: an added block names
+ * the block it came after, since its index means nothing in the newer file. */
+export type DraftEdit = DocEdit & { afterText?: string };
+
+function draftEdit(edit: DocEdit, loaded: Map<number, Loaded>): DraftEdit {
+  if (edit.op !== "insert") return edit;
+  return { ...edit, afterText: edit.after < 0 ? "" : (loaded.get(edit.after)?.text ?? "") };
+}
+
+const conflictDrafts = new Map<string, DraftEdit[]>();
 
 export function useDocConflictDraft(threadId: string, path: string) {
   const key = JSON.stringify([threadId, path]);
   const [draft, setDraft] = useState(() => conflictDrafts.get(key));
-  const rememberConflict = useCallback((edits: DocEdit[]) => {
+  const rememberConflict = useCallback((edits: DraftEdit[]) => {
     conflictDrafts.set(key, edits);
     setDraft(edits);
   }, [key]);
