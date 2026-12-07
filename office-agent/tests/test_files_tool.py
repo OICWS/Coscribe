@@ -414,6 +414,11 @@ def test_edit_file_batch_rejects_no_edits_or_an_edit_without_old_text(tmp_path: 
         tools["MultiEdit"](path="a.txt", edits=[])
     with pytest.raises(ValueError, match="edit 0 has no old_text"):
         tools["MultiEdit"](path="a.txt", edits=[{"new_text": "x"}])
+    with pytest.raises(ValueError, match="edit 0 has no new_text"):
+        tools["MultiEdit"](path="a.txt", edits=[{"old_text": "hello"}])
+    assert tools["Read"](path="a.txt") == "hello world\n"
+    tools["MultiEdit"](path="a.txt", edits=[{"old_text": "hello ", "new_text": ""}])
+    assert tools["Read"](path="a.txt") == "world\n"
 
 
 def test_edit_file_batch_rejects_identical_old_and_new_text(tmp_path: Path) -> None:
@@ -862,6 +867,10 @@ def test_a_moved_or_copied_file_stays_read_at_its_new_place(tmp_path: Path) -> N
 
     tools["Edit"](path="copy.txt", old_text="draft", new_text="copy")
     tools["Edit"](path="moved.txt", old_text="draft", new_text="moved")
+
+    tools["Write"](path="folder/a.txt", content="inside")
+    tools["MoveFile"](source="folder", destination="renamed")
+    tools["Edit"](path="renamed/a.txt", old_text="inside", new_text="moved with its folder")
 
     (tmp_path / "unread.txt").write_text("other", encoding="utf-8")
     tools["MoveFile"](source="unread.txt", destination="moved.txt", overwrite=True)

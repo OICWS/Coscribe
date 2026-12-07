@@ -28,15 +28,22 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 def _complete_field(raw: str, field: str) -> bool:
+    return _complete_fields(raw, field) > 0
+
+
+def _complete_fields(raw: str, field: str) -> int:
+    """How many of `field`'s values, from the first, have finished streaming in `raw`."""
     # A partial old_text must never match and remove a shorter piece of a paragraph.
-    match = re.search(rf'(?<!\\)"{field}"\s*:\s*', raw)
-    if not match:
-        return False
-    try:
-        _, end = json.JSONDecoder().raw_decode(raw, match.end())
-    except ValueError:
-        return False
-    return bool(raw[end:].lstrip().startswith((",", "}")))
+    complete = 0
+    for match in re.finditer(rf'(?<!\\)"{field}"\s*:\s*', raw):
+        try:
+            _, end = json.JSONDecoder().raw_decode(raw, match.end())
+        except ValueError:
+            break
+        if not raw[end:].lstrip().startswith((",", "}")):
+            break
+        complete += 1
+    return complete
 
 
 def _arguments(chunk: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
@@ -70,7 +77,7 @@ def _candidate(name: str, args: dict[str, Any], raw: str, base: str | None) -> s
         if not isinstance(batch, list):
             return None
         changed = False
-        for edit in batch:
+        for edit in batch[: _complete_fields(raw, "old_text")]:
             before, after = edit.get("old_text"), edit.get("new_text")
             if not isinstance(before, str) or not before or not isinstance(after, str):
                 return None

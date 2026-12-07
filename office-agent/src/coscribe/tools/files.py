@@ -162,12 +162,13 @@ class FileToolkit:
             )
 
     def _carry_revision(self, source: Path, destination: Path) -> None:
-        """A file moved or copied is as known at its new place as it was at the old one."""
-        known = self._revisions.get(source)
-        if known is None:
-            self._revisions.pop(destination, None)
-        else:
-            self._revisions[destination] = known
+        """A file moved or copied, or the files of a folder moved, are as known at their new
+        place as they were at the old one."""
+        for path in [p for p in self._revisions if p == destination or destination in p.parents]:
+            del self._revisions[path]
+        for path, known in list(self._revisions.items()):
+            if path == source or source in path.parents:
+                self._revisions[destination / path.relative_to(source)] = known
 
     def reading(self, path: str) -> Callable[[], None]:
         """Call the result once another format's reader has read `path`: from then on Edit and
@@ -395,9 +396,11 @@ class FileToolkit:
         original_content, encoding = self._read_for_edit(path, file_path)
         content = original_content
         for index, edit in enumerate(edits):
-            old_text, new_text = str(edit.get("old_text", "")), str(edit.get("new_text", ""))
-            if not old_text:
+            old_text, new_text = edit.get("old_text"), edit.get("new_text")
+            if not isinstance(old_text, str) or not old_text:
                 raise ValueError(f"edit {index} has no old_text.")
+            if not isinstance(new_text, str):
+                raise ValueError(f'edit {index} has no new_text (to delete the text, pass "").')
             if old_text == new_text:
                 raise ValueError(
                     f"edit {index}: old_text and new_text are identical -- nothing to change."
