@@ -434,6 +434,7 @@ def test_delete_file_sends_it_to_the_recycle_bin(tmp_path: Path, recycled: list[
     assert result == {"path": "a.txt", "deleted": True, "recycle_bin": True}
     assert recycled == [(tmp_path / "a.txt").resolve()]
     assert not (tmp_path / "a.txt").exists()
+    tools["Write"](path="a.txt", content="recreated")
 
 
 def _with_folders(tmp_path: Path) -> tuple[dict[str, object], Path, Path]:
@@ -536,6 +537,8 @@ def test_move_file_with_overwrite_replaces_existing_file(tmp_path: Path) -> None
     tools["MoveFile"](source="a.txt", destination="b.txt", overwrite=True)
 
     assert (tmp_path / "b.txt").read_text() == "new"
+    tools["Edit"](path="b.txt", old_text="new", new_text="updated")
+    tools["Write"](path="a.txt", content="recreated")
 
 
 def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite(
@@ -560,11 +563,13 @@ def test_copy_file_leaves_source_in_place(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["Write"](path="a.txt", content="hi")
 
-    result = tools["CopyFile"](source="a.txt", destination="b.txt")
+    tools["Write"](path="b.txt", content="old")
+    result = tools["CopyFile"](source="a.txt", destination="b.txt", overwrite=True)
 
     assert result == {"source": "a.txt", "destination": "b.txt"}
     assert (tmp_path / "a.txt").read_text() == "hi"
     assert (tmp_path / "b.txt").read_text() == "hi"
+    tools["Edit"](path="b.txt", old_text="hi", new_text="updated")
 
 
 def test_copy_file_preserves_binary_content_byte_for_byte(tmp_path: Path) -> None:

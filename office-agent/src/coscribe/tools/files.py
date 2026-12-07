@@ -430,6 +430,7 @@ class FileToolkit:
         from send2trash import send2trash
 
         send2trash(str(file_path))
+        self._revisions.pop(file_path, None)
         return {"path": self._relative(file_path), "deleted": True, "recycle_bin": True}
 
     def move_file(
@@ -474,6 +475,8 @@ class FileToolkit:
             move_deck(source_path, dest_path)
         else:
             shutil.move(str(source_path), str(dest_path))
+        self._revisions.pop(source_path, None)
+        self._revisions.pop(dest_path, None)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
@@ -499,6 +502,7 @@ class FileToolkit:
             raise FileExistsError(f"Destination already exists: {destination}")
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(str(source_path), str(dest_path))
+        self._revisions.pop(dest_path, None)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
