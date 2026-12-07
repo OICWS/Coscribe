@@ -136,8 +136,7 @@ function App() {
     });
   const [subAgentsTick, setSubAgentsTick] = useState(0);
   const [subAgentFocus, setSubAgentFocus] = useState<{ threadId: string; taskId: string } | null>(null);
-  // Per conversation, this page load: whether the panel was opened or
-  // closed by hand. Unset, it opens only when it has something to show.
+  // Keep the person's choice when they switch between conversations.
   const [taskPanelChoice, setTaskPanelChoice] = useState<Record<string, boolean>>({});
   // Set by BrowserPanel's "Send to chat" (an element it picked, screenshot
   // + a short description) -- Composer watches this prop and appends it to
@@ -398,7 +397,6 @@ function App() {
   const threadRun = threadTask?.runs.find((r) => r.thread_id === threadId) ?? null;
   const threadWorkflow = threadRun ? (threadTask?.workflow ?? null) : null;
   const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, () => setPanelOpen("plan", true));
-  const taskPanelWanted = taskPanelChoice[threadId] ?? (threadWorkflow === null && (isScheduledTaskThread || plans.hasPlan));
   const { conversationView } = useAppearance();
   const onHome =
     (useFreshThread(threadId, state.historyReceived) || state.historyReceived) &&
@@ -411,7 +409,7 @@ function App() {
     !viewerFile; // the start page has no panels, so a file opened into a new conversation would not show
   const taskPanelShown =
     navMode === "create" &&
-    taskPanelWanted &&
+    taskPanelChoice[threadId] === true &&
     (threadWorkflow !== null || (state.historyReceived && (state.items.length > 0 || state.olderItems.length > 0)));
   const finishedToolCalls = state.items.filter((item) => item.kind === "tool" && item.result !== undefined).length;
   const toggleTaskPanel = () => {

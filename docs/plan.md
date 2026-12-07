@@ -340,6 +340,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   done (`docs/log/2026-11-18-fresh-task-list.md`), but a note the person sends while a plan is
   still open joins that list if the model makes tasks for it. Whether such a note should get
   its own list is open.
+- **Task Details panel** (#1262): open from the toolbar when needed. Plans awaiting
+  review still open the Plan panel.
 - **Browser page lifecycle:** popup/source feedback, conversation-wide downloads and
   request cancellation have regression coverage. Native popup handles and focus/close behavior
   run in the Windows desktop smoke job; real-site verification remains outstanding

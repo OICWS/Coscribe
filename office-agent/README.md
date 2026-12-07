@@ -1359,9 +1359,8 @@ directly on runtime_lg -- `ChatSessionLG` compiles and drives a LangGraph
 agent per thread, it isn't a bridge in front of a separate execution
 engine.
 
-**Task details panel** (right side, toggled by the panel icon at the top
-right; remembered per browser, shown on windows at least 1024px wide once
-a conversation has started) -- three collapsible sections, all derived
+**Task details panel** (closed until opened from the toolbar, with the choice
+kept per conversation for the current page load) -- three collapsible sections, all derived
 from the thread's own checkpointed messages via
 `GET /api/threads/{id}/activity`, so they cover runs nobody watched and
 refresh live as each tool call finishes:
