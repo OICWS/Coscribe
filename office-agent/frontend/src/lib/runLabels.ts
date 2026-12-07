@@ -48,9 +48,10 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function runDuration(run: ScheduledRun): string | null {
+export function runDuration(run: Pick<ScheduledRun, "started_at" | "finished_at">): string | null {
   if (!run.finished_at) return null;
-  return formatElapsed(new Date(run.finished_at).getTime() - new Date(run.started_at).getTime());
+  const elapsed = Date.parse(run.finished_at) - Date.parse(run.started_at);
+  return Number.isFinite(elapsed) ? formatElapsed(elapsed) : null;
 }
 
 /** A connector's name as people say it: "gmail" -> "Gmail", "google-drive" -> "Google drive". */

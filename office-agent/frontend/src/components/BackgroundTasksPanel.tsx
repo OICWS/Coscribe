@@ -17,6 +17,7 @@ import {
   stopBackgroundScript,
   stopSubAgentTask,
 } from "../lib/rest";
+import { runDuration } from "../lib/runLabels";
 import { followUpOf, orderFollowUps } from "../lib/subagentOrder";
 import { summarizeItemParts } from "../lib/transcriptGrouping";
 import { historyToItems, type LogItem } from "../state/reducer";
@@ -53,16 +54,6 @@ function activity(task: SubAgentTask): string | null {
     true,
   );
   return parts.verb;
-}
-
-function relativeTime(iso: string): string {
-  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 60) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return new Date(iso).toLocaleDateString();
 }
 
 function Facts({ task, children }: { task: SubAgentTask; children?: ReactNode }) {
@@ -169,6 +160,7 @@ function FinishedRow({
   onOpen: () => void;
 }) {
   const task = entry.task;
+  const duration = runDuration(task);
   const icon =
     task.status === "succeeded" ? (
       <CheckCircleIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
@@ -186,9 +178,14 @@ function FinishedRow({
       <span className="flex w-full min-w-0 items-center gap-2">
         {icon}
         <span className="min-w-0 flex-1 truncate text-sm">{task.description}</span>
-        <span className="shrink-0 text-xs text-[var(--muted)]">
-          {relativeTime(task.finished_at ?? task.started_at)}
-        </span>
+        {duration !== null && task.finished_at && (
+          <span
+            className="shrink-0 text-xs tabular-nums text-[var(--muted)]"
+            title={`Finished at ${new Date(task.finished_at).toLocaleString()}`}
+          >
+            {duration}
+          </span>
+        )}
       </span>
       {followsUp && (
         <span className="flex pl-[22px]">
