@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Optional
 
-from ....runtime import current_agent
+from ....runtime import current_agent, standing_note
 from ..._output_truncation import cap_read_output
 from .toolkit import PresentationToolkit
 
@@ -13,13 +13,19 @@ from .toolkit import PresentationToolkit
 # then restyled the slide's other text and boxes, and the person got a deck they did not ask
 # for; at the moment it has the deck in hand it hears where the edit stops. The format tool is
 # named here because the model reaches for a script before it loads the skill that names it, and
-# a script tends to copy a box's size and font but not its fill and border.
-_SCOPE_NOTE = (
+# a script tends to copy a box's size and font but not its fill and border. A marked-up picture
+# was misread: a box already the model's size looked done though its fill and border were not,
+# and a size limit was applied to every shape by scaling the whole slide.
+_SCOPE_NOTE = standing_note(
     "\n\nChange only what the person asked for in this deck. Every other shape keeps its "
     "text, font, size, colour and position, even where you would lay it out differently; "
     'the "PPTX Editing" skill lists the tool for each edit. To make boxes look like another '
     "one, CopyShapeFormat copies its size, outline, fill, border and text format in "
-    "one call; a box's format includes its fill and border, not only its size and font."
+    "one call; a box's format includes its fill and border, not only its size and font. "
+    "In a picture that marks the edit, a coloured frame holds the shapes to change and the "
+    "arrow of the same colour points at the model: every shape in the frame takes its look, "
+    "even one already its size. A limit such as \"no wider than 8 cm\" changes only the shapes "
+    "that break it; the rest keep their size and place."
 )
 
 

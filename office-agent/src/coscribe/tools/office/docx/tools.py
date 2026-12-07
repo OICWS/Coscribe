@@ -3,13 +3,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ....runtime import tool_metadata
+from ....runtime import standing_note, tool_metadata
 from .toolkit import DocxToolkit
 
 # Asked to fix one thing in a document (a table split across pages), the model fixed it and then
 # removed section breaks and blank paragraphs, recentred cells and evened out the margins, and the
 # person got a document they did not ask for; reading it is when it hears where the edit stops.
-_SCOPE_NOTE = (
+_SCOPE_NOTE = standing_note(
     "\n\nWhen you change this document, change only what the person asked for. Margins, "
     "sections, page and section breaks, blank paragraphs, tables, cell alignment, spacing and "
     "fonts stay as they are, even where you would lay them out differently."

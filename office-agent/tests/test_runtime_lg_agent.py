@@ -232,7 +232,9 @@ class _PromptRecordingModel(_FakeModel):
         return super()._generate(messages, stop, run_manager, **kwargs)
 
 
-def _long_thread(open_tasks: Any = None) -> list[BaseMessage]:
+def _long_thread(
+    open_tasks: Any = None, first: str = "Make the Q3 deck from sales-q3.xlsx"
+) -> list[BaseMessage]:
     # About 30 x 500 tokens: far past the 4,000 tokens LangChain's default summarizes.
     _SEEN.clear()
     model = _PromptRecordingModel(responses=[AIMessage(content=f"reply {i}") for i in range(40)])
@@ -245,7 +247,7 @@ def _long_thread(open_tasks: Any = None) -> list[BaseMessage]:
         open_tasks=open_tasks,
     )
     config = {"configurable": {"thread_id": "t1"}}
-    agent.invoke({"messages": [HumanMessage("Make the Q3 deck from sales-q3.xlsx")]}, config=config)
+    agent.invoke({"messages": [HumanMessage(first)]}, config=config)
     for i in range(30):
         agent.invoke({"messages": [HumanMessage(f"step {i} " + "x" * 2000)]}, config=config)
     return list(agent.get_state(config).values["messages"])
@@ -267,6 +269,17 @@ def test_auto_compact_puts_the_open_tasks_after_the_summary() -> None:
     note = next(m for m in messages if "Open tasks in your plan" in str(m.content))
     assert note.content == note_text
     assert note.additional_kwargs.get("lc_source") == "summarization"
+
+
+def test_auto_compact_puts_back_a_standing_note_the_summarized_part_carried() -> None:
+    from coscribe.runtime import standing_note
+
+    rule = standing_note("Change only what the person asked for in this test deck.")
+    messages = _long_thread(open_tasks=lambda: "Open tasks: none", first="Read q3.pptx\n\n" + rule)
+
+    note = next(m for m in messages if "Open tasks: none" in str(m.content))
+    assert note.content == "Open tasks: none\n\n" + rule
+    assert sum(rule in str(m.content) for m in messages) == 1
 
 
 def test_old_tool_results_are_cleared_from_the_request_before_compaction() -> None:

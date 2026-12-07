@@ -9,11 +9,13 @@ from pathlib import Path
 
 import pytest
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 
 from coscribe.tools.office.pptx.toolkit import PresentationToolkit
 from coscribe.tools.office.pptx.video import mp4_duration_ms
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
 def _box(kind: bytes, body: bytes) -> bytes:
@@ -87,3 +89,37 @@ def test_an_unknown_start_or_format_is_refused(tmp_path: Path):
     with pytest.raises(ValueError, match="use one of"):
         toolkit.add_pptx_video("d.pptx", 1, "a.gif", 1, 1, 2, 4)
     assert (tmp_path / "d.pptx").read_bytes() == before
+
+
+def test_a_phone_frame_is_drawn_round_the_video_with_an_even_bezel(tmp_path: Path):
+    _deck(tmp_path)
+    toolkit = PresentationToolkit(tmp_path)
+
+    result = toolkit.add_pptx_video("d.pptx", 1, "a.mp4", 2, 1, 2, 4, frame="phone")
+
+    shapes = list(Presentation(str(tmp_path / "d.pptx")).slides[0].shapes)
+    names = [s.name for s in shapes]
+    video = shapes[result["shape_index"]]
+    body = shapes[names.index("Phone body")]
+    # Body and keys under the video, the earpiece over it.
+    assert names.index("Phone body") < result["shape_index"] < names.index("Phone earpiece")
+    assert names.count("Phone key") == 4
+    bezels = {
+        video.left - body.left,
+        video.top - body.top,
+        body.left + body.width - video.left - video.width,
+        body.top + body.height - video.top - video.height,
+    }
+    assert len(bezels) == 1 and bezels.pop() > 0
+    assert body.fill.fore_color.rgb == RGBColor.from_string("111111")
+    assert video._element.find(f"{_P}spPr/{_A}prstGeom").get("prst") == "roundRect"
+    assert result["frame"]["width_in"] == pytest.approx(body.width / 914400, abs=0.001)
+    earpiece = shapes[names.index("Phone earpiece")]
+    assert body.top <= earpiece.top < video.top + video.height * 0.1
+
+
+def test_an_unknown_frame_is_refused(tmp_path: Path):
+    _deck(tmp_path)
+
+    with pytest.raises(ValueError, match="frame"):
+        PresentationToolkit(tmp_path).add_pptx_video("d.pptx", 1, "a.mp4", 1, 1, 2, 4, frame="tv")

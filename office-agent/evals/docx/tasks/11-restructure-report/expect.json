@@ -14,6 +14,7 @@
  ],
  "absent": ["纸质审批单"],
  "original": "weekly_report.docx",
+ "unchanged": {"may_change": ["旧流程说明", "纸质审批单", "项目进展", "问题与风险", "联系人"]},
  "keep_styles": true,
  "header_has": ["华东区项目周报"],
  "footer_has": ["内部资料"],

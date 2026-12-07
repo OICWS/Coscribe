@@ -28,9 +28,9 @@ from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphBubbleUp
 
-from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
+from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata, standing_notes_in
 from .call_order import CallOrderMiddleware
-from .context_editing import clear_old_tool_results_middleware
+from .context_editing import clear_old_tool_results_middleware, message_text
 from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
 from .messages import pictures_as_user_message, starts_a_turn, steer_message
@@ -394,6 +394,15 @@ class _CompactMiddleware(SummarizationMiddleware):
         messages = list(update["messages"])
         retained_user_turns = sum(starts_a_turn(message) for message in messages[2:])
         note = self.open_tasks() if self.open_tasks else ""
+        # A rule a tool result gave (edit only what was asked) must outlive the summary that
+        # replaces the result; the summary is free to leave it out.
+        kept = standing_notes_in(message_text(m) for m in messages[2:])
+        lost = [
+            n.strip()
+            for n in standing_notes_in(message_text(m) for m in state["messages"])
+            if n not in kept
+        ]
+        note = "\n\n".join(part for part in (note, *lost) if part)
         # [RemoveMessage(all), summary, *kept]: the note goes right after the summary.
         if note:
             messages.insert(

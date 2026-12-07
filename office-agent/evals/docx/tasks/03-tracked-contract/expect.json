@@ -18,6 +18,12 @@
   "within 30 days"
  ],
  "original": "service_agreement.docx",
+ "unchanged": {
+  "may_change": [
+   "monthly fee",
+   "within 30 days"
+  ]
+ },
  "keep_styles": true,
  "tracked": {
   "min_ins": 2,

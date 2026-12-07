@@ -35,7 +35,11 @@ To remove a shape entirely (any type -- a plain shape, a picture, a table, or re
 DeleteShape(path, slide, shape_index) with that same shape_index; this can't be undone.
 To make shapes look like another one ("match the format of", "same style as"), call
 CopyShapeFormat with the model shape and the targets, never a script: it copies only the
-named parts and keeps each target's text and position.
+named parts and keeps each target's text and position. When a picture marks the edit, a coloured
+frame holds the targets and the arrow of the same colour points at the model: every shape in the
+frame is a target, even one that already has the model's size, since its fill, border and font
+count too. A limit ("no wider than 8 cm", "fonts at most 12 pt") changes only the shapes that break
+it; shapes within it keep their size and place, so do not scale the whole slide to meet it.
 ListShapes also flags real SmartArt (is_smartart: true) and lists each of its nodes' own text
 (smartart_text). Neither this tool nor python-pptx can generate a *new* SmartArt diagram or change
 its layout (the layout algorithm lives in PowerPoint itself, not the file format) -- if the user
@@ -93,8 +97,10 @@ four given together each call.
 To put a video on a slide, call AddVideo: it embeds the file's own bytes, so never
 re-encode, crop or pad the video first. Give it a frame of the video as poster_path. For videos that
 show and play one after another from one click, add them in order, the first with start="on-click"
-and each later one with start="after-previous"; each then waits for the one before to finish. To
-show a video inside a drawn frame (a phone, a screen), draw the frame first and pass rounded=True.
+and each later one with start="after-previous"; each then waits for the one before to finish. For a
+video shown on a phone, pass frame="phone": the box you give is the screen, and the tool draws the
+body round it with an even bezel, an earpiece and side keys; give several phones the same size and
+top, spaced evenly. For another drawn frame (a screen), draw it first and pass rounded=True.
 
 ## Icons
 

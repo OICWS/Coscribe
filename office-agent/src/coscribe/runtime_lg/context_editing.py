@@ -17,6 +17,7 @@ from typing import Any
 from langchain.agents.middleware import ContextEditingMiddleware
 from langchain_core.messages import AnyMessage, ToolMessage
 
+from ..runtime import standing_notes_in
 from ..tool_titles import current_tool_name
 
 KEEP = 6
@@ -59,8 +60,30 @@ class ClearOldToolResults:
             if isinstance(m, ToolMessage) and current_tool_name(m.name or "") not in KEPT_TOOLS
         ]
         count = (max(0, len(clearable) - KEEP) // STEP) * STEP
-        for i in clearable[:count]:
-            messages[i] = messages[i].model_copy(update={"content": PLACEHOLDER, "artifact": None})
+        cleared = clearable[:count]
+        # A standing note leaves with the result that carried it unless it is kept: on the last
+        # cleared result that held it, when no message still in full holds it.
+        gone = set(cleared)
+        kept_texts = [message_text(m) for i, m in enumerate(messages) if i not in gone]
+        still_shown = set(standing_notes_in(kept_texts))
+        carrier: dict[str, int] = {}
+        for i in cleared:
+            for note in standing_notes_in([message_text(messages[i])]):
+                if note not in still_shown:
+                    carrier[note] = i
+        for i in cleared:
+            notes = [note.strip() for note, at in carrier.items() if at == i]
+            content = "\n\n".join([PLACEHOLDER, *notes])
+            messages[i] = messages[i].model_copy(update={"content": content, "artifact": None})
+
+
+def message_text(message: AnyMessage) -> str:
+    content = message.content
+    if isinstance(content, str):
+        return content
+    return "".join(
+        part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+    )
 
 
 def clear_old_tool_results_middleware(trigger_tokens: int) -> ContextEditingMiddleware:

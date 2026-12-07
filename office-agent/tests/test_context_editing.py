@@ -64,3 +64,31 @@ def test_the_history_itself_is_not_changed() -> None:
     clear_old_tool_results(messages, trigger_tokens=100)
 
     assert _cleared(messages) == 0
+
+
+def test_a_standing_note_in_a_cleared_result_stays_on_its_placeholder_once() -> None:
+    from coscribe.runtime import standing_note
+
+    rule = standing_note("Change only what the person asked for in this test document.")
+    messages = _thread(KEEP + STEP)
+    for i in (2, 4):  # the first two results, both cleared, both carrying the note
+        messages[i] = messages[i].model_copy(update={"content": "deck text\n\n" + rule})
+
+    edited = clear_old_tool_results(messages, trigger_tokens=100)
+
+    carriers = [m for m in edited if isinstance(m, ToolMessage) and rule in str(m.content)]
+    assert [m.content for m in carriers] == [PLACEHOLDER + "\n\n" + rule]
+    assert carriers[0] is edited[4]
+
+
+def test_a_standing_note_still_shown_in_full_is_not_repeated() -> None:
+    from coscribe.runtime import standing_note
+
+    rule = standing_note("Change only what the person asked for in this other test.")
+    messages = _thread(KEEP + STEP)
+    messages[2] = messages[2].model_copy(update={"content": "old\n\n" + rule})
+    messages[-1] = messages[-1].model_copy(update={"content": "new\n\n" + rule})
+
+    edited = clear_old_tool_results(messages, trigger_tokens=100)
+
+    assert edited[2].content == PLACEHOLDER

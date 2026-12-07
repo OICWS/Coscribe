@@ -94,6 +94,84 @@ def _round_corners(movie: Any) -> None:
         geometry.set("prst", "roundRect")
 
 
+FRAMES = ("", "phone")
+# The phone's look, as fractions of the screen (the video) width: an even bezel on every side,
+# so the video fills the screen; an earpiece bar over the screen's top edge; side keys standing
+# just off the body's edges.
+_BEZEL = 0.05
+_BODY_RADIUS = 0.16
+_EARPIECE = (0.36, 0.035)
+_KEY_WIDTH = 0.025
+
+
+def _rounded_box(
+    shapes: Any, left: int, top: int, width: int, height: int, fill: str, radius: float
+) -> Any:
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+
+    box = shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, width, height)
+    box.adjustments[0] = radius
+    box.fill.solid()
+    box.fill.fore_color.rgb = RGBColor.from_string(fill)
+    box.line.fill.background()
+    box.shadow.inherit = False
+    return box
+
+
+def _phone_frame(shapes: Any, movie: Any) -> list[Any]:
+    """A drawn phone around `movie`: the body and side keys under it, the earpiece over it."""
+    left, top, width, height = movie.left, movie.top, movie.width, movie.height
+    bezel = round(width * _BEZEL)
+    body_w, body_h = width + 2 * bezel, height + 2 * bezel
+    body = _rounded_box(
+        shapes,
+        left - bezel,
+        top - bezel,
+        body_w,
+        body_h,
+        "111111",
+        _BODY_RADIUS * width / min(body_w, body_h),
+    )
+    key_w = max(round(width * _KEY_WIDTH), 1)
+    keys = [
+        _rounded_box(
+            shapes,
+            left - bezel - key_w,
+            top + round(height * y),
+            key_w,
+            round(height * h),
+            "2B2B2B",
+            0.5,
+        )
+        for y, h in ((0.16, 0.06), (0.26, 0.1), (0.38, 0.1))
+    ]
+    keys.append(
+        _rounded_box(
+            shapes,
+            left + width + bezel,
+            top + round(height * 0.24),
+            key_w,
+            round(height * 0.14),
+            "2B2B2B",
+            0.5,
+        )
+    )
+    tree = movie._element.getparent()
+    for part in (body, *keys):
+        tree.remove(part._element)
+        movie._element.addprevious(part._element)
+    bar_w, bar_h = round(width * _EARPIECE[0]), round(width * _EARPIECE[1]) + bezel
+    earpiece = _rounded_box(
+        shapes, left + (width - bar_w) // 2, top - bezel, bar_w, bar_h, "111111", 0.5
+    )
+    for part, name in ((body, "Phone body"), (earpiece, "Phone earpiece")):
+        part.name = name
+    for key in keys:
+        key.name = "Phone key"
+    return [body, *keys, earpiece]
+
+
 class VideoMixin(ToolkitBase):
     @locked_by_path
     def add_pptx_video(
@@ -108,7 +186,10 @@ class VideoMixin(ToolkitBase):
         poster_path: str = "",
         start: str = "",
         rounded: bool = False,
+        frame: str = "",
     ) -> dict[str, object]:
+        if frame not in FRAMES:
+            raise ValueError(f"frame must be one of {list(FRAMES)}")
         if start and start not in TRIGGERS:
             raise ValueError(f"start must be one of {sorted(TRIGGERS)}, or empty")
         video_file = self._check_readable(video_path)
@@ -128,8 +209,9 @@ class VideoMixin(ToolkitBase):
             poster_frame_image=poster,
             mime_type=mime,
         )
-        if rounded:
+        if rounded or frame:
             _round_corners(movie)
+        drawn = _phone_frame(target_slide.shapes, movie) if frame == "phone" else []
         duration_ms = (
             mp4_duration_ms(Path(video_file).read_bytes()) if mime == "video/mp4" else None
         )
@@ -148,12 +230,20 @@ class VideoMixin(ToolkitBase):
         result: dict[str, object] = {
             "path": self._scope.relative(file_path),
             "slide": slide,
-            "shape_index": len(target_slide.shapes) - 1,
+            "shape_index": list(target_slide.shapes).index(movie),
             "name": movie.name,
             "bytes": video_file.stat().st_size,
             "duration_s": None if duration_ms is None else duration_ms / 1000,
             "start": start or "click the video to play",
         }
+        if drawn:
+            body = drawn[0]
+            result["frame"] = {
+                "left_in": round(body.left / 914400, 3),
+                "top_in": round(body.top / 914400, 3),
+                "width_in": round(body.width / 914400, 3),
+                "height_in": round(body.height / 914400, 3),
+            }
         if poster is None:
             result["note"] = (
                 "The poster is a generic placeholder; pass poster_path with a frame of the video "
