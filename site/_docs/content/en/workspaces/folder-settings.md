@@ -29,9 +29,9 @@ If any of these files changes outside Coscribe, it asks again.
 ```json
 {
   "permissions": {
-    "allow": ["write_file(reports/*)"],
-    "ask": ["run_background_command"],
-    "deny": ["delete_file"]
+    "allow": ["Edit(reports/**)"],
+    "ask": ["RunCommandInBackground"],
+    "deny": ["DeleteFile", "Read(**/*.env)"]
   },
   "env": {
     "REPORT_REGION": "East"
@@ -39,7 +39,7 @@ If any of these files changes outside Coscribe, it asks again.
 }
 ```
 
-A rule is a Coscribe tool name, a `*` pattern of names, or either with a pattern of its main argument in brackets, such as `write_file(docs/*)`. The rules decide only actions that would otherwise wait for your approval. **deny** wins over **ask**, and **ask** over **allow**.
+A rule is a Coscribe tool name, a `*` pattern of names, or either with a pattern of its main argument in brackets, such as `Write(docs/*)`. As in Claude Code, `Read` also covers Grep and Glob, and `Edit` also covers Write and MultiEdit; a path pattern may start with `./` and use `**`. A rule that names a tool by its name before the rename to these ids, such as `write_file`, still works. The rules decide only actions that would otherwise wait for your approval. **deny** wins over **ask**, and **ask** over **allow**.
 
 Some limits always hold:
 
