@@ -1,0 +1,6 @@
+ShowInteractiveVisual
+found through ToolSearch
+READ | interaction
+parameters: kind:string, settings?:object|null, title:string
+parameter schema: 1669 chars, sha256 3a95d4fc5e
+description: 290 chars, sha256 54bb8a64df

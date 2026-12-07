@@ -97,3 +97,28 @@ test("the ask box keeps its three suggestions on one line", async ({ page }) => 
   expect(Math.abs(tops[0] - tops[1])).toBeLessThan(2);
   await expect(page.getByText("@Coscribe")).toBeVisible();
 });
+
+test("a conflicting Doc draft survives loading the other session's revision", async ({ page }) => {
+  const name = `doc-conflict-${Date.now()}`;
+  await openDoc(page, name);
+  const otherThread = new URLSearchParams(freshThreadPath("doc-writer").split("?")[1]).get("thread");
+  const url = `/api/threads/${otherThread}/doc/blocks`;
+  const base = await page.request.get(url, { params: { path: `${name}.md` } });
+  expect(base.ok()).toBeTruthy();
+  const { version } = await base.json();
+  const updated = await page.request.put(url, { data: {
+    path: `${name}.md`, version,
+    edits: [{ op: "replace", index: 0, expected: "# Guide", text: "# Saved by the other session" }],
+  } });
+  expect(updated.ok()).toBeTruthy();
+
+  const heading = page.locator(".doc-editor h1");
+  await heading.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" with my draft");
+  await expect(page.getByText("This document changed in the workspace.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Load latest version" }).click();
+  await expect(heading).toHaveText("Saved by the other session");
+  await page.getByText("Conflict draft", { exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Conflict draft" })).toHaveValue(/# Guide with my draft/);
+});

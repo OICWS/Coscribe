@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..._file_locks import file_lock
-from .files import DocFileChanged, _write_atomically, read_doc_file, side_folder, version_of
+from .files import DocFileChanged, _describe_doc, _write_atomically, side_folder, version_of
 
 _KEEP = 20
 
@@ -78,6 +78,8 @@ def restore_version(path: Path, expected: str, target: str) -> dict[str, Any]:
         _keep(path, current, "seen")
         # Bytes, not text: reading as text turns a CRLF file into LF, so the version put back
         # would not be the one that was kept.
-        _write_atomically(path, kept.read_bytes())
-    remember_version(path, "restore")
-    return read_doc_file(path)
+        data = kept.read_bytes()
+        restored = _describe_doc(path, data, data.decode("utf-8"))
+        _write_atomically(path, data)
+        _keep(path, data, "restore")
+        return restored

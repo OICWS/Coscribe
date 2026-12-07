@@ -41,9 +41,9 @@ skills and earlier turns. Changing the id without a bridge breaks every one of t
   `use_tool`.
 - **This lands before any rename**, with `RENAMED` empty and tests that put an entry in it, so
   each rename PR only adds entries and moves names.
-- **Permission rules will take Claude Code's form** (#1207 step 3): `Read(path)` covering Read,
-  Grep and Glob, `Edit(path)` covering Edit, Write and MultiEdit. That step narrows 0048, whose
-  rules name coscribe's ids only; this record changes nothing there yet.
+- **Permission rules take Claude Code's form** (#1207 step 3): `Read(path)` covers Read, Grep
+  and Glob, `Edit(path)` covers Edit, Write and MultiEdit, and a path pattern may start with
+  `./` and use `**` (`conversation/workspace_permissions.py`).
 
 ## Consequences
 - A saved workflow keeps the old id on disk until it is saved again; it runs either way.
