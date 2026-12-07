@@ -82,7 +82,8 @@ def _slides(path: Path) -> Generator[Item, None, None]:
 def _pdf(path: Path) -> Generator[Item, None, None]:
     from .office.pdf import pdf_page_texts
 
-    for number, text in pdf_page_texts(path, end_page=_MAX_PDF_PAGES):
+    # One page past the limit, so a longer PDF is known to be searched only in part.
+    for number, text in pdf_page_texts(path, end_page=_MAX_PDF_PAGES + 1):
         for line in text.splitlines():
             yield {"page": number}, line
 
@@ -107,8 +108,9 @@ def _snippet(text: str, start: int, end: int) -> str:
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def _office_items(path: Path) -> list[Item] | None:
-    """The file's text by its own unit of navigation, or None when it is too big to read."""
+def _office_items(path: Path) -> tuple[list[Item], bool] | None:
+    """The file's text by its own unit of navigation and whether a limit cut it short, or None
+    when it is too big to read."""
     suffix = path.suffix.lower()
     if suffix != ".pdf":
         with ZipFile(path) as archive:
@@ -117,16 +119,19 @@ def _office_items(path: Path) -> list[Item] | None:
     readers = {".docx": _word, ".xlsx": _excel, ".pptx": _slides, ".pdf": _pdf}
     items = readers[suffix](path)
     try:
-        return list(islice(items, _MAX_ITEMS + 1))
+        found = list(islice(items, _MAX_ITEMS + 1))
     finally:
         items.close()
+    beyond = {"page": _MAX_PDF_PAGES + 1}
+    if suffix == ".pdf" and found and found[-1][0] == beyond:
+        return [item for item in found if item[0] != beyond], True
+    return found[:_MAX_ITEMS], len(found) > _MAX_ITEMS
 
 
-def _text_items(path: Path, text_of: Callable[[bytes], str | None]) -> list[Item]:
+def _text_items(path: Path, text_of: Callable[[bytes], str | None]) -> tuple[list[Item], bool]:
     text = text_of(path.read_bytes())
-    return (
-        [] if text is None else [({"line": n}, line) for n, line in enumerate(text.split("\n"), 1)]
-    )
+    lines = [] if text is None else text.split("\n")
+    return [({"line": n}, line) for n, line in enumerate(lines, 1)], False
 
 
 _UNREADABLE: tuple[type[BaseException], ...] = (
@@ -218,7 +223,7 @@ def grep(
     found: list[Any] = []
     skipped: list[str] = []
     partly: list[str] = []
-    office_files, truncated, checked = 0, False, set()
+    office_files, truncated, stopped_at, checked = 0, False, "", set()
     for candidate in _candidates(base, request.pattern, skip | _SKIP_DIRS):
         try:
             item = scope.resolve(str(candidate))
@@ -229,25 +234,24 @@ def grep(
         checked.add(item)
         where, office = _shown(scope, item), item.suffix.lower() in _FORMATS
         if office and office_files >= _MAX_FILES:
-            truncated = True
+            stopped_at = where
             break
         office_files += office
         try:
             if item.stat().st_size > _MAX_BYTES:
                 skipped.append(where)
                 continue
-            items = _office_items(item) if office else _text_items(item, text_of)
+            read = _office_items(item) if office else _text_items(item, text_of)
         except unreadable:
             logger.debug("Could not search %s", where, exc_info=True)
             skipped.append(where)
             continue
-        if items is None:
+        if read is None:
             skipped.append(where)
             continue
-        if len(items) > _MAX_ITEMS:
+        if read[1]:
             partly.append(where)
-            del items[_MAX_ITEMS:]
-        found.extend(_entries(request, where, items, needle))
+        found.extend(_entries(request, where, read[0], needle))
         if len(found) > offset + limit:
             truncated = True
             break
@@ -256,5 +260,11 @@ def grep(
         key[request.output_mode]: found[offset : offset + limit],
         "truncated": truncated or len(found) > offset + limit,
     }
+    result["files_searched"] = len(checked) - bool(stopped_at)
+    if stopped_at:
+        result["not_searched"] = (
+            f"{stopped_at} and the files after it: a call reads at most {_MAX_FILES} Word, "
+            "Excel, PowerPoint or PDF files. Narrow path or pattern to search them."
+        )
     lists = {"skipped": skipped, "partly_searched": partly}
     return result | {name: paths for name, paths in lists.items() if paths}

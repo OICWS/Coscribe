@@ -151,3 +151,29 @@ def test_the_merged_search_tools_run_grep_with_their_arguments(tmp_path: Path) -
         assert current_tool_name(old) == "Grep"
     found = grep(query="Error code", path=".", pattern="*.pdf", regex=False)["matches"]
     assert [(m["path"], m["page"]) for m in found] == [("a.pdf", 1)]
+
+
+def test_what_a_limit_leaves_unsearched_is_said_not_paged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docx import Document
+
+    from coscribe.tools import _office_search
+
+    monkeypatch.setattr(_office_search, "_MAX_FILES", 2)
+    monkeypatch.setattr(_office_search, "_MAX_PDF_PAGES", 1)
+    for name in ("a", "b", "c"):
+        doc = Document()
+        doc.add_paragraph("renewal")
+        doc.save(tmp_path / f"{name}.docx")
+    _write_pdf(tmp_path / "long.pdf", "renewal one", "renewal two")
+    grep = _search(tmp_path)
+
+    first = grep(query="renewal", pattern="*.docx", head_limit=1)
+    rest = grep(query="renewal", pattern="*.docx", head_limit=1, offset=1)
+    assert first["truncated"] and not rest["truncated"]
+    assert "not_searched" not in first
+    assert rest["files_searched"] == 2 and rest["not_searched"].startswith("c.docx")
+    pdf = grep(query="renewal", path="long.pdf")
+    assert [m["page"] for m in pdf["matches"]] == [1]
+    assert pdf["partly_searched"] == ["long.pdf"]

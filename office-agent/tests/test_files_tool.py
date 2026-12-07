@@ -159,6 +159,7 @@ def test_search_files_finds_substring_with_line_number(tmp_path: Path) -> None:
     assert result == {
         "matches": [{"path": "a.txt", "line": 2, "text": "second target line"}],
         "truncated": False,
+        "files_searched": 1,
     }
 
 
@@ -196,6 +197,7 @@ def test_search_files_regex_finds_pattern_matches(tmp_path: Path) -> None:
             {"path": "a.txt", "line": 3, "text": "port: 22"},
         ],
         "truncated": False,
+        "files_searched": 1,
     }
 
 

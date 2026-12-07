@@ -576,7 +576,7 @@ def build_file_tools(
         "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
         when `context` is set), "files_with_matches" `files`, "count" `counts`. When
         `truncated` is true there is more: raise `offset` or narrow `path`/`pattern`.
-        `skipped` lists unreadable files, `partly_searched` ones searched only in part.
+        `skipped`, `partly_searched` and `not_searched` say what was not (fully) searched.
 
         Args:
             query: text to find, or (regex=True) a Python regular expression
