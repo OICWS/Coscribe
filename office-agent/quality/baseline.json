@@ -300,7 +300,7 @@
   "office-agent/frontend/src/types/settings.ts": 3
  },
  "interface_size": {
-  "coscribe.runtime": 51,
+  "coscribe.runtime": 52,
   "coscribe.runtime_lg": 73,
   "coscribe.tools": 210,
   "coscribe.tools.bookkeeping": 55,
