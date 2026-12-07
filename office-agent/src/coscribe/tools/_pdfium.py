@@ -1,10 +1,8 @@
-"""The one lock around PDFium. The library is not thread-safe: two threads rendering or reading
-at once crash the whole process (a segmentation fault, which takes the server with it), and the
-Slides panel asks for every thumbnail at the same time, so every caller holds this lock for as long
-as it has a PDFium document open."""
+"""The one lock around PDFium, which lives in the PDF engine so the app's renderers and its PDF
+reader (and any other package in the same process) share it: see `coscribe_pdf._lock` for why."""
 
 from __future__ import annotations
 
-import threading
+from coscribe_pdf import PDFIUM_LOCK
 
-PDFIUM_LOCK = threading.RLock()
+__all__ = ["PDFIUM_LOCK"]

@@ -1,0 +1,116 @@
+# Coscribe MCP Server
+
+Coscribe's office engines as tools for any MCP client (Claude Code, Codex, OpenCode and others).
+It runs without the Coscribe desktop app, its web server or an AI provider account.
+
+The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
+return the same result. Today that is the PDF engine, [`coscribe-pdf`](../coscribe-pdf/). More
+engines come one at a time; the PPTX Pages deck engine is next.
+
+## What you get, and what the Coscribe app adds
+
+`read_pdf` returns each page's text with its physical page number, so an agent can quote and
+cite a page. It flags pages whose text layer turns Chinese characters into look-alike radicals
+(⽬ for 目): such a page looks right, but its copied or searched text won't match. Reading is
+done by PDFium, which handles long files quickly.
+
+The Coscribe app adds what a standalone tool can't: searching every PDF in a folder, repairing
+those CJK pages when it saves (`EditPdf`), page images, writing and editing PDFs, and a preview
+beside the conversation.
+
+## Install and configure
+
+From a checkout, build the engine and the server, then install them into an isolated tool
+environment:
+
+```sh
+uv build office-agent/packages/coscribe-pdf --out-dir dist
+uv build office-agent/packages/coscribe-mcp --out-dir dist
+uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl
+```
+
+The MCP client launches the installed `coscribe-mcp` command. Use its absolute path if the
+client's PATH differs from your terminal's.
+
+Set `--root` to a folder containing the documents you intend to share with the agent. The
+client and the server process need access to the same local files. The server accepts
+relative paths and rejects paths that resolve outside the configured folder.
+
+For Claude Code CLI, register it as a local stdio server:
+
+```sh
+claude mcp add --transport stdio coscribe -- coscribe-mcp --root /path/to/shared-documents
+```
+
+Other clients that support local stdio MCP servers can use the same command and arguments.
+For clients using an `mcpServers` configuration, use:
+
+```json
+{
+  "mcpServers": {
+    "coscribe": {
+      "command": "coscribe-mcp",
+      "args": ["--root", "/path/to/shared-documents"]
+    }
+  }
+}
+```
+
+### OpenCode
+
+In OpenCode 1.x, add this to the project's `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "coscribe": {
+      "type": "local",
+      "command": ["coscribe-mcp", "--root", "C:/Docs"],
+      "enabled": true
+    }
+  }
+}
+```
+
+For OpenCode V2, place `coscribe` under `mcp.servers` and omit `enabled`. Run
+`opencode mcp list` to check the connection, then ask OpenCode to list the shared
+folder and read page 2 of a sample PDF through Coscribe. The result should identify
+the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/)
+
+## Connect over Streamable HTTP
+
+Set `COSCRIBE_MCP_TOKEN` in the server process environment to a randomly generated bearer
+token. For example, generate a token with `python -c "import secrets; print(secrets.token_urlsafe(32))"`
+and store it in your service's secret configuration. Start the server with:
+
+```sh
+coscribe-mcp --root /path/to/shared-documents --transport streamable-http --port 8765
+```
+
+Point the client to `http://127.0.0.1:8765/mcp` and configure its
+`Authorization: Bearer <token>` header. For a remote client, put the loopback listener
+behind an HTTPS reverse proxy. Forward the Authorization header, pass the loopback Host
+(e.g. `127.0.0.1:8765`), and disable response caching for this route. Keep the MCP listener
+on loopback. The operator provisions the files in the shared directory. Every holder of
+the server's token has the same read access to that directory, so use a separate instance
+and root for each group that needs a different access boundary.
+
+## Tools
+
+| Tool | Result |
+| --- | --- |
+| `list_files` | Folders and the files Coscribe can read, one directory at a time |
+| `read_pdf` | Selectable text with physical page numbers, and the CJK radical flag |
+
+Files and results are bounded in size, and image-only pages have empty text. The HTTP
+transport uses an administrator token and a fixed server-side root. OAuth, per-user
+workspaces, file upload, and writing documents are separate capabilities.
+
+## Try it
+
+Put a PDF with selectable text in the configured folder and ask your agent to use Coscribe
+to summarize the opening pages with page references. The `read_pdf` result contains text
+keyed by physical page number, counting from 1. Scans without a text layer yield empty
+text. The tool schema describes page selection and the truncation indicator.
+
+<!-- mcp-name: io.github.oicws/coscribe-mcp -->

@@ -20,6 +20,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | `office-agent/src/coscribe/code_runtime/` | The code module: Codex, driven as a second agent runtime |
 | `office-agent/src/coscribe/workflows/` | Scheduled workflows |
 | `office-agent/src/coscribe/runtime/` | Shared pieces: secrets, types, hooks, provider config, the bundled model catalog (`runtime/models/`) |
+| `office-agent/packages/` | Office engines the app shares with its standalone packages (`coscribe-pdf`), and `coscribe-mcp`, the MCP adapter over them (decision 0069) |
 | `office-agent/frontend/` | React + TypeScript UI, built into `web/static/` |
 | `office-agent-desktop/` | Electron shell: starts the server as a sidecar, the built-in browser panel |
 | `office-agent/evals/` | Evaluations that call a real model and cost money: read its `AGENTS.md` before running one |
@@ -70,7 +71,8 @@ Never read a file over 1,500 lines whole, and never read `docs/history/`, the fr
   package imports only from below. Only `web` imports FastAPI, only
   `runtime.secrets` imports the keychain, `tools` and `runtime` never import
   LangChain. The layers contract has no ignored import; never add one without a
-  decision record.
+  decision record. An engine in `office-agent/packages/` imports neither `coscribe` nor a
+  transport, and the app never imports `coscribe_mcp` (0069).
 - **Documents say what is true now, and where to read more.** A tool's parameters live in its
   docstring and how to do a kind of work in its skill; a document names them, never copies them.
   A decision that supersedes, replaces, narrows or changes another names itself in that record's

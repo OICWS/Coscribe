@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 OFFICE_AGENT = Path(__file__).resolve().parent.parent
@@ -31,7 +32,7 @@ OFFICE_AGENT = Path(__file__).resolve().parent.parent
 def export_command(uv: str, extras: list[str], groups: list[str], out: Path) -> list[str]:
     cmd = [
         uv, "export", "--locked", "--format", "requirements-txt",
-        "--no-emit-project", "--no-default-groups", "--output-file", str(out),
+        "--no-emit-workspace", "--no-default-groups", "--output-file", str(out),
         "--project", str(OFFICE_AGENT),
     ]
     for extra in extras:
@@ -39,6 +40,19 @@ def export_command(uv: str, extras: list[str], groups: list[str], out: Path) -> 
     for group in groups:
         cmd += ["--group", group]
     return cmd
+
+
+def engines() -> list[Path]:
+    """The workspace members coscribe depends on (its sources marked `workspace = true`)."""
+    project = tomllib.loads((OFFICE_AGENT / "pyproject.toml").read_text(encoding="utf-8"))
+    uv = project["tool"]["uv"]
+    wanted = {name for name, source in uv["sources"].items() if source.get("workspace")}
+    found = {}
+    for member in uv["workspace"]["members"]:
+        folder = OFFICE_AGENT / member
+        meta = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+        found[meta["project"]["name"]] = folder
+    return [found[name] for name in sorted(wanted)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         # --no-deps: the list already holds every package the lock resolved, so pip must not
         # resolve again and pull in a version the lock does not name.
         subprocess.run([*pip, "--require-hashes", "--no-deps", "-r", str(requirements)], check=True)
+    for engine in engines():
+        subprocess.run([*pip, "--no-deps", "-e", str(engine)], check=True)
     if not args.no_project:
         subprocess.run([*pip, "--no-deps", "-e", str(OFFICE_AGENT)], check=True)
     return 0

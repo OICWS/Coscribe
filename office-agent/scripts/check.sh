@@ -25,14 +25,15 @@ echo "== oxlint =="
 (cd frontend && npx --no-install oxlint)
 
 echo "== ruff =="
-ruff check src tests
+ruff check src tests packages
 # A text file opened without an encoding reads in the locale's code page on
 # Windows, not UTF-8. It is a preview rule, and `preview = true` in the config
 # would turn on other rules' preview behaviour too, so it runs on its own.
-ruff check --preview --select PLW1514 src tests
+ruff check --preview --select PLW1514 src tests packages
 
 echo "== mypy =="
-mypy src
+# The engines and the MCP adapter in packages/ (decision 0069) are checked with the app's rules.
+mypy src packages/coscribe-pdf/src packages/coscribe-mcp/src
 
 echo "== import boundaries =="
 lint-imports
