@@ -16,8 +16,6 @@ import base64
 import contextvars
 import logging
 import posixpath
-import re
-import textwrap
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -50,7 +48,7 @@ from .messages import (
     serialize_history_for_ws_lg,
     starts_a_turn,
 )
-from .subagent_kinds import KIND_ARG_DOC, subagent_role
+from .subagent_kinds import describe_delegation_tools, subagent_role
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +308,35 @@ def _graph_transcript(sub_agent: Any, child_config: dict[str, Any]) -> list[dict
     return serialize_history_for_ws_lg(messages)
 
 
+def _requested_tools(
+    tool_names: str, available: dict[str, Callable[..., Any] | BaseTool]
+) -> list[Callable[..., Any] | BaseTool]:
+    names = [current_tool_name(name.strip()) for name in tool_names.split(",") if name.strip()]
+    unknown = [name for name in names if name not in available]
+    if unknown:
+        raise ValueError(f"Unknown tool for a sub-agent: {', '.join(unknown)}")
+    return [available[name] for name in names]
+
+
+def _check_write_tool(
+    name: str, kind: str, selected: Sequence[Callable[..., Any] | BaseTool]
+) -> None:
+    if not name.strip():
+        return
+    required = current_tool_name(name.strip())
+    if not kind.strip() and any(
+        _tool_name(tool) == required
+        and get_tool_metadata(cast(Callable[..., Any], tool)).risk_category == "WRITE_LOCAL"
+        for tool in selected
+    ):
+        return
+    raise ValueError(
+        f"This task requires a local file-writing tool ({required}). Do the write in the parent "
+        "conversation, or use an empty kind and include the appropriate local file-writing tool "
+        "in the sub-agent's tool selection. Use research and check for findings returned as text."
+    )
+
+
 def build_delegation_tools(
     host: SubAgentHost, available_tools: Sequence[Callable[..., Any] | BaseTool]
 ) -> list[Callable[..., Any]]:
@@ -325,13 +352,12 @@ def build_delegation_tools(
         tool_names: str,
         background: bool,
         kind: str,
+        required_write_tool: str,
     ) -> tuple[SubAgentTask, asyncio.Task[None]]:
-        requested = [current_tool_name(n.strip()) for n in tool_names.split(",") if n.strip()]
-        unknown = [n for n in requested if n not in tools_by_name]
-        if unknown:
-            raise ValueError(f"Unknown tool for a sub-agent: {', '.join(unknown)}")
+        requested = _requested_tools(tool_names, tools_by_name)
         role = subagent_role(kind, instructions)
-        selected = [tools_by_name[n] for n in requested] or role.tools(tools_by_name.values())
+        selected = requested or role.tools(tools_by_name.values())
+        _check_write_tool(required_write_tool, kind, selected)
         model_string, chat_model = host.resolve_model(model.strip())
         system_prompt = role.instructions
         if host.max_turns is not None:
@@ -384,8 +410,6 @@ def build_delegation_tools(
         store.save(task)
         return task, runner
 
-    models_note = ", ".join(host.configured_models()) or "only this conversation's"
-
     async def spawn_agent(
         description: str,
         prompt: str,
@@ -393,6 +417,7 @@ def build_delegation_tools(
         model: str = "",
         tool_names: str = "",
         kind: str = "",
+        required_write_tool: str = "",
     ) -> str:
         """Hand a self-contained task to a sub-agent with its own context
         and wait for its report -- only that report comes back, so its
@@ -408,9 +433,16 @@ def build_delegation_tools(
             model: which model runs it, as "provider:model"; empty for this
                 conversation's own model.
             tool_names: comma-separated names of your tools to give it; empty
-                gives it all of them (it finds the ones it needs).
+                uses the selected role's default tools.
+            required_write_tool: name the local write tool needed whenever the
+                sub-agent must create or edit a file (for example Write, Edit, or
+                WriteCells). Use an empty kind for these tasks. The tool must be
+                in the sub-agent's selected tools and follows normal approvals.
+                Leave empty for findings or a draft returned as text.
         """
-        task, runner = start(description, prompt, instructions, model, tool_names, False, kind)
+        task, runner = start(
+            description, prompt, instructions, model, tool_names, False, kind, required_write_tool
+        )
         try:
             await host.changed(task)
             await asyncio.shield(runner)
@@ -436,6 +468,7 @@ def build_delegation_tools(
         model: str = "",
         tool_names: str = "",
         kind: str = "",
+        required_write_tool: str = "",
     ) -> dict[str, Any]:
         """Like Agent, but returns at once with a task_id instead of
         waiting, so this conversation can go on. When it ends -- its report,
@@ -448,18 +481,14 @@ def build_delegation_tools(
                 "Background sub-agents are turned off in Settings > General; use Agent, "
                 "which waits for the report, or do the work in this conversation."
             )
-        task, _runner = start(description, prompt, instructions, model, tool_names, True, kind)
+        task, _runner = start(
+            description, prompt, instructions, model, tool_names, True, kind, required_write_tool
+        )
         await host.changed(task)
         return {"task_id": task.task_id, "status": task.status, "description": task.description}
 
-    # One argument list for both: they take the same arguments. Python 3.13 strips a
-    # docstring's indentation, so it is read from the docstring rather than assumed.
-    head, pad, args = re.split(r"\n( *)Args:", spawn_agent.__doc__ or "", maxsplit=1)
-    args = args.rstrip() + textwrap.indent(KIND_ARG_DOC, pad + "    ")
-    for delegate in (spawn_agent, spawn_agent_background):
-        head = re.split(r"\n *Args:", delegate.__doc__ or "", maxsplit=1)[0].rstrip()
-        models = f"{pad}Configured models: {models_note}."
-        delegate.__doc__ = f"{head}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"
+    models_note = ", ".join(host.configured_models()) or "only this conversation's"
+    describe_delegation_tools(spawn_agent, spawn_agent_background, models_note)
     pairs = ((spawn_agent, "Agent"), (spawn_agent_background, "BackgroundAgent"))
     return [tool_metadata(f, name=n, risk_category="READ", category="subagents") for f, n in pairs]
 
