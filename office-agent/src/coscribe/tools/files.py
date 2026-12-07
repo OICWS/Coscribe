@@ -11,17 +11,16 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
-import re
 import shutil
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from ..runtime import tool_metadata
 from ._doc_marker import is_doc
 from ._file_locks import file_lock, locked_by_path, write_atomically
-from ._office_search import build_office_search_tool
+from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._workspace import WorkspaceScope
@@ -223,44 +222,12 @@ class FileToolkit:
             "modified": datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat(),
         }
 
-    def search_files(
-        self, query: str, path: str = ".", pattern: str = "*", regex: bool = False
-    ) -> dict[str, object]:
-        """Search for a literal substring, or (with regex=True) a regular
-        expression, across text files under the workspace."""
-        base = self._resolve(path)
-        if not base.exists():
-            raise ValueError(f"Path does not exist: {path}")
-        compiled: re.Pattern[str] | None = None
-        if regex:
-            try:
-                compiled = re.compile(query)
-            except re.error as exc:
-                raise ValueError(f"Invalid regex {query!r}: {exc}") from exc
-        matches: list[dict[str, object]] = []
-        truncated = False
-        for item in base.rglob(pattern):
-            if not item.is_file() or self._ignored(item):
-                continue
-            try:
-                decoded = _decode_text(item.read_bytes())
-            except OSError:
-                continue
-            if decoded is None:
-                continue
-            text = decoded[0]
-            for line_number, line in enumerate(text.splitlines(), start=1):
-                hit = compiled.search(line) if compiled else query in line
-                if hit:
-                    matches.append(
-                        {"path": self._relative(item), "line": line_number, "text": line}
-                    )
-                if len(matches) >= 100:
-                    truncated = True
-                    break
-            if truncated:
-                break
-        return {"matches": matches, "truncated": truncated}
+    def search_files(self, request: GrepRequest) -> dict[str, Any]:
+        def text_of(raw: bytes) -> str | None:
+            decoded = _decode_text(raw)
+            return None if decoded is None else decoded[0]
+
+        return grep(self._scope, request, text_of, frozenset(DEFAULT_IGNORES))
 
     @locked_by_path
     def write_file(self, path: str, content: str, overwrite: bool = True) -> dict[str, object]:
@@ -591,42 +558,42 @@ def build_file_tools(
         return toolkit.get_file_info(path=path)
 
     def search_files(
-        query: str, path: str = ".", pattern: str = "*", regex: bool = False
-    ) -> dict[str, object]:
-        """Search text files under the workspace, line by line -- a literal
-        substring by default, or (regex=True) a Python regular expression
-        for anything a plain substring can't express (alternation,
-        anchors, character classes, capturing a variable name pattern,
-        etc.). An absolute path outside the workspace root is also allowed
-        if it falls under a configured extra directory.
+        query: str,
+        path: str = ".",
+        pattern: str = "*",
+        regex: bool = False,
+        ignore_case: bool = False,
+        output_mode: Literal["content", "files_with_matches", "count"] = "content",
+        context: int = 0,
+        head_limit: int = 100,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Search files under the workspace (or an allowed extra folder): text files by line,
+        Word by paragraph or table cell, Excel by sheet and cell (saved values), PowerPoint by
+        slide, PDF by page and line. Use it to find where something is before reading a
+        whole document; change what it finds with Edit, or RunPython for a bulk rewrite.
 
-        Returns `{"matches": [...], "truncated": bool}`, each match
-        `{"path", "line", "text"}` (the whole matching line, not just the
-        matched span). Stops scanning as soon as it finds 100 matches, for
-        the same reason `Glob` caps at 200 -- don't assume `matches`
-        is a complete result when `truncated` is true; if `truncated` is
-        true, `matches`'s real total count is unknown (the search stopped
-        early), not necessarily 100. Narrow `path`/`pattern` and call again
-        for the rest.
-
-        With `regex=True`, an invalid pattern raises immediately with the
-        underlying regex error rather than matching nothing silently.
-        Case-insensitive matching is `(?i)` at the start of `query` (plain
-        Python `re` syntax), not a separate flag. This tool only finds
-        matches -- to change what it finds, follow up with `Edit`
-        (exact-text replace) or, for a bulk regex-based rewrite across many
-        matches, `RunPython` (`re.sub`).
+        "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
+        when `context` is set), "files_with_matches" `files`, "count" `counts`. When
+        `truncated` is true there is more: raise `offset` or narrow `path`/`pattern`.
+        `skipped`, `partly_searched` and `not_searched` say what was not (fully) searched.
 
         Args:
-            query: substring to search for, or (regex=True) a regular
-                expression
-            path: directory to search under, relative to the workspace root
-                (or an allowed absolute path)
-            pattern: glob pattern to filter files by, e.g. "*.txt"
-            regex: treat query as a Python regular expression instead of a
-                literal substring
+            query: text to find, or (regex=True) a Python regular expression
+            path: file or directory to search, relative to the workspace root
+            pattern: glob pattern to filter files by, e.g. "*.docx"
+            regex: treat query as a regular expression instead of literal text
+            ignore_case: match regardless of letter case
+            output_mode: "content", "files_with_matches" or "count"
+            context: lines (or paragraphs, cells) to show around each match, up to 10
+            head_limit: how many results to return, up to 500
+            offset: how many results to skip, to page through a long result
         """
-        return toolkit.search_files(query=query, path=path, pattern=pattern, regex=regex)
+        request = GrepRequest(
+            query, path, pattern, regex, ignore_case, output_mode, min(max(context, 0), 10),
+            head_limit, offset,
+        )  # fmt: skip
+        return toolkit.search_files(request)
 
     def write_file(path: str, content: str, overwrite: bool = True) -> dict[str, object]:
         """Write text content to a file under the workspace, creating
@@ -757,5 +724,4 @@ def build_file_tools(
             tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
             for f, n in writes
         ),
-        build_office_search_tool(toolkit._scope),
     ]

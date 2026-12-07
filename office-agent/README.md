@@ -673,8 +673,8 @@ under the permission mode.
 `WebSearch(query, max_results=5)` queries the live web through the
 `ddgs` package (no API key required) -- for grounding (current events,
 facts to verify, anything beyond training data), not document retrieval.
-It's a separate thing from `Grep`/`SearchPdf`, which only ever
-look at files already in the workspace; use `WebSearch` when the answer
+It's a separate thing from `Grep`, which only ever
+looks at files already in the workspace; use `WebSearch` when the answer
 genuinely isn't something already on disk or already known. Returns a
 list of `{"title", "url", "snippet"}` per result. Low risk, no approval
 required -- it only reads from the public web, no side effects.
@@ -1000,7 +1000,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   to check a result against what was actually asked, before the Coordinator
   finalizes or acts on it. Unlike `Agent`, the Reviewer isn't given a
   free tool whitelist -- it always gets the same fixed, read-only toolset
-  (`ReadDocument`/`ReadPdf`/`SearchPdf`/`ReadSpreadsheet`/`ReadPresentation` today, every
+  (`ReadDocument`/`ReadPdf`/`ReadSpreadsheet`/`ReadPresentation` today, every
   tool with `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
   trusting the Coordinator's own summary. Passing `preview_name` (a write

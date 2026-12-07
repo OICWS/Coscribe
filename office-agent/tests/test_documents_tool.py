@@ -1079,10 +1079,6 @@ def test_read_tools_are_low_risk_write_tools_require_approval(tmp_path: Path) ->
         assert metadata.risk_category == "WRITE_LOCAL"
         assert metadata.requires_approval is True
 
-    search_metadata = get_tool_metadata(tools["SearchPdf"])
-    assert search_metadata.risk_category == "READ"
-    assert search_metadata.requires_approval is False
-
 
 def _write_two_page_pdf(path: Path, page_one: str, page_two: str) -> None:
     styles = getSampleStyleSheet()
@@ -1095,50 +1091,6 @@ def _write_two_page_pdf(path: Path, page_one: str, page_two: str) -> None:
     )
 
 
-def test_search_pdf_finds_match_with_correct_page_number(tmp_path: Path) -> None:
-    _write_two_page_pdf(
-        tmp_path / "report.pdf", "nothing relevant here", "the quarterly total was 42"
-    )
-    tools = _tools_by_name(tmp_path)
-
-    results = tools["SearchPdf"](query="quarterly total")
-
-    assert len(results) == 1
-    assert results[0]["path"] == "report.pdf"
-    assert results[0]["page"] == 2
-    assert "quarterly total" in results[0]["text"]
-
-
-def test_search_pdf_scans_multiple_files_and_reports_the_matching_one(tmp_path: Path) -> None:
-    _write_two_page_pdf(tmp_path / "a.pdf", "apples", "oranges")
-    _write_two_page_pdf(tmp_path / "b.pdf", "bananas", "the target phrase is here")
-    tools = _tools_by_name(tmp_path)
-
-    results = tools["SearchPdf"](query="target phrase")
-
-    assert [r["path"] for r in results] == ["b.pdf"]
-
-
-def test_search_pdf_returns_empty_list_when_nothing_matches(tmp_path: Path) -> None:
-    _write_two_page_pdf(tmp_path / "report.pdf", "one", "two")
-    tools = _tools_by_name(tmp_path)
-
-    assert tools["SearchPdf"](query="not present anywhere") == []
-
-
-def test_search_pdf_regex_mode_on_a_single_file(tmp_path: Path) -> None:
-    _write_two_page_pdf(tmp_path / "a.pdf", "code E-0097 here", "code E-12 and E-0194")
-    _write_two_page_pdf(tmp_path / "b.pdf", "code E-0001 elsewhere", "nothing")
-    tools = _tools_by_name(tmp_path)
-
-    results = tools["SearchPdf"](query=r"E-\d{4}\b", path="a.pdf", regex=True)
-
-    assert [(r["path"], r["page"]) for r in results] == [("a.pdf", 1), ("a.pdf", 2)]
-    assert tools["SearchPdf"](query=r"E-\d{4}\b", path="a.pdf") == []
-    with pytest.raises(ValueError, match="Invalid regular expression"):
-        tools["SearchPdf"](query="(unclosed", regex=True)
-
-
 def test_read_pdf_reads_only_the_requested_page_range(tmp_path: Path) -> None:
     _write_two_page_pdf(tmp_path / "report.pdf", "first page text", "second page text")
     tools = _tools_by_name(tmp_path)
@@ -1146,13 +1098,6 @@ def test_read_pdf_reads_only_the_requested_page_range(tmp_path: Path) -> None:
     text = tools["ReadPdf"](path="report.pdf", start_page=2, end_page=2)
 
     assert text.split("\n\n")[0] == "--- Page 2 ---\nsecond page text"
-
-
-def test_search_pdf_path_cannot_escape_workspace_root(tmp_path: Path) -> None:
-    tools = _tools_by_name(tmp_path)
-
-    with pytest.raises(PermissionError):
-        tools["SearchPdf"](query="x", path="../outside")
 
 
 def test_write_docx_and_write_pdf_skip_preview_without_state_dir(tmp_path: Path) -> None:

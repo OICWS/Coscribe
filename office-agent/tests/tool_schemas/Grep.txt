@@ -1,6 +1,6 @@
 Grep
 bound to the model
 READ | filesystem
-parameters: path?:string, pattern?:string, query:string, regex?:boolean
-parameter schema: 225 chars, sha256 2e6afc9d37
-description: 1599 chars, sha256 8ef19602c4
+parameters: context?:integer, head_limit?:integer, ignore_case?:boolean, offset?:integer, output_mode?:string, path?:string, pattern?:string, query:string, regex?:boolean
+parameter schema: 530 chars, sha256 a7106111b1
+description: 1236 chars, sha256 87da0a5111

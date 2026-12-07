@@ -150,7 +150,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   `WriteDocument`, `ReplaceDocumentText` and the rest) and the Excel tools (`ReadSpreadsheet`,
   `WriteCells`, `EditSpreadsheet`, `RecalculateSpreadsheet`) and the 43 PowerPoint tools
   (`ReadPresentation`, `WritePresentation`, `BuildPresentation`, `EditShape` and the rest), the
-  PDF tools (`ReadPdf`, `SearchPdf`, `WritePdf`, `EditPdf`) with `SearchDocuments` and
+  PDF tools (`ReadPdf`, `WritePdf`, `EditPdf`) with
   `ConvertFile`, and the 24 browser tools (`OpenPage`, `ReadPage`, `Click`, `Type` and the
   rest), and the web and picture tools (`WebSearch`, `WebFetch`, `HttpRequest`, `ViewPage`,
   `ViewImage` and the rest), and the scripts, background tasks, sub-agents and waits (`RunPython`,
@@ -162,7 +162,10 @@ Verify that a live model declares the required write tool when it delegates a fi
   workflow tools (`CreateScheduledTask`, `ListScheduledTasks`, `DraftWorkflow`, `TestWorkflow` and
   the rest), so every built-in tool now has its PascalCase id (a tool's kind is still read from
   its original snake_case id, `original_tool_id`). Permission rules take Claude Code's form: `Read(path)` also covers Grep and Glob, `Edit(path)`
-  Write and MultiEdit; Claude Code's `Bash(...)` rules are still open. Next for #1207: Grep and Glob; Read with a `view`, Edit, Write
+  Write and MultiEdit; Claude Code's `Bash(...)` rules are still open. `Grep` searches
+  text, Word, Excel, PowerPoint and PDF files with output modes, context and paging, and took in
+  `SearchDocuments` and `SearchPdf` (a saved workflow using either gets Grep's result and may need
+  saving again). Next for #1207: Glob sorted by modification time and listing folders; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one

@@ -24,7 +24,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
     def read_pdf(path: str, start_page: int = 1, end_page: int = 0) -> str:
         """Extract the text contents of a PDF file under the workspace, page by page.
 
-        For a long PDF, find the relevant pages with `SearchPdf` first and
+        For a long PDF, find the relevant pages with `Grep` first and
         read only that range, rather than the whole document.
 
         Args:
@@ -35,7 +35,7 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         return (
             cap_read_output(
                 toolkit.read_pdf(path=path, start_page=start_page, end_page=end_page),
-                "read fewer pages at a time with start_page and end_page, or use SearchPdf",
+                "read fewer pages at a time with start_page and end_page, or use Grep",
             )
             + _FORMAT_NOTE
         )
@@ -90,23 +90,6 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         """
         return toolkit.modify_pdf(path=path, ops=ops, save_as=save_as)
 
-    def search_pdf(
-        query: str, path: str = ".", pattern: str = "*.pdf", regex: bool = False
-    ) -> list[dict[str, object]]:
-        """Search PDF files under the workspace line by line, returning each
-        matching line with its page number (at most 100 matches).
-
-        Finds matches without needing to ReadPdf an entire (possibly large)
-        document into context first.
-
-        Args:
-            query: substring to search for, or a Python regular expression when regex is true
-            path: a PDF file, or a directory to search under, relative to the workspace root
-            pattern: glob pattern to filter PDF files by when path is a directory
-            regex: treat query as a regular expression instead of a literal substring
-        """
-        return toolkit.search_pdf(query=query, path=path, pattern=pattern, regex=regex)
-
     def _pdf(func: Callable[..., Any], name: str, risk: Literal["READ", "WRITE_LOCAL"]) -> Any:
         return tool_metadata(func, name=name, risk_category=risk, category="documents")
 
@@ -114,5 +97,4 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         _pdf(read_pdf, "ReadPdf", "READ"),
         _pdf(write_pdf, "WritePdf", "WRITE_LOCAL"),
         _pdf(modify_pdf, "EditPdf", "WRITE_LOCAL"),
-        _pdf(search_pdf, "SearchPdf", "READ"),
     ]

@@ -1,7 +1,7 @@
-# tools.office.pdf: PDF read, search, write and modify tools
+# tools.office.pdf: PDF read, write and modify tools
 
 ## Purpose
-Owns reading and searching a PDF's text with `pypdfium2` (`text.py`), the page fonts used when
+Owns reading a PDF's text with `pypdfium2` (`text.py`, which Grep also searches through), the page fonts used when
 writing (`fonts.py`) and `WritePdf`, which renders the shared markdown subset with
 `reportlab`, and `EditPdf` (`edit.py`), which puts pages in, takes them out or moves them with
 `pypdf`, keeps the file's properties and repairs ToUnicode maps that send CJK text to radicals,
@@ -16,7 +16,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._thumbnail`,
-`coscribe.tools.files`, `coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
+`coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
 `coscribe.tools.office.toolkit`.
 
 ## Invariants
@@ -37,4 +37,4 @@ reaches them through `coscribe.tools.office.document_tools`.
 A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
-2026-11-30 (EditPdf added; running_text added).
+2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).
