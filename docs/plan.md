@@ -209,6 +209,11 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
+  - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
+    scope note only on the first read, `EditTableCells` updates many cells in one call and one
+    save, and the skill says read once / batch / verify once
+    (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). Open: the note is not
+    re-injected after compaction; `EditSlideText`/`EditShape` have no echo or batch form yet.
   - A Word table shown in two pieces: `edit_docx_structure`'s `join_tables` joins them and
     `read_docx` names back-to-back tables; 011 went from 0 to 1.0 in one run
     (`docs/log/2026-11-30-docx-join-tables.md`).
@@ -530,7 +535,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   pill and slider, the evaluation on the same scale). Left: a look in the dark theme.
 - The context panel: show the deferred system and MCP tools as their own rows (not counted in
   the window), and find why system tools read 38.2k at the start of a conversation while the
-  bound tools measure about 4.9k tokens (`pytest -s tests/test_tool_schema_snapshot.py` prints the totals).
+  bound tools measure about 5.4k tokens (`pytest -s tests/test_tool_schema_snapshot.py` prints the totals).
 
 - Require every review thread to be resolved before a pull request can merge (a ruleset
   setting): not needed at today's size; the maintainer decided on 2026-10-11 to wait.

@@ -180,6 +180,17 @@ def test_read_pptx_reads_text_inside_groups(tmp_path: Path) -> None:
     assert "CopyShapeFormat" in note and "fill and border" in note
 
 
+def test_read_pptx_scope_note_only_on_the_first_read(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
+
+    first = tools["ReadPresentation"](path="deck.pptx")
+    second = tools["ReadPresentation"](path="deck.pptx", slide=1)
+
+    assert "Change only what the person asked for" in first
+    assert "Change only what the person asked for" not in second
+
+
 def test_write_pptx_skips_qa_gracefully_when_soffice_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

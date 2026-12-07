@@ -427,6 +427,7 @@ class ShapeToolsMixin(ToolkitBase):
             "shape_index": shape_index,
             "row": row,
             "col": col,
+            "text": text,
         }
 
     @locked_by_path

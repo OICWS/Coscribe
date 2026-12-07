@@ -60,6 +60,8 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("EditThemeColors", "WRITE_LOCAL"),
     ("ReadPresentationDesign", "READ"),
     ("MeasurePicture", "READ"),
+    # Appended, not inserted beside EditTableCell: every earlier schema keeps its cached prefix.
+    ("EditTableCells", "WRITE_LOCAL"),
 )
 
 

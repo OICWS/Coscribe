@@ -3546,3 +3546,66 @@ Recommendation and phasing are in the analysis delivered to the user; the
 short form: run ppt-master as an engine for new decks rather than
 re-implement it, after making skill scripts run cleanly; keep coscribe's
 tools for editing existing decks and filling the user's own templates.
+
+## 39. The plain tool edit loop's own token waste -- echo the write, say the scope note once, batch the cells
+
+§37 measured the expensive route (read/edit XML, scripts, review) at 9.3M
+tokens on one real task and cut three wastes around it. The plain tool route
+-- ReadPresentation, EditTableCell, PreviewSlides -- has its own per-call
+waste, found by reading what each call actually sends back, not by guessing:
+
+1. `EditTableCell` returned only path/slide/shape_index/row/col. Nothing in
+   the result said what the cell now holds, so confirming a write meant
+   reading the deck again -- a whole ReadPresentation or ListShapes per
+   edit, spent on certainty the tool already had.
+2. `ReadPresentation` appended `_SCOPE_NOTE` (414 characters, 95 cl100k
+   tokens, measured 2026-12-07 with tiktoken) to **every** read. The note is
+   guidance for the moment the deck first lands in hand; by the tenth read
+   the model has it nine times over.
+3. Updating N cells of one table cost N calls and N `prs.save()`s -- N
+   round-trips through the model, each with its own args and result
+   overhead, and N full rewrites of the file.
+
+Shipped, cheapest first:
+
+- **Echo.** `edit_pptx_table_cell`'s result now carries the written `text`,
+  and its description says a re-read is not needed to confirm. One line of
+  result against a whole read of the deck.
+- **Once.** `build_review_tools` keeps a `scope_note_sent` flag in its
+  closure: the first `ReadPresentation` of the conversation carries the
+  note, later reads return the deck alone. The toolkit is rebuilt only when
+  the conversation is reconfigured (its folders, connectors or model), so
+  "first" survives ordinary turns; a rebuild says it again, which is also a
+  moment the context changed. Accepted limit: auto-compaction clears old
+  tool results, so a long conversation can lose the note from context --
+  the skill carries the same rule (below), so the guidance does not live
+  only in that one result.
+- **Batch.** `EditTableCells(path, slide, shape_index, edits)` takes a JSON
+  array of `{"row", "col", "text"}` objects -- a string parameter, for the
+  same reason as `AddSlideChart`'s pipe-table: no list/dict tool parameter
+  in this package, because schema inference has broken on less exotic type
+  hints. Every entry is validated before the first cell is written, so one
+  bad entry leaves the file byte-identical (a test asserts the bytes); the
+  same cell named twice is refused; one `prs.save()` for the whole call (a
+  test counts `Presentation.save` calls); the result echoes every written
+  cell. Appended to the **end** of `_TOOLS`, not beside `EditTableCell`:
+  every earlier schema keeps its cached prefix (decision 0001). Measured on
+  a 12-cell update: 1,008 cl100k tokens of args+results across 12 single
+  calls against 559 in one batch (-45%), 12 calls against 1, 12 saves
+  against 1. The method lives in its own `table_tools.py` mixin, and the
+  wrapper in its own builder group, because `shape_tools.py` and the shape
+  builders sit at the ratchet's per-file and per-function line budgets;
+  the budgets are not raised (decision 0009).
+- **The loop, in the skill.** `pptx-editing/SKILL.md` now opens with the
+  one-pass rule: read what you need once (`ReadPresentation` with `slide`
+  for just those slides), make all edits in as few calls as possible,
+  verify once at the end (`PreviewSlides`/`ReviewWork`) -- not
+  read-edit-read. Its Tables section names `EditTableCells` for several
+  cells; `pptx-pages`' small-edit list names it too.
+
+None of this narrows what the tools can do: single-cell edits, merges and
+the XML escape hatch are unchanged. The note flag is per-conversation state
+behind a tool result, never in a schema or the system prompt, so the fixed
+cached tool list (decision 0001) holds. Registered tool schemas now measure
+134 tools, ~42.3k cl100k tokens
+(`pytest -s tests/test_tool_schema_snapshot.py`).

@@ -191,3 +191,125 @@ def test_merge_pptx_table_cells_rejects_non_table_shape(tmp_path: Path) -> None:
             end_row=0,
             end_col=1,
         )
+
+
+def test_edit_pptx_table_cell_echoes_the_written_text(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+
+    result = tools["EditTableCell"](
+        path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="CHANGED"
+    )
+
+    assert result["text"] == "CHANGED"
+
+
+def test_edit_pptx_table_cells_writes_every_cell_in_one_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx import Presentation
+    from pptx.presentation import Presentation as PresentationClass
+
+    saves: list[str] = []
+    original_save = PresentationClass.save
+
+    def counting_save(self: PresentationClass, path: str) -> None:
+        saves.append(path)
+        original_save(self, path)
+
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    monkeypatch.setattr(PresentationClass, "save", counting_save)
+    saves.clear()
+
+    result = tools["EditTableCells"](
+        path="deck.pptx",
+        slide=1,
+        shape_index=table_index,
+        edits=(
+            '[{"row": 1, "col": 0, "text": "10"}, {"row": 2, "col": 2, "text": "**60**"},'
+            ' {"row": 0, "col": 1, "text": "B2"}]'
+        ),
+    )
+
+    assert result["edited"] == 3
+    assert result["cells"] == [
+        {"row": 1, "col": 0, "text": "10"},
+        {"row": 2, "col": 2, "text": "**60**"},
+        {"row": 0, "col": 1, "text": "B2"},
+    ]
+    assert len(saves) == 1
+    prs = Presentation(str(tmp_path / "deck.pptx"))
+    table = list(prs.slides[0].shapes)[table_index].table
+    assert table.cell(1, 0).text == "10"
+    assert table.cell(2, 2).text == "60"
+    assert table.cell(0, 1).text == "B2"
+    # A cell the call did not name keeps its text.
+    assert table.cell(1, 1).text == "2"
+
+
+def test_edit_pptx_table_cells_bad_entry_leaves_the_file_untouched(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    before = (tmp_path / "deck.pptx").read_bytes()
+
+    with pytest.raises(ValueError, match="out of range"):
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=table_index,
+            edits='[{"row": 1, "col": 1, "text": "ok"}, {"row": 9, "col": 0, "text": "x"}]',
+        )
+
+    assert (tmp_path / "deck.pptx").read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        "not json",
+        "{}",
+        "[]",
+        '"x"',
+        "[5]",
+        '[{"row": 0, "col": 0}]',
+        '[{"row": "0", "col": 0, "text": "x"}]',
+        '[{"row": true, "col": 0, "text": "x"}]',
+    ],
+)
+def test_edit_pptx_table_cells_rejects_malformed_edits(tmp_path: Path, edits: str) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    with pytest.raises(ValueError, match="EditTableCells"):
+        tools["EditTableCells"](
+            path="deck.pptx", slide=1, shape_index=table_index, edits=edits
+        )
+
+
+def test_edit_pptx_table_cells_rejects_a_cell_named_twice(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    with pytest.raises(ValueError, match="named twice"):
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=table_index,
+            edits='[{"row": 1, "col": 1, "text": "a"}, {"row": 1, "col": 1, "text": "b"}]',
+        )
+
+
+def test_edit_pptx_table_cells_rejects_non_table_shape(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    _table_deck(tmp_path, tools)
+    title_index = next(
+        s["index"]
+        for s in tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
+        if not s["is_table"]
+    )
+    with pytest.raises(ValueError, match="isn't a table"):
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=title_index,
+            edits='[{"row": 0, "col": 0, "text": "x"}]',
+        )

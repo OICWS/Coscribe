@@ -22,7 +22,11 @@ _SCOPE_NOTE = (
 )
 
 
-def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
+def _read_presentation_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
+    # The note is guidance the conversation needs once, when it first has the deck in hand;
+    # repeating it on every later read spends tokens on words the model already has.
+    scope_note_sent = False
+
     # `Optional[int]`, not `int | None`: aisuite's Tools.__infer_from_signature
     # only unwraps typing.Optional (checks `get_origin(t) is Union`), and PEP
     # 604 `X | None` has origin `types.UnionType` instead -- it slips through
@@ -41,11 +45,20 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             path: file to read, relative to the workspace root
             slide: 1-based slide number to read; omit to read every slide
         """
-        deck = toolkit.read_pptx(path=path, slide=slide)
-        return (
-            cap_read_output(deck, "read one slide at a time with the slide argument") + _SCOPE_NOTE
+        nonlocal scope_note_sent
+        deck = cap_read_output(
+            toolkit.read_pptx(path=path, slide=slide),
+            "read one slide at a time with the slide argument",
         )
+        if scope_note_sent:
+            return deck
+        scope_note_sent = True
+        return deck + _SCOPE_NOTE
 
+    return read_pptx
+
+
+def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     def render_pptx_preview(path: str, max_slides: int = 8) -> dict[str, object]:
         """Render every slide of a PowerPoint file to an image so you (or
         ReviewWork) can actually look at the rendered result, not just its
@@ -194,7 +207,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         return toolkit.edit_pptx_theme_colors(path=path, colors=colors)
 
     return {
-        "ReadPresentation": read_pptx,
+        "ReadPresentation": _read_presentation_tool(toolkit),
         "PreviewSlides": render_pptx_preview,
         "CheckPresentation": check_pptx_delivery,
         "ReadThemeColors": read_pptx_theme_colors,

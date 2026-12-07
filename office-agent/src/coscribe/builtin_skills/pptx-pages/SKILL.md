@@ -216,7 +216,7 @@ pick the way by how much changes:
 - **A little** (the slides stay; words, numbers, a table's cells, a picture, a chart added):
   CopyFile the template to the new deck's name and edit the copy: ReadPresentation for what each slide
   holds, DuplicateSlide / DeleteSlide / MoveSlide for the slides you need,
-  EditSlideText, EditTableCell, ReplaceImage, AddSlideChart. These tools add no
+  EditSlideText, EditTableCell, EditTableCells, ReplaceImage, AddSlideChart. These tools add no
   new table, and a table's rows stay as many as the template has.
 - **A lot** (new slides, a new table, another structure): build pages on the template as above,
   each page starting from the template slide whose look it keeps (`data-template-slide`), with
