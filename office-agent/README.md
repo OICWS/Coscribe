@@ -611,7 +611,8 @@ where to read more.
 - **Files.** `Glob`, `Grep`, `Read`, `FileInfo` (`READ`) and `Write`,
   `Edit`, `MultiEdit`, `MoveFile`, `CopyFile`, `DeleteFile` (`WRITE_LOCAL`, a delete
   goes to the recycle bin) work inside the conversation's folders (Settings › Workspaces; a
-  conversation can be given more, read-only or read-write). Card: `src/coscribe/tools/AGENTS.md`.
+  conversation can be given more, read-only or read-write). `Read` and `Grep` also read and search
+  Word, Excel, PowerPoint and PDF files. Card: `src/coscribe/tools/AGENTS.md`.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel
   beside the conversation and is listed on the Artifacts page, where it can be renamed, copied,
   pinned and deleted.
@@ -626,8 +627,12 @@ where to read more.
     coscribe to read the sources again (the Dashboard skill).
   - `ViewPage` lets coscribe see a Design or Dashboard as the app draws it, with a report of
     what a look catches.
-- **Office files the person brings** are read with `ReadDocument`, `ReadSpreadsheet`, `ReadPresentation` and
-  `ReadPdf`, and changed with the format's own tools: Word through `WriteDocument`,
+- **Cards in chat**: `ShowInteractiveVisual` puts a card the app draws at that point of a reply
+  (key figures, a comparison, a check's findings, a chart from given numbers that names their
+  source, steps, a checklist, a timeline, a board or a diagram), and `ShowSpreadsheetChart` draws a
+  chart from a workbook's ranges without changing the file; its card can ask coscribe to add the
+  chart to the workbook, a deck or a Word document.
+- **Office files the person brings** are read with `Read` and searched with `Grep`, and changed with the format's own tools: Word through `WriteDocument`,
   `EditDocumentStructure` and the review tools (tracked changes, comments; the Word skill), Excel
   through `WriteCells` and `EditSpreadsheet` with formulas computed by IronCalc (decision 0011;
   the Excel skill), PowerPoint through `WritePresentation` and the template and shape tools for the
@@ -944,7 +949,7 @@ and more urgent problem than a short memory file).
 The Coordinator can hand a self-contained task to a sub-agent
 (`runtime_lg/subagents.py`'s `build_delegation_tools`):
 
-- `Agent(description, prompt, instructions="", model="", tool_names="", kind="")`
+- `Agent(description, prompt, instructions="", model="", tool_names="", kind="", required_write_tool="")`
   waits for the sub-agent's report; `BackgroundAgent(...)` returns a
   `task_id` at once. Only the report re-enters the conversation.
 - **Kinds** (`runtime_lg/subagent_kinds.py`): `kind="research"` finds things
@@ -974,7 +979,9 @@ The Coordinator can hand a self-contained task to a sub-agent
   the user which to use the first time it delegates.
 - **Tools and folders**: by default the sub-agent gets the Coordinator's own
   tools (found through `ToolSearch` when tool deferral is on), bound to the
-  conversation's folders; a kind or `tool_names` narrows that. Tools bound
+  conversation's folders; a kind or `tool_names` narrows that. A task that must create or
+  change a file names its write tool in `required_write_tool`; a call whose tools lack it is
+  refused before the sub-agent starts. Tools bound
   to the parent's own conversation stay with the parent: the sub-agent
   list/check/stop tools (a sub-agent listing them finds itself "running"
   and takes its task as someone else's), wakes, and the to-do list.
@@ -1000,8 +1007,8 @@ The Coordinator can hand a self-contained task to a sub-agent
   to check a result against what was actually asked, before the Coordinator
   finalizes or acts on it. Unlike `Agent`, the Reviewer isn't given a
   free tool whitelist -- it always gets the same fixed, read-only toolset
-  (`ReadDocument`/`ReadPdf`/`ReadSpreadsheet`/`ReadPresentation` today, every
-  tool with `category="documents"` and no approval requirement), so passing
+  (`Read`, `Grep`, `Glob` and `FileInfo`, plus every tool with
+  `category="documents"` and no approval requirement), so passing
   `file_path` lets it independently read the actual file rather than just
   trusting the Coordinator's own summary. Passing `preview_name` (a write
   tool's own `preview_path`, when it returned one) goes further: the
@@ -1426,8 +1433,8 @@ The **+** button next to the message box opens three things:
   documents, data or other, by extension; a pasted picture in `screenshots/`, named by
   date and time; capped at 25MB, name collisions auto-renamed rather than overwritten;
   decision 0044) and referenced by path in your
-  message, so the Coordinator reaches for `ReadDocument`/`ReadPdf`/
-  `Read` on it like any other workspace file -- both kinds show up
+  message, so the Coordinator reaches for `Read` on it like any other
+  workspace file -- both kinds show up
   as removable chips above the message box while queued.
 - **Add connectors** -- a small curated catalog (`office365`; Slack is
   set up by hand in the Custom tab; reading a web page is the built-in
@@ -1484,6 +1491,11 @@ out stays done, and the tooltips say so.
 
 **Sessions page.** "View all" under the sidebar's recent conversations opens
 every conversation, Active or Archived, searchable by title or workspace.
+
+**Deleting a chat** can also move the files that chat created or uploaded to the Recycle Bin:
+the dialog lists them, unchecked at first. Only files the chat itself made and nobody changed
+since are offered; one another chat made, read, changed or names is kept
+(`conversation/chat_files.py`).
 
 **Export a failed turn** (the conversation's menu) saves one turn that failed or
 was stopped as a file you read before saving: how it went, without the
