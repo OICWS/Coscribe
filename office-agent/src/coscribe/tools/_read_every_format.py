@@ -1,0 +1,87 @@
+"""One Read for every format (decision 0063, as in Claude Code): the Word, Excel, PowerPoint and
+PDF readers stay with their own toolkits, and Read picks one by the file's suffix."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, Literal
+
+_FORMAT_READERS = {
+    ".docx": "ReadDocument", ".xlsx": "ReadSpreadsheet", ".pptx": "ReadPresentation",
+    ".pdf": "ReadPdf",
+}  # fmt: skip
+_TEXT_ARGUMENTS = {"head", "tail", "start_line"}
+_FORMAT_ARGUMENTS = {
+    ".docx": {"view"}, ".xlsx": {"sheet"}, ".pptx": {"slide"}, ".pdf": {"start_page", "end_page"},
+}  # fmt: skip
+
+
+def fold_office_readers(
+    read_text: Callable[..., str], office_tools: Sequence[Callable[..., Any]]
+) -> tuple[Callable[..., str], list[Callable[..., Any]]]:
+    """Read for every format, and `office_tools` without the format readers it took in."""
+    readers = {
+        suffix: tool
+        for tool in office_tools
+        for suffix, name in _FORMAT_READERS.items()
+        if tool.__name__ == name
+    }
+
+    # Defaults of 0 and "" mean "not given": `Optional[...]` would need a noqa per argument
+    # (aisuite unwraps only typing.Optional for Gemini's schema), and no 0 is a real request.
+    def read(
+        path: str,
+        head: int = 0,
+        tail: int = 0,
+        start_line: int = 1,
+        view: Literal["text", "structure"] = "text",
+        sheet: str = "",
+        slide: int = 0,
+        start_page: int = 1,
+        end_page: int = 0,
+    ) -> str:
+        """Read a file under the workspace (or an allowed extra folder): a text file as it is,
+        Word as markdown, Excel as markdown tables with each sheet's layout, PowerPoint slide
+        by slide, PDF page by page. A picture: ViewImage shows it.
+
+        A long result comes back cut at about 80,000 characters, with a note saying how to
+        read on. Read a part instead: a text file's `head` lines from `start_line` or its last
+        `tail` lines, one Excel `sheet`, one PowerPoint `slide`, or PDF pages `start_page` to
+        `end_page`. To find something in a long file, Grep first; to count, filter or sum a
+        big file, use a script. Word's `view="structure"` lists each block's style, tables,
+        pictures and each section's page, header and footer: check a document with it before
+        and after an edit.
+
+        Args:
+            path: file to read, relative to the workspace root (or an allowed absolute path)
+            head: text: only this many lines, from start_line
+            tail: text: only the last this-many lines (not with head)
+            start_line: text: the first line to read, counting from 1
+            view: Word: "text" (markdown) or "structure"
+            sheet: Excel: the sheet to read; omit for every sheet
+            slide: PowerPoint: the 1-based slide to read; omit for every slide
+            start_page: PDF: the first page to read (1-based)
+            end_page: PDF: the last page, inclusive; 0 reads through the last page
+        """
+        suffix = Path(path).suffix.lower()
+        given = {
+            "head": bool(head), "tail": bool(tail), "start_line": start_line != 1,
+            "view": view != "text", "sheet": bool(sheet), "slide": bool(slide),
+            "start_page": start_page != 1, "end_page": bool(end_page),
+        }  # fmt: skip
+        fits = _FORMAT_ARGUMENTS.get(suffix, _TEXT_ARGUMENTS)
+        if stray := sorted(name for name, used in given.items() if used and name not in fits):
+            kind = suffix or "this file"
+            raise ValueError(f"{', '.join(stray)} does not apply to {kind}; use {sorted(fits)}.")
+        if suffix not in readers:
+            return read_text(path, head=head or None, tail=tail or None, start_line=start_line)
+        by_format: dict[str, dict[str, Any]] = {
+            ".docx": {"view": view}, ".xlsx": {"sheet": sheet or None},
+            ".pptx": {"slide": slide or None},
+            ".pdf": {"start_page": start_page, "end_page": end_page},
+        }  # fmt: skip
+        return str(readers[suffix](path, **by_format[suffix]))
+
+    kept = [tool for tool in office_tools if tool.__name__ not in _FORMAT_READERS.values()]
+    return read, kept

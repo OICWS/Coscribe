@@ -3,9 +3,9 @@ name: PPTX Editing
 description: Which tool changes what in an existing .pptx beyond one slide's text -- slides (delete, copy, reorder), shapes and SmartArt, diagrams built shape by shape, formulas, pictures, icons, tables, hyperlinks and theme colors -- and the mistakes to avoid with each. Load before any of those edits.
 ---
 These edits work on any .pptx: one the user brought or one you built. Read the slide first
-(`ReadPresentation`, `ListShapes`) and change only what was asked; everything else in the file stays
+(`Read`, `ListShapes`) and change only what was asked; everything else in the file stays
 as it was.
-Work in one pass: read what you need once (`ReadPresentation` with `slide` for just those slides, or
+Work in one pass: read what you need once (`Read` with `slide` for just those slides, or
 the whole deck once), make all the edits in as few calls as possible (`EditTableCells` for several
 table cells) -- not a read-edit-read loop, which spends context on the same slides over and over.
 Edit results echo what they wrote, so a text or number change needs no re-read and no picture to

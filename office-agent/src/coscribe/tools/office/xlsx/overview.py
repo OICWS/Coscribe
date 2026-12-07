@@ -1,4 +1,4 @@
-"""A sheet's layout in a few lines, for `ReadSpreadsheet`: what a model otherwise opens a script
+"""A sheet's layout in a few lines, for `Read`: what a model otherwise opens a script
 to see (the header's look, each column's number format and formula, frozen panes, rules,
 charts) before it adds to a user's table."""
 

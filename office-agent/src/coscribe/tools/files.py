@@ -24,6 +24,7 @@ from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
+from ._read_every_format import fold_office_readers
 from ._workspace import WorkspaceScope
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
@@ -240,9 +241,8 @@ class FileToolkit:
                 self._revisions[file_path] = hashlib.sha256(data).digest()
         if decoded is None:
             raise ValueError(
-                f"{path} is not a text file, so Read can't show it. "
-                "Use ReadDocument, ReadSpreadsheet, ReadPresentation or ReadPdf for an "
-                "Office/PDF file."
+                f"{path} is neither text nor a Word, Excel, PowerPoint or PDF file, so Read "
+                "can't show it."
             )
         content, encoding = decoded
         note = "" if encoding == "utf-8" else _legacy_encoding_note(path)
@@ -535,8 +535,10 @@ def build_file_tools(
     extra_writable: Sequence[str | Path] = (),
     protected: Sequence[str | Path] = (),
     extra_deletable: Sequence[str | Path] = (),
+    office_tools: Sequence[Callable[..., Any]] = (),
 ) -> list[Callable[..., Any]]:
-    """The Coordinator's file tools; `protected` paths are never written."""
+    """The Coordinator's file tools, then `office_tools` with their format readers folded into
+    Read; `protected` paths are never written."""
     kept = {"extra_readable": extra_readable, "extra_writable": extra_writable}
     toolkit = FileToolkit(root, protected=protected, extra_deletable=extra_deletable, **kept)
 
@@ -761,7 +763,8 @@ def build_file_tools(
         """
         return toolkit.copy_file(source=source, destination=destination, overwrite=overwrite)
 
-    reads: _Named = [(list_files, "Glob"), (read_file, "Read")]
+    read, office = fold_office_readers(read_file, office_tools)
+    reads: _Named = [(list_files, "Glob"), (read, "Read")]
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
     writes: _Named = [(write_file, "Write"), (edit_file, "Edit"), (edit_file_batch, "MultiEdit")]
     writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
@@ -771,4 +774,5 @@ def build_file_tools(
             tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
             for f, n in writes
         ),
+        *office,
     ]

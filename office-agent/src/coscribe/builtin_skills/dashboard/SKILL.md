@@ -44,7 +44,7 @@ For a dashboard named `test-results`:
 - A figure is a number the page shows on its own (a total, a rate, a change). You work it out
   from the rows when you write the data, put the result in `value` and say how in `formula`.
 
-Read the sources with the file tools (`ReadSpreadsheet`, `Read`, a connector), and write the data
+Read the sources with the file tools (`Read`, a connector), and write the data
 with `Write`, or with `RunPython` when the rows need to be computed or are many.
 Every number on the page comes from the person's data: never make one up. If the data they named
 is not there, ask.

@@ -199,7 +199,7 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
         placeholder's text, or with `find` every occurrence of a phrase in
         any shape (text boxes, group members, table cells) on one slide or
         on all, each keeping its font, size and colour. The theme, images and
-        other shapes stay as they were. ReadPresentation(path, slide) first shows
+        other shapes stay as they were. Read(path, slide=n) first shows
         what a slide says.
 
         Args:
@@ -218,7 +218,7 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
                 layout and you also change its second area (call again
                 with placeholder_index=1).
             find: exact text to replace (instead of title/content), as
-                ReadPresentation shows it; the result lists where it was
+                Read shows it; the result lists where it was
             replace: the one-line text `find` becomes; remove: true deletes it
         """
         return toolkit.edit_pptx_text(

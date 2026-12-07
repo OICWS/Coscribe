@@ -37,7 +37,6 @@ TOOL_TITLES: dict[str, str] = {
     "RequestFolderAccess": "RequestFolderAccess",
     "ListArtifacts": "ListArtifacts",
     # Word
-    "ReadDocument": "ReadDocument",
     "WriteDocument": "WriteDocument",
     "InsertDocumentText": "InsertDocumentText",
     "ReplaceDocumentText": "ReplaceDocumentText",
@@ -52,18 +51,15 @@ TOOL_TITLES: dict[str, str] = {
     "AcceptTrackedChanges": "AcceptTrackedChanges",
     "RejectTrackedChanges": "RejectTrackedChanges",
     # Excel
-    "ReadSpreadsheet": "ReadSpreadsheet",
     "ShowSpreadsheetChart": "ShowSpreadsheetChart",
     "ShowInteractiveVisual": "ShowInteractiveVisual",
     "WriteCells": "WriteCells",
     "EditSpreadsheet": "EditSpreadsheet",
     "RecalculateSpreadsheet": "RecalculateSpreadsheet",
     # PDF
-    "ReadPdf": "ReadPdf",
     "WritePdf": "WritePdf",
     "EditPdf": "EditPdf",
     # PowerPoint
-    "ReadPresentation": "ReadPresentation",
     "WritePresentation": "WritePresentation",
     "BuildPresentation": "BuildPresentation",
     "PreviewSlides": "PreviewSlides",
@@ -284,6 +280,11 @@ RENAMED: dict[str, str] = {
     "modify_pdf": "EditPdf",
     "search_documents": "Grep",
     "SearchDocuments": "Grep",
+    # Folded into Read (#1207 step 5).
+    "ReadDocument": "Read",
+    "ReadSpreadsheet": "Read",
+    "ReadPresentation": "Read",
+    "ReadPdf": "Read",
     "convert_office_file": "ConvertFile",
     "browser_navigate": "OpenPage",
     "browser_navigate_back": "GoBack",

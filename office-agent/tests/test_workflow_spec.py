@@ -761,4 +761,4 @@ def test_a_workflow_saved_before_a_rename_names_the_current_tools(
     workflow = parse_workflow(data)
 
     assert workflow.steps[0].tool == "FindInPdf"  # type: ignore[union-attr]
-    assert workflow.steps[-1].tools == ["FindInPdf", "ReadPdf"]  # type: ignore[union-attr]
+    assert workflow.steps[-1].tools == ["FindInPdf", "Read"]  # type: ignore[union-attr]

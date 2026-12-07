@@ -107,7 +107,7 @@ refuses.
 
 ## Changing a user's workbook
 
-- **Read it first** (`ReadSpreadsheet`): its `Layout:` lines name the header's look, each
+- **Read it first** (`Read`): its `Layout:` lines name the header's look, each
   column's number format and formula, frozen panes, rules and charts. No script is needed to
   inspect it.
 - **Match its look**:
