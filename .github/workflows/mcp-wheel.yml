@@ -1,0 +1,54 @@
+name: Standalone MCP wheel
+
+# The office engines and the MCP adapter in office-agent/packages/ (decision 0069), built and
+# tested as a user installs them: from their wheels, in an environment without the app.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/mcp-wheel.yml"
+      - "office-agent/packages/**"
+      - "office-agent/frontend/tests/e2e/fixtures/sample.pdf"
+
+permissions:
+  contents: read
+
+jobs:
+  standalone-install:
+    name: Standalone install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: office-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.7"
+          python-version: "3.11"
+      - name: Build the engine and adapter sdists and wheels
+        run: |
+          uv build --python 3.11 packages/coscribe-pdf --out-dir dist
+          uv build --python 3.11 packages/coscribe-mcp --out-dir dist
+      - name: Install the wheels, call the command over stdio and run the packages' tests
+        run: |
+          engine=(dist/coscribe_pdf-*.whl)
+          adapter=(dist/coscribe_mcp-*.whl)
+          run=(uv run --python 3.11 --no-project --isolated
+            --with "${engine[0]}" --with "${adapter[0]}" --with pytest --with reportlab)
+          "${run[@]}" python packages/coscribe-mcp/tests/check_wheel.py
+          # Each package's own tests, against the installed wheels rather than the source tree.
+          for package in packages/coscribe-pdf packages/coscribe-mcp; do
+            "${run[@]}" pytest -q -p no:cacheprovider -c "$package/pyproject.toml" "$package/tests"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coscribe-mcp-${{ matrix.os }}
+          path: office-agent/dist/
+          if-no-files-found: error

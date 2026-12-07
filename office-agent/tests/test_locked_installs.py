@@ -64,15 +64,20 @@ def test_the_sidecar_build_installs_from_the_lock_with_pyinstaller() -> None:
     assert "--group sidecar" in script
 
 
-def test_the_export_is_checked_against_pyproject_and_leaves_out_the_project() -> None:
+def test_the_export_is_checked_against_pyproject_and_leaves_out_this_checkouts_code() -> None:
     cmd = _install_locked().export_command(
         "uv", ["dev", "web"], ["sidecar"], Path("requirements.txt")
     )
     # --locked: a range changed without `uv lock` fails instead of installing something else.
     assert "--locked" in cmd
-    assert "--no-emit-project" in cmd
+    # The project and the engines in packages/ have no hash to check; they are installed editable.
+    assert "--no-emit-workspace" in cmd
     assert cmd[cmd.index("--extra") + 1] == "dev"
     assert cmd[cmd.index("--group") + 1] == "sidecar"
+
+
+def test_the_engines_the_app_depends_on_are_installed_and_the_mcp_adapter_is_not() -> None:
+    assert _install_locked().engines() == [OFFICE_AGENT / "packages" / "coscribe-pdf"]
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv on PATH")

@@ -59,9 +59,10 @@ dependencies = [
     "mammoth>=1.7.0",
     "markdownify>=0.13.0",
     "pdfplumber>=0.11.0",
-    # ReadPdf/SearchPdf's text extraction (see tools/office/pdf/text.py's
-    # _pdf_page_texts) -- already pulled in by pdfplumber, pinned here
-    # because it's now imported directly.
+    # Coscribe's PDF engine (packages/coscribe-pdf): page text for ReadPdf, Grep and the
+    # deck checker, shared with the standalone MCP server so the two read PDFs the same way.
+    "coscribe-pdf",
+    # Page images and thumbnails (tools/pdf_pages.py, _thumbnail.py) import it directly.
     "pypdfium2>=4.18.0",
     # EditPdf: pages in, out and moved, properties, ToUnicode maps; pure Python, BSD.
     "pypdf>=5.0.0",
@@ -182,6 +183,15 @@ coscribe-web = "coscribe.web.app:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/coscribe"]
 
+# The office engines Coscribe shares with its standalone packages live in packages/ (decision
+# 0069). The app uses them from this checkout, so it and the packages cannot drift; the MCP
+# adapter is a member for `uv build` and its own CI, never a dependency of the app.
+[tool.uv.workspace]
+members = ["packages/coscribe-pdf", "packages/coscribe-mcp"]
+
+[tool.uv.sources]
+coscribe-pdf = { workspace = true }
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -265,8 +275,26 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_package = "coscribe"
+root_packages = ["coscribe", "coscribe_pdf"]
 include_external_packages = true
+
+# Decision 0069: an office engine stands on its own, so the app and every adapter share it.
+[[tool.importlinter.contracts]]
+name = "Office engines import neither the app nor a transport"
+type = "forbidden"
+source_modules = ["coscribe_pdf"]
+forbidden_modules = [
+    "coscribe", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
+    "langchain", "langchain_core", "langgraph",
+]
+broken_contract_guidance = "An engine in packages/ is installed without the app (decision 0069). Pass what it needs in as an argument, and keep MCP, HTTP and agent code in an adapter."
+
+[[tool.importlinter.contracts]]
+name = "The app does not import the MCP adapter"
+type = "forbidden"
+source_modules = ["coscribe"]
+forbidden_modules = ["coscribe_mcp"]
+broken_contract_guidance = "The app and coscribe-mcp both use the engines in packages/; the app never uses the adapter (decision 0069). Import the engine, such as coscribe_pdf, instead."
 
 [[tool.importlinter.contracts]]
 name = "Layers: a package imports only from the layers below it"
@@ -332,7 +360,6 @@ layers = [
 ]
 exhaustive = true
 ignore_imports = [
-    "coscribe.tools.office.pptx.engine.checker -> coscribe.tools.office.pdf.text",
     "coscribe.tools._thumbnail -> coscribe.tools.office.pptx.engine.build",
 ]
 broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
@@ -407,9 +434,6 @@ name = "coscribe.tools.office.pdf is entered through its package"
 type = "protected"
 protected_modules = ["coscribe.tools.office.pdf.*"]
 allowed_importers = ["coscribe.tools.office.pdf"]
-ignore_imports = [
-    "coscribe.tools.office.pptx.engine.checker -> coscribe.tools.office.pdf.text",
-]
 broken_contract_guidance = "Import from coscribe.tools.office.pdf (the names in its __all__, listed on its card), not from a submodule. If the name is missing, export it from coscribe.tools.office.pdf/__init__.py and put it on the card. Do not add an ignore line."
 
 [[tool.importlinter.contracts]]

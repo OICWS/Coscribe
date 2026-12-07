@@ -69,7 +69,6 @@ export function usePlanState(
 
   const review = pendingPlanId !== null && steps !== null ? { planId: pendingPlanId, steps } : null;
   return {
-    hasPlan: tasks.length > 0,
     answer,
     onPanelAction,
     /** What a Plan panel in its own window is sent. */

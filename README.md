@@ -59,6 +59,12 @@ The desktop app adds what a browser tab can't: the built-in browser panel, the t
 when a conversation needs you, and keeping the computer awake while a task runs. To build it
 yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
+## Use Coscribe from another agent
+
+The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) gives any MCP
+client Coscribe's PDF reader, the same engine the app uses, over local stdio or authenticated
+Streamable HTTP. More of Coscribe's office engines follow one at a time.
+
 ## What makes it different
 
 <table>

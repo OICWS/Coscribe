@@ -148,9 +148,6 @@ path = "office-agent/src/coscribe/tools/office/pdf"
 layer = "tools"
 owner = ["@OICWS"]
 card = "office-agent/src/coscribe/tools/office/pdf/AGENTS.md"
-ignore_imports = [
-    "coscribe.tools.office.pptx.engine.checker -> coscribe.tools.office.pdf.text",
-]
 
 [[component]]
 name = "tools.office.pptx"
