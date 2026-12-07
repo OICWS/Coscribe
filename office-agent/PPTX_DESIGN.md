@@ -3607,10 +3607,24 @@ Shipped, cheapest first:
   the budgets are not raised (decision 0009).
 - **The loop, in the skill.** `pptx-editing/SKILL.md` now opens with the
   one-pass rule: read what you need once (`ReadPresentation` with `slide`
-  for just those slides), make all edits in as few calls as possible,
-  verify once at the end (`PreviewSlides`/`ReviewWork`) -- not
-  read-edit-read. Its Tables section names `EditTableCells` for several
-  cells; `pptx-pages`' small-edit list names it too.
+  for just those slides), make all edits in as few calls as possible --
+  not read-edit-read; a text or number change is confirmed by the echo,
+  and the changed slides are looked at once, after the last edit, only
+  where the look changed. Its Tables section names `EditTableCells` for
+  several cells; `pptx-pages`' small-edit list names it too.
+
+Measured (2026-12-07, `deepseek-flash`, effort low, three runs each of
+PPT eval tasks 07 edit-deck and 11 edit-built-deck, every run passing
+every check): a first wording, "verify once at the end (PreviewSlides /
+ReviewWork)", was read as "verify": slide pictures and reviews on 07 went
+from 0-7 per run to 11-13, and the task cost 22% more than before this
+section (34 tool calls and $0.0232 against 29 and $0.0190; 11: +12%).
+With the wording above, reads on 07 fell from 6-9 per run to 3-4, calls
+came back to 27 (07) and 21 (11) against 29 and 19, and cost was within
+the runs' own spread of the baseline ($0.0211 against $0.0190 on 07,
+$0.0147 against $0.0139 on 11). These two tasks edit two table cells, so
+the batch's saving is too small to show here; a task with a large table
+update is where it would.
 
 None of this narrows what the tools can do: single-cell edits, merges and
 the XML escape hatch are unchanged. The note flag is per-conversation state

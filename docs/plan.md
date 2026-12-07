@@ -211,7 +211,7 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
     (`docs/log/2026-11-30-pptx-format-note.md`).
   - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
     scope note only on the first read, `EditTableCells` updates many cells in one call and one
-    save, and the skill says read once / batch / verify once
+    save, and the skill says read once / batch / trust the echo
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). Open: the note is not
     re-injected after compaction; `EditSlideText`/`EditShape` have no echo or batch form yet.
   - A Word table shown in two pieces: `edit_docx_structure`'s `join_tables` joins them and

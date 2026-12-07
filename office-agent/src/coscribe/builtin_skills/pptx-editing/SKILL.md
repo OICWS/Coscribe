@@ -7,9 +7,10 @@ These edits work on any .pptx: one the user brought or one you built. Read the s
 as it was.
 Work in one pass: read what you need once (`ReadPresentation` with `slide` for just those slides, or
 the whole deck once), make all the edits in as few calls as possible (`EditTableCells` for several
-table cells), then verify once at the end (`PreviewSlides` / `ReviewWork`) -- not a read-edit-read
-loop, which spends context on the same slides over and over. Edit results echo what they wrote, so
-confirming a write needs no re-read.
+table cells) -- not a read-edit-read loop, which spends context on the same slides over and over.
+Edit results echo what they wrote, so a text or number change needs no re-read and no picture to
+confirm it; look at the changed slides once, after the last edit, only where the look itself changed
+(a new slide, a moved shape, a theme).
 
 ## Slides: delete, copy, reorder
 
