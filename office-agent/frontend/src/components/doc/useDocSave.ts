@@ -78,6 +78,23 @@ export function useDocSave(editor: Editor | null, threadId: string, path: string
   return { state, loaded, flush: save };
 }
 
+// Keep a conflict draft with its conversation when the editor closes or loads a newer revision.
+const conflictDrafts = new Map<string, string>();
+
+export function useDocConflictDraft(threadId: string, path: string) {
+  const key = JSON.stringify([threadId, path]);
+  const [draft, setDraft] = useState(() => conflictDrafts.get(key));
+  const rememberConflict = useCallback((text: string) => {
+    conflictDrafts.set(key, text);
+    setDraft(text);
+  }, [key]);
+  const dismissDraft = () => {
+    conflictDrafts.delete(key);
+    setDraft(undefined);
+  };
+  return { draft, rememberConflict, dismissDraft };
+}
+
 function giveIndexes(editor: Editor, slots: { pos: number; key: string }[], saved: DocRead, mapping: Mapping) {
   const tr = editor.state.tr.setMeta(INDEXES_META, true).setMeta("addToHistory", false);
   slots.forEach((slot, i) => {

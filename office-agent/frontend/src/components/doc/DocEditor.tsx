@@ -17,10 +17,7 @@ import { DocNotices } from "./DocNotices";
 import { DocToolbar } from "./DocToolbar";
 import { useDocCommentFlow } from "./useDocCommentFlow";
 import { useAddPicture } from "./useAddPicture";
-import { useDocSave, type SaveState } from "./useDocSave";
-
-// The draft belongs to this conversation even when its editor is closed or reloaded.
-const conflictDrafts = new Map<string, string>();
+import { useDocConflictDraft, useDocSave, type SaveState } from "./useDocSave";
 
 const SAVE_LABELS: Record<SaveState["kind"], string> = {
   saved: "Saved",
@@ -74,16 +71,7 @@ export function DocEditor({
     editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
-  const draftKey = JSON.stringify([threadId, path]);
-  const [draft, setDraft] = useState(() => conflictDrafts.get(draftKey));
-  const rememberConflict = useCallback((text: string) => {
-    conflictDrafts.set(draftKey, text);
-    setDraft(text);
-  }, [draftKey]);
-  const dismissDraft = () => {
-    conflictDrafts.delete(draftKey);
-    setDraft(undefined);
-  };
+  const { draft, rememberConflict, dismissDraft } = useDocConflictDraft(threadId, path);
   const { state, loaded, flush } = useDocSave(editor, threadId, path, version, initial, onReload, rememberConflict);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
