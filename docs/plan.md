@@ -114,6 +114,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
       animation on a person's own template without breaking it; the largest split.
    Not now: Word and Excel (Claude's own skills cover most of it; the tracked-change core is
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
+   The local MCP PDF pilot (#1261) exercises an independently installed tool and a shared
+   reader. Next, test an authenticated remote transport and validate a client outside the
+   command line before opening more capabilities.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 

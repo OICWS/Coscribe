@@ -180,7 +180,7 @@ coscribe = "coscribe.cli:main"
 coscribe-web = "coscribe.web.app:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/coscribe"]
+packages = ["src/coscribe", "src/coscribe_mcp"]
 
 [tool.ruff]
 line-length = 100

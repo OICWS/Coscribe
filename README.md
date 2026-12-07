@@ -59,6 +59,11 @@ The desktop app adds what a browser tab can't: the built-in browser panel, the t
 when a conversation needs you, and keeping the computer awake while a task runs. To build it
 yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
+## Use CoScribe from another agent
+
+The [standalone CoScribe MCP server](office-agent/src/README.md) exposes PDF text with page
+numbers to local MCP clients such as Claude Code CLI.
+
 ## What makes it different
 
 <table>

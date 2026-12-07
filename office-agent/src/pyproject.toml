@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-mcp"
+version = "0.1.0"
+description = "Standalone CoScribe office tools for MCP clients"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = ["mcp>=1.30,<2", "pypdfium2>=4.18.0", "pydantic>=2"]
+
+[project.scripts]
+coscribe-mcp = "coscribe_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["coscribe_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/coscribe_mcp", "/pyproject.toml", "/README.md"]
