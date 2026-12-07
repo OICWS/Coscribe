@@ -213,6 +213,37 @@ def _spawn_tools(host: SubAgentHost) -> tuple[Any, Any]:
     return spawn, spawn_background
 
 
+@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "tool_names", "required"),
+    [
+        ("research", "", "_write_note"),
+        ("check", "_write_note", "_write_note"),
+        ("", "_read_note", "_write_note"),
+        ("", "_read_note", "_read_note"),
+    ],
+)
+async def test_write_delegation_is_refused_before_model_selection(
+    tmp_path: Path, background: bool, kind: str, tool_names: str, required: str
+) -> None:
+    host = _host(tmp_path, None)
+
+    def unexpected_model(_: str) -> tuple[str, Any]:
+        pytest.fail("A rejected delegation must not resolve the child model")
+
+    host.resolve_model = unexpected_model
+    spawn = _spawn_tools(host)[background]
+    with pytest.raises(ValueError, match=rf"requires a local file-writing tool \({required}\)"):
+        await spawn(
+            description="save the note",
+            prompt="write a note to disk",
+            kind=kind,
+            tool_names=tool_names,
+            required_write_tool=required,
+        )
+    assert SubAgentTaskStore(tmp_path).list_for_thread("thread-1") == []
+
+
 async def test_a_background_run_reports_its_progress_and_result(tmp_path: Path) -> None:
     model = FakeToolCallingChatModel(
         responses=[
@@ -277,7 +308,7 @@ async def test_a_gated_call_waits_for_the_hosts_decision(tmp_path: Path) -> None
         return {"type": "reject", "message": "not now"}
 
     spawn, _ = _spawn_tools(_host(tmp_path, model, decide))
-    report = await spawn(description="write", prompt="write hi")
+    report = await spawn(description="write", prompt="write hi", required_write_tool="_write_note")
 
     assert [r["name"] for r in asked] == ["_write_note"]
     assert report == "couldn't write it"
