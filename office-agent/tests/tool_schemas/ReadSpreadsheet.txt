@@ -1,6 +1,0 @@
-ReadSpreadsheet
-bound to the model
-READ | documents
-parameters: path:string, sheet?:string|null
-parameter schema: 161 chars, sha256 a01c700f1b
-description: 484 chars, sha256 e19c47443c

@@ -21,8 +21,8 @@ describe("originalToolId", () => {
   it("gives a renamed tool its snake_case id, and any other id itself", () => {
     expect(originalToolId("Grep")).toBe("search_files");
     expect(originalToolId("Read")).toBe("read_file");
-    expect(originalToolId("ReadSpreadsheet")).toBe("read_xlsx");
-    expect(originalToolId("ReadPdf")).toBe("read_pdf");
+    expect(originalToolId("ReadSpreadsheet")).toBe("read_file");
+    expect(originalToolId("ReadPdf")).toBe("read_file");
     expect(originalToolId("WebSearch")).toBe("web_search");
     expect(originalToolId("RunPython")).toBe("run_python_script");
     expect(originalToolId("TaskCreate")).toBe("task_create");

@@ -1,6 +1,0 @@
-ReadPdf
-bound to the model
-READ | documents
-parameters: end_page?:integer, path:string, start_page?:integer
-parameter schema: 180 chars, sha256 fc2ed55010
-description: 372 chars, sha256 999d8f837b

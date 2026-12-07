@@ -9,7 +9,7 @@ is condensed in part from ppt-master's design references (MIT licence, copyright
 
 ## Workflow
 
-1. **Read the material** the user gave (ReadDocument / ReadSpreadsheet / ReadPdf / Read). Every
+1. **Read the material** the user gave (Read). Every
    number, name and date on a slide comes from it; a figure you compute (a sum, a share) must be
    exact. Never add a year, a version number or a statistic the material does not have: no date
    on the cover or in a footer unless the material gives one. Write a figure with its unit as the
@@ -38,7 +38,7 @@ is condensed in part from ppt-master's design references (MIT licence, copyright
 6. **Look once**: when the build has no errors, PreviewSlides(path) once and change only
    what is clearly wrong, with one more build at most.
 
-To redesign a deck the user made ("美化", a rough draft to make presentable): ReadPresentation gives
+To redesign a deck the user made ("美化", a rough draft to make presentable): Read gives
 every slide's text, tables, chart data and pictures; keep all of it, the pictures saved into the
 deck folder, pass the old deck in `sources` so the number check holds the new slides to it, and
 write the new deck under a new name.
@@ -326,7 +326,7 @@ a plain area of its own: never on top of the drawing's busy part.
 
 A photograph earns its place when the content is a real place, product, team or event; otherwise
 draw (above) or let the slide's figures carry it. The user's own pictures come first: those in
-the material, in the workspace, or inside a deck they gave you (ReadPresentation lists them; save each
+the material, in the workspace, or inside a deck they gave you (Read lists them; save each
 into the deck folder with RunPython: a python-pptx picture's `image.blob`, `image.ext`).
 Without them, and only when the deck's style is built on photographs, SearchLicensedImages (an
 English query, orientation "landscape") returns openly licensed images; DownloadImage the chosen

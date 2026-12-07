@@ -142,7 +142,7 @@ def test_a_phrase_never_matches_across_a_line_break(tmp_path: Path) -> None:
 def test_a_phrase_that_is_not_there_says_how_to_look(tmp_path: Path) -> None:
     _deck(tmp_path)
 
-    with pytest.raises(ValueError, match="'499' is not on any slide. ReadPresentation"):
+    with pytest.raises(ValueError, match="'499' is not on any slide. Read shows"):
         _edit(tmp_path, slide=0, find="499", replace="1")
 
 

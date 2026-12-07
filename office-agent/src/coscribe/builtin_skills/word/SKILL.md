@@ -2,7 +2,7 @@
 name: Word Documents
 description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, apply a picture, shape or text effect or text wrapping, add an equation accent, insert SmartArt or resize a node, add a footnote or endnote or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
 ---
-Deeper guidance for `WriteDocument`/`ReadDocument` -- on top of what's already in
+Deeper guidance for `WriteDocument`/`Read` -- on top of what's already in
 your base instructions (the markdown subset, and the "no partial editing,
 rewrite the whole content and overwrite=True" rule).
 
@@ -48,13 +48,13 @@ contents list after the introduction and a section moved to the front:
 `output_path` when the user wants a new file. Everything the operations
 don't name is kept as it is, and the result's `document` lists the new
 headings, tables, pictures, header and footer: check the edit there, not
-with a script. Before editing, `ReadDocument(path, view="structure")` shows each
+with a script. Before editing, `Read(path, view="structure")` shows each
 block's style, the tables with their styles, the pictures, and the header
 and footer -- what the markdown view leaves out -- without a script. Use `ReplaceDocumentText` and
 friends for wording inside paragraphs.
 
 A table that should read as one but shows as two (one floats beside a picture, or two tables sit
-back to back) is two tables in the file, not a page-break problem: `ReadDocument` says where one
+back to back) is two tables in the file, not a page-break problem: `Read` says where one
 follows another, and the `join_tables` operation makes them one table with both tables' columns.
 
 ## Table of contents

@@ -1,6 +1,6 @@
 """Excel (.xlsx) tools, scoped to a single workspace root (decision 0011).
 
-`ReadSpreadsheet` shows each sheet as a table with its layout (styles, formats, formulas, rules,
+`Read` shows each sheet as a table with its layout (styles, formats, formulas, rules,
 charts). `WriteCells` writes blocks of cells with their formulas and styles, a whole table
 or workbook per call; `EditSpreadsheet` changes sheets, layout and objects. A block or an operation
 is engine-neutral data (`blocks.py`), executed by openpyxl (`engine_openpyxl.py`,

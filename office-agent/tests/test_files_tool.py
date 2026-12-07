@@ -739,17 +739,17 @@ def test_read_file_leaves_an_ordinary_file_alone(tmp_path: Path) -> None:
     assert tools["Read"](path="small.txt") == "a\nb\n"
 
 
-def test_read_file_on_an_office_file_points_to_the_right_reader(tmp_path: Path) -> None:
-    (tmp_path / "report.docx").write_bytes(b"PK\x03\x04\x91\x92 not utf-8")
+def test_read_file_on_a_binary_file_says_what_read_can_show(tmp_path: Path) -> None:
+    (tmp_path / "data.bin").write_bytes(b"PK\x03\x04\x91\x92 not utf-8")
     tools = _tools_by_name(tmp_path)
 
-    with pytest.raises(ValueError, match="ReadDocument"):
-        tools["Read"](path="report.docx", tail=60)
+    with pytest.raises(ValueError, match="neither text nor a Word, Excel, PowerPoint or PDF"):
+        tools["Read"](path="data.bin", tail=60)
 
 
 def test_read_file_reads_a_gbk_csv_and_says_which_encoding(tmp_path: Path) -> None:
     """Chinese-locale Excel saves "CSV (逗号分隔)" as GBK; Read used to
-    call it "not a text file" and point at ReadDocument/ReadSpreadsheet."""
+    call it "not a text file"."""
     gbk = "客户编号,客户名称\r\nC001,瑞精机电有限公司\r\n".encode("gbk")
     (tmp_path / "客户.csv").write_bytes(gbk)
     tools = _tools_by_name(tmp_path)
@@ -767,7 +767,7 @@ def test_read_file_still_refuses_real_binary_files(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
     for name in ("blob.bin", "doc.pdf"):
-        with pytest.raises(ValueError, match="not a text file"):
+        with pytest.raises(ValueError, match="Read can't show it"):
             tools["Read"](path=name)
 
 

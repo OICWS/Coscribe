@@ -48,7 +48,7 @@ def test_two_tools_share_a_title_only_where_they_do_the_same() -> None:
 
 
 def test_an_unknown_tool_is_spelled_out_from_its_id() -> None:
-    assert tool_title("read_xlsx") == "ReadSpreadsheet"
+    assert tool_title("read_xlsx") == "Read"
     assert tool_title("gmail_search_messages") == "Gmail search messages"
     assert tool_title("edit_xlsx_cells") == "Edit Excel cells"
     assert tool_title("") == ""
@@ -73,21 +73,22 @@ def test_an_old_id_stands_for_the_tool_it_was_renamed_to(monkeypatch: pytest.Mon
 def test_the_ui_titles_carry_old_ids_too(monkeypatch: pytest.MonkeyPatch) -> None:
     generator = _generator()
     monkeypatch.setitem(tool_titles.RENAMED, "read_sheet", "read_xlsx")
-    assert '"read_sheet": "ReadSpreadsheet"' in generator.render()
+    assert '"read_sheet": "Read"' in generator.render()
 
 
 def test_a_tool_keeps_the_snake_case_id_its_kind_is_read_from(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(tool_titles.RENAMED, "read_xlsx", "ReadSpreadsheet")
-    monkeypatch.setitem(tool_titles.RENAMED, "ReadSheet", "ReadSpreadsheet")
+    monkeypatch.setitem(tool_titles.RENAMED, "draw_xlsx_chart", "DrawChart")
+    monkeypatch.setitem(tool_titles.RENAMED, "DrawGraph", "DrawChart")
 
-    assert original_tool_id("ReadSpreadsheet") == "read_xlsx"
-    assert original_tool_id("ReadSheet") == "read_xlsx", "an id between renames finds it too"
-    assert original_tool_id("read_xlsx") == "read_xlsx"
+    assert original_tool_id("DrawChart") == "draw_xlsx_chart"
+    assert original_tool_id("DrawGraph") == "draw_xlsx_chart", "an id between renames finds it too"
+    assert original_tool_id("draw_xlsx_chart") == "draw_xlsx_chart"
     assert original_tool_id("Grep") == "search_files"
+    assert original_tool_id("ReadSpreadsheet") == "read_file", "a folded tool reads as its host"
     assert original_tool_id("gmail_search") == "gmail_search"
-    assert '"ReadSpreadsheet": "read_xlsx"' in _generator().render_origins()
+    assert '"DrawChart": "draw_xlsx_chart"' in _generator().render_origins()
 
 
 def test_the_evidence_log_reads_a_renamed_tool_by_its_original_id(
