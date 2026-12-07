@@ -24,4 +24,4 @@ replace what is in it, and MultiEdit's edits are a list instead of a `---`-separ
 
 ## Follow-ups
 - Edit in a .docx keeping its formatting (the rest of step 5).
-- After an app restart the conversation has to read a file again before changing it.
+- After an app restart, or in a forked conversation, a file has to be read again before it is changed.
