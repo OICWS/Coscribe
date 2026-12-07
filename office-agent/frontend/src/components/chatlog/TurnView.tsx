@@ -3,8 +3,7 @@ import { foldTaskCard } from "../../lib/taskCard";
 import { groupToolRuns, type Turn } from "../../lib/transcriptGrouping";
 import { takeReaction } from "../../lib/reactions";
 import { useAppearance } from "../../lib/appearance";
-import { groupHasPendingApproval } from "../../lib/transcriptGrouping";
-import { onlyPendingApprovals, simpleEntries, waitsOnThePerson } from "../../lib/simpleView";
+import { simpleEntries, waitsOnThePerson } from "../../lib/simpleView";
 import { type LogItem } from "../../state/reducer";
 import { CopyButton } from "../CopyButton";
 import { type PptxShapeCapture } from "../PptxShapeOverlay";
@@ -29,8 +28,8 @@ import { FolderAccessCard } from "./FolderAccessCard";
 import { PackageInstallCard } from "./PackageInstallCard";
 import { asksThePerson } from "../../state/folderAccess";
 import { type TaskDraftItem } from "./types";
-import { ToolRunGroupView } from "./ToolRuns";
-import { BlockedWriteCards, SimpleStatus } from "./SimpleView";
+import { VisualToolRun } from "./VisualToolRun";
+import { SimpleStatus } from "./SimpleView";
 import { UserMessageView, SteerView } from "./UserMessageView";
 import { FileCards } from "./FileCards";
 import { SystemCards } from "./SystemCards";
@@ -97,16 +96,9 @@ export function TurnView({
     <div className="group/turn relative flex flex-col gap-3" onMouseEnter={() => setNow(Date.now())}>
       {/* groupToolRuns wraps every tool or approval, even a run of one, so neither reaches here bare. */}
       {entries.map((entry) =>
-        entry.kind === "tool_run" && simple && !groupHasPendingApproval(entry) ? (
-          <BlockedWriteCards key={entry.id} group={entry} />
-        ) : entry.kind === "tool_run" ? (
-          <ToolRunGroupView
-            key={entry.id}
-            group={simple ? onlyPendingApprovals(entry) : entry}
-            live={live}
-            onApprove={onApprove}
-            onPptxShapePicked={onPptxShapePicked}
-          />
+        entry.kind === "tool_run" ? (
+          <VisualToolRun key={entry.id} group={entry} simple={simple} live={live}
+            onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
         ) : entry.kind === "task_card" ? (
           <TaskCard key={entry.id} entry={entry} live={live} waiting={waiting} />
         ) : entry.kind === "question" ? (

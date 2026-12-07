@@ -29,6 +29,7 @@ from pydantic import Field
 from typing_extensions import TypedDict
 
 from ...runtime import tool_metadata
+from .interactive_visual import show_interactive_visual
 
 QUESTION_TOOL_NAMES: frozenset[str] = frozenset(
     {"ExitPlanMode", "InstallPackage", "Remember", "RequestFolderAccess"}
@@ -344,6 +345,7 @@ def build_interaction_tools() -> list[Callable[..., Any]]:
         (remember, "Remember"),
         (request_folder_access, "RequestFolderAccess"),
         (install_package, "InstallPackage"),
+        (show_interactive_visual, "ShowInteractiveVisual"),
     )
     return [
         *(tool_metadata(f, name=n, risk_category="READ", category="interaction") for f, n in named),

@@ -11,11 +11,15 @@ export function DocNotices({
   onDismissProblem,
   state,
   onReload,
+  draft,
+  onDismissDraft,
 }: {
   problem: string | null;
   onDismissProblem: () => void;
   state: SaveState;
   onReload: () => void;
+  draft: string | undefined;
+  onDismissDraft: () => void;
 }) {
   return (
     <>
@@ -29,13 +33,20 @@ export function DocNotices({
       )}
       {(state.kind === "conflict" || state.kind === "error") && (
         <div className={`${bar} text-[var(--danger)]`}>
-          <span className="flex-1">{state.kind === "conflict" ? "This document changed since you opened it. Your latest edits are not saved." : state.message}</span>
+          <span className="flex-1">{state.kind === "conflict" ? "This document changed in the workspace. Your edits are available in the conflict draft." : state.message}</span>
           {state.kind === "conflict" && (
             <button type="button" className={small} onClick={onReload}>
-              Reload
+              Load latest version
             </button>
           )}
         </div>
+      )}
+      {draft !== undefined && (
+        <details className="shrink-0 border-b border-[var(--border)] px-4 py-2 text-xs">
+          <summary className="cursor-pointer">Conflict draft</summary>
+          <textarea aria-label="Conflict draft" className="mt-2 w-full resize-y rounded border border-[var(--border)] p-2" readOnly rows={5} value={draft} />
+          <button type="button" className={small} onClick={onDismissDraft}>Discard draft</button>
+        </details>
       )}
     </>
   );

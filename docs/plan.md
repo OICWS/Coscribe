@@ -122,6 +122,10 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 
 ## Open, smaller
 
+- **Revision checks beyond the Doc editor and text tools** (#1264). Apply the shared-workspace
+  revision contract to future MCP write tools (#1261). Office binaries and files changed
+  directly by scripts or external programs use their own write paths.
+
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
   Wanted: select several there, and filter by the chat that made them. Also open: a file another
@@ -151,7 +155,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   `UseTool`, `FindConnector`, `OfferConnector`, `SaveConnectorFile`), and the scheduled task and
   workflow tools (`CreateScheduledTask`, `ListScheduledTasks`, `DraftWorkflow`, `TestWorkflow` and
   the rest), so every built-in tool now has its PascalCase id (a tool's kind is still read from
-  its original snake_case id, `original_tool_id`). Next for #1207: permission rules in Claude Code's form; Grep and Glob; Read with a `view`, Edit, Write
+  its original snake_case id, `original_tool_id`). Permission rules take Claude Code's form: `Read(path)` also covers Grep and Glob, `Edit(path)`
+  Write and MultiEdit; Claude Code's `Bash(...)` rules are still open. Next for #1207: Grep and Glob; Read with a `view`, Edit, Write
   and MultiEdit; the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one
@@ -547,4 +552,9 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. Not built: a
   bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on
   attention and keep the computer awake while a turn runs (only the open conversation counts). Capabilities items that are not
-  built: AI-powered artifacts, inline charts, a domain allowlist for the web tools.
+  built: AI-powered artifacts and a domain allowlist for the web tools.
+- Chat visuals (#1235): workbook bar, line, stacked and pie charts in chat with their source,
+  a data table, image export and buttons to add them to a workbook, deck or Word document; office
+  cards (metrics, comparisons, check findings, steps, diagrams). Open: a finding that opens its
+  file at the named cell, a refresh when the workbook changed, and a stable chart spec the
+  standalone plugins can draw as SVG.

@@ -50,5 +50,7 @@ export const QuestionCardStates = createContext<ReadonlyMap<string, CardState>>(
 export interface QuestionActions {
   answer: (questions: QuestionSpec[], answers: CardAnswers) => void;
   answerPending: (id: string, answers: CardAnswers) => void;
+  /** Sends text as the person's own message, for a card's button that asks the model for work. */
+  send: (text: string) => void;
 }
 export const QuestionActionsContext = createContext<QuestionActions | null>(null);

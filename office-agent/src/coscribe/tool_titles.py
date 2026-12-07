@@ -54,6 +54,8 @@ TOOL_TITLES: dict[str, str] = {
     "RejectTrackedChanges": "RejectTrackedChanges",
     # Excel
     "ReadSpreadsheet": "ReadSpreadsheet",
+    "ShowSpreadsheetChart": "ShowSpreadsheetChart",
+    "ShowInteractiveVisual": "ShowInteractiveVisual",
     "WriteCells": "WriteCells",
     "EditSpreadsheet": "EditSpreadsheet",
     "RecalculateSpreadsheet": "RecalculateSpreadsheet",
