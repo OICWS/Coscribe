@@ -337,6 +337,15 @@ def _check_write_tool(
     )
 
 
+def _child_context(task_id: str) -> contextvars.Context:
+    # A fresh context: LangChain keeps the running call's config in contextvars, and a copied one
+    # would stream the child's messages into the parent's own chat stream. The child's tools run
+    # as the child (`current_agent`): they share the parent's callables.
+    context = contextvars.Context()
+    context.run(current_agent.set, f"subagent-{task_id}")
+    return context
+
+
 def build_delegation_tools(
     host: SubAgentHost, available_tools: Sequence[Callable[..., Any] | BaseTool]
 ) -> list[Callable[..., Any]]:
@@ -395,14 +404,9 @@ def build_delegation_tools(
             background=background,
         )
         child_config = {"configurable": {"thread_id": f"subagent-{task.task_id}"}}
-        # A fresh context: LangChain keeps the running call's config in
-        # contextvars, and a copied one would stream the child's messages
-        # into the parent's own chat stream.
-        context = contextvars.Context()
-        context.run(current_agent.set, f"subagent-{task.task_id}")
         runner = asyncio.create_task(
             _drive(host, store, task, sub_agent, child_config, chat_model, system_prompt),
-            context=context,
+            context=_child_context(task.task_id),
         )
         register_subagent_run(
             task.task_id, runner, lambda: _graph_transcript(sub_agent, child_config)
