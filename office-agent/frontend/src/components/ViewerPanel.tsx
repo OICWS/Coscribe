@@ -77,7 +77,7 @@ export function ViewerPanel({
   if (isDocMarkdown(path)) {
     return (
       <Suspense fallback={null}>
-        <DocPanel threadId={threadId} path={path} refreshKey={refreshKey} draft={draft} onFileChanged={onFileChanged} onAsk={onSendComment} />
+        <DocPanel key={JSON.stringify([threadId, path])} threadId={threadId} path={path} refreshKey={refreshKey} draft={draft} onFileChanged={onFileChanged} onAsk={onSendComment} />
       </Suspense>
     );
   }
