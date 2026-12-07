@@ -68,6 +68,7 @@ yourself" and counted. Usage comes from the model's own responses, not from the 
 | `render` | LibreOffice to PDF to one PNG per page |
 | `layout` | coscribe's own QA: words past the page edge, overlapping text boxes, low contrast, slides with no visual element |
 | `pictures`, `template` | the images were used; the user's template layouts were kept |
+| `unchanged` | an edit (`original` and `unchanged.may_change` in `expect.json`): every shape of the input deck whose text or name holds none of `may_change` comes back in the same place, with the same words and look; the changed and missing shapes are listed |
 
 ## Excel (`--kind xlsx`)
 
@@ -116,6 +117,7 @@ key left out of `expect.json` is not checked:
 | `captions` | `{"style", "starts_with", "below_image"?}`: a paragraph in that style, directly under a picture |
 | `tracked` | `{"min_ins", "min_del", "rejected_equals_original"}`: the edit is a redline, and rejecting all of it gives the input's text back, so nothing was changed without a mark |
 | `original` + `styles`, `header_has`, `footer_has`, `style_uses`, `keep_styles` | the user's file is still the base: its styles are defined, its header and footer text is there, the text is set in its styles (at least that many paragraphs) and every style the original used is still used |
+| `unchanged` | `{"may_change": [...]}`: every paragraph of the original holding none of these strings is still in the document (it may move), with the same words, style and run format; the missing and restyled ones are listed |
 
 `markdown` runs on every task: `#`, `**`, `-` bullets, table rules or backticks typed into the text
 instead of applied as formatting, the sign of markdown pasted into paragraphs. `inventions` lists the
