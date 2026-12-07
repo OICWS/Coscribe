@@ -1,4 +1,4 @@
-"""Start CoScribe MCP over stdio or authenticated Streamable HTTP."""
+"""Start Coscribe MCP over stdio or authenticated Streamable HTTP."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def create_server(root: Path) -> FastMCP:
     if not root.is_dir():
         raise ValueError("The PDF root must be a directory.")
     server = FastMCP(
-        "CoScribe",
+        "Coscribe",
         host="127.0.0.1",
         stateless_http=True,
         json_response=True,

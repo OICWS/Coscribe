@@ -1,7 +1,7 @@
-# CoScribe MCP Server
+# Coscribe MCP Server
 
-CoScribe provides a standalone MCP server for reading office files. It runs without the
-CoScribe desktop app, web server, or an AI provider account.
+Coscribe provides a standalone MCP server for reading office files. It runs without the
+Coscribe desktop app, web server, or an AI provider account.
 
 ## Install and configure
 
@@ -58,7 +58,7 @@ In OpenCode 1.x, add this to the project's `opencode.json`:
 
 For OpenCode V2, place `coscribe` under `mcp.servers` and omit `enabled`. Run
 `opencode mcp list` to check the connection, then ask OpenCode to list the shared
-folder and read page 2 of a sample PDF through CoScribe. The result should identify
+folder and read page 2 of a sample PDF through Coscribe. The result should identify
 the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/)
 
 ## Connect over Streamable HTTP
@@ -97,7 +97,7 @@ documents are separate capabilities.
 
 ## Try it
 
-Put a PDF with selectable text in the configured folder and ask your agent to use CoScribe
+Put a PDF with selectable text in the configured folder and ask your agent to use Coscribe
 to summarize the opening pages with page references. The `read_pdf` result contains text
 keyed by physical page number, counting from 1. Scans without a text layer yield empty
 text. The tool schema describes page selection and the truncation indicator.

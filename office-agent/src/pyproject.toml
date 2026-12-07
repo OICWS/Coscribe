@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "coscribe-mcp"
 version = "0.1.0"
-description = "Standalone CoScribe office tools for MCP clients"
+description = "Standalone Coscribe office tools for MCP clients"
 readme = "README.md"
 requires-python = ">=3.11.5"
 license = "MIT"

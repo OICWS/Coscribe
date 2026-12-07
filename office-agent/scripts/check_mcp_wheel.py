@@ -1,4 +1,4 @@
-"""Verify the standalone MCP wheel from an environment without CoScribe."""
+"""Verify the standalone MCP wheel from an environment without Coscribe."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-# Standalone CoScribe office MCP server (partly shipped)
+# Standalone Coscribe office MCP server (partly shipped)
 
 A user can read office content from any compatible MCP client and cite its source.
 
