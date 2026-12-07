@@ -517,7 +517,9 @@ def _shapes_tools_8(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         0-based and must be within those dimensions. Every entry is
         checked before any cell is written, so one bad entry leaves the
         file unchanged; naming the same cell twice in one call is
-        refused.
+        refused. Each cell keeps its font (face, size, colour, bold); a
+        cell hidden under a merged cell is refused -- write its merged
+        cell's top-left cell.
 
         The result echoes every written cell's row, col and text, so no
         re-read is needed to confirm the writes.

@@ -31,7 +31,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
-from ..runtime import get_tool_metadata, redactor, tool_metadata
+from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
 from ..tool_titles import current_tool_name, original_tool_id
 from ..tools import (
     QUESTION_TOOL_NAMES,
@@ -372,9 +372,11 @@ def build_delegation_tools(
         # A fresh context: LangChain keeps the running call's config in
         # contextvars, and a copied one would stream the child's messages
         # into the parent's own chat stream.
+        context = contextvars.Context()
+        context.run(current_agent.set, f"subagent-{task.task_id}")
         runner = asyncio.create_task(
             _drive(host, store, task, sub_agent, child_config, chat_model, system_prompt),
-            context=contextvars.Context(),
+            context=context,
         )
         register_subagent_run(
             task.task_id, runner, lambda: _graph_transcript(sub_agent, child_config)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Optional
 
+from ....runtime import current_agent
 from ..._output_truncation import cap_read_output
 from .toolkit import PresentationToolkit
 
@@ -23,9 +24,10 @@ _SCOPE_NOTE = (
 
 
 def _read_presentation_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
-    # The note is guidance the conversation needs once, when it first has the deck in hand;
-    # repeating it on every later read spends tokens on words the model already has.
-    scope_note_sent = False
+    # The note is guidance each agent needs once, when it first has a deck in hand; repeating
+    # it on every later read spends tokens on words the model already has. Keyed by agent:
+    # a sub-agent calls this same closure with a context of its own.
+    noted: set[str] = set()
 
     # `Optional[int]`, not `int | None`: aisuite's Tools.__infer_from_signature
     # only unwraps typing.Optional (checks `get_origin(t) is Union`), and PEP
@@ -45,14 +47,14 @@ def _read_presentation_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
             path: file to read, relative to the workspace root
             slide: 1-based slide number to read; omit to read every slide
         """
-        nonlocal scope_note_sent
         deck = cap_read_output(
             toolkit.read_pptx(path=path, slide=slide),
             "read one slide at a time with the slide argument",
         )
-        if scope_note_sent:
+        agent = current_agent.get()
+        if agent in noted:
             return deck
-        scope_note_sent = True
+        noted.add(agent)
         return deck + _SCOPE_NOTE
 
     return read_pptx

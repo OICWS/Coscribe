@@ -10,14 +10,16 @@ updates costing N calls and N saves.
 - `EditTableCell` echoes the written `text` in its result
   (`tools/office/pptx/shape_tools.py`); its description says a re-read is not
   needed to confirm.
-- `ReadPresentation` appends `_SCOPE_NOTE` only on the conversation's first
-  read (`wrappers_review.py` closure flag): 414 characters / 95 cl100k tokens
+- `ReadPresentation` appends `_SCOPE_NOTE` only on each agent's first read
+  (keyed by `runtime.current_agent`, so a sub-agent's first read still has it): 414 characters / 95 cl100k tokens
   removed from every later read.
 - New `EditTableCells(path, slide, shape_index, edits)`: a JSON array of
   `{row, col, text}` objects, every entry validated before any write (a bad
   entry leaves the file byte-identical), duplicate cells refused, one save,
-  every written cell echoed. Appended last in `_TOOLS` so earlier schemas
-  keep their cached prefix. Measured on a 12-cell update: 1,008 -> 559 cl100k
+  every written cell echoed. Appended last in `_TOOLS` so the pptx schemas
+  before it keep their cached prefix.
+- Both table cell tools keep a rewritten cell's font (face, size, colour,
+  bold), which `clear()` used to drop, and refuse a cell hidden under a merge. Measured on a 12-cell update: 1,008 -> 559 cl100k
   tokens of args+results (-45%), 12 calls -> 1, 12 saves -> 1.
 - `pptx-editing/SKILL.md`: the one-pass loop (read once with `slide`, batch
   the edits, verify once at the end) and `EditTableCells` in the Tables

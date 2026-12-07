@@ -384,3 +384,25 @@ def test_extra_readable_dir_rejects_write_pptx(tmp_path: Path) -> None:
 
     with pytest.raises(PermissionError):
         tools["WritePresentation"](path=str(downloads / "deck.pptx"), content="# Title\n- body")
+
+
+def test_read_pptx_scope_note_comes_once_for_each_agent(tmp_path: Path) -> None:
+    import contextvars
+
+    from coscribe.runtime import current_agent
+
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
+    note = "Change only what the person asked for"
+
+    def read_as(agent: str) -> str:
+        context = contextvars.Context()
+        context.run(current_agent.set, agent)
+        return str(context.run(tools["ReadPresentation"], path="deck.pptx"))
+
+    assert note in tools["ReadPresentation"](path="deck.pptx")
+    # A sub-agent shares the parent's tools but has never seen the note.
+    assert note in read_as("subagent-a")
+    assert note not in read_as("subagent-a")
+    assert note in read_as("subagent-b")
+    assert note not in tools["ReadPresentation"](path="deck.pptx")

@@ -3571,15 +3571,18 @@ Shipped, cheapest first:
 - **Echo.** `edit_pptx_table_cell`'s result now carries the written `text`,
   and its description says a re-read is not needed to confirm. One line of
   result against a whole read of the deck.
-- **Once.** `build_review_tools` keeps a `scope_note_sent` flag in its
-  closure: the first `ReadPresentation` of the conversation carries the
-  note, later reads return the deck alone. The toolkit is rebuilt only when
-  the conversation is reconfigured (its folders, connectors or model), so
-  "first" survives ordinary turns; a rebuild says it again, which is also a
-  moment the context changed. Accepted limit: auto-compaction clears old
-  tool results, so a long conversation can lose the note from context --
-  the skill carries the same rule (below), so the guidance does not live
-  only in that one result.
+- **Once per agent.** `_read_presentation_tool` keeps the set of agents
+  that have had the note: the first `ReadPresentation` of the conversation
+  carries it, later reads return the deck alone. Sub-agents share the
+  parent's tool callables, so the set is keyed by `runtime.current_agent`,
+  which the sub-agent runner sets in the child's own context: a child's
+  first read carries the note even after the parent has read the deck, and
+  parallel children each get it once. The toolkit is rebuilt only when the
+  conversation is reconfigured (its folders, connectors or model); a rebuild
+  says it again, which is also a moment the context changed. Accepted
+  limit: auto-compaction clears old tool results, so a long conversation can
+  lose the note from context -- the skill carries the same rule (below), so
+  the guidance does not live only in that one result.
 - **Batch.** `EditTableCells(path, slide, shape_index, edits)` takes a JSON
   array of `{"row", "col", "text"}` objects -- a string parameter, for the
   same reason as `AddSlideChart`'s pipe-table: no list/dict tool parameter
@@ -3589,10 +3592,16 @@ Shipped, cheapest first:
   same cell named twice is refused; one `prs.save()` for the whole call (a
   test counts `Presentation.save` calls); the result echoes every written
   cell. Appended to the **end** of `_TOOLS`, not beside `EditTableCell`:
-  every earlier schema keeps its cached prefix (decision 0001). Measured on
+  the pptx tools before it keep their cached prefix (decision 0001); tools
+  registered after the pptx group shift once. Measured on
   a 12-cell update: 1,008 cl100k tokens of args+results across 12 single
   calls against 559 in one batch (-45%), 12 calls against 1, 12 saves
-  against 1. The method lives in its own `table_tools.py` mixin, and the
+  against 1. A rewritten cell keeps its first run's font (face, size,
+  colour, bold): python-pptx's `clear()` drops run properties, which the
+  single-cell edit had silently done all along and a batch would do to a
+  whole row; `**bold**`/`*italic*` markup still applies on top. A cell
+  hidden under a merge is refused by both tools (text there would not show,
+  while the result would say it was written). The method lives in its own `table_tools.py` mixin, and the
   wrapper in its own builder group, because `shape_tools.py` and the shape
   builders sit at the ratchet's per-file and per-function line budgets;
   the budgets are not raised (decision 0009).

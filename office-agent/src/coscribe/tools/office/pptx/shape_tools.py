@@ -17,6 +17,7 @@ from .qa import (
 )
 from .shape_description import describe_shape as _describe_shape
 from .shape_description import emu_to_inches
+from .table_tools import replace_cell_text, table_cell
 from .template_slides import duplicate_slide_part
 from .theme import (
     THEME_HEX_RE,
@@ -406,19 +407,7 @@ class ShapeToolsMixin(ToolkitBase):
         rest of the deck, is untouched."""
         prs, file_path, target_slide = self._open_slide(path, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
-        table = shape.table
-        n_rows, n_cols = len(table.rows), len(table.columns)
-        if not 0 <= row < n_rows or not 0 <= col < n_cols:
-            raise ValueError(
-                f"cell (row={row}, col={col}) out of range: table has {n_rows} row(s) "
-                f"x {n_cols} column(s) -- call ListShapes first to confirm "
-                f"table_dimensions."
-            )
-        cell = table.cell(row, col)
-        # .clear() first -- same reasoning as sb.set_title/sb.fill_content_placeholder:
-        # this REPLACES the cell's existing content instead of appending onto it.
-        cell.text_frame.clear()
-        sb.add_inline_runs(cell.text_frame.paragraphs[0], text)
+        replace_cell_text(table_cell(shape.table, row, col), text)
         prs.save(str(file_path))
 
         return {

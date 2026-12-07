@@ -313,3 +313,79 @@ def test_edit_pptx_table_cells_rejects_non_table_shape(tmp_path: Path) -> None:
             shape_index=title_index,
             edits='[{"row": 0, "col": 0, "text": "x"}]',
         )
+
+
+def _format_cell(tmp_path: Path, table_index: int) -> None:
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+
+    prs = Presentation(str(tmp_path / "deck.pptx"))
+    cell = list(prs.slides[0].shapes)[table_index].table.cell(1, 1)
+    run = cell.text_frame.paragraphs[0].runs[0]
+    run.font.bold = True
+    run.font.size = Pt(30)
+    run.font.color.rgb = RGBColor(0xC0, 0x10, 0x20)
+    prs.save(str(tmp_path / "deck.pptx"))
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_rewritten_cell_keeps_its_font(tmp_path: Path, batch: bool) -> None:
+    from pptx import Presentation
+    from pptx.util import Pt
+
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    _format_cell(tmp_path, table_index)
+
+    if batch:
+        tools["EditTableCells"](
+            path="deck.pptx",
+            slide=1,
+            shape_index=table_index,
+            edits='[{"row": 1, "col": 1, "text": "new *value*"}]',
+        )
+    else:
+        tools["EditTableCell"](
+            path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="new *value*"
+        )
+
+    prs = Presentation(str(tmp_path / "deck.pptx"))
+    cell = list(prs.slides[0].shapes)[table_index].table.cell(1, 1)
+    assert cell.text == "new value"
+    runs = cell.text_frame.paragraphs[0].runs
+    for run in runs:
+        assert run.font.bold is True
+        assert run.font.size == Pt(30)
+        assert str(run.font.color.rgb) == "C01020"
+    assert [run.font.italic for run in runs] == [None, True]
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_cell_hidden_under_a_merge_is_refused(tmp_path: Path, batch: bool) -> None:
+    tools = _tools_by_name(tmp_path)
+    table_index = _table_deck(tmp_path, tools)
+    tools["MergeTableCells"](
+        path="deck.pptx",
+        slide=1,
+        shape_index=table_index,
+        start_row=1,
+        start_col=0,
+        end_row=1,
+        end_col=1,
+    )
+    before = (tmp_path / "deck.pptx").read_bytes()
+
+    with pytest.raises(ValueError, match="covered by a merged cell"):
+        if batch:
+            tools["EditTableCells"](
+                path="deck.pptx",
+                slide=1,
+                shape_index=table_index,
+                edits='[{"row": 2, "col": 0, "text": "ok"}, {"row": 1, "col": 1, "text": "x"}]',
+            )
+        else:
+            tools["EditTableCell"](
+                path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="x"
+            )
+    assert (tmp_path / "deck.pptx").read_bytes() == before
