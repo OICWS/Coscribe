@@ -61,8 +61,8 @@ yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 ## Use CoScribe from another agent
 
-The [standalone CoScribe MCP server](office-agent/src/README.md) exposes PDF text with page
-numbers to local MCP clients such as Claude Code CLI.
+The [standalone CoScribe MCP server](office-agent/src/README.md) exposes PDF, Word, Excel, PowerPoint
+and text readers over local stdio or authenticated Streamable HTTP.
 
 ## What makes it different
 

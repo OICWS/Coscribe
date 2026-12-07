@@ -1,13 +1,15 @@
-# CoScribe PDF text as a standalone MCP tool (partly shipped)
+# Standalone CoScribe office MCP server (partly shipped)
 
-A user can call a CoScribe office tool from an MCP client and cite each source page.
+A user can read office content from any compatible MCP client and cite its source.
 
 ## Shipped
 
 - A separate `coscribe-mcp` package exposes `read_pdf` over local stdio and shares the
   PDFium reader with the desktop app. An explicit folder limits the file paths the tool accepts.
-- The result carries physical page numbers and reports truncated page text. The package has
-  its own installation and client configuration instructions.
+- Word, Excel, PowerPoint and text readers and directory discovery use the same shared
+  root as the PDF tool. The package documents standalone installation and client configuration.
+- Streamable HTTP accepts bearer credentials on loopback, with HTTPS reverse proxy
+  instructions for remote deployments.
 
 ## Not verified
 
@@ -15,5 +17,4 @@ A user can call a CoScribe office tool from an MCP client and cite each source p
 
 ## Follow-ups
 
-- Validate an office client and evaluate authenticated remote access before expanding the tool
-  list (#1261).
+- Validate an office client and evaluate per-user authorization, uploads, and writes (#1261).
