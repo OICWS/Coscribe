@@ -27,4 +27,4 @@ coscribe-mcp = "coscribe_mcp.server:main"
 packages = ["coscribe_mcp"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/coscribe_mcp", "/pyproject.toml", "/README.md"]
+include = ["/coscribe_mcp", "/pyproject.toml", "/README.md", "/server.json"]

@@ -1,0 +1,47 @@
+name: Standalone MCP wheel
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/mcp-wheel.yml"
+      - "office-agent/scripts/check_mcp_wheel.py"
+      - "office-agent/frontend/tests/e2e/fixtures/sample.pdf"
+      - "office-agent/src/coscribe_mcp/**"
+      - "office-agent/src/pyproject.toml"
+      - "office-agent/src/README.md"
+      - "office-agent/src/server.json"
+
+permissions:
+  contents: read
+
+jobs:
+  standalone-install:
+    name: Standalone install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: office-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.7"
+          python-version: "3.11"
+      - name: Build the standalone sdist and wheel
+        run: uv build --python 3.11 src --out-dir mcp-dist
+      - name: Install the wheel and call it over stdio
+        run: |
+          wheel=(mcp-dist/*.whl)
+          uv run --python 3.11 --no-project --isolated --with "${wheel[0]}" python scripts/check_mcp_wheel.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coscribe-mcp-${{ matrix.os }}
+          path: office-agent/mcp-dist/
+          if-no-files-found: error

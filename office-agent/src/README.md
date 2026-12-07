@@ -40,6 +40,27 @@ For clients using an `mcpServers` configuration, use:
 }
 ```
 
+### OpenCode
+
+In OpenCode 1.x, add this to the project's `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "coscribe": {
+      "type": "local",
+      "command": ["coscribe-mcp", "--root", "C:/Docs"],
+      "enabled": true
+    }
+  }
+}
+```
+
+For OpenCode V2, place `coscribe` under `mcp.servers` and omit `enabled`. Run
+`opencode mcp list` to check the connection, then ask OpenCode to list the shared
+folder and read page 2 of a sample PDF through CoScribe. The result should identify
+the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/)
+
 ## Connect over Streamable HTTP
 
 Set `COSCRIBE_MCP_TOKEN` in the server process environment to a randomly generated bearer
@@ -80,3 +101,5 @@ Put a PDF with selectable text in the configured folder and ask your agent to us
 to summarize the opening pages with page references. The `read_pdf` result contains text
 keyed by physical page number, counting from 1. Scans without a text layer yield empty
 text. The tool schema describes page selection and the truncation indicator.
+
+<!-- mcp-name: io.github.oicws/coscribe-mcp -->
