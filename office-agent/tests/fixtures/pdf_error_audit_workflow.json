@@ -13,7 +13,7 @@
       "id": "search",
       "kind": "tool",
       "title": "Search for \"Error code\"",
-      "tool": "SearchPdf",
+      "tool": "Grep",
       "args": {
         "path": "{{pdf_path}}",
         "query": "Error code"
@@ -24,7 +24,7 @@
       "id": "search_variants",
       "kind": "tool",
       "title": "Search spelling variants",
-      "tool": "SearchPdf",
+      "tool": "Grep",
       "args": {
         "path": "{{pdf_path}}",
         "query": "(?i)error\\s*code",

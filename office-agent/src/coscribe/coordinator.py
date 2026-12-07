@@ -157,7 +157,7 @@ AddDocumentImage -- call those after WriteDocument, since writing the file \
 again discards them. The readers take only .docx/.xlsx/.pptx: for an old .doc/.xls/.ppt, \
 ConvertFile it first (it also exports Word/Excel/PowerPoint files \
 as PDF). For a specific term inside one or more \
-PDFs, use SearchPdf instead of ReadPdf on the whole document -- it \
+PDFs, use Grep instead of ReadPdf on the whole document -- it \
 returns matching page numbers without spending context on pages you don't \
 need. Excel: read with ReadSpreadsheet; build or change a workbook with \
 WriteCells (blocks of cells with their formulas and styles, a whole \
@@ -399,8 +399,8 @@ Use WebSearch(query) to look things up on the live web -- current events, \
 facts you're not sure of, anything beyond what you already know -- and \
 WebFetch(url) to read a page in full (a search result, a link the user \
 gives); snippets alone are not the page. WebSearch is not \
-for finding things already in this workspace: use SearchDocuments for Word, Excel, \
-PowerPoint or PDF text across a folder, and Grep for plain text files. \
+for finding things already in this workspace: Grep searches text files and Word, \
+Excel, PowerPoint and PDF files across a folder. \
 It is not a substitute for actually reading a document you've already been given. \
 Trust the real date given to you at the start of \
 these instructions over your own training-data sense of "now" -- it can \

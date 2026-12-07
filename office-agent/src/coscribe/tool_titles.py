@@ -25,7 +25,6 @@ TOOL_TITLES: dict[str, str] = {
     # Files and folders
     "Glob": "Glob",
     "Grep": "Grep",
-    "SearchDocuments": "SearchDocuments",
     "Read": "Read",
     "Write": "Write",
     "Edit": "Edit",
@@ -61,7 +60,6 @@ TOOL_TITLES: dict[str, str] = {
     "RecalculateSpreadsheet": "RecalculateSpreadsheet",
     # PDF
     "ReadPdf": "ReadPdf",
-    "SearchPdf": "SearchPdf",
     "WritePdf": "WritePdf",
     "EditPdf": "EditPdf",
     # PowerPoint
@@ -277,10 +275,13 @@ RENAMED: dict[str, str] = {
     "add_pptx_animation": "AddAnimation",
     "list_pptx_animation_types": "ListAnimations",
     "read_pdf": "ReadPdf",
-    "search_pdf": "SearchPdf",
+    "search_pdf": "Grep",
+    # Merged into Grep (#1207 step 4).
+    "SearchPdf": "Grep",
     "write_pdf": "WritePdf",
     "modify_pdf": "EditPdf",
-    "search_documents": "SearchDocuments",
+    "search_documents": "Grep",
+    "SearchDocuments": "Grep",
     "convert_office_file": "ConvertFile",
     "browser_navigate": "OpenPage",
     "browser_navigate_back": "GoBack",

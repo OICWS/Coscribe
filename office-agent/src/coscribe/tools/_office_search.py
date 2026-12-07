@@ -1,4 +1,4 @@
-"""Find text in workspace Office files without converting or writing the files."""
+"""Grep's search: text files by line, Office files and PDFs by their own unit of navigation."""
 
 from __future__ import annotations
 
@@ -6,22 +6,25 @@ import logging
 import os
 import re
 from collections.abc import Callable, Generator, Iterator, Mapping
+from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from ..runtime import tool_metadata
 from ._workspace import WorkspaceScope
 
 logger = logging.getLogger(__name__)
 
 _FORMATS = frozenset({".docx", ".xlsx", ".pptx", ".pdf"})
 _MAX_FILES = 100
-_MAX_MATCHES = 50
+_MAX_HEAD = 500
+_MAX_LINE = 400
+_OUTPUT_MODES = ("content", "files_with_matches", "count")
 _MAX_BYTES = 25 * 1024 * 1024
 _MAX_PACKAGE_BYTES = 100 * 1024 * 1024
-_MAX_ITEMS = 30_000
-_MAX_PDF_PAGES = 100
+_MAX_ITEMS = 200_000
+_MAX_PDF_PAGES = 2_000
 _SKIP_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
 Item = tuple[Mapping[str, str | int], str]
 
@@ -79,16 +82,17 @@ def _slides(path: Path) -> Generator[Item, None, None]:
 def _pdf(path: Path) -> Generator[Item, None, None]:
     from .office.pdf import pdf_page_texts
 
-    for number, text in pdf_page_texts(path, end_page=_MAX_PDF_PAGES + 1):
-        yield {"page": number}, text
+    for number, text in pdf_page_texts(path, end_page=_MAX_PDF_PAGES):
+        for line in text.splitlines():
+            yield {"page": number}, line
 
 
-def _candidates(base: Path, pattern: str) -> Iterator[Path]:
+def _candidates(base: Path, pattern: str, skip: frozenset[str]) -> Iterator[Path]:
     if base.is_file():
         yield base
         return
     for folder, dirs, names in os.walk(base):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+        dirs[:] = sorted(d for d in dirs if d not in skip)
         for name in sorted(names):
             candidate = Path(folder) / name
             if candidate.match(pattern):
@@ -96,117 +100,161 @@ def _candidates(base: Path, pattern: str) -> Iterator[Path]:
 
 
 def _snippet(text: str, start: int, end: int) -> str:
+    if len(text) <= _MAX_LINE:
+        return text
     start = max(0, start - 65)
     end += 115
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def _scan(path: Path, query: re.Pattern[str], remaining: int) -> tuple[list[dict[str, Any]], bool]:
+def _office_items(path: Path) -> list[Item] | None:
+    """The file's text by its own unit of navigation, or None when it is too big to read."""
     suffix = path.suffix.lower()
-    if path.stat().st_size > _MAX_BYTES:
-        return [], True
     if suffix != ".pdf":
         with ZipFile(path) as archive:
             if sum(item.file_size for item in archive.infolist()) > _MAX_PACKAGE_BYTES:
-                return [], True
+                return None
     readers = {".docx": _word, ".xlsx": _excel, ".pptx": _slides, ".pdf": _pdf}
-    found: list[dict[str, Any]] = []
     items = readers[suffix](path)
-    limited = False
     try:
-        for index, (location, text) in enumerate(items):
-            if index >= (_MAX_PDF_PAGES if suffix == ".pdf" else _MAX_ITEMS):
-                limited = True
-                break
-            hit = query.search(text)
-            if hit is None:
-                continue
-            if len(found) >= remaining:
-                limited = True
-                break
-            found.append({**location, "text": _snippet(text, *hit.span())})
+        return list(islice(items, _MAX_ITEMS + 1))
     finally:
         items.close()
-    return found, limited
 
 
-def search_office(scope: WorkspaceScope, query: str, path: str, pattern: str) -> dict[str, Any]:
+def _text_items(path: Path, text_of: Callable[[bytes], str | None]) -> list[Item]:
+    text = text_of(path.read_bytes())
+    return (
+        [] if text is None else [({"line": n}, line) for n, line in enumerate(text.split("\n"), 1)]
+    )
+
+
+_UNREADABLE: tuple[type[BaseException], ...] = (
+    OSError, ValueError, KeyError, TypeError, RuntimeError, BadZipFile,
+)  # fmt: skip
+
+
+def _unreadable() -> tuple[type[BaseException], ...]:
     from docx.opc.exceptions import PackageNotFoundError as WordPackageNotFound
     from lxml.etree import LxmlError
     from openpyxl.utils.exceptions import InvalidFileException
     from pptx.exc import PackageNotFoundError as PresentationPackageNotFound
     from pypdfium2 import PdfiumError
 
-    base = scope.resolve(path)
-    query = query.strip()
-    if not query or len(query) > 250:
-        raise ValueError("Enter a search term of 1 to 250 characters.")
+    return (
+        *_UNREADABLE, LxmlError, WordPackageNotFound, InvalidFileException,
+        PresentationPackageNotFound, PdfiumError,
+    )  # fmt: skip
+
+
+def _shown(scope: WorkspaceScope, item: Path) -> str:
+    """Relative to the workspace, or absolute: a path relative to an extra folder could not be
+    passed back to Read."""
+    return item.relative_to(scope.root).as_posix() if item.is_relative_to(scope.root) else str(item)
+
+
+@dataclass(frozen=True)
+class GrepRequest:
+    query: str
+    path: str = "."
+    pattern: str = "*"
+    regex: bool = False
+    ignore_case: bool = False
+    output_mode: str = "content"
+    context: int = 0
+    head_limit: int = 100
+    offset: int = 0
+
+
+def _needle(request: GrepRequest) -> re.Pattern[str]:
+    if not request.query:
+        raise ValueError("query is empty: give the text to find.")
+    flags = re.IGNORECASE if request.ignore_case else 0
+    try:
+        return re.compile(request.query if request.regex else re.escape(request.query), flags)
+    except re.error as exc:
+        raise ValueError(f"Invalid regex {request.query!r}: {exc}") from exc
+
+
+def _entries(
+    request: GrepRequest, where: str, items: list[Item], needle: re.Pattern[str]
+) -> list[Any]:
+    hits = [
+        (index, found) for index, (_, text) in enumerate(items) if (found := needle.search(text))
+    ]
+    if not hits:
+        return []
+    if request.output_mode == "files_with_matches":
+        return [where]
+    if request.output_mode == "count":
+        return [{"path": where, "count": len(hits)}]
+    entries = []
+    for index, found in hits:
+        location, text = items[index]
+        entry: dict[str, Any] = {"path": where, **location, "text": _snippet(text, *found.span())}
+        if request.context:
+            around = request.context
+            entry["before"] = [_snippet(t, 0, 0) for _, t in items[max(0, index - around) : index]]
+            entry["after"] = [_snippet(t, 0, 0) for _, t in items[index + 1 : index + 1 + around]]
+        entries.append(entry)
+    return entries
+
+
+def grep(
+    scope: WorkspaceScope,
+    request: GrepRequest,
+    text_of: Callable[[bytes], str | None],
+    skip: frozenset[str],
+) -> dict[str, Any]:
+    """Search text files line by line and Word, Excel, PowerPoint and PDF files by paragraph,
+    cell, slide or page, without converting or writing any of them."""
+    if request.output_mode not in _OUTPUT_MODES:
+        raise ValueError(f"output_mode is one of {', '.join(_OUTPUT_MODES)}.")
+    needle, unreadable = _needle(request), _unreadable()
+    base = scope.resolve(request.path)
     if not base.exists():
-        raise ValueError(f"No file or folder at {path!r}.")
-    needle = re.compile(re.escape(query), re.IGNORECASE)
-    matches: list[dict[str, Any]] = []
+        raise ValueError(f"No file or folder at {request.path!r}.")
+    offset, limit = max(0, request.offset), max(1, min(request.head_limit, _MAX_HEAD))
+    found: list[Any] = []
     skipped: list[str] = []
-    checked: set[Path] = set()
-    truncated = False
-    for candidate in _candidates(base, pattern):
-        if candidate.suffix.lower() not in _FORMATS:
-            continue
+    partly: list[str] = []
+    office_files, truncated, checked = 0, False, set()
+    for candidate in _candidates(base, request.pattern, skip | _SKIP_DIRS):
         try:
             item = scope.resolve(str(candidate))
         except (OSError, ValueError):
             continue
-        if not item.is_file() or item.suffix.lower() not in _FORMATS or item in checked:
+        if not item.is_file() or item in checked:
             continue
-        if len(checked) >= _MAX_FILES or len(matches) >= _MAX_MATCHES:
+        checked.add(item)
+        where, office = _shown(scope, item), item.suffix.lower() in _FORMATS
+        if office and office_files >= _MAX_FILES:
             truncated = True
             break
-        checked.add(item)
-        location = str(item)
-        if item.is_relative_to(scope.root):
-            location = item.relative_to(scope.root).as_posix()
+        office_files += office
         try:
-            found, limited = _scan(item, needle, _MAX_MATCHES - len(matches))
-        except (
-            OSError,
-            ValueError,
-            KeyError,
-            TypeError,
-            RuntimeError,
-            BadZipFile,
-            LxmlError,
-            WordPackageNotFound,
-            InvalidFileException,
-            PresentationPackageNotFound,
-            PdfiumError,
-        ):
-            logger.debug("Could not search %s", location, exc_info=True)
-            skipped.append(location)
+            if item.stat().st_size > _MAX_BYTES:
+                skipped.append(where)
+                continue
+            items = _office_items(item) if office else _text_items(item, text_of)
+        except unreadable:
+            logger.debug("Could not search %s", where, exc_info=True)
+            skipped.append(where)
             continue
-        matches.extend({"path": location, **match} for match in found)
-        truncated |= limited
-    return {
-        "matches": matches,
-        "files_scanned": len(checked),
-        "skipped": skipped,
-        "truncated": truncated,
+        if items is None:
+            skipped.append(where)
+            continue
+        if len(items) > _MAX_ITEMS:
+            partly.append(where)
+            del items[_MAX_ITEMS:]
+        found.extend(_entries(request, where, items, needle))
+        if len(found) > offset + limit:
+            truncated = True
+            break
+    key = {"content": "matches", "files_with_matches": "files", "count": "counts"}
+    result: dict[str, Any] = {
+        key[request.output_mode]: found[offset : offset + limit],
+        "truncated": truncated or len(found) > offset + limit,
     }
-
-
-def build_office_search_tool(scope: WorkspaceScope) -> Callable[..., Any]:
-    def search_documents(query: str, path: str = ".", pattern: str = "*") -> dict[str, Any]:
-        """Find text in DOCX, XLSX, PPTX, and PDF by file and location.
-
-        Returns snippets with Word paragraph or table coordinates, Excel sheet and cell,
-        PowerPoint slide, or PDF page. Searches saved Excel values and searchable PDF text.
-        Check skipped and truncated, and narrow the folder or filename pattern if needed.
-
-        Args:
-            query: case-insensitive literal text to find
-            path: file or folder in the workspace or an allowed absolute path
-            pattern: optional filename glob, such as "*.docx", for a folder search
-        """
-        return search_office(scope, query, path, pattern)
-
-    return tool_metadata(
-        search_documents, name="SearchDocuments", risk_category="READ", category="documents"
-    )
+    lists = {"skipped": skipped, "partly_searched": partly}
+    return result | {name: paths for name, paths in lists.items() if paths}

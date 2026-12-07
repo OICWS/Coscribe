@@ -502,7 +502,7 @@ derived from logged values (a share, a difference, a sum) counts as backed.
 # "reviewed" files that were never written.
 # Grep stays out: on an office file it matches nothing, and the
 # reviewer burned a dozen calls grepping a docx.
-_REVIEWER_FILE_TOOLS = frozenset({"Glob", "Read", "FileInfo"})
+_REVIEWER_FILE_TOOLS = frozenset({"Glob", "Grep", "Read", "FileInfo"})
 
 
 def select_reviewer_tools(

@@ -136,7 +136,7 @@ def test_every_builtin_tool_has_a_title_apart_from_its_id(
     titles = {t["name"]: t["title"] for t in tools}
     assert titles["ReadSpreadsheet"] == "ReadSpreadsheet"
     assert titles["Glob"] == "Glob"
-    assert titles["SearchDocuments"] == "SearchDocuments"
+    assert titles["Grep"] == "Grep"
 
 
 def test_get_tools_lists_builtin_tools_with_metadata(

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
 from ..._thumbnail import render_thumbnail
-from ...files import DEFAULT_IGNORES
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
@@ -48,47 +46,6 @@ class PdfToolkit(WorkspaceToolkit):
         finally:
             Path(name).unlink(missing_ok=True)
         return {"path": self._scope.relative(target), **report}
-
-    def search_pdf(
-        self, query: str, path: str = ".", pattern: str = "*.pdf", regex: bool = False
-    ) -> list[dict[str, object]]:
-        base = self._scope.resolve(path)
-        if not base.exists():
-            raise ValueError(f"Path does not exist: {path}")
-        if regex:
-            try:
-                compiled = re.compile(query)
-            except re.error as exc:
-                raise ValueError(f"Invalid regular expression {query!r}: {exc}") from exc
-
-            def is_match(line: str) -> bool:
-                return compiled.search(line) is not None
-        else:
-
-            def is_match(line: str) -> bool:
-                return query in line
-
-        candidates = [base] if base.is_file() else sorted(base.rglob(pattern))
-        matches: list[dict[str, object]] = []
-        for item in candidates:
-            if not item.is_file():
-                continue
-            relative_parts = item.relative_to(self._scope.root).parts
-            if any(part in DEFAULT_IGNORES for part in relative_parts):
-                continue
-            for page_number, text in _pdf_page_texts(item):
-                for line in text.splitlines():
-                    if is_match(line):
-                        matches.append(
-                            {
-                                "path": self._scope.relative(item),
-                                "page": page_number,
-                                "text": line,
-                            }
-                        )
-                    if len(matches) >= 100:
-                        return matches
-        return matches
 
     def write_pdf(self, path: str, content: str, overwrite: bool = True) -> dict[str, object]:
         from reportlab.lib import colors
