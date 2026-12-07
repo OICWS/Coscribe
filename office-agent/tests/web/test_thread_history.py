@@ -17,7 +17,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from coscribe.tools.office.document_tools import DocumentToolkit
+from coscribe.tools.files import FileToolkit
 
 from .helpers import (
     FakeToolCallingChatModel,
@@ -65,14 +65,14 @@ def test_stop_mid_tool_closes_the_orphaned_tool_call_instead_of_breaking_the_thr
     release = threading.Event()
     calls: list[str] = []
 
-    def slow_search_pdf(self: Any, query: str, **kwargs: Any) -> list[dict[str, object]]:
-        calls.append(query)
+    def slow_search(self: Any, request: Any) -> dict[str, object]:
+        calls.append(request.query)
         started.set()
         release.wait(timeout=10)
-        return []
+        return {"matches": []}
 
-    monkeypatch.setattr(DocumentToolkit, "search_pdf", slow_search_pdf)
-    call = ToolCall(name="SearchPdf", args={"query": "Error code"}, id="call_1")
+    monkeypatch.setattr(FileToolkit, "search_files", slow_search)
+    call = ToolCall(name="Grep", args={"query": "Error code"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="hi")]
     )

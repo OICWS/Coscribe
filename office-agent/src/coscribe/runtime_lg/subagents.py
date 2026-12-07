@@ -529,9 +529,8 @@ derived from logged values (a share, a difference, a sum) counts as backed.
 # The file tools a reviewer may use on top of the documents tools. Without
 # a way to look at the folder it guessed names from the summary and then
 # "reviewed" files that were never written.
-# Grep stays out: on an office file it matches nothing, and the
-# reviewer burned a dozen calls grepping a docx.
-_REVIEWER_FILE_TOOLS = frozenset({"Glob", "Read", "FileInfo"})
+# Grep searches office files too, so a reviewer can find a passage before reading a file.
+_REVIEWER_FILE_TOOLS = frozenset({"Glob", "Grep", "Read", "FileInfo"})
 
 
 def select_reviewer_tools(

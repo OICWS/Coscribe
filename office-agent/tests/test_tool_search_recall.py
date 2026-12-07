@@ -74,7 +74,6 @@ _FOUND = [
     ("POST request", "HttpRequest"),
     ("previous conversation", "ReadConversation"),
     ("chat history", "ListConversations"),
-    ("search inside pdf", "SearchPdf"),
     ("screenshot of page", "ViewPage"),
     ("生成PPT", "WritePresentation"),
     ("定时任务", "CreateScheduledTask"),

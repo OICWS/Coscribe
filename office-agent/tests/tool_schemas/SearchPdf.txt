@@ -1,6 +1,0 @@
-SearchPdf
-found through ToolSearch
-READ | documents
-parameters: path?:string, pattern?:string, query:string, regex?:boolean
-parameter schema: 579 chars, sha256 8dd8d5d21d
-description: 220 chars, sha256 c653c4b8b0
