@@ -97,6 +97,10 @@ and root for each group that needs a different access boundary.
 
 ## Tools
 
+The names are snake_case on purpose and differ from the Coscribe app's own `Read`, `Grep` and
+`Glob`: the agent you connect this to has tools of those names for its own files, and these
+take paths inside the shared folder (decision 0069).
+
 | Tool | Result |
 | --- | --- |
 | `list_files` | Folders and the files Coscribe can read, one directory at a time |
