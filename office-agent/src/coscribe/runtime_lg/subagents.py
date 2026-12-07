@@ -323,6 +323,16 @@ def _describe_delegation_tools(
         delegate.__doc__ = f"{head}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"
 
 
+def _requested_tools(
+    tool_names: str, available: dict[str, Callable[..., Any] | BaseTool]
+) -> list[Callable[..., Any] | BaseTool]:
+    names = [current_tool_name(name.strip()) for name in tool_names.split(",") if name.strip()]
+    unknown = [name for name in names if name not in available]
+    if unknown:
+        raise ValueError(f"Unknown tool for a sub-agent: {', '.join(unknown)}")
+    return [available[name] for name in names]
+
+
 def _check_write_tool(
     name: str, kind: str, selected: Sequence[Callable[..., Any] | BaseTool]
 ) -> None:
@@ -359,12 +369,9 @@ def build_delegation_tools(
         kind: str,
         required_write_tool: str,
     ) -> tuple[SubAgentTask, asyncio.Task[None]]:
-        requested = [current_tool_name(n.strip()) for n in tool_names.split(",") if n.strip()]
-        unknown = [n for n in requested if n not in tools_by_name]
-        if unknown:
-            raise ValueError(f"Unknown tool for a sub-agent: {', '.join(unknown)}")
+        requested = _requested_tools(tool_names, tools_by_name)
         role = subagent_role(kind, instructions)
-        selected = [tools_by_name[n] for n in requested] or role.tools(tools_by_name.values())
+        selected = requested or role.tools(tools_by_name.values())
         _check_write_tool(required_write_tool, kind, selected)
         model_string, chat_model = host.resolve_model(model.strip())
         system_prompt = role.instructions
@@ -417,8 +424,6 @@ def build_delegation_tools(
         # cut off by a restart.
         store.save(task)
         return task, runner
-
-    models_note = ", ".join(host.configured_models()) or "only this conversation's"
 
     async def spawn_agent(
         description: str,
@@ -497,6 +502,7 @@ def build_delegation_tools(
         await host.changed(task)
         return {"task_id": task.task_id, "status": task.status, "description": task.description}
 
+    models_note = ", ".join(host.configured_models()) or "only this conversation's"
     _describe_delegation_tools(spawn_agent, spawn_agent_background, models_note)
     pairs = ((spawn_agent, "Agent"), (spawn_agent_background, "BackgroundAgent"))
     return [tool_metadata(f, name=n, risk_category="READ", category="subagents") for f, n in pairs]
