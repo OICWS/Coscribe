@@ -9,6 +9,7 @@ from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
 from .build import modify_workbook, write_cells
 from .calc import recalculate
+from .chat_chart import ChartKind, read_chat_chart
 from .csv_blocks import expand_blocks
 from .helpers import _render_sheet_table
 from .overview import sheet_layout
@@ -72,6 +73,28 @@ class SpreadsheetToolkit:
             table = _with_layout(_render_sheet_table(workbook[name]), formulas and formulas[name])
             sections.append(f"## {name}\n\n{table}")
         return "\n\n".join(sections)
+
+    @locked_by_path
+    def chart_xlsx(
+        self,
+        path: str,
+        sheet: str,
+        kind: ChartKind,
+        title: str,
+        label_range: str,
+        series_ranges: list[str],
+        unit: str = "",
+        top: int = 0,
+        rest_label: str = "Other",
+    ) -> dict[str, object]:
+        file_path = self._check_readable(path)
+        chart = read_chat_chart(
+            file_path, sheet, kind, title, label_range, series_ranges, unit, top, rest_label
+        )
+        # The chat opens a relative path against the workspace root, so a workbook in another
+        # allowed folder keeps its absolute path.
+        inside = file_path.is_relative_to(self._scope.root)
+        return {**chart, "path": self._scope.relative(file_path) if inside else str(file_path)}
 
     @locked_by_path
     def recalc_xlsx(self, path: str) -> dict[str, object]:
