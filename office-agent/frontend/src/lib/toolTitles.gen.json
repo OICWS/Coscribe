@@ -135,6 +135,8 @@
   "SetSlideBackground": "SetSlideBackground",
   "SetSpeakerNotes": "SetSpeakerNotes",
   "SetTransition": "SetTransition",
+  "ShowInteractiveVisual": "ShowInteractiveVisual",
+  "ShowSpreadsheetChart": "ShowSpreadsheetChart",
   "SignalEvent": "SignalEvent",
   "Skill": "Skill",
   "StopAgent": "StopAgent",

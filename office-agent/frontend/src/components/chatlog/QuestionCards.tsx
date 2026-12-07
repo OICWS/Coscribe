@@ -26,5 +26,5 @@ export function PendingQuestionCard({ item }: { item: Extract<LogItem, { kind: "
 /** A click on an AskUserQuestion card is sent as the person's message; Remember's answer goes to
  * the turn waiting on it. */
 export function questionActions(send: (text: string) => void, answerPending: (id: string, answers: CardAnswers) => void): QuestionActions {
-  return { answer: (questions, answers) => send(answerMessage(questions, answers)), answerPending };
+  return { answer: (questions, answers) => send(answerMessage(questions, answers)), answerPending, send };
 }

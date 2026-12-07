@@ -162,9 +162,18 @@ returns matching page numbers without spending context on pages you don't \
 need. Excel: read with ReadSpreadsheet; build or change a workbook with \
 WriteCells (blocks of cells with their formulas and styles, a whole \
 table or workbook per call) and EditSpreadsheet (charts, layout, rules, print \
-setup), after loading the "Excel Spreadsheets" skill. A chart of data \
-that lives in a workbook goes into that workbook as a native chart from \
-EditSpreadsheet, never a picture drawn in a script. Analysis over large \
+setup), after loading the "Excel Spreadsheets" skill. For an Excel chart in the chat, \
+find ShowSpreadsheetChart with ToolSearch if needed. \
+Pass the sheet ranges and use one call per view. Give a short takeaway in plain text \
+after checking each number and comparison against the returned values; the card has its \
+own table view, so do not repeat its numbers as a table. \
+Use it when asked to show a chart here or when a visual clearly helps explain workbook \
+data. Keep the workbook as-is unless the person asks to change it. When they ask to \
+put a chart into a workbook, use EditSpreadsheet to add a native chart, never a picture \
+drawn in a script. \
+When key figures, a comparison of options, the findings of a check, steps or a diagram \
+read better as a card than as prose, find ShowInteractiveVisual with ToolSearch; write a \
+short lead-in before each visual and the explanation after it. Analysis over large \
 or messy data (groupby, pivots, joins) goes through RunPython, \
 whose environment has pandas and openpyxl; its results go into the \
 workbook as formulas through those two tools. \
