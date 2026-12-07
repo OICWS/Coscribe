@@ -275,6 +275,7 @@ def test_edit_pptx_table_cells_bad_entry_leaves_the_file_untouched(tmp_path: Pat
         '[{"row": 0, "col": 0}]',
         '[{"row": "0", "col": 0, "text": "x"}]',
         '[{"row": true, "col": 0, "text": "x"}]',
+        '[{"row": 0, "col": false, "text": "x"}]',
     ],
 )
 def test_edit_pptx_table_cells_rejects_malformed_edits(tmp_path: Path, edits: str) -> None:
@@ -410,6 +411,9 @@ def test_cell_helpers_keep_the_look_and_refuse_hidden_cells() -> None:
     assert [r.text for r in runs] == ["new", " text"]
     assert [r.font.size for r in runs] == [Pt(28), Pt(28)]
     assert [r.font.bold for r in runs] == [True, None]
+    # One rPr per run, and first: a second one, or one after a:t, is invalid DrawingML.
+    for run in runs:
+        assert [child.tag.rsplit("}", 1)[1] for child in run._r] == ["rPr", "t"]
 
     replace_cell_text(table_cell(table, 0, 1), "plain")
     assert table.cell(0, 1).text_frame.paragraphs[0].runs[0].font.size is None
