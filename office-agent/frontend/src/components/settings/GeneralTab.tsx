@@ -50,6 +50,7 @@ const THEMES = [
 
 const INTERFACE_FONTS = [
   { value: "default", label: "Figtree", title: "Figtree" },
+  { value: "simplified-chinese", label: "Figtree + Simplified Chinese", title: "Figtree with Simplified Chinese fallback" },
   { value: "system", label: "System", title: "The system's own font" },
   { value: "dyslexic", label: "OpenDyslexic", title: "OpenDyslexic" },
 ] as const;

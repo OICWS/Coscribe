@@ -36,6 +36,7 @@ This run and its file previews in the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
 ordinary subagent retry coverage. The Code command failure limit is in review.
+Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
 
@@ -548,6 +549,8 @@ ordinary subagent retry coverage. The Code command failure limit is in review.
 - A callback helper so a script can use a secret (needs its own local
   authentication).
 - A terminal UI.
+- Appearance uses installed Simplified Chinese fonts with Figtree when selected
+  or when the browser's primary language uses Simplified Chinese.
 - Settings in Claude's grouping (2026-10-22): the code module under Capabilities (#537), and a
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. Not built: a
   bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on

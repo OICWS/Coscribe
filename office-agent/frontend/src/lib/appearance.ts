@@ -9,7 +9,7 @@ import { setThemeSource } from "./electron";
 import { getConfig, updateConfig } from "./rest";
 
 export type ThemeChoice = "system" | "light" | "dark";
-export type InterfaceFontChoice = "default" | "system" | "dyslexic";
+export type InterfaceFontChoice = "default" | "system" | "dyslexic" | "simplified-chinese";
 export type MotionChoice = "system" | "reduced";
 /** Simple draws a turn as its reply and, while it runs, one status line (simpleView.ts). */
 type ConversationViewChoice = "detailed" | "simple";
@@ -23,7 +23,7 @@ export interface Appearance {
 
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
   theme: ["system", "light", "dark"],
-  interfaceFont: ["default", "system", "dyslexic"],
+  interfaceFont: ["default", "system", "dyslexic", "simplified-chinese"],
   motion: ["system", "reduced"],
   conversationView: ["detailed", "simple"],
 };
@@ -72,7 +72,10 @@ function apply(): void {
   const root = document.documentElement;
   root.dataset.theme = current.theme === "system" ? (darkQuery.matches ? "dark" : "light") : current.theme;
   root.dataset.motion = current.motion === "reduced" || reduceQuery.matches ? "reduced" : "full";
-  root.dataset.interfaceFont = current.interfaceFont;
+  const preferredLocale = new Intl.Locale(navigator.language).maximize();
+  const prefersSimplifiedChinese = preferredLocale.language === "zh" && preferredLocale.script === "Hans";
+  root.dataset.interfaceFont = current.interfaceFont === "default" && prefersSimplifiedChinese
+    ? "simplified-chinese" : current.interfaceFont;
   // Native menus and dialogs follow along.
   setThemeSource(current.theme);
   for (const listener of listeners) listener();

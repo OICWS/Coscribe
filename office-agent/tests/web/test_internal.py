@@ -131,15 +131,16 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
         assert client.get("/internal/browser-host", headers=headers).status_code == 403
 
 
+@pytest.mark.parametrize("font", ["dyslexic", "simplified-chinese"])
 def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
     fake_model = FakeToolCallingChatModel(responses=[])
     updates = {
         "COSCRIBE_THEME": "dark",
-        "COSCRIBE_INTERFACE_FONT": "dyslexic",
+        "COSCRIBE_INTERFACE_FONT": font,
         "COSCRIBE_MOTION": "reduced",
         "COSCRIBE_CONVERSATION_VIEW": "simple",
     }
