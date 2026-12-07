@@ -16,8 +16,6 @@ import base64
 import contextvars
 import logging
 import posixpath
-import re
-import textwrap
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -50,7 +48,7 @@ from .messages import (
     serialize_history_for_ws_lg,
     starts_a_turn,
 )
-from .subagent_kinds import KIND_ARG_DOC, subagent_role
+from .subagent_kinds import describe_delegation_tools, subagent_role
 
 logger = logging.getLogger(__name__)
 
@@ -310,19 +308,6 @@ def _graph_transcript(sub_agent: Any, child_config: dict[str, Any]) -> list[dict
     return serialize_history_for_ws_lg(messages)
 
 
-def _describe_delegation_tools(
-    foreground: Callable[..., Any], background: Callable[..., Any], models_note: str
-) -> None:
-    # One argument list for both: they take the same arguments. Python 3.13 strips a
-    # docstring's indentation, so it is read from the docstring rather than assumed.
-    head, pad, args = re.split(r"\n( *)Args:", foreground.__doc__ or "", maxsplit=1)
-    args = args.rstrip() + textwrap.indent(KIND_ARG_DOC, pad + "    ")
-    for delegate in (foreground, background):
-        head = re.split(r"\n *Args:", delegate.__doc__ or "", maxsplit=1)[0].rstrip()
-        models = f"{pad}Configured models: {models_note}."
-        delegate.__doc__ = f"{head}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"
-
-
 def _requested_tools(
     tool_names: str, available: dict[str, Callable[..., Any] | BaseTool]
 ) -> list[Callable[..., Any] | BaseTool]:
@@ -503,7 +488,7 @@ def build_delegation_tools(
         return {"task_id": task.task_id, "status": task.status, "description": task.description}
 
     models_note = ", ".join(host.configured_models()) or "only this conversation's"
-    _describe_delegation_tools(spawn_agent, spawn_agent_background, models_note)
+    describe_delegation_tools(spawn_agent, spawn_agent_background, models_note)
     pairs = ((spawn_agent, "Agent"), (spawn_agent_background, "BackgroundAgent"))
     return [tool_metadata(f, name=n, risk_category="READ", category="subagents") for f, n in pairs]
 
