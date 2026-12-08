@@ -1,0 +1,11 @@
+#!/bin/sh
+# coscribe commit-msg hook: rejects AI attribution lines (AGENTS.md, "No AI attribution").
+# .claude/hooks/session-start.sh installs it. The pattern is the one the signature-lines job
+# in .github/workflows/pr-text.yml uses, so a commit this lets through also passes there; a
+# squash merge would otherwise copy each such line into main.
+pattern='^[[:space:]]*co-authored-by:|^[[:space:]]*claude-session:|generated (with|by) \[?claude|claude\.ai/code/session'
+if grep -v '^#' "$1" | grep -iE "$pattern" >&2; then
+  echo "commit-msg: the message above has an attribution line; remove it and commit again." >&2
+  echo "(AGENTS.md, \"No AI attribution in commits or pull requests\")" >&2
+  exit 1
+fi

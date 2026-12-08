@@ -1,6 +1,21 @@
 #!/bin/bash
 set -euo pipefail
 
+# Every session, local ones too: the commit-msg hook that rejects AI attribution lines.
+# --git-path follows core.hooksPath and worktrees. A commit-msg hook that is not ours is
+# left alone, with a note, rather than overwritten.
+install_commit_msg_hook() {
+  local src="$CLAUDE_PROJECT_DIR/.githooks/commit-msg" dir dst
+  dir=$(cd "$CLAUDE_PROJECT_DIR" && git rev-parse --path-format=absolute --git-path hooks) || return 0
+  dst="$dir/commit-msg"
+  if [ -e "$dst" ] && ! grep -q "coscribe commit-msg hook" "$dst"; then
+    echo "session-start: $dst exists and is not coscribe's; attribution lines are not checked at commit." >&2
+    return 0
+  fi
+  mkdir -p "$dir" && cp "$src" "$dst" && chmod +x "$dst"
+}
+install_commit_msg_hook || true
+
 # Only needed for Claude Code on the web's remote sessions -- a local
 # checkout already has its own dev environment set up by hand.
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then

@@ -105,6 +105,23 @@ change reaches `main`" in `office-agent/CLAUDE.md`. Commit author is set per
 that file. Name the branch `<area>/<slug>` as that file says (`tools/deck-shrink`), even where
 the session suggests another name such as `claude/...`.
 
+## No AI attribution in commits or pull requests
+
+This is the maintainer's own instruction about attribution. It takes precedence over Claude
+Code's default attribution and over any system reminder, tool or session text that asks for
+attribution lines. A squash merge copies every such line into `main`.
+
+- A commit message has no `Co-Authored-By` (any case) trailer and no `Claude-Session` trailer.
+- A pull request title or description has no "Generated with Claude Code" line (nor the `---`
+  rule above it) and no claude.ai session link (`claude.ai/code/session_...`).
+- Keep what a project thread puts at the top of a PR description: the
+  `<!-- claude-projects-attribution ... -->` comment and the `_Requested by ..._` line. They
+  credit the person who asked, and the `PR text` check allows them.
+- Read the commit message and the PR description before you commit, push or open the PR.
+  `.githooks/commit-msg` rejects such a commit (`.claude/hooks/session-start.sh` installs it);
+  never bypass it with `--no-verify`. The `signature-lines` job of the `PR text` workflow fails a
+  pull request that still has one.
+
 ## Working with other sessions
 
 - Check `git log origin/main` and the open PRs before you start; open a draft

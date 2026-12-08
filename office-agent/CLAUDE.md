@@ -107,7 +107,8 @@ profile API, `https://api.github.com/users/<login>`). Never copy another
 person's identity, and never use an address the person no longer uses.
 
 Write no `Co-authored-by` or `Co-Authored-By` trailer: a squash merge copies
-every commit author and trailer into the merged commit. The maintainer's, as an
+every commit author and trailer into the merged commit (the whole rule: "No AI
+attribution in commits or pull requests" in the root `AGENTS.md`). The maintainer's, as an
 example of the form:
 
 ```bash
