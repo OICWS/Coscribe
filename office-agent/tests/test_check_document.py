@@ -18,9 +18,9 @@ from coscribe.tools import _check_document
 from coscribe.tools._check_document import build_check_document_tools
 from coscribe.tools._thumbnail import NO_OFFICE_PROGRAM
 from tests.test_page_check import _FULL, _pdf
+from tests.tools.office.pptx.helpers import _tools_by_name
 
 _A = "http://schemas.openxmlformats.org/drawingml/2006/main"
-from tests.tools.office.pptx.helpers import _tools_by_name
 
 
 def _check(root: Path, path: str) -> dict[str, Any]:
