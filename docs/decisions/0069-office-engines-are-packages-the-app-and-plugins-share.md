@@ -22,6 +22,10 @@ and an app that depends on a transport.
 - **Engines come one at a time** in the order of `docs/plan.md` item 6. PDF reading went first
   because it was small and already written; PPTX Pages is next.
 - An engine and its adapter are versioned together; the adapter pins the engine version.
+- **An adapter's tools keep their own names.** `coscribe-mcp` names its tools in snake_case after
+  what they do (`list_files`, `read_pdf`), as MCP's reference servers do, not after the app's ids
+  (`Read`, `Grep`, `Glob`, #1207): the host agent has tools of those names that take its own
+  paths, while an adapter's take paths in the shared folder. The engine is what is shared.
 
 ## Consequences
 - A standalone tool returns what the app's tool returns, because the same code computes it; the

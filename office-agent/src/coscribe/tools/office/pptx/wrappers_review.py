@@ -70,7 +70,7 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         ReviewWork) can actually look at the rendered result, not just its
         text content. Call this after building/editing a deck with
         RunNode, which -- unlike WritePresentation -- returns no
-        preview_path of its own; ReadPresentation alone can't catch a plain,
+        preview_path of its own; Read alone can't catch a plain,
         undesigned slide, since bullet text reads the same whether or not
         the slide behind it looks good.
 

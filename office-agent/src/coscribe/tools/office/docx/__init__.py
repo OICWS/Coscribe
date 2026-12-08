@@ -9,7 +9,7 @@ mental model. Editing an existing document is read -> modify the text ->
 write(overwrite=True), the same whole-file-overwrite contract
 ``Write`` already uses.
 
-``ReadDocument`` converts via ``mammoth`` (docx -> html) + ``markdownify``
+``Read`` of a .docx converts via ``mammoth`` (docx -> html) + ``markdownify``
 (html -> markdown) rather than walking the document tree by hand -- the
 same pair of well-established libraries microsoft/markitdown itself uses
 for docx, without markitdown's own mandatory ``magika`` dependency (which
@@ -17,8 +17,8 @@ drags in onnxruntime + numpy for file-type sniffing this codebase doesn't
 need, since each tool already knows its own format). Its output is real
 markdown -- a superset of the writers' subset (arbitrary heading depth,
 links, bold/italic) -- rather than an exact mirror of what the writers
-accept, so round-tripping a generated file through ReadDocument won't be
-byte-for-byte identical, just semantically equivalent. ``ReadPdf``/
+accept, so round-tripping a generated file through Read won't be
+byte-for-byte identical, just semantically equivalent. ``Read`` of a .pdf and
 ``Grep`` (``tools/_office_search.py``) extract text with ``pypdfium2``.
 
 ``mammoth``/``pypdfium2``/``docx``/``markdownify``/``reportlab`` are all

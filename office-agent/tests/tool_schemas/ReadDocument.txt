@@ -1,6 +1,0 @@
-ReadDocument
-bound to the model
-READ | documents
-parameters: path:string, view?:string
-parameter schema: 131 chars, sha256 dd9848a59d
-description: 482 chars, sha256 f3373b21ed

@@ -93,10 +93,6 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "React",
         "WebSearch",
         "WebFetch",
-        "ReadDocument",
-        "ReadPdf",
-        "ReadPresentation",
-        "ReadSpreadsheet",
         "DraftWorkflow",
         "ReviseWorkflow",
         "TestWorkflow",
@@ -124,9 +120,9 @@ You can list, read, search, write, \
 edit, delete, move, and copy files under the user's workspace directory -- \
 Glob/Grep report a truncated flag (Glob also a real \
 total_count) when there's more than fits in one call; narrow path/pattern \
-and call again rather than assuming you saw everything. Read takes \
-optional head/tail (not both) to read just a large text file's first/last \
-N lines instead of the whole thing; FileInfo reports a file or \
+and call again rather than assuming you saw everything. Read reads \
+every format (text, Word, Excel, PowerPoint, PDF) and can read just a \
+part of a large file; FileInfo reports a file or \
 directory's size and last-modified time without reading its contents -- \
 use it before Read on a file that might be large, or to tell which \
 of a few candidates is newest. Prefer Edit \
@@ -141,11 +137,11 @@ outright; MoveFile handles a whole directory but never merges into or \
 replaces an existing one) -- reach for RunPython instead for a \
 whole-directory delete/copy. CopyFile, unlike Read/Write/ \
 Edit, works on binary files too (images, pdfs, anything), since it \
-copies bytes rather than decoding/encoding UTF-8 text. Use ReadDocument/WriteDocument and \
-ReadPdf/WritePdf for Word and PDF files -- both writers take the same \
+copies bytes rather than decoding/encoding UTF-8 text. Use WriteDocument and \
+WritePdf for Word and PDF files -- both writers take the same \
 lightweight markdown subset (# / ## / ### headings, - or * bullets, 1. \
 numbered items, and | cell | cell | table rows; plain lines become \
-paragraphs), and ReadDocument renders a document back into that same shape. \
+paragraphs), and Read renders a Word document back into that same shape. \
 A PDF can't be edited in place: read it, produce the modified full \
 text, and write it back with overwrite=True. An existing Word file is \
 different -- WriteDocument would regenerate it and lose anything the markdown \
@@ -154,12 +150,12 @@ InsertDocumentText/ReplaceDocumentText/DeleteDocumentText (reviewable tracked \
 changes by default) and put a chart or picture in with AddDocumentChart \
 (native, editable, from a pipe-table; no plotting library needed) or \
 AddDocumentImage -- call those after WriteDocument, since writing the file \
-again discards them. The readers take only .docx/.xlsx/.pptx: for an old .doc/.xls/.ppt, \
+again discards them. Read takes only .docx/.xlsx/.pptx: for an old .doc/.xls/.ppt, \
 ConvertFile it first (it also exports Word/Excel/PowerPoint files \
 as PDF). For a specific term inside one or more \
-PDFs, use Grep instead of ReadPdf on the whole document -- it \
+PDFs, use Grep instead of reading the whole document -- it \
 returns matching page numbers without spending context on pages you don't \
-need. Excel: read with ReadSpreadsheet; build or change a workbook with \
+need. Excel: build or change a workbook with \
 WriteCells (blocks of cells with their formulas and styles, a whole \
 table or workbook per call) and EditSpreadsheet (charts, layout, rules, print \
 setup), after loading the "Excel Spreadsheets" skill. For an Excel chart in the chat, \
@@ -192,7 +188,7 @@ names, process lists, whatever it finds) becomes part of this \
 conversation the moment it prints. Reserve RunPython/ \
 RunNode for the file-format- and Python/Node-specific work \
 described throughout this prompt. \
-Use ReadPresentation to read a PowerPoint file. A new deck is built from pages \
+A new PowerPoint deck is built from pages \
 (the paragraph on new decks at the end says how). WritePresentation and \
 FillTemplate build a deck's content from scratch and discard an \
 existing file's slides: use them only when the user asks for that kind \
@@ -224,7 +220,7 @@ EditSlideText(path, slide, title, content, placeholder_index) instead of \
 either WritePresentation or FillTemplate: it edits one existing slide's \
 title and/or one content placeholder's text in place and leaves \
 everything else in that file -- theme, every other slide, images, \
-decorative shapes -- exactly as it was. ReadPresentation(path, slide) first to \
+decorative shapes -- exactly as it was. Read(path, slide=n) first to \
 see what a slide currently says before deciding what to replace it with. \
 Most slides only have one content placeholder (placeholder_index=0, the \
 default); a slide with a "two column"-style layout has two independent \
@@ -262,7 +258,7 @@ stores each, which a script must match for Word to show it. \
 Unlike \
 WritePresentation, RunNode returns no preview of its \
 own, and reading the text back with \
-ReadPresentation cannot tell you whether a slide is a plain, undesigned bullet \
+Read cannot tell you whether a slide is a plain, undesigned bullet \
 list or an actually composed one, since the words alone look the same \
 either way. So after using RunNode to build or edit a deck of \
 more than one slide, call PreviewSlides(path): its \
@@ -633,16 +629,10 @@ def build_coordinator_agent(
 
     network = NetworkGuard(settings.state_dir, thread_id)
 
-    tools = (
-        build_file_tools(
-            root, file_tool_readable, file_tool_writable, settings.protected_paths(),
-            file_tool_deletable,
-        )
-        + build_document_tools(
-            root,
-            state_dir=settings.state_dir,
-            extra_readable=extra_readable,
-            extra_writable=extra_writable,
+    office_tools = (
+        build_document_tools(
+            root, state_dir=settings.state_dir,
+            extra_readable=extra_readable, extra_writable=extra_writable,
         )
         + build_convert_tools(
             root, state_dir=settings.state_dir,
@@ -660,6 +650,12 @@ def build_coordinator_agent(
             custom_templates_dir=settings.custom_templates_dir,
             extra_readable=extra_readable,
             extra_writable=extra_writable,
+        )
+    )
+    tools = (
+        build_file_tools(
+            root, file_tool_readable, file_tool_writable, settings.protected_paths(),
+            file_tool_deletable, office_tools,
         )
         + build_image_tools(
             root, extra_readable=extra_readable, extra_writable=extra_writable, network=network

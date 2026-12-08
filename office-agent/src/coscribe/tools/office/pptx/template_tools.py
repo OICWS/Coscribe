@@ -457,7 +457,7 @@ class TemplateToolsMixin(ToolkitBase):
             if target_slide.shapes.title is None:
                 raise ValueError(
                     f"Slide {slide} of {path!r} has no title placeholder to receive "
-                    f"new title text -- ReadPresentation the slide first to see what's "
+                    f"new title text -- Read the slide first to see what's "
                     f"actually there."
                 )
             sb.set_title(target_slide, title)
@@ -473,7 +473,7 @@ class TemplateToolsMixin(ToolkitBase):
                 raise ValueError(
                     f"Slide {slide} of {path!r} has no content placeholder at "
                     f"placeholder_index={placeholder_index} to receive new body "
-                    f"text -- ReadPresentation the slide first to see what's actually "
+                    f"text -- Read the slide first to see what's actually "
                     f"there, or try a different placeholder_index."
                 )
             sb.fill_content_placeholder(body_placeholder, blocks)

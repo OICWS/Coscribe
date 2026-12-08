@@ -87,7 +87,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     the tools with category=="documents" and requires_approval==False,
     plus the read-only file tools (a reviewer that can't list the folder
     guesses file names and "reviews" files that don't exist) --
-    ReadDocument/ReadPdf/ReadSpreadsheet/ReadPresentation/PreviewSlides/
+    PreviewSlides/
     ListShapes/ListShapeTypes/ListTransitions/
     ListAnimations/ListIcons/ReadPresentationDesign/ReadThemeColors/
     ReadSlideXml/CheckPresentation/MeasurePicture today. This is the contract that
@@ -124,13 +124,9 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
         "MeasurePicture",
         "PreviewSlides",
         "Read",
-        "ReadDocument",
         "ReadDocumentReview",
-        "ReadPdf",
-        "ReadPresentation",
         "ReadPresentationDesign",
         "ReadSlideXml",
-        "ReadSpreadsheet",
         "ReadThemeColors",
     ]
 

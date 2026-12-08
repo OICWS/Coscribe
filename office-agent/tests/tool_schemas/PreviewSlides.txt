@@ -3,4 +3,4 @@ found through ToolSearch
 READ | documents
 parameters: max_slides?:integer, path:string
 parameter schema: 350 chars, sha256 9da98a2844
-description: 2537 chars, sha256 f8ee61c824
+description: 2525 chars, sha256 1de165bbd2
