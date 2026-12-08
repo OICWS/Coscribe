@@ -23,6 +23,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    # One cleanup at a time per pull request, so an older run cannot write its snapshot last.
+    concurrency:
+      group: strip-footer-${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
         with:

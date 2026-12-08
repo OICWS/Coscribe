@@ -16,6 +16,9 @@ jobs:
   strip:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # One cleanup at a time per issue, so an older run cannot write its snapshot last.
+    concurrency:
+      group: strip-footer-${{ github.event.issue.number }}
     steps:
       - uses: actions/checkout@v4
         with:
