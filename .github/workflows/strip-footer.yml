@@ -1,0 +1,27 @@
+name: Strip generated footer
+
+# A cloud coding session's GitHub integration appends a "Generated with [Claude Code]" line and a
+# session link to every issue it opens or edits. Pull requests get the same cleanup in the
+# `signature-lines` job of pr-text.yml, so that its check reads the cleaned description. The
+# edit is made with GITHUB_TOKEN, whose events start no workflow run.
+"on":
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  strip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: office-agent/scripts/strip_footer.py
+          sparse-checkout-cone-mode: false
+      - name: Remove the generated footer
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 office-agent/scripts/strip_footer.py "repos/${{ github.repository }}/issues/${{ github.event.issue.number }}"

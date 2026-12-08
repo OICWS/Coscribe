@@ -19,17 +19,29 @@ jobs:
   signature-lines:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Write, for this job only: it removes the footer a cloud session appends to the description.
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Remove the generated footer from the description
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 office-agent/scripts/strip_footer.py "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}"
+      # The title and description are read again, not taken from the event: the step above may
+      # have changed them, and its edit starts no new run.
       - name: Look for signature lines
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          PR_TITLE=$(gh api "$PR_API" --jq .title)
+          PR_BODY=$(gh api "$PR_API" --jq '.body // ""')
           # Matched case-insensitively, at the start of a line or anywhere for the
           # generated-by wording and session links.
           pattern='^[[:space:]]*co-authored-by:|^[[:space:]]*claude-session:|generated (with|by) \[?claude|claude\.ai/code/session'
