@@ -24,6 +24,9 @@ _FULL_PAGE_FOOT = 0.2
 _MARGIN_BAND = 0.12
 # Lines this many times the page's usual line gap apart are separate blocks (a header and the body).
 _BLOCK_GAP = 1.5
+# No line gap is wider than this share of the page: on a page of a header, one line and a footer
+# the only gaps are the blank stretches between them, which must not read as its spacing.
+_WIDEST_LINE_GAP = 0.04
 # A line's letters sit this near one another in height: a descender's bottom is a little lower.
 _SAME_LINE = 3.0
 _LISTED = 4
@@ -159,7 +162,8 @@ def _in_margin(facts: _Page) -> set[tuple[int, str]]:
     gaps = sorted(
         g for g in (b - a for a, b in zip(heights, heights[1:], strict=False)) if g > _SAME_LINE
     )
-    reach = max(gaps[len(gaps) // 2] * _BLOCK_GAP if gaps else 0.0, _SAME_LINE)
+    usual = min(gaps[len(gaps) // 2] if gaps else 0.0, facts.height * _WIDEST_LINE_GAP)
+    reach = max(usual * _BLOCK_GAP, _SAME_LINE)
     blocks: list[list[tuple[int, str]]] = []
     for key in keys:
         if blocks and facts.lowest[key] - facts.lowest[blocks[-1][-1]] <= reach:

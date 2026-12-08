@@ -124,6 +124,17 @@ def test_a_body_line_like_every_page_s_first_is_body_and_a_letterhead_is_not(
 
     assert page_problems(pdf)["problems"] == ["empty page: 2"]
 
+    # On a sparse page the blank stretch between header, line and footer is not its spacing.
+    def framed(*body: tuple[float, float, str]) -> list[tuple[float, float, str]]:
+        return [(72, 815, "Quarterly report"), *body, (290, 20, "Confidential")]
+
+    pdf = _pdf(
+        tmp_path / "framed.pdf",
+        [framed((72, 730, "Summary of the year.")), framed(), framed((72, 730, "Outlook."))],
+    )
+
+    assert page_problems(pdf)["problems"] == ["empty page: 2"]
+
 
 def test_a_short_last_page_after_a_half_empty_one_was_meant(tmp_path: Path) -> None:
     pdf = _pdf(tmp_path / "letter.pdf", [_HALF, [(72, 730, "Sincerely, Name")]])
