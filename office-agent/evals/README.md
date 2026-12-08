@@ -64,7 +64,7 @@ yourself" and counted. Usage comes from the model's own responses, not from the 
 | `facts` | every fact in `expect.json` is on a slide (tables, groups and chart data included); `absent` text is gone |
 | `inventions` | numbers on slides that appear in no input (page numbers and integers up to 31 are skipped); a list to read, not a failure: a sum the model computed is listed too |
 | `pages` | page count inside the range |
-| `editability` | coscribe's own tools can work on the deck: every slide has a title that `ReadPresentation` shows, and `ListShapes` returns for every slide (a deck made of groups crashes it today: #135) |
+| `editability` | coscribe's own tools can work on the deck: every slide has a title that `Read` shows, and `ListShapes` returns for every slide (a deck made of groups crashes it today: #135) |
 | `render` | LibreOffice to PDF to one PNG per page |
 | `layout` | coscribe's own QA: words past the page edge, overlapping text boxes, low contrast, slides with no visual element |
 | `pictures`, `template` | the images were used; the user's template layouts were kept |
