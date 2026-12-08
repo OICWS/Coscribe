@@ -186,7 +186,7 @@ function ToolDetail({
   }
   const command = commandOf(item.toolName, item.arguments);
   if (command !== null) return <CommandDetail item={item} command={command} />;
-  const report = item.toolName === "CheckDocument" ? readCheckReport(item.result) : null;
+  const report = item.toolName === "CheckDocument" || item.toolName === "ReviewWork" ? readCheckReport(item.result) : null;
   if (report) {
     return (
       <div className="flex flex-col">

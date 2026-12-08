@@ -31,4 +31,20 @@ describe("CheckDocument's findings in the chat", () => {
     expect(html).toContain("Not checked: layout, because no office program is installed");
     expect(html).not.toContain("<button");
   });
+
+  it("shows a review's summary, and opens no place in a review that named no file", () => {
+    const review = readCheckReport({
+      path: "",
+      checked: ["the summary"],
+      findings: [{ severity: "error", where: { slide: 2 }, problem: "the title is cut off" }],
+      summary: "One problem.",
+    })!;
+    const html = renderToStaticMarkup(
+      <ViewFile.Provider value={() => true}>
+        <CheckFindings report={review} />
+      </ViewFile.Provider>,
+    );
+    expect(html).toContain("<p class=\"[overflow-wrap:anywhere]\">One problem.</p>");
+    expect(html).toMatch(/<span class="mr-1\.5 font-medium">Slide 2<\/span>/);
+  });
 });
