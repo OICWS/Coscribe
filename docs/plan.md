@@ -183,11 +183,11 @@ Verify that a live model declares the required write tool when it delegates a fi
   inside a Word file's paragraphs in place, keeping its formatting. ListSlideOptions takes the place of
   the four lists of shape, icon, transition and animation names, and Agent takes
   `run_in_background` in place of BackgroundAgent, and TaskStop stops a sub-agent or a background
-  script or command. Next for #1207: the new tools,
-  CheckDocument first. Next for the rest of #1197, in order:
-  structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one
-  shape: file, location, evidence, fix) that open the preview at the cited place; the final
-  deliverables shown together at the end of a task; opening a search match at its location.
+  script or command. CheckDocument checks a finished Word, Excel, PowerPoint or PDF file and
+  reports findings by page, slide or part (#1291 part 1). Next for #1291: Excel's cell findings
+  and Word's leftover review in the same check, a finding that opens the preview at its place,
+  and ReviewWork's report in that shape; then SendUserFile. Next for the rest of #1197, in order:
+  the final deliverables shown together at the end of a task; opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
   exports, and a Compare documents tool for two versions of a Word, Excel or PowerPoint file.
 

@@ -56,10 +56,7 @@ def _draw(
     pages = _built_pages(file_path)
     if pages is None:
         pdf_path = out_dir / f"{file_path.stem}.pdf"
-        program = _office_com.convert(file_path, pdf_path, "pdf", OFFICE_TIMEOUT) or (
-            state_dir
-            and convert_with_libreoffice(state_dir, file_path, pdf_path, "pdf", OFFICE_TIMEOUT)
-        )
+        program = lay_out_as_pdf(file_path, pdf_path, state_dir)
         if not program:
             return None
         if check is not None:
@@ -79,6 +76,19 @@ def _draw(
         render_page(built_slide_svg(file_path, number - 1), page.parent, target)
         files.append(target)
     return files
+
+
+def lay_out_as_pdf(file_path: Path, pdf_path: Path, state_dir: Path | None) -> str | None:
+    """Write `pdf_path` as the installed office program lays out `file_path`, and name the
+    program; None when there is none. Raises one of `_DRAW_ERRORS` on a failure."""
+    return (
+        _office_com.convert(file_path, pdf_path, "pdf", OFFICE_TIMEOUT)
+        or (
+            state_dir
+            and convert_with_libreoffice(state_dir, file_path, pdf_path, "pdf", OFFICE_TIMEOUT)
+        )
+        or None
+    )
 
 
 def _built_pages(file_path: Path) -> list[Path] | None:

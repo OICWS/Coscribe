@@ -64,7 +64,6 @@ TOOL_TITLES: dict[str, str] = {
     "WritePresentation": "WritePresentation",
     "BuildPresentation": "BuildPresentation",
     "PreviewSlides": "PreviewSlides",
-    "CheckPresentation": "CheckPresentation",
     "ReadPresentationDesign": "ReadPresentationDesign",
     "ReadThemeColors": "ReadThemeColors",
     "EditThemeColors": "EditThemeColors",
@@ -106,6 +105,7 @@ TOOL_TITLES: dict[str, str] = {
     # Looking and checking
     "ViewImage": "ViewImage",
     "ViewPage": "ViewPage",
+    "CheckDocument": "CheckDocument",
     "ReviewWork": "ReviewWork",
     # Web and images
     "WebSearch": "WebSearch",
@@ -228,7 +228,7 @@ RENAMED: dict[str, str] = {
     "write_pptx": "WritePresentation",
     "build_pptx_from_pages": "BuildPresentation",
     "render_pptx_preview": "PreviewSlides",
-    "check_pptx_delivery": "CheckPresentation",
+    "check_pptx_delivery": "CheckDocument",
     "read_pptx_design": "ReadPresentationDesign",
     "read_pptx_theme_colors": "ReadThemeColors",
     "edit_pptx_theme_colors": "EditThemeColors",
@@ -285,6 +285,8 @@ RENAMED: dict[str, str] = {
     # TaskStop does what each of these did; a stored name still has to reach it.
     "StopAgent": "TaskStop",
     "StopBackgroundTask": "TaskStop",
+    # CheckDocument checks a deck as CheckPresentation did, and every other office file.
+    "CheckPresentation": "CheckDocument",
     # Folded into Read (#1207 step 5).
     "ReadDocument": "Read",
     "ReadSpreadsheet": "Read",

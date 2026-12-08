@@ -13,7 +13,7 @@ from coscribe.tools.convert import build_convert_tools
 
 
 def _convert(root: Path):  # type: ignore[no-untyped-def]
-    (tool,) = build_convert_tools(root, state_dir=None)
+    tool, _check = build_convert_tools(root, state_dir=None)
     return tool
 
 
@@ -27,8 +27,10 @@ def _fake_office(monkeypatch: pytest.MonkeyPatch, program: str | None = "Word.Ap
 
 
 def test_the_tool_writes_files_so_it_is_gated() -> None:
-    (tool,) = build_convert_tools(Path("."), state_dir=None)
+    tool, check = build_convert_tools(Path("."), state_dir=None)
     metadata = get_tool_metadata(tool)
+
+    assert check.__name__ == "CheckDocument"
 
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
@@ -126,7 +128,7 @@ def test_without_office_or_wps_the_libreoffice_this_computer_has_converts(
         return "LibreOffice"
 
     monkeypatch.setattr(convert_module, "convert_with_libreoffice", libreoffice)
-    (tool,) = build_convert_tools(tmp_path, state_dir=tmp_path / "state")
+    tool, _check = build_convert_tools(tmp_path, state_dir=tmp_path / "state")
 
     result = tool(path="a.docx", to_format="pdf")
 

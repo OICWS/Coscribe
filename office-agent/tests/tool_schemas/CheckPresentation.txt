@@ -1,6 +1,0 @@
-CheckPresentation
-found through ToolSearch
-READ | documents
-parameters: path:string
-parameter schema: 150 chars, sha256 a0f24c27c7
-description: 1613 chars, sha256 657a45ed15

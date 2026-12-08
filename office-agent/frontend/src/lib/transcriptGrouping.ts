@@ -505,6 +505,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   SignalEvent: (a) => ({ verb: "Signaled", object: str(a, "event_key") ?? "an event" }),
   CheckAgent: () => ({ verb: "Checked on a sub-agent", object: null }),
   ListAgents: () => ({ verb: "Listed sub-agents", object: null }),
+  CheckDocument: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a document" }),
   ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
   Skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
   DraftWorkflow: () => ({ verb: "Drafted a workflow", object: null }),
