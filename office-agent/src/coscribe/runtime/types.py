@@ -64,6 +64,9 @@ class ToolMetadata:
     description: str | None = None
     # Called on its own in a step, the tool's result is the end of the turn: no model call follows.
     ends_turn: bool = False
+    # Text the tool appends to a result that must stay in front of the model for the rest of the
+    # conversation; compaction and the clearing of old results put it back (runtime_lg).
+    standing_note: str | None = None
 
     @property
     def requires_approval(self) -> bool:
@@ -81,6 +84,7 @@ def tool_metadata(
     description: str | None = None,
     ends_turn: bool = False,
     name: str | None = None,
+    standing_note: str | None = None,
 ) -> Callable[..., Any]:
     """Attach a ToolMetadata to a callable, returning it unchanged (for use as a wrapper).
 
@@ -96,6 +100,7 @@ def tool_metadata(
             category=category,
             description=description,
             ends_turn=ends_turn,
+            standing_note=standing_note,
         ),
     )
     return func

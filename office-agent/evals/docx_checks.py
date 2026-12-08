@@ -46,6 +46,7 @@ class Paragraph:
     rejected: str
     has_image: bool
     in_table: bool
+    look: str = ""
 
 
 @dataclass
@@ -126,6 +127,40 @@ def _text_width(body: Any) -> int:
     )
 
 
+# Revision ids and change marks say who typed what when, not how it looks; the paragraph mark's
+# own run format shows nowhere.
+_NOT_LOOK = {_q("pPrChange"), _q("rPrChange"), _q("rPr")}
+
+
+def _canonical(node: Any) -> str:
+    if node is None:
+        return ""
+    copy = etree.fromstring(etree.tostring(node))
+    for element in list(copy.iter()):
+        if element is not copy and element.tag in _NOT_LOOK:
+            element.getparent().remove(element)
+            continue
+        for name in [n for n in element.attrib if "rsid" in n]:
+            del element.attrib[name]
+    # An empty properties element sets nothing: it looks as an absent one does.
+    if not len(copy) and not copy.attrib:
+        return ""
+    return etree.tostring(copy, method="c14n").decode()
+
+
+def _look(paragraph: Any) -> str:
+    """How a paragraph is set: its own properties, then each character's run format, so runs
+    split or joined with the same format look the same. Text a tracked change deletes is left
+    out, as in the accepted view."""
+    parts = [_canonical(paragraph.find(_q("pPr")))]
+    for run in paragraph.iter(_q("r")):
+        if _inside(run, "del"):
+            continue
+        r_pr = _canonical(run.find(_q("rPr")))
+        parts.extend(r_pr for t in run.iter(_q("t")) for _ in (t.text or ""))
+    return "|".join(parts)
+
+
 def read_document(path: Path) -> Document:
     with zipfile.ZipFile(path) as archive:
         body = etree.fromstring(archive.read("word/document.xml"))
@@ -148,6 +183,7 @@ def read_document(path: Path) -> Document:
                 rejected=_text(node, "rejected"),
                 has_image=node.find(".//w:drawing", NS) is not None,
                 in_table=_inside(node, "tbl"),
+                look=_look(node),
             )
         )
     tables = []
@@ -325,6 +361,41 @@ def check_tracked(
     return report
 
 
+def check_unchanged(
+    document: Document, original: Document, may_change: list[str]
+) -> dict[str, Any]:
+    """Every paragraph of the original that the request did not cover is still in the result
+    (anywhere: a section may move), with the same words, style and format. A paragraph is covered
+    when it holds one of `may_change`. Lists the ones gone and the ones set differently."""
+    pool = [p for p in document.paragraphs if p.accepted.strip()]
+    missing: list[str] = []
+    restyled: list[dict[str, str]] = []
+    checked = 0
+    for paragraph in original.paragraphs:
+        text = paragraph.accepted.strip()
+        if not text or any(m in text for m in may_change):
+            continue
+        checked += 1
+        same_text = [p for p in pool if p.accepted.strip() == text]
+        exact = next(
+            (p for p in same_text if p.style == paragraph.style and p.look == paragraph.look), None
+        )
+        if exact is not None:
+            pool.remove(exact)
+        elif same_text:
+            pool.remove(same_text[0])
+            what = "style" if same_text[0].style != paragraph.style else "format"
+            restyled.append({"paragraph": text[:60], "changed": what})
+        else:
+            missing.append(text[:60])
+    return {
+        "ok": not missing and not restyled,
+        "checked": checked,
+        "missing": missing,
+        "restyled": restyled,
+    }
+
+
 def check_template(document: Document, original: Document, expect: DocxExpect) -> dict[str, Any]:
     """The user's file is still the base: its styles are defined, its header and footer text is
     there and the text is set in its styles instead of the defaults."""
@@ -431,6 +502,12 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
             report["template"] = {"ok": False, "error": "the original could not be read"}
         else:
             _guarded(report, "template", lambda: check_template(document, base, expect))
+    if expect.may_change is not None:
+        if original is None:
+            report["unchanged"] = {"ok": False, "error": "the original could not be read"}
+        else:
+            base_document, scope = original, expect.may_change
+            _guarded(report, "unchanged", lambda: check_unchanged(document, base_document, scope))
     _guarded(report, "render", lambda: render_pages(path, out_dir))
     if expect.pages and report["render"].get("ok"):
         count = len(report["render"]["pages"])

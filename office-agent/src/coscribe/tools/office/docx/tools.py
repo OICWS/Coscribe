@@ -630,4 +630,10 @@ def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         """
         return toolkit.read_docx(path=path, view=view) + _SCOPE_NOTE
 
-    return _read(read_docx, "ReadDocument")
+    return tool_metadata(
+        read_docx,
+        name="ReadDocument",
+        risk_category="READ",
+        category="documents",
+        standing_note=_SCOPE_NOTE,
+    )

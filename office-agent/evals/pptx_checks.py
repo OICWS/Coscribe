@@ -169,6 +169,112 @@ def check_template_kept(deck_layouts: set[str], template_layouts: set[str]) -> d
     return {"ok": not missing, "missing_layouts": missing}
 
 
+_A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+# Marks for the editor (a spelling-check flag, "needs re-layout"), not how text looks.
+_NOT_LOOK = ("dirty", "err")
+
+
+def _canonical(node: Any) -> str:
+    """The element as text, where an empty one (no format set) reads as an absent one: a script
+    that only reads `run.font` adds an empty `a:rPr`."""
+    from lxml import etree
+
+    if node is None:
+        return ""
+    copy = etree.fromstring(etree.tostring(node))
+    for name in _NOT_LOOK:
+        copy.attrib.pop(name, None)
+    if not len(copy) and not copy.attrib and not (copy.text or "").strip():
+        return ""
+    return etree.tostring(copy, method="c14n").decode()
+
+
+def _shape_state(element: Any, frames: tuple[str, ...]) -> dict[str, str]:
+    """What a person would see change on one shape: where it sits (its groups' frames
+    included), its words, and how its outline, fill and text are drawn."""
+    sp_pr = next((c for c in element if c.tag.endswith("}spPr")), None)
+    look = ""
+    if sp_pr is not None:
+        look = "".join(_canonical(c) for c in sp_pr if c.tag != f"{_A}xfrm")
+    xfrm = sp_pr.find(f"{_A}xfrm") if sp_pr is not None else None
+    if xfrm is None:
+        xfrm = next(element.iter(f"{_A}xfrm", "{*}xfrm"), None)
+    text_look, text = "", ""
+    tx_body = next((c for c in element if c.tag.endswith("}txBody")), None)
+    # An empty text body is no text: python-pptx adds one to a shape whenever a script so much
+    # as reads its `text_frame`.
+    if tx_body is not None and any(t.text for t in tx_body.iter(f"{_A}t")):
+        text = "\n".join(
+            "".join(t.text or "" for t in p.iter(f"{_A}t")) for p in tx_body.iter(f"{_A}p")
+        )
+        # Runs split or merged with the same format look the same: compare per character.
+        parts = [_canonical(tx_body.find(f"{_A}bodyPr"))]
+        for paragraph in tx_body.iter(f"{_A}p"):
+            p_pr = paragraph.find(f"{_A}pPr")
+            parts.append("P" + _canonical(p_pr))
+            for run in paragraph.iter(f"{_A}r"):
+                r_pr = _canonical(run.find(f"{_A}rPr"))
+                parts.extend(r_pr for _ in (run.findtext(f"{_A}t") or ""))
+        text_look = "|".join(parts)
+    return {
+        "position": "|".join([*frames, _canonical(xfrm)]),
+        "text": text,
+        "format": look + "#" + text_look,
+    }
+
+
+def _deck_shapes(path: Path) -> dict[str, dict[str, str]]:
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    found: dict[str, dict[str, str]] = {}
+
+    def walk(shapes: Any, prefix: str, frames: tuple[str, ...]) -> None:
+        for shape in shapes:
+            key = f"{prefix}{shape.name}"
+            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                group_xfrm = next(shape._element.iter(f"{_A}xfrm"), None)  # noqa: SLF001
+                walk(shape.shapes, key + "/", (*frames, _canonical(group_xfrm)))
+            else:
+                while key in found:  # two shapes of one name on a slide
+                    key += "'"
+                found[key] = _shape_state(shape._element, frames)  # noqa: SLF001
+
+    for number, slide in enumerate(Presentation(str(path)).slides, 1):
+        walk(slide.shapes, f"{number}:", ())
+    return found
+
+
+def check_unchanged(original: Path, result: Path, may_change: list[str]) -> dict[str, Any]:
+    """Every shape of the original deck that the request did not cover comes back as it was:
+    same place, words and look. A shape is covered when its original text or its name holds one
+    of `may_change`. Lists each changed or missing shape and what changed in it."""
+    before, after = _deck_shapes(original), _deck_shapes(result)
+    changed: list[dict[str, Any]] = []
+    missing: list[str] = []
+    checked = 0
+    for key, state in before.items():
+        name = key.split(":", 1)[1]
+        if any(m in state["text"] or m in name for m in may_change):
+            continue
+        checked += 1
+        now = after.get(key)
+        if now is None:
+            missing.append(key)
+            continue
+        what = [part for part in ("position", "text", "format") if state[part] != now[part]]
+        if what:
+            changed.append({"shape": key, "changed": what})
+    return {
+        "ok": not changed and not missing,
+        "checked": checked,
+        "changed": changed,
+        "missing": missing,
+    }
+
+
 def check_editability(path: Path, workspace: Path) -> dict[str, Any]:
     """What coscribe's own tools can do with the deck: every slide must have a title that
     `ReadPresentation` shows and a shape list that `ListShapes` returns."""
@@ -240,6 +346,12 @@ def check_deck(task: Task, path: Path, workspace: Path, out_dir: Path) -> dict[s
         report["template"] = check_template_kept(layout_names(path), layout_names(template))
     if expect.notes:
         report["notes"] = check_notes(path, expect.notes)
+    if expect.original and expect.may_change is not None:
+        original = next(p for p in task.inputs if p.name == expect.original)
+        try:
+            report["unchanged"] = check_unchanged(original, path, expect.may_change)
+        except Exception as exc:  # noqa: BLE001
+            report["unchanged"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     report["editability"] = check_editability(path, workspace)
     report["render"] = render_deck(path, out_dir)
     pdf = out_dir / report["render"]["pdf"] if report["render"].get("pdf") else None
