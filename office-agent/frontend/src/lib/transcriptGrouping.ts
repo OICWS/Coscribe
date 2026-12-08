@@ -435,7 +435,9 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
     glue: ": ",
   }),
   CheckBackgroundTask: () => ({ verb: "Checked a background task", object: null }),
+  TaskStop: () => ({ verb: "Stopped a task", object: null }),
   StopBackgroundTask: () => ({ verb: "Killed a background task", object: null }),
+  StopAgent: () => ({ verb: "Stopped a sub-agent", object: null }),
   wake_on_task: (a) => ({
     verb: "Waiting on a background task",
     object: str(a, "reason") ?? null,
@@ -503,7 +505,6 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   SignalEvent: (a) => ({ verb: "Signaled", object: str(a, "event_key") ?? "an event" }),
   CheckAgent: () => ({ verb: "Checked on a sub-agent", object: null }),
   ListAgents: () => ({ verb: "Listed sub-agents", object: null }),
-  StopAgent: () => ({ verb: "Stopped a sub-agent", object: null }),
   ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
   Skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
   DraftWorkflow: () => ({ verb: "Drafted a workflow", object: null }),

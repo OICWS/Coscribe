@@ -1,0 +1,6 @@
+TaskStop
+found through ToolSearch
+READ | subagent_tasks
+parameters: task_id:string
+parameter schema: 204 chars, sha256 2620c04f89
+description: 261 chars, sha256 0b7cbe00d2

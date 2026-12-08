@@ -454,7 +454,7 @@ def build_delegation_tools(
                 conversation can go on; when it ends, its report or its error
                 comes to you in a message of its own, so don't poll.
                 CheckAgent(task_id) shows how one is getting on and
-                StopAgent(task_id) stops one.
+                TaskStop(task_id) stops one.
         """
         if run_in_background:
             return await _start_in_background(

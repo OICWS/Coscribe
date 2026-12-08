@@ -3,4 +3,4 @@ found through ToolSearch
 EXEC | background_tasks
 parameters: command:string, description:string, timeout_seconds?:number
 parameter schema: 489 chars, sha256 ca6191ead1
-description: 976 chars, sha256 34a436af24
+description: 966 chars, sha256 0c19bf4afe

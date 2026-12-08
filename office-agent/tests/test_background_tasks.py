@@ -15,6 +15,7 @@ from coscribe.tools.bookkeeping.background_tasks import (
     BackgroundTaskStore,
     build_background_task_tools,
 )
+from coscribe.tools.bookkeeping.subagent_tasks import build_subagent_task_tools
 from coscribe.tools.exec import ensure_script_env
 
 
@@ -62,7 +63,11 @@ class BgTools:
 
 def _make_tools(thread_id: str, workspace: Path, state_dir: Path) -> BgTools:
     by_name = {
-        tool.__name__: tool for tool in build_background_task_tools(thread_id, workspace, state_dir)
+        tool.__name__: tool
+        for tool in [
+            *build_background_task_tools(thread_id, workspace, state_dir),
+            *build_subagent_task_tools(thread_id, state_dir),
+        ]
     }
     return BgTools(
         workspace=workspace,
@@ -71,7 +76,7 @@ def _make_tools(thread_id: str, workspace: Path, state_dir: Path) -> BgTools:
         run_background_script=by_name["RunScriptInBackground"],
         check_background_task=by_name["CheckBackgroundTask"],
         list_background_tasks=by_name["ListBackgroundTasks"],
-        kill_background_task=by_name["StopBackgroundTask"],
+        kill_background_task=by_name["TaskStop"],
     )
 
 
@@ -144,11 +149,7 @@ async def test_check_background_task_can_read_partial_output_while_still_running
     started = await tools.run_background_script(
         language="python",
         script=(
-            "import sys, time\n"
-            "print('first')\n"
-            "sys.stdout.flush()\n"
-            "time.sleep(2)\n"
-            "print('second')\n"
+            "import sys, time\nprint('first')\nsys.stdout.flush()\ntime.sleep(2)\nprint('second')\n"
         ),
         description="print, pause, print again",
     )
@@ -307,11 +308,12 @@ def test_check_and_list_background_tasks_are_read_and_ungated(tools: BgTools) ->
     assert get_tool_metadata(tools.list_background_tasks).requires_approval is False
 
 
-def test_kill_background_task_is_write_local_and_gated(tools: BgTools) -> None:
+def test_task_stop_is_read_and_ungated(tools: BgTools) -> None:
+    # It only ends what this conversation started, whose start was approved.
     metadata = get_tool_metadata(tools.kill_background_task)
 
-    assert metadata.risk_category == "WRITE_LOCAL"
-    assert metadata.requires_approval is True
+    assert metadata.risk_category == "READ"
+    assert metadata.requires_approval is False
 
 
 def test_background_task_store_round_trips_through_json() -> None:

@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from coscribe.tools.bookkeeping.background_tasks import build_background_task_tools
+from coscribe.tools.bookkeeping.subagent_tasks import build_subagent_task_tools
 from coscribe.tools.exec import Capabilities, CapabilityOff, isolation
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="uses sh syntax")
@@ -25,9 +26,11 @@ def _tools(tmp_path: Path, thread_id: str = "t1") -> dict[str, Any]:
     state = tmp_path / "state"
     Capabilities(state).set("commands", True)
     Capabilities(state).set("commands_without_sandbox", True)
-    return {
-        tool.__name__: tool for tool in build_background_task_tools(thread_id, workspace, state)
-    }
+    tools = [
+        *build_background_task_tools(thread_id, workspace, state),
+        *build_subagent_task_tools(thread_id, state),
+    ]
+    return {tool.__name__: tool for tool in tools}
 
 
 async def _finished(tools: dict[str, Any], task_id: str, timeout: float = 15.0) -> dict[str, Any]:
@@ -112,7 +115,7 @@ async def test_killing_a_command_stops_what_it_started_too(tmp_path: Path) -> No
     child = int(pid_file.read_text())
     assert _pid_alive(child)
 
-    await tools["StopBackgroundTask"](started["task_id"])
+    await tools["TaskStop"](started["task_id"])
     finished = await _finished(tools, started["task_id"])
     for _ in range(100):
         if not _pid_alive(child):

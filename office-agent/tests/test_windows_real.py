@@ -31,6 +31,7 @@ from coscribe.runtime.hooks import run_hook
 from coscribe.runtime.secrets import SERVICE_NAME, resolve_secret, store_secret
 from coscribe.tools import _office_com
 from coscribe.tools.bookkeeping.background_tasks import build_background_task_tools
+from coscribe.tools.bookkeeping.subagent_tasks import build_subagent_task_tools
 from coscribe.tools.exec import (
     Capabilities,
     bundled_sandbox,
@@ -149,7 +150,11 @@ def _tools(tmp_path: Path, state: Path | None = None) -> dict[str, Any]:
     state = state or tmp_path / "state"
     Capabilities(state).set("commands", True)
     Capabilities(state).set("commands_without_sandbox", True)
-    return {t.__name__: t for t in build_background_task_tools("t1", workspace, state)}
+    tools = [
+        *build_background_task_tools("t1", workspace, state),
+        *build_subagent_task_tools("t1", state),
+    ]
+    return {t.__name__: t for t in tools}
 
 
 @real
@@ -235,7 +240,7 @@ async def test_stopping_a_background_command_ends_its_whole_process_tree(
     assert _alive(grandchild)
     assert tools["CheckBackgroundTask"](started["task_id"])["status"] == "running"
 
-    await tools["StopBackgroundTask"](started["task_id"])
+    await tools["TaskStop"](started["task_id"])
     for _ in range(100):
         if tools["CheckBackgroundTask"](started["task_id"])["status"] != "running":
             break
