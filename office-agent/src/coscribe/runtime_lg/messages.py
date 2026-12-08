@@ -14,7 +14,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from ..tool_titles import current_tool_name
+from ..tool_titles import current_tool_call
 
 # The exact mode_note prefixes session.py's _handle_user_message_locked
 # prepends to every turn's user text before it becomes a checkpointed
@@ -533,12 +533,13 @@ def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
                 if call["id"] not in results_by_id:
                     continue
                 result, is_error = results_by_id[call["id"]]
+                # The UI knows a tool by its current id (decision 0063).
+                tool_name, arguments = current_tool_call(call["name"], dict(call["args"]))
                 entries.append(
                     {
                         "kind": "tool",
-                        # The UI knows a tool by its current id (decision 0063).
-                        "tool_name": current_tool_name(call["name"]),
-                        "arguments": dict(call["args"]),
+                        "tool_name": tool_name,
+                        "arguments": arguments,
                         "result": result,
                         "is_error": is_error,
                     }

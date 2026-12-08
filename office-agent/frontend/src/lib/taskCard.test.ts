@@ -196,9 +196,15 @@ describe("background tasks on the card", () => {
     expect(card(items).bound).toEqual({ "1": ["moved-1"] });
   });
 
-  it("does not bind a sub-agent that was waited on", () => {
-    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Agent", { prompt: "p" }, "the report")];
+  it("does not bind a sub-agent that was waited on, even one that reported a task id", () => {
+    const report = JSON.stringify({ task_id: "seen-1", status: "running" });
+    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Agent", { prompt: "p" }, report)];
     expect(card(items).bound).toEqual({});
+  });
+
+  it("binds a background run whose flag came as text", () => {
+    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Agent", { prompt: "p", run_in_background: "true" }, { task_id: "agent-2" })];
+    expect(card(items).bound).toEqual({ "1": ["agent-2"] });
   });
 
   it("binds nothing before the starter's result is in, or with no item in progress", () => {

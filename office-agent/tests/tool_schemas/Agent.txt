@@ -3,4 +3,4 @@ found through ToolSearch
 READ | subagents
 parameters: description:string, instructions?:string, kind?:string, model?:string, prompt:string, required_write_tool?:string, run_in_background?:boolean, tool_names?:string
 parameter schema: 1920 chars, sha256 7ff4ff5785
-description: 266 chars, sha256 1f412d7531
+description: 325 chars, sha256 7f489688d8

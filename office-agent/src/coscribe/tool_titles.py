@@ -20,6 +20,7 @@ checkpointed conversation, a recorded eval) asks `current_tool_name` first.
 from __future__ import annotations
 
 import re
+from typing import Any
 
 TOOL_TITLES: dict[str, str] = {
     # Files and folders
@@ -386,10 +387,43 @@ def current_tool_name(name: str) -> str:
     return name
 
 
+# What an old id meant beyond its name once its tool was merged into one that takes an argument
+# for it: without these, a call by the old id would run the merged tool's default instead.
+IMPLIED_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "BackgroundAgent": {"run_in_background": True},
+    "spawn_agent_background": {"run_in_background": True},
+}
+
+
+def current_tool_call(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The id and arguments a call made by `name` stands for now (`current_tool_name`, plus
+    what an old id implied)."""
+    implied = IMPLIED_ARGUMENTS.get(name)
+    return current_tool_name(name), {**args, **implied} if implied else args
+
+
 def former_tool_names(name: str) -> list[str]:
     """Every id that now stands for `name`, so a pattern written against an old id still
     matches the tool."""
     return [old for old in RENAMED if old != name and current_tool_name(old) == name]
+
+
+def former_names_of_call(name: str, args: dict[str, Any]) -> list[str]:
+    """The old ids a call to `name` with `args` could have been made by: an id whose implied
+    arguments the call does not carry stood for a narrower tool (a rule against BackgroundAgent
+    is not one against every Agent call)."""
+    return [
+        old
+        for old in former_tool_names(name)
+        if all(
+            _holds(args.get(key), value) for key, value in IMPLIED_ARGUMENTS.get(old, {}).items()
+        )
+    ]
+
+
+def _holds(value: Any, wanted: Any) -> bool:
+    # A tool's bool argument is validated leniently, so "true" runs it as True does.
+    return value == wanted or (wanted is True and str(value).lower() == "true")
 
 
 _SNAKE = re.compile(r"[a-z0-9_]+")

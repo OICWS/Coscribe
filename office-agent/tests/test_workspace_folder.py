@@ -180,6 +180,18 @@ def test_a_folder_rule_naming_a_tool_by_its_old_id_still_holds(
     assert rules.decide("Read", {"path": "docs/a.md"}) is None
 
 
+def test_a_rule_against_background_agent_holds_only_for_background_runs(tmp_path: Path) -> None:
+    rules = WorkspacePermissions({"permissions": {"deny": ["BackgroundAgent"]}}, tmp_path)
+
+    assert rules.decide("Agent", {"prompt": "p", "run_in_background": True}) == (
+        "deny",
+        "BackgroundAgent",
+    )
+    assert rules.decide("Agent", {"prompt": "p", "run_in_background": "true"}) is not None
+    assert rules.decide("Agent", {"prompt": "p"}) is None
+    assert rules.decide("Agent", {"prompt": "p", "run_in_background": False}) is None
+
+
 def test_read_and_edit_rules_cover_their_tools_as_in_claude_code(tmp_path: Path) -> None:
     rules = WorkspacePermissions(
         {

@@ -430,7 +430,8 @@ def build_delegation_tools(
         run_in_background: bool = False,
     ) -> str | dict[str, Any]:
         """Hand a self-contained task to a sub-agent with its own context
-        and wait for its report -- only that report comes back, so its
+        and wait for its report, or run it in the background and go on
+        (run_in_background) -- only that report comes back, so its
         steps don't crowd this conversation. The user watches it, and
         answers its approvals, in the Sub Agents panel.
 

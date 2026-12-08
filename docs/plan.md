@@ -164,7 +164,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   `ConvertFile`, and the 24 browser tools (`OpenPage`, `ReadPage`, `Click`, `Type` and the
   rest), and the web and picture tools (`WebSearch`, `WebFetch`, `HttpRequest`, `ViewPage`,
   `ViewImage` and the rest), and the scripts, background tasks, sub-agents and waits (`RunPython`,
-  `RunNode`, `InstallPackage`, `DelegateToCode`, `Agent`, `BackgroundAgent`, `ReviewWork`,
+  `RunNode`, `InstallPackage`, `DelegateToCode`, `Agent`, `ReviewWork`,
   `Wait`, `WaitUntil` and the rest), and the task, question, memory and conversation tools
   (`TaskCreate`, `AskUserQuestion`, `ExitPlanMode`, `Remember`, `React`, `ListConversations` and
   the rest), and the skill, connector and deferral tools (`Skill`, `ReadSkillFile`, `ToolSearch`,
