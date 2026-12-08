@@ -14,6 +14,8 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
   const [requested, setRequested] = useState<string | null>(at?.sheet ?? null);
   const asked = at?.sheet ? `${at.asked ?? 0}:${at.sheet}` : "";
   const [shownAsked, setShownAsked] = useState(asked);
+  // The cell asked for is selected once; a sheet read again after a turn keeps the person's own.
+  const [focused, setFocused] = useState("");
   if (asked !== shownAsked) {
     setShownAsked(asked);
     if (at?.sheet) setRequested(at.sheet);
@@ -51,7 +53,7 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
     {loading && !loaded && <div className="spreadsheet-status" role="status">Loading workbook…</div>}
     {error && <div className="spreadsheet-status" role="status">{error}</div>}
     {!loading && !error && !loaded?.sheet && <div className="spreadsheet-status">No visible worksheets.</div>}
-    {loaded?.sheet && !error && <SpreadsheetGrid key={loaded.sheet.name} sheet={loaded.sheet} focus={at?.sheet === loaded.sheet.name ? at : undefined} />}
+    {loaded?.sheet && !error && <SpreadsheetGrid key={loaded.sheet.name} sheet={loaded.sheet} focus={at?.sheet === loaded.sheet.name && asked !== focused ? at : undefined} onFocused={() => setFocused(asked)} />}
     {!!loaded?.sheets.length && (
       <div className="spreadsheet-footer">
         <div className="spreadsheet-tabs" aria-label="Worksheets">

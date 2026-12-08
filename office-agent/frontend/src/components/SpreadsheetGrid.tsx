@@ -142,7 +142,7 @@ function cellPosition(cell: string, rows: Axis, columns: Axis): Position | null 
   return row > 0 && row < rows.sizes.length && column < columns.sizes.length ? { row, column } : null;
 }
 
-export function SpreadsheetGrid({ sheet, focus }: { sheet: Sheet; focus?: FilePlace }) {
+export function SpreadsheetGrid({ sheet, focus, onFocused }: { sheet: Sheet; focus?: FilePlace; onFocused?: () => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0, x: 0, y: 0 });
   const [selection, setSelection] = useState<Position | null>(null);
@@ -172,16 +172,18 @@ export function SpreadsheetGrid({ sheet, focus }: { sheet: Sheet; focus?: FilePl
     };
   }, []);
 
-  // Selects and shows the cell asked for, once per time it is asked.
+  // Selects and shows the cell asked for; the preview stops asking once told it is shown.
   const asked = focus?.cell ? `${focus.cell}:${focus.asked ?? 0}` : "";
   useLayoutEffect(() => {
     const node = scroller.current;
-    const position = asked ? cellPosition(asked.split(":")[0], rows, columns) : null;
-    if (!node || !position) return;
+    if (!node || !asked) return;
+    onFocused?.();
+    const position = cellPosition(asked.split(":")[0], rows, columns);
+    if (!position) return;
     setSelection(position);
     node.scrollTop = reveal(rows, position.row, node.scrollTop, node.clientHeight - HEADER_HEIGHT);
     node.scrollLeft = reveal(columns, position.column, node.scrollLeft, node.clientWidth - HEADER_WIDTH);
-  }, [asked, rows, columns]);
+  }, [asked, rows, columns, onFocused]);
 
   function navigate(event: KeyboardEvent) {
     const directions: Record<string, [number, number]> = {

@@ -437,16 +437,16 @@ function SpeakerNotes({ notes, readOnly, onSave }: { notes: string; readOnly: bo
   );
 }
 
-/** Opens the slide asked for once the deck has it, once per time it is asked: a deck read again
- * after an edit stays on the slide the person moved to. */
+/** Opens the slide asked for once the deck is read, once per time it is asked: a deck read again
+ * after an edit stays on the slide the person moved to. A slide past the end (the deck lost slides
+ * since it was checked) opens the last. */
 function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: number) => void) {
   const asked = at?.slide ? `${at.slide}:${at.asked ?? 0}` : "";
   const opened = useRef("");
   useEffect(() => {
-    const slide = Number(asked.split(":")[0]);
-    if (!asked || opened.current === asked || slide > count) return;
+    if (!asked || !count || opened.current === asked) return;
     opened.current = asked;
-    openSlide(slide - 1);
+    openSlide(Math.min(Number(asked.split(":")[0]), count) - 1);
   }, [asked, count, openSlide]);
 }
 
