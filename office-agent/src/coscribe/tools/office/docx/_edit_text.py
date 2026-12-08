@@ -68,7 +68,7 @@ def _replace_span(paragraph: Any, slots: list[Any], start: int, found: str, new:
         parent.insert(position, _build_run(inserted, formatting))
 
 
-def _apply(paragraphs: list[Any], counted: list[tuple[Any, int]], old: str, new: str) -> None:
+def _apply(counted: list[tuple[Any, int]], old: str, new: str) -> None:
     find, step = _norm(old)[0], len(_norm(new)[0])
     for paragraph, hits in counted:
         cursor = 0
@@ -118,7 +118,7 @@ def _one_edit(paragraphs: list[Any], label: str, edit: Mapping[str, Any]) -> tup
             f"{label} appears {total} times in the document: add surrounding text "
             "from the same paragraph to make it unique, or set replace_all."
         )
-    _apply(paragraphs, counted, old, new)
+    _apply(counted, old, new)
     return total, plain
 
 

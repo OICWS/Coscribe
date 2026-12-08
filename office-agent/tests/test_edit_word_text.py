@@ -99,7 +99,7 @@ def test_an_ambiguous_old_text_is_refused_and_replace_all_changes_every_one(
     path = _report(tmp_path)
     tools = _read_then(tmp_path)
 
-    with pytest.raises(ValueError, match="appears 2 times"):
+    with pytest.raises(ValueError, match="old_text appears 2 times.*or set replace_all"):
         tools["Edit"](path="report.docx", old_text="the north", new_text="the south")
     result = tools["Edit"](
         path="report.docx", old_text="north", new_text="northern region", replace_all=True
@@ -126,9 +126,9 @@ def test_text_across_paragraphs_or_missing_is_refused_by_what_to_do(tmp_path: Pa
     _report(tmp_path)
     tools = _read_then(tmp_path)
 
-    with pytest.raises(ValueError, match="one paragraph"):
+    with pytest.raises(ValueError, match="spans more than one paragraph.*EditDocumentStructure"):
         tools["Edit"](path="report.docx", old_text="Quarterly report\n\nRevenue", new_text="Report")
-    with pytest.raises(ValueError, match="not found"):
+    with pytest.raises(ValueError, match="not found.*without markdown marks"):
         tools["Edit"](path="report.docx", old_text="Profit", new_text="Loss")
 
 
@@ -236,3 +236,48 @@ def test_a_pure_insertion_takes_a_neighbouring_word(
     parts: tuple[str, str, str, str], widened: tuple[str, str, str, str]
 ) -> None:
     assert _widen_insertion(*parts) == widened
+
+
+def test_a_plain_match_has_no_note_and_literal_marks_are_text(tmp_path: Path) -> None:
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("The price is **not** final.")
+    document.add_paragraph("one cat, two cat, three cat")
+    document.save(str(tmp_path / "report.docx"))
+    tools = _read_then(tmp_path)
+
+    result = tools["Edit"](path="report.docx", old_text="**not** final", new_text="not final")
+    tools["Edit"](path="report.docx", old_text="cat", new_text="dog", replace_all=True)
+
+    assert "note" not in result
+    paragraphs = _paragraphs(tmp_path / "report.docx")
+    assert paragraphs[0].text == "The price is not final."
+    assert paragraphs[1].text == "one dog, two dog, three dog"
+
+
+@pytest.mark.parametrize(
+    ("edits", "message"),
+    [
+        ([], "edits needs at least one {old_text, new_text} edit."),
+        ([{"old_text": "  ", "new_text": "x"}], "old_text is empty."),
+        (
+            [{"old_text": "Quarterly", "new_text": "Annual"}, {"old_text": "Revenue"}],
+            'edit 1\'s new_text is missing (to delete the text, pass "").',
+        ),
+        (
+            [{"old_text": "Quarterly", "new_text": "Quarterly"}],
+            "old_text and its new_text are identical -- nothing to change.",
+        ),
+    ],
+)
+def test_a_malformed_edit_is_refused_by_name(
+    tmp_path: Path, edits: list[dict[str, str]], message: str
+) -> None:
+    _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    with pytest.raises(ValueError) as refused:
+        tools["MultiEdit"](path="report.docx", edits=edits)
+
+    assert str(refused.value) == message
