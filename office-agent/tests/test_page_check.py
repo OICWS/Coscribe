@@ -102,6 +102,29 @@ def test_a_header_footer_and_page_number_on_every_page_are_not_body(tmp_path: Pa
     ]
 
 
+def test_a_body_line_like_every_page_s_first_is_body_and_a_letterhead_is_not(
+    tmp_path: Path,
+) -> None:
+    # Every page starts at the top margin with a line that differs from the others only in its
+    # number, as a numbered list or a table of figures does; the last page holds one of them.
+    def lines(first: int, count: int) -> list[tuple[float, float, str]]:
+        return [(72, 770 - 14 * n, f"Line {first + n} of the report.") for n in range(count)]
+
+    pdf = _pdf(tmp_path / "list.pdf", [lines(101, 50), lines(151, 50), lines(201, 1)])
+
+    assert page_problems(pdf)["problems"] == [
+        "page 3, the last, holds only a line or two: fit it on the page before"
+    ]
+
+    # A letterhead of three close lines, apart from the body, is still a header block.
+    letterhead = [(72, 815, "ACME Ltd"), (72, 803, "1 Long Street"), (72, 791, "Springfield")]
+    pdf = _pdf(
+        tmp_path / "letterhead.pdf", [[*letterhead, *_FULL], letterhead, [*letterhead, *_FULL]]
+    )
+
+    assert page_problems(pdf)["problems"] == ["empty page: 2"]
+
+
 def test_a_short_last_page_after_a_half_empty_one_was_meant(tmp_path: Path) -> None:
     pdf = _pdf(tmp_path / "letter.pdf", [_HALF, [(72, 730, "Sincerely, Name")]])
 
