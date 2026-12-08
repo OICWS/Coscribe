@@ -43,7 +43,23 @@ _COMMENTS_EX = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
     "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
 )
-_OTHER_CHANGES = ("moveFrom", "moveTo", "rPrChange", "pPrChange", "sectPrChange", "tblPrChange")
+# Every other revision WordprocessingML marks: moves, and changes to formatting, tables and lists.
+_OTHER_CHANGES = (
+    "moveFrom",
+    "moveTo",
+    "rPrChange",
+    "pPrChange",
+    "sectPrChange",
+    "tblPrChange",
+    "tblPrExChange",
+    "tblGridChange",
+    "trPrChange",
+    "tcPrChange",
+    "cellIns",
+    "cellDel",
+    "cellMerge",
+    "numberingChange",
+)
 _COMMENT_MARKS = {f"{W}commentRangeStart", f"{W}commentRangeEnd"}
 _TEXT_CAP = 400
 

@@ -131,3 +131,6 @@ Each call returns:
 
 Fix what they name in one more call. After two rounds, stop and say what is left. If a number
 has no clear source, say where it came from.
+
+A workbook written another way (a script, or one the person gave you) gets the same checks on every
+sheet from `CheckDocument`, which computes the formulas on a copy and leaves the file as it is.

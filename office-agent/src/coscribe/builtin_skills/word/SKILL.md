@@ -30,7 +30,8 @@ is not worth a script: write the document once, look at the rendered `preview_pa
 tools can fix, and tell the person what could not be done. Every Word write (accepting or rejecting
 tracked changes and review edits too) returns `page_check`: what the office program's layout showed (an empty page, a table past the paper's edge, a last page of a line
 or two): fix those and write again; when it says "not checked", say so rather than call the layout
-fine. Do not convert the file to PDF and read
+fine. Before handing over a finished file, `CheckDocument` also names tracked changes and
+open comments still in it. Do not convert the file to PDF and read
 it page by page again and again, and do not patch the .docx with a script to polish it.
 
 ## Changing an existing document's structure
