@@ -329,6 +329,27 @@ def test_tracked_changes_in_a_footer_count_too(tmp_path: Path) -> None:
     assert changes["evidence"] == "1 in footer1"
 
 
+@pytest.mark.usefixtures("no_office")
+def test_a_tracked_table_grid_change_counts(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.oxml import parse_xml
+
+    document = Document()
+    grid = document.add_table(rows=1, cols=2)._tbl.tblGrid
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    grid.append(
+        parse_xml(
+            f'<w:tblGridChange xmlns:w="{w}" w:id="7"><w:tblGrid>'
+            '<w:gridCol w:w="4000"/></w:tblGrid></w:tblGridChange>'
+        )
+    )
+    document.save(str(tmp_path / "table.docx"))
+
+    (changes,) = _check(tmp_path, "table.docx")["findings"]
+
+    assert changes["problem"] == "1 tracked changes are still in the document"
+
+
 def test_many_findings_are_counted_past_the_listed_ones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
