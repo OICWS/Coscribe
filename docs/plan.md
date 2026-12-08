@@ -556,6 +556,13 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Later (wanted, not scheduled)
 
+- Projects, where a sub-agent runs as a thread of its own. Today a `SubAgentTask` carries its
+  parent's `thread_id`, its transcript lives only in memory (a restart loses it), and TaskStop and
+  CheckAgent find a run among the parent conversation's own (`tools/bookkeeping/subagent_tasks.py`).
+  A thread per sub-agent needs the record to name the child's thread, the transcript kept with that
+  thread, and TaskStop and CheckAgent to find a run by the thread that started it; the tools'
+  arguments stay as they are.
+
 - A tool that saves the browser page the model looks at as a picture file, so a screenshot it
   takes shows in the conversation and as a picture notice above the message box
   (`docs/log/2026-11-11-notice-kinds.md`). Today pictures there are only files it wrote.
