@@ -3,12 +3,19 @@ which a reader sees in the margin and the file's author rarely means to send."""
 
 from __future__ import annotations
 
+import re
+import zipfile
 from pathlib import Path
 from typing import Any
 
-from ._review import read_review
+from lxml import etree
+
+from ._review import _OTHER_CHANGES, W, read_review
 
 _EXAMPLES = 3
+# The parts besides the body that hold text a reader sees, and so can hold tracked changes.
+_STORIES = re.compile(r"word/(header\d*|footer\d*|footnotes|endnotes)\.xml")
+_CHANGE_TAGS = tuple(f"{W}{name}" for name in ("ins", "del", *_OTHER_CHANGES))
 
 
 def review_findings(path: Path) -> list[dict[str, Any]]:
@@ -16,13 +23,14 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
     review = read_review(path.read_bytes())
     findings = []
     changes = review["changes"]
-    count = len(changes) + review["other_changes"]
+    elsewhere = _changes_outside_the_body(path)
+    count = len(changes) + review["other_changes"] + sum(elsewhere.values())
     if count:
         examples = [
             f"{'inserted' if c['kind'] == 'insert' else 'deleted'} {c['text']!r}"
             + (f" under {c['under']!r}" if c["under"] else "")
             for c in changes[:_EXAMPLES]
-        ]
+        ] + [f"{n} in {part}" for part, n in elsewhere.items()]
         findings.append(
             {
                 "severity": "warning",
@@ -48,3 +56,18 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
             }
         )
     return findings
+
+
+def _changes_outside_the_body(path: Path) -> dict[str, int]:
+    """Tracked changes by part, for each header, footer and note part that has any."""
+    found = {}
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            story = _STORIES.fullmatch(name)
+            if story is None:
+                continue
+            root = etree.fromstring(archive.read(name))
+            count = sum(1 for _ in root.iter(*_CHANGE_TAGS))
+            if count:
+                found[story.group(1)] = count
+    return found

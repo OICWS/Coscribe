@@ -306,6 +306,29 @@ def test_tracked_changes_and_open_comments_left_in_a_word_file(tmp_path: Path) -
     assert comments["evidence"].endswith(": 'Final price?'")
 
 
+@pytest.mark.usefixtures("no_office")
+def test_tracked_changes_in_a_footer_count_too(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.oxml import parse_xml
+
+    document = Document()
+    document.add_paragraph("A clean body.")
+    footer = document.sections[0].footer.paragraphs[0]
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    footer._p.append(
+        parse_xml(
+            f'<w:del xmlns:w="{w}" w:id="1" w:author="Ana" w:date="2026-12-01T00:00:00Z">'
+            "<w:r><w:delText>Draft</w:delText></w:r></w:del>"
+        )
+    )
+    document.save(str(tmp_path / "clean.docx"))
+
+    (changes,) = _check(tmp_path, "clean.docx")["findings"]
+
+    assert changes["problem"] == "1 tracked changes are still in the document"
+    assert changes["evidence"] == "1 in footer1"
+
+
 def test_many_findings_are_counted_past_the_listed_ones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
