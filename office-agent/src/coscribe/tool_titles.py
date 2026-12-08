@@ -282,7 +282,7 @@ RENAMED: dict[str, str] = {
     "ListIcons": "ListSlideOptions",
     "ListTransitions": "ListSlideOptions",
     "ListAnimations": "ListSlideOptions",
-    # Merged into TaskStop (#1207 step 6).
+    # TaskStop does what each of these did; a stored name still has to reach it.
     "StopAgent": "TaskStop",
     "StopBackgroundTask": "TaskStop",
     # Folded into Read (#1207 step 5).

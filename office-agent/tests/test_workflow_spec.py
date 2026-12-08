@@ -703,6 +703,13 @@ def test_an_agent_step_is_checked_when_saved(step: dict[str, Any], message: str)
         parse_workflow({"version": 2, "steps": [_agent(**step)]})
 
 
+def test_two_old_ids_of_one_merged_tool_load_as_one_entry() -> None:
+    workflow = parse_workflow(
+        {"version": 2, "steps": [_agent(tools=["StopAgent", "StopBackgroundTask", "Read"])]}
+    )
+    assert workflow.steps[0].tools == ["TaskStop", "Read"]  # type: ignore[union-attr]
+
+
 def test_an_agent_steps_result_is_its_report_unless_it_names_fields() -> None:
     def later(ref: str) -> dict[str, Any]:
         return {"id": "use", "kind": "llm", "title": "Use", "prompt": "{{" + ref + "}}",

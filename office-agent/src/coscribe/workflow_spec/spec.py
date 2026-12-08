@@ -459,11 +459,23 @@ class AgentStep(_Recovers):
 
     _check_save_as = field_validator("save_as")(lambda v: v if v is None else _identifier(v))
 
-    _current_tools = field_validator("tools")(lambda v: [current_tool_name(t) for t in v])
+    _current_tools = field_validator("tools")(lambda v: _current_tool_names(v))
     _check_tools = model_validator(mode="after")(lambda step: _agent_is_consistent(step))
 
     def result_fields(self) -> set[str]:
         return {f.name for f in self.fields} or {AGENT_REPORT_FIELD}
+
+
+def _current_tool_names(names: list[str]) -> list[str]:
+    """`names` under current ids. Two different old ids of one merged tool become one entry;
+    a name listed twice stays twice, for the check that each tool is listed once."""
+    first: dict[str, str] = {}
+    current = []
+    for name in names:
+        now = current_tool_name(name)
+        if first.setdefault(now, name) == name:
+            current.append(now)
+    return current
 
 
 # A task runs another, which may run another: at most this many calls deep (decision 0035).
