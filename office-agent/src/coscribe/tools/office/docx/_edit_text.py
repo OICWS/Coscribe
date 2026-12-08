@@ -33,13 +33,8 @@ def _paragraphs(document_element: Any) -> list[Any]:
     return [p for p in document_element.iter(f"{W}p") if p not in toc]
 
 
-def _starts(normalized: str, find: str, start: int = 0) -> list[int]:
-    found: list[int] = []
-    at = normalized.find(find, start)
-    while at != -1:
-        found.append(at)
-        at = normalized.find(find, at + len(find))
-    return found
+def _starts(normalized: str, find: str) -> list[int]:
+    return [match.start() for match in re.finditer(re.escape(find), normalized)]
 
 
 def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
