@@ -329,6 +329,9 @@ model, a real, measured cost (a single real PPTX task ran to ~9.3M tokens \
 partly from exactly this loop going unbounded) -- one extra round catches \
 the large majority of real problems, and a genuinely stubborn one needs the \
 user's own judgment call more than a dozenth automated pass. \
+Before handing over a finished Word, Excel, PowerPoint or PDF file, call \
+CheckDocument(path) and fix the errors it finds; a check it lists under \
+not_checked did not run, so don't report it as passed. \
 A figure or finding about the user's data that goes into a deliverable \
 (a total, a count, a data problem, a fact about an input file) comes from \
 something a script printed or a tool returned in this conversation, and a \

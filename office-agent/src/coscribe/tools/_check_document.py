@@ -1,0 +1,163 @@
+"""CheckDocument: one read-only check of a finished Word, Excel, PowerPoint or PDF file before it
+is handed over. Every check reports in one shape (severity, where, problem, evidence, fix), so the
+model can fix each finding and the person can open the file at the place it names. A check that
+could not run is listed with its reason, never counted as passed."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import zipfile
+from collections import Counter
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from ..runtime import tool_metadata
+from ._file_locks import locked_by_path
+from ._page_check import page_findings
+from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
+from ._workspace import WorkspaceScope
+from .office.pptx import deck_findings
+
+_DECKS = {".pptx", ".pptm"}
+_PACKAGES = {".docx", ".docm", ".xlsx", ".xlsm"} | _DECKS
+# A deck checked slide by slide can name many problems; past this the rest are counted.
+_LISTED = 40
+
+
+class _Checker:
+    def __init__(
+        self, root: str | Path, state_dir: str | Path | None, extra_readable: Sequence[str | Path]
+    ) -> None:
+        self._scope = WorkspaceScope(root, extra_readable=extra_readable)
+        self._state_dir = Path(state_dir) if state_dir is not None else None
+
+    @locked_by_path
+    def check(self, path: str) -> dict[str, Any]:
+        file_path = self._scope.resolve(path)
+        if not file_path.is_file():
+            raise ValueError(f"No such file: {path}")
+        suffix = file_path.suffix.lower()
+        if suffix not in _PACKAGES | {".pdf"}:
+            raise ValueError(
+                f"CheckDocument checks Word, Excel, PowerPoint and PDF files, not {path}."
+            )
+        report = _Report()
+        if suffix == ".pdf":
+            report.run("layout", lambda: page_findings(file_path))
+        elif not report.run("package", lambda: _package_findings(file_path)) or report.broken:
+            report.not_checked["the rest"] = "the file is not a whole Office file"
+        elif suffix in _DECKS:
+            report.run("slides", lambda: deck_findings(file_path))
+        else:
+            report.run("layout", lambda: self._layout(file_path))
+        return {"path": self._scope.relative(file_path), **report.result()}
+
+    def _layout(self, file_path: Path) -> list[dict[str, Any]] | str:
+        out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
+        try:
+            pdf_path = out_dir / f"{file_path.stem}.pdf"
+            if not lay_out_as_pdf(file_path, pdf_path, self._state_dir):
+                return NO_OFFICE_PROGRAM
+            return page_findings(pdf_path)
+        finally:
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+
+class _Report:
+    def __init__(self) -> None:
+        self.checked: list[str] = []
+        self.not_checked: dict[str, str] = {}
+        self.findings: list[dict[str, Any]] = []
+
+    @property
+    def broken(self) -> bool:
+        return any(finding["severity"] == "error" for finding in self.findings)
+
+    def run(self, name: str, check: Callable[[], list[dict[str, Any]] | str]) -> bool:
+        """A check returns its findings, or why it could not run."""
+        try:
+            found = check()
+        # A file the reader cannot open is a finding about the file, not a failure of the tool.
+        except Exception as exc:
+            found = f"it could not be read ({type(exc).__name__}: {exc})"
+        if isinstance(found, str):
+            self.not_checked[name] = found
+            return False
+        self.checked.append(name)
+        self.findings += found
+        return True
+
+    def result(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "checked": self.checked,
+            "not_checked": self.not_checked,
+            "findings": self.findings[:_LISTED],
+        }
+        if len(self.findings) > _LISTED:
+            result["findings_not_listed"] = len(self.findings) - _LISTED
+        return result
+
+
+def _package_findings(file_path: Path) -> list[dict[str, Any]]:
+    try:
+        with zipfile.ZipFile(file_path) as archive:
+            names = Counter(info.filename for info in archive.infolist() if not info.is_dir())
+            corrupt = archive.testzip()
+    except zipfile.BadZipFile:
+        return [_broken("the file is not an Office file (not a ZIP package)", "")]
+    findings = []
+    if corrupt:
+        findings.append(_broken("a part of the file is damaged", corrupt))
+    duplicates = sorted(name for name, count in names.items() if count > 1)
+    if duplicates:
+        findings.append(_broken("parts of the file appear twice", ", ".join(duplicates)))
+    return findings
+
+
+def _broken(problem: str, evidence: str) -> dict[str, Any]:
+    finding = {
+        "severity": "error",
+        "where": {"part": evidence or "package"},
+        "problem": problem,
+        "fix": "write the file again from its source; an office program may refuse to open it",
+    }
+    if evidence:
+        finding["evidence"] = evidence
+    return finding
+
+
+def build_check_document_tools(
+    root: str | Path,
+    *,
+    state_dir: str | Path | None = None,
+    extra_readable: Sequence[str | Path] = (),
+) -> list[Callable[..., Any]]:
+    checker = _Checker(root, state_dir, extra_readable)
+
+    def check_document(path: str) -> dict[str, Any]:
+        """Check a finished Word, Excel, PowerPoint or PDF file before handing it over, and get
+        what a reader would see wrong, by location. Read-only.
+
+        Checks the file's package (a damaged or doubled part); a Word or Excel file's pages as the
+        office program lays them out (an empty page, text past the paper, a last page of a line or
+        two), which needs Microsoft Office, WPS or LibreOffice; a deck slide by slide (text off the
+        slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
+        slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages.
+
+        Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
+        why: never read it as a pass), and `findings`, each with `severity` (`error`: fix it;
+        `warning`: judge it), `where` (`page`, `slide` or `part`), `problem`, and `evidence` and
+        `fix` where the check knows them. Fix the errors, then check again.
+
+        Args:
+            path: the file, relative to the workspace root
+        """
+        return checker.check(path=path)
+
+    return [
+        tool_metadata(
+            check_document, name="CheckDocument", risk_category="READ", category="documents"
+        )
+    ]

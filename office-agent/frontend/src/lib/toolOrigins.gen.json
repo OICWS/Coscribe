@@ -21,7 +21,7 @@
   "CancelWakeUp": "cancel_wake",
   "CheckAgent": "check_subagent_task",
   "CheckBackgroundTask": "check_background_task",
-  "CheckPresentation": "check_pptx_delivery",
+  "CheckDocument": "check_pptx_delivery",
   "Click": "browser_click",
   "ClickAt": "browser_click_at",
   "ConvertFile": "convert_office_file",

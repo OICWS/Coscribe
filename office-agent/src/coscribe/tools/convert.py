@@ -17,6 +17,7 @@ from typing import Any
 
 from ..runtime import tool_metadata
 from . import _office_com
+from ._check_document import build_check_document_tools
 from ._workspace import WorkspaceScope
 from .libreoffice import convert_with_libreoffice
 
@@ -133,7 +134,8 @@ def build_convert_tools(
     extra_writable: Sequence[str | Path] = (),
     state_dir: str | Path | None,
 ) -> list[Callable[..., Any]]:
-    """`state_dir` is where coscribe keeps its own LibreOffice, used when no office program
+    """ConvertFile, and CheckDocument, which lays a file out with the same office programs.
+    `state_dir` is where coscribe keeps its own LibreOffice, used when no office program
     converts over COM; None only where LibreOffice is not to be used."""
     toolkit = ConvertToolkit(
         root, extra_readable=extra_readable, extra_writable=extra_writable, state_dir=state_dir
@@ -164,4 +166,5 @@ def build_convert_tools(
             risk_category="WRITE_LOCAL",
             category="documents",
         ),
+        *build_check_document_tools(root, state_dir=state_dir, extra_readable=extra_readable),
     ]

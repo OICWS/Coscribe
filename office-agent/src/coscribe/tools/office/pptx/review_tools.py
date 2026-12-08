@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 
 from ..._file_locks import locked_by_path
 from ..._ooxml_validate import assert_ooxml_valid
-from . import toolkit_helpers as th
 from .qa import (
     preview_deck,
 )
@@ -25,106 +24,6 @@ if TYPE_CHECKING:
 
 
 class ReviewToolsMixin(ToolkitBase):
-    @locked_by_path
-    def check_pptx_delivery(self, path: str) -> dict[str, object]:
-        import zipfile
-        from collections import Counter
-
-        file_path = self._check_readable(path)
-
-        with zipfile.ZipFile(file_path) as archive:
-            infos = [info for info in archive.infolist() if not info.is_dir()]
-            name_counts = Counter(info.filename for info in infos)
-            duplicate_parts = sorted(name for name, count in name_counts.items() if count > 1)
-            try:
-                corrupt_member = archive.testzip()
-            except (NotImplementedError, RuntimeError) as exc:
-                corrupt_member = f"<unreadable: {exc}>"
-            media_infos = [info for info in infos if info.filename.startswith("ppt/media/")]
-            media_total_bytes = sum(info.file_size for info in media_infos)
-            media_largest = [
-                {"part": info.filename, "bytes": info.file_size}
-                for info in sorted(media_infos, key=lambda info: info.file_size, reverse=True)[:5]
-            ]
-
-        try:
-            pptx_report = th.analyze_pptx_delivery(file_path)
-        except Exception as exc:
-            # A file broken enough that python-pptx itself can't fully
-            # load/walk it (corrupt beyond just a duplicate/oversized
-            # part -- python-pptx parses slide parts lazily, so this can
-            # surface anywhere in th.analyze_pptx_delivery, not only at
-            # Presentation() construction) must still return whatever
-            # the raw-zip pass above already found, rather than crashing
-            # this read-only audit outright -- hit for real against a
-            # deliberately-corrupted test fixture, not a hypothetical.
-            advisories: list[str] = []
-            if corrupt_member:
-                advisories.append(f"ZIP integrity failed at {corrupt_member!r}.")
-            if duplicate_parts:
-                advisories.append(f"Duplicate package parts: {', '.join(duplicate_parts)}.")
-            advisories.append(
-                f"Could not fully analyze this file as a presentation "
-                f"({type(exc).__name__}: {exc}) -- only the raw package-level checks "
-                "below could run."
-            )
-            return {
-                "path": self._scope.relative(file_path),
-                "zip_integrity": "corrupt" if corrupt_member else "ok",
-                "corrupt_member": corrupt_member,
-                "duplicate_parts": duplicate_parts,
-                "slide_count": None,
-                "hidden_slides": None,
-                "fonts": None,
-                "media": {
-                    "count": len(media_infos),
-                    "total_bytes": media_total_bytes,
-                    "largest": media_largest,
-                },
-                "motion": None,
-                "advisories": advisories,
-            }
-
-        advisories = []
-        if corrupt_member:
-            advisories.append(f"ZIP integrity failed at {corrupt_member!r}.")
-        if duplicate_parts:
-            advisories.append(f"Duplicate package parts: {', '.join(duplicate_parts)}.")
-        if pptx_report["hidden_slides"]:
-            advisories.append(
-                f"{len(pptx_report['hidden_slides'])} hidden slide(s) won't show "
-                f"during a normal slideshow: {pptx_report['hidden_slides']}."
-            )
-        if pptx_report["unsafe_fonts"]:
-            advisories.append(
-                f"Font(s) not on the common cross-platform-safe list: "
-                f"{', '.join(pptx_report['unsafe_fonts'])} -- may substitute or render "
-                "differently on a machine that doesn't have them installed."
-            )
-        if media_total_bytes > th.DELIVERY_MEDIA_ADVISORY_BYTES:
-            advisories.append(
-                f"Embedded media totals {media_total_bytes / 1_000_000:.1f}MB across "
-                f"{len(media_infos)} file(s) -- consider compressing images before "
-                "sending, especially by email."
-            )
-
-        return {
-            "path": self._scope.relative(file_path),
-            "zip_integrity": "corrupt" if corrupt_member else "ok",
-            "corrupt_member": corrupt_member,
-            "duplicate_parts": duplicate_parts,
-            "slide_count": pptx_report["slide_count"],
-            "hidden_slides": pptx_report["hidden_slides"],
-            "fonts": {"used": pptx_report["fonts_used"], "unsafe": pptx_report["unsafe_fonts"]},
-            "media": {
-                "count": len(media_infos),
-                "total_bytes": media_total_bytes,
-                "largest": media_largest,
-            },
-            "motion": pptx_report["motion"],
-            "advisories": advisories,
-        }
-
     @locked_by_path
     def read_pptx_theme_colors(self, path: str) -> dict[str, object]:
         from lxml import etree

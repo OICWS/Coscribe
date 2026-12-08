@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..._presentation_record import copy_deck, deck_files, move_deck
+from .check import deck_findings
 from .engine.build import DeckChangedError
 from .engine.design_system import design_system
 from .engine.instructions import NEW_DECK_INSTRUCTIONS
@@ -49,6 +50,7 @@ __all__ = [
     "build_legacy_presentation_tools",
     "build_presentation_tools",
     "deck_basic_fonts",
+    "deck_findings",
     "deck_edits_since_coscribe",
     "deck_history",
     "deck_html",

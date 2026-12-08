@@ -121,44 +121,6 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         """
         return toolkit.render_pptx_preview(path=path, max_slides=max_slides)
 
-    def check_pptx_delivery(path: str) -> dict[str, object]:
-        """Read-only audit of a finished .pptx before sending it --
-        package integrity, font portability, media footprint, hidden
-        slides, and a motion summary. Doesn't render or open the file
-        visually (pair with PreviewSlides/ReviewWork for that);
-        this is about problems that only show up in the file's own
-        structure.
-
-        `zip_integrity`: `"ok"` or `"corrupt"` (with `corrupt_member`
-        naming which internal part, if any, failed a raw ZIP CRC check --
-        a genuinely broken file, not a cosmetic issue).
-        `duplicate_parts`: internal part names that appear more than
-        once in the archive (should never happen in a file this project
-        's own tools produced; a real defect if it does).
-        `slide_count`/`hidden_slides`: 1-based slide numbers marked
-        hidden (won't show during a normal slideshow -- easy to leave
-        behind by accident after duplicating/reordering slides).
-        `fonts.used`/`fonts.unsafe`: every font name actually referenced
-        (theme major/minor fonts plus any per-run override), and the
-        subset not on a curated list of fonts that ship pre-installed on
-        real Windows/Mac machines -- an unsafe font may silently
-        substitute (changing line breaks/sizing) on a machine that
-        doesn't have it.
-        `media`: total embedded media size/count and the 5 largest files
-        by byte size -- a quick way to see what's bloating the file
-        before emailing it.
-        `motion`: which 1-based slide numbers have a transition, a real
-        object animation, or an AddAudio-style audio track --
-        useful to sanity-check a complex deck's own motion actually
-        landed where expected.
-        `advisories`: human-readable summary strings for anything above
-        worth flagging; empty if nothing stood out.
-
-        Args:
-            path: file to inspect, relative to the workspace root
-        """
-        return toolkit.check_pptx_delivery(path=path)
-
     def read_pptx_theme_colors(path: str) -> dict[str, object]:
         """Read an existing .pptx file's real master theme color palette
         (its `<a:clrScheme>`) -- the same colors PowerPoint's own Design
@@ -215,7 +177,6 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
     return {
         "ReadPresentation": _read_presentation_tool(toolkit),
         "PreviewSlides": render_pptx_preview,
-        "CheckPresentation": check_pptx_delivery,
         "ReadThemeColors": read_pptx_theme_colors,
         "EditThemeColors": edit_pptx_theme_colors,
     }

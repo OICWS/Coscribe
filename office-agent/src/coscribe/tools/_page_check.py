@@ -42,6 +42,51 @@ class _Page:
 def page_problems(pdf_path: Path) -> dict[str, Any]:
     """`{"pages": n, "problems": [...]}` for the PDF of a document; empty problems when its pages
     look right. Raises what PDFium raises for a file it cannot open."""
+    pages, found = _found(pdf_path)
+    problems = []
+    if found["empty"]:
+        problems.append(f"empty page: {_listed(found['empty'])}")
+    if found["past_edge"]:
+        problems.append(
+            "text runs past the paper's edge (a table or line too wide): "
+            f"page {_listed(found['past_edge'])}"
+        )
+    if found["spill"]:
+        problems.append(
+            f"page {pages}, the last, holds only a line or two: fit it on the page before"
+        )
+    return {"pages": pages, "problems": problems}
+
+
+def page_findings(pdf_path: Path) -> list[dict[str, Any]]:
+    """The same check as `page_problems`, one finding per page in CheckDocument's shape. Raises
+    what PDFium raises for a file it cannot open."""
+    pages, found = _found(pdf_path)
+    findings = [
+        _finding(
+            int(n), "the page is empty", "delete the empty paragraphs or page break that make it"
+        )
+        for n in found["empty"]
+    ] + [
+        _finding(
+            int(n),
+            "text runs past the paper's edge",
+            "narrow the table or picture, or wrap the long line, to fit inside the margins",
+        )
+        for n in found["past_edge"]
+    ]
+    if found["spill"]:
+        findings.append(
+            _finding(pages, "the last page holds only a line or two", "fit it on the page before")
+        )
+    return sorted(findings, key=lambda finding: finding["where"]["page"])
+
+
+def _finding(page: int, problem: str, fix: str) -> dict[str, Any]:
+    return {"severity": "warning", "where": {"page": page}, "problem": problem, "fix": fix}
+
+
+def _found(pdf_path: Path) -> tuple[int, dict[str, Any]]:
     import pypdfium2 as pdfium
 
     with PDFIUM_LOCK:
@@ -53,24 +98,14 @@ def page_problems(pdf_path: Path) -> dict[str, Any]:
     repeated = _repeated(pages)
     body = [{key: n for key, n in page.lines.items() if key not in repeated} for page in pages]
     letters = [sum(lines.values()) for lines in body]
-    problems = []
     empty = [
         str(n)
         for n, (page, count) in enumerate(zip(pages, letters, strict=True), 1)
         if not count and all(key in repeated for key in page.drawings)
     ]
-    if empty:
-        problems.append(f"empty page: {_listed(empty)}")
     past = [str(n) for n, page in enumerate(pages, 1) if page.off]
-    if past:
-        problems.append(
-            f"text runs past the paper's edge (a table or line too wide): page {_listed(past)}"
-        )
-    if len(pages) > 1 and 0 < letters[-1] < _SHORT_LAST_PAGE and _full(pages[-2], body[-2]):
-        problems.append(
-            f"page {len(pages)}, the last, holds only a line or two: fit it on the page before"
-        )
-    return {"pages": len(pages), "problems": problems}
+    spill = len(pages) > 1 and 0 < letters[-1] < _SHORT_LAST_PAGE and _full(pages[-2], body[-2])
+    return len(pages), {"empty": empty, "past_edge": past, "spill": spill}
 
 
 def _page_facts(page: Any) -> _Page:

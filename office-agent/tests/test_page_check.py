@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from coscribe.tools._page_check import checked_pages, page_problems
+from coscribe.tools._page_check import checked_pages, page_findings, page_problems
 
 
 def _pdf(path: Path, pages: list[list[tuple[float, float, str]]], rotate: int = 0) -> Path:
@@ -69,6 +69,21 @@ def test_an_empty_page_text_past_the_edge_and_a_spilled_last_line_are_named(
         "text runs past the paper's edge (a table or line too wide): page 3",
         "page 5, the last, holds only a line or two: fit it on the page before",
     ]
+
+
+def test_the_same_problems_are_findings_by_page_in_page_order(tmp_path: Path) -> None:
+    wide = [*_FULL[:10], (520, 500, "a table column that runs off the paper")]
+    pdf = _pdf(tmp_path / "bad.pdf", [_FULL, wide, [], _FULL, [(72, 730, "Thanks.")]])
+
+    found = page_findings(pdf)
+
+    assert [(f["where"], f["severity"], f["problem"]) for f in found] == [
+        ({"page": 2}, "warning", "text runs past the paper's edge"),
+        ({"page": 3}, "warning", "the page is empty"),
+        ({"page": 5}, "warning", "the last page holds only a line or two"),
+    ]
+    assert all(f["fix"] for f in found)
+    assert page_findings(_pdf(tmp_path / "ok.pdf", [_FULL, _HALF])) == []
 
 
 def test_a_header_footer_and_page_number_on_every_page_are_not_body(tmp_path: Path) -> None:

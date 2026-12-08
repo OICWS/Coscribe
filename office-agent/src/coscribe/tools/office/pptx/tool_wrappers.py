@@ -52,7 +52,6 @@ _TOOLS: tuple[tuple[str, Literal["READ", "WRITE_LOCAL"]], ...] = (
     ("AddAudio", "WRITE_LOCAL"),
     ("AddVideo", "WRITE_LOCAL"),
     ("AddLink", "WRITE_LOCAL"),
-    ("CheckPresentation", "READ"),
     ("ReadThemeColors", "READ"),
     ("EditThemeColors", "WRITE_LOCAL"),
     ("ReadPresentationDesign", "READ"),

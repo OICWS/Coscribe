@@ -97,6 +97,7 @@ protected_modules = [
     "coscribe.tools.pptx_templates",
     "coscribe.tools.presentations",
     "coscribe.tools._chart_data",
+    "coscribe.tools._check_document",
     "coscribe.tools._doc_marker",
     "coscribe.tools._docx_chart",
     "coscribe.tools._edit_every_format",

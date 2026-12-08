@@ -144,7 +144,7 @@ def resolve_slide_jump_target(prs: PresentationType, slide: int, url: str) -> An
     return prs.slides[target_number - 1]
 
 
-# CheckPresentation's own curated cross-platform-safe font list -- real,
+# CheckDocument's curated cross-platform-safe font list -- real,
 # hard-won knowledge (which font *names* ship pre-installed on real
 # Windows/Mac machines across scripts, not guessable from first
 # principles), retyped and credited from hugohe3/ppt-master's
@@ -243,15 +243,8 @@ DELIVERY_MEDIA_ADVISORY_BYTES = 20_000_000
 
 
 def analyze_pptx_delivery(file_path: Path) -> dict[str, Any]:
-    """The python-pptx-dependent half of CheckPresentation -- hidden
-    slides, font usage, and per-slide motion (transitions/animations/
-    audio) -- split out from the raw-zip-level half so a file broken
-    enough that python-pptx can't fully walk it (python-pptx parses
-    slide parts lazily, so this can surface anywhere in here, not only
-    at `Presentation()` construction) can be caught as one unit by the
-    caller and still return the zip-level findings rather than crashing
-    the whole audit -- confirmed against a deliberately-corrupted test
-    fixture, not assumed sufficient from wrapping only the constructor."""
+    """A deck's hidden slides and the fonts it names, for CheckDocument. Raises what python-pptx
+    raises for a file it cannot walk; it parses slide parts lazily, so anywhere in here."""
     from lxml import etree
     from pptx import Presentation
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -270,10 +263,7 @@ def analyze_pptx_delivery(file_path: Path) -> dict[str, Any]:
         try:
             theme_root = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
         except (KeyError, etree.XMLSyntaxError):
-            # A real, if malformed/unusual, file this read-only audit
-            # must still report on rather than crash -- a missing or
-            # unparsable theme part is itself worth surfacing via
-            # advisories below, not a reason to abort the whole audit.
+            # A deck with a missing or unreadable theme still has its slides' fonts checked.
             continue
         font_scheme = theme_root.find(f".//{qn('a:fontScheme')}")
         if font_scheme is None:
@@ -293,31 +283,11 @@ def analyze_pptx_delivery(file_path: Path) -> dict[str, Any]:
                         fonts_used.add(run.font.name)
     unsafe_fonts = sorted(font for font in fonts_used if font.strip().lower() not in SAFE_FONTS)
 
-    transition_slides: list[int] = []
-    animation_slides: list[int] = []
-    audio_slides: list[int] = []
-    for index, slide in enumerate(prs.slides, start=1):
-        if slide.element.find(f"{{{P_NS}}}transition") is not None:
-            transition_slides.append(index)
-        timing = slide.element.find(f"{{{P_NS}}}timing")
-        if timing is None:
-            continue
-        main_child = timing.find(f".//{{{P_NS}}}cTn[@nodeType='mainSeq']/{{{P_NS}}}childTnLst")
-        if main_child is not None and len(main_child):
-            animation_slides.append(index)
-        if timing.find(f".//{{{P_NS}}}audio") is not None:
-            audio_slides.append(index)
-
     return {
         "slide_count": len(prs.slides),
         "hidden_slides": hidden_slides,
         "fonts_used": sorted(fonts_used),
         "unsafe_fonts": unsafe_fonts,
-        "motion": {
-            "transitions": transition_slides,
-            "animations": animation_slides,
-            "audio": audio_slides,
-        },
     }
 
 

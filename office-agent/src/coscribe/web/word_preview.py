@@ -103,7 +103,7 @@ class WordPreviews:
                 raise _WordPreviewError(_PreviewProblem.CHANGED)
             _check_document(snapshot)
             target = folder / "preview.pdf"
-            (convert,) = build_convert_tools(folder, state_dir=self._state_dir)
+            convert = build_convert_tools(folder, state_dir=self._state_dir)[0]
             try:
                 convert("document.docx", "pdf", "preview.pdf")
                 size = target.stat().st_size
