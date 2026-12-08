@@ -13,12 +13,12 @@ import hashlib
 import os
 import re
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from ..runtime import tool_metadata
+from ..runtime import SAVED_STEP, current_agent, tool_metadata
 from ._doc_marker import is_doc
 from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
@@ -147,11 +147,40 @@ class FileToolkit:
 
     def _check_revision(self, path: Path, data: bytes | None) -> None:
         expected = self._revisions.get(path)
-        if expected is not None and (data is None or hashlib.sha256(data).digest() != expected):
+        if expected is None:
+            if data is not None and current_agent.get() != SAVED_STEP:
+                raise ValueError(
+                    f"Read {self._relative(path)} before changing it: this conversation has not "
+                    "read it yet (or the app restarted since), so a change could undo what is "
+                    "there."
+                )
+            return
+        if data is None or hashlib.sha256(data).digest() != expected:
             raise ValueError(
                 f"{self._relative(path)} changed since this conversation last read or saved it. "
                 "Read the current file and review the proposed changes before trying again."
             )
+
+    def _carry_revision(self, source: Path, destination: Path) -> None:
+        """A file moved or copied, or the files of a folder moved, are as known at their new
+        place as they were at the old one."""
+        for path in [p for p in self._revisions if p == destination or destination in p.parents]:
+            del self._revisions[path]
+        for path, known in list(self._revisions.items()):
+            if path == source or source in path.parents:
+                self._revisions[destination / path.relative_to(source)] = known
+
+    def reading(self, path: str) -> Callable[[], None]:
+        """Call the result once another format's reader has read `path`: from then on Edit and
+        Write may change the file as it was before that read."""
+        file_path = self._resolve(path)
+        data = file_path.read_bytes() if file_path.is_file() else None
+
+        def done() -> None:
+            if data is not None:
+                self._revisions[file_path] = hashlib.sha256(data).digest()
+
+        return done
 
     def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
@@ -353,47 +382,12 @@ class FileToolkit:
         }
 
     @locked_by_path
-    def edit_file_batch(self, path: str, edits: str) -> dict[str, object]:
-        """Apply several Edit-style (old_text, new_text) edits to one
-        file in a single call -- ROADMAP.md's Phase 7 item 4. `edits` is
-        one string, alternating old_text/new_text chunks separated by a
-        line containing only `---` (the exact same delimiter convention
-        WritePresentation's own `_slide_chunks` already uses for its
-        `---`-separated slide content) -- not a `list[dict]`/`list[str]`
-        structured parameter: **found the hard way** that this
-        codebase's tool schemas have to stay Gemini-compatible (see
-        test_coordinator.py's test_all_tool_schemas_are_gemini_compatible)
-        and aisuite's Tools.__infer_from_signature has no handling at all
-        for list/dict-typed parameters -- not just nested ones -- falling
-        back to a broken literal type string for any of them. A single
-        `str` parameter is the only shape guaranteed to produce a valid
-        JSON Schema "string" type through that schema builder, still live
-        today (backs /api/tools, the Settings tools tab) even though real
-        conversations run through the separate langgraph/LangChain path.
-
-        Edits apply in order, each against the result of the ones before
-        it (so a later old_text chunk can be text an earlier new_text
-        chunk just introduced), but nothing is written to disk until
-        every edit has been validated -- one bad edit anywhere in the
-        batch leaves the file completely untouched, same "raise, don't
-        silently do nothing" discipline as Edit itself.
-
-        Deliberately simpler than Edit in one way: no per-edit
-        replace_all -- every old_text chunk must already be unique in the
-        file at the point it's applied. If one specific change genuinely
-        needs replace_all, make that one change with a separate Edit
-        call instead."""
-        chunks = [chunk for chunk in edits.split("\n---\n") if chunk.strip()]
-        if len(chunks) < 2:
-            raise ValueError(
-                "edits needs at least one old_text/new_text pair, separated by a "
-                "line containing only '---' -- e.g. 'old text\\n---\\nnew text'."
-            )
-        if len(chunks) % 2 != 0:
-            raise ValueError(
-                f"edits has {len(chunks)} '---'-separated chunks, an odd number -- "
-                "each old_text chunk needs a matching new_text chunk right after it."
-            )
+    def edit_file_batch(self, path: str, edits: Sequence[Mapping[str, Any]]) -> dict[str, object]:
+        """Apply Edit's (old_text, new_text, replace_all) edits to one file in order, each
+        against the result of the ones before it, and write once: nothing is written unless
+        every edit applies."""
+        if not edits:
+            raise ValueError("edits needs at least one {old_text, new_text} edit.")
         file_path = self._resolve(path, write=True)
         if not file_path.exists():
             raise ValueError(f"File does not exist: {path}")
@@ -401,9 +395,12 @@ class FileToolkit:
             raise ValueError(f"Path is not a file: {path}")
         original_content, encoding = self._read_for_edit(path, file_path)
         content = original_content
-
-        pairs = list(zip(chunks[0::2], chunks[1::2], strict=True))
-        for index, (old_text, new_text) in enumerate(pairs):
+        for index, edit in enumerate(edits):
+            old_text, new_text = edit.get("old_text"), edit.get("new_text")
+            if not isinstance(old_text, str) or not old_text:
+                raise ValueError(f"edit {index} has no old_text.")
+            if not isinstance(new_text, str):
+                raise ValueError(f'edit {index} has no new_text (to delete the text, pass "").')
             if old_text == new_text:
                 raise ValueError(
                     f"edit {index}: old_text and new_text are identical -- nothing to change."
@@ -412,14 +409,12 @@ class FileToolkit:
             if occurrences == 0:
                 raise ValueError(
                     f"edit {index}'s old_text not found in {path} (checked against the "
-                    "result of any earlier edits in this batch, if any)."
+                    "result of the edits before it)."
                 )
-            if occurrences > 1:
+            if occurrences > 1 and not edit.get("replace_all"):
                 raise ValueError(
-                    f"edit {index}'s old_text appears {occurrences} times in {path} -- "
-                    "ambiguous which one to replace. Include more surrounding context to "
-                    "make it unique, or make this one change with a separate Edit "
-                    "call using replace_all=True."
+                    f"edit {index}'s old_text appears {occurrences} times in {path}: add "
+                    "surrounding text to make it unique, or set its replace_all."
                 )
             content = content.replace(old_text, new_text)
 
@@ -427,7 +422,7 @@ class FileToolkit:
         added, removed = _line_diff_stat(original_content, content)
         return {
             "path": self._relative(file_path),
-            "edits_applied": len(pairs),
+            "edits_applied": len(edits),
             "lines_added": added,
             "lines_removed": removed,
         }
@@ -492,8 +487,8 @@ class FileToolkit:
             move_deck(source_path, dest_path)
         else:
             shutil.move(str(source_path), str(dest_path))
+        self._carry_revision(source_path, dest_path)
         self._revisions.pop(source_path, None)
-        self._revisions.pop(dest_path, None)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
@@ -519,7 +514,7 @@ class FileToolkit:
             raise FileExistsError(f"Destination already exists: {destination}")
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(str(source_path), str(dest_path))
-        self._revisions.pop(dest_path, None)
+        self._carry_revision(source_path, dest_path)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
@@ -648,7 +643,8 @@ def build_file_tools(
         """Write text content to a file under the workspace, creating
         parent directories. An absolute path outside the workspace root is
         also allowed if it falls under a configured extra-writable
-        directory (read-only extra directories reject writes).
+        directory (read-only extra directories reject writes). Replacing a
+        file that already exists needs a Read of it in this conversation first.
 
         Args:
             path: file to write, relative to the workspace root (or an
@@ -674,7 +670,8 @@ def build_file_tools(
         unique instead. If `old_text` doesn't appear at all, this raises
         too, rather than silently doing nothing.
 
-        Making several separate changes to the same file? Call
+        The file must have been read in this conversation (Read) and not
+        changed since. Making several separate changes to the same file? Call
         MultiEdit instead of several Edit calls in a row -- one
         atomic write instead of several round trips.
 
@@ -690,32 +687,15 @@ def build_file_tools(
             path=path, old_text=old_text, new_text=new_text, replace_all=replace_all
         )
 
-    def edit_file_batch(path: str, edits: str) -> dict[str, object]:
-        """Apply several Edit-style changes to one file in a single
-        call, instead of several separate Edit calls -- one atomic
-        write, and each edit can build on the text an earlier one in the
-        same batch just introduced. Nothing is written to disk until every
-        edit has been validated; one bad edit anywhere in the batch leaves
-        the file completely untouched, same as Edit's own "raise,
-        don't silently do nothing" behavior.
-
-        `edits` is one string: alternating old_text/new_text chunks, each
-        pair separated by a line containing only `---` (the same
-        delimiter convention WritePresentation uses for its own `---`-separated
-        slide content) -- e.g. for two edits:
-        "first old text\n---\nfirst new text\n---\nsecond old text\n---\nsecond new text".
-        Each old_text chunk must match exactly and be unique in the file
-        at the point that edit applies (checked against the result of any
-        earlier edits in this same batch). Unlike Edit, there's no
-        per-edit `replace_all` -- if one specific change genuinely needs
-        to replace every occurrence, make that one change with a separate
-        Edit call instead.
+    def edit_file_batch(path: str, edits: list[dict[str, Any]]) -> dict[str, object]:
+        """Make several Edit changes to one file in one call and one write: each edit is
+        `{"old_text", "new_text", "replace_all"?}` as in Edit, applied in order against the
+        result of the ones before it. If any edit does not apply, the file is left untouched.
 
         Args:
             path: file to edit, relative to the workspace root (or an
                 allowed writable absolute path)
-            edits: alternating old_text/new_text chunks separated by a
-                line containing only '---'
+            edits: the edits, in order
         """
         return toolkit.edit_file_batch(path=path, edits=edits)
 
@@ -763,7 +743,7 @@ def build_file_tools(
         """
         return toolkit.copy_file(source=source, destination=destination, overwrite=overwrite)
 
-    read, office = fold_office_readers(read_file, office_tools)
+    read, office = fold_office_readers(read_file, office_tools, toolkit.reading)
     reads: _Named = [(list_files, "Glob"), (read, "Read")]
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
     writes: _Named = [(write_file, "Write"), (edit_file, "Edit"), (edit_file_batch, "MultiEdit")]

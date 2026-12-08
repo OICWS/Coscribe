@@ -120,3 +120,15 @@ def test_an_argument_of_another_format_is_refused_by_name(
 
     with pytest.raises(ValueError, match=f"{name} does not apply"):
         _read(tmp_path)(path=path, **argument)
+
+
+def test_reading_a_workbook_lets_write_replace_it(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    Workbook().save(str(tmp_path / "book.xlsx"))
+    tools = _tools(tmp_path)
+
+    with pytest.raises(ValueError, match="before changing it"):
+        tools["Write"](path="book.xlsx", content="a,b")
+    tools["Read"](path="book.xlsx")
+    tools["Write"](path="book.xlsx", content="a,b")

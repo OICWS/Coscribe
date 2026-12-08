@@ -99,8 +99,7 @@ def _xml_animation_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[.
                 element -- one "name=value" pair per line (not a
                 structured object: this codebase's tool schemas have to
                 stay Gemini-compatible, and a dict-typed parameter breaks
-                that, same reason MultiEdit's own `edits` is a
-                delimited string too). `name` is "attr" or "prefix:attr"
+                that). `name` is "attr" or "prefix:attr"
                 using the same namespace prefixes `xpath` understands --
                 e.g. "modelId=2\ntype=parTrans" sets two plain attributes,
                 "r:id=rId5" sets one in the relationships namespace
