@@ -362,6 +362,7 @@ def _xml_animation_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[.
         poster_path: str = "",
         start: str = "",
         rounded: bool = False,
+        frame: str = "",
     ) -> dict[str, object]:
         """Embed a video (mp4/m4v/mov/wmv/avi) on a slide as a real
         PowerPoint video: the file's own bytes, never re-encoded, so
@@ -380,9 +381,12 @@ def _xml_animation_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[.
 
         `poster_path` is the picture shown before it plays, normally a
         frame of the video (a script can grab one); without it a generic
-        placeholder shows. `rounded=True` gives the video round corners,
-        for example to fit a drawn phone screen; draw that frame first
-        so the video sits on top of it.
+        placeholder shows. `rounded=True` gives the video round corners.
+        `frame="phone"` draws a phone around it: a near-black rounded
+        body with an even bezel, an earpiece bar and side keys, the
+        video rounded as its screen. The box you give is the screen, so
+        the phone is a little larger; the result's `frame` gives the
+        body's box, to line several phones up.
 
         Args:
             path: file to modify, relative to the workspace root
@@ -395,6 +399,7 @@ def _xml_animation_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[.
             poster_path: image shown before playback, or ""
             start: "", "on-click", "after-previous" or "with-previous"
             rounded: round the video's corners
+            frame: "" or "phone"
         """
         return toolkit.add_pptx_video(
             path=path,
@@ -407,6 +412,7 @@ def _xml_animation_tools_6(toolkit: PresentationToolkit) -> dict[str, Callable[.
             poster_path=poster_path,
             start=start,
             rounded=rounded,
+            frame=frame,
         )
 
     return {"AddVideo": add_pptx_video}

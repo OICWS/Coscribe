@@ -180,6 +180,21 @@ def test_read_pptx_reads_text_inside_groups(tmp_path: Path) -> None:
     assert "CopyShapeFormat" in note and "fill and border" in note
 
 
+def test_the_read_tools_scope_notes_are_standing_notes(tmp_path: Path) -> None:
+    from coscribe.runtime import get_tool_metadata
+    from coscribe.tools.office.docx.toolkit import DocxToolkit
+    from coscribe.tools.office.docx.tools import build_docx_tools
+
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)
+    words = {t.__name__: t for t in build_docx_tools(DocxToolkit(tmp_path))}
+
+    deck_note = get_tool_metadata(tools["ReadPresentation"]).standing_note
+    assert deck_note and deck_note in tools["ReadPresentation"](path="deck.pptx")
+    assert "change only what" in (get_tool_metadata(words["ReadDocument"]).standing_note or "")
+    assert get_tool_metadata(tools["ListShapes"]).standing_note is None
+
+
 def test_read_pptx_scope_note_only_on_the_first_read(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content=TWO_SLIDE_CONTENT)

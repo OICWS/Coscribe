@@ -918,3 +918,36 @@ def test_the_routes_differ_only_in_the_new_document_part() -> None:
     assert found["script"].endswith(routes._END + tail)
     assert "RunPython" in found["script"]
     assert set(found) == {"current", "script"}
+
+
+def test_a_paragraph_restyled_or_dropped_outside_the_ask_fails_the_unchanged_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def overreach(document: Any) -> None:
+        for paragraph in document.paragraphs:
+            if paragraph.text.startswith("客户满意度"):
+                paragraph.runs[0].bold = True
+            if paragraph.text.startswith("宁波项目"):
+                paragraph._p.getparent().remove(paragraph._p)
+
+    report = _broken("11-restructure-report", tmp_path, monkeypatch, overreach)
+
+    assert report["unchanged"]["ok"] is False
+    assert report["unchanged"]["restyled"] == [
+        {"paragraph": "客户满意度调查回收 38 份，平均 4.6 分。", "changed": "format"}
+    ]
+    assert report["unchanged"]["missing"] == ["宁波项目缺少一名测试工程师。"]
+
+
+def test_an_empty_run_format_left_by_a_script_is_no_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def clear_bold(document: Any) -> None:
+        for paragraph in document.paragraphs:
+            for word in paragraph.runs:
+                if word._r.rPr is None:
+                    word.bold = None  # leaves an empty w:rPr
+
+    report = _broken("11-restructure-report", tmp_path, monkeypatch, clear_bold)
+
+    assert report["unchanged"]["ok"] is True

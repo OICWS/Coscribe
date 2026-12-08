@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 
@@ -299,6 +300,60 @@ def test_a_crash_of_the_shape_list_is_recorded_per_slide(
     assert [e["slide"] for e in result["shape_list_errors"]] == [1, 2]
     assert "TypeError" in result["shape_list_errors"][0]["error"]
     assert result["ok"] is False
+
+
+# --- an edit leaves the rest of the deck as it was ---------------------------------------
+
+
+def _edit_built_deck(tmp_path: Path, also: Any = None) -> tuple[Path, Path, list[str]]:
+    """Task 11's input with the three asked-for edits made, and `also` done on top."""
+    task = tasks.discover("11")[0]
+    original = next(p for p in task.inputs if p.name == task.expect.original)
+    prs = Presentation(str(original))
+    for slide in prs.slides:
+        for shape in pptx_checks._leaf_shapes(slide.shapes):
+            if not shape.has_text_frame:
+                if shape.name.startswith("Ellipse"):
+                    shape.fill.solid()
+                    shape.fill.fore_color.rgb = RGBColor.from_string("1E3A8A")
+                continue
+            for text_run in (r for p in shape.text_frame.paragraphs for r in p.runs):
+                text_run.text = text_run.text.replace("399", "349").replace(
+                    "可折叠随身带", "续航 12 小时"
+                )
+    if also:
+        also(prs)
+    result = tmp_path / "result.pptx"
+    prs.save(result)
+    assert task.expect.may_change is not None
+    return original, result, task.expect.may_change
+
+
+def test_an_edit_that_keeps_to_the_ask_leaves_every_other_shape_as_it_was(tmp_path: Path) -> None:
+    original, result, may_change = _edit_built_deck(tmp_path)
+
+    report = pptx_checks.check_unchanged(original, result, may_change)
+
+    assert report["ok"], report
+    assert report["checked"] >= 8
+
+
+def test_a_shape_restyled_or_moved_outside_the_ask_is_named(tmp_path: Path) -> None:
+    def restyle(prs: Any) -> None:
+        slide = prs.slides[1]
+        slide.shapes.title.left += Inches(0.5)
+        first = next(s for s in pptx_checks._leaf_shapes(slide.shapes) if s.name == "TextBox 5")
+        first.text_frame.paragraphs[0].runs[0].font.italic = True
+
+    original, result, may_change = _edit_built_deck(tmp_path, restyle)
+
+    report = pptx_checks.check_unchanged(original, result, may_change)
+
+    assert not report["ok"]
+    assert {c["shape"]: c["changed"] for c in report["changed"]} == {
+        "2:title": ["position"],
+        "2:benefit-1/TextBox 5": ["format"],
+    }
 
 
 # --- task files -------------------------------------------------------------------------
@@ -608,3 +663,31 @@ def test_a_picture_is_kept_when_re_saved_and_missing_when_swapped() -> None:
 
     assert pptx_checks.check_pictures_kept([red, blue], [blue, red_again])["ok"]
     assert pptx_checks.check_pictures_kept([red, blue], [blue, blue])["missing"] == [1]
+
+
+def test_a_script_that_only_reads_the_font_changes_nothing(tmp_path: Path) -> None:
+    def read_fonts(prs: Any) -> None:
+        for slide in prs.slides:
+            for shape in pptx_checks._leaf_shapes(slide.shapes):
+                if shape.has_text_frame:
+                    for paragraph in shape.text_frame.paragraphs:
+                        for text_run in paragraph.runs:
+                            text_run._r.remove(text_run._r.get_or_add_rPr())
+                            _ = text_run.font.bold  # adds an empty a:rPr back
+
+    original, result, may_change = _edit_built_deck(tmp_path)
+    stripped = tmp_path / "stripped.pptx"
+    prs = Presentation(str(original))
+    for slide in prs.slides:
+        for shape in pptx_checks._leaf_shapes(slide.shapes):
+            if shape.has_text_frame:
+                for paragraph in shape.text_frame.paragraphs:
+                    for text_run in paragraph.runs:
+                        text_run._r.remove(text_run._r.get_or_add_rPr())
+    prs.save(stripped)
+    again = tmp_path / "again.pptx"
+    prs = Presentation(str(stripped))
+    read_fonts(prs)
+    prs.save(again)
+
+    assert pptx_checks.check_unchanged(stripped, again, may_change)["ok"]

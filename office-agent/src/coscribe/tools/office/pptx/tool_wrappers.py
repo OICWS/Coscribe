@@ -10,7 +10,7 @@ from ....runtime import tool_metadata
 from .toolkit import PresentationToolkit
 from .wrappers_design import build_design_tools
 from .wrappers_images import build_images_tools
-from .wrappers_review import build_review_tools
+from .wrappers_review import SCOPE_NOTE, build_review_tools
 from .wrappers_shapes import build_shapes_tools
 from .wrappers_templates import build_templates_tools
 from .wrappers_xml_animation import build_xml_animation_tools
@@ -91,6 +91,12 @@ def build_presentation_tools(
         **build_xml_animation_tools(toolkit),
     }
     return [
-        tool_metadata(tools[name], name=name, risk_category=risk, category="documents")
+        tool_metadata(
+            tools[name],
+            name=name,
+            risk_category=risk,
+            category="documents",
+            standing_note=SCOPE_NOTE if name == "ReadPresentation" else None,
+        )
         for name, risk in _TOOLS
     ]

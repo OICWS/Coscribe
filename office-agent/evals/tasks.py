@@ -28,6 +28,10 @@ class Expect:
     template: str | None = None  # an input deck whose layouts the result must keep
     pictures_of: str | None = None  # an input deck whose every picture the result must show
     notes: float = 0.0  # the share of slides that must carry speaker notes
+    # An edit: the input deck, and the shapes the request may change (`may_change`: text the
+    # shape held, or its name, e.g. "Ellipse"); every other shape must come back as it was.
+    original: str | None = None
+    may_change: list[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -94,7 +98,8 @@ class DocxExpect:
     `original` with `styles` / `header_has` / `footer_has` / `style_uses`: the user's template or
     document: its styles are still defined, its header and footer text are still there, and
     paragraphs use the named styles at least that often. `keep_styles`: every style the original
-    used is still used.
+    used is still used. `unchanged: {"may_change": [...]}`: every paragraph of the original
+    holding none of these strings is still there with its style and its runs' format.
     """
 
     facts: list[list[str]]
@@ -116,6 +121,7 @@ class DocxExpect:
     keep_styles: bool = False
     charts_min: int = 0
     chart_values: list[float] = field(default_factory=list)
+    may_change: list[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -183,7 +189,23 @@ def _parse_expect(raw: dict[str, object], where: Path) -> Expect:
         template=str(raw["template"]) if raw.get("template") else None,
         pictures_of=str(raw["pictures_of"]) if raw.get("pictures_of") else None,
         notes=float(raw.get("notes", 0)),  # type: ignore[arg-type]
+        original=str(raw["original"]) if raw.get("original") else None,
+        may_change=_unchanged(raw, where),
     )
+
+
+def _unchanged(raw: dict[str, object], where: Path) -> list[str] | None:
+    """`unchanged: {"may_change": [...]}`: what is out of the edit's scope must come back as the
+    original had it. None when the task asks for no such check."""
+    spec = raw.get("unchanged")
+    if spec is None:
+        return None
+    if not isinstance(spec, dict) or not raw.get("original"):
+        raise ValueError(f'{where}: "unchanged" must be an object and needs "original"')
+    may_change = spec.get("may_change", [])
+    if not isinstance(may_change, list) or not all(isinstance(m, str) and m for m in may_change):
+        raise ValueError(f'{where}: "unchanged.may_change" must be a list of non-empty strings')
+    return list(may_change)
 
 
 def _facts(raw: dict[str, object], where: Path, required: bool) -> list[list[str]]:
@@ -324,6 +346,7 @@ def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
         raw.get("charts_min"),
         raw.get("toc"),
         *(raw.get(key) for key in template_keys),
+        raw.get("unchanged"),
     )
     if not any(asks):
         raise ValueError(f"{where}: expects nothing: give facts, headings, tables or similar")
@@ -347,6 +370,7 @@ def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
         keep_styles=bool(raw.get("keep_styles", False)),
         charts_min=int(raw.get("charts_min", 0)),  # type: ignore[call-overload]
         chart_values=[float(v) for v in raw.get("chart_values", [])],  # type: ignore[attr-defined]
+        may_change=_unchanged(raw, where),
     )
 
 

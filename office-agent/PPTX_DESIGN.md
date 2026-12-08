@@ -3579,10 +3579,9 @@ Shipped, cheapest first:
   first read carries the note even after the parent has read the deck, and
   parallel children each get it once. The toolkit is rebuilt only when the
   conversation is reconfigured (its folders, connectors or model); a rebuild
-  says it again, which is also a moment the context changed. Accepted
-  limit: auto-compaction clears old tool results, so a long conversation can
-  lose the note from context -- the skill carries the same rule (below), so
-  the guidance does not live only in that one result.
+  says it again, which is also a moment the context changed. A long
+  conversation that compacts, or clears the read's old result, gets the
+  note back (§40); the skill carries the same rule (below) too.
 - **Batch.** `EditTableCells(path, slide, shape_index, edits)` takes a JSON
   array of `{"row", "col", "text"}` objects -- a string parameter, for the
   same reason as `AddSlideChart`'s pipe-table: no list/dict tool parameter
@@ -3632,3 +3631,36 @@ behind a tool result, never in a schema or the system prompt, so the fixed
 cached tool list (decision 0001) holds. Registered tool schemas now measure
 134 tools, ~42.3k cl100k tokens
 (`pytest -s tests/test_tool_schema_snapshot.py`).
+
+## 40. The scope note survives compaction; phones drawn round videos
+
+**Standing notes.** §39 says the scope note once per agent, so the one
+result carrying it is the only place the model has it. Two things take that
+result away: the automatic compaction replaces it with a summary (which may
+leave the rule out), and `ClearOldToolResults` replaces it with a
+placeholder once the conversation passes half the compaction size. A tool now
+names such a note in its metadata (`ToolMetadata.standing_note`); the compaction middleware
+appends every registered note found in the summarized part, and not in the
+kept tail, after the summary (beside the open tasks), and the clearing puts
+it on the placeholder of the last cleared result that carried it, unless a
+message still shown in full holds it. Found by exact text, so nothing per
+conversation goes into a tool schema or the prompt. `ReadDocument`'s note is
+declared the same way.
+
+**Marked-up pictures.** The note and the PPTX Editing skill say how a
+picture marks an edit: a coloured frame holds the targets, the arrow of the
+same colour points at the model, and every shape in the frame is a target
+even when it already has the model's size (OfficeVal 069's year boxes had
+the size and lacked the fill and border). The skill alone adds that a limit
+("no wider than 8 cm") changes only the shapes that break it: in the read
+note it did not stop one 073 run from scaling the whole slide, which that
+request ("图宽不超过8cm") also allows, so it does not earn its tokens there.
+
+**Phone frames.** `AddVideo(frame="phone")` draws the phone the video plays
+in: a near-black rounded body with the same bezel on all four sides, three
+keys on the left and one on the right, all under the video, and an earpiece
+bar over the screen's top edge. The given box is the screen, so placing
+several phones is placing their screens; the result's `frame` gives the
+body's box. Proportions are fractions of the screen width, so any size
+reads as a phone.
+
