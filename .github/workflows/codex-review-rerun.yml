@@ -2,8 +2,8 @@ name: Codex review rerun
 
 # Codex reviews when someone comments `@codex review` and then edits its summary comment, which
 # starts no pull_request run. So `PR text / independent-review` (scripts/pr_gates.py review)
-# has usually failed before Codex finished: this runs that job again for the pull request's
-# head commit once Codex has written. It runs from main's copy of this file and checks out
+# has usually run before Codex finished: this runs that job again for the pull request's head
+# commit whenever Codex writes, so it follows Codex's latest state. It runs from main's copy of this file and checks out
 # nothing, so a pull request cannot change what it does.
 "on":
   issue_comment:
@@ -24,7 +24,7 @@ jobs:
       group: codex-review-rerun-${{ github.event.issue.number }}
       cancel-in-progress: true
     steps:
-      - name: Run the failed independent-review job again
+      - name: Run the independent-review job again
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -49,7 +49,8 @@ jobs:
             fi
             sleep 15
           done
-          if [ "$status" != "completed" ] || [ "$conclusion" != "failure" ]; then
+          # A passed job runs again too: a later review of the same commit can bring findings.
+          if [ "$status" != "completed" ] || { [ "$conclusion" != "failure" ] && [ "$conclusion" != "success" ]; }; then
             echo "The independent-review job of run $run is $status, $conclusion: nothing to run again."
             exit 0
           fi

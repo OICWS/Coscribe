@@ -13,11 +13,11 @@ extra review sessions were started just to satisfy the check.
   names the head, a "Didn't find any major issues" receipt whose `Reviewed commit` is the head
   counts. A push after the review needs a new `@codex review`. A linked GitHub review still
   passes, as before.
-- `.github/workflows/codex-review-rerun.yml`: when Codex creates or edits a comment on a pull
-  request, the failed `independent-review` job of that pull request's newest `PR text` run for
-  its head commit runs again, since Codex's comment starts no `pull_request` run. A job still
-  running is waited for (up to about 7 minutes), since it may have read the comments before
-  Codex's.
+- `.github/workflows/codex-review-rerun.yml`: Codex's comment starts no `pull_request` run, so
+  when Codex creates or edits a comment on a pull request, the `independent-review` job of that
+  pull request's newest `PR text` run for its head commit runs again, passed or failed, so later
+  findings turn it red. A job still running is waited for (up to about 7 minutes), since it may
+  have read the comments before Codex's.
 - `office-agent/CLAUDE.md` ("Code review"), the PR template and `docs/start-guide.md` say to ask
   `@codex review` and not to ask it for a submitted review.
 
