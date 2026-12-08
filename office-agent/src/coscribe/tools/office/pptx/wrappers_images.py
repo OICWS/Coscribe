@@ -75,13 +75,6 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
             crop_bottom=crop_bottom,
         )
 
-    def list_pptx_icons() -> list[str]:
-        """List every icon name AddIcon accepts -- a curated
-        subset of Lucide (https://lucide.dev, ISC license), not its
-        full ~1500-icon set. No arguments: this is a static list, not
-        specific to any file."""
-        return toolkit.list_pptx_icons()
-
     def add_pptx_icon(
         path: str,
         slide: int,
@@ -98,13 +91,13 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         Lucide). Use this to add a real icon to a slide you're editing,
         or alongside other shapes on a freshly-built one.
 
-        Call ListIcons() first if you're not sure icon_name is
+        Call ListSlideOptions("icons") first if you're not sure icon_name is
         bundled -- an unknown name raises immediately.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index to add the icon to
-            icon_name: one of ListIcons()'s names, e.g. "check",
+            icon_name: one of ListSlideOptions("icons")'s names, e.g. "check",
                 "trending-up", "lightbulb"
             left_in: horizontal position in inches from the slide's left edge
             top_in: vertical position in inches from the slide's top edge
@@ -297,7 +290,6 @@ def build_images_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
     return {
         "ReplaceImage": replace_pptx_image,
         "CropImage": crop_pptx_image,
-        "ListIcons": list_pptx_icons,
         "AddIcon": add_pptx_icon,
         "RecolorIcon": recolor_pptx_icon,
         "AddSlideImage": add_pptx_image,

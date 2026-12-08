@@ -6,12 +6,12 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- AddShape / ListShapeTypes (Tier 2: diagram-building shapes) ---
+# --- AddShape / ListSlideOptions("shapes") (Tier 2: diagram-building shapes) ---
 
 
 def test_list_pptx_shape_types_returns_sorted_known_names(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    names = tools["ListShapeTypes"]()
+    names = tools["ListSlideOptions"]("shapes")
     assert names == sorted(names)
     assert "RIGHT_ARROW" in names
     assert "FLOWCHART_DECISION" in names

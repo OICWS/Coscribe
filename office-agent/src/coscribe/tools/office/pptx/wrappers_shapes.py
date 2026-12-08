@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from .toolkit import PresentationToolkit
 
@@ -182,16 +182,24 @@ def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
             text_color=text_color,
         )
 
-    def list_pptx_shape_types() -> list[str]:
-        """List every shape_type name AddShape accepts -- a
-        curated subset of python-pptx's full preset-geometry shape enum
-        (basic shapes, arrows, flowchart nodes, callouts). No arguments:
-        this is a static list, not specific to any file or slide."""
-        return toolkit.list_pptx_shape_types()
+    def list_slide_options(
+        kind: Literal["shapes", "icons", "transitions", "animations"],
+    ) -> list[str]:
+        """List every name a slide tool accepts, sorted. The same for every file.
+
+        Args:
+            kind: "shapes" for AddShape's shape_type (basic shapes, arrows, flowchart
+                nodes, callouts), "icons" for AddIcon's icon_name (a curated subset of
+                Lucide, https://lucide.dev, ISC license), "transitions" for
+                SetTransition's transition (PowerPoint's 48 native effects and 8 aliases),
+                "animations" for AddAnimation's animation (PowerPoint's 203 native presets,
+                prefixed entrance_/emphasis_/exit_/path_, and 6 short aliases)
+        """
+        return toolkit.list_slide_options(kind)
 
     return {
         "EditShape": edit_pptx_shape,
-        "ListShapeTypes": list_pptx_shape_types,
+        "ListSlideOptions": list_slide_options,
     }
 
 
@@ -216,12 +224,12 @@ def _shapes_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         icon-list/stat-callout layouts, which position their own shapes
         automatically.
 
-        Call ListShapeTypes() first to see the available names.
+        Call ListSlideOptions("shapes") first to see the available names.
 
         Args:
             path: path to an existing .pptx already in the workspace
             slide: 1-based slide index to add the shape to
-            shape_type: one of ListShapeTypes()'s names, e.g.
+            shape_type: one of ListSlideOptions("shapes")'s names, e.g.
                 "RIGHT_ARROW", "FLOWCHART_DECISION", "ROUNDED_RECTANGLE"
             left_in: horizontal position in inches from the slide's left edge
             top_in: vertical position in inches from the slide's top edge

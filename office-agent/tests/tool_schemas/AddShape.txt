@@ -2,5 +2,5 @@ AddShape
 found through ToolSearch
 WRITE_LOCAL | documents
 parameters: fill_color?:string, height_in:number, left_in:number, line_color?:string, path:string, shape_type:string, slide:integer, text?:string, top_in:number, width_in:number
-parameter schema: 1314 chars, sha256 9492623f92
-description: 439 chars, sha256 dd76f1656f
+parameter schema: 1326 chars, sha256 c0bce9dbdb
+description: 449 chars, sha256 94be101dd4

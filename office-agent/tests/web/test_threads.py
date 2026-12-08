@@ -207,8 +207,8 @@ def test_get_tools_lists_builtin_tools_with_metadata(
     assert tools["DeleteShape"]["requires_approval"] is True
     assert tools["ReplaceImage"]["category"] == "documents"
     assert tools["ReplaceImage"]["requires_approval"] is True
-    assert tools["ListIcons"]["category"] == "documents"
-    assert tools["ListIcons"]["requires_approval"] is False
+    assert tools["ListSlideOptions"]["category"] == "documents"
+    assert tools["ListSlideOptions"]["requires_approval"] is False
     assert tools["AddIcon"]["category"] == "documents"
     assert tools["AddIcon"]["requires_approval"] is True
     assert tools["RecolorIcon"]["category"] == "documents"
