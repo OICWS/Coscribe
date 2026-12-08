@@ -50,8 +50,10 @@ don't name is kept as it is, and the result's `document` lists the new
 headings, tables, pictures, header and footer: check the edit there, not
 with a script. Before editing, `Read(path, view="structure")` shows each
 block's style, the tables with their styles, the pictures, and the header
-and footer -- what the markdown view leaves out -- without a script. Use `ReplaceDocumentText` and
-friends for wording inside paragraphs.
+and footer -- what the markdown view leaves out -- without a script. Change wording inside
+paragraphs with `Edit` (or `MultiEdit` for several changes): it keeps the formatting around the
+text and makes no tracked change; `ReplaceDocumentText` and friends make the change a tracked one
+for the person to review.
 
 A table that should read as one but shows as two (one floats beside a picture, or two tables sit
 back to back) is two tables in the file, not a page-break problem: `Read` says where one
@@ -120,7 +122,7 @@ the reader can edit its data, and it needs no plotting library. Use
 `AddDocumentImage` for an existing PNG/JPEG. Both put the item after the
 paragraph named by `after_text` (or at the end) and leave the rest of the
 file alone. Writing the document again with `WriteDocument` discards them, so
-make text changes with `ReplaceDocumentText`/`InsertDocumentText` afterwards.
+make text changes with `Edit` or `ReplaceDocumentText`/`InsertDocumentText` afterwards.
 Give a caption when the text refers to the figure.
 
 When the person wants a file (a deck, a workbook, a PDF) inserted so that clicking it opens it,

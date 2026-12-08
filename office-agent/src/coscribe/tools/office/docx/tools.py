@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ....runtime import tool_metadata
+from ..._edit_every_format import TEXT_EDITS
 from .toolkit import DocxToolkit
 
 # Asked to fix one thing in a document (a table split across pages), the model fixed it and then
@@ -402,6 +403,7 @@ def _docx_tools_5(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         """
         return toolkit.reject_docx_tracked_changes(path=path, author=author)
 
+    setattr(replace_docx_text, TEXT_EDITS, toolkit.edit_docx_text)
     return [
         _edit(replace_docx_text, "ReplaceDocumentText"),
         _edit(accept_docx_tracked_changes, "AcceptTrackedChanges"),

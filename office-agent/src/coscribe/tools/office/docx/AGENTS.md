@@ -3,7 +3,7 @@
 ## Purpose
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
-`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits and the review tools (`_review.py`), a file embedded as an
+`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits and the review tools (`_review.py`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
 own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
@@ -15,7 +15,7 @@ layout (`tools/office/`), or an editor for a Word file: the app has none (decisi
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`,
+`coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
 `coscribe.tools._file_locks`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe.tools._ooxml_validate`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
@@ -41,4 +41,4 @@ accepted there; an embedded file's icon double-clicked there opens the file; a g
 inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file).

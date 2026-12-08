@@ -47,8 +47,12 @@ not reinvented.
 
 ## What was changed
 
-Only `tracks.py`'s one import line (`from .base import ...` →
-`from ._constants import ...`). No logic was altered. `_constants.py`'s
+`tracks.py`'s import line (`from .base import ...` →
+`from ._constants import ...`), and `_widen_insertion`, which `replace_text` runs on
+`_collapse_diff`'s result: upstream placed a pure insertion ("north" → "far north") by a
+character index used as a child index, or at the paragraph's end, so the new words landed in the
+wrong place; and a tracked replacement's inserted run takes the formatting of the text it
+replaces, read before the deletion (upstream read it after, from the text that followed). `_constants.py`'s
 contents (`W`, `W14`, `_now_iso`, `_preserve`, `_find_para`,
 `_next_markup_id`, `_make_run`) are copied verbatim from
 `docx_mcp/document/base.py` at the same pinned commit, with the three

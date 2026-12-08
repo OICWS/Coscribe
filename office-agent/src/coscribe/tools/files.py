@@ -20,6 +20,7 @@ from typing import Any, Literal, Optional
 
 from ..runtime import SAVED_STEP, current_agent, tool_metadata
 from ._doc_marker import is_doc
+from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
@@ -181,6 +182,18 @@ class FileToolkit:
                 self._revisions[file_path] = hashlib.sha256(data).digest()
 
         return done
+
+    def changed_by(self, path: str, change: Callable[[], dict[str, object]]) -> dict[str, object]:
+        """Run another format's editor on `path` under the file's lock, once this conversation
+        read the file as it is, and record what it saved."""
+        file_path = self._resolve(path, write=True)
+        with file_lock(file_path):
+            if not file_path.is_file():
+                raise ValueError(f"File does not exist: {path}")
+            self._check_revision(file_path, file_path.read_bytes())
+            result = change()
+            self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
+        return result
 
     def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
@@ -671,7 +684,10 @@ def build_file_tools(
         too, rather than silently doing nothing.
 
         The file must have been read in this conversation (Read) and not
-        changed since. Making several separate changes to the same file? Call
+        changed since. A Word (.docx) file is edited in place: `old_text` is text
+        inside one paragraph as Read shows it, and the new text keeps the formatting
+        around it (not a tracked change; ReplaceDocumentText makes one). Making
+        several separate changes to the same file? Call
         MultiEdit instead of several Edit calls in a row -- one
         atomic write instead of several round trips.
 
@@ -691,6 +707,7 @@ def build_file_tools(
         """Make several Edit changes to one file in one call and one write: each edit is
         `{"old_text", "new_text", "replace_all"?}` as in Edit, applied in order against the
         result of the ones before it. If any edit does not apply, the file is left untouched.
+        A Word (.docx) file takes edits as Edit does, each inside one paragraph.
 
         Args:
             path: file to edit, relative to the workspace root (or an
@@ -744,9 +761,10 @@ def build_file_tools(
         return toolkit.copy_file(source=source, destination=destination, overwrite=overwrite)
 
     read, office = fold_office_readers(read_file, office_tools, toolkit.reading)
+    edit, edit_batch = fold_office_editors(edit_file, edit_file_batch, office, toolkit.changed_by)
     reads: _Named = [(list_files, "Glob"), (read, "Read")]
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
-    writes: _Named = [(write_file, "Write"), (edit_file, "Edit"), (edit_file_batch, "MultiEdit")]
+    writes: _Named = [(write_file, "Write"), (edit, "Edit"), (edit_batch, "MultiEdit")]
     writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
     return [
         *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),

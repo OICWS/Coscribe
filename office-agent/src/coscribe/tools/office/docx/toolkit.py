@@ -9,6 +9,7 @@ from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
+from ._edit_text import edit_paragraph_text
 from ._markers import apply_markers
 from ._review import edit_review, read_review, write_atomically
 from ._structure import (
@@ -514,6 +515,21 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
+        result.update(self._save_tracked_edit(file_path, document))
+        return result
+
+    @locked_by_path
+    def edit_docx_text(self, path: str, edits: list[dict[str, Any]]) -> dict[str, object]:
+        """Edit and MultiEdit on a Word file: plain replacements inside paragraphs, saved once
+        and only when every edit applies."""
+        from docx import Document
+
+        file_path = self._check_editable(path)
+        document = Document(str(file_path))
+        replacements, plain = edit_paragraph_text(document.element, edits)
+        result: dict[str, object] = {"replacements": replacements}
+        if plain:
+            result["note"] = "old_text matched once Read's markdown marks were left out."
         result.update(self._save_tracked_edit(file_path, document))
         return result
 

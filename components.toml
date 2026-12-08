@@ -99,6 +99,7 @@ protected_modules = [
     "coscribe.tools._chart_data",
     "coscribe.tools._doc_marker",
     "coscribe.tools._docx_chart",
+    "coscribe.tools._edit_every_format",
     "coscribe.tools._file_locks",
     "coscribe.tools._files_written",
     "coscribe.tools._native_docx_tracks",
