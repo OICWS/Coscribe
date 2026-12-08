@@ -84,6 +84,43 @@ def test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(tmp_path: Path)
     assert "runs past the right edge" in findings[0]["problem"]
 
 
+def _group_with_caption(tmp_path: Path, left: int, width: int, caption_left: int) -> Any:
+    path = _deck(tmp_path)
+    prs = Presentation(str(path))
+    group = prs.slides[0].shapes.add_group_shape()
+    box = group.shapes.add_textbox(Emu(caption_left), Emu(3_000_000), Emu(1_000_000), 400_000)
+    box.text_frame.text = "Caption"
+    group.shapes.add_shape(1, Emu(left), Emu(2_000_000), Emu(width), Emu(100_000))
+    return prs, group
+
+
+def test_a_flipped_or_turned_group_is_checked_as_drawn(tmp_path: Path) -> None:
+    # The group spans 11,000,000-15,000,000 on a 12,192,000-wide slide; its caption sits at its
+    # left, on the slide, so only the flip or the half turn carries it past the right edge.
+    for setting in ({"flipH": "1"}, {"rot": str(180 * 60000)}):
+        prs, group = _group_with_caption(tmp_path, 11_000_000, 4_000_000, 11_000_000)
+        for name, value in setting.items():
+            group._element.grpSpPr.find(f"{{{_A}}}xfrm").set(name, value)
+        prs.save(str(tmp_path / "deck.pptx"))
+
+        findings = _check(tmp_path, "deck.pptx")["findings"]
+
+        assert any('"Caption"' in f["problem"] and "right edge" in f["problem"] for f in findings)
+
+
+def test_a_group_inside_a_group_without_a_place_is_still_moved(tmp_path: Path) -> None:
+    prs, group = _group_with_caption(tmp_path, 0, 2_000_000, 0)
+    outer = prs.slides[0].shapes.add_group_shape()
+    outer._element.append(group._element)
+    outer._element.grpSpPr.remove(outer._element.grpSpPr.find(f"{{{_A}}}xfrm"))
+    group.left = Emu(11_800_000)
+    prs.save(str(tmp_path / "deck.pptx"))
+
+    findings = _check(tmp_path, "deck.pptx")["findings"]
+
+    assert any('"Caption"' in f["problem"] and "right edge" in f["problem"] for f in findings)
+
+
 def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[5])  # Title Only: the title inherits its place
