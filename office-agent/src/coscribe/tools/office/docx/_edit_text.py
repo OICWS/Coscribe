@@ -86,22 +86,29 @@ def _characters(paragraph: Any) -> tuple[str, list[_Place]]:
     return "".join(text), places
 
 
+def _new_text_beside(separator: Any, *, after: bool) -> tuple[Any, int]:
+    """An empty `w:t` next to a tab or break, in its run, so inserted text lands on the side
+    of it the edit meant."""
+    element = separator.makeelement(f"{W}t", {})
+    (separator.addnext if after else separator.addprevious)(element)
+    return element, 0
+
+
 def _anchor(places: list[_Place], first: int, last: int) -> tuple[Any, int]:
     """Where text inserted in place of characters `first` to `last` goes: the first `w:t`
-    character it replaces, else just after the text before it, else just before the text
-    after it."""
+    character it replaces, else right after the character before it, else right before the
+    first character of the paragraph."""
     for element, offset in places[first:last]:
         if offset is not None:
             return element, offset
-    before = [(e, o + 1) for e, o in places[:first] if o is not None]
-    after = [(e, o) for e, o in places[last:] if o is not None]
-    if first and places[first - 1][1] is None and after:
-        return after[0]
-    if before:
-        return before[-1]
-    if after:
-        return after[0]
-    raise ValueError("this paragraph has no text to put the new text in.")
+    if last > first:
+        return _new_text_beside(places[first][0], after=False)
+    if not places:
+        raise ValueError("this paragraph has no text to put the new text in.")
+    element, offset = places[first - 1] if first else places[0]
+    if offset is None:
+        return _new_text_beside(element, after=bool(first))
+    return element, offset + 1 if first else offset
 
 
 def _splice(places: list[_Place], first: int, last: int, inserted: str) -> None:

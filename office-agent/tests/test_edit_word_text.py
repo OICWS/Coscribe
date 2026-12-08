@@ -441,3 +441,27 @@ def test_a_trailing_space_takes_the_whole_run_of_whitespace(tmp_path: Path) -> N
     tools["Edit"](path="report.docx", old_text="old ", new_text="")
 
     assert _paragraphs(path)[0].text == "tail"
+
+
+@pytest.mark.parametrize(
+    ("old_text", "new_text", "after"),
+    [
+        ("old ", "new word", "new\tword"),
+        ("Account Number", "Account and Number", "Account\tand Number"),
+    ],
+)
+def test_text_inserted_beside_a_tab_lands_on_the_side_meant(
+    tmp_path: Path, old_text: str, new_text: str, after: str
+) -> None:
+    def build(paragraph: Any) -> None:
+        if old_text == "old ":
+            paragraph.add_run("old").add_tab()
+        else:
+            _tabbed(paragraph)
+
+    path = _one_paragraph(tmp_path, build)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text=old_text, new_text=new_text)
+
+    assert _paragraphs(path)[0].text == after
