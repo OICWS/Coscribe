@@ -184,9 +184,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   the four lists of shape, icon, transition and animation names, and Agent takes
   `run_in_background` in place of BackgroundAgent, and TaskStop stops a sub-agent or a background
   script or command. CheckDocument checks a finished Word, Excel, PowerPoint or PDF file and
-  reports findings by page, slide or part (#1291 part 1). Next for #1291: Excel's cell findings
-  and Word's leftover review in the same check, a finding that opens the preview at its place,
-  and ReviewWork's report in that shape; then SendUserFile. Next for the rest of #1197, in order:
+  reports findings by page, slide, cell or part, a workbook's formula errors and cell problems
+  and a Word file's leftover tracked changes and comments included (#1291 parts 1 and 2). Next
+  for #1291: a finding that opens the preview at its place, and ReviewWork's report in that shape; then SendUserFile. Next for the rest of #1197, in order:
   the final deliverables shown together at the end of a task; opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
   exports, and a Compare documents tool for two versions of a Word, Excel or PowerPoint file.

@@ -18,10 +18,13 @@ from ._file_locks import locked_by_path
 from ._page_check import page_findings
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
+from .office.docx import review_findings
 from .office.pptx import deck_findings
+from .office.xlsx import workbook_findings
 
 _DECKS = {".pptx", ".pptm"}
-_PACKAGES = {".docx", ".docm", ".xlsx", ".xlsm"} | _DECKS
+_BOOKS = {".xlsx", ".xlsm"}
+_PACKAGES = {".docx", ".docm"} | _BOOKS | _DECKS
 # A deck checked slide by slide can name many problems; past this the rest are counted.
 _LISTED = 40
 
@@ -51,6 +54,10 @@ class _Checker:
         elif suffix in _DECKS:
             report.run("slides", lambda: deck_findings(file_path))
         else:
+            if suffix in _BOOKS:
+                report.run("cells", lambda: report.take(*workbook_findings(file_path)))
+            else:
+                report.run("review", lambda: review_findings(file_path))
             report.run("layout", lambda: self._layout(file_path))
         return {"path": self._scope.relative(file_path), **report.result()}
 
@@ -74,6 +81,13 @@ class _Report:
     @property
     def broken(self) -> bool:
         return any(finding["severity"] == "error" for finding in self.findings)
+
+    def take(
+        self, findings: list[dict[str, Any]], not_checked: dict[str, str]
+    ) -> list[dict[str, Any]]:
+        """A check's findings, its parts that could not run noted on the way."""
+        self.not_checked.update(not_checked)
+        return findings
 
     def run(self, name: str, check: Callable[[], list[dict[str, Any]] | str]) -> bool:
         """A check returns its findings, or why it could not run."""
@@ -142,14 +156,18 @@ def build_check_document_tools(
 
         Checks the file's package (a damaged or doubled part); a Word or Excel file's pages as the
         office program lays them out (an empty page, text past the paper, a last page of a line or
-        two), which needs Microsoft Office, WPS or LibreOffice; a deck slide by slide (text off the
+        two), which needs Microsoft Office, WPS or LibreOffice; a workbook cell by cell (a formula
+        that shows an error, a number shown as ###, text cut off, a typed number among formulas,
+        a chart over cells or another chart); a Word file's tracked changes and open comments
+        left in; a deck slide by slide (text off the
         slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
         slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages.
 
         Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
         why: never read it as a pass), and `findings`, each with `severity` (`error`: fix it;
-        `warning`: judge it), `where` (`page`, `slide` or `part`), `problem`, and `evidence` and
-        `fix` where the check knows them. Fix the errors, then check again.
+        `warning`: judge it), `where` (`page`, `slide`, `sheet` and `cell`, or `part`),
+        `problem`, and `evidence` and `fix` where the check knows them. Fix the errors, then
+        check again.
 
         Args:
             path: the file, relative to the workspace root

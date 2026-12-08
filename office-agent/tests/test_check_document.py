@@ -212,7 +212,7 @@ def test_a_word_or_excel_file_is_laid_out_by_the_office_program(
     report = _check(tmp_path, "letter.docx")
 
     assert laid_out == [tmp_path / "letter.docx"]
-    assert report["checked"] == ["package", "layout"]
+    assert report["checked"] == ["package", "review", "layout"]
     assert [f["where"] for f in report["findings"]] == [{"page": 2}]
 
 
@@ -226,8 +226,84 @@ def test_without_an_office_program_the_layout_is_not_checked(
 
     report = _check(tmp_path, "book.xlsx")
 
-    assert report["checked"] == ["package"]
+    assert report["checked"] == ["package", "cells"]
     assert report["not_checked"] == {"layout": NO_OFFICE_PROGRAM}
+    assert report["findings"] == []
+
+
+@pytest.fixture
+def no_office(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: None)
+
+
+@pytest.mark.usefixtures("no_office")
+def test_a_workbook_is_checked_cell_by_cell_without_being_written(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Q1"
+    sheet["A1"], sheet["A2"], sheet["A3"] = 10, 0, "=A1/A2"
+    sheet["B1"] = 123456789012
+    sheet.column_dimensions["B"].width = 3
+    sheet["C1"], sheet["C2"], sheet["C3"] = "=A1*2", 7, "=A1*3"
+    book.save(str(tmp_path / "book.xlsx"))
+    before = (tmp_path / "book.xlsx").read_bytes()
+
+    findings = _check(tmp_path, "book.xlsx")["findings"]
+
+    assert (tmp_path / "book.xlsx").read_bytes() == before
+    by_cell = {f["where"].get("cell"): f for f in findings}
+    assert by_cell["A3"]["problem"] == "the formula shows #DIV/0!"
+    assert by_cell["A3"]["evidence"] == "=A1/A2" and by_cell["A3"]["severity"] == "error"
+    assert by_cell["B1"]["problem"].startswith("prints as ###")
+    assert by_cell["B1"]["fix"] == "widen column B"
+    assert by_cell["C2"]["severity"] == "warning"
+    assert all(f["where"]["sheet"] == "Q1" for f in findings)
+
+
+@pytest.mark.usefixtures("no_office")
+def test_formulas_the_engine_could_not_compute_are_not_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openpyxl import Workbook
+
+    from coscribe.tools.office.xlsx import check
+
+    Workbook().save(str(tmp_path / "book.xlsx"))
+    unchecked = {"status": "success", "unchecked": {"cells": ["S!A1"], "why": "no such function"}}
+    monkeypatch.setattr(check, "recalculate", lambda _: unchecked)
+    partly = _check(tmp_path, "book.xlsx")["not_checked"]
+    monkeypatch.setattr(
+        check, "recalculate", lambda _: {"status": "skipped", "skipped_reason": "x"}
+    )
+    skipped = _check(tmp_path, "book.xlsx")["not_checked"]
+
+    assert partly["some formulas"] == "S!A1: no such function"
+    assert skipped["formulas"].startswith("x; the sheets were checked with the values last saved")
+
+
+@pytest.mark.usefixtures("no_office")
+def test_tracked_changes_and_open_comments_left_in_a_word_file(tmp_path: Path) -> None:
+    from coscribe.tools.office.document_tools import build_document_tools
+
+    tools = {tool.__name__: tool for tool in build_document_tools(tmp_path)}
+    tools["WriteDocument"](
+        path="c.docx",
+        content="# Terms\n\nThe price is 100 dollars. {{comment: Final price?}}\n",
+        comment_author="Ana Lee",
+    )
+    tools["DeleteDocumentText"](path="c.docx", text="100 dollars")
+
+    findings = _check(tmp_path, "c.docx")["findings"]
+
+    changes, comments = findings
+    assert changes["where"] == {"part": "tracked changes"}
+    assert changes["problem"] == "1 tracked changes are still in the document"
+    assert changes["evidence"] == "deleted '100 dollars' under 'Terms'"
+    assert comments["where"] == {"part": "comments"}
+    assert comments["evidence"].startswith("Ana Lee on ")
+    assert comments["evidence"].endswith(": 'Final price?'")
 
 
 def test_many_findings_are_counted_past_the_listed_ones(

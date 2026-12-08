@@ -9,7 +9,7 @@ content (`guard.py`), check boxes written and kept as parts openpyxl cannot hold
 or PowerPoint, or how the viewer draws a workbook.
 
 ## Public interface
-`SpreadsheetToolkit`, `build_spreadsheet_tools`, `displayed_text` for common numeric formats. Import them from `coscribe.tools.office.xlsx`.
+`SpreadsheetToolkit`, `build_spreadsheet_tools`, `displayed_text` for common numeric formats, and `workbook_findings`, a finished workbook's findings by cell for CheckDocument (computed on a copy). Import them from `coscribe.tools.office.xlsx`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._file_locks`, `coscribe.tools._output_truncation`,

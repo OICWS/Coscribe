@@ -18,6 +18,25 @@ _EMU_PER_CM = 360000
 _ROW_PX = 20
 
 
+@dataclass(frozen=True)
+class Found:
+    """One finding: on a cell, or on the sheet (`cell` then names where it starts, if anywhere).
+    `text` follows the place in the line a write tool returns; `fix` is said only to CheckDocument
+    where `text` does not already say it."""
+
+    sheet: str
+    text: str
+    cell: str = ""
+    on_sheet: bool = False
+    severity: str = "error"
+    fix: str = ""
+
+    def line(self) -> str:
+        if self.on_sheet or not self.cell:
+            return f"{self.sheet}: {self.text}"
+        return f"{self.sheet}!{self.cell} {self.text}"
+
+
 @dataclass
 class Written:
     """What a write touched, for the checks that look only at it."""
@@ -37,7 +56,7 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
-def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[str]:
+def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[Found]:
     """Numbers shown as `###` and text cut off by a filled cell to its right."""
     from openpyxl.utils import get_column_letter
 
@@ -54,16 +73,28 @@ def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[str]:
             need = needed_width(value, cell.number_format)
             if need <= width or cell.alignment.wrap_text:
                 continue
-            where = f"{sheet.title}!{cell.coordinate}"
+            letter = get_column_letter(cell.column)
             if not isinstance(value, str):
-                found.append(f"{where} prints as ### (needs width {need:.0f}, has {width:.0f})")
+                found.append(
+                    Found(
+                        sheet.title,
+                        f"prints as ### (needs width {need:.0f}, has {width:.0f})",
+                        cell.coordinate,
+                        fix=f"widen column {letter}",
+                    )
+                )
             elif sheet.cell(cell.row, cell.column + 1).value not in (None, ""):
-                letter = get_column_letter(cell.column)
-                found.append(f"{where} text is cut off; widen column {letter} or wrap it")
+                found.append(
+                    Found(
+                        sheet.title,
+                        f"text is cut off; widen column {letter} or wrap it",
+                        cell.coordinate,
+                    )
+                )
     return found
 
 
-def _pattern_breaks(sheet: Any) -> list[str]:
+def _pattern_breaks(sheet: Any) -> list[Found]:
     """A typed number between formulas in its row or column: a total pasted where the rest
     are computed, which goes stale when an input changes."""
     found = []
@@ -78,7 +109,15 @@ def _pattern_breaks(sheet: Any) -> list[str]:
             if (_is_formula(up) and _is_formula(down)) or (
                 _is_formula(left) and _is_formula(right)
             ):
-                found.append(f"{sheet.title}!{cell.coordinate} is a typed number between formulas")
+                found.append(
+                    Found(
+                        sheet.title,
+                        "is a typed number between formulas",
+                        cell.coordinate,
+                        severity="warning",
+                        fix="compute it with a formula like its neighbours, unless it is an input",
+                    )
+                )
     return found
 
 
@@ -108,7 +147,7 @@ def _chart_cells(sheet: Any, chart: Any, spans: list[Any], default: float) -> tu
     return start.row + 1, row - 1, start.col + 1, col - 1
 
 
-def _charts_over_cells(sheet: Any, path: Path) -> list[str]:
+def _charts_over_cells(sheet: Any, path: Path) -> list[Found]:
     spans = sheet_spans(sheet, explicit_width_starts(path, sheet.title))
     default = sheet_default_width(sheet)
     found = []
@@ -127,11 +166,13 @@ def _charts_over_cells(sheet: Any, path: Path) -> list[str]:
         ]
         if covered:
             title = f" covers {len(covered)} filled cells ({', '.join(covered[:3])}...)"
-            found.append(f"{sheet.title}: a chart{title}; anchor it beside the table")
+            found.append(
+                Found(sheet.title, f"a chart{title}; anchor it beside the table", covered[0], True)
+            )
     return found + _charts_over_charts(sheet.title, boxes)
 
 
-def _charts_over_charts(name: str, boxes: list[tuple[int, ...]]) -> list[str]:
+def _charts_over_charts(name: str, boxes: list[tuple[int, ...]]) -> list[Found]:
     """Charts anchored closer than their own height hide each other; a chart per question in a
     long sheet is placed by its question's row while each is taller than the rows between."""
     from openpyxl.utils.cell import get_column_letter
@@ -142,9 +183,14 @@ def _charts_over_charts(name: str, boxes: list[tuple[int, ...]]) -> list[str]:
             if top <= other[1] and other[0] <= bottom and first <= other[3] and other[2] <= last:
                 rows = bottom - top + 1
                 found.append(
-                    f"{name}: the charts at {get_column_letter(first)}{top} and "
-                    f"{get_column_letter(other[2])}{other[0]} overlap; each covers about {rows} "
-                    "rows, so give it that many or make it shorter with `size`"
+                    Found(
+                        name,
+                        f"the charts at {get_column_letter(first)}{top} and "
+                        f"{get_column_letter(other[2])}{other[0]} overlap; each covers about "
+                        f"{rows} rows, so give it that many or make it shorter with `size`",
+                        f"{get_column_letter(first)}{top}",
+                        True,
+                    )
                 )
     return found
 
@@ -167,7 +213,7 @@ def _header_row(sheet: Any, column: int, headers: dict[int, int]) -> int:
     return headers[column]
 
 
-def _unstyled_edits(workbook: Any, written: Written) -> list[str]:
+def _unstyled_edits(workbook: Any, written: Written) -> list[Found]:
     """A new cell under a filled one that did not take its look, in a sheet that had content
     before: a row added to a user's table that looks unlike the rows above it."""
     found = []
@@ -185,8 +231,12 @@ def _unstyled_edits(workbook: Any, written: Written) -> list[str]:
                 continue
             if _look(above) != _look(cell):
                 found.append(
-                    f"{name}!{coordinate} does not look like {above.coordinate} above it; "
-                    "give the block `like_row` or `like`"
+                    Found(
+                        name,
+                        f"does not look like {above.coordinate} above it; "
+                        "give the block `like_row` or `like`",
+                        coordinate,
+                    )
                 )
     return found
 
@@ -195,11 +245,20 @@ def check(workbook: Any, shown: Any, path: Path, written: Written) -> list[str]:
     """`workbook` holds the formulas, `shown` the recalculated values of the same file."""
     found = []
     for name in written.cells:
-        if name not in workbook.sheetnames:
-            continue
-        sheet = workbook[name]
-        found += _too_narrow(sheet, shown[name], path)
-        found += _pattern_breaks(sheet)
-        found += _charts_over_cells(sheet, path)
+        if name in workbook.sheetnames:
+            found += _sheet_findings(workbook[name], shown[name], path)
     found += _unstyled_edits(workbook, written)
-    return found[:_LIMIT]
+    return [f.line() for f in found[:_LIMIT]]
+
+
+def sheet_findings(workbook: Any, shown: Any, path: Path) -> list[Found]:
+    """What a reader would see wrong on every sheet of a finished workbook."""
+    return [
+        f for sheet in workbook.worksheets for f in _sheet_findings(sheet, shown[sheet.title], path)
+    ]
+
+
+def _sheet_findings(sheet: Any, shown: Any, path: Path) -> list[Found]:
+    return (
+        _too_narrow(sheet, shown, path) + _pattern_breaks(sheet) + _charts_over_cells(sheet, path)
+    )
