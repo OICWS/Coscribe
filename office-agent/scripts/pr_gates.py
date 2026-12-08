@@ -21,6 +21,7 @@ job starts: after editing it, run the job again.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -178,14 +179,19 @@ CODEX_CLEAN = re.compile(
 
 def codex_review(comments: list[dict[str, Any]], head: str) -> str | None:
     """How Codex passed the head commit, or None when it has not (yet)."""
-    mine = [
-        c
-        for c in comments
-        if (c.get("user") or {}).get("login") == CODEX_BOT
-        and (c.get("user") or {}).get("type") == "Bot"
-    ]
+    mine = sorted(
+        (
+            c
+            for c in comments
+            if (c.get("user") or {}).get("login") == CODEX_BOT
+            and (c.get("user") or {}).get("type") == "Bot"
+        ),
+        # Newest first: of two summaries that name the head, the later one is the current state.
+        key=lambda c: str(c.get("updated_at") or c.get("created_at") or ""),
+        reverse=True,
+    )
     for comment in mine:
-        match = CODEX_STATE.search(comment.get("body") or "")
+        match = CODEX_STATE.search(html.unescape(comment.get("body") or ""))
         if not match:
             continue
         try:

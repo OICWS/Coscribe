@@ -118,6 +118,21 @@ def test_codex_passes_the_head_commit_only_without_unresolved_findings(gates: Mo
     assert not gates.codex_review([{"user": person, "body": _receipt(HEAD[:10])}], HEAD)
 
 
+def test_the_newest_codex_summary_for_the_head_decides(gates: ModuleType) -> None:
+    old = "2026-12-08T10:00:00Z"
+    new = "2026-12-08T11:00:00Z"
+    clean_then_findings = [
+        {"user": CODEX, "body": _summary(HEAD, False), "updated_at": old},
+        {"user": CODEX, "body": _summary(HEAD, True), "updated_at": new},
+    ]
+    assert not gates.codex_review(clean_then_findings, HEAD)
+    findings_then_clean = [
+        {"user": CODEX, "body": _summary(HEAD, True), "updated_at": old},
+        {"user": CODEX, "body": _summary(HEAD, False), "updated_at": new},
+    ]
+    assert gates.codex_review(findings_then_clean, HEAD)
+
+
 def test_a_clean_codex_receipt_counts_unless_the_summary_has_findings(gates: ModuleType) -> None:
     receipt = {"user": CODEX, "body": _receipt(HEAD[:10])}
     assert gates.codex_review([receipt], HEAD)
