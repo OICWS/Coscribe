@@ -44,6 +44,13 @@ describe("the files at the end of a reply", () => {
     expect(html).toContain('aria-label="File options for data.csv"');
   });
 
+  it("keeps a sent file the app has no preview of, such as Markdown that is no Doc", () => {
+    const html = render([
+      call("SendUserFile", { paths: ["notes.md"] }, { sent: [{ path: "notes.md", name: "notes.md", size: 3 }], missing: [] }),
+    ]);
+    expect(html).toContain("Open notes.md");
+  });
+
   it("keeps the files a turn made when it handed none over, or the handing over failed", () => {
     const failed = { ...call("SendUserFile", { paths: ["gone.pdf"] }, "No such file: gone.pdf"), isError: true } as ToolOrApprovalItem;
     const html = render([call("Write", { path: "page.html" }, "ok"), failed]);
