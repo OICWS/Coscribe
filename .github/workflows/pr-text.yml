@@ -19,7 +19,8 @@ jobs:
   signature-lines:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Write, for this job only: it removes the footer a cloud session appends to the description.
+    # Write, for this job only: it removes the header and footer a cloud session adds to the
+    # description (office-agent/scripts/strip_footer.py).
     permissions:
       contents: read
       pull-requests: write
@@ -30,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Remove the generated footer from the description
+      - name: Remove the generated lines from the description
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 office-agent/scripts/strip_footer.py "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}"

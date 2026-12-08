@@ -1,17 +1,21 @@
-"""Removes the footer a cloud coding session appends to a pull request's or issue's description.
+"""Removes what a cloud coding session adds to a description, comment or review on GitHub.
 
     python scripts/strip_footer.py repos/<owner>/<repo>/pulls/<n>
     python scripts/strip_footer.py repos/<owner>/<repo>/issues/<n>
+    python scripts/strip_footer.py repos/<owner>/<repo>/issues/comments/<id>
+    python scripts/strip_footer.py repos/<owner>/<repo>/pulls/comments/<id>
+    python scripts/strip_footer.py repos/<owner>/<repo>/pulls/<n>/reviews/<id> PUT
 
-The hosted GitHub integration adds a "Generated with [Claude Code]" line and a session link at
-the end of every description it writes, and adds it again on each later write, so deleting it by
-hand does not stick. The `PR text` workflow runs this before `signature-lines` reads the
-description, and `strip-footer.yml` runs it on issues. Only trailing footer lines are removed:
-a header at the top (the projects' attribution comment and "Requested by" line) is kept.
+The hosted GitHub integration ends every text it writes with a generated-by footer (and a session
+link), again on each later write, so deleting it by hand does not stick; a description it opens
+also starts with the projects' attribution comment and "Requested by" line. The maintainer chose
+to keep neither (2026-12-08). Only those exact lines, at the very end or the very start, are
+removed. The `PR text` workflow runs this before `signature-lines` reads the description;
+`strip-footer.yml` runs it on issues, comments and reviews.
 
 The edit is made with the workflow's GITHUB_TOKEN, whose events start no workflow run, so it
-cannot loop. A token that may not write (a fork's pull request) leaves the description as it is
-and says so; the check then reports the footer as before.
+cannot loop. A token that may not write (a fork's pull request) leaves the text as it is and says
+so; the check then reports the footer as before.
 """
 
 from __future__ import annotations
@@ -31,10 +35,33 @@ GENERATED = re.compile(
 )
 SESSION_LINK = re.compile(r"^\s*<?https://claude\.ai/code/session_[\w-]*>?\s*$")
 RULE = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
+HEADER = (
+    re.compile(r"^\s*<!-- claude-projects-attribution: \{[^\n]*\} -->\s*$"),
+    re.compile(
+        r"^\s*_Requested by [^\n]* \[project thread\]\(https://claude\.ai/code/project/[^)\s]*\)_\s*$"
+    ),
+)
 
 
 def strip(body: str) -> str:
-    """The body without its trailing generated footers (stacked ones too), else unchanged."""
+    """The body without the attribution header and trailing footers, else unchanged."""
+    return _strip_footer(_strip_header(body))
+
+
+def _strip_header(body: str) -> str:
+    lines = body.splitlines(keepends=True)
+    start = 0
+    for pattern in HEADER:
+        if start < len(lines) and pattern.match(lines[start]):
+            start += 1
+    if not start:
+        return body
+    while start < len(lines) and not lines[start].strip():
+        start += 1
+    return "".join(lines[start:])
+
+
+def _strip_footer(body: str) -> str:
     lines = body.splitlines(keepends=True)
     found = False
     while True:
@@ -81,26 +108,26 @@ def _body(path: str) -> str:
     return body
 
 
-def main(path: str) -> int:
-    # Read now, not from the event: the session may have written the body again since.
+def main(path: str, method: str = "PATCH") -> int:
+    # Read now, not from the event: the session may have written the text again since.
     body = _body(path)
     cleaned = strip(body)
     if cleaned == body:
-        print("No generated footer.")
+        print("Nothing generated to remove.")
         return 0
     # The API has no conditional update; reading again just before writing leaves only a short
     # window in which a newer edit could be overwritten, and that edit starts its own run.
     if _body(path) != body:
-        print("The description changed meanwhile; the run that change started cleans it.")
+        print("The text changed meanwhile; the run that change started cleans it.")
         return 0
     try:
-        _api("PATCH", path, {"body": cleaned})
+        _api(method, path, {"body": cleaned})
     except urllib.error.HTTPError as error:
-        print(f"::warning::Could not remove the generated footer ({error.code}).")
+        print(f"::warning::Could not remove the generated lines ({error.code}).")
         return 0
-    print("Removed the generated footer.")
+    print("Removed the generated lines.")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(*sys.argv[1:3]))

@@ -153,9 +153,10 @@ Nothing is pushed to `main` directly.
   job of the PR text workflow fails otherwise (`scripts/doc_impact.py`, run it before pushing).
 - No signature lines: a commit message, PR title or description has no
   `Co-authored-by`, session link or "Generated with/by ..." line. The `PR text`
-  check fails a pull request that has one. The footer a cloud session's GitHub integration
-  appends to a description is removed by that check before it reads it
-  (`scripts/strip_footer.py`; `strip-footer.yml` does the same for issues).
+  check fails a pull request that has one. The attribution header and footer a cloud
+  session's GitHub integration adds to a description are removed by that check before it reads
+  it (`scripts/strip_footer.py`; `strip-footer.yml` does the same for issues, comments and
+  reviews).
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
 - **Never merge a PR, enable auto-merge or push to `main`.** The maintainer
   merges, when the PR's checks and `main`'s latest run are green.

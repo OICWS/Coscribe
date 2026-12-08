@@ -1,4 +1,4 @@
-"""scripts/strip_footer.py: the footer a cloud session appends to a description is removed."""
+"""scripts/strip_footer.py: what a cloud session adds to a description or comment is removed."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ FOOTER = (
     "\n\n---\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
     "https://claude.ai/code/session_01SE1G8SsdA2zUnbnj8L1pUe\n"
 )
-BODY = HEADER + "\n## What and why\nA change.\n\n## Not verified\n- On Windows."
+BODY = "## What and why\nA change.\n\n## Not verified\n- On Windows."
 
 
 @pytest.fixture(scope="module")
@@ -30,8 +30,20 @@ def script() -> ModuleType:
     return module
 
 
-def test_the_footer_goes_and_the_header_stays(script: ModuleType) -> None:
+def test_the_header_and_the_footer_go(script: ModuleType) -> None:
+    assert script.strip(HEADER + "\n" + BODY + FOOTER) == BODY
+    assert script.strip(HEADER + "\n" + BODY) == BODY
     assert script.strip(BODY + FOOTER) == BODY
+
+
+def test_a_header_edited_in_the_browser_goes(script: ModuleType) -> None:
+    crlf = (HEADER + "\n" + BODY).replace("\n", "\r\n")
+    assert script.strip(crlf) == BODY.replace("\n", "\r\n")
+
+
+def test_header_lines_below_the_top_are_kept(script: ModuleType) -> None:
+    body = BODY + "\n\n" + HEADER
+    assert script.strip(body) == body
 
 
 def test_the_italic_footer_of_the_github_integration_goes(script: ModuleType) -> None:
@@ -84,5 +96,5 @@ def test_a_persons_sentence_like_the_footer_is_kept(script: ModuleType, prose: s
 
 
 def test_a_footer_mid_body_is_left_for_the_check(script: ModuleType) -> None:
-    body = HEADER + FOOTER + "\n## What and why\nA change."
+    body = "Intro." + FOOTER + "\n## What and why\nA change."
     assert script.strip(body) == body
