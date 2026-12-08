@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeOf, readCheckReport, whereLabel } from "./checkFindings";
+import { placeOf, readCheckReport, whereLabel } from "./findingsReport";
 
 const report = {
   path: "out/deck.pptx",

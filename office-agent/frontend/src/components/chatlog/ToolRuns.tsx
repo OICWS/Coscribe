@@ -9,12 +9,12 @@ import { ConnectorTools } from "./contexts";
 import { SummaryLabel, Disclosure } from "./SummaryLabel";
 import { ToolPreview } from "./ToolPreview";
 import { ApprovalPreview } from "./ApprovalPreview";
-import { commandOf } from "../../lib/toolFields";
+import { commandOf } from "./toolFieldLines";
 import { RunInBackground } from "./RunInBackground";
 import { ScriptIsolationNote } from "./ScriptIsolationNote";
 import { ArgLines, CommandBox, CommandOutput, RawFold, ResultText } from "./ToolFields";
 import { CheckFindings } from "./CheckFindings";
-import { readCheckReport } from "../../lib/checkFindings";
+import { readCheckReport } from "./findingsReport";
 import { askedBecauseText } from "../../lib/askedBecause";
 import type { ApprovalScope } from "../../types/session";
 

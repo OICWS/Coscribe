@@ -1,4 +1,4 @@
-import type { FilePlace } from "./viewers";
+import type { FilePlace } from "../../lib/viewers";
 
 interface CheckFinding {
   severity: "error" | "warning";

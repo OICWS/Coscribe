@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { readCheckReport } from "../../lib/checkFindings";
+import { readCheckReport } from "./findingsReport";
 import { CheckFindings } from "./CheckFindings";
 import { ViewFile } from "./contexts";
 

@@ -1,4 +1,4 @@
-import { commandOutput, describeArgs, describeResult, rawJson, type FieldLine } from "../../lib/toolFields";
+import { commandOutput, describeArgs, describeResult, rawJson, type FieldLine } from "./toolFieldLines";
 
 function Lines({ lines }: { lines: FieldLine[] }) {
   return (

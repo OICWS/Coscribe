@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { placeOf, whereLabel, type CheckReport } from "../../lib/checkFindings";
+import { placeOf, whereLabel, type CheckReport } from "./findingsReport";
 import { ThreadIdContext } from "../threadContext";
 import { openMentioned, ViewFile } from "./contexts";
 

@@ -5,7 +5,7 @@ person had to find the page, slide or cell a finding names by hand.
 
 ## Shipped
 - An opened CheckDocument call lists its findings (`chatlog/CheckFindings.tsx`, read by
-  `lib/checkFindings.ts`): a dot for an error or a warning, the place, the problem, its evidence and
+  `chatlog/findingsReport.ts`): a dot for an error or a warning, the place, the problem, its evidence and
   fix, the checks that ran, and each check that did not run and why, so it never reads as a pass.
 - The place is a button: it opens the file in its panel at that place. A Word file scrolls to the
   page, a deck selects the slide, a workbook shows the sheet and selects and scrolls to the cell (a
@@ -14,6 +14,9 @@ person had to find the page, slide or cell a finding names by hand.
 - `ViewFile` takes the place as a second argument (`FilePlace` in `lib/viewers.ts`), and the viewer
   panel passes it on, in a detached window too. A place opens once per click, so a file laid out
   again after an edit stays where the person is.
+- The frontend shell was at its line budget (33,000), so the tool rows' argument and result
+  lines moved from `lib/toolFields.ts` into the chat log, which alone uses them
+  (`chatlog/toolFieldLines.ts`, its test beside it).
 
 Checked live with DeepSeek in the app: a workbook with `#DIV/0!` at `Data!B4` and `Data!C40`, a deck
 with text off slide 3 and a Word file whose last page is short; each click opened the panel at that

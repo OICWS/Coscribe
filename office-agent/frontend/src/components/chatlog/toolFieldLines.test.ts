@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandOf, commandOutput, describeArgs, describeResult, rawJson } from "./toolFields";
+import { commandOf, commandOutput, describeArgs, describeResult, rawJson } from "./toolFieldLines";
 
 describe("describeArgs", () => {
   it("makes a line per argument with scalars as plain text", () => {
