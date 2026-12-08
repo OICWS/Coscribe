@@ -23,7 +23,7 @@ import sys
 import urllib.error
 import urllib.request
 
-GENERATED = re.compile(r"^\W*generated (with|by) \[?claude code\b", re.IGNORECASE)
+GENERATED = re.compile(r"^[\W_]*generated (with|by) \[?claude code\b", re.IGNORECASE)
 SESSION_LINK = re.compile(r"^\s*<?https://claude\.ai/code/session_[\w-]*>?\s*$")
 RULE = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
 
