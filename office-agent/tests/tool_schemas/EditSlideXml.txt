@@ -3,4 +3,4 @@ found through ToolSearch
 WRITE_LOCAL | documents
 parameters: new_text?:string|null, part?:string, path:string, set_attributes?:string|null, shape_index:string, slide:integer, xpath:string
 parameter schema: 424 chars, sha256 16dd4c9576
-description: 3069 chars, sha256 11b8360a39
+description: 2990 chars, sha256 658e410802

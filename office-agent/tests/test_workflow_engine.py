@@ -793,3 +793,26 @@ async def test_a_saved_workflow_drags_and_copies_between_pages(tmp_path: Path) -
     assert outcome.status == "completed", outcome
     assert [action for action, _ in host.seen] == ["drag", "copy", "paste"]
     assert host.seen[2][1]["tab_id"] == "invoice"
+
+
+async def test_a_saved_write_step_replaces_the_file_a_last_run_left(tmp_path: Path) -> None:
+    """A tool step's arguments were approved when the task was saved: unlike a model's Write,
+    it needs no Read of the file first, or every scheduled run after the first would fail."""
+    from coscribe.tools import build_file_tools
+
+    (tmp_path / "report.md").write_text("last run", encoding="utf-8")
+    tools = {tool.__name__: tool for tool in build_file_tools(tmp_path)}
+    ctx = StepContext(
+        tools=tools,
+        workspace_root=tmp_path,
+        state_dir=tmp_path / "state",
+        make_model=lambda _name: None,
+    )
+    step = {"id": "save", "kind": "tool", "title": "Save", "tool": "Write",
+            "args": {"path": "report.md", "content": "this run"}}  # fmt: skip
+    run = WorkflowRun(parse_workflow({"steps": [step]}), ctx, InMemorySaver(), "t", lambda _r: None)
+
+    outcome = await run.start({})
+
+    assert outcome.status == "completed"
+    assert (tmp_path / "report.md").read_text(encoding="utf-8") == "this run"

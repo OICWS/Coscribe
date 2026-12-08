@@ -20,9 +20,13 @@ _FORMAT_ARGUMENTS = {
 
 
 def fold_office_readers(
-    read_text: Callable[..., str], office_tools: Sequence[Callable[..., Any]]
+    read_text: Callable[..., str],
+    office_tools: Sequence[Callable[..., Any]],
+    reading: Callable[[str], Callable[[], None]],
 ) -> tuple[Callable[..., str], list[Callable[..., Any]]]:
-    """Read for every format, and `office_tools` without the format readers it took in."""
+    """Read for every format, and `office_tools` without the format readers it took in.
+    `reading(path)` before a format reader runs, and what it returns after, records the read
+    the way Read of a text file does."""
     readers = {
         suffix: tool
         for tool in office_tools
@@ -84,7 +88,10 @@ def fold_office_readers(
             ".pptx": {"slide": slide or None},
             ".pdf": {"start_page": start_page, "end_page": end_page},
         }  # fmt: skip
-        return str(readers[suffix](path, **by_format[suffix]))
+        done = reading(path)
+        text = str(readers[suffix](path, **by_format[suffix]))
+        done()
+        return text
 
     kept = [tool for tool in office_tools if tool.__name__ not in _FORMAT_READERS.values()]
     return read, kept

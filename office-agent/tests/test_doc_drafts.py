@@ -1,6 +1,7 @@
 """Drafts follow streamed file arguments and never write the workspace."""
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -145,13 +146,31 @@ def test_a_failing_draft_does_not_reach_the_turn(tmp_path: Path) -> None:
 _DOC = "---\ncoscribe: doc\n---\n\n# Report\n\nFirst.\n\nSecond.\n"
 
 
-def test_batch_edits_apply_only_complete_pairs_that_match_once() -> None:
-    edits = "First.\n---\nOne.\n---\nSecond.\n---\nTw"
-    shown = doc_drafts._candidate("MultiEdit", {"edits": edits}, "", _DOC)
-    assert shown == _DOC.replace("First.", "One.").replace("Second.", "Tw")
-    assert doc_drafts._candidate("MultiEdit", {"edits": "First."}, "", _DOC) is None
-    assert doc_drafts._candidate("MultiEdit", {"edits": "c\n---\nx"}, "", _DOC) is None
-    assert doc_drafts._candidate("MultiEdit", {"edits": 3}, "", _DOC) is None
+def _batch(edits: Any) -> str | None:
+    args = {"edits": edits}
+    return doc_drafts._candidate("MultiEdit", args, json.dumps(args), _DOC)
+
+
+def test_batch_edits_apply_only_edits_whose_old_text_matches_once() -> None:
+    edits = [{"old_text": "First.", "new_text": "One."}, {"old_text": "Second.", "new_text": "Tw"}]
+    assert _batch(edits) == _DOC.replace("First.", "One.").replace("Second.", "Tw")
+    assert _batch([{"old_text": "First."}]) is None
+    assert _batch([{"old_text": "c", "new_text": "x"}]) is None
+    assert _batch("First.") is None
+    assert _batch([{"old_text": "d.", "new_text": "D.", "replace_all": True}]) == _DOC.replace(
+        "d.", "D."
+    )
+
+
+def test_a_batch_edit_whose_old_text_is_still_streaming_is_not_previewed() -> None:
+    raw = (
+        '{"edits": [{"old_text": "First.", "new_text": "One."}, {"new_text": "X", "old_text": "Sec'
+    )
+    args = {
+        "edits": [{"old_text": "First.", "new_text": "One."}, {"new_text": "X", "old_text": "Sec"}]
+    }
+
+    assert doc_drafts._candidate("MultiEdit", args, raw, _DOC) == _DOC.replace("First.", "One.")
 
 
 def test_a_draft_never_shows_what_the_tool_would_refuse() -> None:

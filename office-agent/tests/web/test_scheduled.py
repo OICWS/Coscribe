@@ -2,6 +2,7 @@
 """Web tests: scheduled tasks and workflows."""
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -1151,8 +1152,11 @@ def test_a_failed_pass_is_retried_where_it_stopped_not_the_whole_loop_lg(
 ) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    for name in ("a", "b", "c"):
-        (workspace / f"{name}.txt").write_text(f"text {name}", encoding="utf-8")
+    for age, name in enumerate(("c", "b", "a")):
+        path = workspace / f"{name}.txt"
+        path.write_text(f"text {name}", encoding="utf-8")
+        # Glob lists newest first; files written in one tick would come in any order.
+        os.utime(path, (time.time() - age * 60, time.time() - age * 60))
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         created = client.post(

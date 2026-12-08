@@ -16,7 +16,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
 
 from ..needs_permission import NeedsPermission
-from ..runtime import get_tool_metadata
+from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
 from ..tools import WorkspaceScope
 from ..workflow_spec import (
     MAX_RETRY_WAIT,
@@ -220,10 +220,14 @@ async def run_tool(
     write = get_tool_metadata(tool).risk_category == "WRITE_LOCAL"
     target = observed_file(scope, args.get("destination", args.get("path")))
     existed = target is not None and target.is_file()
-    if inspect.iscoroutinefunction(tool):
-        result = await tool(**args)
-    else:
-        result = await asyncio.to_thread(tool, **args)
+    saved = current_agent.set(SAVED_STEP)
+    try:
+        if inspect.iscoroutinefunction(tool):
+            result = await tool(**args)
+        else:
+            result = await asyncio.to_thread(tool, **args)
+    finally:
+        current_agent.reset(saved)
     if activity is not None and scope is not None:
         _record_tool_files(scope, args, result, target, existed, write, activity)
     _refuse_blocked_write(result)

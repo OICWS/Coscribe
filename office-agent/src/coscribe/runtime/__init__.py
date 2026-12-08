@@ -43,6 +43,7 @@ from .secrets import (
     store_secret,
 )
 from .types import (
+    SAVED_STEP,
     Agent,
     ToolMetadata,
     current_agent,
@@ -72,6 +73,7 @@ __all__ = [
     "ToolMetadata",
     "configured_proxy",
     "current_agent",
+    "SAVED_STEP",
     "DEFAULT_BYPASS",
     "PROXY_ENV_VARS",
     "PROXY_MODES",
