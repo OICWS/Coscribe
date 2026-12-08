@@ -13,6 +13,8 @@ import { commandOf } from "../../lib/toolFields";
 import { RunInBackground } from "./RunInBackground";
 import { ScriptIsolationNote } from "./ScriptIsolationNote";
 import { ArgLines, CommandBox, CommandOutput, RawFold, ResultText } from "./ToolFields";
+import { CheckFindings } from "./CheckFindings";
+import { readCheckReport } from "../../lib/checkFindings";
 import { askedBecauseText } from "../../lib/askedBecause";
 import type { ApprovalScope } from "../../types/session";
 
@@ -184,6 +186,15 @@ function ToolDetail({
   }
   const command = commandOf(item.toolName, item.arguments);
   if (command !== null) return <CommandDetail item={item} command={command} />;
+  const report = item.toolName === "CheckDocument" ? readCheckReport(item.result) : null;
+  if (report) {
+    return (
+      <div className="flex flex-col">
+        <CheckFindings report={report} />
+        <RawFold args={item.arguments} result={item.result} />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col">
       <ArgLines args={item.arguments} />

@@ -1,5 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SpreadsheetDrawing } from "./SpreadsheetDrawing";
+import type { FilePlace } from "../lib/viewers";
 import { address, axis, cellKey, columnName, drawingBox, edge, indexAt, type Axis, type Cell, type CellFormat, type Merge, type Position, type Sheet, visible } from "./spreadsheetModel";
 
 const HEADER_HEIGHT = 26;
@@ -132,7 +133,16 @@ function GridHeaders({ rows, columns, visibleRows, visibleColumns, selected }: {
   </>;
 }
 
-export function SpreadsheetGrid({ sheet }: { sheet: Sheet }) {
+/** A cell's place from its reference (`B4`), or null for one the preview does not lay out. */
+function cellPosition(cell: string, rows: Axis, columns: Axis): Position | null {
+  const match = /^([A-Z]{1,3})(\d+)$/.exec(cell);
+  if (!match) return null;
+  const column = [...match[1]].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0);
+  const row = Number(match[2]);
+  return row > 0 && row < rows.sizes.length && column < columns.sizes.length ? { row, column } : null;
+}
+
+export function SpreadsheetGrid({ sheet, focus }: { sheet: Sheet; focus?: FilePlace }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0, x: 0, y: 0 });
   const [selection, setSelection] = useState<Position | null>(null);
@@ -161,6 +171,17 @@ export function SpreadsheetGrid({ sheet }: { sheet: Sheet }) {
       node.removeEventListener("scroll", update);
     };
   }, []);
+
+  // Selects and shows the cell asked for, once per time it is asked.
+  const asked = focus?.cell ? `${focus.cell}:${focus.asked ?? 0}` : "";
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    const position = asked ? cellPosition(asked.split(":")[0], rows, columns) : null;
+    if (!node || !position) return;
+    setSelection(position);
+    node.scrollTop = reveal(rows, position.row, node.scrollTop, node.clientHeight - HEADER_HEIGHT);
+    node.scrollLeft = reveal(columns, position.column, node.scrollLeft, node.clientWidth - HEADER_WIDTH);
+  }, [asked, rows, columns]);
 
   function navigate(event: KeyboardEvent) {
     const directions: Record<string, [number, number]> = {

@@ -4,7 +4,7 @@ import { DraftPages, draftPages, type DraftPage } from "../lib/draftPages";
 import type { CommentLink } from "../lib/slideComments";
 import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
-import { isDesign, isDocMarkdown, isDocx, isXlsx } from "../lib/viewers";
+import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
 import { baseName } from "../lib/fileMentions";
 import { openThreadFile, threadFileDownloadUrl } from "../lib/rest";
 import { DesignPanel } from "./DesignPanel";
@@ -22,6 +22,7 @@ const NO_DRAFTS: DraftPage[] = [];
 export function ViewerPanel({
   threadId,
   path,
+  at,
   refreshKey,
   draft,
   onSendComment,
@@ -31,6 +32,8 @@ export function ViewerPanel({
 }: {
   threadId: string;
   path: string;
+  /** The page, slide or cell to open the file at. */
+  at?: FilePlace;
   refreshKey: string;
   draft?: LiveDoc;
   onSendComment?: (text: string, link?: CommentLink) => void;
@@ -45,7 +48,7 @@ export function ViewerPanel({
     return <Suspense fallback={null}>
       <div className="flex h-full min-h-0 flex-col">
         <div className="truncate border-b border-[var(--border)] px-3 py-2 text-sm" title={path}>{baseName(path)}</div>
-        <div className="min-h-0 flex-1"><WordPreview key={path} threadId={threadId} path={path} /></div>
+        <div className="min-h-0 flex-1"><WordPreview key={path} threadId={threadId} path={path} at={at} /></div>
       </div>
     </Suspense>;
   }
@@ -62,7 +65,7 @@ export function ViewerPanel({
       </div>
       <div className="min-h-0 flex-1">
         <Suspense fallback={null}>
-          <SpreadsheetPreview key={path} path={path} threadId={threadId} refreshKey={refreshKey} />
+          <SpreadsheetPreview key={path} path={path} threadId={threadId} refreshKey={refreshKey} at={at} />
         </Suspense>
       </div>
     </div>;
@@ -70,7 +73,7 @@ export function ViewerPanel({
   if (isPptx(path)) {
     return (
       <DraftPages.Provider value={busy ? draftPages(items, path) : NO_DRAFTS}>
-        <SlidesPanel threadId={threadId} path={path} refreshKey={refreshKey} onSendComment={onSendComment} onFileChanged={onFileChanged} />
+        <SlidesPanel threadId={threadId} path={path} at={at} refreshKey={refreshKey} onSendComment={onSendComment} onFileChanged={onFileChanged} />
       </DraftPages.Provider>
     );
   }

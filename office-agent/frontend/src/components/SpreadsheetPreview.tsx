@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
 import { SpreadsheetGrid } from "./SpreadsheetGrid";
 import type { WorkbookPreview } from "./spreadsheetModel";
+import type { FilePlace } from "../lib/viewers";
 import "./spreadsheetPreview.css";
 
-export default function SpreadsheetPreview({ threadId, path, refreshKey = "" }: {
+export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at }: {
   threadId: string;
   path: string;
   refreshKey?: string;
+  /** The worksheet, and the cell in it, to open at. */
+  at?: FilePlace;
 }) {
-  const [requested, setRequested] = useState<string | null>(null);
+  const [requested, setRequested] = useState<string | null>(at?.sheet ?? null);
+  const asked = at?.sheet ? `${at.asked ?? 0}:${at.sheet}` : "";
+  const [shownAsked, setShownAsked] = useState(asked);
+  if (asked !== shownAsked) {
+    setShownAsked(asked);
+    if (at?.sheet) setRequested(at.sheet);
+  }
   const [loaded, setLoaded] = useState<WorkbookPreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -42,7 +51,7 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "" }: 
     {loading && !loaded && <div className="spreadsheet-status" role="status">Loading workbook…</div>}
     {error && <div className="spreadsheet-status" role="status">{error}</div>}
     {!loading && !error && !loaded?.sheet && <div className="spreadsheet-status">No visible worksheets.</div>}
-    {loaded?.sheet && !error && <SpreadsheetGrid key={loaded.sheet.name} sheet={loaded.sheet} />}
+    {loaded?.sheet && !error && <SpreadsheetGrid key={loaded.sheet.name} sheet={loaded.sheet} focus={at?.sheet === loaded.sheet.name ? at : undefined} />}
     {!!loaded?.sheets.length && (
       <div className="spreadsheet-footer">
         <div className="spreadsheet-tabs" aria-label="Worksheets">

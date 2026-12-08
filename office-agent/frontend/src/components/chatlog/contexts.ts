@@ -4,13 +4,15 @@ import type { MessageActions } from "../../lib/messageActions";
 import type { SteerActions } from "../../lib/steerNotes";
 import type { CardAnswers, CardState } from "../../lib/questionCards";
 import type { QuestionSpec } from "../../types/wire";
+import type { FilePlace } from "../../lib/viewers";
 
 export const NO_CONNECTOR_TOOLS: ReadonlySet<string> = new Set();
 
 export const ConnectorTools = createContext(NO_CONNECTOR_TOOLS);
 
-/** Opens a deck or document in its panel; false for a file the panels do not show. */
-export const ViewFile = createContext<((path: string) => boolean) | null>(null);
+/** Opens a deck or document in its panel, at a place in it when given; false for a file the panels
+ * do not show. */
+export const ViewFile = createContext<((path: string, at?: FilePlace) => boolean) | null>(null);
 
 /** Opens a design system of the library in Settings; null where it cannot. */
 export const OpenDesignSystem = createContext<((id: string) => void) | null>(null);
