@@ -434,8 +434,9 @@ def test_text_around_a_tab_is_found_with_a_space_and_the_tab_stays_unless_replac
     assert _paragraphs(path)[0].text == after
 
 
-def test_a_trailing_space_takes_the_whole_run_of_whitespace(tmp_path: Path) -> None:
-    path = _one_paragraph(tmp_path, lambda paragraph: paragraph.add_run("old   tail"))
+@pytest.mark.parametrize("spaces", ["  ", "   "])
+def test_a_trailing_space_takes_the_whole_run_of_whitespace(tmp_path: Path, spaces: str) -> None:
+    path = _one_paragraph(tmp_path, lambda paragraph: paragraph.add_run(f"old{spaces}tail"))
     tools = _read_then(tmp_path)
 
     tools["Edit"](path="report.docx", old_text="old ", new_text="")
@@ -465,3 +466,68 @@ def test_text_inserted_beside_a_tab_lands_on_the_side_meant(
     tools["Edit"](path="report.docx", old_text=old_text, new_text=new_text)
 
     assert _paragraphs(path)[0].text == after
+
+
+@pytest.mark.parametrize(
+    ("old_text", "new_text", "after"),
+    [(" Total", "Grand Total", "Grand\tTotal"), ("Total", "Grand Total", "\tGrand Total")],
+)
+def test_text_inserted_at_a_leading_tab_lands_on_the_side_meant(
+    tmp_path: Path, old_text: str, new_text: str, after: str
+) -> None:
+    def build(paragraph: Any) -> None:
+        run = paragraph.add_run()
+        run.add_tab()
+        run.add_text("Total")
+
+    path = _one_paragraph(tmp_path, build)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text=old_text, new_text=new_text)
+
+    assert _paragraphs(path)[0].text == after
+
+
+def test_text_emptied_by_one_edit_does_not_shift_the_next(tmp_path: Path) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    tools["MultiEdit"](
+        path="report.docx",
+        edits=[
+            {"old_text": "Revenue grew", "new_text": "grew"},
+            {"old_text": "grew by", "new_text": "rose by"},
+        ],
+    )
+
+    assert _paragraphs(path)[1].text == "rose by a third in the north."
+
+
+def test_text_in_a_hyperlink_and_a_tracked_insertion_is_edited(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.oxml import parse_xml
+
+    document = Document()
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    document.add_paragraph("See ")
+    paragraph = document.paragraphs[0]._p
+    paragraph.append(parse_xml(f"<w:hyperlink {w}><w:r><w:t>the site</w:t></w:r></w:hyperlink>"))
+    paragraph.append(
+        parse_xml(
+            f'<w:ins {w} w:id="9" w:author="A" w:date="2026-01-01T00:00:00Z">'
+            '<w:r><w:t xml:space="preserve"> for more</w:t></w:r></w:ins>'
+        )
+    )
+    path = tmp_path / "report.docx"
+    document.save(str(path))
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="the site for more", new_text="our site for all")
+
+    texts = [
+        t.text
+        for t in Document(str(path)).element.body.iter(
+            "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+        )
+    ]
+    assert "".join(texts) == "See our site for all"

@@ -92,14 +92,11 @@ def _new_text_beside(separator: Any, *, after: bool) -> tuple[Any, int]:
 def _anchor(places: list[_Place], first: int, last: int) -> tuple[Any, int]:
     """Where text inserted in place of characters `first` to `last` goes: the first `w:t`
     character it replaces, else right after the character before it, else right before the
-    first character of the paragraph."""
+    first character of the paragraph. (A stretch of separators alone is never replaced:
+    whitespace diffs as equal, so a changed stretch always holds a word.)"""
     for element, offset in places[first:last]:
         if offset is not None:
             return element, offset
-    if last > first:
-        return _new_text_beside(places[first][0], after=False)
-    if not places:
-        raise ValueError("this paragraph has no text to put the new text in.")
     element, offset = places[first - 1] if first else places[0]
     if offset is None:
         return _new_text_beside(element, after=bool(first))
