@@ -12,7 +12,7 @@ name: PR text
 
 permissions:
   contents: read
-  # independent-review reads the reviews posted on the pull request.
+  # independent-review reads the reviews and comments posted on the pull request.
   pull-requests: read
 
 jobs:
@@ -105,8 +105,10 @@ jobs:
           python office-agent/scripts/loosened.py \
             --base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" --head "$HEAD_SHA"
 
-  # A change to an invariant path links the independent GitHub review posted on this pull
-  # request (office-agent/CLAUDE.md, "Code review"; scripts/pr_gates.py).
+  # A change to an invariant path has an independent review: Codex's of the head commit with no
+  # unresolved findings, or a linked GitHub review posted on this pull request
+  # (office-agent/CLAUDE.md, "Code review"; scripts/pr_gates.py). codex-review-rerun.yml runs
+  # this job again when Codex finishes.
   independent-review:
     runs-on: ubuntu-latest
     timeout-minutes: 5

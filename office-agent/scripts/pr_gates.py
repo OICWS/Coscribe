@@ -8,8 +8,9 @@
         changed test files fails on the base's code: a test that passes without the change
         does not show what the change does.
     python scripts/pr_gates.py review --base <sha> --head <sha> --pr <n>
-        A pull request that changes an invariant path links an independent GitHub review posted
-        on it (office-agent/CLAUDE.md, "Code review").
+        A pull request that changes an invariant path has an independent review: Codex's review
+        of its head commit with no unresolved findings, or a link to a GitHub review posted on
+        it (office-agent/CLAUDE.md, "Code review").
 
 The description (`PR_BODY`) can say why a rule does not apply, on a line of its own:
 `Changed-line coverage: <why>` or `Fails before: <why>` (a pure move, a Windows-only branch,
@@ -32,6 +33,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]  # office-agent/
 REPO = ROOT.parent
@@ -162,34 +164,105 @@ def fails_before(base: str, files: list[str]) -> tuple[bool, str]:
 
 REVIEW_LINK = re.compile(r"github\.com/OICWS/coscribe/pull/(\d+)#pullrequestreview-(\d+)", re.I)
 
+# Codex's GitHub integration never submits a review when it finds nothing: it reacts with a
+# thumbs-up and leaves a comment. Its summary comment carries the state of the latest review
+# as JSON, which is what this reads; the receipt comment is the fallback when no summary names
+# the head commit.
+CODEX_BOT = "chatgpt-codex-connector[bot]"
+CODEX_STATE = re.compile(r"<!--\s*codex-review-state:v1\s*(\{.*?\})\s*-->", re.S)
+CODEX_CLEAN = re.compile(
+    r"Codex Review: Didn't find any major issues.*?\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`",
+    re.S,
+)
 
-def review(files: list[str], body: str, pr: int, exists: Callable[[int], bool]) -> tuple[bool, str]:
+
+def codex_review(comments: list[dict[str, Any]], head: str) -> str | None:
+    """How Codex passed the head commit, or None when it has not (yet)."""
+    mine = [
+        c
+        for c in comments
+        if (c.get("user") or {}).get("login") == CODEX_BOT
+        and (c.get("user") or {}).get("type") == "Bot"
+    ]
+    for comment in mine:
+        match = CODEX_STATE.search(comment.get("body") or "")
+        if not match:
+            continue
+        try:
+            state = json.loads(match.group(1)).get("code_review") or {}
+        except (ValueError, AttributeError):
+            continue
+        if state.get("commit_sha") == head:
+            # A summary that names the head decides, so a clean receipt cannot hide findings.
+            if state.get("status") == "completed" and state.get("has_unresolved_findings") is False:
+                return f"Codex reviewed {head[:10]} and has no unresolved findings."
+            return None
+    for comment in mine:
+        match = CODEX_CLEAN.search(comment.get("body") or "")
+        if match and head.startswith(match.group(1)):
+            return f"Codex reviewed {head[:10]} and found no major issues."
+    return None
+
+
+def review(
+    files: list[str],
+    body: str,
+    pr: int,
+    exists: Callable[[int], bool],
+    codex: Callable[[], str | None] = lambda: None,
+) -> tuple[bool, str]:
     touched = sorted({f for f in files if any(p.fullmatch(f) for p in INVARIANT_PATHS)})
     if not touched:
         return True, "No invariant path changed."
     for number, review_id in REVIEW_LINK.findall(body):
         if int(number) == pr and exists(int(review_id)):
             return True, f"Invariant paths changed ({', '.join(touched)}); review {review_id}."
+    passed = codex()
+    if passed:
+        return True, f"Invariant paths changed ({', '.join(touched)}). {passed}"
     return False, (
-        f"Invariant paths changed ({', '.join(touched)}). Link the independent GitHub review "
-        f"posted on this pull request under `## Independent review` "
+        f"Invariant paths changed ({', '.join(touched)}). Comment `@codex review` on the pull "
+        "request after the last push: this passes once Codex has reviewed the head commit and "
+        "left no unresolved findings (run the job again if it ran before Codex finished). Or "
+        f"link another session's GitHub review posted on it under `## Independent review` "
         f"(https://github.com/OICWS/coscribe/pull/{pr}#pullrequestreview-<id>)."
     )
 
 
+def _github(path: str) -> object:
+    repo = os.environ.get("GITHUB_REPOSITORY", "OICWS/coscribe")
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/{path}",
+        headers={
+            "Authorization": f"Bearer {os.environ.get('GITHUB_TOKEN', '')}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def _codex_passed(pr: int, head: str) -> Callable[[], str | None]:
+    def check() -> str | None:
+        comments: list[dict[str, Any]] = []
+        try:
+            for page in range(1, 11):
+                batch = _github(f"issues/{pr}/comments?per_page=100&page={page}")
+                if not isinstance(batch, list) or not batch:
+                    break
+                comments += batch
+        except OSError:
+            return None
+        return codex_review(comments, head)
+
+    return check
+
+
 def _review_exists(pr: int) -> Callable[[int], bool]:
     def check(review_id: int) -> bool:
-        repo = os.environ.get("GITHUB_REPOSITORY", "OICWS/coscribe")
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{repo}/pulls/{pr}/reviews/{review_id}",
-            headers={
-                "Authorization": f"Bearer {os.environ.get('GITHUB_TOKEN', '')}",
-                "Accept": "application/vnd.github+json",
-            },
-        )
         try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                return bool(json.load(response).get("id") == review_id)
+            found = _github(f"pulls/{pr}/reviews/{review_id}")
+            return isinstance(found, dict) and found.get("id") == review_id
         except OSError:
             return False
 
@@ -217,7 +290,13 @@ def main(argv: list[str]) -> int:
         label = "Fails before"
     else:
         body = os.environ.get("PR_BODY", "")
-        ok, message = review(changed(args.base, args.head), body, args.pr, _review_exists(args.pr))
+        ok, message = review(
+            changed(args.base, args.head),
+            body,
+            args.pr,
+            _review_exists(args.pr),
+            _codex_passed(args.pr, args.head),
+        )
         label = ""
     print(message)
     if ok:

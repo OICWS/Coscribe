@@ -1,0 +1,48 @@
+name: Codex review rerun
+
+# Codex reviews when someone comments `@codex review` and then edits its summary comment, which
+# starts no pull_request run. So `PR text / independent-review` (scripts/pr_gates.py review)
+# has usually failed before Codex finished: this runs that job again for the pull request's
+# head commit once Codex has written. It runs from main's copy of this file and checks out
+# nothing, so a pull request cannot change what it does.
+"on":
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: codex-review-rerun-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Run the failed independent-review job again
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          # The newest run is the one that reads the current description.
+          run=$(gh api "repos/$REPO/actions/workflows/pr-text.yml/runs?head_sha=$head&per_page=1" \
+            --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run" ]; then
+            echo "No PR text run for $head yet."
+            exit 0
+          fi
+          job=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "independent-review" and .conclusion == "failure") | .id')
+          if [ -z "$job" ]; then
+            echo "The independent-review job of run $run has not failed."
+            exit 0
+          fi
+          echo "Running job $job of run $run again for $head."
+          gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"

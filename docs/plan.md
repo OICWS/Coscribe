@@ -316,7 +316,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   mutation of each pull request's changed functions (report only) and the check that a card 20
   commits behind its code is updated shipped; the features' `index.ts` shipped in #1064. Still
   open: splitting `conversation/session.py` (held for now; the ratchet keeps it from growing) and
-  a second model family's review on every PR (Codex reviews on an `@codex review` comment today).
+  a second model family's review on every PR (Codex reviews on an `@codex review` comment today,
+  and its clean review passes `independent-review` on an invariant path:
+  `docs/log/2026-12-08-codex-review-gate.md`).
 
 - **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): the website
   publishes English and Simplified Chinese. It has a shared overview and article layout

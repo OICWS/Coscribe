@@ -1,8 +1,9 @@
-"""scripts/pr_gates.py: changed-line coverage, fails-before and the independent review link."""
+"""scripts/pr_gates.py: changed-line coverage, fails-before and the independent review."""
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -76,6 +77,60 @@ def test_an_invariant_path_needs_a_review_posted_on_this_pull_request(
     assert not gates.review(files, link, 13, posted)[0]  # another pull request's review
     assert not gates.review(files, link, 12, {1}.__contains__)[0]  # no such review
     assert gates.review(["office-agent/src/coscribe/cli.py"], "", 12, posted)[0]
+
+
+HEAD = "7cda4da24a420fac7878aee1de8c79dba0be740e"
+CODEX = {"login": "chatgpt-codex-connector[bot]", "type": "Bot"}
+
+
+def _summary(sha: str, unresolved: bool, status: str = "completed") -> str:
+    state = {
+        "code_review": {
+            "commit_sha": sha,
+            "has_any_findings": unresolved,
+            "has_unresolved_findings": unresolved,
+            "status": status,
+        }
+    }
+    return (
+        "<!-- codex-pull-request-review-summary -->\n"
+        f"<!-- codex-review-state:v1 {json.dumps(state)} -->\n"
+        "<details>Codex Review Summary</details>"
+    )
+
+
+def _receipt(short: str) -> str:
+    return (
+        "<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. "
+        f"Delightful!\n\n**Reviewed commit:** `{short}`\n"
+    )
+
+
+def test_codex_passes_the_head_commit_only_without_unresolved_findings(gates: ModuleType) -> None:
+    clean = [{"user": CODEX, "body": _summary(HEAD, False)}]
+    assert gates.codex_review(clean, HEAD)
+    assert not gates.codex_review(clean, "a099377fe3ec107187d313250cfd2a47676ca578")  # older
+    assert not gates.codex_review([{"user": CODEX, "body": _summary(HEAD, True)}], HEAD)
+    assert not gates.codex_review([{"user": CODEX, "body": _summary(HEAD, False, "running")}], HEAD)
+    # Only the bot counts: anyone can paste its comment.
+    person = {"login": "someone", "type": "User"}
+    assert not gates.codex_review([{"user": person, "body": _summary(HEAD, False)}], HEAD)
+    assert not gates.codex_review([{"user": person, "body": _receipt(HEAD[:10])}], HEAD)
+
+
+def test_a_clean_codex_receipt_counts_unless_the_summary_has_findings(gates: ModuleType) -> None:
+    receipt = {"user": CODEX, "body": _receipt(HEAD[:10])}
+    assert gates.codex_review([receipt], HEAD)
+    assert not gates.codex_review([{"user": CODEX, "body": _receipt("a099377fe3")}], HEAD)
+    findings = {"user": CODEX, "body": _summary(HEAD, True)}
+    assert not gates.codex_review([findings, receipt], HEAD)
+
+
+def test_codex_stands_in_for_the_linked_review_on_an_invariant_path(gates: ModuleType) -> None:
+    files = ["office-agent/src/coscribe/coordinator.py"]
+    assert gates.review(files, "", 12, {1}.__contains__, lambda: "Codex reviewed it.")[0]
+    ok, message = gates.review(files, "", 12, {1}.__contains__, lambda: None)
+    assert not ok and "@codex review" in message
 
 
 @pytest.mark.parametrize(
