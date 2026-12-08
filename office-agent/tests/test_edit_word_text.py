@@ -8,11 +8,14 @@ from typing import Any
 
 import pytest
 
-from coscribe.tools import build_document_tools, build_file_tools
+from coscribe.tools import build_file_tools
+from coscribe.tools._native_docx_tracks.tracks import _widen_insertion
+from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
+from coscribe.tools.office.docx._edit_text import without_markdown
 
 
 def _tools(root: Path) -> dict[str, Callable[..., Any]]:
-    office = build_document_tools(root)
+    office = build_docx_tools(DocxToolkit(root))
     return {tool.__name__: tool for tool in build_file_tools(root, office_tools=office)}
 
 
@@ -194,7 +197,7 @@ def test_replace_document_text_puts_an_inserted_word_in_its_place(
     from docx import Document
 
     path = _report(tmp_path)
-    tools = {tool.__name__: tool for tool in build_document_tools(tmp_path)}
+    tools = {tool.__name__: tool for tool in build_docx_tools(DocxToolkit(tmp_path))}
 
     tools["ReplaceDocumentText"](
         path="report.docx",
@@ -205,3 +208,31 @@ def test_replace_document_text_puts_an_inserted_word_in_its_place(
     tools["AcceptTrackedChanges"](path="report.docx")
 
     assert Document(str(path)).paragraphs[1].text == "Revenue grew by a third in the far north."
+
+
+@pytest.mark.parametrize(
+    ("markdown", "plain"),
+    [
+        ("## Results", "Results"),
+        ("- **Revenue** grew", "Revenue grew"),
+        ("1. `code` and _soft_ words", "code and soft words"),
+        ("snake\\_case stays", "snake_case stays"),
+        ("file_name_here", "file_name_here"),
+    ],
+)
+def test_read_markdown_marks_are_left_out(markdown: str, plain: str) -> None:
+    assert without_markdown(markdown) == plain
+
+
+@pytest.mark.parametrize(
+    ("parts", "widened"),
+    [
+        (("in the ", "", "far ", "north"), ("in the ", "north", "far north", "")),
+        (("the north", "", " today", ""), ("the ", "north", "north today", "")),
+        (("a ", "b", "c", " d"), ("a ", "b", "c", " d")),
+    ],
+)
+def test_a_pure_insertion_takes_a_neighbouring_word(
+    parts: tuple[str, str, str, str], widened: tuple[str, str, str, str]
+) -> None:
+    assert _widen_insertion(*parts) == widened
