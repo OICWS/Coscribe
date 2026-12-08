@@ -25,10 +25,14 @@ looks right.
 def review_report(
     reply: str, file_path: str, read_file: bool, saw_previews: bool, had_evidence: bool
 ) -> dict[str, Any] | None:
-    """The reviewer's JSON reply as a report, or None for a reply that holds none: the caller then
-    passes the text on, so a review the model wrote as prose is never read as "no findings"."""
+    """The reviewer's JSON reply as a report, or None for any reply that is not that object alone
+    with every finding readable: the caller then passes the text on, so no part of a review (prose
+    beside the object, a finding in another shape) is dropped and read as "no findings"."""
     body = _json_object(reply)
     if body is None or not isinstance(body.get("findings"), list):
+        return None
+    findings = [_finding(item) for item in body["findings"]]
+    if None in findings:
         return None
     given = (
         ("the file", read_file),
@@ -39,7 +43,7 @@ def review_report(
         "path": file_path,
         "checked": [what for what, was_given in given if was_given] or ["the summary"],
         "not_checked": {},
-        "findings": [f for f in map(_finding, body["findings"]) if f is not None],
+        "findings": findings,
     }
     if isinstance(body.get("summary"), str) and body["summary"].strip():
         report["summary"] = body["summary"].strip()
@@ -47,10 +51,14 @@ def review_report(
 
 
 def _json_object(reply: str) -> dict[str, Any] | None:
-    # A model often wraps the object in a ```json fence or a sentence; the object is what counts.
-    start, end = reply.find("{"), reply.rfind("}")
-    if start < 0 or end < start:
+    # A ```json fence around the object is harmless; any other text beside it may be review.
+    text = reply.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text[3:-3].removeprefix("json").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start != 0 or end != len(text) - 1:
         return None
+    reply = text
     try:
         body = json.loads(reply[start : end + 1])
     except json.JSONDecodeError:

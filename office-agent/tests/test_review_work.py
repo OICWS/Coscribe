@@ -483,14 +483,13 @@ def test_evidence_log_leaves_out_bookkeeping_and_fits_its_budget() -> None:
 
 def test_a_review_comes_back_in_check_documents_shape(tmp_path: Path) -> None:
     reply = (
-        "Here is my review:\n```json\n"
+        "```json\n"
         '{"summary": "Two problems.", "findings": ['
         '{"severity": "error", "where": {"slide": 3}, "problem": "the chart has no labels",'
         ' "fix": "label both axes"},'
         '{"where": {"sheet": "Data", "cell": "B4", "page": 0}, "problem": "a typed total",'
         ' "evidence": "=SUM was replaced by 120"},'
-        '{"severity": "error", "problem": "nothing the work ran shows: 3 regions"},'
-        '{"severity": "error", "where": {"slide": 2}, "problem": "  "}]}\n```'
+        '{"severity": "error", "problem": "nothing the work ran shows: 3 regions"}]}\n```'
     )
     review_work = build_review_work_tool(
         _FakeModel(responses=[AIMessage(content=reply)]), [], tmp_path
@@ -545,7 +544,16 @@ def test_a_review_with_no_findings_is_an_empty_list_and_a_prose_review_stays_tex
     }
     # Prose, or JSON without a findings list, is passed on as written: an empty report would
     # read as "nothing wrong".
-    for text in ("Slide 3 has no labels.", '{"summary": "Slide 3 has no labels."}', "{broken"):
+    for text in (
+        "Slide 3 has no labels.",
+        '{"summary": "Slide 3 has no labels."}',
+        "{broken",
+        # Prose beside the object is review too.
+        'The chart on slide 3 has no labels.\n```json\n{"findings": []}\n```',
+        # A finding in another shape is a finding all the same.
+        '{"findings": ["Slide 3 has no labels."]}',
+        '{"findings": [{"slide": 3, "issue": "no labels"}]}',
+    ):
         prose = build_review_work_tool(
             _FakeModel(responses=[AIMessage(content=text)]), [], tmp_path
         )
