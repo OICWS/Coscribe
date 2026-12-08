@@ -764,6 +764,9 @@ class TracksMixin:
         ins_cid: int | None = None
 
         if tracked:
+            # Read before the deletion moves the slots on: the inserted text wears the formatting
+            # of the text it replaces, not of the text after it.
+            rpr_bytes = slots[real_slot_s].rpr_bytes if real_slot_s < len(slots) else None
             if del_text:
                 _apply_deletion(para, real_slot_s, real_slot_e, slots, cid, author, now)
                 # Refresh slots after deletion mutated the tree
@@ -777,7 +780,6 @@ class TracksMixin:
                 ins_el.set(f"{W}id", str(ins_cid))
                 ins_el.set(f"{W}author", author)
                 ins_el.set(f"{W}date", now)
-                rpr_bytes = slots[real_slot_s].rpr_bytes if real_slot_s < len(slots) else None
                 r = etree.SubElement(ins_el, f"{W}r")
                 if rpr_bytes:
                     r.append(etree.fromstring(rpr_bytes))

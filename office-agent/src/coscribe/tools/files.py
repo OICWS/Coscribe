@@ -183,18 +183,17 @@ class FileToolkit:
 
         return done
 
-    def changing(self, path: str) -> Callable[[], None]:
-        """Check, before another format's editor changes `path`, that this conversation read
-        the file as it is; call the result once the editor saved it."""
+    def changed_by(self, path: str, change: Callable[[], dict[str, object]]) -> dict[str, object]:
+        """Run another format's editor on `path` under the file's lock, once this conversation
+        read the file as it is, and record what it saved."""
         file_path = self._resolve(path, write=True)
-        if not file_path.is_file():
-            raise ValueError(f"File does not exist: {path}")
-        self._check_revision(file_path, file_path.read_bytes())
-
-        def done() -> None:
+        with file_lock(file_path):
+            if not file_path.is_file():
+                raise ValueError(f"File does not exist: {path}")
+            self._check_revision(file_path, file_path.read_bytes())
+            result = change()
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
-
-        return done
+        return result
 
     def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
@@ -762,7 +761,7 @@ def build_file_tools(
         return toolkit.copy_file(source=source, destination=destination, overwrite=overwrite)
 
     read, office = fold_office_readers(read_file, office_tools, toolkit.reading)
-    edit, edit_batch = fold_office_editors(edit_file, edit_file_batch, office, toolkit.changing)
+    edit, edit_batch = fold_office_editors(edit_file, edit_file_batch, office, toolkit.changed_by)
     reads: _Named = [(list_files, "Glob"), (read, "Read")]
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
     writes: _Named = [(write_file, "Write"), (edit, "Edit"), (edit_batch, "MultiEdit")]

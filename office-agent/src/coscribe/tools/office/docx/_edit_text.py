@@ -7,15 +7,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ..._native_docx_tracks._constants import W
-from ..._native_docx_tracks.tracks import (
-    _apply_untracked_deletion,
-    _build_run,
-    _collapse_diff,
-    _flatten_para,
-    _norm,
-    _widen_insertion,
-)
+from ..._native_docx_tracks._constants import W, _preserve
+from ..._native_docx_tracks.tracks import _collapse_diff, _flatten_para, _norm
 from ._xml import _toc_result_paragraphs
 
 # Read shows a Word file as markdown, so an old_text copied from it can carry marks the
@@ -48,41 +41,73 @@ def _starts(normalized: str, find: str, start: int = 0) -> list[int]:
     return found
 
 
-def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, int]]:
+def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
+    """Each paragraph holding `find`, with where it starts in the paragraph's normalized text."""
     counted = []
     for paragraph in paragraphs:
         text = "".join(slot.char for slot in _flatten_para(paragraph))
-        if hits := len(_starts(_norm(text)[0], find)):
-            counted.append((paragraph, hits))
+        if starts := _starts(_norm(text)[0], find):
+            counted.append((paragraph, starts))
     return counted
 
 
-def _replace_span(paragraph: Any, slots: list[Any], start: int, found: str, new: str) -> None:
-    leading, deleted, inserted, _ = _widen_insertion(*_collapse_diff(found, new))
-    if not deleted:
-        return
-    first = start + len(leading)
-    formatting = slots[first].rpr_bytes
-    parent, position = _apply_untracked_deletion(paragraph, first, first + len(deleted), slots)
-    if inserted:
-        parent.insert(position, _build_run(inserted, formatting))
+def _characters(paragraph: Any) -> tuple[str, list[tuple[Any, int]]]:
+    """The paragraph's text, and for each of its characters the `w:t` holding it and where.
+    An edit changes those `w:t` in place, so a run's tabs, breaks and pictures stay."""
+    slots = _flatten_para(paragraph)
+    places: list[tuple[Any, int]] = []
+    runs: list[Any] = []
+    for slot in slots:
+        if not runs or slot.run_el is not runs[-1]:
+            runs.append(slot.run_el)
+    for run in runs:
+        for element in run.findall(f"{W}t"):
+            places += [(element, offset) for offset in range(len(element.text or ""))]
+    return "".join(slot.char for slot in slots), places
 
 
-def _apply(counted: list[tuple[Any, int]], old: str, new: str) -> None:
-    find, step = _norm(old)[0], len(_norm(new)[0])
-    for paragraph, hits in counted:
-        cursor = 0
-        for _ in range(hits):
-            slots = _flatten_para(paragraph)
-            text = "".join(slot.char for slot in slots)
-            normalized, original = _norm(text)
-            starts = _starts(normalized, find, cursor)
-            if not starts:
-                break
-            at = starts[0]
-            begin, end = original[at], original[at + len(find) - 1] + 1
-            _replace_span(paragraph, slots, begin, text[begin:end], new)
-            cursor = at + step
+def _replace_span(places: list[tuple[Any, int]], begin: int, found: str, new: str) -> None:
+    """Replace only the words of `found` (starting at character `begin`) that `new` changes;
+    the new words go into the `w:t` of the first word they replace, and so wear its formatting,
+    or after the character before them when nothing is replaced."""
+    leading, deleted, inserted, _ = _collapse_diff(found, new)
+    first = begin + len(leading)
+    gone = places[first : first + len(deleted)]
+    if deleted:
+        anchor, at = places[first]
+    elif first:
+        anchor, at = places[first - 1][0], places[first - 1][1] + 1
+    else:
+        anchor, at = places[0]
+    for element in {element for element, _ in gone} | {anchor}:
+        dropped = {offset for held, offset in gone if held is element}
+        text = element.text or ""
+        kept = [(i, ch) for i, ch in enumerate(text) if i not in dropped]
+        if element is anchor:
+            before = "".join(ch for i, ch in kept if i < at)
+            after = "".join(ch for i, ch in kept if i >= at)
+            _preserve(element, before + inserted + after)
+        else:
+            _preserve(element, "".join(ch for _, ch in kept))
+
+
+def _apply(counted: list[tuple[Any, list[int]]], old: str, new: str) -> None:
+    """From each paragraph's last match back to its first, so an edit never moves the
+    characters of a match still to come."""
+    length = len(_norm(old)[0])
+    for paragraph, starts in counted:
+        text, places = _characters(paragraph)
+        original = _norm(text)[1]
+        for at in reversed(starts):
+            begin, end = original[at], original[at + length - 1] + 1
+            _replace_span(places, begin, text[begin:end], new)
+
+
+def _searchable(old: str, label: str) -> str:
+    find = _norm(old)[0]
+    if not find:
+        raise ValueError(f"{label} is empty.")
+    return find
 
 
 def _one_edit(paragraphs: list[Any], label: str, edit: Mapping[str, Any]) -> tuple[int, bool]:
@@ -103,11 +128,11 @@ def _one_edit(paragraphs: list[Any], label: str, edit: Mapping[str, Any]) -> tup
             "inside one paragraph. Make one edit per paragraph (MultiEdit), or use "
             "EditDocumentStructure to add or remove paragraphs."
         )
-    counted = _count(paragraphs, _norm(old)[0])
+    counted = _count(paragraphs, _searchable(old, label))
     if not counted and without_markdown(old) != old:
         old, new, plain = without_markdown(old), without_markdown(new), True
-        counted = _count(paragraphs, _norm(old)[0])
-    total = sum(hits for _, hits in counted)
+        counted = _count(paragraphs, _searchable(old, label))
+    total = sum(len(starts) for _, starts in counted)
     if not total:
         raise ValueError(
             f"{label} was not found in the document. Give the text of one "

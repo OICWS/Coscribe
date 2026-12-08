@@ -295,3 +295,93 @@ def test_a_malformed_edit_is_refused_by_name(
         tools["MultiEdit"](path="report.docx", edits=edits)
 
     assert str(refused.value) == message
+
+
+def _one_paragraph(root: Path, build: Callable[[Any], None]) -> Path:
+    from docx import Document
+
+    document = Document()
+    build(document.add_paragraph())
+    path = root / "report.docx"
+    document.save(str(path))
+    return path
+
+
+def test_a_tab_in_the_edited_run_stays(tmp_path: Path) -> None:
+    def build(paragraph: Any) -> None:
+        run = paragraph.add_run("Hello")
+        run.add_tab()
+        run.add_text("World")
+
+    path = _one_paragraph(tmp_path, build)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="Hello", new_text="Hi")
+
+    assert _paragraphs(path)[0].text == "Hi\tWorld"
+
+
+def test_replace_all_where_whitespace_merges_replaces_each_match(tmp_path: Path) -> None:
+    path = _one_paragraph(tmp_path, lambda paragraph: paragraph.add_run("x aa"))
+    tools = _read_then(tmp_path)
+
+    result = tools["Edit"](path="report.docx", old_text="a", new_text=" a", replace_all=True)
+
+    assert result["replacements"] == 2
+    assert _paragraphs(path)[0].text.count("a") == 2
+    assert _paragraphs(path)[0].text.split() == ["x", "a", "a"]
+
+
+@pytest.mark.parametrize("old_text", ["# ", "​"])
+def test_text_that_is_empty_once_normalized_is_refused(tmp_path: Path, old_text: str) -> None:
+    _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    with pytest.raises(ValueError, match="old_text is empty"):
+        tools["Edit"](path="report.docx", old_text=old_text, new_text="x")
+
+
+def test_a_tracked_insertion_keeps_the_bold_word_it_takes_along(tmp_path: Path) -> None:
+    def build(paragraph: Any) -> None:
+        paragraph.add_run("north").bold = True
+        paragraph.add_run(" today")
+
+    path = _one_paragraph(tmp_path, build)
+    tools = {tool.__name__: tool for tool in build_docx_tools(DocxToolkit(tmp_path))}
+
+    tools["ReplaceDocumentText"](path="report.docx", find="north", replace="far north")
+    tools["AcceptTrackedChanges"](path="report.docx")
+
+    runs = _paragraphs(path)[0].runs
+    assert "".join(run.text for run in runs) == "far north today"
+    assert all(run.bold for run in runs if "north" in run.text)
+
+
+def test_an_edit_waits_for_the_file_and_rechecks_it(tmp_path: Path) -> None:
+    import threading
+
+    from docx import Document
+
+    from coscribe.tools._file_locks import file_lock
+
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+    errors: list[Exception] = []
+
+    def edit() -> None:
+        try:
+            tools["Edit"](path="report.docx", old_text="Quarterly", new_text="Annual")
+        except ValueError as exc:
+            errors.append(exc)
+
+    with file_lock(path.resolve()):
+        worker = threading.Thread(target=edit)
+        worker.start()
+        worker.join(0.3)
+        assert worker.is_alive()
+        document = Document(str(path))
+        document.add_paragraph("Changed by another writer.")
+        document.save(str(path))
+    worker.join(10)
+
+    assert errors and "changed since" in str(errors[0])

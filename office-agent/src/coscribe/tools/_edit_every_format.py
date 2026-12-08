@@ -17,11 +17,11 @@ def fold_office_editors(
     edit_text: Callable[..., dict[str, object]],
     edit_text_batch: Callable[..., dict[str, object]],
     office_tools: Sequence[Callable[..., Any]],
-    changing: Callable[[str], Callable[[], None]],
+    changed_by: Callable[[str, Callable[[], dict[str, object]]], dict[str, object]],
 ) -> tuple[Callable[..., dict[str, object]], Callable[..., dict[str, object]]]:
     """Edit and MultiEdit that hand a format's file to its editor in `office_tools`, and a
-    text file to `edit_text` / `edit_text_batch`. `changing(path)` before an editor runs, and
-    what it returns after, checks and records the file the way Edit of a text file does."""
+    text file to `edit_text` / `edit_text_batch`. `changed_by(path, change)` runs an editor
+    under the file's lock and checks and records the file the way Edit of a text file does."""
     editors: dict[str, Callable[..., dict[str, object]]] = {
         suffix: getattr(tool, TEXT_EDITS)
         for tool in office_tools
@@ -33,10 +33,7 @@ def fold_office_editors(
         editor = editors.get(Path(path).suffix.lower())
         if editor is None:
             return None
-        done = changing(path)
-        result = editor(path, edits)
-        done()
-        return result
+        return changed_by(path, lambda: editor(path, edits))
 
     def edit(
         path: str, old_text: str, new_text: str, replace_all: bool = False
