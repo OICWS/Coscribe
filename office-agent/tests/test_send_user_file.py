@@ -15,7 +15,7 @@ from coscribe.tools._send_user_file import build_send_user_file_tools
 def test_the_files_named_come_back_in_order_and_a_missing_one_is_listed(tmp_path: Path) -> None:
     (tmp_path / "out").mkdir()
     (tmp_path / "out" / "report.pdf").write_bytes(b"%PDF-1.4 x")
-    (tmp_path / "data.csv").write_text("a,b\n")
+    (tmp_path / "data.csv").write_bytes(b"a,b\n")
     outside = tmp_path.parent / f"{tmp_path.name}-shared"
     outside.mkdir()
     (outside / "notes.docx").write_bytes(b"PK")
