@@ -8,13 +8,15 @@ interface CheckFinding {
   fix?: string;
 }
 
-/** CheckDocument's result: the file it checked, what ran, what could not and why, and its findings. */
+/** CheckDocument's result, or ReviewWork's in the same shape: the file it checked, what ran, what
+ * could not and why, its findings, and a reviewer's summary. */
 export interface CheckReport {
   path: string;
   checked: string[];
   notChecked: [string, string][];
   findings: CheckFinding[];
   notListed: number;
+  summary: string;
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
@@ -53,6 +55,7 @@ export function readCheckReport(result: unknown): CheckReport | null {
     notChecked: Object.entries(notChecked).map(([name, why]) => [name, String(why)]),
     findings: body.findings.map(finding).filter((item): item is CheckFinding => item !== null),
     notListed: typeof body.findings_not_listed === "number" ? body.findings_not_listed : 0,
+    summary: typeof body.summary === "string" ? body.summary : "",
   };
 }
 

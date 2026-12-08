@@ -21,12 +21,17 @@ describe("readCheckReport", () => {
       expect(read?.checked).toEqual(["package", "slides"]);
       expect(read?.notChecked).toEqual([["layout", "no office program"]]);
       expect(read?.notListed).toBe(4);
+      expect(read?.summary).toBe("");
       // A finding without a problem is left out rather than shown empty.
       expect(read?.findings).toEqual([
         { severity: "error", where: { slide: 3 }, problem: "text runs off the slide", evidence: undefined, fix: "shorten it" },
         { severity: "warning", where: { part: "fonts" }, problem: "fonts another computer may not have", evidence: "Foo", fix: undefined },
       ]);
     }
+  });
+
+  it("reads a ReviewWork report's summary", () => {
+    expect(readCheckReport({ path: "", checked: ["the summary"], findings: [], summary: "Correct." })?.summary).toBe("Correct.");
   });
 
   it("is null for an error's text or another tool's shape", () => {

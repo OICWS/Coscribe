@@ -48,6 +48,7 @@ from .messages import (
     serialize_history_for_ws_lg,
     starts_a_turn,
 )
+from .review_report import REVIEW_ANSWER, review_report
 from .subagent_kinds import describe_delegation_tools, subagent_role
 
 logger = logging.getLogger(__name__)
@@ -504,7 +505,8 @@ def build_delegation_tools(
 
 
 # build_review_work_tool's fixed Reviewer persona.
-REVIEWER_INSTRUCTIONS = """\
+REVIEWER_INSTRUCTIONS = (
+    """\
 You are a reviewer. You did not do the work being reviewed -- look at it \
 with fresh eyes. Given the user's original request and a summary of what \
 was done, check: does it actually satisfy the request? Is anything missing, \
@@ -522,18 +524,18 @@ would, not just for structural correctness: is text legible against \
 whatever is behind it, does the layout look generic or like every \
 slide/page uses the same template, are numbers/tables/formulas that are \
 visible actually complete and not obviously wrong, do tracked changes or \
-comments look like they landed on the right content. Reply with a short, \
-direct assessment: either confirm it looks correct, or list specific, \
-concrete problems to fix (not vague "could be better" -- name what's \
-actually wrong and where). Do not redo the work yourself.
+comments look like they landed on the right content. Do not redo the \
+work yourself; answer as the last paragraph below says.
 You may also get an evidence log: what the assistant's own scripts and \
 tools actually returned while doing the work. Every statement in the file \
 about the user's source data -- a count, a total, a data problem, a fact \
 about an input file -- has to be backed by something in that log. Check \
-them, and list each one you can't find support for as a problem ("nothing \
-the work ran shows: ..."), however plausible it sounds. A figure plainly \
-derived from logged values (a share, a difference, a sum) counts as backed.
+them, and list each one you can't find support for as an error finding \
+("nothing the work ran shows: ..."), however plausible it sounds. A figure \
+plainly derived from logged values (a share, a difference, a sum) counts as backed.
 """
+    + REVIEW_ANSWER
+)
 
 
 # The file tools a reviewer may use on top of the documents tools. Without
@@ -710,9 +712,7 @@ def build_review_work_tool(
     state_dir: Path,
 ) -> Callable[..., Any]:
     """Return a ReviewWork tool bound to `model` -- Agent's fixed-
-    Reviewer sibling (REVIEWER_INSTRUCTIONS above, reused
-    unmodified rather than duplicated, same "reuse coscribe's own
-    definitions" principle agent.py already follows for ToolMetadata).
+    Reviewer sibling, with REVIEWER_INSTRUCTIONS above.
 
     `reviewer_tools` should be read-only (the caller is expected to filter
     to exactly that, e.g. by ToolMetadata.requires_approval) -- none of
@@ -738,7 +738,7 @@ def build_review_work_tool(
         file_path: str = "",
         preview_name: str = "",
         state: Annotated[dict[str, Any] | None, InjectedState] = None,
-    ) -> str:
+    ) -> dict[str, Any] | str:
         """Ask a fresh reviewer (who didn't do the work) to check it against
         the original request before you finalize or act on it -- use this
         after a sub-agent finishes, after writing a multi-page/multi-slide
@@ -748,6 +748,8 @@ def build_review_work_tool(
         rather than just trusting summary_of_work -- and if preview_name is
         given, it looks at the actual rendered image(s), not just a
         description of them.
+
+        Returns CheckDocument's shape (`summary`, `findings`), or the reviewer's text otherwise.
 
         Args:
             original_request: what the user actually asked for
@@ -814,13 +816,8 @@ def build_review_work_tool(
             if len(blocks) > 1:
                 content = blocks
 
-        # build_langgraph_agent always attaches a checkpointer (defaults to
-        # a fresh InMemorySaver()), which requires a thread_id in .invoke()'s
-        # config regardless of whether anything actually needs to be
-        # resumed later -- a real, previously-latent bug this call
-        # surfaced (ReviewWork had never actually been exercised against
-        # a real .invoke() before). Each call is one-shot, so a fresh
-        # thread_id per call is correct, not a workaround.
+        # build_langgraph_agent always attaches a checkpointer, which needs a thread_id even
+        # though nothing is resumed; each call is one-shot, so a fresh one per call is right.
         thread_id = uuid.uuid4().hex
         # A fresh context, as Agent's runner gets: the parent's run
         # config lives in contextvars, and inheriting it streams the
@@ -833,7 +830,9 @@ def build_review_work_tool(
         last = result["messages"][-1]
         # extract_text, not .content: a Gemini "thinking" reply carries a large signature blob.
         reply = extract_text(getattr(last, "content", None))
-        return reply or "(reviewer produced no text reply)"
+        given = (file_path, isinstance(content, list), evidence)
+        report = reply and review_report(reply, file_path, *map(bool, given))
+        return report or reply or "(reviewer produced no text reply)"
 
     review_work.__name__ = "ReviewWork"
     return review_work

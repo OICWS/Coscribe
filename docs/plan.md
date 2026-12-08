@@ -186,9 +186,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   script or command. CheckDocument checks a finished Word, Excel, PowerPoint or PDF file and
   reports findings by page, slide, cell or part, a workbook's formula errors and cell problems
   and a Word file's leftover tracked changes and comments included, and a click on a finding opens
-  the file's preview at that place (#1291 parts 1 to 3). Next for #1291: ReviewWork's report in that
-  shape, and a page check that took a page's first line for a header (see the log of part 3); then
-  SendUserFile. Next for the rest of #1197, in order:
+  the file's preview at that place, and ReviewWork reports its findings in the same shape (#1291).
+  Next: a page check that took a page's first line for a header (see the log of 2026-12-08
+  check-document-jump); then SendUserFile. Next for the rest of #1197, in order:
   the final deliverables shown together at the end of a task; opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
   exports, and a Compare documents tool for two versions of a Word, Excel or PowerPoint file.

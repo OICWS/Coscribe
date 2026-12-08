@@ -463,9 +463,7 @@ def test_evidence_log_leaves_out_bookkeeping_and_fits_its_budget() -> None:
 
     calls = [
         {"name": name, "args": {"path": f"f{i}"}, "id": f"c{i}"}
-        for i, name in enumerate(
-            ["TaskCreate", "ToolSearch", "ReadSpreadsheet", "ReadSpreadsheet"]
-        )
+        for i, name in enumerate(["TaskCreate", "ToolSearch", "ReadSpreadsheet", "ReadSpreadsheet"])
     ]
     messages = [
         AIMessage(content="", tool_calls=calls),
@@ -481,3 +479,99 @@ def test_evidence_log_leaves_out_bookkeeping_and_fits_its_budget() -> None:
     assert "[1] ReadSpreadsheet(f2)" in log and "[2] ReadSpreadsheet(f3)" in log
     assert len(log) < _EVIDENCE_CHARS + 200
     assert evidence_log([]) == ""
+
+
+def test_a_review_comes_back_in_check_documents_shape(tmp_path: Path) -> None:
+    reply = (
+        "```json\n"
+        '{"summary": "Two problems.", "findings": ['
+        '{"severity": "error", "where": {"slide": 3}, "problem": "the chart has no labels",'
+        ' "fix": "label both axes"},'
+        '{"where": {"sheet": "Data", "cell": "B4", "page": 0}, "problem": "a typed total",'
+        ' "evidence": "=SUM was replaced by 120"},'
+        '{"severity": "error", "problem": "nothing the work ran shows: 3 regions"}]}\n```'
+    )
+    review_work = build_review_work_tool(
+        _FakeModel(responses=[AIMessage(content=reply)]), [], tmp_path
+    )
+
+    result = review_work(
+        original_request="req", summary_of_work="summary", file_path="out/deck.pptx"
+    )
+
+    assert result == {
+        "path": "out/deck.pptx",
+        "checked": ["the file"],
+        "not_checked": {},
+        "summary": "Two problems.",
+        "findings": [
+            {
+                "severity": "error",
+                "where": {"slide": 3},
+                "problem": "the chart has no labels",
+                "fix": "label both axes",
+            },
+            # No severity reads as a warning; a page that is not a page number is dropped.
+            {
+                "severity": "warning",
+                "where": {"sheet": "Data", "cell": "B4"},
+                "problem": "a typed total",
+                "evidence": "=SUM was replaced by 120",
+            },
+            {
+                "severity": "error",
+                "where": {"part": "the work"},
+                "problem": "nothing the work ran shows: 3 regions",
+            },
+        ],
+    }
+
+
+def test_a_review_with_no_findings_is_an_empty_list_and_a_prose_review_stays_text(
+    tmp_path: Path,
+) -> None:
+    ok = build_review_work_tool(
+        _FakeModel(responses=[AIMessage(content='{"summary": "Correct.", "findings": []}')]),
+        [],
+        tmp_path,
+    )
+    assert ok(original_request="req", summary_of_work="summary") == {
+        "path": "",
+        "checked": ["the summary"],
+        "not_checked": {},
+        "summary": "Correct.",
+        "findings": [],
+    }
+    # Prose, or JSON without a findings list, is passed on as written: an empty report would
+    # read as "nothing wrong".
+    for text in (
+        "Slide 3 has no labels.",
+        '{"summary": "Slide 3 has no labels."}',
+        "{broken",
+        # Prose beside the object is review too.
+        'The chart on slide 3 has no labels.\n```json\n{"findings": []}\n```',
+        # A finding in another shape is a finding all the same.
+        '{"findings": ["Slide 3 has no labels."]}',
+        '{"findings": [{"slide": 3, "issue": "no labels"}]}',
+    ):
+        prose = build_review_work_tool(
+            _FakeModel(responses=[AIMessage(content=text)]), [], tmp_path
+        )
+        assert prose(original_request="req", summary_of_work="summary") == text
+
+
+def test_a_review_names_what_the_reviewer_was_given(tmp_path: Path) -> None:
+    (tmp_path / "previews").mkdir()
+    (tmp_path / "previews" / "slide1.png").write_bytes(
+        b"\x89PNG\r\n\x1a\nfake png bytes for this test"
+    )
+    reply = '{"summary": "Fine.", "findings": []}'
+    review_work = build_review_work_tool(
+        _FakeModel(responses=[AIMessage(content=reply)]), [], tmp_path
+    )
+
+    result = review_work(
+        original_request="req", summary_of_work="summary", preview_name="slide1.png"
+    )
+
+    assert isinstance(result, dict) and result["checked"] == ["the previews"]

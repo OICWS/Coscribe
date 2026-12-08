@@ -3,8 +3,9 @@ import { placeOf, whereLabel, type CheckReport } from "./findingsReport";
 import { ThreadIdContext } from "../threadContext";
 import { openMentioned, ViewFile } from "./contexts";
 
-/** CheckDocument's findings, each led by its place: a click opens the file in its panel at that
- * page, slide or cell. What could not be checked is listed first, so it never reads as a pass. */
+/** CheckDocument's or ReviewWork's findings, each led by its place: a click opens the file in its
+ * panel at that page, slide or cell. What could not be checked is listed first, so it never reads
+ * as a pass. */
 export function CheckFindings({ report }: { report: CheckReport }) {
   const view = useContext(ViewFile);
   const threadId = useContext(ThreadIdContext);
@@ -12,6 +13,7 @@ export function CheckFindings({ report }: { report: CheckReport }) {
   const total = report.findings.length + report.notListed;
   return (
     <div className="flex max-h-80 flex-col gap-1.5 overflow-y-auto px-3 py-2 text-sm">
+      {report.summary && <p className="[overflow-wrap:anywhere]">{report.summary}</p>}
       <p className="text-[var(--muted)]">
         {total === 0 ? "No problems found" : `${total} finding${total === 1 ? "" : "s"}${errors ? `, ${errors} to fix` : ""}`}
         {report.checked.length > 0 && ` · checked ${report.checked.join(", ")}`}
@@ -30,7 +32,7 @@ export function CheckFindings({ report }: { report: CheckReport }) {
                 className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.severity === "error" ? "bg-[var(--danger)]" : "bg-[var(--warning)]"}`}
               />
               <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                {place && view ? (
+                {place && view && report.path ? (
                   <button
                     type="button"
                     className="mr-1.5 font-medium text-[var(--accent-ink)] hover:underline"
