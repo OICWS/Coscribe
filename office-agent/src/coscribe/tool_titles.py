@@ -78,9 +78,8 @@ TOOL_TITLES: dict[str, str] = {
     "SetSpeakerNotes": "SetSpeakerNotes",
     "SetTransition": "SetTransition",
     "SetSlideBackground": "SetSlideBackground",
-    "ListTransitions": "ListTransitions",
     "ListShapes": "ListShapes",
-    "ListShapeTypes": "ListShapeTypes",
+    "ListSlideOptions": "ListSlideOptions",
     "AddShape": "AddShape",
     "EditShape": "EditShape",
     "DeleteShape": "DeleteShape",
@@ -98,12 +97,10 @@ TOOL_TITLES: dict[str, str] = {
     "CropImage": "CropImage",
     "AddTextBackdrop": "AddTextBackdrop",
     "AddIcon": "AddIcon",
-    "ListIcons": "ListIcons",
     "RecolorIcon": "RecolorIcon",
     "AddAudio": "AddAudio",
     "AddVideo": "AddVideo",
     "AddAnimation": "AddAnimation",
-    "ListAnimations": "ListAnimations",
     "MeasurePicture": "MeasurePicture",
     "SaveDesignSystem": "SaveDesignSystem",
     # Looking and checking
@@ -246,9 +243,9 @@ RENAMED: dict[str, str] = {
     "set_pptx_notes": "SetSpeakerNotes",
     "set_pptx_transition": "SetTransition",
     "set_pptx_background_image": "SetSlideBackground",
-    "list_pptx_transition_types": "ListTransitions",
+    "list_pptx_transition_types": "ListSlideOptions",
     "list_pptx_shapes": "ListShapes",
-    "list_pptx_shape_types": "ListShapeTypes",
+    "list_pptx_shape_types": "ListSlideOptions",
     "add_pptx_shape": "AddShape",
     "edit_pptx_shape": "EditShape",
     "delete_pptx_shape": "DeleteShape",
@@ -266,12 +263,12 @@ RENAMED: dict[str, str] = {
     "crop_pptx_image": "CropImage",
     "add_pptx_scrim": "AddTextBackdrop",
     "add_pptx_icon": "AddIcon",
-    "list_pptx_icons": "ListIcons",
+    "list_pptx_icons": "ListSlideOptions",
     "recolor_pptx_icon": "RecolorIcon",
     "add_pptx_audio": "AddAudio",
     "add_pptx_video": "AddVideo",
     "add_pptx_animation": "AddAnimation",
-    "list_pptx_animation_types": "ListAnimations",
+    "list_pptx_animation_types": "ListSlideOptions",
     "read_pdf": "ReadPdf",
     "search_pdf": "Grep",
     # Merged into Grep (#1207 step 4).
@@ -280,9 +277,12 @@ RENAMED: dict[str, str] = {
     "modify_pdf": "EditPdf",
     "search_documents": "Grep",
     "SearchDocuments": "Grep",
-    # Merged into Agent (#1207 step 6). A call by this id runs in the foreground: it has no
-    # run_in_background.
+    # Merged into Agent and ListSlideOptions (#1207 step 6); IMPLIED_ARGUMENTS keeps their meaning.
     "BackgroundAgent": "Agent",
+    "ListShapeTypes": "ListSlideOptions",
+    "ListIcons": "ListSlideOptions",
+    "ListTransitions": "ListSlideOptions",
+    "ListAnimations": "ListSlideOptions",
     # Folded into Read (#1207 step 5).
     "ReadDocument": "Read",
     "ReadSpreadsheet": "Read",
@@ -392,6 +392,14 @@ def current_tool_name(name: str) -> str:
 IMPLIED_ARGUMENTS: dict[str, dict[str, Any]] = {
     "BackgroundAgent": {"run_in_background": True},
     "spawn_agent_background": {"run_in_background": True},
+    "ListShapeTypes": {"kind": "shapes"},
+    "list_pptx_shape_types": {"kind": "shapes"},
+    "ListIcons": {"kind": "icons"},
+    "list_pptx_icons": {"kind": "icons"},
+    "ListTransitions": {"kind": "transitions"},
+    "list_pptx_transition_types": {"kind": "transitions"},
+    "ListAnimations": {"kind": "animations"},
+    "list_pptx_animation_types": {"kind": "animations"},
 }
 
 

@@ -25,3 +25,15 @@ class PresentationToolkit(
     ToolkitBase,
 ):
     """Every deck tool as a method; the topics live in the mixins under office/pptx/."""
+
+    def list_slide_options(self, kind: str) -> list[str]:
+        """Every name AddShape, AddIcon, SetTransition or AddAnimation accepts, by `kind`."""
+        lists = {
+            "shapes": self.list_pptx_shape_types,
+            "icons": self.list_pptx_icons,
+            "transitions": self.list_pptx_transition_types,
+            "animations": self.list_pptx_animation_types,
+        }
+        if kind not in lists:
+            raise ValueError(f"kind must be one of {', '.join(lists)}, not {kind!r}.")
+        return lists[kind]()

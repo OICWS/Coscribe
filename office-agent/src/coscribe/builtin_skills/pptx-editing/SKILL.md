@@ -56,7 +56,7 @@ don't reach for delete-and-rebuild just to fix a typo or reword one node.
 To build a specific diagram (a process flow of arrows and boxes, a decision tree, a comparison of
 callouts) shape by shape at exact positions -- something WritePresentation's own icon-list/stat-callout
 layouts don't cover, since those position their own shapes automatically -- call
-ListShapeTypes() for the available preset names (arrows, flowchart nodes, callouts, basic
+ListSlideOptions("shapes") for the available preset names (arrows, flowchart nodes, callouts, basic
 shapes), then AddShape(path, slide, shape_type, left_in, top_in, width_in, height_in, text,
 fill_color, line_color) once per shape. It returns the new shape's own shape_index, so a follow-up
 EditShape/AddLink call can target it directly without a separate ListShapes
@@ -105,7 +105,7 @@ top, spaced evenly. For another drawn frame (a screen), draw it first and pass r
 ## Icons
 
 To add a real icon (not WritePresentation's own icon-list glyph-in-a-circle) to a slide -- either one
-you're editing or one you're building -- call ListIcons() to see the available names, then
+you're editing or one you're building -- call ListSlideOptions("icons") to see the available names, then
 AddIcon(path, slide, icon_name, left_in, top_in, size_in, color) to insert it as a square
 picture at that position/size/color. To change an already- placed icon's color without moving or
 resizing it, find its shape_index via ListShapes (is_picture: true) then call

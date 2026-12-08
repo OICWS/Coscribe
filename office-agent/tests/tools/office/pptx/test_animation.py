@@ -449,7 +449,7 @@ def test_list_pptx_animation_types_matches_the_real_registry(tmp_path: Path) -> 
 
     tools = _tools_by_name(tmp_path)
 
-    result = tools["ListAnimations"]()
+    result = tools["ListSlideOptions"]("animations")
 
     assert result == sorted({*load_animation_presets(), *ANIMATION_ALIASES})
     assert len(result) == 203 + 6
@@ -562,7 +562,7 @@ def test_list_pptx_animation_types_is_read_and_no_approval(tmp_path: Path) -> No
     from coscribe.runtime import get_tool_metadata
 
     tools = _tools_by_name(tmp_path)
-    metadata = get_tool_metadata(tools["ListAnimations"])
+    metadata = get_tool_metadata(tools["ListSlideOptions"])
     assert metadata.risk_category == "READ"
     assert metadata.requires_approval is False
 

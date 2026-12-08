@@ -132,15 +132,15 @@ class ImageToolsMixin(ToolkitBase):
         color: str = "1F2937",
     ) -> dict[str, object]:
         """Insert a real icon (rasterized from Lucide, see
-        `ListIcons`) onto an existing slide, as a new square
+        `ListSlideOptions("icons")`) onto an existing slide, as a new square
         picture -- unlike `layout: icon-list`'s glyph-in-a-circle
         (WritePresentation's own bundled shape, not a real icon), this is an
-        actual recognizable pictogram. Call `ListIcons()` first if
+        actual recognizable pictogram. Call `ListSlideOptions("icons")` first if
         you're not sure `icon_name` is bundled; an unknown name raises
         immediately rather than silently doing nothing."""
         if icon_name not in th.ICON_NAMES:
             raise ValueError(
-                f"Unknown icon {icon_name!r} -- call ListIcons() to see the "
+                f"Unknown icon {icon_name!r} -- call ListSlideOptions('icons') to see the "
                 f"available names."
             )
         if not THEME_HEX_RE.match(color):
