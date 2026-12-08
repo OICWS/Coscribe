@@ -350,6 +350,23 @@ def _collapse_diff(find: str, replace: str) -> tuple[str, str, str, str]:
     return leading, del_part, ins_part, trailing
 
 
+def _widen_insertion(
+    leading: str, deleted: str, inserted: str, trailing: str
+) -> tuple[str, str, str, str]:
+    """A pure insertion has no deleted run to stand at, so the callers would place it by a
+    character index used as a child index: take the next word (or the last one) into both
+    sides, so the new text lands where it belongs and wears that word's formatting."""
+    if deleted or not inserted:
+        return leading, deleted, inserted, trailing
+    if trailing:
+        word = re.match(r"\s+|\S+", trailing)
+        assert word is not None
+        return leading, word.group(), inserted + word.group(), trailing[word.end() :]
+    word = re.search(r"(\s+|\S+)$", leading)
+    assert word is not None
+    return leading[: word.start()], word.group(), word.group() + inserted, ""
+
+
 # ── Deletion helper ───────────────────────────────────────────────────────────
 
 
@@ -725,7 +742,9 @@ class TracksMixin:
         )
         actual_found = "".join(slots[i].char for i in range(slot_s, slot_e))
 
-        leading, del_text, ins_text, _trailing = _collapse_diff(actual_found, replace)
+        leading, del_text, ins_text, _trailing = _widen_insertion(
+            *_collapse_diff(actual_found, replace)
+        )
 
         # Adjust slot range to the minimal changed portion
         real_slot_s = slot_s + len(leading)

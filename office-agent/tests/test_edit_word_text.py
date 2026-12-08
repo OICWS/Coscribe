@@ -1,0 +1,207 @@
+"""Edit and MultiEdit change a Word document's text in place, keeping its formatting."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from coscribe.tools import build_document_tools, build_file_tools
+
+
+def _tools(root: Path) -> dict[str, Callable[..., Any]]:
+    office = build_document_tools(root)
+    return {tool.__name__: tool for tool in build_file_tools(root, office_tools=office)}
+
+
+def _report(root: Path) -> Path:
+    from docx import Document
+
+    document = Document()
+    document.add_heading("Quarterly report", level=1)
+    paragraph = document.add_paragraph()
+    paragraph.add_run("Revenue").bold = True
+    paragraph.add_run(" grew by a third in the north.")
+    document.add_paragraph("The north led again; the north always leads.")
+    table = document.add_table(rows=1, cols=1)
+    table.cell(0, 0).text = "North total"
+    path = root / "report.docx"
+    document.save(str(path))
+    return path
+
+
+def _paragraphs(path: Path) -> list[Any]:
+    from docx import Document
+
+    return list(Document(str(path)).paragraphs)
+
+
+def _read_then(root: Path) -> dict[str, Callable[..., Any]]:
+    tools = _tools(root)
+    tools["Read"](path="report.docx")
+    return tools
+
+
+def test_edit_replaces_a_word_and_keeps_the_runs_around_it(tmp_path: Path) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    result = tools["Edit"](path="report.docx", old_text="by a third", new_text="by half")
+
+    assert result["replacements"] == 1
+    runs = _paragraphs(path)[1].runs
+    assert "".join(run.text for run in runs) == "Revenue grew by half in the north."
+    assert runs[0].text == "Revenue" and runs[0].bold
+    assert not any(run.bold for run in runs[1:])
+
+
+def test_a_changed_bold_word_stays_bold(tmp_path: Path) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="Revenue grew", new_text="Sales grew")
+
+    runs = _paragraphs(path)[1].runs
+    assert runs[0].text == "Sales" and runs[0].bold
+    assert "".join(run.text for run in runs).startswith("Sales grew by a third")
+
+
+def test_an_inserted_word_lands_in_the_runs_formatting(tmp_path: Path) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="in the north", new_text="in the far north")
+
+    assert _paragraphs(path)[1].text == "Revenue grew by a third in the far north."
+
+
+def test_markdown_marks_copied_from_read_still_match(tmp_path: Path) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    result = tools["Edit"](
+        path="report.docx", old_text="# Quarterly report", new_text="# Annual report"
+    )
+
+    assert _paragraphs(path)[0].text == "Annual report"
+    assert _paragraphs(path)[0].style.name == "Heading 1"
+    assert "markdown" in str(result["note"])
+
+
+def test_an_ambiguous_old_text_is_refused_and_replace_all_changes_every_one(
+    tmp_path: Path,
+) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    with pytest.raises(ValueError, match="appears 2 times"):
+        tools["Edit"](path="report.docx", old_text="the north", new_text="the south")
+    result = tools["Edit"](
+        path="report.docx", old_text="north", new_text="northern region", replace_all=True
+    )
+
+    assert result["replacements"] == 3
+    assert _paragraphs(path)[2].text == (
+        "The northern region led again; the northern region always leads."
+    )
+
+
+def test_a_table_cell_is_edited_too(tmp_path: Path) -> None:
+    from docx import Document
+
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="North total", new_text="North subtotal")
+
+    assert Document(str(path)).tables[0].cell(0, 0).text == "North subtotal"
+
+
+def test_text_across_paragraphs_or_missing_is_refused_by_what_to_do(tmp_path: Path) -> None:
+    _report(tmp_path)
+    tools = _read_then(tmp_path)
+
+    with pytest.raises(ValueError, match="one paragraph"):
+        tools["Edit"](path="report.docx", old_text="Quarterly report\n\nRevenue", new_text="Report")
+    with pytest.raises(ValueError, match="not found"):
+        tools["Edit"](path="report.docx", old_text="Profit", new_text="Loss")
+
+
+def test_multiedit_applies_all_or_nothing(tmp_path: Path) -> None:
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError, match="edit 1's old_text was not found"):
+        tools["MultiEdit"](
+            path="report.docx",
+            edits=[
+                {"old_text": "Quarterly", "new_text": "Annual"},
+                {"old_text": "Profit", "new_text": "Loss"},
+            ],
+        )
+    assert path.read_bytes() == before
+    tools["MultiEdit"](
+        path="report.docx",
+        edits=[
+            {"old_text": "Quarterly", "new_text": "Annual"},
+            {"old_text": "Annual report", "new_text": "Annual review"},
+        ],
+    )
+    assert _paragraphs(path)[0].text == "Annual review"
+
+
+def test_a_word_file_must_be_read_first_and_edits_chain(tmp_path: Path) -> None:
+    _report(tmp_path)
+    tools = _tools(tmp_path)
+
+    with pytest.raises(ValueError, match="before changing it"):
+        tools["Edit"](path="report.docx", old_text="Quarterly", new_text="Annual")
+    tools["Read"](path="report.docx")
+    tools["Edit"](path="report.docx", old_text="Quarterly", new_text="Annual")
+    tools["Edit"](path="report.docx", old_text="Annual", new_text="Yearly")
+
+
+def test_a_word_file_changed_since_its_read_is_refused(tmp_path: Path) -> None:
+    from docx import Document
+
+    path = _report(tmp_path)
+    tools = _read_then(tmp_path)
+    document = Document(str(path))
+    document.add_paragraph("Added elsewhere.")
+    document.save(str(path))
+
+    with pytest.raises(ValueError, match="changed since"):
+        tools["Edit"](path="report.docx", old_text="Quarterly", new_text="Annual")
+
+
+def test_a_text_file_is_still_edited_as_text(tmp_path: Path) -> None:
+    (tmp_path / "notes.md").write_text("# Notes\n", encoding="utf-8")
+    tools = _tools(tmp_path)
+    tools["Read"](path="notes.md")
+
+    tools["Edit"](path="notes.md", old_text="# Notes", new_text="# Minutes")
+
+    assert (tmp_path / "notes.md").read_text(encoding="utf-8") == "# Minutes\n"
+
+
+@pytest.mark.parametrize("track_changes", [True, False])
+def test_replace_document_text_puts_an_inserted_word_in_its_place(
+    tmp_path: Path, track_changes: bool
+) -> None:
+    from docx import Document
+
+    path = _report(tmp_path)
+    tools = {tool.__name__: tool for tool in build_document_tools(tmp_path)}
+
+    tools["ReplaceDocumentText"](
+        path="report.docx",
+        find="in the north",
+        replace="in the far north",
+        track_changes=track_changes,
+    )
+    tools["AcceptTrackedChanges"](path="report.docx")
+
+    assert Document(str(path)).paragraphs[1].text == "Revenue grew by a third in the far north."

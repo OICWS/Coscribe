@@ -26,7 +26,7 @@ Discover (a GitHub repository's `marketplace.json`): `PluginSources`. A folder o
 format (decision 0058); a plugin's skills carry its name in `SkillInfo.plugin`. Design
 systems (decision 0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
 `build_design_system_tools`. Folders, files and conversions: `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
-readers into `Read`, in `_read_every_format.py`),
+readers into `Read`, in `_read_every_format.py`, and hands a Word file's Edit and MultiEdit to the Word toolkit, in `_edit_every_format.py`),
 `build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The
 Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. The optional
 LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOfficeUnavailable`,

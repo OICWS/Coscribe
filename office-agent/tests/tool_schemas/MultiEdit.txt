@@ -3,4 +3,4 @@ found through ToolSearch
 WRITE_LOCAL | filesystem
 parameters: edits:array, path:string
 parameter schema: 320 chars, sha256 d6485de8b0
-description: 247 chars, sha256 c2b829832d
+description: 320 chars, sha256 b50195285a
