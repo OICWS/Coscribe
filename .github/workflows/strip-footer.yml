@@ -1,0 +1,53 @@
+name: Strip generated lines
+
+# A cloud coding session's GitHub integration ends every issue, comment and review it writes with
+# a generated-by footer, and starts an issue with the projects' attribution header; the
+# maintainer keeps neither (office-agent/scripts/strip_footer.py). Pull request descriptions get
+# the same cleanup in the `signature-lines` job of pr-text.yml, so that its check reads the
+# cleaned text. The edit is made with GITHUB_TOKEN, whose events start no workflow run.
+"on":
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  strip:
+    # Bots (reviewers, this workflow's own edits) never carry the session's lines.
+    if: github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One cleanup at a time per text, so an older run cannot write its snapshot last.
+    concurrency:
+      group: strip-footer-${{ github.event_name }}-${{ github.event.comment.id || github.event.review.id || github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: office-agent/scripts/strip_footer.py
+          sparse-checkout-cone-mode: false
+      - name: Remove the generated lines
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          PR: ${{ github.event.pull_request.number }}
+          COMMENT: ${{ github.event.comment.id }}
+          REVIEW: ${{ github.event.review.id }}
+        run: |
+          script=office-agent/scripts/strip_footer.py
+          case "$GITHUB_EVENT_NAME" in
+            issues) python3 "$script" "repos/$REPO/issues/$ISSUE" ;;
+            issue_comment) python3 "$script" "repos/$REPO/issues/comments/$COMMENT" ;;
+            pull_request_review_comment) python3 "$script" "repos/$REPO/pulls/comments/$COMMENT" ;;
+            # A review's text is replaced with PUT, not PATCH.
+            pull_request_review) python3 "$script" "repos/$REPO/pulls/$PR/reviews/$REVIEW" PUT ;;
+          esac
