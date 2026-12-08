@@ -18,6 +18,8 @@ from coscribe.tools import _check_document
 from coscribe.tools._check_document import build_check_document_tools
 from coscribe.tools._thumbnail import NO_OFFICE_PROGRAM
 from tests.test_page_check import _FULL, _pdf
+
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 from tests.tools.office.pptx.helpers import _tools_by_name
 
 
@@ -65,6 +67,36 @@ def test_a_deck_is_checked_slide_by_slide(tmp_path: Path) -> None:
     assert hidden["where"] == {"slide": 2} and hidden["fix"]
     fonts = next(f for f in findings if f["where"] == {"part": "fonts"})
     assert fonts["evidence"] == "Comic Sans MS" and fonts["severity"] == "warning"
+
+
+def test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(tmp_path: Path) -> None:
+    path = _deck(tmp_path)
+    prs = Presentation(str(path))
+    group = prs.slides[0].shapes.add_group_shape()
+    box = group.shapes.add_textbox(Emu(500_000), Emu(3_000_000), Emu(3_000_000), Emu(400_000))
+    box.text_frame.text = "A caption inside a group"
+    group.left = prs.slide_width - Emu(1_000_000)  # the group's frame moves; its children don't
+    prs.save(str(path))
+
+    findings = _check(tmp_path, "deck.pptx")["findings"]
+
+    assert any("A caption inside a group" in f["problem"] for f in findings)
+    assert "runs past the right edge" in findings[0]["problem"]
+
+
+def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])  # Title Only: the title inherits its place
+    title = slide.shapes.title
+    title.text = "Quarterly results"
+    assert title._element.spPr.find(f"{{{_A}}}xfrm") is None
+    over = slide.shapes.add_textbox(title.left, title.top, title.width, title.height)
+    over.text_frame.text = "Draft, do not circulate"
+    prs.save(str(tmp_path / "plain.pptx"))
+
+    findings = _check(tmp_path, "plain.pptx")["findings"]
+
+    assert any("drawn over each other" in f["problem"] for f in findings)
 
 
 def test_heavy_media_names_the_largest_files(
