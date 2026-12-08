@@ -432,3 +432,12 @@ def test_text_around_a_tab_is_found_with_a_space_and_the_tab_stays_unless_replac
     tools["Edit"](path="report.docx", old_text="Account Number", new_text=new_text)
 
     assert _paragraphs(path)[0].text == after
+
+
+def test_a_trailing_space_takes_the_whole_run_of_whitespace(tmp_path: Path) -> None:
+    path = _one_paragraph(tmp_path, lambda paragraph: paragraph.add_run("old   tail"))
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="old ", new_text="")
+
+    assert _paragraphs(path)[0].text == "tail"

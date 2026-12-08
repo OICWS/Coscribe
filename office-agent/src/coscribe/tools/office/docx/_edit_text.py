@@ -153,6 +153,9 @@ def _apply(counted: list[tuple[Any, list[int]]], old: str, new: str) -> None:
         original = _norm(text)[1]
         for at in reversed(starts):
             begin, end = original[at], original[at + length - 1] + 1
+            # A space the match ends on stands for the whole run of whitespace it collapsed.
+            while text[end - 1 : end].isspace() and text[end : end + 1].isspace():
+                end += 1
             _replace_span(places, begin, text[begin:end], new)
 
 
