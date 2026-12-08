@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ...runtime import current_agent, tool_metadata
+from ...runtime import tool_metadata
 from .._file_locks import read_text_with_retry, replace_with_retry
 from .background_tasks import BackgroundTaskStore, stop_background_task
 
@@ -246,13 +246,7 @@ def stop_subagent_task(state_dir: str | Path, task_id: str, by: str = "user") ->
 
 
 def stop_own_subagent(state_dir: str | Path, thread_id: str, task_id: str) -> dict[str, Any]:
-    """TaskStop's half for sub-agents: one of this conversation's, asked by the conversation
-    itself. A sub-agent may not stop one: it shares the parent's tools but not its say over
-    the parent's other delegations."""
-    if current_agent.get().startswith("subagent-"):
-        raise ValueError(
-            "A sub-agent can't stop sub-agents; report back and let the parent decide."
-        )
+    """TaskStop's half for sub-agents: one of this conversation's."""
     task = SubAgentTaskStore(state_dir).load(task_id)
     if task is None or task.thread_id != thread_id:
         raise KeyError(f"No background task or sub-agent with id {task_id!r} in this conversation")
@@ -330,9 +324,7 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         tool_metadata(
             check_subagent_task, name="CheckAgent", risk_category="READ", category="subagent_tasks"
         ),
-        # Not parent-only: a sub-agent stops its own scripts with it (stop_own_subagent keeps it
-        # off the parent's other sub-agents).
-        tool_metadata(
-            stop_task, name="TaskStop", risk_category="READ", category="background_tasks"
-        ),
+        # Parent-only (the category): bound to the parent's thread, a delegate could stop the
+        # parent's scripts and its siblings without being asked.
+        tool_metadata(stop_task, name="TaskStop", risk_category="READ", category="subagent_tasks"),
     ]

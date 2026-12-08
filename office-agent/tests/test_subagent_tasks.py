@@ -23,10 +23,15 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Tool
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 from coscribe.conversation.turn_record import run_recorder, turns_path
-from coscribe.runtime import current_agent, tool_metadata
+from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.selfwake import poll_due_wakes
 from coscribe.runtime_lg.subagent_kinds import subagent_role
-from coscribe.runtime_lg.subagents import SubAgentHost, build_delegation_tools, subagent_report
+from coscribe.runtime_lg.subagents import (
+    SubAgentHost,
+    build_delegation_tools,
+    for_subagents,
+    subagent_report,
+)
 from coscribe.tools.bookkeeping import subagent_tasks
 from coscribe.tools.bookkeeping.selfwake import WakeRequest, WakeStore
 from coscribe.tools.bookkeeping.subagent_tasks import (
@@ -648,16 +653,12 @@ async def test_task_stop_refuses_an_id_this_conversation_does_not_have(tmp_path:
     )
 
 
-async def test_a_sub_agent_cannot_stop_a_sub_agent(tmp_path: Path) -> None:
-    token = current_agent.set("subagent-abc")
-    try:
-        with pytest.raises(ValueError) as refused:
-            await _task_stop(tmp_path)("abc")
-    finally:
-        current_agent.reset(token)
-    assert str(refused.value) == (
-        "A sub-agent can't stop sub-agents; report back and let the parent decide."
-    )
+def test_task_stop_is_kept_from_sub_agents_and_workflow_agents(tmp_path: Path) -> None:
+    from coscribe.runtime_lg.workflow_agent import workflow_agent_tools
+
+    stop = _task_stop(tmp_path)
+    assert not for_subagents(stop)
+    assert stop not in workflow_agent_tools([stop])
 
 
 async def test_a_slow_tool_run_after_its_approval_is_not_taken_for_a_hung_model(
