@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..._native_docx_tracks._constants import W, _preserve
-from ..._native_docx_tracks.tracks import _flatten_para, _norm
+from ..._native_docx_tracks.tracks import _norm
 from ._xml import _toc_result_paragraphs
 
 # Read shows a Word file as markdown, so an old_text copied from it can carry marks the
@@ -46,49 +46,86 @@ def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
     """Each paragraph holding `find`, with where it starts in the paragraph's normalized text."""
     counted = []
     for paragraph in paragraphs:
-        text = "".join(slot.char for slot in _flatten_para(paragraph))
-        if starts := _starts(_norm(text)[0], find):
+        if starts := _starts(_norm(_characters(paragraph)[0])[0], find):
             counted.append((paragraph, starts))
     return counted
 
 
-def _characters(paragraph: Any) -> tuple[str, list[tuple[Any, int]]]:
-    """The paragraph's text, and for each of its characters the `w:t` holding it and where.
-    An edit changes those `w:t` in place, so a run's tabs, breaks and pictures stay."""
-    slots = _flatten_para(paragraph)
-    places: list[tuple[Any, int]] = []
-    runs: list[Any] = []
-    for slot in slots:
-        if not runs or slot.run_el is not runs[-1]:
-            runs.append(slot.run_el)
-    for run in runs:
-        for element in run.findall(f"{W}t"):
-            places += [(element, offset) for offset in range(len(element.text or ""))]
-    return "".join(slot.char for slot in slots), places
+# A tab or break is a character of its own here, so a match can't join the words on either
+# side of it, and "Account Number" finds Account<tab>Number.
+_SEPARATORS = {f"{W}tab": "\t", f"{W}br": "\n", f"{W}cr": "\n"}
+_Place = tuple[Any, int | None]
 
 
-def _splice(places: list[tuple[Any, int]], first: int, last: int, inserted: str) -> None:
-    """Characters `first` to `last` give way to `inserted`, which goes into the `w:t` of the
-    first one it replaces (and so wears its formatting), or after the character before it
-    when nothing is replaced."""
+def _runs(paragraph: Any) -> list[Any]:
+    """The paragraph's runs in reading order, as tracks.py's `_flatten_para` reads them: its
+    own, those in a tracked insertion and those in a hyperlink (a deletion's text is gone)."""
+    runs = []
+    for child in paragraph:
+        if child.tag == f"{W}r":
+            runs.append(child)
+        elif child.tag in (f"{W}ins", f"{W}hyperlink"):
+            runs += child.findall(f"{W}r")
+    return runs
+
+
+def _characters(paragraph: Any) -> tuple[str, list[_Place]]:
+    """The paragraph's text, and for each character the element holding it: a `w:t` and the
+    offset in it, or a tab or break element and None. An edit changes the `w:t` in place, so
+    a run's pictures and the separators it does not replace stay."""
+    text: list[str] = []
+    places: list[_Place] = []
+    for run in _runs(paragraph):
+        for element in run:
+            if element.tag == f"{W}t":
+                text.append(element.text or "")
+                places += [(element, offset) for offset in range(len(element.text or ""))]
+            elif element.tag in _SEPARATORS:
+                text.append(_SEPARATORS[element.tag])
+                places.append((element, None))
+    return "".join(text), places
+
+
+def _anchor(places: list[_Place], first: int, last: int) -> tuple[Any, int]:
+    """Where text inserted in place of characters `first` to `last` goes: the first `w:t`
+    character it replaces, else just after the text before it, else just before the text
+    after it."""
+    for element, offset in places[first:last]:
+        if offset is not None:
+            return element, offset
+    before = [(e, o + 1) for e, o in places[:first] if o is not None]
+    after = [(e, o) for e, o in places[last:] if o is not None]
+    if first and places[first - 1][1] is None and after:
+        return after[0]
+    if before:
+        return before[-1]
+    if after:
+        return after[0]
+    raise ValueError("this paragraph has no text to put the new text in.")
+
+
+def _splice(places: list[_Place], first: int, last: int, inserted: str) -> None:
+    """Characters `first` to `last` give way to `inserted`, which wears the formatting of the
+    run it lands in (`_anchor`); a tab or break among them goes too."""
     gone = places[first:last]
-    if gone:
-        anchor, at = gone[0]
-    elif first:
-        anchor, at = places[first - 1][0], places[first - 1][1] + 1
-    else:
-        anchor, at = places[0]
-    for element in {element for element, _ in gone} | {anchor}:
+    anchor, at = _anchor(places, first, last) if inserted else (None, 0)
+    for element, offset in gone:
+        if offset is None:
+            element.getparent().remove(element)
+    texts = {element for element, offset in gone if offset is not None}
+    if anchor is not None:
+        texts.add(anchor)
+    for element in texts:
         dropped = {offset for held, offset in gone if held is element}
         kept = [(i, ch) for i, ch in enumerate(element.text or "") if i not in dropped]
-        text = "".join(ch for _, ch in kept)
+        changed = "".join(ch for _, ch in kept)
         if element is anchor:
-            text = "".join(ch for i, ch in kept if i < at) + inserted
-            text += "".join(ch for i, ch in kept if i >= at)
-        _preserve(element, text)
+            changed = "".join(ch for i, ch in kept if i < at) + inserted
+            changed += "".join(ch for i, ch in kept if i >= at)
+        _preserve(element, changed)
 
 
-def _replace_span(places: list[tuple[Any, int]], begin: int, found: str, new: str) -> None:
+def _replace_span(places: list[_Place], begin: int, found: str, new: str) -> None:
     """Replace only the words of `found` (starting at character `begin`) that `new` changes,
     each changed stretch on its own and from the last back, so a word left alone between two
     changes keeps its run."""
@@ -96,7 +133,12 @@ def _replace_span(places: list[tuple[Any, int]], begin: int, found: str, new: st
     starts = [0]
     for word in old_words:
         starts.append(starts[-1] + len(word))
-    matcher = difflib.SequenceMatcher(None, old_words, new_words, autojunk=False)
+    # Whitespace is compared as one key: the match already ignored how much there is and of
+    # which kind, and a tab the new text spells as a space must not be replaced by one.
+    old_keys, new_keys = (
+        [" " if w.isspace() else w for w in words] for words in (old_words, new_words)
+    )
+    matcher = difflib.SequenceMatcher(None, old_keys, new_keys, autojunk=False)
     for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
         if tag != "equal":
             _splice(places, begin + starts[i1], begin + starts[i2], "".join(new_words[j1:j2]))

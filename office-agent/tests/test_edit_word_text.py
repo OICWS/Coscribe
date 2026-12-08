@@ -403,3 +403,32 @@ def test_a_word_left_alone_between_two_changes_keeps_its_run(tmp_path: Path) -> 
     runs = _paragraphs(path)[0].runs
     assert "".join(run.text for run in runs) == "green important black"
     assert [run.text for run in runs if run.bold] == ["important"]
+
+
+def _tabbed(paragraph: Any) -> None:
+    run = paragraph.add_run("Account")
+    run.add_tab()
+    run.add_text("Number")
+
+
+def test_a_tab_is_a_boundary_a_match_can_not_join_across(tmp_path: Path) -> None:
+    _one_paragraph(tmp_path, _tabbed)
+    tools = _read_then(tmp_path)
+
+    with pytest.raises(ValueError, match="not found"):
+        tools["Edit"](path="report.docx", old_text="AccountNumber", new_text="Reference")
+
+
+@pytest.mark.parametrize(
+    ("new_text", "after"),
+    [("Reference Number", "Reference\tNumber"), ("Reference", "Reference")],
+)
+def test_text_around_a_tab_is_found_with_a_space_and_the_tab_stays_unless_replaced(
+    tmp_path: Path, new_text: str, after: str
+) -> None:
+    path = _one_paragraph(tmp_path, _tabbed)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](path="report.docx", old_text="Account Number", new_text=new_text)
+
+    assert _paragraphs(path)[0].text == after
