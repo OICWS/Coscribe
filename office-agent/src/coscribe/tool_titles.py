@@ -107,6 +107,7 @@ TOOL_TITLES: dict[str, str] = {
     "ViewPage": "ViewPage",
     "CheckDocument": "CheckDocument",
     "ReviewWork": "ReviewWork",
+    "SendUserFile": "SendUserFile",
     # Web and images
     "WebSearch": "WebSearch",
     "WebFetch": "WebFetch",

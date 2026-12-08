@@ -187,11 +187,12 @@ Verify that a live model declares the required write tool when it delegates a fi
   reports findings by page, slide, cell or part, a workbook's formula errors and cell problems
   and a Word file's leftover tracked changes and comments included, and a click on a finding opens
   the file's preview at that place, and ReviewWork reports its findings in the same shape (#1291).
-  Next: a page check that took a page's first line for a header (see the log of 2026-12-08
-  check-document-jump); then SendUserFile. Next for the rest of #1197, in order:
-  the final deliverables shown together at the end of a task; opening a search match at its location.
+  SendUserFile names a task's finished files, and the reply ends with them as its result, any
+  file type, in place of the cards it guessed from the files it touched (#1298). Next for the rest
+  of #1197, in order: CompareDocuments; the notices above the message box led by the sent files;
+  opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
-  exports, and a Compare documents tool for two versions of a Word, Excel or PowerPoint file.
+  exports.
 
 - **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
   goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says

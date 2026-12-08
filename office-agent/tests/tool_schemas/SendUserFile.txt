@@ -1,0 +1,6 @@
+SendUserFile
+bound to the model
+READ | filesystem
+parameters: paths:array
+parameter schema: 114 chars, sha256 a6a46f8f53
+description: 744 chars, sha256 a8fd779bf6
