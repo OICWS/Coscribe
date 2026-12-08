@@ -3,12 +3,13 @@ runs around it and their formatting (decision 0063: Edit works on every format i
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..._native_docx_tracks._constants import W, _preserve
-from ..._native_docx_tracks.tracks import _collapse_diff, _flatten_para, _norm
+from ..._native_docx_tracks.tracks import _flatten_para, _norm
 from ._xml import _toc_result_paragraphs
 
 # Read shows a Word file as markdown, so an old_text copied from it can carry marks the
@@ -66,29 +67,39 @@ def _characters(paragraph: Any) -> tuple[str, list[tuple[Any, int]]]:
     return "".join(slot.char for slot in slots), places
 
 
-def _replace_span(places: list[tuple[Any, int]], begin: int, found: str, new: str) -> None:
-    """Replace only the words of `found` (starting at character `begin`) that `new` changes;
-    the new words go into the `w:t` of the first word they replace, and so wear its formatting,
-    or after the character before them when nothing is replaced."""
-    leading, deleted, inserted, _ = _collapse_diff(found, new)
-    first = begin + len(leading)
-    gone = places[first : first + len(deleted)]
-    if deleted:
-        anchor, at = places[first]
+def _splice(places: list[tuple[Any, int]], first: int, last: int, inserted: str) -> None:
+    """Characters `first` to `last` give way to `inserted`, which goes into the `w:t` of the
+    first one it replaces (and so wears its formatting), or after the character before it
+    when nothing is replaced."""
+    gone = places[first:last]
+    if gone:
+        anchor, at = gone[0]
     elif first:
         anchor, at = places[first - 1][0], places[first - 1][1] + 1
     else:
         anchor, at = places[0]
     for element in {element for element, _ in gone} | {anchor}:
         dropped = {offset for held, offset in gone if held is element}
-        text = element.text or ""
-        kept = [(i, ch) for i, ch in enumerate(text) if i not in dropped]
+        kept = [(i, ch) for i, ch in enumerate(element.text or "") if i not in dropped]
+        text = "".join(ch for _, ch in kept)
         if element is anchor:
-            before = "".join(ch for i, ch in kept if i < at)
-            after = "".join(ch for i, ch in kept if i >= at)
-            _preserve(element, before + inserted + after)
-        else:
-            _preserve(element, "".join(ch for _, ch in kept))
+            text = "".join(ch for i, ch in kept if i < at) + inserted
+            text += "".join(ch for i, ch in kept if i >= at)
+        _preserve(element, text)
+
+
+def _replace_span(places: list[tuple[Any, int]], begin: int, found: str, new: str) -> None:
+    """Replace only the words of `found` (starting at character `begin`) that `new` changes,
+    each changed stretch on its own and from the last back, so a word left alone between two
+    changes keeps its run."""
+    old_words, new_words = re.split(r"(\s+)", found), re.split(r"(\s+)", new)
+    starts = [0]
+    for word in old_words:
+        starts.append(starts[-1] + len(word))
+    matcher = difflib.SequenceMatcher(None, old_words, new_words, autojunk=False)
+    for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
+        if tag != "equal":
+            _splice(places, begin + starts[i1], begin + starts[i2], "".join(new_words[j1:j2]))
 
 
 def _apply(counted: list[tuple[Any, list[int]]], old: str, new: str) -> None:

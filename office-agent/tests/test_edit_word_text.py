@@ -385,3 +385,21 @@ def test_an_edit_waits_for_the_file_and_rechecks_it(tmp_path: Path) -> None:
     worker.join(10)
 
     assert errors and "changed since" in str(errors[0])
+
+
+def test_a_word_left_alone_between_two_changes_keeps_its_run(tmp_path: Path) -> None:
+    def build(paragraph: Any) -> None:
+        paragraph.add_run("red ")
+        paragraph.add_run("important").bold = True
+        paragraph.add_run(" blue")
+
+    path = _one_paragraph(tmp_path, build)
+    tools = _read_then(tmp_path)
+
+    tools["Edit"](
+        path="report.docx", old_text="red important blue", new_text="green important black"
+    )
+
+    runs = _paragraphs(path)[0].runs
+    assert "".join(run.text for run in runs) == "green important black"
+    assert [run.text for run in runs if run.bold] == ["important"]
