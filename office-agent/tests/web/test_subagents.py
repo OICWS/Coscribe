@@ -210,8 +210,12 @@ class _BackgroundDelegationModel(ConcurrentSpawnFakeModel):
             return AIMessage(content="it's running")
         spawn = _tool_call(
             "call_bg",
-            "BackgroundAgent",
-            {"description": "write bg.txt", "prompt": "write bg.txt -- BG marker"},
+            "Agent",
+            {
+                "description": "write bg.txt",
+                "prompt": "write bg.txt -- BG marker",
+                "run_in_background": True,
+            },
         )
         return AIMessage(content="", tool_calls=[spawn])
 
@@ -354,8 +358,12 @@ def test_a_background_sub_agent_is_reviewed_against_its_task_and_reports_back_lg
             tool_calls=[
                 _tool_call(
                     "s1",
-                    "BackgroundAgent",
-                    {"description": "write the note", "prompt": child_prompt},
+                    "Agent",
+                    {
+                        "description": "write the note",
+                        "prompt": child_prompt,
+                        "run_in_background": True,
+                    },
                 )
             ],
         )

@@ -83,14 +83,10 @@ def subagent_role(kind: str, instructions: str) -> SubAgentRole:
     return role
 
 
-def describe_delegation_tools(
-    foreground: Callable[..., Any], background: Callable[..., Any], models_note: str
-) -> None:
-    # One argument list for both: they take the same arguments. Python 3.13 strips a
-    # docstring's indentation, so it is read from the docstring rather than assumed.
-    head, pad, args = re.split(r"\n( *)Args:", foreground.__doc__ or "", maxsplit=1)
+def describe_delegation_tools(delegate: Callable[..., Any], models_note: str) -> None:
+    # Python 3.13 strips a docstring's indentation, so it is read from the docstring rather
+    # than assumed.
+    head, pad, args = re.split(r"\n( *)Args:", delegate.__doc__ or "", maxsplit=1)
     args = args.rstrip() + textwrap.indent(KIND_ARG_DOC, pad + "    ")
-    for delegate in (foreground, background):
-        head = re.split(r"\n *Args:", delegate.__doc__ or "", maxsplit=1)[0].rstrip()
-        models = f"{pad}Configured models: {models_note}."
-        delegate.__doc__ = f"{head}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"
+    models = f"{pad}Configured models: {models_note}."
+    delegate.__doc__ = f"{head.rstrip()}\n\n{models}\n\n{pad}Args:{args.rstrip()}\n{pad}"

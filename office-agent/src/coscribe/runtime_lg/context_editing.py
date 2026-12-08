@@ -38,7 +38,6 @@ KEPT_TOOLS = frozenset(
         "Skill",
         "ReadSkillFile",
         "Agent",
-        "BackgroundAgent",
         "ReviewWork",
         "ToolSearch",
     }

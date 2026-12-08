@@ -53,7 +53,7 @@ class SubAgentTask:
     # The approval_required payload it's waiting on, if any.
     pending_approval: dict[str, Any] | None = None
     # Whether the parent is waiting on the result (Agent) or went
-    # on without it (BackgroundAgent).
+    # on without it (Agent with run_in_background).
     background: bool = False
     # The parent has seen how a background run ended, so it needn't be
     # told again.
@@ -286,7 +286,7 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         anyway; this is for checking on one that's still running.
 
         Args:
-            task_id: id returned by BackgroundAgent (or Agent).
+            task_id: id returned by Agent.
         """
         task = store.load(task_id)
         if task is None or task.thread_id != thread_id:
@@ -298,7 +298,7 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         whose work you no longer need.
 
         Args:
-            task_id: id returned by BackgroundAgent.
+            task_id: id returned by Agent run in the background.
         """
         task = store.load(task_id)
         if task is None or task.thread_id != thread_id:

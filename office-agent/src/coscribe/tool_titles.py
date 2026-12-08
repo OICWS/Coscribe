@@ -153,7 +153,6 @@ TOOL_TITLES: dict[str, str] = {
     "DelegateToCode": "DelegateToCode",
     # Sub-agents
     "Agent": "Agent",
-    "BackgroundAgent": "BackgroundAgent",
     "CheckAgent": "CheckAgent",
     "ListAgents": "ListAgents",
     "StopAgent": "StopAgent",
@@ -280,6 +279,9 @@ RENAMED: dict[str, str] = {
     "modify_pdf": "EditPdf",
     "search_documents": "Grep",
     "SearchDocuments": "Grep",
+    # Merged into Agent (#1207 step 6). A call by this id runs in the foreground: it has no
+    # run_in_background.
+    "BackgroundAgent": "Agent",
     # Folded into Read (#1207 step 5).
     "ReadDocument": "Read",
     "ReadSpreadsheet": "Read",
@@ -333,7 +335,7 @@ RENAMED: dict[str, str] = {
     "install_package": "InstallPackage",
     "run_code_task": "DelegateToCode",
     "spawn_agent": "Agent",
-    "spawn_agent_background": "BackgroundAgent",
+    "spawn_agent_background": "Agent",
     "check_subagent_task": "CheckAgent",
     "list_subagent_tasks": "ListAgents",
     "stop_subagent": "StopAgent",

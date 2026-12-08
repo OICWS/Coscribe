@@ -229,8 +229,8 @@ class Settings(BaseSettings):
 
     background_agents: bool = True
     """Whether the model may start sub-agents that run in the background, in parallel with the
-    conversation (`BackgroundAgent`). Off, the tool stays bound (the tool list is cached
-    by the provider) and answers that it is turned off."""
+    conversation (`Agent` with `run_in_background`). Off, the argument stays in the schema (the
+    tool list is cached by the provider) and a call with it answers that it is turned off."""
 
     archive_inactive_days: int | None = None
     """Conversations idle for this many days are archived when the sidebar lists them; None
@@ -258,7 +258,7 @@ class Settings(BaseSettings):
     ChatSessionLG._build_lg_agent, which passes this straight through to
     build_langgraph_agent's own `defer_tools`/`core_tool_names`
     parameters. Only applies to the top-level conversation loop --
-    Agent/BackgroundAgent's own sub-agent graphs already
+    Agent's own sub-agent graphs already
     get an explicit, small, parent-chosen tool_names subset, so they
     have no version of this problem to solve.
     """
