@@ -99,8 +99,12 @@ def test_an_ambiguous_old_text_is_refused_and_replace_all_changes_every_one(
     path = _report(tmp_path)
     tools = _read_then(tmp_path)
 
-    with pytest.raises(ValueError, match="old_text appears 2 times.*or set replace_all"):
+    with pytest.raises(ValueError) as ambiguous:
         tools["Edit"](path="report.docx", old_text="the north", new_text="the south")
+    assert str(ambiguous.value) == (
+        "old_text appears 2 times in the document: add surrounding text from the same "
+        "paragraph to make it unique, or set replace_all."
+    )
     result = tools["Edit"](
         path="report.docx", old_text="north", new_text="northern region", replace_all=True
     )
@@ -126,10 +130,20 @@ def test_text_across_paragraphs_or_missing_is_refused_by_what_to_do(tmp_path: Pa
     _report(tmp_path)
     tools = _read_then(tmp_path)
 
-    with pytest.raises(ValueError, match="spans more than one paragraph.*EditDocumentStructure"):
+    with pytest.raises(ValueError) as across:
         tools["Edit"](path="report.docx", old_text="Quarterly report\n\nRevenue", new_text="Report")
-    with pytest.raises(ValueError, match="not found.*without markdown marks"):
+    with pytest.raises(ValueError) as missing:
         tools["Edit"](path="report.docx", old_text="Profit", new_text="Loss")
+
+    assert str(across.value) == (
+        "old_text spans more than one paragraph; in a Word file an edit changes text inside "
+        "one paragraph. Make one edit per paragraph (MultiEdit), or use EditDocumentStructure "
+        "to add or remove paragraphs."
+    )
+    assert str(missing.value) == (
+        "old_text was not found in the document. Give the text of one paragraph as Read shows "
+        "it, without markdown marks such as #, ** or |."
+    )
 
 
 def test_multiedit_applies_all_or_nothing(tmp_path: Path) -> None:
