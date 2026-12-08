@@ -21,8 +21,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ...runtime import tool_metadata
+from ...runtime import current_agent, tool_metadata
 from .._file_locks import read_text_with_retry, replace_with_retry
+from .background_tasks import BackgroundTaskStore, stop_background_task
 
 VALID_STATUSES = ("running", "needs_approval", "succeeded", "failed", "stopped")
 FINISHED_STATUSES = ("succeeded", "failed", "stopped")
@@ -58,7 +59,7 @@ class SubAgentTask:
     # The parent has seen how a background run ended, so it needn't be
     # told again.
     reported: bool = False
-    # "user" (the panel) or "assistant" (StopAgent) for a stopped run.
+    # "user" (the panel) or "assistant" (TaskStop) for a stopped run.
     stopped_by: str = ""
     # A code task: the Codex thread it ran in, so a later task can carry on
     # in it, and the task it carries on from (its own record, not a rewrite
@@ -244,6 +245,21 @@ def stop_subagent_task(state_dir: str | Path, task_id: str, by: str = "user") ->
     return task.to_dict()
 
 
+def stop_own_subagent(state_dir: str | Path, thread_id: str, task_id: str) -> dict[str, Any]:
+    """TaskStop's half for sub-agents: one of this conversation's, asked by the conversation
+    itself. A sub-agent may not stop one: it shares the parent's tools but not its say over
+    the parent's other delegations."""
+    if current_agent.get().startswith("subagent-"):
+        raise ValueError(
+            "A sub-agent can't stop sub-agents; report back and let the parent decide."
+        )
+    task = SubAgentTaskStore(state_dir).load(task_id)
+    if task is None or task.thread_id != thread_id:
+        raise KeyError(f"No background task or sub-agent with id {task_id!r} in this conversation")
+    stop_subagent_task(state_dir, task_id, by="assistant")
+    return {"task_id": task_id, "status": "stopped"}
+
+
 def forget_finished_subagents(state_dir: str | Path, thread_id: str) -> int:
     store = SubAgentTaskStore(state_dir)
     removed = 0
@@ -293,18 +309,19 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
             raise KeyError(f"No sub-agent task with id {task_id!r} in this conversation")
         return seen(task)
 
-    def stop_subagent(task_id: str) -> dict[str, Any]:
-        """Stop a sub-agent that's still running -- one that's stuck, or
-        whose work you no longer need.
+    async def stop_task(task_id: str) -> dict[str, Any]:
+        """Stop a background script, command or sub-agent of this conversation
+        that's still running -- one that's stuck, or whose work you no longer
+        need. A script or command can't be stopped once coscribe-web has
+        restarted since it started (no live handle to it is left).
 
         Args:
-            task_id: id returned by Agent run in the background.
+            task_id: the id RunScriptInBackground, RunCommandInBackground or
+                Agent (run in the background) returned.
         """
-        task = store.load(task_id)
-        if task is None or task.thread_id != thread_id:
-            raise KeyError(f"No sub-agent task with id {task_id!r} in this conversation")
-        stop_subagent_task(state_dir, task_id, by="assistant")
-        return {"task_id": task_id, "status": "stopped"}
+        if BackgroundTaskStore(state_dir).load(task_id) is not None:
+            return stop_background_task(state_dir, task_id, thread_id, by_model=True)
+        return stop_own_subagent(state_dir, thread_id, task_id)
 
     return [
         tool_metadata(
@@ -313,7 +330,9 @@ def build_subagent_task_tools(thread_id: str, state_dir: str | Path) -> list[Cal
         tool_metadata(
             check_subagent_task, name="CheckAgent", risk_category="READ", category="subagent_tasks"
         ),
+        # Not parent-only: a sub-agent stops its own scripts with it (stop_own_subagent keeps it
+        # off the parent's other sub-agents).
         tool_metadata(
-            stop_subagent, name="StopAgent", risk_category="READ", category="subagent_tasks"
+            stop_task, name="TaskStop", risk_category="READ", category="background_tasks"
         ),
     ]

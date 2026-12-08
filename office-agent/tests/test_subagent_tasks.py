@@ -23,7 +23,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Tool
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 from coscribe.conversation.turn_record import run_recorder, turns_path
-from coscribe.runtime import tool_metadata
+from coscribe.runtime import current_agent, tool_metadata
 from coscribe.runtime_lg.selfwake import poll_due_wakes
 from coscribe.runtime_lg.subagent_kinds import subagent_role
 from coscribe.runtime_lg.subagents import SubAgentHost, build_delegation_tools, subagent_report
@@ -627,10 +627,37 @@ async def test_the_model_can_stop_a_run_of_its_own(tmp_path: Path) -> None:
     _, spawn_background = _spawn_tools(_host(tmp_path, model, decide))
     started = await spawn_background(description="write", prompt="write x")
     await asyncio.sleep(0.05)
-    *_, stop = build_subagent_task_tools("thread-1", tmp_path)
+    stop = _task_stop(tmp_path)
 
-    assert stop(started["task_id"]) == {"task_id": started["task_id"], "status": "stopped"}
+    assert await stop(started["task_id"]) == {"task_id": started["task_id"], "status": "stopped"}
     await _wait_for_status(SubAgentTaskStore(tmp_path), started["task_id"], "stopped")
+
+
+def _task_stop(tmp_path: Path) -> Any:
+    return next(
+        t for t in build_subagent_task_tools("thread-1", tmp_path) if t.__name__ == "TaskStop"
+    )
+
+
+async def test_task_stop_refuses_an_id_this_conversation_does_not_have(tmp_path: Path) -> None:
+    with pytest.raises(KeyError) as refused:
+        await _task_stop(tmp_path)("nope")
+    assert (
+        refused.value.args[0]
+        == "No background task or sub-agent with id 'nope' in this conversation"
+    )
+
+
+async def test_a_sub_agent_cannot_stop_a_sub_agent(tmp_path: Path) -> None:
+    token = current_agent.set("subagent-abc")
+    try:
+        with pytest.raises(ValueError) as refused:
+            await _task_stop(tmp_path)("abc")
+    finally:
+        current_agent.reset(token)
+    assert str(refused.value) == (
+        "A sub-agent can't stop sub-agents; report back and let the parent decide."
+    )
 
 
 async def test_a_slow_tool_run_after_its_approval_is_not_taken_for_a_hung_model(

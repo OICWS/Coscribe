@@ -965,7 +965,7 @@ The Coordinator can hand a self-contained task to a sub-agent
   wake to set up. With nobody typing, a chain of these turns (a report,
   another sub-agent, its report...) is asked to wind down on the third and
   stops starting turns after the fifth, until the user speaks.
-  `CheckAgent` shows one still running; `StopAgent` stops one.
+  `CheckAgent` shows one still running; `TaskStop` stops one, or a background script or command.
 - **A step budget**: a sub-agent runs under Settings → General → Max
   turns and is told so, with an instruction to keep the work in
   proportion to the task. One that uses every step is asked for its

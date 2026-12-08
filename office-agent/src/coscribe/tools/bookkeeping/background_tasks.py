@@ -115,12 +115,12 @@ _KILL_GRACE_SECONDS = 10.0
 _RUNNING_SUPERVISORS: set[asyncio.Task[None]] = set()
 
 # task_id -> (the live BackgroundTask object _supervise itself owns, its
-# Process handle). StopBackgroundTask mutates the *same* BackgroundTask
+# Process handle). TaskStop mutates the *same* BackgroundTask
 # object here (not a freshly disk-reloaded copy) specifically so
 # _supervise's own finally block -- which also has this exact object, not
 # a copy -- can tell "killed on purpose" apart from "just exited/timed
 # out" once the process actually dies; a copy would lose that distinction
-# to a real race (StopBackgroundTask's own status="killed" write getting
+# to a real race (TaskStop's own status="killed" write getting
 # silently clobbered by _supervise's post-exit "failed", since a killed
 # process's exit code looks like any other failure). Populated when a task
 # starts, popped by the supervisor's own finally block -- see this
@@ -367,7 +367,7 @@ def _settle(
     if timed_out:
         task.status = "timed_out"
     elif task.status == "killed":
-        # StopBackgroundTask already mutated this *same* BackgroundTask
+        # TaskStop already mutated this *same* BackgroundTask
         # object (see _LIVE's own docstring) and saved it -- don't
         # overwrite a deliberate kill with "failed" just because the
         # process's own exit code (from being killed) looks like any
@@ -690,7 +690,7 @@ def build_background_task_tools(
         This call does NOT return the command's output -- only a task_id
         confirming it started. When it ends, its outcome and the end of its
         output come to you in a message of their own; CheckBackgroundTask
-        (task_id) reads its output so far, and StopBackgroundTask(task_id)
+        (task_id) reads its output so far, and TaskStop(task_id)
         stops it (the command and the processes it started).
 
         Args:
@@ -775,23 +775,11 @@ def build_background_task_tools(
         needing a specific task_id."""
         return [t.to_dict() for t in store.list_for_thread(thread_id)]
 
-    async def kill_background_task(task_id: str) -> dict[str, Any]:
-        """Kill a running background script. No-op-with-a-clear-error if
-        it already finished, or if coscribe-web was restarted since it
-        started (this process no longer holds a live handle to it -- see
-        this module's docstring).
-
-        Args:
-            task_id: id returned by RunScriptInBackground.
-        """
-        return stop_background_task(state, task_id, thread_id, by_model=True)
-
     table: tuple[tuple[Callable[..., Any], str, Literal["READ", "WRITE_LOCAL", "EXEC"]], ...] = (
         (run_background_script, "RunScriptInBackground", "EXEC"),
         (run_background_command, "RunCommandInBackground", "EXEC"),
         (check_background_task, "CheckBackgroundTask", "READ"),
         (list_background_tasks, "ListBackgroundTasks", "READ"),
-        (kill_background_task, "StopBackgroundTask", "WRITE_LOCAL"),
     )
     return [
         tool_metadata(f, name=n, risk_category=r, category="background_tasks") for f, n, r in table
