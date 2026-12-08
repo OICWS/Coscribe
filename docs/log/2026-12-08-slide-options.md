@@ -13,7 +13,8 @@ provider-cached tool list; one tool with a `kind` does the same.
 
 ## Not verified
 - With a real model; on Windows.
-- A call by an old id carries no `kind`, so it is refused and the model has to call again.
+- A call by an old id gets its `kind` from `IMPLIED_ARGUMENTS` (added with Agent's
+  `run_in_background`, 2026-12-08-agent-in-background.md).
 
 ## Follow-ups
 - Agent with `run_in_background` and TaskStop (the rest of step 6).

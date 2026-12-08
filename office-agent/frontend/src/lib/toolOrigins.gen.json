@@ -17,7 +17,6 @@
   "AnswerDialog": "browser_handle_dialog",
   "AnswerQuestion": "answer_question_card",
   "AskUserQuestion": "ask_user_question",
-  "BackgroundAgent": "spawn_agent_background",
   "BuildPresentation": "build_pptx_from_pages",
   "CancelWakeUp": "cancel_wake",
   "CheckAgent": "check_subagent_task",

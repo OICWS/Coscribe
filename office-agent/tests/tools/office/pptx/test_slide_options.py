@@ -35,3 +35,13 @@ def test_the_four_merged_tools_are_gone_and_their_ids_reach_it(tmp_path: Path) -
         assert current_tool_name(old) == "ListSlideOptions"
     for old in ("list_pptx_shape_types", "list_pptx_icons"):
         assert current_tool_name(old) == "ListSlideOptions"
+
+
+def test_a_call_by_an_old_list_id_lists_what_it_listed() -> None:
+    from coscribe.tool_titles import current_tool_call
+
+    assert current_tool_call("ListIcons", {}) == ("ListSlideOptions", {"kind": "icons"})
+    assert current_tool_call("list_pptx_animation_types", {}) == (
+        "ListSlideOptions",
+        {"kind": "animations"},
+    )

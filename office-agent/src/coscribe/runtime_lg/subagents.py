@@ -1,5 +1,5 @@
-"""Delegated sub-agents: Agent (the parent waits for the reply) and
-BackgroundAgent (it doesn't). Both run the child as its own
+"""Delegated sub-agents: Agent, whose parent waits for the reply or, with
+run_in_background, does not. Either way the child runs as its own
 asyncio task, visible in the Sub Agents panel while it works.
 
 A child's approvals go through its host's decide() -- the session's own
@@ -78,13 +78,16 @@ _WRAP_UP_REQUEST = (
     "\"I didn't write the file\"). Don't ask for more steps.\n\n{transcript}"
 )
 _WRAP_UP_TRANSCRIPT_CHARS = 60000
+_BACKGROUND_OFF = (
+    "Background sub-agents are turned off in Settings > General; call Agent without "
+    "run_in_background, which waits for the report, or do the work in this conversation."
+)
 
 # Tools that need a person on the parent's side of the conversation, or
 # would let a child start children of its own.
 _NOT_FOR_SUBAGENTS = frozenset(
     {
         "Agent",
-        "BackgroundAgent",
         "DelegateToCode",
         "DraftWorkflow",
         "ReviseWorkflow",
@@ -349,7 +352,7 @@ def _child_context(task_id: str) -> contextvars.Context:
 def build_delegation_tools(
     host: SubAgentHost, available_tools: Sequence[Callable[..., Any] | BaseTool]
 ) -> list[Callable[..., Any]]:
-    """Agent and BackgroundAgent, bound to `host`."""
+    """Agent, bound to `host`."""
     tools_by_name = {_tool_name(t): t for t in available_tools if for_subagents(t)}
     store = SubAgentTaskStore(host.state_dir)
 
@@ -424,9 +427,11 @@ def build_delegation_tools(
         tool_names: str = "",
         kind: str = "",
         required_write_tool: str = "",
-    ) -> str:
+        run_in_background: bool = False,
+    ) -> str | dict[str, Any]:
         """Hand a self-contained task to a sub-agent with its own context
-        and wait for its report -- only that report comes back, so its
+        and wait for its report, or run it in the background and go on
+        (run_in_background) -- only that report comes back, so its
         steps don't crowd this conversation. The user watches it, and
         answers its approvals, in the Sub Agents panel.
 
@@ -445,7 +450,16 @@ def build_delegation_tools(
                 WriteCells). Use an empty kind for these tasks. The tool must be
                 in the sub-agent's selected tools and follows normal approvals.
                 Leave empty for findings or a draft returned as text.
+            run_in_background: true returns at once with a task_id, so this
+                conversation can go on; when it ends, its report or its error
+                comes to you in a message of its own, so don't poll.
+                CheckAgent(task_id) shows how one is getting on and
+                StopAgent(task_id) stops one.
         """
+        if run_in_background:
+            return await _start_in_background(
+                description, prompt, instructions, model, tool_names, kind, required_write_tool
+            )
         task, runner = start(
             description, prompt, instructions, model, tool_names, False, kind, required_write_tool
         )
@@ -467,26 +481,17 @@ def build_delegation_tools(
             raise
         return subagent_outcome(task)
 
-    async def spawn_agent_background(
+    async def _start_in_background(
         description: str,
         prompt: str,
-        instructions: str = "",
-        model: str = "",
-        tool_names: str = "",
-        kind: str = "",
-        required_write_tool: str = "",
+        instructions: str,
+        model: str,
+        tool_names: str,
+        kind: str,
+        required_write_tool: str,
     ) -> dict[str, Any]:
-        """Like Agent, but returns at once with a task_id instead of
-        waiting, so this conversation can go on. When it ends -- its report,
-        or the error it failed with -- you're told in a message of its own,
-        so there's no need to poll; CheckAgent(task_id) shows how
-        one is getting on, and StopAgent(task_id) stops one.
-        """
         if not host.background_allowed():
-            raise ValueError(
-                "Background sub-agents are turned off in Settings > General; use Agent, "
-                "which waits for the report, or do the work in this conversation."
-            )
+            raise ValueError(_BACKGROUND_OFF)
         task, _runner = start(
             description, prompt, instructions, model, tool_names, True, kind, required_write_tool
         )
@@ -494,9 +499,8 @@ def build_delegation_tools(
         return {"task_id": task.task_id, "status": task.status, "description": task.description}
 
     models_note = ", ".join(host.configured_models()) or "only this conversation's"
-    describe_delegation_tools(spawn_agent, spawn_agent_background, models_note)
-    pairs = ((spawn_agent, "Agent"), (spawn_agent_background, "BackgroundAgent"))
-    return [tool_metadata(f, name=n, risk_category="READ", category="subagents") for f, n in pairs]
+    describe_delegation_tools(spawn_agent, models_note)
+    return [tool_metadata(spawn_agent, name="Agent", risk_category="READ", category="subagents")]
 
 
 # build_review_work_tool's fixed Reviewer persona.

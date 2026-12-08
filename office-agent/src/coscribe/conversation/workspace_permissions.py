@@ -18,7 +18,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal
 
-from ..tool_titles import former_tool_names
+from ..tool_titles import former_names_of_call
 
 FolderVerdict = Literal["deny", "ask", "allow"]
 _ORDER: tuple[FolderVerdict, ...] = ("deny", "ask", "allow")
@@ -86,7 +86,7 @@ class _Rule:
 
     def matches(self, verdict: FolderVerdict, name: str, args: dict[str, Any], root: Path) -> bool:
         # A rule written before a tool was renamed still reaches it (decision 0063).
-        names = (name, *former_tool_names(name))
+        names = (name, *former_names_of_call(name, args))
         if not any(fnmatchcase(each, self.tool) for each in names) and not any(
             each in _FAMILIES.get(self.tool, ()) for each in names
         ):

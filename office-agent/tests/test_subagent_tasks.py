@@ -6,6 +6,7 @@ session's approval policy.
 """
 
 import asyncio
+import functools
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -208,9 +209,14 @@ def _call(name: str, args: dict[str, Any], call_id: str = "c1") -> ToolCall:
     return ToolCall(name=name, args=args, id=call_id)
 
 
+def _in_background(tools: list[Any]) -> Any:
+    [spawn] = tools
+    return functools.partial(spawn, run_in_background=True)
+
+
 def _spawn_tools(host: SubAgentHost) -> tuple[Any, Any]:
-    spawn, spawn_background = build_delegation_tools(host, _tools())
-    return spawn, spawn_background
+    [spawn] = build_delegation_tools(host, _tools())
+    return spawn, _in_background([spawn])
 
 
 @pytest.mark.parametrize("background", [False, True])
@@ -285,7 +291,7 @@ async def test_a_tool_asked_for_by_its_old_id_is_given(tmp_path: Path) -> None:
 
     renamed = tool_metadata(run_python_script, name="RunPython", risk_category="READ")
     model = FakeToolCallingChatModel(responses=[AIMessage(content="ran it")])
-    spawn, _ = build_delegation_tools(_host(tmp_path, model), [*_tools(), renamed])
+    [spawn] = build_delegation_tools(_host(tmp_path, model), [*_tools(), renamed])
 
     report = await spawn(description="run", prompt="run it", tool_names="run_python_script")
 
@@ -509,7 +515,7 @@ def test_a_sub_agent_gets_none_of_its_parents_conversation_tools(tmp_path: Path)
         tool_metadata(task_create, risk_category="READ", category="tasks"),
         tool_metadata(sleep_for, risk_category="WRITE_LOCAL", category="selfwake"),
     ]
-    spawn, _ = build_delegation_tools(_host(tmp_path, None), [*_tools(), *parent_only])
+    [spawn] = build_delegation_tools(_host(tmp_path, None), [*_tools(), *parent_only])
 
     for name in ("ListAgents", "TaskCreate", "Wait"):
         with pytest.raises(ValueError, match="Unknown tool"):
@@ -531,7 +537,7 @@ class _SilentChatModel(FakeToolCallingChatModel):
 async def test_a_model_that_sends_nothing_fails_the_run(tmp_path: Path) -> None:
     host = _host(tmp_path, _SilentChatModel(responses=[]))
     host.model_stall_seconds = 0.2
-    _, spawn_background = build_delegation_tools(host, _tools())
+    spawn_background = _in_background(build_delegation_tools(host, _tools()))
 
     started = await spawn_background(description="hang", prompt="anything")
     task = await _wait_for_status(SubAgentTaskStore(tmp_path), started["task_id"], "failed")
@@ -555,8 +561,10 @@ async def test_a_slow_tool_is_not_taken_for_a_hung_model(tmp_path: Path) -> None
     )
     host = _host(tmp_path, model)
     host.model_stall_seconds = stall_seconds
-    _, spawn_background = build_delegation_tools(
-        host, [tool_metadata(_slow_read, risk_category="READ", category="files")]
+    spawn_background = _in_background(
+        build_delegation_tools(
+            host, [tool_metadata(_slow_read, risk_category="READ", category="files")]
+        )
     )
 
     started = await spawn_background(description="slow", prompt="read slowly")
@@ -646,8 +654,10 @@ async def test_a_slow_tool_run_after_its_approval_is_not_taken_for_a_hung_model(
     )
     host = _host(tmp_path, model, decide)
     host.model_stall_seconds = stall_seconds
-    _, spawn_background = build_delegation_tools(
-        host, [tool_metadata(_slow_write, risk_category="WRITE_LOCAL", category="files")]
+    spawn_background = _in_background(
+        build_delegation_tools(
+            host, [tool_metadata(_slow_write, risk_category="WRITE_LOCAL", category="files")]
+        )
     )
 
     started = await spawn_background(description="slow write", prompt="write x")
@@ -668,7 +678,7 @@ async def test_a_run_that_uses_all_its_steps_still_reports_what_it_found(tmp_pat
     )
     host = _host(tmp_path, model)
     host.max_turns = 2
-    _, spawn_background = build_delegation_tools(host, _tools())
+    spawn_background = _in_background(build_delegation_tools(host, _tools()))
 
     started = await spawn_background(description="read", prompt="read the note twice")
     task = await _wait_for_status(SubAgentTaskStore(tmp_path), started["task_id"], "succeeded")
@@ -688,7 +698,7 @@ async def test_every_sub_agent_is_told_its_step_budget(tmp_path: Path) -> None:
     model = _RecordingChatModel(responses=[AIMessage(content="ok")])
     host = _host(tmp_path, model)
     host.max_turns = 7
-    _, spawn_background = build_delegation_tools(host, _tools())
+    spawn_background = _in_background(build_delegation_tools(host, _tools()))
 
     started = await spawn_background(description="x", prompt="y", instructions="Be terse.")
     await _wait_for_status(SubAgentTaskStore(tmp_path), started["task_id"], "succeeded")
@@ -710,7 +720,7 @@ def test_a_run_the_user_stopped_is_reported_as_such() -> None:
 async def test_a_research_sub_agent_gets_its_role_and_only_read_tools(tmp_path: Path) -> None:
     model = _RecordingChatModel(responses=[AIMessage(content="found it")])
     model.seen = []
-    _, spawn_background = build_delegation_tools(_host(tmp_path, model), _tools())
+    spawn_background = _in_background(build_delegation_tools(_host(tmp_path, model), _tools()))
 
     started = await spawn_background(description="x", prompt="y", kind="research")
     await _wait_for_status(SubAgentTaskStore(tmp_path), started["task_id"], "succeeded")
@@ -730,7 +740,7 @@ def test_a_kinds_tools_stay_when_the_call_writes_its_own_role() -> None:
 
 
 def test_an_unknown_kind_is_refused(tmp_path: Path) -> None:
-    spawn, _ = build_delegation_tools(_host(tmp_path, None), _tools())
+    [spawn] = build_delegation_tools(_host(tmp_path, None), _tools())
 
     with pytest.raises(ValueError, match="research, check"):
         asyncio.run(spawn(description="x", prompt="y", kind="writer"))
@@ -768,7 +778,7 @@ async def test_a_stalled_sub_agent_leaves_a_line_that_says_it_failed(tmp_path: P
     host = _host(tmp_path, _SilentChatModel(responses=[]))
     host.model_stall_seconds = 0.2
     host.record_run = run_recorder(tmp_path, "thread-1")
-    _, spawn_background = build_delegation_tools(host, _tools())
+    spawn_background = _in_background(build_delegation_tools(host, _tools()))
 
     started = await spawn_background(description="hang", prompt="anything")
     await _wait_for_status(SubAgentTaskStore(tmp_path), started["task_id"], "failed")
@@ -792,10 +802,32 @@ async def test_a_sub_agents_tools_run_as_that_sub_agent(tmp_path: Path) -> None:
     model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[_call("_who", {})]), AIMessage(content="ok")]
     )
-    spawn, _ = build_delegation_tools(_host(tmp_path, model), [*_tools(), who])
+    [spawn] = build_delegation_tools(_host(tmp_path, model), [*_tools(), who])
 
     await spawn(description="ask", prompt="ask", tool_names="_who")
 
     [task] = SubAgentTaskStore(tmp_path).list_for_thread("thread-1")
     assert seen == [f"subagent-{task.task_id}"]
     assert current_agent.get() == ""
+
+
+def test_run_in_background_is_refused_when_background_agents_are_off(tmp_path: Path) -> None:
+    host = _host(tmp_path, None)
+    host.background_allowed = lambda: False
+    _, spawn_background = _spawn_tools(host)
+    with pytest.raises(ValueError) as refused:
+        asyncio.run(spawn_background(description="x", prompt="y"))
+    assert str(refused.value) == (
+        "Background sub-agents are turned off in Settings > General; call Agent without "
+        "run_in_background, which waits for the report, or do the work in this conversation."
+    )
+    assert SubAgentTaskStore(tmp_path).list_for_thread("thread-1") == []
+
+
+def test_background_agent_is_now_agent_and_its_schema_says_so(tmp_path: Path) -> None:
+    from coscribe.tool_titles import current_tool_name
+
+    [spawn] = build_delegation_tools(_host(tmp_path, None), _tools())
+    assert current_tool_name("BackgroundAgent") == "Agent"
+    assert current_tool_name("spawn_agent_background") == "Agent"
+    assert "run_in_background: true returns at once with a task_id" in (spawn.__doc__ or "")

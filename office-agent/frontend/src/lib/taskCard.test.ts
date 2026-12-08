@@ -167,7 +167,7 @@ describe("background tasks on the card", () => {
     const items = [
       create("1", "Research"),
       update("1", "Research", "in_progress"),
-      tool("BackgroundAgent", { prompt: "look" }, { task_id: "agent-1", status: "running" }),
+      tool("Agent", { prompt: "look", run_in_background: true }, { task_id: "agent-1", status: "running" }),
       tool("RunScriptInBackground", { script: "x" }, JSON.stringify({ task_id: "script-1" })),
     ];
     expect(card(items).bound).toEqual({ "1": ["agent-1", "script-1"] });
@@ -196,10 +196,21 @@ describe("background tasks on the card", () => {
     expect(card(items).bound).toEqual({ "1": ["moved-1"] });
   });
 
+  it("does not bind a sub-agent that was waited on, even one that reported a task id", () => {
+    const report = JSON.stringify({ task_id: "seen-1", status: "running" });
+    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Agent", { prompt: "p" }, report)];
+    expect(card(items).bound).toEqual({});
+  });
+
+  it("binds a background run whose flag came as text", () => {
+    const items = [create("1", "A"), update("1", "A", "in_progress"), tool("Agent", { prompt: "p", run_in_background: "true" }, { task_id: "agent-2" })];
+    expect(card(items).bound).toEqual({ "1": ["agent-2"] });
+  });
+
   it("binds nothing before the starter's result is in, or with no item in progress", () => {
-    const pending = [create("1", "A"), update("1", "A", "in_progress"), tool("BackgroundAgent", { prompt: "p" })];
+    const pending = [create("1", "A"), update("1", "A", "in_progress"), tool("Agent", { prompt: "p", run_in_background: true })];
     expect(card(pending).bound).toEqual({});
-    const idle = [create("1", "A"), tool("BackgroundAgent", { prompt: "p" }, { task_id: "agent-1" })];
+    const idle = [create("1", "A"), tool("Agent", { prompt: "p", run_in_background: true }, { task_id: "agent-1" })];
     expect(card(idle).bound).toEqual({});
   });
 
@@ -220,7 +231,7 @@ describe("background tasks on the card", () => {
     const items = [
       create("1", "A"),
       update("1", "A", "in_progress"),
-      tool("BackgroundAgent", { prompt: "p" }, { task_id: "agent-1" }),
+      tool("Agent", { prompt: "p", run_in_background: true }, { task_id: "agent-1" }),
       agent("waiting on it"),
       create("2", "B"),
     ];

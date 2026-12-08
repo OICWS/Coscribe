@@ -312,6 +312,32 @@ def test_history_shows_a_renamed_tool_by_its_current_id(monkeypatch: pytest.Monk
     assert history[0].tool_calls[0]["name"] == "old_a", "the stored history is left alone"  # type: ignore[attr-defined]
 
 
+def test_a_background_agent_call_runs_agent_in_the_background() -> None:
+    message = AIMessage(
+        content="",
+        tool_calls=[
+            ToolCall(name="BackgroundAgent", args={"prompt": "p"}, id="c1"),
+            ToolCall(
+                name=USE_TOOL_NAME,
+                args={"name": "spawn_agent_background", "arguments": {"prompt": "q"}},
+                id="c2",
+            ),
+            ToolCall(name="spawn_agent", args={"prompt": "r"}, id="c3"),
+        ],
+    )
+    rewritten = run_found_tools_directly(message, {"Agent"})
+    assert [(c["name"], c["args"]) for c in rewritten.tool_calls] == [
+        ("Agent", {"prompt": "p", "run_in_background": True}),
+        ("Agent", {"prompt": "q", "run_in_background": True}),
+        ("Agent", {"prompt": "r"}),
+    ]
+    history = with_current_tool_names([message])
+    assert history[0].tool_calls[0]["args"] == {  # type: ignore[attr-defined]
+        "prompt": "p",
+        "run_in_background": True,
+    }
+
+
 def test_stored_calls_to_unbound_tools_read_back_as_use_tool() -> None:
     history: list[BaseMessage] = [
         AIMessage(

@@ -1,7 +1,7 @@
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
-import { taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import { runsInBackground, taskCardPlaces, type TaskCardEntry } from "./taskCard";
 import { originalToolId } from "./toolLabels";
 
 type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
@@ -482,7 +482,11 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   Remember: () => ({ verb: "Saved a memory", object: null }),
   AskUserQuestion: (a) => ({ verb: "Asked", object: firstQuestion(a) ?? "a question", glue: ": " }),
   InstallPackage: (a) => ({ verb: "Asked to install", object: str(a, "package") ?? "a package" }),
-  Agent: (a) => ({ verb: "Delegated to a sub-agent", object: str(a, "description") ?? null, glue: ": " }),
+  Agent: (a) => ({
+    verb: runsInBackground(a) ? "Started a sub-agent" : "Delegated to a sub-agent",
+    object: str(a, "description") ?? null,
+    glue: ": ",
+  }),
   DelegateToCode: (a) => ({ verb: "Sent to Code", object: str(a, "description") ?? null, glue: ": " }),
   // Named like the other commands; the script and its output are inside.
   run_code_command: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
@@ -490,11 +494,6 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
     const paths = Array.isArray(a.paths) ? a.paths.filter((p): p is string => typeof p === "string") : [];
     return paths.length > 0 ? { verb: "Changed", object: paths.map(basename).join(", ") } : { verb: "Changed files", object: null };
   },
-  BackgroundAgent: (a) => ({
-    verb: "Started a sub-agent",
-    object: str(a, "description") ?? null,
-    glue: ": ",
-  }),
   FileInfo: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a file" }),
   DeleteFile: (a) => ({ verb: "Deleted", object: fileArg(a) ?? "a file" }),
   WaitUntil: () => ({ verb: "Scheduled a wake-up", object: null }),

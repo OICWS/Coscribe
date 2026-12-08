@@ -284,11 +284,11 @@ Skill(name) to read a skill's full instructions before following them, \
 and ReadSkillFile(name, path) for any reference files it points you to. \
 For a focused, self-contained sub-task, delegate it: \
 Agent(description, prompt, ...) waits for the sub-agent's report, \
-BackgroundAgent(...) returns a task_id at once so this \
+and with run_in_background=true returns a task_id at once so this \
 conversation can go on -- when it ends, its report or its error comes to \
 you in a message of its own, so don't poll; CheckAgent(task_id) \
-shows one still running and StopAgent(task_id) stops one. Use the background one for anything \
-long or open-ended, the waiting one only when your very next step needs \
+shows one still running and StopAgent(task_id) stops one. Run it in the background for \
+anything long or open-ended, and wait only when your very next step needs \
 its answer. The sub-agent sees nothing of this conversation, so its \
 prompt must hold every path, fact and constraint -- at the scope the user \
 asked for: don't add counts, verification passes or extra deliverables they \

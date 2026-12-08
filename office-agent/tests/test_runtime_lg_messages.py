@@ -191,3 +191,12 @@ def test_a_replayed_call_names_a_renamed_tool_by_its_current_id(
     ]
     [entry] = serialize_history_for_ws_lg(messages)
     assert entry["tool_name"] == "Read"
+
+
+def test_a_replayed_background_agent_call_reads_as_agent_in_the_background() -> None:
+    messages = [
+        AIMessage(content="", tool_calls=[{"name": "BackgroundAgent", "args": {}, "id": "c1"}]),
+        ToolMessage(content='{"task_id": "t1"}', tool_call_id="c1", name="BackgroundAgent"),
+    ]
+    [entry] = serialize_history_for_ws_lg(messages)
+    assert (entry["tool_name"], entry["arguments"]) == ("Agent", {"run_in_background": True})

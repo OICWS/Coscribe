@@ -59,7 +59,7 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import BaseTool
 
-from ..tool_titles import current_tool_name, former_tool_names
+from ..tool_titles import current_tool_call, current_tool_name, former_tool_names
 from .search_words import query_words, tokenize
 
 # Always sent, alongside the caller's core tools: without them nothing
@@ -386,8 +386,7 @@ def run_found_tools_directly(message: AIMessage, known_names: set[str]) -> AIMes
     a skill, a recorded eval or the model's own memory can still name it."""
     targets: dict[str, tuple[str, dict[str, Any]]] = {}
     for call in message.tool_calls:
-        name, args = unwrap_use_tool_call(call["name"], call["args"])
-        name = current_tool_name(name)
+        name, args = current_tool_call(*unwrap_use_tool_call(call["name"], call["args"]))
         if name != call["name"] and name in known_names and call["id"]:
             targets[call["id"]] = (name, args)
     return _retarget_calls(message, targets) if targets else message
@@ -395,9 +394,9 @@ def run_found_tools_directly(message: AIMessage, known_names: set[str]) -> AIMes
 
 def _with_current_call_names(message: AIMessage) -> AIMessage:
     targets = {
-        call["id"]: (current, call["args"])
+        call["id"]: current_tool_call(call["name"], call["args"])
         for call in message.tool_calls
-        if call["id"] and (current := current_tool_name(call["name"])) != call["name"]
+        if call["id"] and current_tool_name(call["name"]) != call["name"]
     }
     return _retarget_calls(message, targets) if targets else message
 
