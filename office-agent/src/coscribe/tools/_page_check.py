@@ -22,6 +22,13 @@ _SHORT_LAST_PAGE = 80
 _FULL_PAGE_FOOT = 0.2
 # Headers, footers and page numbers sit in this share of the page at its top or foot.
 _MARGIN_BAND = 0.12
+# Lines this many times the page's usual line gap apart are separate blocks (a header and the body).
+_BLOCK_GAP = 1.5
+# No line gap is wider than this share of the page: on a page of a header, one line and a footer
+# the only gaps are the blank stretches between them, which must not read as its spacing.
+_WIDEST_LINE_GAP = 0.04
+# A line's letters sit this near one another in height: a descender's bottom is a little lower.
+_SAME_LINE = 3.0
 _LISTED = 4
 # Not letters: PDFium's markers for a soft hyphen and a generated line end.
 _NOT_LETTERS = "\x02￾"
@@ -137,14 +144,38 @@ def _page_facts(page: Any) -> _Page:
         key = (baseline, "".join("#" if c.isdigit() else c for c in chars))
         facts.lines[key] += len(chars)
         facts.lowest[key] = lowest[baseline]
-        if not _MARGIN_BAND < lowest[baseline] / facts.height < 1 - _MARGIN_BAND:
-            facts.in_margin.add(key)
+    facts.in_margin = _in_margin(facts)
     facts.drawings = [
         (obj.type, tuple(round(v) for v in obj.get_bounds()))
         for obj in page.get_objects()
         if obj.type != pdfium_c.FPDF_PAGEOBJ_TEXT
     ]
     return facts
+
+
+def _in_margin(facts: _Page) -> set[tuple[int, str]]:
+    """The lines of each block that lies wholly in the top or foot band. A body's first line sits
+    in the top band too, but it runs on into the body at its usual spacing: taken alone, a page
+    holding only such a line would read as empty when most pages start with one of its shape."""
+    keys = sorted(facts.lines, key=lambda key: facts.lowest[key])
+    heights = [facts.lowest[key] for key in keys]
+    gaps = sorted(
+        g for g in (b - a for a, b in zip(heights, heights[1:], strict=False)) if g > _SAME_LINE
+    )
+    usual = min(gaps[len(gaps) // 2] if gaps else 0.0, facts.height * _WIDEST_LINE_GAP)
+    reach = max(usual * _BLOCK_GAP, _SAME_LINE)
+    blocks: list[list[tuple[int, str]]] = []
+    for key in keys:
+        if blocks and facts.lowest[key] - facts.lowest[blocks[-1][-1]] <= reach:
+            blocks[-1].append(key)
+        else:
+            blocks.append([key])
+    return {
+        key
+        for block in blocks
+        if all(not _MARGIN_BAND < facts.lowest[k] / facts.height < 1 - _MARGIN_BAND for k in block)
+        for key in block
+    }
 
 
 def _repeated(pages: list[_Page]) -> set[Any]:
