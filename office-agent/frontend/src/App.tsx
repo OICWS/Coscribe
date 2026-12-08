@@ -44,7 +44,7 @@ import { draftCardsFrom } from "./components/workflow";
 import { usePinnedItems } from "./lib/toolbarItems";
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from "./lib/dockLayout";
 import { docDraftNotices } from "./components/docDraftNotices";
-import { isViewable } from "./lib/viewers";
+import { isViewable, type FilePlace } from "./lib/viewers";
 import { useCommentSender } from "./lib/commentReplies";
 import { artifactActions } from "./lib/artifacts";
 import { useArtifactStart } from "./lib/useArtifactStart";
@@ -122,6 +122,9 @@ function App() {
   const openPanels = panelsByThread[threadId] ?? [];
   // The file each conversation's viewer shows.
   const [viewerFiles, setViewerFiles] = useState<Record<string, string>>({});
+  // Which file it is for, so another conversation's viewer never opens at it.
+  const [viewerAt, setViewerAt] = useState<{ file: string; at: FilePlace }>();
+  const placeIn = (file: string) => (viewerAt?.file === `${threadId}:${file}` ? viewerAt.at : undefined);
   const viewerFile = openPanels.includes("viewer") ? viewerFiles[threadId] : undefined;
   const setPanelOpen = (panel: ConversationPanel, open: boolean, thread = threadIdRef.current) =>
     setPanelsByThread((panels) => {
@@ -737,7 +740,7 @@ function App() {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
       browser: { panel: "browser", threadId },
       background: { panel: "background", ...backgroundProps },
-      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""] },
+      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
       files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
@@ -762,9 +765,10 @@ function App() {
     setViewerFiles((files) => ({ ...files, [id]: path }));
     setPanelOpen("viewer", true, id);
   }, artifactStart.start, (id) => showSettings("design-systems", id ?? "new"));
-  const viewFile = (path: string) => {
+  const viewFile = (path: string, at?: FilePlace) => {
     if (!isViewable(path)) return false;
     setViewerFiles((files) => ({ ...files, [threadIdRef.current]: path }));
+    setViewerAt(at && { file: `${threadIdRef.current}:${path}`, at: { ...at, asked: Date.now() } });
     setPanelOpen("viewer", true);
     if (poppedOut.includes("viewer")) focusPanelWindow("viewer");
     return true;
@@ -848,7 +852,7 @@ function App() {
       );
     }
     if (panel === "viewer" && viewerFile) {
-      return <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} refreshKey={refreshKey} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />;
+      return <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={refreshKey} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />;
     }
     if (panel === "browser") {
       return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;

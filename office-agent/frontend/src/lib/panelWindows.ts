@@ -4,6 +4,7 @@
  * sends back what the user does there. */
 
 import type { CommentLink } from "./slideComments";
+import type { FilePlace } from "./viewers";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserCapture } from "./browserCapture";
 import type { ApprovalScope } from "../types/session";
@@ -32,7 +33,7 @@ export type PanelWindowState =
     }
   | { panel: "browser"; threadId: string }
   | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null }
-  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc }
+  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; at?: FilePlace }
   | {
       panel: "plan";
       threadId: string;

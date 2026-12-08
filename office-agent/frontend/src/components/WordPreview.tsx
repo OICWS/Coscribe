@@ -3,6 +3,7 @@ import { GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProx
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
 import { openThreadFile } from "../lib/rest";
+import type { FilePlace } from "../lib/viewers";
 import { useWordPreview } from "./useWordPreview";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -83,7 +84,7 @@ function WordPage({ pdf, number, zoom, fitWidth }: { pdf: PDFDocumentProxy; numb
   );
 }
 
-export default function WordPreview({ threadId, path }: { threadId: string; path: string }) {
+export default function WordPreview({ threadId, path, at }: { threadId: string; path: string; at?: FilePlace }) {
   const [zoom, setZoom] = useState("fit");
   const [active, setActive] = useState(1);
   const [width, setWidth] = useState(640);
@@ -118,6 +119,19 @@ export default function WordPreview({ threadId, path }: { threadId: string; path
     restore.current = null;
     setActive(number);
   }, [pdf]);
+
+  // Once per place asked for: a preview laid out again after an edit keeps where the reader is.
+  const asked = at?.page ? `${at.page}:${at.asked ?? 0}` : "";
+  const opened = useRef("");
+  useLayoutEffect(() => {
+    const root = scroll.current;
+    if (!pdf || !root || !asked || opened.current === asked) return;
+    opened.current = asked;
+    const number = Math.min(Number(asked.split(":")[0]), pdf.numPages);
+    const page = root.querySelector<HTMLElement>(`[data-word-page="${number}"]`);
+    if (page) root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    setActive(number);
+  }, [pdf, asked]);
 
   const pageAtTop = () => {
     const root = scroll.current;

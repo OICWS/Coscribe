@@ -16,6 +16,7 @@ import { useDockPanel } from "../dock";
 import { ExternalLinkIcon } from "../icons";
 import { DraftPages } from "../../lib/draftPages";
 import type { CommentLink } from "../../lib/slideComments";
+import type { FilePlace } from "../../lib/viewers";
 import { SlideComments, useSlideComments, type CommentStart } from "./SlideComments";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
@@ -48,12 +49,14 @@ type Menu = { kind: "zoom" | "title" | "present" | "download" | "comments"; anch
 export function SlidesPanel({
   threadId,
   path,
+  at,
   refreshKey,
   onSendComment,
   onFileChanged,
 }: {
   threadId: string;
   path: string;
+  at?: FilePlace;
   refreshKey: string;
   /** The deck was renamed (its new path) or deleted (null) from its menu. */
   onFileChanged?: (path: string | null) => void;
@@ -71,7 +74,7 @@ export function SlidesPanel({
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
-  const ui = useSlidesUi(slides.length);
+  const ui = useSlidesUi(slides.length, at);
   const { index, view, setCurrent } = ui;
   const history = useSlideHistory(threadId, path, `${refreshKey}.${edits.count}`, () => edits.changed(() => undefined), edits.setProblem);
   const arranging = useSlideArranging({ threadId, path, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
@@ -434,8 +437,21 @@ function SpeakerNotes({ notes, readOnly, onSave }: { notes: string; readOnly: bo
   );
 }
 
+/** Opens the slide asked for once the deck is read, once per time it is asked: a deck read again
+ * after an edit stays on the slide the person moved to. A slide past the end (the deck lost slides
+ * since it was checked) opens the last. */
+function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: number) => void) {
+  const asked = at?.slide ? `${at.slide}:${at.asked ?? 0}` : "";
+  const opened = useRef("");
+  useEffect(() => {
+    if (!asked || !count || opened.current === asked) return;
+    opened.current = asked;
+    openSlide(Math.min(Number(asked.split(":")[0]), count) - 1);
+  }, [asked, count, openSlide]);
+}
+
 /** Which slide, which view, and what is shown around it; the keys that change them. */
-function useSlidesUi(count: number) {
+function useSlidesUi(count: number, at?: FilePlace) {
   const [current, setPage] = useState(0);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
@@ -466,6 +482,7 @@ function useSlidesUi(count: number) {
     setCurrent(i);
     showView("slide");
   };
+  useOpenAt(at, count, openSlide);
   const onKey = (e: KeyboardEvent<HTMLDivElement>, shownZoom: number, step: (action: "undo" | "redo") => void) => {
     if (e.key === "Escape" && commenting) return setCommenting(false);
     const key = slideKey(e, view);
