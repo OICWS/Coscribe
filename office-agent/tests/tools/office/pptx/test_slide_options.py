@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from coscribe.tool_titles import current_tool_name
+from coscribe.tools.office.pptx.toolkit import PresentationToolkit
 
 from .helpers import _tools_by_name
 
@@ -21,7 +22,7 @@ def test_each_kind_lists_what_its_tool_accepts(tmp_path: Path) -> None:
 
 def test_an_unknown_kind_is_refused_with_the_kinds(tmp_path: Path) -> None:
     with pytest.raises(ValueError) as refused:
-        _tools_by_name(tmp_path)["ListSlideOptions"]("colors")
+        PresentationToolkit(tmp_path).list_slide_options("colors")
     assert str(refused.value) == (
         "kind must be one of shapes, icons, transitions, animations, not 'colors'."
     )
