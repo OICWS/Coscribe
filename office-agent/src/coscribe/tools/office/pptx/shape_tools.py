@@ -243,7 +243,7 @@ class ShapeToolsMixin(ToolkitBase):
         line_color: str = "",
     ) -> dict[str, object]:
         """Add a new preset-geometry shape (an arrow, flowchart node,
-        callout, or basic shape -- call `ListShapeTypes()` for
+        callout, or basic shape -- call `ListSlideOptions("shapes")` for
         the full curated set) onto an existing slide, at the exact
         position/size you give -- unlike WritePresentation's own icon-list/
         stat-callout layouts, which position their own shapes
@@ -263,7 +263,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         if shape_type not in th.SHAPE_TYPES:
             raise ValueError(
-                f"Unknown shape_type {shape_type!r} -- call ListShapeTypes() "
+                f"Unknown shape_type {shape_type!r} -- call ListSlideOptions('shapes') "
                 f"to see the available names."
             )
         if fill_color and not THEME_HEX_RE.match(fill_color):

@@ -180,7 +180,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   (`view`, `sheet`, `slide`, `start_page`, `end_page`) are Read's now. Edit, Write
   and MultiEdit change an existing file only after this conversation read it (a saved workflow's
   tool step excepted), and MultiEdit takes a list of edits. Edit and MultiEdit change the text
-  inside a Word file's paragraphs in place, keeping its formatting. Next for #1207: the merges (Agent, TaskStop, ListSlideOptions); then the new tools,
+  inside a Word file's paragraphs in place, keeping its formatting. ListSlideOptions takes the place of
+  the four lists of shape, icon, transition and animation names. Next for #1207: Agent with
+  `run_in_background` and TaskStop; then the new tools,
   CheckDocument first. Next for the rest of #1197, in order:
   structured findings (Excel's cell findings, `CheckPresentation` and `ReviewWork` in one
   shape: file, location, evidence, fix) that open the preview at the cited place; the final

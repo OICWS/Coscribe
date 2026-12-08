@@ -204,7 +204,7 @@ def test_list_pptx_transition_types_matches_the_real_registry(tmp_path: Path) ->
 
     tools = _tools_by_name(tmp_path)
 
-    result = tools["ListTransitions"]()
+    result = tools["ListSlideOptions"]("transitions")
 
     assert result == sorted({*TRANSITION_SPECS, *TRANSITION_ALIASES})
     assert "none" not in result

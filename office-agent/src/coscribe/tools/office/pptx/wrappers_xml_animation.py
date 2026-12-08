@@ -142,7 +142,7 @@ def _xml_animation_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[.
         """Set the slide-change transition for one slide in a PowerPoint (.pptx) file.
 
         `transition` is any of PowerPoint's own real native transitions --
-        call `ListTransitions()` for the full list (48 effects
+        call `ListSlideOptions("transitions")` for the full list (48 effects
         across PowerPoint's own Subtle/Exciting/Dynamic Content gallery
         categories -- "fade"/"push"/"wipe"/"morph"/"vortex"/"honeycomb"/
         "cube"/"page_curl", etc. -- plus a few legacy aliases), or "none".
@@ -154,32 +154,15 @@ def _xml_animation_tools_3(toolkit: PresentationToolkit) -> dict[str, Callable[.
         Args:
             path: file to modify, relative to the workspace root
             slide: 1-based slide number to set the transition on
-            transition: any name from ListTransitions(), or "none"
+            transition: any name from ListSlideOptions("transitions"), or "none"
             duration: transition length in seconds
         """
         return toolkit.set_pptx_transition(
             path=path, slide=slide, transition=transition, duration=duration
         )
 
-    def list_pptx_transition_types() -> list[str]:
-        """List every `transition` name `SetTransition` accepts --
-        PowerPoint's own real native transition gallery (48 effects) plus
-        8 legacy aliases. No arguments: this is a static list, not
-        specific to any file."""
-        return toolkit.list_pptx_transition_types()
-
-    def list_pptx_animation_types() -> list[str]:
-        """List every `animation` name `AddAnimation` accepts --
-        PowerPoint's own real native animation gallery (203 presets across
-        entrance/emphasis/exit/motion-path categories) plus 6 legacy
-        aliases. No arguments: this is a static list, not specific to any
-        file."""
-        return toolkit.list_pptx_animation_types()
-
     return {
         "SetTransition": set_pptx_transition,
-        "ListTransitions": list_pptx_transition_types,
-        "ListAnimations": list_pptx_animation_types,
     }
 
 
@@ -205,7 +188,7 @@ def _xml_animation_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[.
         one more shape after those.
 
         `animation` is any of PowerPoint's own 203 real animation
-        presets -- call `ListAnimations()` for the full list,
+        presets -- call `ListSlideOptions("animations")` for the full list,
         grouped by category (`"entrance_*"`: shape starts hidden, then
         reveals; `"exit_*"`: shape is visible, then hides; `"emphasis_*"`:
         shape stays visible throughout; `"path_*"`: shape moves along a
@@ -261,7 +244,7 @@ def _xml_animation_tools_4(toolkit: PresentationToolkit) -> dict[str, Callable[.
             path: file to modify, relative to the workspace root
             slide: 1-based slide number the shape is on
             shape_index: ListShapes's index, a member's path, or a name
-            animation: one of ListAnimations()'s names, or one
+            animation: one of ListSlideOptions("animations")'s names, or one
                 of the six legacy short aliases above
             duration: animation length in seconds (ignored for the few
                 presets that aren't duration-adjustable -- see result's

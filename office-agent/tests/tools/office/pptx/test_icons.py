@@ -7,12 +7,12 @@ from .helpers import (
     _tools_by_name,
 )
 
-# --- ListIcons / AddIcon (Tier 1 #3: bundled Lucide icons) ---
+# --- ListSlideOptions("icons") / AddIcon (Tier 1 #3: bundled Lucide icons) ---
 
 
 def test_list_pptx_icons_returns_a_sorted_nonempty_list_of_known_names(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    names = tools["ListIcons"]()
+    names = tools["ListSlideOptions"]("icons")
     assert names == sorted(names)
     assert len(names) > 30
     assert "check" in names

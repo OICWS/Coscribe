@@ -1,0 +1,6 @@
+ListSlideOptions
+found through ToolSearch
+READ | documents
+parameters: kind:string
+parameter schema: 581 chars, sha256 64575d3903
+description: 70 chars, sha256 4f66c356a9
