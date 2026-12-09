@@ -10,6 +10,7 @@ import pytest
 
 from coscribe.conversation import monitor as monitor_module
 from coscribe.conversation.monitor import build_monitor_tools
+from coscribe.runtime import get_tool_metadata
 from coscribe.tools import BackgroundTaskStore
 from coscribe.tools.bookkeeping import background_tasks
 from coscribe.tools.bookkeeping.background_tasks import BackgroundTask
@@ -103,7 +104,11 @@ async def test_the_watch_stops_after_its_last_update_and_says_so(
     await _until(lambda: "ab12" not in monitor_module._WATCHES)
 
     assert len(told) == 2
-    assert "This watch has sent its 2 updates and stopped" in told[1][1]
+    assert told[1][1].endswith(
+        "\n\nThis watch has sent its 2 updates and stopped; the task's end still comes as its "
+        "own message."
+    )
+    assert told[1][1].startswith('[Background task output] "Export the decks" (task ab12)')
 
 
 async def test_a_second_call_replaces_the_watch(
@@ -137,3 +142,68 @@ async def test_it_refuses_another_conversation_s_task_an_ended_one_and_a_bad_pat
     with pytest.raises(ValueError, match=r"already ended \(succeeded\)"):
         await tool(task_id="ab12")
     assert "ab12" not in monitor_module._WATCHES
+
+
+async def test_an_update_keeps_the_last_40_lines_counts_the_rest_and_keeps_each_line_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _running(tmp_path, monkeypatch)
+    told: list[tuple[str, str]] = []
+    tool = _monitor(tmp_path, told, accept=[False])
+    await tool(task_id="ab12")
+    lines = b"".join(f"  line {n}\n".encode() for n in range(45)) + b"bad \xff byte\n"
+    with store.log_path("ab12").open("ab") as log:
+        log.write(lines)
+    await _until(lambda: told)
+    monitor_module._WATCHES["ab12"].cancel()
+
+    header = '[Background task output] "Export the decks" (task ab12) printed:'
+    kept = "\n".join(f"  line {n}" for n in range(6, 45))
+    assert told[0][1] == (
+        f"{header}\n\n{kept}\nbad � byte\n\n(6 earlier matching lines not shown.)"
+    )
+
+
+async def test_exactly_40_lines_drop_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _running(tmp_path, monkeypatch)
+    told: list[tuple[str, str]] = []
+    tool = _monitor(tmp_path, told, accept=[False])
+    await tool(task_id="ab12")
+    with store.log_path("ab12").open("ab") as log:
+        log.write(b"".join(f"{n}\n".encode() for n in range(40)))
+    await _until(lambda: told)
+    monitor_module._WATCHES["ab12"].cancel()
+
+    assert "not shown" not in told[0][1]
+    assert told[0][1].endswith("\n\n0\n1\n2" + "".join(f"\n{n}" for n in range(3, 40)))
+
+
+async def test_a_task_that_has_printed_nothing_yet_is_read_from_its_first_byte(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _running(tmp_path, monkeypatch)
+    store.log_path("ab12").unlink()
+    told: list[tuple[str, str]] = []
+    tool = _monitor(tmp_path, told)
+
+    assert await tool(task_id="ab12", pattern="") == {
+        "watching": "ab12",
+        "pattern": "",
+        "note": "Lines come as messages of their own; end your turn or go on with other work.",
+    }
+    await asyncio.sleep(0.05)
+    store.log_path("ab12").write_bytes(b"x\n")
+    await _until(lambda: told)
+    monitor_module._WATCHES["ab12"].cancel()
+
+    assert told[0][1].endswith("printed:\n\nx")
+
+
+def test_it_is_a_read_only_background_task_tool_named_monitor(tmp_path: Path) -> None:
+    (tool,) = build_monitor_tools(tmp_path, "t1", lambda key, text: True)
+    metadata = get_tool_metadata(tool)
+    assert (tool.__name__, metadata.risk_category, metadata.category) == (
+        "Monitor",
+        "READ",
+        "background_tasks",
+    )
