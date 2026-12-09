@@ -97,6 +97,11 @@ try {
     await until("the server to answer", STARTUP_MS, () => reachable(`${origin}/`));
   });
 
+  await step("Electron keeps its own data in the app-data folder", async () => {
+    const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath("userData"));
+    if (resolve(userData) !== resolve(dataDir, "electron")) throw new Error(`userData is ${userData}`);
+  });
+
   await step("the window loads the UI and draws the title bar", async () => {
     // The page draws its own title bar only inside the desktop shell, from the preload's platform.
     await window.getByTitle("Menu", { exact: true }).first().waitFor({ timeout: STARTUP_MS });

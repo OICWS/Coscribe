@@ -559,9 +559,6 @@ Verify that a live model declares the required write tool when it delegates a fi
 - `slash-menu.spec.ts` "/clear archives the conversation" failed twice on the maintainer's
   Windows machine: after Enter the page stayed on the old conversation
   (`docs/log/2026-11-22-windows-real-machine-check.md`).
-- Tests that load `.env` through `prepare_env` read the computer's real
-  `%APPDATA%\Coscribe\.env` when the working folder has none, so they fail on a computer with
-  Coscribe installed (`tests/test_cli.py`, `tests/test_connector_secrets.py`).
 
 ## Later (wanted, not scheduled)
 
