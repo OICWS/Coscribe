@@ -65,9 +65,14 @@ def test_a_connector_that_connects_while_it_waits_comes_in_the_next_turn() -> No
 
     assert result["ready"] == ["Github", "Slack"]
     assert result["failed"] == result["still_connecting"] == []
-    assert "end your turn" in result["note"]
+    assert result["note"] == (
+        "Their tools come in a new message right after this turn: end your turn now."
+    )
     assert told == [("connectors:ready", ready_note(["Github", "Slack"]))]
-    assert told[0][1].startswith("[Connector connected] Github and Slack finished connecting.")
+    assert told[0][1] == (
+        "[Connector connected] Github and Slack finished connecting. Their tools are available "
+        "now: find them with ToolSearch and carry on with what the user asked for."
+    )
 
 
 def test_one_that_gives_up_is_failed_and_starts_no_turn() -> None:
@@ -97,6 +102,24 @@ def test_the_wait_is_capped_at_two_minutes() -> None:
 
     assert result["still_connecting"] == ["Slow"]
     assert directory.polls == 120
+
+
+def test_it_waits_thirty_seconds_unless_told_and_at_least_one() -> None:
+    directory = _Directory({"slow": (10_000, True)})
+    told: list[Any] = []
+    (tool,) = build_connector_wait_tools(
+        directory,  # type: ignore[arg-type]
+        lambda key, text: told.append(key),
+        lambda: False,
+        poll=0,
+        clock=_Clock(),
+    )
+    asyncio.run(tool())
+    assert directory.polls == 30
+
+    short = _Directory({"slow": (10_000, True)})
+    _wait(short, timeout=0)
+    assert short.polls == 1
 
 
 def test_with_nothing_connecting_it_returns_at_once() -> None:

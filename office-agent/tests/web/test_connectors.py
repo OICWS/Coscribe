@@ -1321,6 +1321,52 @@ def test_connector_manager_registers_a_connected_server_and_closes_one_without_t
     assert manager.connecting() == []
 
 
+def test_connector_manager_connects_with_its_reconnect_and_timeout_and_reports_a_missing_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.mcp import validate_mcp_config
+    from coscribe.web import connector_manager
+
+    calls: list[dict[str, Any]] = []
+
+    async def _fake_connect(
+        name: str, config: Any, auth: Any, **kwargs: Any
+    ) -> tuple[list[Any], Any, str | None]:
+        calls.append(kwargs)
+        return [], None, "refused"
+
+    state_dirs: list[Any] = []
+
+    def _prepare(config: Any, state_dir: Any) -> Any:
+        state_dirs.append(state_dir)
+        if config["name"] == "locked":
+            raise RuntimeError("the key is missing")
+        return config
+
+    monkeypatch.setattr(lg_mcp, "connect_one_mcp_server_lg", _fake_connect)
+    monkeypatch.setattr(connector_manager, "prepare_for_connect", _prepare)
+    settings = _settings(tmp_path)
+    manager = ConnectorManager(settings, {}, lambda *args: None)
+    config = validate_mcp_config({"type": "mcp", "name": "x", "command": "uvx", "args": ["x"]})
+    locked = validate_mcp_config({"type": "mcp", "name": "locked", "command": "uvx"})
+
+    assert asyncio.run(manager.connect_and_register_mcp_server_lg("x", config, 3.0)) == (
+        False,
+        "refused",
+    )
+    asyncio.run(manager.connect_and_register_mcp_server_lg("x", config))
+    assert asyncio.run(manager.connect_and_register_mcp_server_lg("locked", locked)) == (
+        False,
+        "the key is missing",
+    )
+
+    assert calls == [
+        {"on_stale": manager.reconnect_stale_connector, "connect_timeout": 3.0},
+        {"on_stale": manager.reconnect_stale_connector},
+    ]
+    assert state_dirs == [settings.state_dir] * 3
+
+
 def test_connector_manager_names_the_configured_connectors_and_none_from_a_broken_file(
     tmp_path: Path,
 ) -> None:
