@@ -89,7 +89,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     guesses file names and "reviews" files that don't exist) --
     PreviewSlides/
     ListShapes/ListSlideOptions/ReadPresentationDesign/ReadThemeColors/
-    ReadSlideXml/CheckDocument/MeasurePicture today. This is the contract that
+    ReadSlideXml/CheckDocument/CompareDocuments/MeasurePicture today. This is the contract that
     filter depends on: if a future "documents" tool is added without
     requires_approval=True, it would silently become reviewer-callable
     too (fine if read-only, a real bug if not) -- and if one of these
@@ -112,6 +112,7 @@ def test_reviewer_tools_are_exactly_the_read_only_documents_and_file_tools(
     names = sorted(t.__name__ if hasattr(t, "__name__") else t.name for t in reviewer_tools)
     assert names == [
         "CheckDocument",
+        "CompareDocuments",
         "FileInfo",
         "Glob",
         "Grep",
