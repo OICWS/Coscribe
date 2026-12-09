@@ -285,7 +285,8 @@ class AgentAssembly:
         extra_interrupt_names = [
             tool_name(t)
             for t in lg_tools
-            if self._host.hooks_config["PreToolUse"] or current_tool_name(tool_name(t)) in CARRIERS
+            if self._host.hooks_config["PreToolUse"]
+            or current_tool_name(tool_name(t)) in CARRIERS
         ]
         # `model_string` is taken as its own parameter rather than read from
         # self._host._model_string -- switch_model (below) calls this *before*
