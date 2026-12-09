@@ -14,6 +14,7 @@ from pptx.util import Inches
 
 from coscribe.runtime import get_tool_metadata
 from coscribe.tools import build_convert_tools
+from coscribe.tools import _compare_documents
 from coscribe.tools._compare_documents import build_compare_documents_tools
 
 
@@ -86,6 +87,40 @@ def test_an_unlike_replacement_is_one_removed_and_one_added(tmp_path: Path) -> N
     assert changes == [
         {"change": "removed", "where": {"paragraph": 2}, "before": "Quarterly revenue by region."},
         {"change": "added", "where": {"paragraph": 2}, "after": "Zebra."},
+    ]
+
+
+def test_an_inserted_item_like_its_edited_neighbours_shifts_no_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    regions = [("North", 100), ("South", 200), ("West", 300)]
+    _word(tmp_path / "a.docx", [f"{r} region revenue: {n}" for r, n in regions], [["x"]])
+    _word(
+        tmp_path / "b.docx",
+        ["East region revenue: 50", *(f"{r} region revenue: {n + 1}" for r, n in regions)],
+        [["x"]],
+    )
+
+    changes = _compare(tmp_path, "a.docx", "b.docx")["changes"]
+
+    assert [(c["change"], c["where"], c.get("before"), c.get("after")) for c in changes] == [
+        ("added", {"paragraph": 1}, None, "East region revenue: 50"),
+        ("changed", {"paragraph": 2}, "North region revenue: 100", "North region revenue: 101"),
+        ("changed", {"paragraph": 3}, "South region revenue: 200", "South region revenue: 201"),
+        ("changed", {"paragraph": 4}, "West region revenue: 300", "West region revenue: 301"),
+    ]
+
+    # Past the size the full alignment is worth, the first alike item in order is taken.
+    monkeypatch.setattr(_compare_documents, "_ALIGNED", 0)
+    _word(tmp_path / "c.docx", ["Keep this.", "The fee is 10.", "Zebra."], [["x"]])
+    _word(tmp_path / "d.docx", ["Keep this.", "New words entirely.", "The fee is 12."], [["x"]])
+
+    changes = _compare(tmp_path, "c.docx", "d.docx")["changes"]
+
+    assert [(c["change"], c["where"]) for c in changes] == [
+        ("added", {"paragraph": 2}),
+        ("changed", {"paragraph": 3}),
+        ("removed", {"paragraph": 3}),
     ]
 
 

@@ -19,6 +19,9 @@ _LISTED = 60
 _SHOWN = 200
 # Below this likeness a replaced item is one removed and another added, not one edited.
 _SAME_ITEM = 0.4
+# A replaced run bigger than this many item pairs is aligned greedily: the full alignment compares
+# every pair.
+_ALIGNED = 4000
 
 Item = tuple[dict[str, Any], str]
 
@@ -104,27 +107,62 @@ def _diff(old: list[Item], new: list[Item], lines: bool = False) -> list[dict[st
 
 
 def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, Any]]:
-    """A replaced run, each earlier item matched to the next later one like it, in order: the
-    later ones passed over were added, an earlier one with no match was removed."""
+    """A replaced run, its earlier and later items paired in order so that the pairs read most
+    alike in all: a later item left unpaired was added, an earlier one removed. Taking the first
+    item that is alike enough instead would let an inserted item like its neighbours shift every
+    pair after it."""
+    pairs = _best_pairs([t for _, t in gone], [t for _, t in came])
     changes: list[dict[str, Any]] = []
-    k = 0
-    for was_at, was in gone:
-        match = next(
-            (m for m in range(k, len(came)) if _alike(was, came[m][1])),
-            None,
-        )
-        if match is None:
-            changes.append(_change("removed", was_at, was, None, lines))
-            continue
-        changes += [_change("added", where, None, now, lines) for where, now in came[k:match]]
-        changes.append(_change("changed", came[match][0], was, came[match][1], lines))
-        k = match + 1
-    changes += [_change("added", where, None, now, lines) for where, now in came[k:]]
+    i = j = 0
+    for pi, pj in [*pairs, (len(gone), len(came))]:
+        changes += [_change("removed", where, was, None, lines) for where, was in gone[i:pi]]
+        changes += [_change("added", where, None, now, lines) for where, now in came[j:pj]]
+        if pi < len(gone):
+            changes.append(_change("changed", came[pj][0], gone[pi][1], came[pj][1], lines))
+        i, j = pi + 1, pj + 1
     return changes
 
 
-def _alike(was: str, now: str) -> bool:
-    return difflib.SequenceMatcher(None, was, now, autojunk=False).ratio() >= _SAME_ITEM
+def _best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
+    """The ordered pairs of alike items with the highest total likeness (a sequence alignment);
+    past `_ALIGNED` cells, the first alike item in order, which is cheap and good enough there."""
+    if len(old) * len(new) > _ALIGNED:
+        return _first_pairs(old, new)
+    score = [[_likeness(a, b) for b in new] for a in old]
+    best = [[0.0] * (len(new) + 1) for _ in range(len(old) + 1)]
+    for i in range(len(old) - 1, -1, -1):
+        for j in range(len(new) - 1, -1, -1):
+            paired = score[i][j] + best[i + 1][j + 1] if score[i][j] else 0.0
+            best[i][j] = max(best[i + 1][j], best[i][j + 1], paired)
+    pairs, i, j = [], 0, 0
+    while i < len(old) and j < len(new):
+        if score[i][j] and best[i][j] == score[i][j] + best[i + 1][j + 1]:
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif best[i][j] == best[i + 1][j]:
+            i += 1
+        else:
+            j += 1
+    return pairs
+
+
+def _first_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
+    pairs, k = [], 0
+    for i, was in enumerate(old):
+        match = next((m for m in range(k, len(new)) if _likeness(was, new[m])), None)
+        if match is not None:
+            pairs.append((i, match))
+            k = match + 1
+    return pairs
+
+
+def _likeness(was: str, now: str) -> float:
+    """How alike two items read, 0 below `_SAME_ITEM`."""
+    matcher = difflib.SequenceMatcher(None, was, now, autojunk=False)
+    if matcher.real_quick_ratio() < _SAME_ITEM or matcher.quick_ratio() < _SAME_ITEM:
+        return 0.0
+    ratio = matcher.ratio()
+    return ratio if ratio >= _SAME_ITEM else 0.0
 
 
 def _change(
