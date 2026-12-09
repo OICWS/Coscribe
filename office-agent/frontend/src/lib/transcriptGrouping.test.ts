@@ -426,6 +426,11 @@ describe("summarizeItem for the file tools", () => {
     expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
   });
 
+  it("quotes a desktop notification's message", () => {
+    expect(summarizeItem(tool("PushNotification", { arguments: { message: "The deck is ready." } }))).toBe("Sent a notification: The deck is ready.");
+    expect(summarizeItem(tool("CheckAgent"))).toBe("Checked on a sub-agent");
+  });
+
   it("keeps the PowerPoint tools' own wording under their new ids", () => {
     const deck = { arguments: { path: "deck.pptx" } };
     expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background image");

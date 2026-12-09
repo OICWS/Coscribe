@@ -95,7 +95,7 @@ from ..tools import (
     load_skills,
     sweep_folder_grants,
 )
-from .background_events import BackgroundEventBus
+from .background_events import BackgroundEventBus, agent_notifier
 from .connector_directory import CatalogDirectory
 from .connector_manager import ConnectorManager
 from .environment_migration import migrate_to_environments
@@ -443,10 +443,6 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # very early may briefly see fewer tools than a slow-to-connect MCP
     # server will eventually provide.
     checkpointer_holder: dict[str, Any] = {}
-    # Fan-out for background-completion events (see background_events.py's
-    # module docstring) -- the desktop shell's SSE client is the only
-    # subscriber today, but this is a plain broadcaster, not a single-slot
-    # holder, so nothing stops a future second subscriber.
     background_events = BackgroundEventBus()
     mcp_oauth = McpOAuth(settings.state_dir)
     connectors = ConnectorManager(settings, sessions, mcp_oauth.auth_for)
@@ -516,6 +512,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
                 extra_folders=folders[1:],
                 configured_models=lambda: _configured_models(settings),
                 connector_directory=connector_directory,
+                notify=agent_notifier(background_events, thread_files.title_sidecar_path),
             )
             session_starts.start(thread_id, scheduler.track_background)
         return sessions[thread_id]

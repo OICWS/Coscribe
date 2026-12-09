@@ -184,12 +184,14 @@ class ChatSessionLG(PermissionModes):
         extra_folders: list[Path] | None = None,
         configured_models: Callable[[], list[str]] | None = None,
         connector_directory: ConnectorDirectory | None = None,
+        notify: Callable[[str, str], bool] | None = None,
     ) -> None:
         self.thread_id = thread_id
-        # The server's connector catalog; None (the CLI) leaves out the connector offer tools.
+        # The server's connector catalog and where PushNotification goes; None (the CLI) leaves
+        # out their tools.
         self.connector_directory = connector_directory
-        # "provider:model" for every configured provider -- what a sub-agent
-        # may be run on.
+        self.notify = notify
+        # "provider:model" for every configured provider: what a sub-agent may be run on.
         self._configured_models = configured_models or (lambda: [self._model_string])
         # The socket of the turn now (or last) running: where a sub-agent's
         # approval goes when no browser tab is watching (the CLI).
@@ -209,10 +211,7 @@ class ChatSessionLG(PermissionModes):
         with contextlib.suppress(RuntimeError):
             self._loop = asyncio.get_running_loop()
         self.settings = settings
-        # None (the old default, still used by anything that hasn't been
-        # taught about per-thread workspaces) falls back to the global
-        # settings.workspace_root -- see coordinator.py's identical
-        # fallback in build_coordinator_agent.
+        # None falls back to settings.workspace_root, as build_coordinator_agent does.
         self.workspace_root: Path = workspace_root or settings.workspace_root
         # A flag, not a comparison with settings.workspace_root: a user can deliberately choose
         # the default folder, and the UI should show it as chosen.

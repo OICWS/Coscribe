@@ -58,6 +58,7 @@ from .context_usage import build_context_breakdown
 from .folder_brief import FolderBriefKeeper
 from .page_tools import build_page_tools
 from .provenance import CARRIERS
+from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
 from .turn_text import build_instructions
 from .workspace_folder import WorkspaceFolders, under_own_variables
@@ -92,6 +93,7 @@ class AssemblyHost(Protocol):
     _pending_approvals: dict[str, Any]
     _pending_questions: dict[str, Any]
     connector_directory: ConnectorDirectory | None
+    notify: Send | None
 
     def is_workflow_run(self) -> bool: ...
 
@@ -250,6 +252,11 @@ class AgentAssembly:
             *code_tools,
             *offer_tools,
             self.connector_files.tool(),
+            *(
+                build_push_notification_tools(self._host.notify, self._host.thread_id)
+                if self._host.notify is not None
+                else []
+            ),
             *build_http_tools(self._host.settings.state_dir, self._host.thread_id),
             *build_artifact_tools(self._host.settings.state_dir, self._host.workspace_scope),
             *build_page_tools(

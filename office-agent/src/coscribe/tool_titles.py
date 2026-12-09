@@ -109,6 +109,7 @@ TOOL_TITLES: dict[str, str] = {
     "CompareDocuments": "CompareDocuments",
     "ReviewWork": "ReviewWork",
     "SendUserFile": "SendUserFile",
+    "PushNotification": "PushNotification",
     # Web and images
     "WebSearch": "WebSearch",
     "WebFetch": "WebFetch",

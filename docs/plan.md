@@ -191,8 +191,10 @@ Verify that a live model declares the required write tool when it delegates a fi
   file type, in place of the cards it guessed from the files it touched (#1298). CompareDocuments
   reports what changed between two versions of a Word, Excel or PowerPoint file, by paragraph or
   table row, cell or slide, and the chat lists them, a slide or cell opening that file's preview
-  there (#1302). Next for the rest of #1197, in order: the notices above the message box led by
-  the sent files; opening a search match at its location.
+  there (#1302). PushNotification shows a desktop notification that opens the conversation, when
+  a long task finished or needs the person (#1306). Next for #1207: Monitor, TaskGet,
+  EnterPlanMode, WaitForMcpServers; for the rest of #1197, the notices above the message box led
+  by the sent files and opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
   exports.
 
