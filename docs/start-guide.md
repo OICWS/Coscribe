@@ -52,9 +52,11 @@ For a new person and their own Claude Code or Codex session. The rules live in
 ## What the maintainer does
 
 The maintainer reviews and squash-merges when the checks are green. Sessions never merge,
-enable auto-merge or push to `main`. A change to an invariant path also needs a review by a
-separate session, posted on the PR as a GitHub review (`/code-review <PR> --comment`); the
-`independent-review` job of `PR text` fails until the description links it.
+enable auto-merge or push to `main`. A change to an invariant path also needs an independent review:
+comment `@codex review` after the last push, and the `independent-review` job of `PR text`
+passes once Codex has reviewed the head commit with no unresolved findings. Where Codex can't,
+another session posts a GitHub review (`/code-review <PR> --comment`) and the description
+links it.
 
 ## A red ratchet
 

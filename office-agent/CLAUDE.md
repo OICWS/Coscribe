@@ -64,11 +64,17 @@ instruction -- only raise something you're actually confident about.
 
 This is the author's self-check, and it is the same model reviewing its own
 work. A pull request that touches an invariant path also needs an independent
-review by a session that did not write it: one the maintainer starts
-(`/code-review <PR number> --comment`, or a prompt naming the PR), or a
-collaborator's. Either way the findings are posted on the pull request as a
-GitHub review, and the PR body links to it: the PR page then shows that the
-review happened and what it found, which a conversation does not.
+review by a session that did not write it, posted on the pull request so its page
+shows that the review happened and what it found. Ask Codex first, since it is
+another model family: comment `@codex review` after the last push, with anything it
+should focus on. Codex submits a GitHub review only when it has findings; when it
+finds none it reacts with a thumbs-up and comments, and that is enough. The
+`independent-review` check passes once Codex's summary comment shows the head
+commit reviewed with no unresolved findings, and `Codex review rerun` runs the
+check again when Codex finishes. Don't ask Codex to "submit a review": it can't.
+Answer its findings with a fix and a new `@codex review`. Where Codex can't do the
+review, another session's GitHub review (`/code-review <PR number> --comment`)
+linked in the PR body under `## Independent review` passes the check instead.
 Invariant paths: `runtime/secrets*.py`, `runtime/secret_store.py`,
 `runtime_lg/tool_deferral.py`, `runtime_lg/mcp_oauth.py`,
 `code_runtime/permissions.py`, `coordinator.py` (the instructions and the core
@@ -198,8 +204,8 @@ the test that reads it rather than building its path from parts. To see what a b
 Three checks read what the tests prove (`scripts/pr_gates.py`): a pull request that changes
 code under `src/` changes a test, and one of its changed test files fails on the base's code
 (`PR tests`); the lines it changed are at least 80% covered once 5 or more are measurable (the
-`test` job); a change to an invariant path links the GitHub review posted on it (`PR text`). A
-line in the description says why a rule does not apply: `Fails before: <why>` (a pure move, a
+`test` job); a change to an invariant path has Codex's clean review of its head commit or
+links a GitHub review posted on it (`PR text`). A line in the description says why a rule does not apply: `Fails before: <why>` (a pure move, a
 Windows-only branch) or `Changed-line coverage: <why>` (the `test` job reads it when it starts,
 so run the job again after editing); the review has no such line. A fourth reports only:
 `Mutation of the changes` mutates the functions the pull request changed and lists the

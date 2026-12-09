@@ -1,0 +1,58 @@
+name: Codex review rerun
+
+# Codex reviews when someone comments `@codex review` and then edits its summary comment, which
+# starts no pull_request run. So `PR text / independent-review` (scripts/pr_gates.py review)
+# has usually run before Codex finished: this runs that job again for the pull request's head
+# commit whenever Codex writes, so it follows Codex's latest state. It runs from main's copy of this file and checks out
+# nothing, so a pull request cannot change what it does.
+"on":
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == 'chatgpt-codex-connector[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: codex-review-rerun-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Run the independent-review job again
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          # Runs are listed newest first, and another pull request can share the head commit:
+          # take the newest run of this one (a fork's runs list no pull request).
+          run=$(gh api "repos/$REPO/actions/workflows/pr-text.yml/runs?head_sha=$head&event=pull_request&per_page=30" \
+            --jq "[.workflow_runs[] | select((.pull_requests | length == 0) or any(.pull_requests[]; .number == $PR))][0].id // empty")
+          if [ -z "$run" ]; then
+            echo "No PR text run for $head yet."
+            exit 0
+          fi
+          # The job may still be reading the comments from before this one: wait for it to end.
+          for _ in $(seq 1 30); do
+            job=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "independent-review")][0] | "\(.id) \(.status) \(.conclusion)"')
+            read -r id status conclusion <<< "$job"
+            if [ "$status" = "completed" ]; then
+              break
+            fi
+            sleep 15
+          done
+          # A passed job runs again too: a later review of the same commit can bring findings.
+          if [ "$status" != "completed" ] || { [ "$conclusion" != "failure" ] && [ "$conclusion" != "success" ]; }; then
+            echo "The independent-review job of run $run is $status, $conclusion: nothing to run again."
+            exit 0
+          fi
+          echo "Running job $id of run $run again for $head."
+          gh api -X POST "repos/$REPO/actions/jobs/$id/rerun"

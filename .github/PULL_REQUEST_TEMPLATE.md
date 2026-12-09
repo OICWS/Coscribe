@@ -19,7 +19,7 @@
 
 ## Independent review
 
-<!-- Only if the change touches an invariant path (office-agent/CLAUDE.md): the link to the GitHub review posted on this pull request by a session that did not write the change (https://github.com/OICWS/coscribe/pull/<n>#pullrequestreview-<id>); the `independent-review` check reads it. Otherwise: not needed. -->
+<!-- Only if the change touches an invariant path (office-agent/CLAUDE.md): comment `@codex review` after the last push; the `independent-review` check passes when Codex has reviewed the head commit with no unresolved findings, and nothing goes here. Where Codex can't review it: the link to the GitHub review posted on this pull request by a session that did not write the change (https://github.com/OICWS/coscribe/pull/<n>#pullrequestreview-<id>); the `independent-review` check reads it. Otherwise: not needed. -->
 
 ## Not verified
 
