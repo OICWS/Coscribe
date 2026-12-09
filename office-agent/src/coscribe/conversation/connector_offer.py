@@ -21,15 +21,14 @@ class ConnectorDirectory(Protocol):
     """The server's connector catalog and the state of each connector in it. `state` is one of
     "connected", "signed_out" (added, and its sign-in no longer works), "not_connected"
     (added, not reachable now), "needs_setup" (needs the person's own registered app first)
-    or "available"."""
+    or "available". `connecting` names the connectors still connecting, whose tools a
+    conversation doesn't have yet."""
 
     def search(self, need: str, limit: int) -> list[dict[str, Any]]: ...
 
     def card(self, name: str) -> dict[str, Any] | None: ...
 
-    def connecting(self) -> list[str]:
-        """The connectors still connecting, whose tools this conversation doesn't have yet."""
-        ...
+    def connecting(self) -> list[str]: ...
 
     def connected(self) -> list[str]: ...
 
