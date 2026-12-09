@@ -439,6 +439,10 @@ describe("summarizeItem for the file tools", () => {
     expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image");
   });
 
+  it("says the model turned plan mode on", () => {
+    expect(summarizeItem(tool("EnterPlanMode"))).toBe("Turned plan mode on");
+  });
+
   it("distinguishes finding names from searching text, documents and the web", () => {
     const arguments_ = { query: "renewal" };
     expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");

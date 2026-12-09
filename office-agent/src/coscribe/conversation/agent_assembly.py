@@ -55,8 +55,10 @@ from .connector_files import ConnectorFiles
 from .connector_offer import ConnectorDirectory as ConnectorDirectory
 from .connector_offer import build_connector_offer_tools
 from .context_usage import build_context_breakdown
+from .events import EventSink
 from .folder_brief import FolderBriefKeeper
 from .page_tools import build_page_tools
+from .plan_mode_entry import build_plan_mode_entry_tools
 from .provenance import CARRIERS
 from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
@@ -100,6 +102,15 @@ class AssemblyHost(Protocol):
     def workspace_scope(self) -> WorkspaceScope: ...
 
     def tool_catalog(self) -> dict[str, Any]: ...
+
+    @property
+    def permission_mode(self) -> str: ...
+
+    def _toggle_mode(self, mode: str) -> None: ...
+
+    async def send_state(self, websocket: EventSink, *, with_turn: bool = False) -> None: ...
+
+    _live_websocket: EventSink | None
 
     def _subagent_host(self, model: Any) -> SubAgentHost: ...
 
@@ -262,11 +273,22 @@ class AgentAssembly:
             *build_page_tools(
                 self._host.workspace_scope, self._host.settings.state_dir, self._host.thread_id
             ),
+            *build_plan_mode_entry_tools(
+                lambda: self._host.permission_mode, self._enter_plan_mode, self._unattended
+            ),
             review_work_tool,
             self._host._build_draft_workflow_tool(),
             self._host._build_revise_workflow_tool(),
             self._host._build_test_workflow_tool(),
         ]
+
+    async def _enter_plan_mode(self) -> None:
+        self._host._toggle_mode("plan")
+        if self._host._live_websocket is not None:
+            await self._host.send_state(self._host._live_websocket)
+
+    def _unattended(self) -> bool:
+        return self._host.is_workflow_run() or parse_run_thread_id(self._host.thread_id) is not None
 
     def build_lg_agent(
         self, model: Any, model_string: str, lg_tools: list[Callable[..., Any] | BaseTool]

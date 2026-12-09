@@ -11,6 +11,7 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 
 from langchain_core.messages import (
     AIMessage,
+    ToolMessage,
 )
 
 from coscribe.conversation import session as conversation_session
@@ -210,6 +211,37 @@ def test_plan_mode_blocks_write_file_without_asking(
     assert len(entries) == 1
     assert entries[0].decision == "reject"
     assert entries[0].reason == "plan_mode"
+    assert not (tmp_path / "workspace" / "note.txt").exists()
+
+
+def test_the_model_turns_plan_mode_on_and_its_next_write_is_refused_without_asking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enter = _tool_call("call_1", "EnterPlanMode", {})
+    write = _tool_call("call_2", "Write", {"path": "note.txt", "content": "hi"})
+    again = _tool_call("call_3", "EnterPlanMode", {})
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[enter]),
+            AIMessage(content="", tool_calls=[write]),
+            AIMessage(content="", tool_calls=[again]),
+            AIMessage(content="planning"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_enter_plan") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "user_message", "text": "rework every deck"})
+            messages = _receive_until(ws, "tasks_changed")
+
+    types = [m["type"] for m in messages]
+    assert "approval_required" not in types
+    assert any(m["type"] == "state" and m["plan_mode"] for m in messages)
+    results = [m for m in fake_model.received[-1] if isinstance(m, ToolMessage)]
+    assert str(results[0].content).startswith("Plan mode is on. Reading, searching")
+    assert "Plan mode is active (read-only)" in str(results[1].content)
+    assert str(results[2].content).startswith("Plan mode is already on. Reading, searching")
     assert not (tmp_path / "workspace" / "note.txt").exists()
 
 
