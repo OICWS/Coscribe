@@ -59,6 +59,10 @@ class ConnectorManager:
         self.connections: dict[str, Any] = {}
         self.sign_in_tasks: set[asyncio.Task[None]] = set()
         self._reconnecting: set[str] = set()
+        self._connecting: set[str] = set()
+        # The configured connectors a startup connect that outlasted its wait still owes, until
+        # open conversations have their tools.
+        self.starting: set[str] = set()
         # Run after every open conversation has the new tools, so a conversation woken by a
         # connection (a connector it offered) already has them.
         self.after_refresh: Callable[[], None] | None = None
@@ -102,6 +106,17 @@ class ConnectorManager:
             shared, ConnectorPermissions(self._settings.state_dir).load()
         )
         return permitted + own
+
+    def connecting(self) -> list[str]:
+        """The connectors still connecting: at startup, after a hung call, or added just now."""
+        return sorted(self.starting | self._reconnecting | self._connecting)
+
+    def configured_names(self) -> set[str]:
+        path = self._settings.mcp_config_path
+        try:
+            return set(_read_mcp_servers_raw(path)["mcpServers"]) if path is not None else set()
+        except (OSError, ValueError):
+            return set()
 
     def connector_tools(self, name: str) -> list[dict[str, Any]]:
         permissions = ConnectorPermissions(self._settings.state_dir).load().get(name, {})
@@ -188,9 +203,13 @@ class ConnectorManager:
         except (SecretError, RuntimeError) as exc:
             return False, str(exc)
         extra = {} if connect_timeout is None else {"connect_timeout": connect_timeout}
-        new_tools, connection, error = await connect_one_mcp_server_lg(
-            name, config, self._auth_for, on_stale=self.reconnect_stale_connector, **extra
-        )
+        self._connecting.add(name)
+        try:
+            new_tools, connection, error = await connect_one_mcp_server_lg(
+                name, config, self._auth_for, on_stale=self.reconnect_stale_connector, **extra
+            )
+        finally:
+            self._connecting.discard(name)
         if connection is None:
             return False, error
         if not new_tools:

@@ -27,6 +27,14 @@ class ConnectorDirectory(Protocol):
 
     def card(self, name: str) -> dict[str, Any] | None: ...
 
+    def connecting(self) -> list[str]:
+        """The connectors still connecting, whose tools this conversation doesn't have yet."""
+        ...
+
+    def connected(self) -> list[str]: ...
+
+    def title(self, name: str) -> str: ...
+
 
 class OfferLog:
     """Per conversation, the connectors offered, turned down and connected since, so a "Not

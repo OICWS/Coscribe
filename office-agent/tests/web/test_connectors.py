@@ -425,6 +425,77 @@ def test_lifespan_backgrounds_a_slow_mcp_connect_instead_of_blocking_startup(
     assert state["connector_tools"] == ["fetch__fetch_url"]
 
 
+def test_a_conversation_waits_for_a_connector_still_connecting_and_uses_it_next_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A startup connect outlasting its wait: WaitForMcpServers waits for it, and the turn that
+    follows has the connector's tool."""
+    from coscribe.conversation import connector_wait
+    from coscribe.runtime import tool_metadata
+
+    def _fake_tool_fn(x: str = "") -> str:
+        """A fake MCP tool for this test."""
+        return f"fetched:{x}"
+
+    _fake_tool_fn.__name__ = "fetch__fetch_url"
+    tool_metadata(_fake_tool_fn, risk_category="READ", category="mcp:fetch")
+
+    class _FakeConnection:
+        async def close(self) -> None:
+            pass
+
+    release = threading.Event()
+
+    async def _slow_connect_mcp_tools_lg(
+        config_path: Path, *args: Any, **kwargs: Any
+    ) -> tuple[list[Any], dict[str, Any]]:
+        await asyncio.to_thread(release.wait, 120)
+        return [_fake_tool_fn], {"fetch": _FakeConnection()}
+
+    real_sleep = asyncio.sleep
+
+    async def _sleep(seconds: float) -> None:
+        # The connect finishes once the tool is waiting, never before it looked.
+        release.set()
+        await real_sleep(0.05)
+
+    monkeypatch.setattr(web_app, "MCP_STARTUP_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(lg_mcp, "connect_mcp_tools_lg", _slow_connect_mcp_tools_lg)
+    monkeypatch.setattr(connector_wait, "asyncio", type("A", (), {"sleep": staticmethod(_sleep)}))
+
+    config_path = tmp_path / "mcp.json"
+    config_path.write_text(
+        json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}),
+        encoding="utf-8",
+    )
+    wait = _tool_call("call_w", "WaitForMcpServers", {"timeout_seconds": 30})
+    fetch = _tool_call("call_f", "fetch__fetch_url", {"x": "hi"})
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[wait]),
+            AIMessage(content="I'll carry on once it's loaded."),
+            AIMessage(content="", tool_calls=[fetch]),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model, mcp_config_path=config_path) as client:
+        with client.websocket_connect("/ws/t_wait_connectors") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "user_message", "text": "fetch hi"})
+            results = []
+            for _ in range(200):
+                message = ws.receive_json()
+                if message["type"] == "tool_result":
+                    results.append(message)
+                if len(results) == 2:
+                    break
+
+    waited = results[0]["result"]
+    assert waited["ready"] == ["fetch"] and waited["still_connecting"] == []
+    assert (results[1]["tool_name"], results[1]["result"]) == ("fetch__fetch_url", "fetched:hi")
+
+
 def test_post_mcp_server_splices_tools_into_both_new_and_already_open_sessions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1221,10 +1292,12 @@ def test_connector_manager_registers_a_connected_server_and_closes_one_without_t
     from coscribe.tools.mcp import validate_mcp_config
 
     results: dict[str, tuple[list[Any], Any, str | None]] = {}
+    connecting: list[list[str]] = []
 
     async def _fake_connect(
         name: str, config: Any, *args: Any, **kwargs: Any
     ) -> tuple[list[Any], Any, str | None]:
+        connecting.append(manager.connecting())
         return results[name]
 
     monkeypatch.setattr(lg_mcp, "connect_one_mcp_server_lg", _fake_connect)
@@ -1243,6 +1316,26 @@ def test_connector_manager_registers_a_connected_server_and_closes_one_without_t
     assert list(manager.connections) == ["good"]
     assert len(manager.tools) == 1
     assert empty.closed and not live.closed
+    # A conversation waiting for connectors sees each one while it connects, and not after.
+    assert connecting == [["good"], ["empty"]]
+    assert manager.connecting() == []
+
+
+def test_connector_manager_names_the_configured_connectors_and_none_from_a_broken_file(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "mcp.json"
+    config.write_text(json.dumps({"mcpServers": {"a": {}, "b": {}}}), encoding="utf-8")
+    manager = ConnectorManager(_settings(tmp_path, mcp_config_path=config), {}, lambda *a: None)
+
+    assert manager.configured_names() == {"a", "b"}
+    manager.starting = {"a"}
+    manager._reconnecting.add("c")
+    assert manager.connecting() == ["a", "c"]
+
+    config.write_text("{not json", encoding="utf-8")
+    assert manager.configured_names() == set()
+    assert ConnectorManager(_settings(tmp_path), {}, lambda *a: None).configured_names() == set()
 
 
 def test_connector_manager_refresh_gives_every_open_session_the_current_tools(

@@ -1,7 +1,7 @@
 # frontend: the React + TypeScript UI, built into the server's static directory
 
 ## Purpose
-The UI of coscribe. `src/main.tsx` mounts `App.tsx`, the first start's `FirstWorkspaceDialog.tsx` and `onboarding/`'s tour (or
+The UI of coscribe. `src/main.tsx` mounts `App.tsx`, the first start's `components/FirstWorkspaceDialog.tsx` and `onboarding/`'s tour (or
 `components/dock/PanelWindow.tsx` in a detached panel window); `App.tsx` owns the chat socket and the reducer and is the hot file.
 `src/state/reducer.ts` turns server events into the chat log; `src/components/` holds the views
 (`chatlog/` the transcript, `settings/` the settings modal, `workflow/` the workflow editor and
@@ -79,3 +79,6 @@ restarts.
 contract, the launch-token rule and the feature-index rule still hold.
 2026-12-05: read against the code after the tool id renames (#1207); the paths, the files and
 tests it names, the wire contract and the launch-token rule still hold.
+2026-12-09: read against the code with Monitor's update card (#1308); the files and tests it names
+exist (the first-start dialog's path corrected), and the wire, launch-token and feature-index rules
+still hold.

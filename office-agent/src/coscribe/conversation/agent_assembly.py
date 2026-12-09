@@ -54,6 +54,7 @@ from .chat_files import MadeFiles
 from .connector_files import ConnectorFiles
 from .connector_offer import ConnectorDirectory as ConnectorDirectory
 from .connector_offer import build_connector_offer_tools
+from .connector_wait import build_connector_wait_tools
 from .context_usage import build_context_breakdown
 from .folder_brief import FolderBriefKeeper
 from .page_tools import build_page_tools
@@ -96,6 +97,8 @@ class AssemblyHost(Protocol):
     notify: Send | None
 
     def is_workflow_run(self) -> bool: ...
+
+    def tell(self, key: str, text: str) -> None: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -237,12 +240,15 @@ class AgentAssembly:
             )
         directory = self._host.connector_directory
         offer_tools = (
-            build_connector_offer_tools(
-                directory,
-                self._host.settings.state_dir,
-                self._host.thread_id,
-                self._host.is_workflow_run,
-            )
+            [
+                *build_connector_offer_tools(
+                    directory,
+                    self._host.settings.state_dir,
+                    self._host.thread_id,
+                    self._host.is_workflow_run,
+                ),
+                *build_connector_wait_tools(directory, self._host.tell, self._host.is_workflow_run),
+            ]
             if directory is not None
             else []
         )
