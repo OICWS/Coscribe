@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { ChevronRightIcon, TerminalIcon } from "./icons";
 
-// Mirrors conversation/subagents.py's background_report.
+// Mirror conversation/subagents.py's background_report and conversation/monitor.py's updates.
 export const BACKGROUND_REPORT_PREFIX = "[Background task finished]";
+export const MONITOR_PREFIX = "[Background task output]";
 const HEADER_RE = /^\[Background task finished\] "(.*?)" \(task \w+\) (.*?)\.(?: The end of its output:| It printed nothing\.)?\s*/s;
+const UPDATE_RE = /^\[Background task output\] "(.*?)" \(task \w+\) (printed):\s*/s;
 
 interface ParsedReport {
   description: string;
@@ -12,7 +14,7 @@ interface ParsedReport {
 }
 
 function badge(outcome: string): string | null {
-  if (outcome === "finished") return null;
+  if (outcome === "finished" || outcome === "printed") return null;
   if (outcome.startsWith("ran out of time")) return "Timed out";
   if (outcome.startsWith("was stopped")) return "Stopped by you";
   if (outcome.startsWith("was cut off")) return "Cut off";
@@ -21,13 +23,13 @@ function badge(outcome: string): string | null {
 }
 
 function parseReport(text: string): ParsedReport | null {
-  const match = HEADER_RE.exec(text);
+  const match = HEADER_RE.exec(text) ?? UPDATE_RE.exec(text);
   if (!match) return null;
   return { description: match[1], outcome: match[2], output: text.slice(match[0].length).trim() };
 }
 
 /** Stands in for the message a background script's or command's end sends the
- * conversation -- the app sent it, not the user. */
+ * conversation, or the lines a watched one printed -- the app sent it, not the user. */
 export function BackgroundTaskReportCard({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const parsed = parseReport(text);
@@ -42,7 +44,7 @@ export function BackgroundTaskReportCard({ text }: { text: string }) {
       >
         <TerminalIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         <span className="min-w-0 flex-1 truncate">
-          Background task {label ? "ended" : "finished"}: <span className="text-[var(--muted)]">{parsed?.description ?? ""}</span>
+          Background task {parsed?.outcome === "printed" ? "printed" : label ? "ended" : "finished"}: <span className="text-[var(--muted)]">{parsed?.description ?? ""}</span>
         </span>
         {label && <span className="shrink-0 text-xs text-[var(--danger)]">{label}</span>}
         <ChevronRightIcon className={`h-4 w-4 shrink-0 text-[var(--muted)] transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />

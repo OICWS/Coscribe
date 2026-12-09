@@ -18,7 +18,7 @@ import {
   ScheduledRunCard,
 } from "../ScheduledRunCard";
 import { CONVERSATION_MESSAGE_PREFIX, ConversationMessageCard } from "../ConversationMessageCard";
-import { BACKGROUND_REPORT_PREFIX, BackgroundTaskReportCard } from "../BackgroundTaskReportCard";
+import { BACKGROUND_REPORT_PREFIX, BackgroundTaskReportCard, MONITOR_PREFIX } from "../BackgroundTaskReportCard";
 import { SUBAGENT_REPORT_PREFIX, SubAgentReportCard } from "../SubAgentReportCard";
 import { TaskDraftCard } from "../TaskDraftCard";
 import { TaskCard } from "./TaskCard";
@@ -147,6 +147,7 @@ const CARD_PREFIXES = [
   REVISION_PREFIX,
   SUBAGENT_REPORT_PREFIX,
   BACKGROUND_REPORT_PREFIX,
+  MONITOR_PREFIX,
   CONNECTED_NOTE_PREFIX,
   CONVERSATION_MESSAGE_PREFIX,
 ];
@@ -168,7 +169,7 @@ export function LogItemView({
     if (item.text.startsWith(INVESTIGATION_PREFIX) || item.text.startsWith(REVISION_PREFIX))
       return <InvestigationCard text={item.text} />;
     if (item.text.startsWith(SUBAGENT_REPORT_PREFIX)) return <SubAgentReportCard text={item.text} />;
-    if (item.text.startsWith(BACKGROUND_REPORT_PREFIX)) return <BackgroundTaskReportCard text={item.text} />;
+    if (item.text.startsWith(BACKGROUND_REPORT_PREFIX) || item.text.startsWith(MONITOR_PREFIX)) return <BackgroundTaskReportCard text={item.text} />;
     if (item.text.startsWith(CONNECTED_NOTE_PREFIX)) return <ConnectorConnectedNote text={item.text} />;
     if (item.text.startsWith(CONVERSATION_MESSAGE_PREFIX)) return <ConversationMessageCard text={item.text} />;
     // The card it answers shows the answer.
