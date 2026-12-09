@@ -30,4 +30,6 @@ def test_it_switches_once_and_says_so_when_already_on() -> None:
     tool, switched_again = _tool("plan", unattended=False)
     assert asyncio.run(tool()).startswith("Plan mode is already on.")  # type: ignore[operator]
     assert (switched, switched_again) == (["plan"], [])
-    assert get_tool_metadata(tool).risk_category == "READ"  # type: ignore[arg-type]
+    assert tool.__name__ == "EnterPlanMode"  # type: ignore[attr-defined]
+    metadata = get_tool_metadata(tool)  # type: ignore[arg-type]
+    assert (metadata.risk_category, metadata.category) == ("READ", "tasks")
