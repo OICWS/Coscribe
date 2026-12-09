@@ -13,8 +13,7 @@ from pptx import Presentation
 from pptx.util import Inches
 
 from coscribe.runtime import get_tool_metadata
-from coscribe.tools import build_convert_tools
-from coscribe.tools import _compare_documents
+from coscribe.tools import _compare_documents, build_convert_tools
 from coscribe.tools._compare_documents import build_compare_documents_tools
 
 
