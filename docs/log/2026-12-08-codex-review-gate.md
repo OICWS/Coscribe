@@ -18,6 +18,10 @@ extra review sessions were started just to satisfy the check.
   pull request's newest `PR text` run for its head commit runs again, passed or failed, so later
   findings turn it red. A job still running is waited for (up to about 7 minutes), since it may
   have read the comments before Codex's.
+- The wait treats a job with a `failure` or `success` conclusion as finished even while the jobs
+  API still reports it `in_progress`: on #1303 that API showed a job finished at 11:21:11 as
+  `in_progress, failure` nine minutes later, so the rerun gave up and the check stayed red after
+  Codex's clean review.
 - `office-agent/CLAUDE.md` ("Code review"), the PR template and `docs/start-guide.md` say to ask
   `@codex review` and not to ask it for a submitted review.
 
