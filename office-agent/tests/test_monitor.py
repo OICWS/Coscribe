@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -46,39 +45,27 @@ async def _until(condition: Any) -> None:
     raise AssertionError("never happened")
 
 
-async def test_a_real_command_s_matching_lines_come_and_its_end_stops_the_watch(
-    tmp_path: Path,
+async def test_only_matching_lines_come_and_the_task_s_end_stops_the_watch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = BackgroundTaskStore(tmp_path)
-    task = BackgroundTask("real1", "t1", "python", "Export the decks", "running", "2026-12-09")
-    store.save(task)
-    script = (
-        "import sys, time\n"
-        "for line in ['working', 'Saved q1.pdf', 'working', 'Saved q2.pdf']:\n"
-        "    print(line, flush=True); time.sleep(0.2)\n"
-        "time.sleep(0.5)\n"
-    )
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", script,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-    )  # fmt: skip
-    background_tasks._LIVE["real1"] = (task, proc)
-    supervisor = asyncio.create_task(background_tasks._supervise(store, task, proc, None, 30))
+    store = _running(tmp_path, monkeypatch)
     told: list[tuple[str, str]] = []
     tool = _monitor(tmp_path, told)
 
-    assert (await tool(task_id="real1", pattern="Saved"))["watching"] == "real1"
-    await asyncio.wait_for(supervisor, timeout=20)
-    await asyncio.sleep(0.1)
+    assert (await tool(task_id="ab12", pattern="Saved"))["watching"] == "ab12"
+    with store.log_path("ab12").open("ab") as log:
+        log.write(b"working\nSaved q1.pdf\nworking\n")
+    await _until(lambda: told)
+    task = store.load("ab12")
+    assert task is not None
+    task.status = "succeeded"
+    store.save(task)
+    with store.log_path("ab12").open("ab") as log:
+        log.write(b"Saved q2.pdf\n")
+    await _until(lambda: "ab12" not in monitor_module._WATCHES)
 
-    printed = "\n".join(text for _, text in told)
-    assert told and all(key == "monitor:real1" for key, _ in told)
-    assert told[0][1].startswith(
-        '[Background task output] "Export the decks" (task real1) printed:'
-    )
-    assert "Saved q1.pdf" in printed and "Saved q2.pdf" in printed
-    assert "working" not in printed
-    assert monitor_module._WATCHES.get("real1") is None
+    header = '[Background task output] "Export the decks" (task ab12) printed:'
+    assert told == [("monitor:ab12", f"{header}\n\nSaved q1.pdf")]
 
 
 async def test_lines_wait_while_an_update_is_undelivered_and_a_partial_line_waits_for_its_end(
