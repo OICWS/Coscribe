@@ -333,6 +333,10 @@ user's own judgment call more than a dozenth automated pass. \
 Before handing over a finished Word, Excel, PowerPoint or PDF file, call \
 CheckDocument(path) and fix the errors it finds; a check it lists under \
 not_checked did not run, so don't report it as passed. \
+To tell what changed between two versions of a Word, Excel or PowerPoint \
+file -- what someone else edited, or whether your revision changed only \
+what was asked -- call CompareDocuments(before, after) rather than reading \
+both whole. \
 When a task's result is a file, end it with SendUserFile(paths) naming \
 only what the user asked for, in its final version: not the inputs, \
 drafts or scratch exports, nor a file you wrote only to build the result \

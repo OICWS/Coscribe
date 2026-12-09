@@ -1,0 +1,222 @@
+"""CompareDocuments: what changed between two versions of a Word, Excel or PowerPoint file, by
+place. Each format is read as a list of (place, text); the lists are matched with a sequence diff,
+so one inserted paragraph or slide is one change rather than every later one shifted."""
+
+from __future__ import annotations
+
+import difflib
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from ..runtime import tool_metadata
+from ._workspace import WorkspaceScope
+
+_WORD = {".docx", ".docm"}
+_BOOK = {".xlsx", ".xlsm"}
+_DECK = {".pptx", ".pptm"}
+_LISTED = 60
+_SHOWN = 200
+# Below this likeness a replaced item is one removed and another added, not one edited.
+_SAME_ITEM = 0.4
+
+Item = tuple[dict[str, Any], str]
+
+
+def compare_files(before: Path, after: Path) -> dict[str, Any]:
+    kinds = {before.suffix.lower(), after.suffix.lower()}
+    if kinds <= _WORD:
+        changes = _diff(_word_items(before), _word_items(after))
+    elif kinds <= _DECK:
+        changes = _diff(_deck_items(before), _deck_items(after), lines=True)
+    elif kinds <= _BOOK:
+        changes = _book_changes(before, after)
+    else:
+        raise ValueError(
+            "CompareDocuments compares two Word, two Excel or two PowerPoint files, not "
+            f"{before.name} and {after.name}."
+        )
+    counts = {
+        kind: sum(c["change"] == kind for c in changes) for kind in ("added", "removed", "changed")
+    }
+    result: dict[str, Any] = {**counts, "changes": changes[:_LISTED]}
+    if len(changes) > _LISTED:
+        result["changes_not_listed"] = len(changes) - _LISTED
+    return result
+
+
+def _word_items(path: Path) -> list[Item]:
+    from docx import Document
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    document = Document(str(path))
+    items: list[Item] = []
+    paragraphs = tables = 0
+    for element in document.element.body.iterchildren():
+        tag = element.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            text = Paragraph(element, document).text.strip()
+            if text:
+                paragraphs += 1
+                items.append(({"paragraph": paragraphs}, text))
+        elif tag == "tbl":
+            tables += 1
+            for row_number, row in enumerate(Table(element, document).rows, 1):
+                # A merged cell repeats in every column it spans.
+                cells = {cell._tc: cell for cell in row.cells}.values()
+                text = " | ".join(cell.text.strip() for cell in cells)
+                items.append(({"table": tables, "row": row_number}, text))
+    return items
+
+
+def _deck_items(path: Path) -> list[Item]:
+    from pptx import Presentation
+
+    return [
+        ({"slide": number}, "\n".join(_shape_lines(slide.shapes)))
+        for number, slide in enumerate(Presentation(str(path)).slides, 1)
+    ]
+
+
+def _shape_lines(shapes: Any) -> list[str]:
+    lines: list[str] = []
+    for shape in shapes:
+        if shape.shape_type == 6:  # a group: its members, in order
+            lines += _shape_lines(shape.shapes)
+        elif getattr(shape, "has_table", False) and shape.has_table:
+            lines += [" | ".join(c.text.strip() for c in row.cells) for row in shape.table.rows]
+        elif getattr(shape, "has_text_frame", False) and shape.has_text_frame:
+            lines += [p.text.strip() for p in shape.text_frame.paragraphs if p.text.strip()]
+    return lines
+
+
+def _diff(old: list[Item], new: list[Item], lines: bool = False) -> list[dict[str, Any]]:
+    matcher = difflib.SequenceMatcher(
+        None, [t for _, t in old], [t for _, t in new], autojunk=False
+    )
+    changes: list[dict[str, Any]] = []
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal":
+            continue
+        changes += _matched(old[i1:i2], new[j1:j2], lines)
+    return changes
+
+
+def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, Any]]:
+    """A replaced run, each earlier item matched to the next later one like it, in order: the
+    later ones passed over were added, an earlier one with no match was removed."""
+    changes: list[dict[str, Any]] = []
+    k = 0
+    for was_at, was in gone:
+        match = next(
+            (m for m in range(k, len(came)) if _alike(was, came[m][1])),
+            None,
+        )
+        if match is None:
+            changes.append(_change("removed", was_at, was, None, lines))
+            continue
+        changes += [_change("added", where, None, now, lines) for where, now in came[k:match]]
+        changes.append(_change("changed", came[match][0], was, came[match][1], lines))
+        k = match + 1
+    changes += [_change("added", where, None, now, lines) for where, now in came[k:]]
+    return changes
+
+
+def _alike(was: str, now: str) -> bool:
+    return difflib.SequenceMatcher(None, was, now, autojunk=False).ratio() >= _SAME_ITEM
+
+
+def _change(
+    kind: str, where: dict[str, Any], was: str | None, now: str | None, lines: bool
+) -> dict[str, Any]:
+    if lines and was is not None and now is not None:
+        # A slide's text is many lines: show the lines that differ, not the whole slide twice.
+        old, new = was.split("\n"), now.split("\n")
+        was = "\n".join(line for line in old if line not in new)
+        now = "\n".join(line for line in new if line not in old)
+    change: dict[str, Any] = {"change": kind, "where": where}
+    if was:
+        change["before"] = _cut(was)
+    if now:
+        change["after"] = _cut(now)
+    return change
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= _SHOWN else text[: _SHOWN - 1] + "…"
+
+
+def _book_changes(before: Path, after: Path) -> list[dict[str, Any]]:
+    from openpyxl import load_workbook
+
+    old, new = load_workbook(before, data_only=False), load_workbook(after, data_only=False)
+    changes: list[dict[str, Any]] = []
+    for name in new.sheetnames:
+        if name not in old.sheetnames:
+            changes.append({"change": "added", "where": {"sheet": name}})
+            continue
+        was, now = _cells(old[name]), _cells(new[name])
+        for cell in sorted(was.keys() | now.keys(), key=lambda c: (c[0], c[1])):
+            a, b = was.get(cell), now.get(cell)
+            if a == b:
+                continue
+            kind = "added" if a is None else "removed" if b is None else "changed"
+            change: dict[str, Any] = {"change": kind, "where": {"sheet": name, "cell": cell[2]}}
+            if a is not None:
+                change["before"] = _cut(a)
+            if b is not None:
+                change["after"] = _cut(b)
+            changes.append(change)
+    changes += [
+        {"change": "removed", "where": {"sheet": name}}
+        for name in old.sheetnames
+        if name not in new.sheetnames
+    ]
+    return changes
+
+
+def _cells(sheet: Any) -> dict[tuple[int, int, str], str]:
+    return {
+        (cell.row, cell.column, cell.coordinate): str(cell.value)
+        for row in sheet.iter_rows()
+        for cell in row
+        if cell.value is not None and str(cell.value) != ""
+    }
+
+
+def build_compare_documents_tools(
+    root: str | Path, *, extra_readable: Sequence[str | Path] = ()
+) -> list[Callable[..., Any]]:
+    scope = WorkspaceScope(root, extra_readable=extra_readable)
+
+    def compare_documents(before: str, after: str) -> dict[str, Any]:
+        """Compare two versions of a Word, Excel or PowerPoint file and get what changed, by
+        place: to tell what someone changed in a file, or to check a revision changed only what
+        was asked. Read-only. Compares text and values only, not formatting, pictures or layout.
+
+        Word: the body's paragraphs (counted without empty ones) and table rows. Excel: each
+        sheet both have, cell by cell, a formula as written; a sheet added or removed is one
+        change. PowerPoint: each slide's text, the lines that differ. One inserted paragraph,
+        row or slide is one change, not every later one shifted.
+
+        Returns `added`, `removed` and `changed` (counts) and `changes`, each with `change`,
+        `where` (`paragraph`, `table` and `row`, `sheet` and `cell`, or `slide`: the place in
+        `after`, or in `before` for a removed item) and the `before` and `after` text where
+        there is one; past 60 the rest are counted in `changes_not_listed`.
+
+        Args:
+            before: the earlier version, relative to the workspace root
+            after: the later version, relative to the workspace root
+        """
+        old, new = scope.resolve(before), scope.resolve(after)
+        for given, path in ((before, old), (after, new)):
+            if not path.is_file():
+                raise ValueError(f"No such file: {given}")
+        return {"before": before, "after": after, **compare_files(old, new)}
+
+    return [
+        tool_metadata(
+            compare_documents, name="CompareDocuments", risk_category="READ", category="documents"
+        )
+    ]
