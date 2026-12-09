@@ -207,3 +207,31 @@ def test_it_is_a_read_only_background_task_tool_named_monitor(tmp_path: Path) ->
         "READ",
         "background_tasks",
     )
+
+
+async def test_lines_dropped_while_two_batches_wait_are_counted_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _running(tmp_path, monkeypatch)
+    told: list[str] = []
+    tries = [0]
+
+    def tell(key: str, text: str) -> bool:
+        tries[0] += 1
+        if len(told) == 0 and tries[0] >= 1000:
+            told.append(text)
+            return True
+        return False
+
+    (tool,) = build_monitor_tools(tmp_path, "t1", tell, poll=0.01)
+    await tool(task_id="ab12")
+    for batch in range(2):
+        with store.log_path("ab12").open("ab") as log:
+            log.write(b"".join(f"{batch}-{n}\n".encode() for n in range(45)))
+        start = tries[0]
+        await _until(lambda start=start: tries[0] > start)
+    tries[0] = 1000
+    await _until(lambda: told)
+    monitor_module._WATCHES["ab12"].cancel()
+
+    assert told[0].endswith("\n1-44\n\n(50 earlier matching lines not shown.)")
