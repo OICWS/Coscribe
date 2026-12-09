@@ -171,8 +171,9 @@ def _change(
     if lines and was is not None and now is not None:
         # A slide's text is many lines: show the lines that differ, not the whole slide twice.
         old, new = was.split("\n"), now.split("\n")
-        was = "\n".join(line for line in old if line not in new)
-        now = "\n".join(line for line in new if line not in old)
+        ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+        was = "\n".join(line for op, i1, i2, _, _ in ops if op != "equal" for line in old[i1:i2])
+        now = "\n".join(line for op, _, _, j1, j2 in ops if op != "equal" for line in new[j1:j2])
     change: dict[str, Any] = {"change": kind, "where": where}
     if was:
         change["before"] = _cut(was)
@@ -201,10 +202,11 @@ def _book_changes(before: Path, after: Path) -> list[dict[str, Any]]:
                 continue
             kind = "added" if a is None else "removed" if b is None else "changed"
             change: dict[str, Any] = {"change": kind, "where": {"sheet": name, "cell": cell[2]}}
+            shown = _shown_values(a, b)
             if a is not None:
-                change["before"] = _cut(a)
+                change["before"] = _cut(shown[0])
             if b is not None:
-                change["after"] = _cut(b)
+                change["after"] = _cut(shown[1])
             changes.append(change)
     changes += [
         {"change": "removed", "where": {"sheet": name}}
@@ -214,13 +216,26 @@ def _book_changes(before: Path, after: Path) -> list[dict[str, Any]]:
     return changes
 
 
-def _cells(sheet: Any) -> dict[tuple[int, int, str], str]:
+# A cell's kind (number, text, formula, boolean...) and value: the number 100 and the text "100"
+# are different cells to a formula, though they read the same.
+Cell = tuple[str, Any]
+
+
+def _cells(sheet: Any) -> dict[tuple[int, int, str], Cell]:
     return {
-        (cell.row, cell.column, cell.coordinate): str(cell.value)
+        (cell.row, cell.column, cell.coordinate): (cell.data_type, cell.value)
         for row in sheet.iter_rows()
         for cell in row
         if cell.value is not None and str(cell.value) != ""
     }
+
+
+def _shown_values(a: Cell | None, b: Cell | None) -> tuple[str, str]:
+    """The two values as text; text is quoted where it would read the same as the other value."""
+    was, now = str(a[1]) if a else "", str(b[1]) if b else ""
+    if a and b and was == now:
+        was, now = (f'"{v}"' if kind == "s" else v for kind, v in ((a[0], was), (b[0], now)))
+    return was, now
 
 
 def build_compare_documents_tools(

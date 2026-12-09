@@ -166,6 +166,26 @@ def test_excel_cells_by_sheet_and_whole_sheets(tmp_path: Path) -> None:
     assert (result["added"], result["removed"], result["changed"]) == (2, 2, 2)
 
 
+def test_a_number_that_became_text_is_a_change(tmp_path: Path) -> None:
+    _book(tmp_path / "a.xlsx", {"S": {"A1": 100, "A2": "=1+1", "A3": True}})
+    _book(tmp_path / "b.xlsx", {"S": {"A1": "100", "A2": "=1+1", "A3": 1}})
+
+    assert _compare(tmp_path, "a.xlsx", "b.xlsx")["changes"] == [
+        {
+            "change": "changed",
+            "where": {"sheet": "S", "cell": "A1"},
+            "before": "100",
+            "after": '"100"',
+        },
+        {
+            "change": "changed",
+            "where": {"sheet": "S", "cell": "A3"},
+            "before": "True",
+            "after": "1",
+        },
+    ]
+
+
 def _deck(path: Path, slides: list[list[str]]) -> None:
     deck = Presentation()
     for lines in slides:
@@ -197,6 +217,21 @@ def test_powerpoint_an_inserted_slide_is_one_change_and_an_edit_shows_its_lines(
             "before": "Total: 1.2M",
             "after": "Total: 1.5M",
         },
+    ]
+
+
+def test_a_slide_s_moved_or_repeated_line_still_shows(tmp_path: Path) -> None:
+    _deck(tmp_path / "a.pptx", [["Plan", "Approve budget", "Hire staff"], ["Go", "Yes"]])
+    _deck(tmp_path / "b.pptx", [["Plan", "Hire staff", "Approve budget"], ["Go", "Yes", "Yes"]])
+
+    assert _compare(tmp_path, "a.pptx", "b.pptx")["changes"] == [
+        {
+            "change": "changed",
+            "where": {"slide": 1},
+            "before": "Hire staff",
+            "after": "Hire staff",
+        },
+        {"change": "changed", "where": {"slide": 2}, "after": "Yes"},
     ]
 
 
