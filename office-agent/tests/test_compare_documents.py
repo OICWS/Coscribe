@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from docx import Document
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from pptx import Presentation
 from pptx.util import Inches
 
@@ -184,6 +184,16 @@ def test_a_number_that_became_text_is_a_change(tmp_path: Path) -> None:
             "after": "1",
         },
     ]
+
+
+def test_a_far_off_cell_fills_in_no_empty_ones(tmp_path: Path) -> None:
+    _book(tmp_path / "a.xlsx", {"S": {"A1": 1, "J100": 2}})
+    _book(tmp_path / "b.xlsx", {"S": {"A1": 1, "J100": 3}})
+    sheet = load_workbook(tmp_path / "a.xlsx")["S"]
+
+    assert list(_compare_documents._cells(sheet).values()) == [("n", 1), ("n", 2)]
+    assert len(sheet._cells) == 2
+    assert _compare(tmp_path, "a.xlsx", "b.xlsx")["changed"] == 1
 
 
 def _deck(path: Path, slides: list[list[str]]) -> None:

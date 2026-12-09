@@ -222,10 +222,11 @@ Cell = tuple[str, Any]
 
 
 def _cells(sheet: Any) -> dict[tuple[int, int, str], Cell]:
+    # The cells the file holds, not iter_rows(): that fills in every empty cell of the bounding
+    # rectangle, millions for a sheet with one far-off value.
     return {
         (cell.row, cell.column, cell.coordinate): (cell.data_type, cell.value)
-        for row in sheet.iter_rows()
-        for cell in row
+        for cell in list(sheet._cells.values())
         if cell.value is not None and str(cell.value) != ""
     }
 
