@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
 from dotenv import dotenv_values
+from langchain_core.messages import AIMessage, ToolMessage
 
 from coscribe.web.routes import threads as threads_routes
 
@@ -17,6 +18,9 @@ from ..test_web_routes import _flatten
 from .helpers import (
     FakeToolCallingChatModel,
     _client_lg,
+    _receive_until,
+    _settings,
+    _tool_call,
 )
 
 
@@ -163,3 +167,34 @@ def test_appearance_settings_refuse_values_the_app_does_not_know(
 
     assert "COSCRIBE_THEME" in body["rejected"]
     assert "COSCRIBE_THEME" not in dotenv_values(tmp_path / ".env")
+
+
+def test_push_notification_reaches_the_desktop_app_with_the_conversation_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = _tool_call("call_1", "PushNotification", {"message": "The deck is ready."})
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+    )
+    state_dir = _settings(tmp_path).state_dir
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "t_notify.title").write_text("Q3 deck", encoding="utf-8")
+        queue = client.portal.call(client.app.state.background_events.subscribe)
+        with client.websocket_connect("/ws/t_notify") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "user_message", "text": "make the deck"})
+            _receive_until(ws, "tasks_changed")
+        event = client.portal.call(queue.get_nowait)
+
+    assert event == {
+        "type": "background_run_completed",
+        "kind": "agent",
+        "status": "completed",
+        "title": "Q3 deck",
+        "thread_id": "t_notify",
+        "body": "The deck is ready.",
+    }
+    result = [m for m in fake_model.received[-1] if isinstance(m, ToolMessage)][-1]
+    assert '"sent": true' in str(result.content)

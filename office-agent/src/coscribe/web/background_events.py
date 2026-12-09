@@ -26,7 +26,9 @@ distributed system.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ..tools import ScheduledRun, ScheduledTrigger
@@ -36,7 +38,7 @@ from ..workflows import parse_workflow, walk
 
 @dataclass
 class BackgroundEvent:
-    kind: str  # "wake" | "scheduled_task"
+    kind: str  # "wake" | "scheduled_task" | "agent" (PushNotification)
     status: str  # "completed" | "failed" | "needs_approval"
     title: str  # human-readable label: wake's reason, or trigger's name
     thread_id: str
@@ -156,7 +158,31 @@ class BackgroundEventBus:
     def unsubscribe(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
         self._subscribers.discard(queue)
 
-    def publish(self, event: BackgroundEvent) -> None:
+    def publish(self, event: BackgroundEvent) -> int:
+        """Hands `event` to every subscriber; returns how many there were."""
         payload = event.to_dict()
         for queue in self._subscribers:
             queue.put_nowait(payload)
+        return len(self._subscribers)
+
+
+def agent_notifier(
+    bus: BackgroundEventBus, title_path: Callable[[str], Path]
+) -> Callable[[str, str], bool]:
+    """A session's PushNotification: the message as an event titled with the conversation's
+    name; true when a subscriber (the desktop app) was there to show it."""
+
+    def notify(thread_id: str, message: str) -> bool:
+        path = title_path(thread_id)
+        title = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+        # "completed" so the desktop's "Problems only" setting holds it back with finished runs.
+        event = BackgroundEvent(
+            kind="agent",
+            status="completed",
+            title=title or "Coscribe",
+            thread_id=thread_id,
+            body=message,
+        )
+        return bus.publish(event) > 0
+
+    return notify
