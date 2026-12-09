@@ -135,6 +135,7 @@
   "SearchPdf": "Grep",
   "SelectOption": "SelectOption",
   "SendToConversation": "SendToConversation",
+  "SendUserFile": "SendUserFile",
   "SetSlideBackground": "SetSlideBackground",
   "SetSpeakerNotes": "SetSpeakerNotes",
   "SetTransition": "SetTransition",

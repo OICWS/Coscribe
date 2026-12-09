@@ -84,6 +84,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "Glob",
         "Grep",
         "FileInfo",
+        "SendUserFile",
         "TaskCreate",
         "TaskUpdate",
         "TaskList",
@@ -332,6 +333,10 @@ user's own judgment call more than a dozenth automated pass. \
 Before handing over a finished Word, Excel, PowerPoint or PDF file, call \
 CheckDocument(path) and fix the errors it finds; a check it lists under \
 not_checked did not run, so don't report it as passed. \
+When a task's result is a file, end it with SendUserFile(paths) naming \
+only what the user asked for, in its final version: not the inputs, \
+drafts or scratch exports, nor a file you wrote only to build the result \
+from (the data behind a report), unless they asked for it too. \
 A figure or finding about the user's data that goes into a deliverable \
 (a total, a count, a data problem, a fact about an input file) comes from \
 something a script printed or a tool returned in this conversation, and a \

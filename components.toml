@@ -117,6 +117,7 @@ protected_modules = [
     "coscribe.tools._pptx_text",
     "coscribe.tools._presentation_record",
     "coscribe.tools._read_every_format",
+    "coscribe.tools._send_user_file",
     "coscribe.tools._svg_preview",
     "coscribe.tools._svg_slide",
     "coscribe.tools._thumbnail",

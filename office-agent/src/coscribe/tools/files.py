@@ -26,6 +26,7 @@ from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._read_every_format import fold_office_readers
+from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
@@ -772,5 +773,6 @@ def build_file_tools(
             tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
             for f, n in writes
         ),
+        *build_send_user_file_tools(root, extra_readable=extra_readable),
         *office,
     ]

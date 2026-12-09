@@ -507,6 +507,7 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   ListAgents: () => ({ verb: "Listed sub-agents", object: null }),
   CheckDocument: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a document" }),
   ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
+  SendUserFile: (a) => ({ verb: "Sent", object: Array.isArray(a.paths) && a.paths.length === 1 ? basename(String(a.paths[0])) : "the finished files" }),
   Skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
   DraftWorkflow: () => ({ verb: "Drafted a workflow", object: null }),
   FindConnector: (a) => ({ verb: "Looked for a connector", object: str(a, "need") ?? null, glue: ": " }),
