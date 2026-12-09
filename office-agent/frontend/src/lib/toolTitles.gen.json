@@ -26,6 +26,7 @@
   "CheckPresentation": "CheckDocument",
   "Click": "Click",
   "ClickAt": "ClickAt",
+  "CompareDocuments": "CompareDocuments",
   "ConvertFile": "ConvertFile",
   "Copy": "Copy",
   "CopyFile": "CopyFile",

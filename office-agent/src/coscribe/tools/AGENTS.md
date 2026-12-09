@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns the tool layer's shared entry point and the tools that fit no smaller component: files and
-folders (`files.py`), Grep's search of text, Word, Excel, PowerPoint and PDF files (`_office_search.py`), conversions (`convert.py`, `pdf_pages.py`), finding a LibreOffice (`libreoffice.py`), the page check of a laid-out document (`_page_check.py`), CheckDocument's check of a finished file (`_check_document.py`, built with ConvertFile), SendUserFile's handing over of a task's finished files (`_send_user_file.py`, built with the file tools), the connector config and
+folders (`files.py`), Grep's search of text, Word, Excel, PowerPoint and PDF files (`_office_search.py`), conversions (`convert.py`, `pdf_pages.py`), finding a LibreOffice (`libreoffice.py`), the page check of a laid-out document (`_page_check.py`), CheckDocument's check of a finished file (`_check_document.py`, built with ConvertFile), CompareDocuments' changes between two versions of a file (`_compare_documents.py`, built with ConvertFile too), SendUserFile's handing over of a task's finished files (`_send_user_file.py`, built with the file tools), the connector config and
 permissions (`mcp.py`, `connector_permissions.py`) and the skills and PowerPoint template
 catalogs (`skills.py`, `skill_catalog.py`, `plugin_sources.py`, `pptx_templates.py`). The rest is split by card:
 Word, Excel, PowerPoint and PDF in `office/<format>/`, scripts in `exec/`, the browser, search,
