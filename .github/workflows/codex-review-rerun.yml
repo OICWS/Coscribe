@@ -44,7 +44,10 @@ jobs:
             job=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
               --jq '[.jobs[] | select(.name == "independent-review")][0] | "\(.id) \(.status) \(.conclusion)"')
             read -r id status conclusion <<< "$job"
-            if [ "$status" = "completed" ]; then
+            # The jobs API can go on reporting a finished job as in_progress long after it set
+            # the job's conclusion, so a conclusion counts as finished too.
+            if [ "$status" = "completed" ] || [ "$conclusion" = "failure" ] || [ "$conclusion" = "success" ]; then
+              status=completed
               break
             fi
             sleep 15
