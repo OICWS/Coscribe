@@ -15,6 +15,8 @@ import { ScriptIsolationNote } from "./ScriptIsolationNote";
 import { ArgLines, CommandBox, CommandOutput, RawFold, ResultText } from "./ToolFields";
 import { CheckFindings } from "./CheckFindings";
 import { readCheckReport } from "./findingsReport";
+import { CompareChanges } from "./CompareChanges";
+import { readCompareReport } from "./compareReport";
 import { askedBecauseText } from "../../lib/askedBecause";
 import type { ApprovalScope } from "../../types/session";
 
@@ -191,6 +193,15 @@ function ToolDetail({
     return (
       <div className="flex flex-col">
         <CheckFindings report={report} />
+        <RawFold args={item.arguments} result={item.result} />
+      </div>
+    );
+  }
+  const comparison = item.toolName === "CompareDocuments" ? readCompareReport(item.result) : null;
+  if (comparison) {
+    return (
+      <div className="flex flex-col">
+        <CompareChanges report={comparison} />
         <RawFold args={item.arguments} result={item.result} />
       </div>
     );

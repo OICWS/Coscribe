@@ -1,0 +1,80 @@
+import type { FilePlace } from "../../lib/viewers";
+import { placeOf } from "./findingsReport";
+
+type ChangeKind = "added" | "removed" | "changed";
+
+interface DocumentChange {
+  change: ChangeKind;
+  where: Record<string, unknown>;
+  before?: string;
+  after?: string;
+}
+
+/** CompareDocuments' result: the two files, the counts and the listed changes. */
+export interface CompareReport {
+  before: string;
+  after: string;
+  added: number;
+  removed: number;
+  changed: number;
+  changes: DocumentChange[];
+  notListed: number;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0);
+
+function documentChange(value: unknown): DocumentChange | null {
+  const item = asRecord(value);
+  const where = asRecord(item?.where);
+  const kind = item?.change;
+  if (!item || !where || (kind !== "added" && kind !== "removed" && kind !== "changed")) return null;
+  return {
+    change: kind,
+    where,
+    before: typeof item.before === "string" && item.before ? item.before : undefined,
+    after: typeof item.after === "string" && item.after ? item.after : undefined,
+  };
+}
+
+/** The report in a CompareDocuments result, or null for a result of another shape (an error's text). */
+export function readCompareReport(result: unknown): CompareReport | null {
+  let body: Record<string, unknown> | null;
+  try {
+    body = typeof result === "string" ? asRecord(JSON.parse(result)) : asRecord(result);
+  } catch {
+    return null;
+  }
+  if (!body || typeof body.before !== "string" || typeof body.after !== "string" || !Array.isArray(body.changes)) return null;
+  return {
+    before: body.before,
+    after: body.after,
+    added: count(body.added),
+    removed: count(body.removed),
+    changed: count(body.changed),
+    changes: body.changes.map(documentChange).filter((item): item is DocumentChange => item !== null),
+    notListed: count(body.changes_not_listed),
+  };
+}
+
+/** Which file a change's place is in, and where in it: a removed item's place is in the earlier
+ * file, every other one in the later. Null where no viewer can open the place (a Word paragraph). */
+export function changePlace(report: CompareReport, item: DocumentChange): { path: string; place: FilePlace } | null {
+  const place = placeOf(item.where);
+  return place ? { path: item.change === "removed" ? report.before : report.after, place } : null;
+}
+
+/** A change's place in words: "Slide 3", "Data!B4", "Paragraph 2", "Table 1, row 3". */
+export function changeLabel(where: Record<string, unknown>): string {
+  const slide = count(where.slide);
+  if (slide) return `Slide ${slide}`;
+  if (typeof where.sheet === "string" && where.sheet) {
+    return typeof where.cell === "string" && where.cell ? `${where.sheet}!${where.cell}` : `Sheet ${where.sheet}`;
+  }
+  const table = count(where.table);
+  if (table) return count(where.row) ? `Table ${table}, row ${count(where.row)}` : `Table ${table}`;
+  const paragraph = count(where.paragraph);
+  return paragraph ? `Paragraph ${paragraph}` : "File";
+}
