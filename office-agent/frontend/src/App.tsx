@@ -369,14 +369,7 @@ function App() {
     for (const run of queued) run();
   }, [state.historyReceived]);
 
-  /** Dispatches the optimistic local bubble and sends the real
-   * user_message together, once it's actually safe to do so -- see
-   * historyReceived's docstring in reducer.ts for the race this closes.
-   * The underlying WS message would still eventually reach the server
-   * even without this (lib/ws.ts's own send() queues independently), but
-   * only this queue keeps the two in sync: without it, the local bubble
-   * shows immediately and then gets wiped the moment "history" (still
-   * reflecting pre-turn state) arrives a moment later. */
+  // History replaces the transcript, so the optimistic bubble must land after it.
   const runOrQueueSend = (run: () => void) => {
     if (state.historyReceived) run();
     else pendingLocalSendsRef.current.push(run);
@@ -636,6 +629,8 @@ function App() {
     if (!state.historyReceived || state.compaction?.status === "running") return false;
     const local = appCommand(payload.displayText, { saveworkflow: startWorkflowDraft, fork: onFork, clear: clearToNewChat, doctor: doctor.run });
     if (local) return local();
+    const socket = socketRef.current;
+    if (!socket?.canSend()) return false;
     if (payload.displayText.trim().toLowerCase() === "/stop") {
       // Reaches the running turn directly instead of queuing behind it (session.py's request_stop()).
       dispatch({ type: "local_user_message", text: payload.displayText, instant: true });
@@ -645,6 +640,7 @@ function App() {
     // A typed message leaves the card open and the turn waiting on it; dismissing it lets the message run.
     if (pendingQuestion) onAnswerQuestion(pendingQuestion.id, null);
     runOrQueueSend(() => {
+      socket.send({ type: "user_message", text: payload.outgoingText, images: payload.images, ...artifactStart.take(payload.displayText) });
       dispatch({
         type: "local_user_message",
         text: payload.displayText,
@@ -653,7 +649,6 @@ function App() {
         files: payload.files,
       });
       if (payload.outgoingText.trim().toLowerCase() === "/compact") dispatch({ type: "local_compact_started", startedAt: Date.now() });
-      socketRef.current?.send({ type: "user_message", text: payload.outgoingText, images: payload.images, ...artifactStart.take(payload.displayText) });
     });
   };
 
@@ -819,7 +814,7 @@ function App() {
         )
       }
       onSend={onSend} card={doctor.card}
-      onSteer={onSteer}
+      onSteer={(note) => state.historyReceived && socketRef.current?.canSend() ? onSteer(note) : false}
       onStop={onStop} stopping={stopping}
       onLocalError={onLocalError}
       externalImage={pendingBrowserCapture}

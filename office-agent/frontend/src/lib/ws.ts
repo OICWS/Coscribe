@@ -16,6 +16,7 @@ export function resolveThreadId(): string {
 export type ConnectionStatus = "connecting" | "open" | "reconnecting";
 
 export interface AgentSocket {
+  canSend: () => boolean;
   send: (message: WsClientMessage) => void;
   close: () => void;
 }
@@ -107,8 +108,10 @@ export function connect(
   onStatusChange?.("connecting");
   openSocket();
 
+  const canSend = () => !deliberatelyClosed && readyToSend && socket?.readyState === WebSocket.OPEN;
+
   const send = (message: WsClientMessage) => {
-    if (readyToSend && socket?.readyState === WebSocket.OPEN) {
+    if (socket && canSend()) {
       socket.send(JSON.stringify(message));
     } else {
       pendingBeforeReady.push(message);
@@ -121,5 +124,5 @@ export function connect(
     socket?.close();
   };
 
-  return { send, close };
+  return { canSend, send, close };
 }
