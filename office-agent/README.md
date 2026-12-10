@@ -147,7 +147,8 @@ task's run follows the task's own approval setting instead.
   large task (many steps, many files, hard to undo). While a plan waits, the
   person can edit its task list in the Plan panel (untick, reword, reorder,
   add steps); on approval that list replaces the model's, and the result gives
-  it back.
+  it back. The model can also turn Plan mode on itself before a large task
+  (`EnterPlanMode`); the person turns it off from the mode pill.
 - `/auto` -- Auto: a reviewer model (`runtime_lg/auto_review.py`, the
   side-job model `COSCRIBE_SIDE_MODEL` in `.env`, else the conversation's own model) decides each gated call in the user's place. It
   allows ordinary work in the conversation's folders and blocks what's hard
@@ -580,7 +581,9 @@ failed.
 **Notifications** (desktop app): when a task run finishes -- "Completed
 · 448 rows · saved to exports/...", "Failed -- <step>: <error>", or
 waiting for the user -- set to All, Problems only or Off in Settings >
-General. Clicking one opens the run, or the conversation looking into it.
+General. Clicking one opens the run, or the conversation looking into it. In a conversation,
+the model sends one with `PushNotification` when a long task finished or needs the person; it
+counts as a finished run for "Problems only", and a click opens the conversation.
 
 **Connector tools in steps.** A tool step can call a connected
 connector's (MCP) tools, not only built-in ones -- the Office 365
@@ -612,7 +615,14 @@ where to read more.
   `Edit`, `MultiEdit`, `MoveFile`, `CopyFile`, `DeleteFile` (`WRITE_LOCAL`, a delete
   goes to the recycle bin) work inside the conversation's folders (Settings › Workspaces; a
   conversation can be given more, read-only or read-write). `Read` and `Grep` also read and search
-  Word, Excel, PowerPoint and PDF files. Card: `src/coscribe/tools/AGENTS.md`.
+  Word, Excel, PowerPoint and PDF files, and `Edit` and `MultiEdit` change the text inside a Word
+  file's paragraphs in place, keeping its formatting. Card: `src/coscribe/tools/AGENTS.md`.
+- **Checking and handing over.** `CheckDocument` checks a finished Word, Excel, PowerPoint or PDF
+  file and reports findings by page, slide, cell or part, and each check it could not run;
+  `CompareDocuments` lists what changed between two versions of a Word, Excel or PowerPoint file
+  (text and values, not formatting). In the chat, a finding, or a changed slide or cell, opens
+  the file's preview at its place. `SendUserFile` names a task's finished files, and the reply
+  ends with them as its result.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel
   beside the conversation and is listed on the Artifacts page, where it can be renamed, copied,
   pinned and deleted.
@@ -654,7 +664,8 @@ where to read more.
 Python venv and an npm directory of their own (Settings › Capabilities installs packages and
 chooses the Python; a missing package can also be installed from a card in the chat, decision
 0057); `RunCommandInBackground` runs a command line. All are `EXEC` and approved
-under the permission mode.
+under the permission mode. `Monitor` passes the lines a background task prints (those matching a
+pattern) to the conversation as they come, and `TaskStop` stops one.
 
 - On Windows, where the machine passed the self-test, scripts run in an AppContainer that reaches
   only the conversation's folders (read-write folders without delete), coscribe's own scratch
@@ -1044,6 +1055,9 @@ The Coordinator can hand a self-contained task to a sub-agent
   correct; whether a genuinely vision-capable Claude model gives
   `ReviewWork` useful judgment on a real screenshot is still unconfirmed,
   for lack of a real Anthropic API key to test against.
+  The reviewer answers with a summary and findings in `CheckDocument`'s shape
+  (`runtime_lg/review_report.py`), so the chat lists them and a finding's place opens the file
+  there; a reply in another shape comes back as its text.
 
 `ARCHITECTURE.md` describes "Specialist agents" as domain-divided experts
 with tool sets decided by configured MCP/Skills -- in practice that's not a
@@ -1122,7 +1136,9 @@ something Coscribe invented. A remote server is an entry with a
 When a request needs a service no connector reaches yet, the assistant can offer one from the
 catalog on a card in the chat. **Connect** (or **Sign in again**) opens that connector's page
 below; once it is connected, the conversation carries on by itself. **Not now** keeps it from
-offering that connector again in the conversation.
+offering that connector again in the conversation. A connector still connecting when a
+conversation starts can be waited for with `WaitForMcpServers`; its tools come in the next turn,
+since a turn's tool list is fixed.
 
 **Settings → Connectors** lists the catalog and your own connectors
 (Type Local or Web, "Custom" for ones you added; Status a check when
@@ -1577,8 +1593,8 @@ Two things only matter for the desktop build, not the browser one:
   shell sets each as an explicit `COSCRIBE_*` env var pointed at a
   real per-user directory instead
   (`~/Library/Application Support/coscribe` on macOS,
-  `%APPDATA%\coscribe` on Windows). `.env` loading
-  (`cli.py`'s `_dotenv_path`) falls back to the same directory whenever no
+  `%APPDATA%\coscribe` on Windows; `COSCRIBE_APP_DATA_DIR` overrides it). `.env` loading
+  (`runtime/dotenv_file.py`'s `dotenv_path`) falls back to the same directory whenever no
   `./.env` already exists in cwd, so the Settings panel's "paste your API
   key" flow works identically in both modes.
 
