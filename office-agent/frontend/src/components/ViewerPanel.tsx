@@ -45,11 +45,11 @@ export function ViewerPanel({
   /** The conversation's log: the slide pages written so far show until the deck is built from them. */
   items?: Parameters<typeof draftPages>[0];
 }) {
-  const { controls } = useDockPanel();
+  const { controls, headerProps } = useDockPanel();
   if (isDocx(path)) {
     return <Suspense fallback={null}>
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-sm">
+        <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 text-sm" {...headerProps}>
           <span className="min-w-0 flex-1 truncate" title={path}>{baseName(path)}</span>
           {controls}
         </div>
@@ -59,7 +59,7 @@ export function ViewerPanel({
   }
   if (isXlsx(path)) {
     return <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2 text-sm">
+      <div className="flex h-12 min-w-0 shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 text-sm" {...headerProps}>
         <span className="min-w-0 flex-1 truncate" title={path}>{baseName(path)}</span>
         <a className="shrink-0 text-[var(--muted)] hover:underline" href={threadFileDownloadUrl(threadId, path)}
           onClick={(event) => {

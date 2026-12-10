@@ -57,6 +57,7 @@ it.each(["xlsx", "docx"])("gives the %s viewer the same expand and close control
     const path = `office.${extension}`;
     await show(path);
     const header = container.querySelector(`[title="${path}"]`)!.parentElement!;
+    expect(header.hasAttribute("data-dock-header")).toBe(true);
     const expandButton = button(expand!, header);
     const closeButton = button(close!, header);
     expect(expandButton).not.toBeNull();
