@@ -429,6 +429,7 @@ describe("summarizeItem for the file tools", () => {
   it("quotes a desktop notification's message", () => {
     expect(summarizeItem(tool("PushNotification", { arguments: { message: "The deck is ready." } }))).toBe("Sent a notification: The deck is ready.");
     expect(summarizeItem(tool("CheckAgent"))).toBe("Checked on a sub-agent");
+    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watching the output of task ab12");
   });
 
   it("keeps the PowerPoint tools' own wording under their new ids", () => {

@@ -56,6 +56,7 @@ from .connector_offer import ConnectorDirectory as ConnectorDirectory
 from .connector_offer import build_connector_offer_tools
 from .context_usage import build_context_breakdown
 from .folder_brief import FolderBriefKeeper
+from .monitor import build_monitor_tools
 from .page_tools import build_page_tools
 from .provenance import CARRIERS
 from .push_notification import Send, build_push_notification_tools
@@ -96,6 +97,8 @@ class AssemblyHost(Protocol):
     notify: Send | None
 
     def is_workflow_run(self) -> bool: ...
+
+    def tell(self, key: str, text: str) -> bool: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -252,6 +255,9 @@ class AgentAssembly:
             *code_tools,
             *offer_tools,
             self.connector_files.tool(),
+            *build_monitor_tools(
+                self._host.settings.state_dir, self._host.thread_id, self._host.tell
+            ),
             *(
                 build_push_notification_tools(self._host.notify, self._host.thread_id)
                 if self._host.notify is not None
