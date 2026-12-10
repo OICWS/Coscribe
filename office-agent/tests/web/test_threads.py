@@ -509,7 +509,10 @@ def test_browse_dirs_lists_subdirectories_only_lg(
     body = response.json()
     resolved = tmp_path.resolve()
     assert body["path"] == str(resolved)
-    assert body["directories"] == [
+    # conftest points the app-data folder into tmp_path; whether a run writes it depends on
+    # whether the working directory holds a `.env`, so it is left out.
+    listed = [d for d in body["directories"] if d["name"] != "app-data"]
+    assert listed == [
         {"name": "Documents", "path": str(resolved / "Documents")},
         {"name": "Downloads", "path": str(resolved / "Downloads")},
         # create_app_lg() auto-creates settings.skills_dir at startup --
