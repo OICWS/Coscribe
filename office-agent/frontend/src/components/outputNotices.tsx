@@ -129,13 +129,10 @@ export function useOutputNotices(
 
   const open = (file: ActivityFile) => { if (!on.view(file.path)) void openThreadFile(threadId, file.path, false); };
   const copy = (file: ActivityFile) => {
-    copyImage(imageSrc(threadId, file)).then(
-      () => {
-        setCopied(file.path);
-        window.setTimeout(() => setCopied((path) => (path === file.path ? null : path)), 1500);
-      },
-      () => undefined,
-    );
+    copyImage(imageSrc(threadId, file)).then(() => {
+      setCopied(file.path);
+      window.setTimeout(() => setCopied((path) => (path === file.path ? null : path)), 1500);
+    }, () => undefined);
   };
 
   const notices: Notice[] = [];
@@ -143,7 +140,7 @@ export function useOutputNotices(
     .map((output): MadeOutput | null => {
       if (output.kind !== "images") return closed.has(closeKey(threadId, output.file)) ? null : output;
       const files = output.files.filter((file) => !closed.has(closeKey(threadId, file)));
-      return files.length ? { kind: "images", files } : null;
+      return files.length ? { ...output, files } : null;
     })
     .filter((output): output is MadeOutput => output !== null);
 
