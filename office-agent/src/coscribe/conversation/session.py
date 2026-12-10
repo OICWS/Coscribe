@@ -381,8 +381,8 @@ class ChatSessionLG(PermissionModes):
     def schedule_inbox_delivery(self) -> None:
         self._subagents.schedule_inbox_delivery()
 
-    def tell(self, key: str, text: str) -> None:
-        self._subagents.tell(key, text)
+    def tell(self, key: str, text: str) -> bool:
+        return self._subagents.tell(key, text)
 
     def _stop_waited_on_subagents(self) -> None:
         self._subagents._stop_waited_on_subagents()
