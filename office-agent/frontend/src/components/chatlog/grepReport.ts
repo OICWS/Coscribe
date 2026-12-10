@@ -69,6 +69,10 @@ export function matchLabel(where: Record<string, unknown>): string {
   return typeof where.line === "number" ? `Line ${where.line}` : "Match";
 }
 
-/** Where a click on a match opens its file: at the slide, page or cell; a Word paragraph or a
- * line opens the file at its start, since no viewer goes to one. */
-export const matchPlace = (where: Record<string, unknown>): FilePlace | undefined => placeOf(where) ?? undefined;
+/** Where a click on a match opens its file: at the slide, page or cell; at a Word paragraph's or
+ * table's text, which the preview finds; a line opens the file at its start. */
+export function matchPlace(where: Record<string, unknown>, text: string): FilePlace | undefined {
+  const place = placeOf(where);
+  if (place) return place;
+  return (typeof where.paragraph === "number" || typeof where.table === "number") && text.trim() ? { text } : undefined;
+}

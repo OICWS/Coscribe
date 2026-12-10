@@ -65,16 +65,23 @@ function offered(file: ActivityFile, path: string, docs: ReadonlySet<string>, se
 }
 
 /** The made files the notices offer, newest first, led by the ones sent as results (`sent`, from
- * `sentPaths`). A Markdown file counts as a document only once the server said it is a Doc
+ * `sentPaths`; one sent untouched is found in the `references`). A Markdown file counts as a document only once the server said it is a Doc
  * (`docs`); a design's pages are the one design they belong to; the pictures not sent are one
  * notice, so a reply that saves ten charts doesn't push everything else away. */
-export function madeOutputs(outputs: ActivityFile[], docs: ReadonlySet<string>, sent: readonly string[] = []): MadeOutput[] {
+export function madeOutputs(
+  outputs: ActivityFile[],
+  docs: ReadonlySet<string>,
+  sent: readonly string[] = [],
+  references: ActivityFile[] = [],
+): MadeOutput[] {
+  const isSent = (file: ActivityFile) => sent.includes(file.path) || (!!file.absolute_path && sent.includes(file.absolute_path));
   const made: MadeOutput[] = [];
   const results: { at: number; output: MadeOutput }[] = [];
   const seen = new Set<string>();
   const images: ActivityFile[] = [];
   let imagesAt = -1;
-  for (const file of outputs) {
+  // A file sent as it was is among what it read, not what it made.
+  for (const file of [...outputs, ...references.filter(isSent)]) {
     if (!file.exists || file.presentation_source) continue;
     const path = canvasOfPage(file.path) ?? file.path;
     if (seen.has(path)) continue;

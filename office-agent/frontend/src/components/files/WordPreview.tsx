@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
-import { openThreadFile } from "../lib/rest";
-import type { FilePlace } from "../lib/viewers";
+import { openThreadFile } from "../../lib/rest";
+import type { FilePlace } from "../../lib/viewers";
+import { findOnPage, needles, type PageRun } from "./wordFind";
 import { useWordPreview } from "./useWordPreview";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -84,6 +85,55 @@ function WordPage({ pdf, number, zoom, fitWidth }: { pdf: PDFDocumentProxy; numb
   );
 }
 
+async function pageRuns(pdf: PDFDocumentProxy, number: number): Promise<{ runs: PageRun[]; shape: number }> {
+  const page = await pdf.getPage(number);
+  const { width, height } = page.getViewport({ scale: 1 });
+  const content = await page.getTextContent();
+  const runs = content.items.flatMap((item) => ("str" in item ? [{ text: item.str, top: 1 - item.transform[5] / height }] : []));
+  return { runs, shape: height / width };
+}
+
+/** The first page holding `text`, how far down it the text starts (a share of its height), and
+ * the page's height to its width: a page not drawn yet stands in at A4's. */
+async function findText(pdf: PDFDocumentProxy, text: string): Promise<{ page: number; top: number; shape: number } | null> {
+  const pages: { runs: PageRun[]; shape: number }[] = [];
+  for (const needle of needles(text)) {
+    for (let number = 1; number <= pdf.numPages; number += 1) {
+      pages[number] ??= await pageRuns(pdf, number);
+      const top = findOnPage(pages[number].runs, needle);
+      if (top !== null) return { page: number, top, shape: pages[number].shape };
+    }
+  }
+  return null;
+}
+
+/** Scrolls to the place asked for, once per place: a preview laid out again after an edit keeps
+ * where the reader is. A place given as text (a Word match) is found in the rendered pages, since
+ * a paragraph's number says nothing about the page it lands on. */
+function useOpenAt(pdf: PDFDocumentProxy | undefined, scroll: RefObject<HTMLDivElement | null>, at: FilePlace | undefined, setActive: (page: number) => void) {
+  const asked = at?.page || at?.text ? `${at.page ?? 0}:${at.asked ?? 0}` : "";
+  const text = at?.text;
+  const opened = useRef("");
+  useLayoutEffect(() => {
+    const root = scroll.current;
+    if (!pdf || !root || !asked || opened.current === asked) return;
+    opened.current = asked;
+    let live = true;
+    const go = (wanted: number, top = 0, shape = 0) => {
+      const number = Math.min(wanted, pdf.numPages);
+      const page = root.querySelector<HTMLElement>(`[data-word-page="${number}"]`);
+      if (!live || !page) return;
+      const above = top ? 48 : 0;
+      root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top + top * page.offsetWidth * shape - above;
+      setActive(number);
+    };
+    const wanted = Number(asked.split(":")[0]);
+    if (wanted) go(wanted);
+    else if (text) void findText(pdf, text).then((found) => found && go(found.page, found.top, found.shape)).catch(() => undefined);
+    return () => { live = false; };
+  }, [pdf, asked, text, scroll, setActive]);
+}
+
 export default function WordPreview({ threadId, path, at }: { threadId: string; path: string; at?: FilePlace }) {
   const [zoom, setZoom] = useState("fit");
   const [active, setActive] = useState(1);
@@ -120,18 +170,7 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
     setActive(number);
   }, [pdf]);
 
-  // Once per place asked for: a preview laid out again after an edit keeps where the reader is.
-  const asked = at?.page ? `${at.page}:${at.asked ?? 0}` : "";
-  const opened = useRef("");
-  useLayoutEffect(() => {
-    const root = scroll.current;
-    if (!pdf || !root || !asked || opened.current === asked) return;
-    opened.current = asked;
-    const number = Math.min(Number(asked.split(":")[0]), pdf.numPages);
-    const page = root.querySelector<HTMLElement>(`[data-word-page="${number}"]`);
-    if (page) root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top;
-    setActive(number);
-  }, [pdf, asked]);
+  useOpenAt(pdf, scroll, at, setActive);
 
   const pageAtTop = () => {
     const root = scroll.current;

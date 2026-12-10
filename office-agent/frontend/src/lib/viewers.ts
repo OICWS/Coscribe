@@ -20,6 +20,9 @@ export interface FilePlace {
   slide?: number;
   sheet?: string;
   cell?: string;
+  /** Text to find in the rendered document: where a Word match is, since its paragraph number
+   * says nothing about its page. */
+  text?: string;
   /** When it was asked for: a panel opens a place once per value, so a second click on the same
    * place, or the copy a detached window receives, opens it again only when this changes. */
   asked?: number;

@@ -262,6 +262,10 @@ def summarize_activity(
                 touches.append((path, "write", inherited))
             else:
                 touches.append((path, "edit", inherited))
+        if name == "SendUserFile":
+            # A file sent as it was, untouched, is still the result the notices lead with.
+            sent = args.get("paths")
+            touches.extend((p, "read", inherited) for p in sent or () if isinstance(p, str) and p)
         touches.extend(
             (a, "read", inherited)
             for k in _INPUT_PATH_ARGS

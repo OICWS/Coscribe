@@ -230,6 +230,37 @@ def test_thread_activity_marks_files_created_edited_and_read_lg(
     assert [(r["path"], r["action"]) for r in activity["references"]] == [("notes.txt", "read")]
 
 
+def test_a_file_sent_untouched_is_among_the_references_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "signed.pdf").write_bytes(b"%PDF-1.4")
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("c1", "Write", {"path": "new.md", "content": "# N"})],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call(
+                        "c2", "SendUserFile", {"paths": ["signed.pdf", "new.md", "gone.pdf"]}
+                    )
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(client, "t_activity_sent", "send it")
+        activity = client.get("/api/threads/t_activity_sent/activity").json()
+
+    assert [(o["path"], o["action"]) for o in activity["outputs"]] == [("new.md", "created")]
+    assert [(r["path"], r["action"]) for r in activity["references"]] == [("signed.pdf", "read")]
+
+
 def test_thread_activity_leaves_scratch_folders_out_of_the_outputs_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
