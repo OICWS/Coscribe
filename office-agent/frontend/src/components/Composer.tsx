@@ -486,6 +486,11 @@ export function Composer({
       className="@container mx-auto w-full max-w-[880px] px-4 pb-4"
     >
       <div data-tour="composer"
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget || !textareaRef.current) return;
+          e.preventDefault(); textareaRef.current.focus();
+          textareaRef.current.setSelectionRange(textareaRef.current.value.length, textareaRef.current.value.length);
+        }}
         className={`relative rounded-2xl p-3 shadow-sm transition-colors ${
           turnInFlight
             ? // Running-turn indicator: a rose->sage wave sweeping around
