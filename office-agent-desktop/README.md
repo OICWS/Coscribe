@@ -172,6 +172,11 @@ changes (frontend or backend) and you want this shell to pick it up --
 Electron main process. Re-run it on each target platform separately --
 PyInstaller does not cross-compile.
 
+To run a copy beside an installed Coscribe without touching its data, start it with
+`COSCRIBE_APP_DATA_DIR` set to a folder of its own. Everything follows it: the server's `.env`,
+workspace and state, the keychain entries (filed under `coscribe@<folder>`), and Electron's own
+data in `<folder>/electron`, which also gives the copy its own single-instance lock.
+
 **Always run it after pulling, even if you think nothing frontend-
 facing changed** -- a real, costly live bug came from assuming a prior
 build's frontend output was still valid because "this session's own

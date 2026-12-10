@@ -20,7 +20,12 @@ def app_data_dir() -> Path:
     running the PyInstaller-packaged binary directly). Same convention
     most desktop apps use: `%APPDATA%\\Coscribe` on Windows,
     `~/Library/Application Support/coscribe` on macOS,
-    `~/.config/coscribe` elsewhere."""
+    `~/.config/coscribe` elsewhere. `COSCRIBE_APP_DATA_DIR` overrides all three, as it does in the
+    desktop shell's `appDataDir()`: without it here, a copy started on its own data would still
+    read and write the installed copy's `.env`."""
+    override = os.environ.get("COSCRIBE_APP_DATA_DIR")
+    if override:
+        return Path(override)
     if sys.platform == "win32":
         base = os.environ.get("APPDATA")
         return Path(base) / "Coscribe" if base else Path.home() / "coscribe"

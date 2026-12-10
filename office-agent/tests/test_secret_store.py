@@ -22,6 +22,7 @@ from coscribe.runtime import (
     secrets,
 )
 from coscribe.runtime import secret_store as store_module
+from coscribe.runtime.secrets import service_name
 from tests.environment_helpers import in_environment
 
 
@@ -62,7 +63,7 @@ def test_a_value_goes_to_the_keychain_and_never_to_a_file(
 
     assert saved["name"] == "STRIPE_KEY" and saved["hosts"] == ["api.stripe.com"]
     assert "value" not in saved
-    assert keychain.store == {("coscribe", "secret:STRIPE_KEY"): "sk-live-123"}
+    assert keychain.store == {(service_name(), "secret:STRIPE_KEY"): "sk-live-123"}
     assert "sk-live-123" not in (tmp_path / "secrets.json").read_text()
     assert "sk-live-123" not in json.dumps(store.entries())
     assert store.resolve("STRIPE_KEY") == "sk-live-123"
@@ -189,7 +190,7 @@ def test_deleting_a_secret_removes_its_keychain_entry_and_every_environments_use
     assert store.delete("A") is True
 
     assert store.names() == {"B"}
-    assert ("coscribe", "secret:A") not in keychain.store
+    assert (service_name(), "secret:A") not in keychain.store
     assert environments.get("s1")["secrets"] == ["B"]
     assert environments.get("s2") == {"variables": {"X": "1"}, "secrets": []}
     assert store.delete("A") is False
@@ -261,7 +262,7 @@ def test_a_value_of_the_longest_allowed_length_is_kept(
 ) -> None:
     SecretStore(tmp_path).save("K", "v" * 16384, ["a.com"])
 
-    assert keychain.store[("coscribe", "secret:K")] == "v" * 16384
+    assert keychain.store[(service_name(), "secret:K")] == "v" * 16384
 
 
 def test_what_save_says_when_the_keychain_cannot_keep_it(
@@ -513,7 +514,7 @@ def test_the_redaction_forms_are_cached_until_the_file_changes(
 
     # A second secret written behind the store's back: only the file's own stamp tells.
     # The size differs too, and the mtime is moved on explicitly so a coarse clock cannot hide it.
-    keychain.store[("coscribe", "secret:J")] = "value-two-2"
+    keychain.store[(service_name(), "secret:J")] = "value-two-2"
     secrets_file = tmp_path / "secrets.json"
     before = secrets_file.stat().st_mtime_ns
     secrets_file.write_text(

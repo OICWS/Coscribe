@@ -21,6 +21,7 @@ from langchain_core.messages import (
     AIMessage,
 )
 
+from coscribe.runtime.secrets import service_name
 from coscribe.runtime_lg import mcp as lg_mcp
 from coscribe.tools import name_of
 from coscribe.web import app as web_app
@@ -317,14 +318,14 @@ def test_post_mcp_server_stores_headers_via_keyring_when_available(
             "Authorization": {"keyring_ref": "mcp:remote-secret:headers:Authorization"}
         }
         assert (
-            fake_keyring.store[("coscribe", "mcp:remote-secret:headers:Authorization")]
+            fake_keyring.store[(service_name(), "mcp:remote-secret:headers:Authorization")]
             == "Bearer real-secret"
         )
         assert "real-secret" not in json.dumps(raw)
 
         client.delete("/api/mcp/servers/remote-secret")
 
-    assert ("coscribe", "mcp:remote-secret:headers:Authorization") not in fake_keyring.store
+    assert (service_name(), "mcp:remote-secret:headers:Authorization") not in fake_keyring.store
 
 
 def test_post_mcp_server_rejects_a_server_url_without_https(
@@ -732,7 +733,7 @@ def test_post_mcp_server_stores_env_via_keyring_when_available(
             "GITHUB_TOKEN": {"keyring_ref": "mcp:github-local:env:GITHUB_TOKEN"}
         }
         assert (
-            fake_keyring.store[("coscribe", "mcp:github-local:env:GITHUB_TOKEN")]
+            fake_keyring.store[(service_name(), "mcp:github-local:env:GITHUB_TOKEN")]
             == "ghp_real_token"
         )
 
@@ -741,7 +742,7 @@ def test_post_mcp_server_stores_env_via_keyring_when_available(
 
         client.delete("/api/mcp/servers/github-local")
 
-    assert ("coscribe", "mcp:github-local:env:GITHUB_TOKEN") not in fake_keyring.store
+    assert (service_name(), "mcp:github-local:env:GITHUB_TOKEN") not in fake_keyring.store
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")

@@ -19,6 +19,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 from coscribe.runtime import SecretError, SecretStore, redactor, secrets
+from coscribe.runtime.secrets import service_name
 from coscribe.runtime_lg.agent import _RedactToolResultsMiddleware
 from coscribe.tools.web import http_request as http_module
 from coscribe.tools.web.http_request import build_http_tools
@@ -322,7 +323,7 @@ def test_a_secret_saved_before_the_minimum_length_is_not_sent(
     tmp_path: Path, server: _Server, keychain: _FakeKeyring
 ) -> None:
     tools = _tools(tmp_path)
-    keychain.store[("coscribe", "secret:API_KEY")] = "short"
+    keychain.store[(service_name(), "secret:API_KEY")] = "short"
 
     with pytest.raises(SecretError, match="shorter than 8"):
         tools["HttpRequest"](
