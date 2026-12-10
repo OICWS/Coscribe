@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import { PANEL_TITLES } from "../lib/dockLayout";
+
+vi.mock("./SpreadsheetPreview", () => ({ default: () => null }));
+vi.mock("./files", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./files")>(),
+  loadWordPreview: async () => ({ default: () => null }),
+}));
+
+window.matchMedia ??= (query) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener() {},
+  removeListener() {},
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent: () => true,
+});
+
+const { PanelDock } = await import("./dock");
+const { ViewerPanel } = await import("./ViewerPanel");
+
+it.each(["xlsx", "docx"])("gives the %s viewer the same expand and close controls as Slides", async (extension) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    disconnect() {}
+  });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onClose = vi.fn();
+  const show = (path: string) => act(async () => root.render(
+    <PanelDock key={path} visible={["viewer"]} titles={PANEL_TITLES} leftInset={0}
+      chat={<span data-testid="chat" />} onClose={onClose}
+      render={() => <ViewerPanel path={path} threadId="chat" refreshKey="0" />}
+    />,
+  ));
+  const button = (label: string, from: ParentNode = container) =>
+    from.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  try {
+    await show("slides.pptx");
+    const expand = button("Expand Viewer")?.getAttribute("aria-label");
+    const close = button("Close Viewer")?.getAttribute("aria-label");
+    expect(expand).toBe("Expand Viewer");
+    expect(close).toBe("Close Viewer");
+
+    const path = `office.${extension}`;
+    await show(path);
+    const header = container.querySelector(`[title="${path}"]`)!.parentElement!;
+    const expandButton = button(expand!, header);
+    const closeButton = button(close!, header);
+    expect(expandButton).not.toBeNull();
+    expect(closeButton).not.toBeNull();
+
+    act(() => expandButton!.click());
+    expect(button("Restore Viewer", header)).not.toBeNull();
+    expect(container.querySelector('[data-testid="chat"]')?.parentElement?.hidden).toBe(true);
+
+    act(() => closeButton!.click());
+    expect(onClose).toHaveBeenCalledExactlyOnceWith("viewer");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.removeItem("coscribe.panelLayout");
+  }
+});

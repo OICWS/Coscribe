@@ -8,6 +8,7 @@ import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/
 import { baseName } from "../lib/fileMentions";
 import { openThreadFile, threadFileDownloadUrl } from "../lib/rest";
 import { DesignPanel } from "./DesignPanel";
+import { useDockPanel } from "./dock";
 import { SlidesPanel } from "./slides";
 
 // The editor and the canvas load when a document or a canvas is first opened, not with the app.
@@ -44,17 +45,21 @@ export function ViewerPanel({
   /** The conversation's log: the slide pages written so far show until the deck is built from them. */
   items?: Parameters<typeof draftPages>[0];
 }) {
+  const { controls } = useDockPanel();
   if (isDocx(path)) {
     return <Suspense fallback={null}>
       <div className="flex h-full min-h-0 flex-col">
-        <div className="truncate border-b border-[var(--border)] px-3 py-2 text-sm" title={path}>{baseName(path)}</div>
+        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 truncate" title={path}>{baseName(path)}</span>
+          {controls}
+        </div>
         <div className="min-h-0 flex-1"><WordPreview key={path} threadId={threadId} path={path} at={at} /></div>
       </div>
     </Suspense>;
   }
   if (isXlsx(path)) {
     return <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex min-w-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2 text-sm">
+      <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2 text-sm">
         <span className="min-w-0 flex-1 truncate" title={path}>{baseName(path)}</span>
         <a className="shrink-0 text-[var(--muted)] hover:underline" href={threadFileDownloadUrl(threadId, path)}
           onClick={(event) => {
@@ -62,6 +67,7 @@ export function ViewerPanel({
             const download = () => { window.location.href = threadFileDownloadUrl(threadId, path); };
             void openThreadFile(threadId, path, false).then((error) => { if (error) download(); }, download);
           }}>Open in Excel</a>
+        {controls}
       </div>
       <div className="min-h-0 flex-1">
         <Suspense fallback={null}>
