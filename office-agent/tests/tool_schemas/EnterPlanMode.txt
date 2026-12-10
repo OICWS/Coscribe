@@ -1,0 +1,6 @@
+EnterPlanMode
+found through ToolSearch
+READ | tasks
+parameters: -
+parameter schema: 36 chars, sha256 9e2fcd061b
+description: 279 chars, sha256 5fa24dfd0d

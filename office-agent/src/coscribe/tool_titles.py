@@ -167,6 +167,7 @@ TOOL_TITLES: dict[str, str] = {
     # Conversation and planning
     "AskUserQuestion": "AskUserQuestion",
     "AnswerQuestion": "AnswerQuestion",
+    "EnterPlanMode": "EnterPlanMode",
     "ExitPlanMode": "ExitPlanMode",
     "TaskCreate": "TaskCreate",
     "TaskUpdate": "TaskUpdate",

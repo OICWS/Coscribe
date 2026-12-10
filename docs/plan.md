@@ -193,8 +193,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   table row, cell or slide, and the chat lists them, a slide or cell opening that file's preview
   there (#1302). PushNotification shows a desktop notification that opens the conversation, when
   a long task finished or needs the person (#1306). Monitor sends the matching lines a running
-  background task prints as they come (#1308). Next for #1207: TaskGet, EnterPlanMode,
-  WaitForMcpServers; for the rest of #1197, the notices above the message box led
+  background task prints as they come (#1308). EnterPlanMode lets the model turn plan mode on
+  before a large task. Next for #1207: WaitForMcpServers (TaskGet skipped); for the rest of #1197, the notices above the message box led
   by the sent files and opening a search match at its location.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
   exports.
