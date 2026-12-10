@@ -3,3 +3,5 @@
 
 export { FilesPanel } from "./FilesPanel";
 export { FileIcon, FileSheetIcon } from "./fileIcons";
+// A loader, not the component, so pdf.js stays out of the bundle until a Word file is shown.
+export const loadWordPreview = () => import("./WordPreview");

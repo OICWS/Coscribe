@@ -81,8 +81,8 @@ const NONE: ActivityFile[] = [];
 
 /** What the conversation made, fetched again a moment after each finished call, with when it was
  * fetched to say how long ago each file changed. */
-function useOutputs(threadId: string, refreshKey: string, turnInFlight: boolean): { outputs: ActivityFile[]; at: Date } {
-  const [fetched, setFetched] = useState({ threadId: "", outputs: NONE, at: new Date(0) });
+function useOutputs(threadId: string, refreshKey: string, turnInFlight: boolean): { outputs: ActivityFile[]; references: ActivityFile[]; at: Date } {
+  const [fetched, setFetched] = useState({ threadId: "", outputs: NONE, references: NONE, at: new Date(0) });
   const request = useRef(0);
   useEffect(() => {
     const mine = ++request.current;
@@ -96,6 +96,7 @@ function useOutputs(threadId: string, refreshKey: string, turnInFlight: boolean)
             return !turnInFlight || !/\.svg$/i.test(file.path) || (previous.threadId === threadId
               && previous.outputs.some((old) => old.path === file.path && old.modified_at === file.modified_at));
           }),
+          references: activity.references.filter((file) => activity.closed_outputs?.[file.path] !== (file.modified_at ?? "")),
           at: new Date(),
         })),
         () => undefined,
@@ -103,7 +104,7 @@ function useOutputs(threadId: string, refreshKey: string, turnInFlight: boolean)
     }, REFRESH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [threadId, refreshKey, turnInFlight]);
-  return fetched.threadId === threadId ? fetched : { outputs: NONE, at: fetched.at };
+  return fetched.threadId === threadId ? fetched : { outputs: NONE, references: NONE, at: fetched.at };
 }
 
 interface OutputActions {
@@ -121,7 +122,7 @@ export function useOutputNotices(
   sent: readonly string[],
   on: OutputActions,
 ): { notices: Notice[]; overlay: ReactNode } {
-  const { outputs, at: now } = useOutputs(threadId, refreshKey, turnInFlight);
+  const { outputs, references, at: now } = useOutputs(threadId, refreshKey, turnInFlight);
   const docs = useDocs(threadId, outputs);
   const [closed, close] = useClosed(threadId);
   const [gallery, setGallery] = useState<{ files: ActivityFile[]; index: number } | null>(null);
@@ -136,7 +137,7 @@ export function useOutputNotices(
   };
 
   const notices: Notice[] = [];
-  const made = madeOutputs(outputs, docs, sent)
+  const made = madeOutputs(outputs, docs, sent, references)
     .map((output): MadeOutput | null => {
       if (output.kind !== "images") return closed.has(closeKey(threadId, output.file)) ? null : output;
       const files = output.files.filter((file) => !closed.has(closeKey(threadId, file)));
@@ -153,7 +154,7 @@ export function useOutputNotices(
         icon: <KindIcon kind={artifact} className="h-4 w-4" style={{ color: KINDS[artifact].colour }} />,
         title: titleOf(file.name),
         plainTitle: true,
-        detail: [...result(output), KIND_WORDS[artifact], file.action === "created" ? `new${when ? ` · ${when}` : ""}` : `updated ${when}`.trim()].join(" · "),
+        detail: [...result(output), KIND_WORDS[artifact], file.action === "created" ? `new${when ? ` · ${when}` : ""}` : file.action === "read" ? "" : `updated ${when}`.trim()].filter(Boolean).join(" · "),
         onOpen: () => open(file),
         openTitle: `Open ${file.name}`,
         actions: [],

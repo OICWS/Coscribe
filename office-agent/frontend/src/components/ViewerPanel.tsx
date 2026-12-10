@@ -13,7 +13,7 @@ import { SlidesPanel } from "./slides";
 // The editor and the canvas load when a document or a canvas is first opened, not with the app.
 const DesignCanvasPanel = lazy(() => import("./design").then((m) => ({ default: m.DesignCanvasPanel })));
 const SpreadsheetPreview = lazy(() => import("./SpreadsheetPreview"));
-const WordPreview = lazy(() => import("./WordPreview"));
+const WordPreview = lazy(() => import("./files").then((m) => m.loadWordPreview()));
 const DocPanel = lazy(() => import("./doc").then((m) => ({ default: m.DocPanel })));
 
 const NO_DRAFTS: DraftPage[] = [];

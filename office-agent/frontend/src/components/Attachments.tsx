@@ -8,7 +8,7 @@ import { copyImage } from "../lib/copyImage";
 import { DIALOG_INSET_CLASS } from "../lib/titleBar";
 
 const SpreadsheetPreview = lazy(() => import("./SpreadsheetPreview"));
-const WordPreview = lazy(() => import("./WordPreview"));
+const WordPreview = lazy(() => import("./files").then((m) => m.loadWordPreview()));
 
 function pdfPageUrl(path: string, threadId: string, page: number, width: number): string {
   const query = new URLSearchParams({ path, page: String(page), width: String(width) });

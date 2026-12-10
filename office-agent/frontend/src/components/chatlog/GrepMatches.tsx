@@ -7,12 +7,12 @@ import { matchLabel, matchPlace, type GrepReport } from "./grepReport";
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "es"}`;
 
 /** Grep's matches by file: a file's name opens it, and a match's place opens it there (the slide,
- * page or cell; a Word paragraph or a line opens the file). */
+ * page, cell or Word paragraph; a line opens the file). */
 export function GrepMatches({ report }: { report: GrepReport }) {
   const view = useContext(ViewFile);
   const threadId = useContext(ThreadIdContext);
-  const open = (path: string, where?: Record<string, unknown>) =>
-    view && openMentioned((file) => view(file, where && matchPlace(where)), threadId, path);
+  const open = (path: string, match?: { where: Record<string, unknown>; text: string }) =>
+    view && openMentioned((file) => view(file, match && matchPlace(match.where, match.text)), threadId, path);
   const link = "font-medium text-[var(--accent-ink)] hover:underline";
   return (
     <div className="flex max-h-80 flex-col gap-2 overflow-y-auto px-3 py-2 text-sm">
@@ -30,7 +30,7 @@ export function GrepMatches({ report }: { report: GrepReport }) {
           <ul className="mt-0.5 flex flex-col gap-0.5 pl-3">
             {file.matches.map((match, index) => (
               <li key={index} className="min-w-0 [overflow-wrap:anywhere]">
-                <button type="button" className={`mr-1.5 ${link}`} onClick={() => open(file.path, match.where)}>
+                <button type="button" className={`mr-1.5 ${link}`} onClick={() => open(file.path, match)}>
                   {matchLabel(match.where)}
                 </button>
                 <span className="text-[var(--muted)]">{match.text}</span>

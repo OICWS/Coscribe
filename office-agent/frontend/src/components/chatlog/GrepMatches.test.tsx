@@ -46,10 +46,10 @@ describe("Grep's matches in the chat", () => {
   });
 
   it("names each place and opens the ones a viewer can go to", () => {
-    const places = report.files.flatMap((file) => file.matches.map((match) => [matchLabel(match.where), matchPlace(match.where)]));
+    const places = report.files.flatMap((file) => file.matches.map((match) => [matchLabel(match.where), matchPlace(match.where, match.text)]));
     expect(places).toEqual([
-      ["Paragraph 4", undefined],
-      ["Table 1, row 2", undefined],
+      ["Paragraph 4", { text: "renewal after 12 months" }],
+      ["Table 1, row 2", { text: "renewal fee" }],
       ["Data!B4", { sheet: "Data", cell: "B4" }],
       ["Slide 3", { slide: 3 }],
       ["Page 6", { page: 6 }],
@@ -57,6 +57,7 @@ describe("Grep's matches in the chat", () => {
     ]);
     expect(matchLabel({ table: 2 })).toBe("Table 2");
     expect(matchLabel({})).toBe("Match");
+    expect(matchPlace({ paragraph: 2 }, "  ")).toBeUndefined();
   });
 
   it("makes each file and place a button, with the counts and what was left out", () => {

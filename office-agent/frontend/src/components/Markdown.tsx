@@ -4,6 +4,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
+import { escapeCurrencyDollars } from "../lib/currencyDollars";
 import { FILE_LINK, fileLinkPath, remarkFileChips } from "../lib/fileMentions";
 import { FileChip } from "./chatlog/index";
 import { ThreadFiles } from "./chatlog/index";
@@ -130,7 +131,7 @@ export function Markdown({ text }: { text: string }) {
         rehypePlugins={[rehypeKatex]}
         components={{ pre: CodeBlock, table: Table, span: MathSpan, a: Link }}
       >
-        {text}
+        {escapeCurrencyDollars(text)}
       </ReactMarkdown>
     </div>
   );
