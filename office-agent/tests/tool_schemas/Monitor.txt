@@ -1,0 +1,6 @@
+Monitor
+found through ToolSearch
+READ | background_tasks
+parameters: pattern?:string, task_id:string
+parameter schema: 340 chars, sha256 7589a06550
+description: 505 chars, sha256 8254c2e493
