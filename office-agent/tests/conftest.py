@@ -53,6 +53,13 @@ def _allowed_folders_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.fixture(autouse=True)
+def _app_data_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test that loads `.env` from a folder without one falls back to the app-data folder; on a
+    machine with Coscribe installed that is the person's own, with their keys and settings in it."""
+    monkeypatch.setenv("COSCRIBE_APP_DATA_DIR", str(tmp_path / "app-data"))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_keychain() -> Iterator[None]:
     """No test writes to the Windows Credential Manager of the machine it runs on: on the CI
     runner, entries written there were sometimes missing when read back, failing tests that only

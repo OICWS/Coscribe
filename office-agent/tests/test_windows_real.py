@@ -28,7 +28,7 @@ from coscribe.code_runtime.install import ensure_codex
 from coscribe.code_runtime.launch import CodexHost, launch_spec
 from coscribe.code_runtime.thread import reads_only
 from coscribe.runtime.hooks import run_hook
-from coscribe.runtime.secrets import SERVICE_NAME, resolve_secret, store_secret
+from coscribe.runtime.secrets import resolve_secret, service_name, store_secret
 from coscribe.tools import _office_com
 from coscribe.tools.bookkeeping.background_tasks import build_background_task_tools
 from coscribe.tools.bookkeeping.subagent_tasks import build_subagent_task_tools
@@ -89,8 +89,8 @@ def test_a_secret_goes_into_the_credential_manager_and_survives_a_new_process() 
 def _forget(ref: str) -> None:
     import keyring
 
-    if keyring.get_password(SERVICE_NAME, ref) is not None:
-        keyring.delete_password(SERVICE_NAME, ref)
+    if keyring.get_password(service_name(), ref) is not None:
+        keyring.delete_password(service_name(), ref)
 
 
 @real
@@ -98,7 +98,7 @@ def test_an_entry_removed_behind_the_apps_back_is_reported_not_a_crash() -> None
     ref = f"coscribe-check-{uuid.uuid4().hex}"
     stored = store_secret(ref, "gone-soon")
     assert isinstance(stored, dict)
-    subprocess.run(["cmdkey", f"/delete:{SERVICE_NAME}:{ref}"], capture_output=True, check=False)
+    subprocess.run(["cmdkey", f"/delete:{service_name()}:{ref}"], capture_output=True, check=False)
     _forget(ref)
 
     with pytest.raises(RuntimeError, match="re-enter it via Settings"):

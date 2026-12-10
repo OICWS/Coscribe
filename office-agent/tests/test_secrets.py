@@ -213,7 +213,19 @@ def test_delete_secret_is_a_noop_for_a_ref_when_the_keyring_package_is_absent(
 def test_delete_secret_swallows_keyring_errors(failing_keyring: _AlwaysFailingKeyring) -> None:
     assert secrets.delete_secret({"keyring_ref": "whatever"}) is None
     # The delete was attempted and its error swallowed, not skipped.
-    assert failing_keyring.delete_attempts == [(secrets.SERVICE_NAME, "whatever")]
+    assert failing_keyring.delete_attempts == [(secrets.service_name(), "whatever")]
+
+
+def test_a_copy_on_its_own_data_files_its_secrets_apart(
+    fake_keyring: _FakeKeyring, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("COSCRIBE_APP_DATA_DIR")
+    secrets.store_secret("custom-provider:deepseek", "installed-key")
+    monkeypatch.setenv("COSCRIBE_APP_DATA_DIR", str(tmp_path / "trial"))
+    secrets.store_secret("custom-provider:deepseek", "trial-key")
+    secrets.delete_secret({"keyring_ref": "custom-provider:deepseek"})
+
+    assert fake_keyring.store == {("coscribe", "custom-provider:deepseek"): "installed-key"}
 
 
 # -- .env-specific helpers --
@@ -276,7 +288,7 @@ def test_resolve_env_keyring_refs_keeps_an_empty_secret_empty(
     monkeypatch.setenv("OPTIONAL_KEY", stored)
 
     assert stored.startswith(secrets.ENV_KEYRING_PREFIX)
-    assert fake_keyring.store == {("coscribe", "builtin-provider:OPTIONAL_KEY"): ""}
+    assert fake_keyring.store == {(secrets.service_name(), "builtin-provider:OPTIONAL_KEY"): ""}
 
     secrets.resolve_env_keyring_refs()
 

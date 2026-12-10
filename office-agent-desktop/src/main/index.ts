@@ -7,7 +7,7 @@
 
 import { randomBytes } from "node:crypto";
 import { app, BrowserWindow } from "electron";
-import { freePort } from "./paths";
+import { freePort, keepElectronDataWithAppData } from "./paths";
 import { startSidecar, killSidecar } from "./sidecar";
 import { watchBackgroundEvents } from "./backgroundEvents";
 import { createMainWindow, getMainWindow, showMainWindow, preloadPath, iconsDirFromApp, markQuitting } from "./mainWindow";
@@ -26,6 +26,7 @@ import { registerSessionActivityHandlers } from "./sessionActivity";
 // instance instead, and this process exits before it can spawn a
 // duplicate sidecar -- same ordering requirement Tauri's own
 // single-instance plugin docs call out.
+keepElectronDataWithAppData();
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
