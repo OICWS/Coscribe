@@ -1,0 +1,74 @@
+import type { FilePlace } from "../../lib/viewers";
+import { placeOf } from "./findingsReport";
+
+/** One file's hits in a Grep result: its matches (content mode) or how many (count mode). */
+interface GrepFile {
+  path: string;
+  matches: { where: Record<string, unknown>; text: string }[];
+  count?: number;
+}
+
+/** Grep's result as the chat lists it: the files with their matches, and what was left out. */
+export interface GrepReport {
+  files: GrepFile[];
+  truncated: boolean;
+  notSearched?: string;
+  skipped: number;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+function fileOf(files: GrepFile[], path: string): GrepFile {
+  const last = files.at(-1);
+  if (last?.path === path) return last;
+  const file: GrepFile = { path, matches: [] };
+  files.push(file);
+  return file;
+}
+
+/** The report in a Grep result, or null for a result of another shape (an error's text). */
+export function readGrepReport(result: unknown): GrepReport | null {
+  let body: Record<string, unknown> | null;
+  try {
+    body = typeof result === "string" ? asRecord(JSON.parse(result)) : asRecord(result);
+  } catch {
+    return null;
+  }
+  const list = body?.matches ?? body?.files ?? body?.counts;
+  if (!body || !Array.isArray(list)) return null;
+  const files: GrepFile[] = [];
+  for (const entry of list) {
+    if (typeof entry === "string") {
+      fileOf(files, entry);
+      continue;
+    }
+    const item = asRecord(entry);
+    if (!item || typeof item.path !== "string") continue;
+    const { path, text, count, before: _before, after: _after, ...where } = item;
+    const file = fileOf(files, path);
+    if (typeof count === "number") file.count = count;
+    else file.matches.push({ where, text: typeof text === "string" ? text : "" });
+  }
+  return {
+    files,
+    truncated: body.truncated === true,
+    notSearched: typeof body.not_searched === "string" ? body.not_searched : undefined,
+    skipped: Array.isArray(body.skipped) ? body.skipped.length : 0,
+  };
+}
+
+/** Where a match is, in words: "Slide 3", "Page 2", "Data!B4", "Paragraph 5", "Line 12". */
+export function matchLabel(where: Record<string, unknown>): string {
+  const place = placeOf(where);
+  if (place?.slide) return `Slide ${place.slide}`;
+  if (place?.page) return `Page ${place.page}`;
+  if (place?.sheet) return typeof where.cell === "string" && where.cell ? `${place.sheet}!${where.cell}` : place.sheet;
+  if (typeof where.paragraph === "number") return `Paragraph ${where.paragraph}`;
+  if (typeof where.table === "number") return typeof where.row === "number" ? `Table ${where.table}, row ${where.row}` : `Table ${where.table}`;
+  return typeof where.line === "number" ? `Line ${where.line}` : "Match";
+}
+
+/** Where a click on a match opens its file: at the slide, page or cell; a Word paragraph or a
+ * line opens the file at its start, since no viewer goes to one. */
+export const matchPlace = (where: Record<string, unknown>): FilePlace | undefined => placeOf(where) ?? undefined;
