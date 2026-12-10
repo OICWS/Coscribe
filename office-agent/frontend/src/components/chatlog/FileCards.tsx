@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { KINDS } from "../../lib/artifacts";
 import { baseName, KIND_WORDS, kindOfFile, madeFiles } from "../../lib/fileMentions";
 import { ChevronRightIcon, MoreIcon } from "../icons";
-import { externalType } from "../../lib/madeOutputs";
+import { externalType, sentInResult } from "../../lib/madeOutputs";
 import { openThreadFile } from "../../lib/rest";
 import { isDocx, isXlsx } from "../../lib/viewers";
 import { FileSheetIcon } from "../files";
@@ -16,16 +16,7 @@ import type { ToolOrApprovalItem } from "./types";
 function sentFiles(items: ToolOrApprovalItem[]): string[] {
   const paths = new Set<string>();
   for (const item of items) {
-    if (item.toolName !== "SendUserFile" || item.isError) continue;
-    let result = item.result;
-    try {
-      if (typeof result === "string") result = JSON.parse(result);
-    } catch {
-      continue;
-    }
-    const sent = (result as { sent?: unknown } | null | undefined)?.sent;
-    if (!Array.isArray(sent)) continue;
-    for (const file of sent) if (typeof (file as { path?: unknown })?.path === "string") paths.add((file as { path: string }).path);
+    if (item.toolName === "SendUserFile" && !item.isError) for (const path of sentInResult(item.result)) paths.add(path);
   }
   return [...paths];
 }
