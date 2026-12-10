@@ -34,6 +34,19 @@ export function appDataDir(): string {
   return join(home, ".config", "coscribe");
 }
 
+/** Under `COSCRIBE_APP_DATA_DIR`, Electron's own data (the browser panel's cookies and site
+ * permissions, window state) moves into that folder too. It must run before
+ * `requestSingleInstanceLock()`: the lock is keyed by this folder, so without it a copy started on
+ * its own data would hand its launch to an installed copy that is already running. */
+export function keepElectronDataWithAppData(): void {
+  const override = process.env.COSCRIBE_APP_DATA_DIR;
+  if (!override) return;
+  const dir = join(override, "electron");
+  // setPath throws for a folder that doesn't exist yet.
+  mkdirSync(dir, { recursive: true });
+  app.setPath("userData", dir);
+}
+
 /** Binds to `127.0.0.1:0`, reads back the OS-assigned port, and releases
  * it immediately -- same collision-free free-port trick `free_port()`
  * (Rust side) uses via `TcpListener::bind`, and the same fallback port

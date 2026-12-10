@@ -43,6 +43,16 @@ except ImportError:  # pragma: no cover -- keyring is a normal dependency,
 
 SERVICE_NAME = "coscribe"
 
+
+def service_name() -> str:
+    """The keychain service the secrets are filed under. A copy started on its own data
+    (`COSCRIBE_APP_DATA_DIR`) gets its own, because the refs are names like
+    `custom-provider:<name>` that the installed copy uses too: sharing the service would let one
+    overwrite or delete the other's key."""
+    override = os.environ.get("COSCRIBE_APP_DATA_DIR")
+    return f"{SERVICE_NAME}@{Path(override).resolve()}" if override else SERVICE_NAME
+
+
 # Sentinel prefix for a keyring-backed value stored in `.env`, which (unlike
 # providers.json/mcp.json) is flat KEY=value text and can't hold a
 # {"keyring_ref": ...} dict directly.
@@ -75,7 +85,7 @@ def store_secret(ref: str, value: str) -> str | dict[str, str]:
     if not _keyring_available():
         return value
     try:
-        keyring.set_password(SERVICE_NAME, ref, value)
+        keyring.set_password(service_name(), ref, value)
     except keyring.errors.KeyringError:
         return value
     return {"keyring_ref": ref}
@@ -97,7 +107,7 @@ def resolve_secret(stored: str | dict[str, Any] | None) -> str | None:
             "available in this environment -- re-enter it via Settings."
         )
     try:
-        value = keyring.get_password(SERVICE_NAME, ref)
+        value = keyring.get_password(service_name(), ref)
     except keyring.errors.KeyringError as exc:
         raise RuntimeError(
             f"Secret {ref!r} could not be read back from the OS keychain "
@@ -122,7 +132,7 @@ def delete_secret(stored: str | dict[str, Any] | None) -> None:
     if ref is None or not _keyring_available():
         return
     try:
-        keyring.delete_password(SERVICE_NAME, ref)
+        keyring.delete_password(service_name(), ref)
     except keyring.errors.KeyringError:
         pass
 

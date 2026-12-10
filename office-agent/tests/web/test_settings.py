@@ -24,6 +24,7 @@ from langchain_core.messages.ai import UsageMetadata
 
 from coscribe.conversation import session as conversation_session
 from coscribe.runtime import secrets as secrets_module
+from coscribe.runtime.secrets import service_name
 from coscribe.web.routes.settings import providers as settings_provider_routes
 from coscribe.web.routes.settings import proxy as settings_proxy_routes
 
@@ -647,7 +648,9 @@ def test_post_provider_stores_via_keyring_when_available(
         assert raw["providers"]["deepseek"]["api_key"] == {
             "keyring_ref": "custom-provider:deepseek"
         }
-        assert fake_keyring.store[("coscribe", "custom-provider:deepseek")] == "sk-deepseek-real"
+        assert (
+            fake_keyring.store[(service_name(), "custom-provider:deepseek")] == "sk-deepseek-real"
+        )
 
         # Masking still works correctly -- resolved via the keyring before
         # _mask ever sees it.
@@ -656,7 +659,7 @@ def test_post_provider_stores_via_keyring_when_available(
 
         client.delete("/api/providers/deepseek")
 
-    assert ("coscribe", "custom-provider:deepseek") not in fake_keyring.store
+    assert (service_name(), "custom-provider:deepseek") not in fake_keyring.store
 
 
 def test_post_provider_builtin_key_stored_via_keyring_when_available(
@@ -689,7 +692,9 @@ def test_post_provider_builtin_key_stored_via_keyring_when_available(
         providers = client.get("/api/providers").json()
         assert providers["gemini"]["masked_key"].endswith("eal")
 
-    assert fake_keyring.store[("coscribe", "builtin-provider:GEMINI_API_KEY")] == "sk-gemini-real"
+    assert (
+        fake_keyring.store[(service_name(), "builtin-provider:GEMINI_API_KEY")] == "sk-gemini-real"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
@@ -1136,10 +1141,12 @@ def test_a_manual_proxy_keeps_its_password_in_the_keychain_and_never_sends_it_ba
     assert "hunter2" not in (tmp_path / ".env").read_text(encoding="utf-8")
     assert env["HTTPS_PROXY"] == env["http_proxy"] == "__coscribe_keyring__:setting:proxy"
     assert env["NO_PROXY"] == "localhost,.corp,127.0.0.1,::1" and env["ALL_PROXY"] == ""
-    assert kept[("coscribe", "setting:proxy")] == "http://alice:hunter2@proxy.corp:8080"
+    assert kept[(service_name(), "setting:proxy")] == "http://alice:hunter2@proxy.corp:8080"
 
     # What the next start makes of it.
-    monkeypatch.setattr(os, "environ", {k: v or "" for k, v in env.items()})
+    # The app-data folder stays set, as it does for the server: it picks the keychain service.
+    app_data = {"COSCRIBE_APP_DATA_DIR": os.environ["COSCRIBE_APP_DATA_DIR"]}
+    monkeypatch.setattr(os, "environ", {**app_data, **{k: v or "" for k, v in env.items()}})
     secrets_module.resolve_env_keyring_refs()
     assert os.environ["HTTPS_PROXY"] == "http://alice:hunter2@proxy.corp:8080"
 
@@ -1188,7 +1195,7 @@ def test_switching_back_to_system_removes_what_manual_wrote(
     assert env["COSCRIBE_PROXY_MODE"] == "system"
     assert not any(name.upper().endswith("_PROXY") for name in env)
     assert env["COSCRIBE_DEFAULT_MODEL"] == "fake:model"
-    assert ("coscribe", "setting:proxy") not in fake_keyring.store
+    assert (service_name(), "setting:proxy") not in fake_keyring.store
 
 
 def test_no_proxy_overrides_the_proxy_variables(
