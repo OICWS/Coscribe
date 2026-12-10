@@ -25,6 +25,9 @@ const EXTERNAL_COLOURS: Record<string, string> = {
   PowerPoint: "var(--file-slides)",
 };
 
+// A sent file is the task's result, told apart from the drafts and sources beside it.
+const result = (output: MadeOutput) => (output.sent ? ["Result"] : []);
+
 const imageSrc = (threadId: string, file: ActivityFile) =>
   `${threadFileDownloadUrl(threadId, file.path)}&v=${encodeURIComponent(file.modified_at ?? "")}`;
 
@@ -115,6 +118,7 @@ export function useOutputNotices(
   threadId: string,
   refreshKey: string,
   turnInFlight: boolean,
+  sent: readonly string[],
   on: OutputActions,
 ): { notices: Notice[]; overlay: ReactNode } {
   const { outputs, at: now } = useOutputs(threadId, refreshKey, turnInFlight);
@@ -125,21 +129,18 @@ export function useOutputNotices(
 
   const open = (file: ActivityFile) => { if (!on.view(file.path)) void openThreadFile(threadId, file.path, false); };
   const copy = (file: ActivityFile) => {
-    copyImage(imageSrc(threadId, file)).then(
-      () => {
-        setCopied(file.path);
-        window.setTimeout(() => setCopied((path) => (path === file.path ? null : path)), 1500);
-      },
-      () => undefined,
-    );
+    copyImage(imageSrc(threadId, file)).then(() => {
+      setCopied(file.path);
+      window.setTimeout(() => setCopied((path) => (path === file.path ? null : path)), 1500);
+    }, () => undefined);
   };
 
   const notices: Notice[] = [];
-  const made = madeOutputs(outputs, docs)
+  const made = madeOutputs(outputs, docs, sent)
     .map((output): MadeOutput | null => {
       if (output.kind !== "images") return closed.has(closeKey(threadId, output.file)) ? null : output;
       const files = output.files.filter((file) => !closed.has(closeKey(threadId, file)));
-      return files.length ? { kind: "images", files } : null;
+      return files.length ? { ...output, files } : null;
     })
     .filter((output): output is MadeOutput => output !== null);
 
@@ -152,7 +153,7 @@ export function useOutputNotices(
         icon: <KindIcon kind={artifact} className="h-4 w-4" style={{ color: KINDS[artifact].colour }} />,
         title: titleOf(file.name),
         plainTitle: true,
-        detail: [KIND_WORDS[artifact], file.action === "created" ? `new${when ? ` · ${when}` : ""}` : `updated ${when}`.trim()].join(" · "),
+        detail: [...result(output), KIND_WORDS[artifact], file.action === "created" ? `new${when ? ` · ${when}` : ""}` : `updated ${when}`.trim()].join(" · "),
         onOpen: () => open(file),
         openTitle: `Open ${file.name}`,
         actions: [],
@@ -164,12 +165,12 @@ export function useOutputNotices(
       const folder = folderOf(first.path);
       const one = files.length === 1;
       notices.push({
-        id: "made:images",
+        id: output.sent ? `made:${first.path}` : "made:images",
         icon: null,
         thumbnails: files.map((file) => imageSrc(threadId, file)),
         title: one ? first.name : `${files.length} pictures`,
         plainTitle: true,
-        detail: [folder ? `in ${folder}` : "", changedWhen(first.modified_at, now)].filter(Boolean).join(" · "),
+        detail: [...result(output), folder ? `in ${folder}` : "", changedWhen(first.modified_at, now)].filter(Boolean).join(" · "),
         onOpen: () => setGallery({ files, index: 0 }),
         openTitle: one ? `View ${first.name}` : "View the pictures",
         actions: one
@@ -188,7 +189,7 @@ export function useOutputNotices(
         title: file.name,
         onOpen: (isXlsx(file.path) || isDocx(file.path)) ? () => open(file) : undefined,
         openTitle: `Preview ${file.name}`,
-        detail: [type, folder].filter(Boolean).join(" · "),
+        detail: [...result(output), type, folder].filter(Boolean).join(" · "),
         plainDetail: true,
         actions: [
           file.openable

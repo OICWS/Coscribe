@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityFile } from "../types/session";
-import { changedWhen, closeKey, externalType, folderOf, madeOutputs, titleOf } from "./madeOutputs";
+import { changedWhen, closeKey, externalType, folderOf, madeOutputs, sentPaths, titleOf } from "./madeOutputs";
 
 const file = (path: string, extra: Partial<ActivityFile> = {}): ActivityFile => ({
   path,
@@ -71,5 +71,39 @@ describe("notice words", () => {
 
   it("brings a closed notice back once its file changes", () => {
     expect(closeKey("t", file("a.pdf"))).not.toBe(closeKey("t", file("a.pdf", { modified_at: "2026-11-11T07:00:00Z" })));
+  });
+});
+
+describe("the files sent as results", () => {
+  const tool = (result: unknown, extra: Record<string, unknown> = {}) => ({ kind: "tool", toolName: "SendUserFile", result, ...extra });
+
+  it("reads them from SendUserFile's results, the latest call's first", () => {
+    const items = [
+      tool({ sent: [{ path: "draft.docx" }, { path: "data.csv" }] }),
+      { kind: "agent" },
+      tool(JSON.stringify({ sent: [{ path: "final.docx" }, { path: "data.csv" }], missing: [] })),
+      tool({ sent: [{ path: "failed.pdf" }] }, { isError: true }),
+      { kind: "tool", toolName: "Write", result: { sent: [{ path: "x.md" }] } },
+      tool("not json"),
+    ];
+    expect(sentPaths(items)).toEqual(["final.docx", "data.csv", "draft.docx"]);
+  });
+
+  it("puts them first, in that order, marked as results, whatever their type", () => {
+    const outputs = [file("draft.pptx"), file("chart.png"), file("notes.md", { openable: false }), file("final.pptx"), file("q3.png")];
+    const made = madeOutputs(outputs, new Set(), ["final.pptx", "notes.md", "q3.png"]);
+    expect(made).toEqual([
+      { kind: "artifact", artifact: "slides", file: outputs[3], sent: true },
+      { kind: "external", type: "File", file: outputs[2], sent: true },
+      { kind: "images", files: [outputs[4]], sent: true },
+      { kind: "artifact", artifact: "slides", file: outputs[0] },
+      { kind: "images", files: [outputs[1]] },
+    ]);
+  });
+
+  it("knows a sent file of another folder by its absolute path", () => {
+    const report = file("q3.pdf", { absolute_path: "C:/Reports/q3.pdf" });
+    const other = file("Reports/q3.pdf", { absolute_path: "D:/Other/Reports/q3.pdf" });
+    expect(madeOutputs([other, report], new Set(), ["C:/Reports/q3.pdf"])[0]).toMatchObject({ file: report, sent: true });
   });
 });
