@@ -106,4 +106,15 @@ describe("the files sent as results", () => {
     const other = file("Reports/q3.pdf", { absolute_path: "D:/Other/Reports/q3.pdf" });
     expect(madeOutputs([other, report], new Set(), ["C:/Reports/q3.pdf"])[0]).toMatchObject({ file: report, sent: true });
   });
+
+  it("finds a file sent untouched among what the conversation read, and only a sent one", () => {
+    const signed = file("signed.pdf", { action: "read" });
+    const source = file("notes.docx", { action: "read" });
+    const made = file("summary.docx");
+    expect(madeOutputs([made], new Set(), ["signed.pdf"], [source, signed])).toEqual([
+      { kind: "external", type: "PDF", file: signed, sent: true },
+      { kind: "external", type: "Word", file: made },
+    ]);
+    expect(madeOutputs([made], new Set(), ["summary.docx"], [file("summary.docx", { action: "read" })])).toHaveLength(1);
+  });
 });

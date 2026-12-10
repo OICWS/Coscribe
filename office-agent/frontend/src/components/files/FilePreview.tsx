@@ -12,7 +12,7 @@ const SpreadsheetPreview = lazy(() => import("../SpreadsheetPreview"));
 const CodeView = lazy(() => import("./CodeView"));
 const PresentationPreview = lazy(() => import("./PresentationPreview"));
 const DocFileReading = lazy(() => import("../doc").then((m) => ({ default: m.DocFileReading })));
-const WordPreview = lazy(() => import("../WordPreview"));
+const WordPreview = lazy(() => import("./WordPreview"));
 
 type Loaded = { text: string } | { error: string } | { tooBig: true } | { binary: true } | null;
 
