@@ -17,6 +17,8 @@ import { CheckFindings } from "./CheckFindings";
 import { readCheckReport } from "./findingsReport";
 import { CompareChanges } from "./CompareChanges";
 import { readCompareReport } from "./compareReport";
+import { GrepMatches } from "./GrepMatches";
+import { readGrepReport } from "./grepReport";
 import { askedBecauseText } from "../../lib/askedBecause";
 import type { ApprovalScope } from "../../types/session";
 
@@ -198,10 +200,11 @@ function ToolDetail({
     );
   }
   const comparison = item.toolName === "CompareDocuments" ? readCompareReport(item.result) : null;
-  if (comparison) {
+  const search = item.toolName === "Grep" ? readGrepReport(item.result) : null;
+  if (comparison || search) {
     return (
       <div className="flex flex-col">
-        <CompareChanges report={comparison} />
+        {comparison ? <CompareChanges report={comparison} /> : search && <GrepMatches report={search} />}
         <RawFold args={item.arguments} result={item.result} />
       </div>
     );

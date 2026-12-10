@@ -195,9 +195,10 @@ Verify that a live model declares the required write tool when it delegates a fi
   a long task finished or needs the person (#1306). Monitor sends the matching lines a running
   background task prints as they come (#1308). EnterPlanMode lets the model turn plan mode on
   before a large task. WaitForMcpServers waits for connectors still connecting at startup,
-  whose tools come in the next turn (#1311); TaskGet was skipped. The notices above the message box are led by
-  the files sent as results, each marked "Result". Next for #1197: opening a search match at its
-  location; a sent file the conversation didn't make or change gets no notice yet.
+  whose tools come in the next turn (#1311); TaskGet was skipped. The notices above the message
+  box are led by the files sent as results, each marked "Result", and a Grep match in the chat
+  opens its file at the slide, page or cell. Left of #1197: a sent file the conversation didn't
+  make or change gets no notice, and a Word match opens the file at its start.
   Later: a stale-write check on Office edits (with #1188), notices for background imports and
   exports.
 
