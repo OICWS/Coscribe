@@ -250,15 +250,17 @@ async def _start_mcp_connect(
             ) -> None:
                 try:
                     tools, connections = await task
+                    connectors.tools = connectors.tools + tools
+                    connectors.connections.update(connections)
+                    await connectors.refresh_all_sessions_extra_tools()
                 except Exception:
                     logging.getLogger(__name__).exception(
                         "connect_mcp_tools_lg: background connect failed"
                     )
-                    return
-                connectors.tools = connectors.tools + tools
-                connectors.connections.update(connections)
-                await connectors.refresh_all_sessions_extra_tools()
+                finally:
+                    connectors.starting = set()
 
+            connectors.starting = connectors.configured_names()
             asyncio.create_task(_finish_mcp_connect_in_background(connect_task))
     return mcp_connect_task
 
@@ -446,7 +448,9 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     background_events = BackgroundEventBus()
     mcp_oauth = McpOAuth(settings.state_dir)
     connectors = ConnectorManager(settings, sessions, mcp_oauth.auth_for)
-    connector_directory = CatalogDirectory(settings, connectors.connections, mcp_oauth)
+    connector_directory = CatalogDirectory(
+        settings, connectors.connections, mcp_oauth, connectors.connecting
+    )
     connectors.after_refresh = lambda: connector_directory.carry_on_offers(_get_session)
 
     def _oauth_callback_response(

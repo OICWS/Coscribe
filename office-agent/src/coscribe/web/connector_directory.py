@@ -33,10 +33,26 @@ def catalog_entry(name: str) -> dict[str, Any] | None:
 class CatalogDirectory:
     """`ConnectorDirectory` over `MCP_CATALOG`, the live connections and the saved sign-ins."""
 
-    def __init__(self, settings: Settings, connections: Mapping[str, Any], oauth: McpOAuth) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        connections: Mapping[str, Any],
+        oauth: McpOAuth,
+        connecting: Callable[[], list[str]] = list,
+    ) -> None:
         self._settings = settings
         self._connections = connections
         self._oauth = oauth
+        self._connecting = connecting
+
+    def connecting(self) -> list[str]:
+        return self._connecting()
+
+    def connected(self) -> list[str]:
+        return sorted(self._connections)
+
+    def title(self, name: str) -> str:
+        return str((catalog_entry(name) or {}).get("title", name))
 
     def _configured(self) -> dict[str, Any]:
         path = self._settings.mcp_config_path
@@ -97,5 +113,4 @@ class CatalogDirectory:
         log = OfferLog(self._settings.state_dir)
         for thread_id, name in log.waiting(self._connections):
             log.mark(thread_id, name, "connected")
-            title = (catalog_entry(name) or {}).get("title", name)
-            get_session(thread_id).tell(f"connector:{name}", connected_note(title))
+            get_session(thread_id).tell(f"connector:{name}", connected_note(self.title(name)))

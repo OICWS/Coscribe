@@ -184,6 +184,7 @@ TOOL_TITLES: dict[str, str] = {
     "UseTool": "UseTool",
     "FindConnector": "FindConnector",
     "OfferConnector": "OfferConnector",
+    "WaitForMcpServers": "WaitForMcpServers",
     "SaveConnectorFile": "SaveConnectorFile",
     "ListSecrets": "ListSecrets",
     # Scheduled tasks and workflows

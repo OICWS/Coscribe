@@ -109,3 +109,45 @@ def test_each_connector_state_comes_from_the_live_connections_and_saved_config(
     assert directory.card("atlassian")["state"] == "available"
     assert directory.card("nope") is None
     assert directory.card("notion")["tool_count"] > 0
+
+
+def test_the_catalog_names_what_is_connected_and_connecting_with_each_title(tmp_path: Path) -> None:
+    config = tmp_path / "mcp.json"
+    config.write_text("{}", encoding="utf-8")
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None, default_model="openai:x", state_dir=tmp_path, mcp_config_path=config
+    )
+    directory = CatalogDirectory(
+        settings,
+        dict.fromkeys(["notion", "mine"]),
+        _OAuth(set()),  # type: ignore[arg-type]
+        lambda: ["github"],
+    )
+
+    assert directory.connected() == ["mine", "notion"]
+    assert directory.connecting() == ["github"]
+    assert directory.title("notion") == "Notion"
+    assert directory.title("mine") == "mine"
+    assert _directory(tmp_path, {}, set(), set()).connecting() == []
+
+
+def test_a_connection_wakes_the_conversation_that_offered_it_once(tmp_path: Path) -> None:
+    directory = _directory(tmp_path, {}, {"notion"}, set())
+    log = OfferLog(tmp_path)
+    log.mark("t1", "notion", "offered")
+    log.mark("t2", "notion", "declined")
+    told: list[tuple[str, str, str]] = []
+
+    class _Session:
+        def __init__(self, thread_id: str) -> None:
+            self.thread_id = thread_id
+
+        def tell(self, key: str, text: str) -> None:
+            told.append((self.thread_id, key, text))
+
+    directory.carry_on_offers(_Session)
+    directory.carry_on_offers(_Session)
+
+    assert told == [("t1", "connector:notion", connected_note("Notion"))]
+    assert log.state("t1", "notion") == "connected"
+    assert log.state("t2", "notion") == "declined"

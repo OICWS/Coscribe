@@ -6,6 +6,7 @@ import { ConnectorIcon } from "../settings";
 import { CheckCircleIcon } from "../icons";
 import { ThreadIdContext } from "../threadContext";
 import { OpenConnector } from "./contexts";
+import { connectedTitle } from "./connectedNote";
 
 type Status = "offered" | "opened" | "connected" | "declined";
 
@@ -84,16 +85,16 @@ export function ConnectorOfferCard({ entry }: { entry: ConnectorOfferEntry }) {
   );
 }
 
-// Mirrors conversation/connector_offer.py's connected_note.
-export const CONNECTED_NOTE_PREFIX = "[Connector connected]";
+export { CONNECTED_NOTE_PREFIX } from "./connectedNote";
 
-/** Stands in for the message a conversation gets once a connector it offered is connected. */
+/** Stands in for the message a conversation gets once a connector it offered, or one it waited
+ * for, is connected. */
 export function ConnectorConnectedNote({ text }: { text: string }) {
-  const title = /connected (.*?), which you offered/.exec(text)?.[1] ?? "The connector";
+  const title = connectedTitle(text);
   return (
     <div className="flex items-center gap-2 self-start text-[13px] text-[var(--muted)]">
       <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success)]" />
-      {title} is connected. Carrying on with your request.
+      {title} connected. Carrying on with your request.
     </div>
   );
 }

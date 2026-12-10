@@ -164,6 +164,7 @@
   "ViewPage": "ViewPage",
   "Wait": "Wait",
   "WaitForEvent": "WaitForEvent",
+  "WaitForMcpServers": "WaitForMcpServers",
   "WaitForPage": "WaitForPage",
   "WaitUntil": "WaitUntil",
   "WebFetch": "WebFetch",
