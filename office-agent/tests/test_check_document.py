@@ -384,7 +384,7 @@ def test_it_reads_without_asking_and_takes_the_old_deck_check_names(tmp_path: Pa
 
 
 # The memo of issue #1326, which the app's PDF once put on two pages.
-_MEMO_DOC = Path(__file__).parent.parent / "frontend/tests/e2e/fixtures/memo-doc.md"
+_MEMO_DOC = Path(__file__).parent / "fixtures" / "memo-doc.md"
 
 
 def test_a_doc_is_laid_out_as_its_word_export_and_its_pages_counted(

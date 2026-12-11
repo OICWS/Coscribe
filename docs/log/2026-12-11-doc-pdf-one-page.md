@@ -17,7 +17,7 @@ export of the same Doc, and nothing could count a Doc's pages, so "one page" was
   says a Doc fits a page, and said to be unchecked when it could not be.
 - Tests: `tests/test_check_document.py` (the memo Doc laid out as its export, its pages counted;
   one page in real LibreOffice), and a Playwright spec in `frontend/tests/e2e/doc-editor.spec.ts`
-  that exports the memo (`fixtures/memo-doc.md`) through the PDF menu and expects one A4 page.
+  that exports the memo (`office-agent/tests/fixtures/memo-doc.md`) through the PDF menu and expects one A4 page.
 
 ## Not verified
 - The desktop app on Windows: the spec prints with Playwright's Chromium in place of Electron's

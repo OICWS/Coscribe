@@ -137,7 +137,7 @@ test("a memo that fits one page stays one page in the desktop app's PDF", async 
   // The memo of issue #1326. The desktop shell prints the window itself (docPdf.ts: A4, 0.7in
   // margins); page.pdf is the same Chromium print, standing in for the shell here.
   const name = `doc-memo-${Date.now()}`;
-  const memo = await readFile(path.join(__dirname, "fixtures", "memo-doc.md"), "utf8");
+  const memo = await readFile(path.join(__dirname, "..", "..", "..", "tests", "fixtures", "memo-doc.md"), "utf8");
   await page.goto(freshThreadPath(name));
   await waitForConnected(page);
   await page.locator("textarea").fill(`write it [[stub-tool write_file ${JSON.stringify({ path: `${name}.md`, content: memo })}]] [[stub-say I wrote ${name}.md for you.]]`);
