@@ -23,7 +23,7 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
     review = read_review(path.read_bytes())
     findings = []
     changes = review["changes"]
-    elsewhere = _changes_outside_the_body(path)
+    elsewhere = changes_outside_the_body(path)
     count = len(changes) + review["other_changes"] + sum(elsewhere.values())
     if count:
         examples = [
@@ -58,7 +58,7 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
     return findings
 
 
-def _changes_outside_the_body(path: Path) -> dict[str, int]:
+def changes_outside_the_body(path: Path) -> dict[str, int]:
     """Tracked changes by part, for each header, footer and note part that has any."""
     found = {}
     with zipfile.ZipFile(path) as archive:

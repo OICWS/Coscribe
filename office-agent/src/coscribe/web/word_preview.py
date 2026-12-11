@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import shutil
 import tempfile
 import zlib
@@ -15,13 +14,15 @@ from enum import Enum
 from pathlib import Path
 from threading import Lock
 from xml.etree.ElementTree import Element, ParseError, iterparse
-from zipfile import BadZipFile, ZipFile, ZipInfo
+from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from lxml.etree import XMLSyntaxError
 from watchfiles import awatch
 
 from ..tools import WorkspaceScope, build_convert_tools
+from ..tools.office.docx import changes_outside_the_body
 
 _MAX_DOCX_BYTES = 50 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -29,7 +30,6 @@ _MAX_CACHE_BYTES = 48 * 1024 * 1024
 _WORD_DOCUMENT_TYPE = (
     b"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
-_STORY_PART = re.compile(r"word/(?:header\d*|footer\d*|footnotes|endnotes)\.xml")
 _REVISION_TAGS = {
     f"{{{namespace}}}{tag}"
     for namespace in (
@@ -84,10 +84,10 @@ def word_preview_version(path: Path) -> str:
     return f'"{stat.st_size:x}-{stat.st_mtime_ns:x}-{stat.st_ctime_ns:x}-{stat.st_ino:x}"'
 
 
-def _part_has_revisions(archive: ZipFile, part: ZipInfo) -> bool:
+def _body_has_revisions(archive: ZipFile) -> bool:
     parents: list[Element] = []
     tracked_changes = False
-    with archive.open(part) as document:
+    with archive.open("word/document.xml") as document:
         for event, element in iterparse(document, events=("start", "end")):
             if event == "start":
                 parents.append(element)
@@ -112,12 +112,18 @@ def _check_document(path: Path) -> bool:
             if any(part.filename.lower().endswith("vbaproject.bin") for part in archive.infolist()):
                 raise _WordPreviewError(_PreviewProblem.MACROS)
 
-            tracked_changes = _part_has_revisions(archive, archive.getinfo("word/document.xml"))
-            for part in archive.infolist():
-                if _STORY_PART.fullmatch(part.filename):
-                    tracked_changes |= _part_has_revisions(archive, part)
-            return tracked_changes
-    except (BadZipFile, EOFError, LookupError, ParseError, RuntimeError, zlib.error):
+            # The body is streamed; headers, footers and notes are small and counted by the
+            # same function CheckDocument uses.
+            return _body_has_revisions(archive) or bool(changes_outside_the_body(path))
+    except (
+        BadZipFile,
+        EOFError,
+        LookupError,
+        ParseError,
+        RuntimeError,
+        XMLSyntaxError,
+        zlib.error,
+    ):
         raise _WordPreviewError(_PreviewProblem.DAMAGED) from None
 
 

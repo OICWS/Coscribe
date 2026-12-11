@@ -83,6 +83,16 @@ def test_preview_detects_formatting_and_table_revisions(tmp_path: Path, tag: str
     assert word_preview._check_document(path)
 
 
+def test_preview_treats_a_broken_header_as_damaged(tmp_path: Path) -> None:
+    path = tmp_path / "broken-header.docx"
+    Document().save(path)
+    with ZipFile(path, "a") as archive:
+        archive.writestr("word/header1.xml", "<w:hdr><unclosed>")
+    with pytest.raises(word_preview._WordPreviewError) as problem:
+        word_preview._check_document(path)
+    assert problem.value.problem is word_preview._PreviewProblem.DAMAGED
+
+
 def test_preview_of_broken_zip_returns_existing_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
