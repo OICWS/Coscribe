@@ -141,9 +141,6 @@ Verify that a live model declares the required write tool when it delegates a fi
   conversation's own scripts (RunPython with openpyxl or python-pptx) change these files all the
   time, and each would then cost a refused edit and a re-read, so a script's own writes have to
   refresh the hashes first. Also the future MCP write tools (#1261).
-- **The mutation run never picks `tests/test_doc_files.py`**: it is in `scripts/ci_scope.py`'s
-  ALWAYS list (it reads no tree), so a change to `tools/office/doc/history.py` finds only tests
-  that never call it and the run stops with "could not find any test case" (#1267).
 
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
