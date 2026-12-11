@@ -14,7 +14,7 @@
 
 - [ ] `cd office-agent && bash scripts/check.sh` passes, or CI is green (frontend `tsc -b` and build, oxlint, ruff, mypy, pytest)
 - [ ] A test fails without this change; `PR tests` checks it (or a `Fails before: <why>` line)
-- [ ] A UI change was looked at in the running app (screenshot below)
+- [ ] A UI change was looked at in the running app (screenshots below)
 - [ ] `docs/log/<date>-<slug>.md` records what shipped (and `docs/plan.md` is updated if the open work changed)
 
 ## Independent review
@@ -27,4 +27,4 @@
 
 ## Screenshots
 
-<!-- UI changes only -->
+<!-- Required when the PR changes office-agent/frontend/src/ (not its tests) or the desktop app's UI: images of the change, before and after where something changed, light and dark where colours changed. A change with nothing visible (types, a refactor, tests only) writes one line instead: `Screenshots: none (<why>)`. The `screenshots` step of the PR text check fails without one or the other (office-agent/scripts/screenshots.py). -->
