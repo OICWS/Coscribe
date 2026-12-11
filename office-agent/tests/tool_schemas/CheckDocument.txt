@@ -3,4 +3,4 @@ found through ToolSearch
 READ | documents
 parameters: path:string
 parameter schema: 143 chars, sha256 52d382a620
-description: 1427 chars, sha256 17ca7050a9
+description: 1459 chars, sha256 02b563137d
