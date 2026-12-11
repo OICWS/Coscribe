@@ -36,7 +36,26 @@ _REVISION_TAGS = {
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
         "http://purl.oclc.org/ooxml/wordprocessingml/main",
     )
-    for tag in ("ins", "del", "moveFrom", "moveTo")
+    # Text revisions, then formatting, table, section and numbering revisions: the kinds that
+    # tools/office/docx/_review.py counts as other changes.
+    for tag in (
+        "ins",
+        "del",
+        "moveFrom",
+        "moveTo",
+        "rPrChange",
+        "pPrChange",
+        "sectPrChange",
+        "tblPrChange",
+        "tblPrExChange",
+        "tblGridChange",
+        "trPrChange",
+        "tcPrChange",
+        "cellIns",
+        "cellDel",
+        "cellMerge",
+        "numberingChange",
+    )
 }
 logger = logging.getLogger(__name__)
 

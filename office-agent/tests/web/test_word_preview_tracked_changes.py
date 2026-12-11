@@ -55,6 +55,34 @@ def test_preview_detects_revisions_outside_the_body(tmp_path: Path, part: str) -
     assert word_preview._check_document(path)
 
 
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "rPrChange",
+        "pPrChange",
+        "sectPrChange",
+        "tblPrChange",
+        "tblPrExChange",
+        "tblGridChange",
+        "trPrChange",
+        "tcPrChange",
+        "cellIns",
+        "cellDel",
+        "cellMerge",
+        "numberingChange",
+    ],
+)
+def test_preview_detects_formatting_and_table_revisions(tmp_path: Path, tag: str) -> None:
+    path = tmp_path / "format.docx"
+    document = Document()
+    paragraph = document.add_paragraph("Reformatted.")
+    change = OxmlElement(f"w:{tag}")
+    change.set(qn("w:id"), "1")
+    paragraph._p.append(change)
+    document.save(path)
+    assert word_preview._check_document(path)
+
+
 def test_preview_of_broken_zip_returns_existing_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
