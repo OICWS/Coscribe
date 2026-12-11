@@ -24,7 +24,6 @@ import os
 import shutil
 import sys
 import time
-import uuid
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -44,15 +43,6 @@ DEFAULT_EFFORT = "low"
 EFFORT_LEVELS = ("low", "medium", "high", "extra", "max", "ultra")
 DEFAULT_TIMEOUT = 1800.0
 DEEPSEEK_URL = "https://api.deepseek.com/v1"
-# OpenCode Go: a subscription that serves DeepSeek (and others) on an OpenAI-compatible endpoint.
-# A model named `opencode:<id>` runs there; its key is OPENCODE_GO_API_KEY (or OPENCODE_GO_API).
-OPENCODE_GO_URL = "https://opencode.ai/inference/go/v1"
-# The service watches for traffic unlike a coding agent's: every request names this client and
-# one session per run.
-OPENCODE_HEADERS = {
-    "User-Agent": "coscribe-evals/1",
-    "x-opencode-session": f"coscribe-eval-{uuid.uuid4().hex[:12]}",
-}
 # How new decks are written: the SVG pages the product ships, or the HTML sections of decision
 # 0015, which replace them only if they measure at least level.
 LANGUAGES = ("pages", "sections")
@@ -285,42 +275,16 @@ def deck_language(language: str) -> Iterator[None]:
         coordinator.NEW_DECK_INSTRUCTIONS = original
 
 
-def opencode_key() -> str:
-    return os.environ.get("OPENCODE_GO_API_KEY") or os.environ.get("OPENCODE_GO_API", "")
-
-
 def eval_providers() -> dict[str, dict[str, str]]:
-    """The providers a run may name: DeepSeek directly, and OpenCode Go when its key is set."""
-    providers = {
+    """The providers a run may name: DeepSeek's own API only (see AGENTS.md on OpenCode Go)."""
+    return {
         "deepseek": {"base_url": DEEPSEEK_URL, "api_key": os.environ.get("DEEPSEEK_API_KEY", "")}
     }
-    if opencode_key():
-        providers["opencode"] = {"base_url": OPENCODE_GO_URL, "api_key": opencode_key()}
-    return providers
 
 
 def has_key(model: str) -> bool:
     """Whether the key `model`'s provider needs is set."""
-    return (
-        bool(opencode_key()) if model.startswith("opencode:") else "DEEPSEEK_API_KEY" in os.environ
-    )
-
-
-def _opencode_model(name: str) -> Any:
-    """DeepSeek through OpenCode Go: the product's DeepSeek model class (which sends
-    `reasoning_content` back, as DeepSeek needs with tools) at OpenCode's endpoint, with its
-    headers."""
-    from pydantic import SecretStr
-
-    from coscribe.runtime_lg.providers import _deepseek_chat_model_class
-
-    return _deepseek_chat_model_class()(
-        model=name.split(":", 1)[1],
-        base_url=OPENCODE_GO_URL,
-        api_key=SecretStr(opencode_key()),
-        stream_usage=True,
-        default_headers=OPENCODE_HEADERS,
-    )
+    return "DEEPSEEK_API_KEY" in os.environ
 
 
 @contextlib.contextmanager
@@ -333,10 +297,7 @@ def measured_models() -> Iterator[None]:
     original = session_module.resolve_chat_model
 
     def resolve(name: str, custom_providers: Any = None) -> Any:
-        if name.startswith("opencode:"):
-            chat_model = _opencode_model(name)
-        else:
-            chat_model = original(name, custom_providers)
+        chat_model = original(name, custom_providers)
         collector = _CURRENT_USAGE.get()
         if collector is not None:
             chat_model.callbacks = [_usage_callback(collector)]
