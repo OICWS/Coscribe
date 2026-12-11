@@ -213,7 +213,7 @@ test("General tab: a manual proxy saves when focus leaves it, without sending it
   expect(restored).toMatchObject({ mode: "system", password_set: false });
 });
 
-test("the permission menu can enable Bypass or open its setting", async ({ page }) => {
+test("the permission menu offers Bypass only after it is allowed in Settings", async ({ page }) => {
   const key = "COSCRIBE_ALLOW_BYPASS_MODE";
   const config = async () => (await (await page.request.get("/api/config")).json())[key];
   const set = async (value: string) => {
@@ -230,7 +230,6 @@ test("the permission menu can enable Bypass or open its setting", async ({ page 
     await page.keyboard.press("Enter");
     await expect(page.getByText("OK", { exact: true })).toBeVisible();
     const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept Edits|Plan|Bypass permissions)$/ });
-    const enable = page.getByRole("menuitem", { name: "Enable Bypass permissions…" });
     await pill.click();
     const menu = page.getByRole("menu", { name: "Permission mode" });
     await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
@@ -240,36 +239,35 @@ test("the permission menu can enable Bypass or open its setting", async ({ page 
 
     await pill.click();
     await page.keyboard.press("5");
-    await page.getByRole("dialog", { name: "Enable Bypass permissions?" }).getByRole("button", { name: "Cancel" }).click();
+    await expect(menu.getByRole("menuitem")).toHaveCount(1);
+    await expect(menu.getByRole("menuitemradio", { name: /^Bypass permissions/ })).toHaveCount(0);
+    await expect(pill).toHaveText("Manual");
     expect(await config()).toBe("false");
 
-    await pill.click();
-    await page.getByRole("menuitem", { name: "Allow bypass permissions in Settings" }).click();
+    await menu.getByRole("menuitem", { name: "Allow bypass permissions in Settings" }).click();
     const setting = page.getByRole("switch", { name: "Allow bypass permissions mode" });
     await expect(setting).toBeInViewport();
     await expect(setting).toHaveAttribute("aria-checked", "false");
+    await setting.click();
+    await expect.poll(config).toBe("true");
     await page.getByRole("button", { name: "Close settings" }).click();
+    await expect(pill).toHaveText("Manual");
 
     await pill.click();
-    await enable.click();
-    await page.route("**/api/config", async (route) => {
-      if (route.request().method() === "POST") await route.fulfill({ status: 500 });
-      else await route.continue();
-    });
-    await page.getByRole("button", { name: "Enable and switch" }).click();
-    await expect(page.getByRole("alert")).toContainText("Could not enable Bypass permissions");
-    await expect(pill).not.toHaveText("Bypass permissions");
-    expect(await config()).toBe("false");
-    await page.unroute("**/api/config");
-
-    await enable.click();
-    await page.getByRole("button", { name: "Enable and switch" }).click();
+    const bypass = menu.getByRole("menuitemradio", { name: /^Bypass permissions/ });
+    await expect(bypass).toBeVisible();
+    await bypass.click();
     await expect(pill).toHaveText("Bypass permissions");
-    expect(await config()).toBe("true");
     await pill.click();
-    await expect(page.getByRole("menuitemradio", { name: /^Bypass permissions/ })).toHaveAttribute("aria-checked", "true");
-    await page.getByRole("menuitem", { name: "Manage Bypass permissions in Settings" }).click();
+    await expect(bypass).toHaveAttribute("aria-checked", "true");
+    await menu.getByRole("menuitem", { name: "Manage Bypass permissions in Settings" }).click();
     await expect(setting).toHaveAttribute("aria-checked", "true");
+    await setting.click();
+    await expect.poll(config).toBe("false");
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await pill.click();
+    await expect(menu.getByRole("menuitem", { name: "Allow bypass permissions in Settings" })).toBeVisible();
+    await expect(bypass).toHaveCount(0);
   } finally {
     await set(earlier ?? "false");
   }

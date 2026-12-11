@@ -1,5 +1,5 @@
-# Open or enable Bypass from the permission menu (shipped)
+# Open Bypass settings from the permission menu (shipped)
 
-The conversation's permission menu links to the Bypass switch in General settings. It also offers a direct action that explains the shared setting and switches the requesting conversation to Bypass after the user confirms and the setting saves.
+The permission menu links to the Bypass switch in General settings. Once the setting is enabled, Bypass appears as a mode the user can select for the conversation.
 
-The compact menu shows the configured default, selected mode and number-key shortcuts. The Settings row explains the risk beside the switch and links to the safety guidance. The browser test checks the shortcuts, cancellation, the Settings destination, a failed save, and enabling and switching successfully.
+The menu shows the configured default, selected mode and number-key shortcuts. The Settings row links to the safety guidance. The browser test checks the Settings destination and verifies that the Bypass option appears and disappears when the switch changes.

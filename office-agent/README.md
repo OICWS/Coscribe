@@ -1351,9 +1351,8 @@ that serves the frontend and a `/ws/<thread-id>` WebSocket per
 conversation; opening `/` generates a thread id and puts it in the URL
 (`?thread=...`), so reloading or revisiting that URL resumes the same
 thread, same as `coscribe --thread <id>`. The mode pill below the message box changes the
-conversation mode through the same slash commands as the CLI. Its menu can open the Bypass
-switch in Settings › General or enable that setting after confirmation and switch the current
-conversation to Bypass.
+conversation mode through the same slash commands as the CLI. Its menu links to the Bypass
+switch in Settings › General. Once you turn on that switch, you can select Bypass for a conversation.
 
 The server answers only requests whose `Host` is `localhost`, `127.0.0.1` or `::1` and, when a
 browser sends an `Origin`, only that same set (a page on another site, or a rebound hostname,
