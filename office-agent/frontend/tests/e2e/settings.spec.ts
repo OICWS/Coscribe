@@ -229,7 +229,7 @@ test("the permission menu offers Bypass only after it is allowed in Settings", a
     await page.getByRole("textbox", { name: "Type / for commands" }).fill("Hello");
     await page.keyboard.press("Enter");
     await expect(page.getByText("OK", { exact: true })).toBeVisible();
-    const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept Edits|Plan|Bypass permissions)$/ });
+    const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept edits|Plan|Bypass permissions)$/ });
     await pill.click();
     const menu = page.getByRole("menu", { name: "Permission mode" });
     await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
@@ -260,7 +260,9 @@ test("the permission menu offers Bypass only after it is allowed in Settings", a
     await expect(pill).toHaveText("Bypass permissions");
     await pill.click();
     await expect(bypass).toHaveAttribute("aria-checked", "true");
-    await menu.getByRole("menuitem", { name: "Manage Bypass permissions in Settings" }).click();
+    await expect(menu.getByRole("menuitem")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Settings" }).click();
     await expect(setting).toHaveAttribute("aria-checked", "true");
     await setting.click();
     await expect.poll(config).toBe("false");

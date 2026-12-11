@@ -6,11 +6,11 @@ import { CheckIcon } from "./icons";
 type Mode = "manual" | "accept-edits" | "plan" | "auto" | "bypass";
 
 const MODES: { mode: Mode; label: string; description: string }[] = [
-  { mode: "auto", label: "Auto", description: "Lets a reviewer approve routine work and block risky actions" },
-  { mode: "manual", label: "Manual", description: "Asks before edits, scripts and external actions" },
-  { mode: "accept-edits", label: "Accept Edits", description: "Edits workspace files without asking" },
-  { mode: "plan", label: "Plan", description: "Explores and presents a plan before making changes" },
-  { mode: "bypass", label: "Bypass permissions", description: "Skips approval prompts where Bypass applies" },
+  { mode: "auto", label: "Auto", description: "Runs what it judges lower-risk, blocks the rest, rarely asks" },
+  { mode: "manual", label: "Manual", description: "Asks before edits and most commands" },
+  { mode: "accept-edits", label: "Accept edits", description: "Edits and deletes workspace files without asking" },
+  { mode: "plan", label: "Plan", description: "Explores and presents a plan before editing" },
+  { mode: "bypass", label: "Bypass permissions", description: "Runs even dangerous commands without asking" },
 ];
 
 interface ModePillProps {
@@ -133,9 +133,8 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
             <span className="min-w-0">
               <span className="flex items-center gap-2 text-sm leading-5">
                 {label}
-                {mode === defaultMode && (
-                  <span className="rounded-full bg-[var(--card-bg)] px-2 text-[11px] leading-4 text-[var(--muted)]">Default</span>
-                )}
+                {mode === "auto" && !selected && <Badge text="Recommended" />}
+                {mode === defaultMode && <Badge text="Default" />}
               </span>
               <span className="block text-[13px] leading-[1.3] text-[var(--muted)]">
                 {description}
@@ -147,15 +146,23 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
           </button>
         );
       })}
-      <div className="mx-1.5 my-1 border-t border-[var(--border)]" />
-      <button
-        type="button"
-        role="menuitem"
-        className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
-        onClick={onSettings}
-      >
-        {canBypass ? "Manage Bypass permissions in Settings" : "Allow bypass permissions in Settings"}
-      </button>
+      {!canBypass && (
+        <>
+          <div className="mx-1.5 my-1 border-t border-[var(--border)]" />
+          <button
+            type="button"
+            role="menuitem"
+            className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
+            onClick={onSettings}
+          >
+            Allow bypass permissions in Settings
+          </button>
+        </>
+      )}
     </div>
   );
+}
+
+function Badge({ text }: { text: string }) {
+  return <span className="rounded-full bg-[var(--card-bg)] px-2 text-[11px] leading-4 text-[var(--muted)]">{text}</span>;
 }

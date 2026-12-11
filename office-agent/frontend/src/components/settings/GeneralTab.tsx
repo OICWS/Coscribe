@@ -138,11 +138,12 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
             label="Allow bypass permissions mode"
             description={
               <>
-                Lets conversations and scheduled tasks use Bypass to skip approval prompts. This can cause unintended
-                file changes or data sharing. Workspace rules and the sandbox still apply.{" "}
+                Lets conversations and scheduled tasks use Bypass permissions, where Coscribe skips approval prompts.
+                That&apos;s risky: it can lead to data loss, damage to your system, or data leaks, for example through
+                prompt injection. Hooks and workspace rules can still refuse an action.{" "}
                 <a href="https://github.com/OICWS/Coscribe/blob/main/SECURITY.md#what-the-project-does-and-does-not-promise"
                   target="_blank" rel="noreferrer" className="text-[var(--accent)] underline underline-offset-2">
-                  Read the safety guidance
+                  See best practices for safe usage
                 </a>
               </>
             }
