@@ -136,7 +136,16 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
           />
           <SettingRow
             label="Allow bypass permissions mode"
-            description="Adds Bypass to the mode menu: every action runs without asking anyone, commands without the sandbox too. Hooks, forbidden rules, the workspace's deny and ask rules and the sandbox still hold. Turning this off ends Bypass at once."
+            description={
+              <>
+                Lets conversations and scheduled tasks use Bypass to skip approval prompts. This can cause unintended
+                file changes or data sharing. Workspace rules and the sandbox still apply.{" "}
+                <a href="https://github.com/OICWS/Coscribe/blob/main/SECURITY.md#what-the-project-does-and-does-not-promise"
+                  target="_blank" rel="noreferrer" className="text-[var(--accent)] underline underline-offset-2">
+                  Read the safety guidance
+                </a>
+              </>
+            }
             control={
               <ToggleSwitch
                 label="Allow bypass permissions mode"

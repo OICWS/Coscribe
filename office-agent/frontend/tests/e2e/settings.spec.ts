@@ -232,7 +232,14 @@ test("the permission menu can enable Bypass or open its setting", async ({ page 
     const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept Edits|Plan|Bypass permissions)$/ });
     const enable = page.getByRole("menuitem", { name: "Enable Bypass permissions…" });
     await pill.click();
-    await enable.click();
+    const menu = page.getByRole("menu", { name: "Permission mode" });
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
+    await expect(menu.getByRole("menuitemradio").first()).toHaveAccessibleName(/^Auto/);
+    await page.keyboard.press("2");
+    await expect(pill).toHaveText("Manual");
+
+    await pill.click();
+    await page.keyboard.press("5");
     await page.getByRole("dialog", { name: "Enable Bypass permissions?" }).getByRole("button", { name: "Cancel" }).click();
     expect(await config()).toBe("false");
 
