@@ -1,4 +1,5 @@
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -39,6 +40,19 @@ def test_preview_reports_tracked_changes(
             assert response.headers["X-Coscribe-Has-Tracked-Changes"] == (
                 "false" if revision_kind is None else "true"
             )
+
+
+@pytest.mark.parametrize("part", ["header1", "footer2", "footnotes", "endnotes"])
+def test_preview_detects_revisions_outside_the_body(tmp_path: Path, part: str) -> None:
+    path = tmp_path / "story.docx"
+    Document().save(path)
+    with ZipFile(path, "a") as archive:
+        archive.writestr(
+            f"word/{part}.xml",
+            '<story xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:ins w:id="1"><w:r><w:t>Revised text</w:t></w:r></w:ins></story>',
+        )
+    assert word_preview._check_document(path)
 
 
 def test_preview_of_broken_zip_returns_existing_error(
