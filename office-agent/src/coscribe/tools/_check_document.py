@@ -19,7 +19,7 @@ from ._file_locks import locked_by_path
 from ._page_check import counted_page_findings
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
-from .office.doc import docx_markdown, is_doc
+from .office.doc import docx_markdown, is_doc, read_doc
 from .office.docx import docx_from_markdown, review_findings
 from .office.pptx import deck_findings
 from .office.xlsx import workbook_findings
@@ -29,11 +29,10 @@ _BOOKS = {".xlsx", ".xlsm"}
 _PACKAGES = {".docx", ".docm"} | _BOOKS | _DECKS
 # A deck checked slide by slide can name many problems; past this the rest are counted.
 _LISTED = 40
-# The Word export writes a picture as a one-line note, so its count would leave the picture out.
+# What the Word export does not lay out as the PDF does: a picture becomes a one-line note, a code
+# block's lines run together into one paragraph and HTML is dropped. Its count would be too low.
 _PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_PICTURES_NOT_COUNTED = (
-    "the Doc has pictures, which its Word export leaves out, so its pages could not be counted"
-)
+_NOT_LAID_OUT_ALIKE = {"code": "code blocks", "html": "HTML"}
 
 
 class _Checker:
@@ -84,8 +83,12 @@ class _Checker:
     def _doc_layout(self, stem: str, source: str, report: _Report) -> list[dict[str, Any]] | str:
         """A Doc's pages are counted on its Word export: the PDF the app prints of it is set in the
         same type on narrower margins, so a Doc whose export fits a page fits that page as a PDF."""
-        if _PICTURE.search(source):
-            return _PICTURES_NOT_COUNTED
+        lost = _lost_in_export(source)
+        if lost:
+            return (
+                f"the Doc has {lost}, which its Word export does not lay out as its PDF does, "
+                "so its pages could not be counted"
+            )
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
         try:
             word_path = out_dir / f"{stem}.docx"
@@ -93,6 +96,13 @@ class _Checker:
             return self._layout(word_path, report)
         finally:
             shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def _lost_in_export(source: str) -> str:
+    kinds = {block.kind for block in read_doc(source).blocks}
+    lost = ["pictures"] if _PICTURE.search(source) else []
+    lost += [name for kind, name in _NOT_LAID_OUT_ALIKE.items() if kind in kinds]
+    return " and ".join(lost)
 
 
 def _doc_source(file_path: Path) -> str | None:
@@ -199,7 +209,8 @@ def build_check_document_tools(
         slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
         slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
         Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
-        on a larger area of the page; not a Doc with pictures, which the export leaves out).
+        on a larger area of the page; not a Doc with pictures, code blocks or HTML, which the
+        export lays out differently).
 
         Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
         why: never read it as a pass), `pages` (how many, once the pages were laid out), and
