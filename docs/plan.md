@@ -136,7 +136,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   `workflowEdit.ts` have entries in `quality/baseline.json` keyed by their path, and
   `scripts/loosened.py` reads a moved key as a new one, so such a move needs the maintainer's
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
-  number as not new (a change to the gate, the maintainer's call).
+  number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
+  frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
 - **Node's permission-flag warnings fail a script test on CI.** Newer Node prints PERM0001/0002/0006
   SecurityWarnings to stderr for `--allow-addons`, `--allow-child-process` and `--allow-worker`, so
   `test_run_node_script_returns_stdout_and_exit_code` (empty stderr) fails in the mutation jobs
