@@ -1,21 +1,21 @@
 import { type ReactNode, useState } from "react";
-import { capitalize, formatRunTime, latestRun } from "../lib/runLabels";
-import { plainDefault } from "../lib/inputKinds";
-import { waitsForYou } from "../lib/plainOutline";
-import { plainDetail } from "../lib/plainSteps";
-import { describeSchedule } from "../lib/scheduleLabels";
-import { neededAutonomy } from "../lib/workflowLabels";
-import { allSteps } from "../lib/workflowTree";
-import type { ScheduledTask } from "../types/settings";
-import type { Workflow } from "../types/workflow";
-import { ChevronRightIcon, PencilIcon } from "./icons";
-import { RunStatusIcon } from "./RunStatusIcon";
-import { PLAIN_LABEL } from "./workflow";
-import { PlainStepList, PlainText } from "./workflow";
-import { InputQuickPanel, QuickEditPanel } from "./workflow";
-import { TaskOverviewLine } from "./workflow";
-import { WorkflowCanvas } from "./workflow";
-import { WorkflowPermissions } from "./workflow";
+import { capitalize, formatRunTime, latestRun } from "../../lib/runLabels";
+import { plainDefault } from "./inputKinds";
+import { waitsForYou } from "./plainOutline";
+import { plainDetail } from "./plainSteps";
+import { describeSchedule } from "../../lib/scheduleLabels";
+import { neededAutonomy } from "../../lib/workflowLabels";
+import { allSteps } from "../../lib/workflowTree";
+import type { ScheduledTask } from "../../types/settings";
+import type { Workflow } from "../../types/workflow";
+import { ChevronRightIcon, PencilIcon } from "../icons";
+import { RunStatusIcon } from "../RunStatusIcon";
+import { PLAIN_LABEL } from "./AutonomySetting";
+import { PlainStepList, PlainText } from "./PlainStepList";
+import { InputQuickPanel, QuickEditPanel } from "./QuickEditPanel";
+import { TaskOverviewLine } from "./TaskOverviewLine";
+import { WorkflowCanvas } from "./WorkflowCanvas";
+import { WorkflowPermissions } from "./WorkflowPermissions";
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (

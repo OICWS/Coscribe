@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AskStep, WaitStep, WorkflowInput } from "../types/workflow";
+import type { AskStep, WaitStep, WorkflowInput } from "../../types/workflow";
 import {
   answeredWords,
   applyAskQuick,

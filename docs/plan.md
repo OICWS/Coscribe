@@ -125,6 +125,15 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
+  two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
+  Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,
+  `ScheduleFields`, `ConnectorTriggerFields`, `WebhookTriggerFields`, `ItemInputs`, about 1,900
+  lines) and `lib/workflowLabels.ts` with `lib/workflowEdit.ts` (550). Three of those pages and
+  `workflowEdit.ts` have entries in `quality/baseline.json` keyed by their path, and
+  `scripts/loosened.py` reads a moved key as a new one, so such a move needs the maintainer's
+  `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
+  number as not new (a change to the gate, the maintainer's call).
 - **Node's permission-flag warnings fail a script test on CI.** Newer Node prints PERM0001/0002/0006
   SecurityWarnings to stderr for `--allow-addons`, `--allow-child-process` and `--allow-worker`, so
   `test_run_node_script_returns_stdout_and_exit_code` (empty stderr) fails in the mutation jobs
@@ -338,7 +347,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   the detailed view labels `browser_*` calls, `BuildPresentation`, `PreviewSlides`,
   `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `CopyFile` and `MoveFile` by
   their raw names (`frontend/src/lib/transcriptGrouping.ts` has no entry for them); the task
-  page's words in `lib/plainSteps.ts` could be reused. The homepage demo words them itself
+  page's words in `components/workflow/plainSteps.ts` could be reused. The homepage demo words them itself
   (`site/demo/demo.js`, `WORDS`) until then.
 - **Seen in the real runs behind the promo demo** (`docs/log/2026-11-24-promo-page-refresh.md`,
   desktop app on Windows): two dollar amounts in a reply are drawn as maths (`$13,375,000 revenue,

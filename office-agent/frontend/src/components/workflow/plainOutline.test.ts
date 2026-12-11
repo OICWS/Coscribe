@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Workflow, WorkflowStep } from "../types/workflow";
+import type { Workflow, WorkflowStep } from "../../types/workflow";
 import { plainOutline, waitsForYou } from "./plainOutline";
 
 const read = (id: string, path: string): WorkflowStep => ({

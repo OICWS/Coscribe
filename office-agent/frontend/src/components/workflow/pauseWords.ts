@@ -1,8 +1,8 @@
-import type { AskField, AskStep, WaitStep, WorkflowInput } from "../types/workflow";
+import type { AskField, AskStep, WaitStep, WorkflowInput } from "../../types/workflow";
 import { INPUT_TYPE_LABEL } from "./inputKinds";
 import { duration, plainReference } from "./plainSteps";
 import type { QuickField } from "./quickEdit";
-import { splitTemplate, wholeReference } from "./workflowLabels";
+import { splitTemplate, wholeReference } from "../../lib/workflowLabels";
 
 // Words and quick-edit fields for the steps that pause a run (decision 0033): one that asks you
 // for values, and one that waits for a time or a file.

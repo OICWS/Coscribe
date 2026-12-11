@@ -1,6 +1,6 @@
 """The kinds of value a workflow asks for at each run (decision 0031), and the dates a date input
 can default to, worked out on the day each run starts. The frontend mirrors these in
-`frontend/src/lib/inputKinds.ts`."""
+`frontend/src/components/workflow/inputKinds.ts`."""
 
 from __future__ import annotations
 

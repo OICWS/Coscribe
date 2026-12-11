@@ -1,13 +1,13 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
-import { type PlainGroup, type PlainRow, plainOutline } from "../../lib/plainOutline";
+import { type PlainGroup, type PlainRow, plainOutline } from "./plainOutline";
 import { openThreadFile } from "../../lib/rest";
 import { runDuration } from "../../lib/runLabels";
-import { fileParts, plainError, runAt, runNotes, runResultText } from "../../lib/runResult";
-import { runStepTitle } from "../../lib/calledRun";
+import { fileParts, plainError, runAt, runNotes, runResultText } from "./runResult";
+import { runStepTitle } from "./calledRun";
 import { useTaskNames } from "../../lib/taskCalls";
 import { stepDuration } from "../../lib/workflowLabels";
-import { type NodeRunState, runMap } from "../../lib/workflowRunMap";
+import { type NodeRunState, runMap } from "./workflowRunMap";
 import type { ScheduledRun } from "../../types/settings";
 import type { StepRecord, WorkflowInput } from "../../types/workflow";
 import { CopyButton } from "../CopyButton";

@@ -1,10 +1,10 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { dataFlow, flowRole, type FlowRole, type StepFlow } from "../../lib/dataFlow";
-import { failureLine } from "../../lib/failureWords";
+import { dataFlow, flowRole, type FlowRole, type StepFlow } from "./dataFlow";
+import { failureLine } from "./failureWords";
 import { AUTONOMY_LABEL, KIND_COLOR, KIND_LABEL } from "../../lib/workflowLabels";
-import { plainKind } from "../../lib/plainSteps";
+import { plainKind } from "./plainSteps";
 import { originalToolId } from "../../lib/toolLabels";
-import { type NodeRunState, runMap } from "../../lib/workflowRunMap";
+import { type NodeRunState, runMap } from "./workflowRunMap";
 import { canRecover, everyStep, isBlock, placeSteps } from "../../lib/workflowTree";
 import type { ScheduledRun } from "../../types/settings";
 import type {

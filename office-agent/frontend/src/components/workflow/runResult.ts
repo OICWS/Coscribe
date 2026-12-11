@@ -1,6 +1,6 @@
-import type { ScheduledRun } from "../types/settings";
-import type { StepRecord, Workflow } from "../types/workflow";
-import { everyStep, placeSteps } from "./workflowTree";
+import type { ScheduledRun } from "../../types/settings";
+import type { StepRecord, Workflow } from "../../types/workflow";
+import { everyStep, placeSteps } from "../../lib/workflowTree";
 
 // What a run got, as the simple view's result card says it (decision 0038). Everything comes from
 // the run's own records: no model reads the run again.

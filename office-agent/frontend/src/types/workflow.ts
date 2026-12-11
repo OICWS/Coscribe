@@ -51,7 +51,7 @@ export interface WorkflowInput {
   name: string;
   label: string;
   type: "text" | "number" | "date" | "choice" | "yes_no" | "file" | "folder";
-  /** A date's may be relative ("last_month_start", lib/inputKinds.ts), worked out per run. */
+  /** A date's may be relative ("last_month_start", components/workflow/inputKinds.ts), worked out per run. */
   default: string | number | boolean | null;
   /** A choice's options, in order. */
   options?: string[];

@@ -1,6 +1,6 @@
-import type { Condition, Workflow, WorkflowStep } from "../types/workflow";
-import { operandReference, splitTemplate, stepOutput } from "./workflowLabels";
-import { everyStep, placeSteps } from "./workflowTree";
+import type { Condition, Workflow, WorkflowStep } from "../../types/workflow";
+import { operandReference, splitTemplate, stepOutput } from "../../lib/workflowLabels";
+import { everyStep, placeSteps } from "../../lib/workflowTree";
 
 // Which values each step reads and which steps read what it makes, for highlighting a step's
 // data on the canvas. Mirrors workflow_spec's step_references; names are the part before the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ParallelStep, StepRecord, Workflow, WorkflowStep } from "../types/workflow";
+import type { ParallelStep, StepRecord, Workflow, WorkflowStep } from "../../types/workflow";
 import { runArms } from "./runArms";
-import { childLists, listAt, scopeAt, scopes, withList } from "./workflowTree";
+import { childLists, listAt, scopeAt, scopes, withList } from "../../lib/workflowTree";
 
 function note(id: string, text: string, saveAs: string | null = null): WorkflowStep {
   return { id, kind: "tool", title: id, tool: "note", args: { text }, save_as: saveAs, irreversible: false };

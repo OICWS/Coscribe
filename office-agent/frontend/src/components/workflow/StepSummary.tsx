@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { toolLabel } from "../../lib/toolLabels";
 import { formatValue, shortPlace, stepOutput, wholeReference } from "../../lib/workflowLabels";
-import { askTimeoutWords } from "../../lib/pauseWords";
-import { duration } from "../../lib/plainSteps";
+import { askTimeoutWords } from "./pauseWords";
+import { duration } from "./plainSteps";
 import { useTaskNames } from "../../lib/taskCalls";
 import type {
   AgentStep,

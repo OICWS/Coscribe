@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ToolStep } from "../types/workflow";
+import type { ToolStep } from "../../types/workflow";
 import { failureFields, failureLine, withFailure } from "./failureWords";
 import { applyQuick } from "./quickEdit";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WorkflowInput } from "../types/workflow";
+import type { WorkflowInput } from "../../types/workflow";
 import { plainDefault, resolveDate, startingValue } from "./inputKinds";
 
 // The same days as workflow_spec/inputs.py works out (tests/test_workflow_paths.py).
