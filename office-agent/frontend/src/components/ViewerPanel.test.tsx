@@ -58,6 +58,13 @@ it.each(["xlsx", "docx"])("gives the %s viewer the same expand and close control
     await show(path);
     const header = container.querySelector(`[title="${path}"]`)!.parentElement!;
     expect(header.hasAttribute("data-dock-header")).toBe(true);
+    // What can be done to the file is in the menu under its name, as in Slides; no separate link.
+    expect(header.textContent).not.toContain("Open in");
+    const name = header.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    expect(name.textContent).toBe(path);
+    await act(async () => name.click());
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent);
+    expect(items).toEqual([`Open in ${extension === "xlsx" ? "Excel" : "Word"}`, "Show in folder"]);
     const expandButton = button(expand!, header);
     const closeButton = button(close!, header);
     expect(expandButton).not.toBeNull();
