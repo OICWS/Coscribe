@@ -294,9 +294,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   - Videos on a slide: `AddVideo` embeds the file as given and chains playback; on dev task
     045 `frame="phone"` now draws the phone frames (0.63 to 0.87), and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
-  - Eval runs don't use the OpenCode Go subscription: it needs the product's own
-    `x-opencode-session` header, which we don't imitate. `evals/run.py` still accepts
-    `--model opencode:...` (`docs/log/2026-11-29-evals-opencode-go.md`); removing that path is open.
+  - Eval runs use DeepSeek's own API only: the OpenCode Go path is removed, since that subscription
+    needs the product's own `x-opencode-session` header, which we don't imitate
+    (`docs/log/2026-12-11-evals-no-opencode-go.md`).
   - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
