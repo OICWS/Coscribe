@@ -58,6 +58,9 @@ Don't retry these without a new reason.
   penalties about the same, cost slightly up. 070 rose (0.48 and 0.52 to 0.81 and 0.67), but 069
   loses points by misreading which boxes the reference image marks, which a list of changes
   cannot show, and 091 swung between 0 and 0.48 either way.
+- **Running evals on the OpenCode Go subscription** (`--model opencode:...`): it bills a
+  monthly allowance instead of tokens, but it needs the `x-opencode-session` header of OpenCode's
+  own product, and we don't imitate another product's client. Use DeepSeek's own API.
 - **What would move the bill** is output, mostly reasoning: a lower reasoning effort. That
   changes the model's behaviour, so it is an experiment the maintainer approves first. It is
   measured on dev tasks against the score.
