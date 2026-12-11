@@ -80,14 +80,17 @@ standing roster of agents.
 
 - **Planning** is the coordinator's own task list (`TaskCreate`/`update`)
   plus Plan mode, where it can only read until the user approves a plan; a
-  large task outside Plan mode is also put to the user as a plan first. A
+  large task outside Plan mode is also put to the user as a plan first, and the
+  model can turn Plan mode on itself (`EnterPlanMode`). A
   turn that worked on the list and stops with tasks open gets them back once.
   A read repeated in a turn gets a note on its result.
 - **Reflection** needs someone who didn't do the work: `ReviewWork` runs a
   fresh reviewer with read-only tools, the rendered pages, and a log of what
   the work's scripts and reads actually returned, so a figure that nothing
   produced stands out. The model decides when to use it, since forcing it
-  would double the cost of a three-line memo.
+  would double the cost of a three-line memo. `CheckDocument` checks a
+  finished file without a model, and both report findings by page, slide,
+  cell or part, so the chat can open the file at each one.
 - **Delegation**: `Agent` runs a sub-agent in its own context with a
   chosen tool set and a step budget; background ones report back when done.
 - **Every unattended loop is bounded.** A reply in a conversation has no cap on

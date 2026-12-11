@@ -7,17 +7,18 @@ index of the older history); why things are the way they are lives in
 PR that changes the picture, and take a line out when its work is done; keep it under about 150
 lines.
 
-Last reviewed: 2026-11-22.
+Last reviewed: 2026-12-10.
 
-The read-only Excel grid (#1073) is in review. Windows desktop verification covers opening the
-preview while Microsoft Excel has the workbook open.
+Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
+Microsoft Excel has the workbook open.
 
-Unified Files previews and live Doc drafts (#1082) are in review. Desktop verification covers
+Verify the unified Files previews and live Doc drafts (#1082) in the Windows desktop app, with the
 Office conversion engines and reading during writes.
 
 Saved logins for the built-in browser (#1217, decision 0064): the server and the desktop app type
-a login only into its own site, and Settings › Browser lists the saved logins and clears browsing
-data; the offer to save a login after a manual sign-in is in review.
+a login only into its own site, Settings › Browser lists the saved logins and clears browsing
+data, and the Browser panel offers to save a login after a manual sign-in
+(`docs/log/2026-12-04-save-login-offer.md`).
 
 Desktop verification for the Simple conversation activity robot (#1085) covers the
 indicator at normal Windows display scaling.
@@ -27,15 +28,17 @@ Desktop verification for messages added while working (#1101) covers copying one
 Check the slide card's preview-to-edit transition and double-clicking text near the top of
 a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stable-slide-card.md).
 
-Shared workspace sessions and conversation files (#1188) are in review. Next, claim implicit
-output names atomically, detect stale Office edits where an editor can preserve the pending
+Shared workspace sessions and conversation files (#1188) shipped
+(`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
 
-Scheduled workflow file history and the workspace filter (#1188) are in review. Verify opening
-This run and its file previews in the Windows desktop app.
+Scheduled workflow file history and the workspace filter (#1188) shipped
+(`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
+the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
-ordinary subagent retry coverage. The Code command failure limit is in review.
+ordinary subagent retry coverage. The Code command failure limit shipped
+(`docs/log/2026-12-02-code-command-failure-recovery.md`).
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -303,8 +306,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   - Videos on a slide: `AddVideo` embeds the file as given and chains playback; on dev task
     045 `frame="phone"` now draws the phone frames (0.63 to 0.87), and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
-  - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
-    same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
+  - Eval runs use DeepSeek's own API only: the OpenCode Go path is removed, since that subscription
+    needs the product's own `x-opencode-session` header, which we don't imitate
+    (`docs/log/2026-12-11-evals-no-opencode-go.md`).
   - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
@@ -607,8 +611,6 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 - Require every review thread to be resolved before a pull request can merge (a ruleset
   setting): not needed at today's size; the maintainer decided on 2026-10-11 to wait.
-- A second model family (Codex) reviewing invariant paths: when the second maintainer
-  joins (decision 0009).
 
 - A callback helper so a script can use a secret (needs its own local
   authentication).
@@ -616,8 +618,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 - Appearance uses installed Simplified Chinese fonts with Figtree when selected
   or when the browser's primary language uses Simplified Chinese.
 - Settings in Claude's grouping (2026-10-22): the code module under Capabilities (#537), and a
-  Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. Not built: a
-  bypass-permissions gate (no such mode exists; a decision first). Desktop only, built: flash on
+  Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. The
+  bypass-permissions gate is built: Settings › General's "Allow bypass permissions mode" unlocks
+  Bypass mode (decision 0062). Desktop only, built: flash on
   attention and keep the computer awake while a turn runs (only the open conversation counts). Capabilities items that are not
   built: AI-powered artifacts and a domain allowlist for the web tools.
 - Chat visuals (#1235): workbook bar, line, stacked and pie charts in chat with their source,

@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
@@ -85,7 +86,9 @@ class _Unsupported(Exception):
     """This element cannot be said exactly in the section language; it stays SVG."""
 
 
-def convert_page(svg_text: str) -> tuple[str, list[str]]:
+def convert_page(
+    svg_text: str, *, svg_dir: Path | None = None, resource_root: Path | None = None
+) -> tuple[str, list[str]]:
     """The section that compiles to the same slide as the SVG page `svg_text`, and the elements
     kept as drawings that a fuller conversion would have made editable."""
     root = ET.fromstring(svg_text)
@@ -94,7 +97,7 @@ def convert_page(svg_text: str) -> tuple[str, list[str]]:
     scale = _scale(root)
     page = _prepared(root)
     defs = [c for c in page if _local(c) == "defs"]
-    ctx = _context(page, scale)
+    ctx = _context(page, scale, svg_dir, resource_root)
     out = _Writer(scale, ctx)
     background = _background(page)
     for child in list(page):
@@ -132,10 +135,15 @@ def _prepared(root: ET.Element) -> ET.Element:
     return page
 
 
-def _context(page: ET.Element, scale: float) -> ConvertContext:
+def _context(
+    page: ET.Element, scale: float, svg_dir: Path | None, resource_root: Path | None
+) -> ConvertContext:
     defs, _duplicates = utils.project_definition_index(page)
     return ConvertContext(
         defs=defs,
+        # Retained drawings use compiler bounds, which require the original image locations.
+        svg_dir=svg_dir,
+        resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(page),
         viewport_width=CANVAS[0] / scale,
         viewport_height=CANVAS[1] / scale,

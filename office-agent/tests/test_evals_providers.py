@@ -1,4 +1,4 @@
-"""The eval runner's model providers: DeepSeek directly, or through OpenCode Go."""
+"""The eval runner's model providers: DeepSeek's own API only."""
 
 from __future__ import annotations
 
@@ -7,30 +7,18 @@ import pytest
 from evals import run
 
 
-def test_opencode_runs_deepseek_with_its_reasoning_and_the_service_headers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("OPENCODE_GO_API", raising=False)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+def test_an_opencode_go_key_offers_no_second_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-key")
-
-    assert run.has_key("opencode:deepseek-v4.1-flash")
-    assert not run.has_key("deepseek:deepseek-flash")
-    assert run.eval_providers()["opencode"]["base_url"] == run.OPENCODE_GO_URL
-
-    model = run._opencode_model("opencode:deepseek-v4.1-flash")
-    assert type(model).__name__ == "ChatDeepSeek"
-    assert model.model_name == "deepseek-v4.1-flash"
-    assert model.openai_api_base == run.OPENCODE_GO_URL
-    assert model.default_headers == run.OPENCODE_HEADERS
-    assert run.OPENCODE_HEADERS["x-opencode-session"].startswith("coscribe-eval-")
-
-
-def test_without_its_key_opencode_is_not_offered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENCODE_GO_API", raising=False)
-    monkeypatch.delenv("OPENCODE_GO_API_KEY", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
 
-    assert "opencode" not in run.eval_providers()
-    assert not run.has_key("opencode:deepseek-v4.1-flash")
+    assert list(run.eval_providers()) == ["deepseek"]
+    assert run.eval_providers()["deepseek"]["base_url"] == run.DEEPSEEK_URL
+    assert not hasattr(run, "OPENCODE_HEADERS")
+
+
+def test_a_run_needs_the_deepseek_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    assert not run.has_key("deepseek:deepseek-flash")
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     assert run.has_key("deepseek:deepseek-flash")
