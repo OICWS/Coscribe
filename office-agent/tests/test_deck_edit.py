@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from coscribe.tools.office.pptx import (
     DeckChangedError,
@@ -18,6 +19,7 @@ from coscribe.tools.office.pptx import (
     read_deck,
     save_slide,
     slide_parts,
+    step_history,
 )
 from coscribe.tools.office.pptx.engine import build_deck
 
@@ -28,7 +30,7 @@ from .test_deck_sections_objects import CHART
 
 def _deck(tmp_path: Path, *slides: tuple[str, str]) -> Path:
     folder = tmp_path / "pages"
-    (folder / "assets").mkdir(parents=True)
+    (folder / "assets").mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (96, 44), (30, 120, 200)).save(folder / "assets" / "photo.png")
     for name, text in slides:
         (folder / name).write_text(text, encoding="utf-8")
@@ -117,6 +119,48 @@ def test_a_save_that_would_lose_work_or_is_not_a_section_is_refused(tmp_path: Pa
     with pytest.raises(DeckChangedError):
         save_slide(deck, 0, source=SECTION, version=version, resource_root=tmp_path)
     assert (tmp_path / "pages" / "01.html").read_text(encoding="utf-8") == SECTION
+
+
+def test_editing_text_keeps_two_local_svg_pictures(tmp_path: Path) -> None:
+    (tmp_path / "pages" / "assets").mkdir(parents=True)
+    Image.new("RGB", (72, 48), (210, 80, 40)).save(tmp_path / "pages" / "assets" / "second.png")
+    page = COVER.replace(
+        "</svg>",
+        '<image href="assets/photo.png" x="100" y="100" width="160" height="100" opacity="0.8"/>'
+        '<g transform="translate(40 0)">'
+        '<image href="assets/second.png" x="320" y="100" width="160" height="100"/>'
+        '</g></svg>',
+    )
+    deck = _deck(tmp_path, ("01.svg", page))
+
+    def pictures() -> list[tuple[int, int, int, int, bytes]]:
+        return [
+            (s.left, s.top, s.width, s.height, s.image.blob)
+            for s in Presentation(str(deck)).slides[0].shapes
+            if s.shape_type == MSO_SHAPE_TYPE.PICTURE
+        ]
+
+    before = pictures()
+    assert len(before) == 2 and before[0][4] != before[1][4]
+
+    slide = slide_parts(deck, 0, tmp_path)
+    edited = slide["source"].replace("第三季度经营回顾", "Updated")
+    assert edited != slide["source"]
+    saved = save_slide(deck, 0, source=edited, version=slide["version"], resource_root=tmp_path)
+    assert not saved["problems"]
+    after = pictures()
+    for old, new in zip(before, after, strict=True):
+        assert new[:4] == pytest.approx(old[:4], rel=0, abs=10)
+        assert new[4] == old[4]
+    assert sum(
+        part["picture"] is not None and "data:image/png;base64," in _picture(part)
+        for part in slide["parts"]
+    ) == 2
+
+    step_history(deck, -1, resource_root=tmp_path)
+    assert pictures() == before
+    step_history(deck, 1, resource_root=tmp_path)
+    assert pictures() == after
 
 
 def test_an_inserted_picture_is_kept_in_the_decks_assets(tmp_path: Path) -> None:

@@ -125,7 +125,7 @@ def convert_slide(page: Path) -> tuple[Path, list[str]]:
     """Turn the SVG page `page` into a section next to it, with its content unchanged
     (decision 0016), and remove the page. Returns the section and what stayed a drawing.
     Raises `SectionError` for a page that has no section form (one on a template)."""
-    section, kept = convert_page(page.read_text(encoding="utf-8"))
+    section, kept = convert_page(page.read_text(encoding="utf-8"), svg_dir=page.parent)
     target = page.with_suffix(".html")
     if target.exists():
         raise ValueError(f"{target.name} exists already")
