@@ -130,7 +130,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
   a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
-  block's lines and a paragraph's hard line breaks into one paragraph, and HTML is dropped. Until
+  block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
+  definitions (blocks of kind `other`) are dropped. Until
   the export keeps them, CheckDocument gives no page count for a Doc that has any of them.
 - **Node's permission-flag warnings fail a script test on CI.** Newer Node prints PERM0001/0002/0006
   SecurityWarnings to stderr for `--allow-addons`, `--allow-child-process` and `--allow-worker`, so

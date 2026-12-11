@@ -30,12 +30,17 @@ _PACKAGES = {".docx", ".docm"} | _BOOKS | _DECKS
 # A deck checked slide by slide can name many problems; past this the rest are counted.
 _LISTED = 40
 # What the Word export does not lay out as the PDF does: a picture becomes a one-line note, a code
-# block's lines run together into one paragraph and HTML is dropped. Its count would be too low.
+# block's lines run together into one paragraph, and HTML and link definitions are dropped. Its
+# count would be too low.
 _PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 # Two spaces or a backslash before a line that goes on: the editor breaks the line there, the
 # Word export joins the lines into one.
 _HARD_BREAK = re.compile(r"(?: {2,}|\\)\n(?=[ \t]*\S)")
-_NOT_LAID_OUT_ALIKE = {"code": "code blocks", "html": "HTML"}
+_NOT_LAID_OUT_ALIKE = {
+    "code": "code blocks",
+    "html": "HTML",
+    "other": "lines the export leaves out, such as link definitions",
+}
 
 
 class _Checker:
@@ -213,8 +218,8 @@ def build_check_document_tools(
         slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
         slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
         Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
-        on a larger area of the page; not a Doc with pictures, code blocks, HTML or line breaks
-        inside a paragraph, which the export lays out differently).
+        on a larger area of the page; not a Doc with pictures, code blocks, HTML, link
+        definitions or line breaks inside a paragraph, which the export lays out differently).
 
         Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
         why: never read it as a pass), `pages` (how many, once the pages were laid out), and

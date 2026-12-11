@@ -12,10 +12,10 @@ export of the same Doc, and nothing could count a Doc's pages, so "one page" was
   gets the same rules.
 - `tools/_check_document.py`: CheckDocument takes a Doc (a `.md` file marked `coscribe: doc`),
   lays out its Word export with the office program and returns its findings and `pages`; every
-  laid-out file now returns `pages`. A Doc with pictures, code blocks, HTML or line breaks inside
-  a paragraph is not counted, and says so: the export writes a picture as a one-line note, runs a
-  code block's lines and a paragraph's broken lines together, and drops HTML. Other Markdown is
-  still refused.
+  laid-out file now returns `pages`. A Doc with pictures, code blocks, HTML, link definitions or line
+  breaks inside a paragraph is not counted, and says so: the export writes a picture as a one-line
+  note, runs a code block's lines and a paragraph's broken lines together, and drops HTML and link
+  definitions. Other Markdown is still refused.
 - `builtin_skills/doc/SKILL.md`: a page count is measured with CheckDocument before the model
   says a Doc fits a page, and said to be unchecked when it could not be.
 - Tests: `tests/test_check_document.py` (the memo Doc laid out as its export, its pages counted;

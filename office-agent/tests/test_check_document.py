@@ -443,6 +443,7 @@ def test_the_one_page_memo_doc_is_one_page_in_libreoffice(tmp_path: Path) -> Non
         ("![The site plan](memo.doc/assets/plan.png)", "pictures"),
         ("```\nline one\nline two\n```", "code blocks"),
         ("<div>raw</div>", "HTML"),
+        ("[site]: https://example.com/site", "lines the export leaves out"),
         ("To: Dana  \nFrom: Lee", "line breaks inside a paragraph"),
         ("To: Dana\\\nFrom: Lee", "line breaks inside a paragraph"),
     ],
