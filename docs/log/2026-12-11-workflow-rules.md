@@ -13,7 +13,7 @@ Why: the rules agreed on 2026-12-11 lived only in comments on #1341 and a handof
 
 ## Not verified
 - Nothing enforces who merges; it stays a written rule (as in 0006).
-- `docs/workflow.md` names `scripts/screenshots.py`, which arrives with #1344.
+- The screenshots rule in `docs/workflow.md` is enforced by the check from #1344, which may merge after this PR.
 
 ## Follow-ups
 - None.

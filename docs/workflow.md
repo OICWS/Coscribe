@@ -45,7 +45,7 @@ the planner). Change this line, not the rules, when it changes.
    the reason in a PR comment from the planner; the executor makes the fix.
 7. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
    A PR that touches `office-agent/frontend/src/` is merged by the maintainer and shows screenshots
-   in its description (`scripts/screenshots.py` checks it). Nobody pushes to `main` or enables
+   in its description (CI enforces it, #1343). Nobody pushes to `main` or enables
    auto-merge.
 8. **Leftovers** go in `docs/plan.md`, or in a new issue only where `AGENTS.md` asks for one.
    Closing an issue as done says in one line where it shipped and where any leftover is recorded.
