@@ -15,7 +15,9 @@ from ._review import _OTHER_CHANGES, W, read_review
 _EXAMPLES = 3
 # The parts besides the body that hold text a reader sees, and so can hold tracked changes.
 _STORIES = re.compile(r"word/(header\d*|footer\d*|footnotes|endnotes)\.xml")
-_CHANGE_TAGS = tuple(f"{W}{name}" for name in ("ins", "del", *_OTHER_CHANGES))
+# Every kind of tracked change by local name: text insertions and deletions, then the rest.
+REVISION_KINDS = ("ins", "del", *_OTHER_CHANGES)
+_CHANGE_TAGS = tuple(f"{W}{name}" for name in REVISION_KINDS)
 
 
 def review_findings(path: Path) -> list[dict[str, Any]]:

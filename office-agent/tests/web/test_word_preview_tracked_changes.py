@@ -6,6 +6,7 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
+from coscribe.tools.office.docx import REVISION_KINDS
 from coscribe.web import word_preview
 
 from .helpers import FakeToolCallingChatModel, _client_lg
@@ -55,23 +56,7 @@ def test_preview_detects_revisions_outside_the_body(tmp_path: Path, part: str) -
     assert word_preview._check_document(path)
 
 
-@pytest.mark.parametrize(
-    "tag",
-    [
-        "rPrChange",
-        "pPrChange",
-        "sectPrChange",
-        "tblPrChange",
-        "tblPrExChange",
-        "tblGridChange",
-        "trPrChange",
-        "tcPrChange",
-        "cellIns",
-        "cellDel",
-        "cellMerge",
-        "numberingChange",
-    ],
-)
+@pytest.mark.parametrize("tag", REVISION_KINDS)
 def test_preview_detects_formatting_and_table_revisions(tmp_path: Path, tag: str) -> None:
     path = tmp_path / "format.docx"
     document = Document()

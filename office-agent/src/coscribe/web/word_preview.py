@@ -22,7 +22,7 @@ from lxml.etree import XMLSyntaxError
 from watchfiles import awatch
 
 from ..tools import WorkspaceScope, build_convert_tools
-from ..tools.office.docx import changes_outside_the_body
+from ..tools.office.docx import REVISION_KINDS, changes_outside_the_body
 
 _MAX_DOCX_BYTES = 50 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -30,32 +30,14 @@ _MAX_CACHE_BYTES = 48 * 1024 * 1024
 _WORD_DOCUMENT_TYPE = (
     b"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
+# The kinds come from CheckDocument's definition; the Strict namespace is added here.
 _REVISION_TAGS = {
-    f"{{{namespace}}}{tag}"
+    f"{{{namespace}}}{kind}"
     for namespace in (
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
         "http://purl.oclc.org/ooxml/wordprocessingml/main",
     )
-    # Text revisions, then formatting, table, section and numbering revisions: the kinds that
-    # tools/office/docx/_review.py counts as other changes.
-    for tag in (
-        "ins",
-        "del",
-        "moveFrom",
-        "moveTo",
-        "rPrChange",
-        "pPrChange",
-        "sectPrChange",
-        "tblPrChange",
-        "tblPrExChange",
-        "tblGridChange",
-        "trPrChange",
-        "tcPrChange",
-        "cellIns",
-        "cellDel",
-        "cellMerge",
-        "numberingChange",
-    )
+    for kind in REVISION_KINDS
 }
 logger = logging.getLogger(__name__)
 
