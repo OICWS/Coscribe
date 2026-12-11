@@ -99,6 +99,17 @@ def test_a_task_item_has_its_box_and_no_bullet() -> None:
     assert 'w:numId w:val="0"' not in paragraphs["one"]._p.xml
 
 
+def test_plus_bullets_and_paren_numbers_stay_lists() -> None:
+    source = "---\ncoscribe: doc\n---\n\n+ one\n+ two\n\nThen\n\n1) first\n2) second\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    paragraphs = {p.text: p for p in document.paragraphs}
+    assert set(paragraphs) == {"one", "two", "Then", "first", "second"}
+    styles = {text: p.style.name for text, p in paragraphs.items()}
+    assert styles["one"] == styles["two"] == "List Bullet"
+    assert styles["first"] == styles["second"] == "List Number"
+
+
 def test_a_chart_without_data_keeps_its_title_over_the_table() -> None:
     source = "---\ncoscribe: doc\n---\n\n```chart\nbar Empty\n| q |\n| --- |\n```\n"
     document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
