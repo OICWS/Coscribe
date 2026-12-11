@@ -65,6 +65,9 @@ after another with a blank line between blocks:
 - The length the brief asks for: a letter or memo fits on a page, with no `#` title (it opens
   with the date or the greeting); a plan or report has the sections its content needs, not a
   standard set.
+- A page count is measured, never assumed: before you say a Doc fits on one page (or any
+  number), run `CheckDocument` on it and go by its `pages`; shorten it if it runs over. If the
+  layout was not checked, say you could not count its pages.
 - A chart shows figures that are also in the text or a table, in the same order.
 
 Say the file's name when it is done, and list the placeholders the person must fill.

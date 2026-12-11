@@ -1167,6 +1167,34 @@ body {
     margin: 0 !important;
     padding: 0 !important;
   }
+  /* Paper takes the type of the Word export, not the screen's reading size: a one-page memo
+     stays one page, and CheckDocument, which counts a Doc's pages on that export, holds for it. */
+  #doc-print-root .doc-editor {
+    min-height: 0;
+    font-size: 11pt;
+    line-height: 1.35;
+  }
+  #doc-print-root .doc-editor > * + * {
+    margin-top: 0.45em;
+  }
+  #doc-print-root .doc-editor :is(h1, h2, h3) {
+    margin-top: 0.9em;
+  }
+  #doc-print-root .doc-editor h1 {
+    font-size: 18pt;
+  }
+  #doc-print-root .doc-editor h2 {
+    font-size: 14pt;
+  }
+  #doc-print-root .doc-editor h3 {
+    font-size: 12pt;
+  }
+  #doc-print-root .doc-editor :is(th, td) {
+    padding: 3px 8px;
+  }
+  #doc-print-root .doc-editor .doc-callout {
+    padding: 0.35rem 0.75rem;
+  }
   #doc-print-root :is(h1, h2, h3, h4) {
     break-after: avoid;
   }
