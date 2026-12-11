@@ -16,7 +16,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0003](0003-secrets-promise.md) | Secrets: the model cannot see a value; nothing more is promised (narrowed by 0064) |
 | [0004](0004-connectors-sign-in-once-in-the-browser.md) | Connectors sign in once, in the user's own browser |
 | [0005](0005-code-is-a-second-runtime.md) | Code is a second runtime, never inside a fixed workflow (agent part superseded by 0028) |
-| [0006](0006-changes-reach-main-through-pull-requests.md) | Changes reach `main` only through pull requests |
+| [0006](0006-changes-reach-main-through-pull-requests.md) | Changes reach `main` only through pull requests (who merges narrowed by 0070) |
 | [0007](0007-working-with-more-than-one-human.md) | Working with more than one human and their AI sessions |
 | [0008](0008-conversations-can-message-each-other.md) | Conversations can message each other (opt-in replaced by 0023) |
 | [0009](0009-a-structure-period-then-growth-for-ai-sessions.md) | A structure period, so AI sessions can keep up with growth to 1M lines (narrowed by 0059) |
@@ -79,3 +79,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0067](0067-auto-mode-reviews-a-web-read-that-carries-the-persons-data.md) | Auto mode reviews a web read whose address carries the person's data (proposed) |
 | [0068](0068-word-inserts-its-own-gallery-designs.md) | Word inserts its own gallery designs when it is installed (proposed; adds to 0012) |
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
+| [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006) |
