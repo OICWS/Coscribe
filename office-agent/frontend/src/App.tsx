@@ -799,7 +799,8 @@ function App() {
             autoMode={state.autoMode}
             bypassMode={state.bypassMode}
             bypassAllowed={state.bypassAllowed}
-            sendRaw={sendRaw}
+            onOpenBypassSettings={() => showSettings("general", "bypass")}
+            sendRaw={(text) => { if (threadIdRef.current === threadId) sendRaw(text); }}
           />
         )
       }

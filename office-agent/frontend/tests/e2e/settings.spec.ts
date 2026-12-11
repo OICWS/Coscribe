@@ -212,3 +212,58 @@ test("General tab: a manual proxy saves when focus leaves it, without sending it
   const restored = await page.evaluate(() => fetch("/api/settings/proxy").then((r) => r.json()));
   expect(restored).toMatchObject({ mode: "system", password_set: false });
 });
+
+test("the permission menu can enable Bypass or open its setting", async ({ page }) => {
+  const key = "COSCRIBE_ALLOW_BYPASS_MODE";
+  const config = async () => (await (await page.request.get("/api/config")).json())[key];
+  const set = async (value: string) => {
+    const response = await page.request.post("/api/config", { data: { updates: { [key]: value } } });
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).rejected).toEqual({});
+  };
+  const earlier = await config();
+  await set("false");
+  try {
+    await page.goto(freshThreadPath("bypass-menu"));
+    await waitForConnected(page);
+    await page.getByRole("textbox", { name: "Type / for commands" }).fill("Hello");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("OK", { exact: true })).toBeVisible();
+    const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept Edits|Plan|Bypass permissions)$/ });
+    const enable = page.getByRole("menuitem", { name: "Enable Bypass permissions…" });
+    await pill.click();
+    await enable.click();
+    await page.getByRole("dialog", { name: "Enable Bypass permissions?" }).getByRole("button", { name: "Cancel" }).click();
+    expect(await config()).toBe("false");
+
+    await pill.click();
+    await page.getByRole("menuitem", { name: "Allow bypass permissions in Settings" }).click();
+    const setting = page.getByRole("switch", { name: "Allow bypass permissions mode" });
+    await expect(setting).toBeInViewport();
+    await expect(setting).toHaveAttribute("aria-checked", "false");
+    await page.getByRole("button", { name: "Close settings" }).click();
+
+    await pill.click();
+    await enable.click();
+    await page.route("**/api/config", async (route) => {
+      if (route.request().method() === "POST") await route.fulfill({ status: 500 });
+      else await route.continue();
+    });
+    await page.getByRole("button", { name: "Enable and switch" }).click();
+    await expect(page.getByRole("alert")).toContainText("Could not enable Bypass permissions");
+    await expect(pill).not.toHaveText("Bypass permissions");
+    expect(await config()).toBe("false");
+    await page.unroute("**/api/config");
+
+    await enable.click();
+    await page.getByRole("button", { name: "Enable and switch" }).click();
+    await expect(pill).toHaveText("Bypass permissions");
+    expect(await config()).toBe("true");
+    await pill.click();
+    await expect(page.getByRole("menuitemradio", { name: /^Bypass permissions/ })).toHaveAttribute("aria-checked", "true");
+    await page.getByRole("menuitem", { name: "Manage Bypass permissions in Settings" }).click();
+    await expect(setting).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await set(earlier ?? "false");
+  }
+});
