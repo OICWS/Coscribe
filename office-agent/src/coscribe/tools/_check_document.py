@@ -5,6 +5,7 @@ check that could not run is listed with its reason, never counted as passed."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import zipfile
@@ -28,6 +29,11 @@ _BOOKS = {".xlsx", ".xlsm"}
 _PACKAGES = {".docx", ".docm"} | _BOOKS | _DECKS
 # A deck checked slide by slide can name many problems; past this the rest are counted.
 _LISTED = 40
+# The Word export writes a picture as a one-line note, so its count would leave the picture out.
+_PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_PICTURES_NOT_COUNTED = (
+    "the Doc has pictures, which its Word export leaves out, so its pages could not be counted"
+)
 
 
 class _Checker:
@@ -78,6 +84,8 @@ class _Checker:
     def _doc_layout(self, stem: str, source: str, report: _Report) -> list[dict[str, Any]] | str:
         """A Doc's pages are counted on its Word export: the PDF the app prints of it is set in the
         same type on narrower margins, so a Doc whose export fits a page fits that page as a PDF."""
+        if _PICTURE.search(source):
+            return _PICTURES_NOT_COUNTED
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
         try:
             word_path = out_dir / f"{stem}.docx"
@@ -191,7 +199,7 @@ def build_check_document_tools(
         slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
         slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
         Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
-        on a larger area of the page).
+        on a larger area of the page; not a Doc with pictures, which the export leaves out).
 
         Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
         why: never read it as a pass), `pages` (how many, once the pages were laid out), and

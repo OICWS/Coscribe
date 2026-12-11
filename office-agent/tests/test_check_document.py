@@ -435,3 +435,16 @@ def test_the_one_page_memo_doc_is_one_page_in_libreoffice(tmp_path: Path) -> Non
     report = _check(tmp_path, "memo.md")
 
     assert report["checked"] == ["layout"] and report["pages"] == 1
+
+
+def test_a_doc_with_a_picture_is_not_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memo = _MEMO_DOC.read_text(encoding="utf-8")
+    (tmp_path / "memo.md").write_text(memo + "\n![The site plan](memo.doc/assets/plan.png)\n")
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: pytest.fail("laid out"))
+
+    report = _check(tmp_path, "memo.md")
+
+    assert report["checked"] == [] and "pages" not in report
+    assert "pictures" in report["not_checked"]["layout"]
