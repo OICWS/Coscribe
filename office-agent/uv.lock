@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11.5"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -3750,29 +3750,29 @@ wheels = [
 
 [[package]]
 name = "types-openpyxl"
-version = "3.1.5.20261122"
+version = "3.1.5.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e9/5a/30192a8e53334e9457073589a843408198cfab2d9f2c76698819d70bb87d/types_openpyxl-3.1.5.20261122.tar.gz", hash = "sha256:10b4b572021af793fabd87446594e621fc9a222e6e664b6b1f40fd51f638dee3", size = 102103, upload-time = "2026-11-22T08:59:53.69Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/aa/8c343b5712a76f89ac4384d8407ddeb3d737a7f35de0dd580c517e218bd3/types_openpyxl-3.1.5.20261204.tar.gz", hash = "sha256:bbfeee95a1bf41b3a6264f6a3ad8a1746f5094452e9cf0be7edb120a902d104d", size = 102352, upload-time = "2026-12-04T02:38:21.621Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/81/12/bf353e0a7c780b4cbc22bf8a32ee9c521e7a87055e1ecf5c99bd35762039/types_openpyxl-3.1.5.20261122-py3-none-any.whl", hash = "sha256:cc6d93aab042fa27f69e9b89f3b7b671d5630e632199326ee3d18c2e22977839", size = 165892, upload-time = "2026-11-22T08:59:52.262Z" },
+    { url = "https://files.pythonhosted.org/packages/93/12/25f5ae886d9c372783bbe1234ac0f8326d17038d2093f6ebc2f84462f7da/types_openpyxl-3.1.5.20261204-py3-none-any.whl", hash = "sha256:abad76f2b02bcef41d978cf148d3d09c9c20311a7a9dc8aaf49c0b2da1b58a8d", size = 166037, upload-time = "2026-12-04T02:38:20.507Z" },
 ]
 
 [[package]]
 name = "types-pyyaml"
-version = "6.0.12.20261122"
+version = "6.0.12.20261206"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/3d/fe/e4d32b089d06f3b5d2f3f1909b1cb450ce2e18ea6e2c1863d2b29ad0090e/types_pyyaml-6.0.12.20261122.tar.gz", hash = "sha256:7fa577c893a1db255cbb02320884ffcb97b7a219fe515bec6c5f15d5d3af41ed", size = 19093, upload-time = "2026-11-22T08:57:28.481Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/dd/e2571f7849bb0c7f9ce9f0808cce71474d88a270d9144096acb060102c11/types_pyyaml-6.0.12.20261206.tar.gz", hash = "sha256:1acf26554738b7149f32e6ee4337cbee0ac2223d385f8369fdfb0c2c6b70a44e", size = 19114, upload-time = "2026-12-06T09:35:27.316Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4c/71/8dc5553ca25c3a4799ce789f8300d2c3933d427585222c431c77450ed60d/types_pyyaml-6.0.12.20261122-py3-none-any.whl", hash = "sha256:689fbbe883b60471166dede9dba6ac0dbdbcf0ea98062d7ec195430f5bbdb009", size = 21356, upload-time = "2026-11-22T08:57:27.509Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/99/a59d343930592abb2e520c22d5c4538e71f62772cfe0f94b8d9061ffed9d/types_pyyaml-6.0.12.20261206-py3-none-any.whl", hash = "sha256:ff9edf01ca2e513a10bfee745e6be045dc4e835491ecb4b2c55b583bfc6675a6", size = 21375, upload-time = "2026-12-06T09:35:26.401Z" },
 ]
 
 [[package]]
 name = "types-reportlab"
-version = "5.1.0.20261122"
+version = "5.1.0.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/06/0f/84f4d613743dcf5c896b0426d9e712e5542f5d5776b84c63add3cfcd9aab/types_reportlab-5.1.0.20261122.tar.gz", hash = "sha256:78237a2ac7d3458315f61cce242f74eae3d8fb8afc6204aef2dac0b2561a29aa", size = 73916, upload-time = "2026-11-22T08:58:42.556Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/75/8d/b0ec896852e111a8bde65741ef2debec7fe10af5ff3b97aae839e927f025/types_reportlab-5.1.0.20261204.tar.gz", hash = "sha256:61f6f971571646127b01eab297c27ced0cc3b3c741eb71712409a48d5f0002c2", size = 73988, upload-time = "2026-12-04T02:37:55.053Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7d/a3/cd2692e34e3b85134bd3f313d7b018609dd24ba6b166d9faba584db8debc/types_reportlab-5.1.0.20261122-py3-none-any.whl", hash = "sha256:648577b042c7008df45763bcc2c74d2e74ed83c41c8e1dcfb5da5ed11015b484", size = 113997, upload-time = "2026-11-22T08:58:41.558Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/56/a1fc6f77ba3a6416176b1ac26474c4b6983c33c08f00c3d1d00aec2328aa/types_reportlab-5.1.0.20261204-py3-none-any.whl", hash = "sha256:0e8379676ee70780524ca931129972522e4e680b6a7a1b9242ebaf26a92d5d00", size = 114081, upload-time = "2026-12-04T02:37:53.839Z" },
 ]
 
 [[package]]

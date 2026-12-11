@@ -56,7 +56,9 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     data URI covering the box plus `MARGIN`). Text is drawn by the editor itself."""
     folder, page = _page(deck, index)
     text = page.read_text(encoding="utf-8")
-    source = text if page.suffix.lower() == ".html" else convert_page(text)[0]
+    source = text
+    if page.suffix.lower() == ".svg":
+        source, _ = convert_page(text, svg_dir=page.parent, resource_root=resource_root)
     ET.register_namespace("", SVG_NS)
     found: list[Part] = []
     root = section_drawing(source, found)
