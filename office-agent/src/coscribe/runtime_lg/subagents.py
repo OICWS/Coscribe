@@ -34,6 +34,7 @@ from ..tool_titles import current_tool_name, original_tool_id
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
+    Detachable,
     SubAgentTask,
     SubAgentTaskStore,
     register_subagent_run,
@@ -296,6 +297,43 @@ def subagent_report(task: SubAgentTask, reasons: Sequence[str] = ()) -> str:
     return body
 
 
+async def wait_for_delegate(
+    host: SubAgentHost,
+    store: SubAgentTaskStore,
+    task: SubAgentTask,
+    runner: asyncio.Task[None],
+) -> dict[str, Any] | None:
+    """A steer releases the parent. Stop still belongs to the session."""
+    try:
+        with Detachable.on_steer(host.thread_id) as steer:
+            await host.changed(task)
+            # wait leaves the child alive on disconnect. A finished report or
+            # a Stop already in progress takes precedence over a simultaneous steer.
+            await asyncio.wait((runner, steer), return_when=asyncio.FIRST_COMPLETED)
+            if runner.done() or runner.cancelling() or task.finished_at:
+                await asyncio.shield(runner)
+                return None
+            task.background = True
+            store.save(task)
+            await host.changed(task)
+            return {
+                "task_id": task.task_id,
+                "description": task.description,
+                "status": task.status,
+                "note": "The user wrote to you, so this task moved to the background. "
+                "Answer their message now. The report will arrive when the task ends.",
+            }
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is None or not current.cancelling():
+            # The user stopped just the child from the panel.
+            return None
+        if not runner.done() and not runner.cancelling():
+            task.background = True
+            store.save(task)
+        raise
+
+
 def subagent_outcome(task: SubAgentTask) -> str:
     if task.status == "succeeded":
         return task.result or "(the sub-agent gave no reply)"
@@ -464,23 +502,8 @@ def build_delegation_tools(
         task, runner = start(
             description, prompt, instructions, model, tool_names, False, kind, required_write_tool
         )
-        try:
-            await host.changed(task)
-            await asyncio.shield(runner)
-        except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if current is None or not current.cancelling():
-                # Only the sub-agent was stopped (from the panel): the parent
-                # carries on with that as its report.
-                return subagent_outcome(task)
-            # The parent's turn is ending. A Stop stops the sub-agent too (the
-            # session cancels it); a dropped connection leaves it running as a
-            # background run whose report waits in the panel.
-            if not runner.done() and not runner.cancelling():
-                task.background = True
-                store.save(task)
-            raise
-        return subagent_outcome(task)
+        detached = await wait_for_delegate(host, store, task, runner)
+        return detached or subagent_outcome(task)
 
     async def _start_in_background(
         description: str,

@@ -36,9 +36,8 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
-Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
-ordinary subagent retry coverage. The Code command failure limit shipped
-(`docs/log/2026-12-02-code-command-failure-recovery.md`).
+Delegation recovery (#1196) still needs short Office task routing and retry coverage for
+ordinary sub-agents.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
