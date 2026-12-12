@@ -11,7 +11,7 @@ implementation in `toolkit.py`; a changed signature also changes the tool's file
 layout (`tools/office/`), or an editor for a Word file: the app has none (decision 0027).
 
 ## Public interface
-`DocxToolkit`, `build_docx_tools`, `docx_from_markdown`, a Word file made of the writer's markdown as bytes, for an export, and `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument. Import them from `coscribe.tools.office.docx`; the coordinator
+`DocxToolkit`, `build_docx_tools`, `docx_from_markdown`, a Word file made of the writer's markdown as bytes, for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on

@@ -147,7 +147,7 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
     const page = root?.querySelector<HTMLElement>(`[data-word-page="${active}"]`);
     if (root && page) restore.current = { page: active, offset: root.getBoundingClientRect().top - page.getBoundingClientRect().top };
   };
-  const { pdf, error, retry } = useWordPreview(query, keepPosition);
+  const { pdf, error, hasTrackedChanges, retry } = useWordPreview(query, keepPosition);
   const pages = pdf?.numPages ?? 0;
   const fitWidth = Math.max(width - 48, 100);
 
@@ -187,6 +187,9 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {openError && <p role="alert" className="px-4 py-2 text-sm text-[var(--danger)]">{openError}</p>}
+      {hasTrackedChanges && <p className="shrink-0 px-4 py-2 text-sm text-[var(--muted)]">
+        This preview shows the document with all tracked changes accepted. Open in Word to see them.
+      </p>}
       <div ref={scroll} onScroll={pageAtTop} className="min-h-0 flex-1 overflow-auto bg-[var(--card-bg)]">
         {!pdf && !error && <p role="status" className="p-6 text-center text-sm text-[var(--muted)]">Preparing Word preview…</p>}
         {error && <div role="alert" className="flex items-center justify-center gap-3 p-4 text-sm text-[var(--muted)]">
