@@ -284,27 +284,67 @@ _MONTHS = {
     for name in names
 }
 _MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
-_DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})\b", re.IGNORECASE)
-_MONTH_DAY = re.compile(rf"\b({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", re.IGNORECASE)
-_ISO_DATE = re.compile(r"\b\d{4}-(\d{1,2})-(\d{1,2})\b")
-_CJK_DATE = re.compile(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]")
+_YEAR = r"(?:,?\s+(\d{4})\b(?!-))?"
+_DAY_MONTH = re.compile(
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})\b\.?{_YEAR}", re.IGNORECASE
+)
+_MONTH_DAY = re.compile(rf"\b({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b{_YEAR}", re.IGNORECASE)
+_ISO_DATE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+_CJK_DATE = re.compile(r"(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]")
+# A day: (year or None when the text leaves it out, month, day).
+Day = tuple[int | None, int, int]
 
 
-def dates_in(text: str) -> set[tuple[int, int]]:
-    """The calendar days a text names, as (month, day), whatever way it writes them."""
-    found = {(_MONTHS[m.group(2).lower()], int(m.group(1))) for m in _DAY_MONTH.finditer(text)}
-    found |= {(_MONTHS[m.group(1).lower()], int(m.group(2))) for m in _MONTH_DAY.finditer(text)}
-    found |= {(int(m.group(1)), int(m.group(2))) for m in _ISO_DATE.finditer(text)}
-    found |= {(int(m.group(1)), int(m.group(2))) for m in _CJK_DATE.finditer(text)}
-    return {(month, day) for month, day in found if 1 <= month <= 12 and 1 <= day <= 31}
+def dates_in(text: str) -> set[Day]:
+    """The calendar days a text names, whatever way it writes them."""
+
+    def year(value: str | None) -> int | None:
+        return int(value) if value else None
+
+    found: set[Day] = set()
+    for m in _DAY_MONTH.finditer(text):
+        found.add((year(m.group(3)), _MONTHS[m.group(2).lower()], int(m.group(1))))
+    for m in _MONTH_DAY.finditer(text):
+        found.add((year(m.group(3)), _MONTHS[m.group(1).lower()], int(m.group(2))))
+    for m in _ISO_DATE.finditer(text):
+        found.add((int(m.group(1)), int(m.group(2)), int(m.group(3))))
+    for m in _CJK_DATE.finditer(text):
+        found.add((year(m.group(1)), int(m.group(2)), int(m.group(3))))
+    return {(y, month, day) for y, month, day in found if 1 <= month <= 12 and 1 <= day <= 31}
+
+
+def _given(day: Day, given: set[Day]) -> bool:
+    """A day the brief named: the same month and day, and the same year where both give one."""
+    y, month, day_of_month = day
+    return any(
+        (m, d) == (month, day_of_month) and (y is None or gy is None or y == gy)
+        for gy, m, d in given
+    )
+
+
+# A blank for the person to fill, and a note that says what the draft did not assume, state
+# nothing the person is committed to.
+_BLANK = re.compile(r"\[[^\]\n]*\]")
+_SENTENCE = re.compile(r"[^.!?\n]+")
+_NEGATION = re.compile(r"\b(?:not|no|never|without)\b|n't\b", re.IGNORECASE)
 
 
 def made_up_report(draft: str, brief: Brief) -> dict[str, Any]:
     """What a draft states that its brief did not give: days it names and commitments it makes."""
-    lowered = draft.lower()
+    stated = _BLANK.sub(" ", draft)
+    given = dates_in(brief.text)
+    commitments = []
+    for phrase in brief.made_up:
+        for sentence in _SENTENCE.findall(stated.lower()):
+            if phrase.lower() in sentence and not _NEGATION.search(
+                sentence.replace(phrase.lower(), " ")
+            ):
+                commitments.append(phrase)
+                break
+    days = sorted((d for d in dates_in(stated) if not _given(d, given)), key=lambda d: d[1:])
     return {
-        "dates": [f"{d:02d}-{m:02d}" for m, d in sorted(dates_in(draft) - dates_in(brief.text))],
-        "commitments": [p for p in brief.made_up if p.lower() in lowered],
+        "dates": [f"{d:02d}-{m:02d}" + (f"-{y}" if y else "") for y, m, d in days],
+        "commitments": commitments,
     }
 
 

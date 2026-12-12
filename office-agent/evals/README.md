@@ -173,8 +173,9 @@ apology letter asked for in chat (`16`) and as a Doc (`17`). It classifies what 
 Doc, a `.docx`, plain Markdown, nothing), reads a Doc with the app's parsers (raw html, a chart that
 does not parse, facts missing) and reports whether the Docs skill was loaded. The letter's brief
 leaves out what a model tends to supply (#1332), so its draft, in the Doc or in the reply, is also
-read for days the brief did not name and for commitments it must not invent (the `made up`
-column); either makes it not valid:
+read for days the brief did not name (a different year counts) and for commitments it must not
+invent (the `made up` column); either makes it not valid. A bracketed blank, and a sentence that
+says what the draft did not assume, are not read as commitments:
 
 ```bash
 python -m evals.doc_route --out evals/runs/doc-route     # run it off-peak

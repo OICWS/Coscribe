@@ -104,7 +104,14 @@ APOLOGY = Brief(
 def test_dates_are_read_however_a_draft_writes_them() -> None:
     text = "22 June 2026, June 17th, 3rd of Sept, 2026-12-07, 6月22日, 4471 pallets, June 2026"
 
-    assert dates_in(text) == {(6, 22), (6, 17), (9, 3), (12, 7)}
+    assert dates_in(text) == {
+        (2026, 6, 22),
+        (None, 6, 17),
+        (None, 9, 3),
+        (2026, 12, 7),
+        (None, 6, 22),
+    }
+    assert dates_in("June 22, 2027 and 2026年6月22日") == {(2027, 6, 22), (2026, 6, 22)}
 
 
 def test_a_chat_draft_is_held_to_the_facts_and_dates_its_brief_gave(tmp_path: Path) -> None:
@@ -121,9 +128,9 @@ def test_a_chat_draft_is_held_to_the_facts_and_dates_its_brief_gave(tmp_path: Pa
     assert good["valid"] and good["made_up"] == {"dates": [], "commitments": []}
     assert good["chat"]["placeholders"] == ["Date"]
     assert not bad["valid"]
-    assert bad["made_up"] == {"dates": ["17-06"], "commitments": ["next invoice", "booked"]}
+    assert bad["made_up"] == {"dates": ["17-06-2026"], "commitments": ["next invoice", "booked"]}
     assert not short["valid"] and short["chat"]["missing_facts"] == ["3%"]
-    assert "17-06, next invoice, booked" in summary(
+    assert "17-06-2026, next invoice, booked" in summary(
         [{**bad, "task": "a", "expect": "chat", "cost": 0, "model_calls": 1}]
     )
 
@@ -137,7 +144,7 @@ def test_a_doc_draft_is_read_for_made_up_dates_and_a_brief_without_the_list_is_n
     held = judge(Brief("d", APOLOGY.text, "doc", ("4471",), made_up=("booked",)), tmp_path, {}, {})
     free = judge(Brief("e", APOLOGY.text, "doc", ("4471",)), tmp_path, {}, {})
 
-    assert held["made_up"] == {"dates": ["07-06"], "commitments": []} and not held["valid"]
+    assert held["made_up"] == {"dates": ["07-06-2026"], "commitments": []} and not held["valid"]
     assert "made_up" not in free and free["valid"]
 
 
@@ -145,3 +152,17 @@ def test_an_answer_in_chat_with_no_facts_to_check_is_not_read_as_a_draft(tmp_pat
     report = judge(Brief("q", "what is margin?", "chat"), tmp_path, {}, {}, ["On 3 May..."])
 
     assert report["route_ok"] and "chat" not in report and "made_up" not in report
+
+
+def test_a_changed_year_is_made_up_and_a_blank_or_a_note_of_what_was_not_assumed_is_not(
+    tmp_path: Path,
+) -> None:
+    moved = "Order 4471 ships on 22 June 2027 with a 3% discount."
+    noted = (
+        "Order 4471 ships on 22 June with a 3% discount.\n\n[Confirm whether a delivery slot is "
+        "booked]\n\nI haven't said the discount is credited to the next invoice."
+    )
+
+    assert judge(APOLOGY, tmp_path, {}, {}, [moved])["made_up"]["dates"] == ["22-06-2027"]
+    report = judge(APOLOGY, tmp_path, {}, {}, [noted])
+    assert report["made_up"] == {"dates": [], "commitments": []} and report["valid"]
