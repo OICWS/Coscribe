@@ -1,5 +1,10 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
+
+const MEMO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "tests", "fixtures", "memo-doc.md");
 
 test.skip(!process.env.COSCRIBE_E2E_WORKSPACE, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -129,4 +134,34 @@ test("a conflicting Doc draft survives loading the other session's revision", as
   await expect(changes.nth(0)).toContainText("# Guide with my draft");
   await expect(changes.nth(1)).toContainText("Added after “# Guide”");
   await expect(changes.nth(1)).toContainText("A paragraph of my own");
+});
+
+test("a memo that fits one page stays one page in the desktop app's PDF", async ({ page }) => {
+  // The memo of issue #1326. The desktop shell prints the window itself (docPdf.ts: A4, 0.7in
+  // margins); page.pdf is the same Chromium print, standing in for the shell here.
+  const name = `doc-memo-${Date.now()}`;
+  const memo = await readFile(MEMO, "utf8");
+  await page.goto(freshThreadPath(name));
+  await waitForConnected(page);
+  await page.locator("textarea").fill(`write it [[stub-tool write_file ${JSON.stringify({ path: `${name}.md`, content: memo })}]] [[stub-say I wrote ${name}.md for you.]]`);
+  await page.keyboard.press("Enter");
+  await openCard(page, name);
+  await expect(page.locator(".doc-editor", { hasText: "Action requested" })).toBeAttached();
+
+  await page.exposeFunction("printDocForTest", async () =>
+    Array.from(await page.pdf({ format: "A4", printBackground: true, margin: { top: "0.7in", bottom: "0.7in", left: "0.7in", right: "0.7in" } })));
+  await page.evaluate(() => {
+    const print = (window as unknown as { printDocForTest: () => Promise<number[]> }).printDocForTest;
+    Object.assign(window, { coscribeDesktop: { printToPdf: async () => new Uint8Array(await print()) } });
+  });
+  try {
+    await page.locator('button[aria-haspopup="menu"]', { hasText: `${name}.md` }).click();
+    const saved = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: /^Export as PDF/ }).click();
+    const pdf = await readFile(await (await saved).path());
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g)).toHaveLength(1);
+  } finally {
+    await page.evaluate(() => { delete (window as unknown as { coscribeDesktop?: unknown }).coscribeDesktop; });
+  }
 });

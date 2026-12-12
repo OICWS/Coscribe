@@ -1,10 +1,11 @@
-"""CheckDocument: one read-only check of a finished Word, Excel, PowerPoint or PDF file before it
-is handed over. Every check reports in one shape (severity, where, problem, evidence, fix), so the
-model can fix each finding and the person can open the file at the place it names. A check that
-could not run is listed with its reason, never counted as passed."""
+"""CheckDocument: one read-only check of a finished Word, Excel, PowerPoint or PDF file, or a Doc,
+before it is handed over. Every check reports in one shape (severity, where, problem, evidence,
+fix), so the model can fix each finding and the person can open the file at the place it names. A
+check that could not run is listed with its reason, never counted as passed."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import zipfile
@@ -15,10 +16,11 @@ from typing import Any
 
 from ..runtime import tool_metadata
 from ._file_locks import locked_by_path
-from ._page_check import page_findings
+from ._page_check import counted_page_findings
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
-from .office.docx import review_findings
+from .office.doc import docx_markdown, is_doc, read_doc
+from .office.docx import docx_from_markdown, review_findings
 from .office.pptx import deck_findings
 from .office.xlsx import workbook_findings
 
@@ -27,6 +29,18 @@ _BOOKS = {".xlsx", ".xlsm"}
 _PACKAGES = {".docx", ".docm"} | _BOOKS | _DECKS
 # A deck checked slide by slide can name many problems; past this the rest are counted.
 _LISTED = 40
+# What the Word export does not lay out as the PDF does: a picture becomes a one-line note, a code
+# block's lines run together into one paragraph, and HTML and link definitions are dropped. Its
+# count would be too low.
+_PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+# Two spaces or a backslash before a line that goes on: the editor breaks the line there, the
+# Word export joins the lines into one.
+_HARD_BREAK = re.compile(r"(?: {2,}|\\)\n(?=[ \t]*\S)")
+_NOT_LAID_OUT_ALIKE = {
+    "code": "code blocks",
+    "html": "HTML",
+    "other": "lines the export leaves out, such as link definitions",
+}
 
 
 class _Checker:
@@ -42,13 +56,16 @@ class _Checker:
         if not file_path.is_file():
             raise ValueError(f"No such file: {path}")
         suffix = file_path.suffix.lower()
-        if suffix not in _PACKAGES | {".pdf"}:
+        source = _doc_source(file_path) if suffix == ".md" else None
+        if suffix not in _PACKAGES | {".pdf"} and source is None:
             raise ValueError(
-                f"CheckDocument checks Word, Excel, PowerPoint and PDF files, not {path}."
+                f"CheckDocument checks Word, Excel, PowerPoint and PDF files and Docs, not {path}."
             )
         report = _Report()
-        if suffix == ".pdf":
-            report.run("layout", lambda: page_findings(file_path))
+        if source is not None:
+            report.run("layout", lambda: self._doc_layout(file_path.stem, source, report))
+        elif suffix == ".pdf":
+            report.run("layout", lambda: report.paged(*counted_page_findings(file_path)))
         elif not report.run("package", lambda: _package_findings(file_path)) or report.broken:
             report.not_checked["the rest"] = "the file is not a whole Office file"
         elif suffix in _DECKS:
@@ -58,18 +75,48 @@ class _Checker:
                 report.run("cells", lambda: report.take(*workbook_findings(file_path)))
             else:
                 report.run("review", lambda: review_findings(file_path))
-            report.run("layout", lambda: self._layout(file_path))
+            report.run("layout", lambda: self._layout(file_path, report))
         return {"path": self._scope.relative(file_path), **report.result()}
 
-    def _layout(self, file_path: Path) -> list[dict[str, Any]] | str:
+    def _layout(self, file_path: Path, report: _Report) -> list[dict[str, Any]] | str:
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
         try:
             pdf_path = out_dir / f"{file_path.stem}.pdf"
             if not lay_out_as_pdf(file_path, pdf_path, self._state_dir):
                 return NO_OFFICE_PROGRAM
-            return page_findings(pdf_path)
+            return report.paged(*counted_page_findings(pdf_path))
         finally:
             shutil.rmtree(out_dir, ignore_errors=True)
+
+    def _doc_layout(self, stem: str, source: str, report: _Report) -> list[dict[str, Any]] | str:
+        """A Doc's pages are counted on its Word export: the PDF the app prints of it is set in the
+        same type on narrower margins, so a Doc whose export fits a page fits that page as a PDF."""
+        lost = _lost_in_export(source)
+        if lost:
+            return (
+                f"the Doc has {lost}, which its Word export does not lay out as its PDF does, "
+                "so its pages could not be counted"
+            )
+        out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
+        try:
+            word_path = out_dir / f"{stem}.docx"
+            word_path.write_bytes(docx_from_markdown(docx_markdown(source)))
+            return self._layout(word_path, report)
+        finally:
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def _lost_in_export(source: str) -> str:
+    kinds = {block.kind for block in read_doc(source).blocks}
+    lost = ["pictures"] if _PICTURE.search(source) else []
+    lost += [name for kind, name in _NOT_LAID_OUT_ALIKE.items() if kind in kinds]
+    lost += ["line breaks inside a paragraph"] if _HARD_BREAK.search(source) else []
+    return " and ".join(lost)
+
+
+def _doc_source(file_path: Path) -> str | None:
+    source = file_path.read_text(encoding="utf-8", errors="replace")
+    return source if is_doc(source) else None
 
 
 class _Report:
@@ -77,10 +124,16 @@ class _Report:
         self.checked: list[str] = []
         self.not_checked: dict[str, str] = {}
         self.findings: list[dict[str, Any]] = []
+        self.pages: int | None = None
 
     @property
     def broken(self) -> bool:
         return any(finding["severity"] == "error" for finding in self.findings)
+
+    def paged(self, pages: int, findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A layout's findings, its page count noted on the way."""
+        self.pages = pages
+        return findings
 
     def take(
         self, findings: list[dict[str, Any]], not_checked: dict[str, str]
@@ -109,6 +162,8 @@ class _Report:
             "not_checked": self.not_checked,
             "findings": self.findings[:_LISTED],
         }
+        if self.pages is not None:
+            result["pages"] = self.pages
         if len(self.findings) > _LISTED:
             result["findings_not_listed"] = len(self.findings) - _LISTED
         return result
@@ -151,8 +206,8 @@ def build_check_document_tools(
     checker = _Checker(root, state_dir, extra_readable)
 
     def check_document(path: str) -> dict[str, Any]:
-        """Check a finished Word, Excel, PowerPoint or PDF file before handing it over, and get
-        what a reader would see wrong, by location. Read-only.
+        """Check a finished Word, Excel, PowerPoint or PDF file or a Doc before handing it over,
+        and get what a reader would see wrong, by location. Read-only.
 
         Checks the file's package (a damaged or doubled part); a Word or Excel file's pages as the
         office program lays them out (an empty page, text past the paper, a last page of a line or
@@ -161,13 +216,16 @@ def build_check_document_tools(
         a chart over cells or another chart); a Word file's tracked changes and open comments
         left in; a deck slide by slide (text off the
         slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
-        slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages.
+        slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
+        Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
+        on a larger area of the page; not a Doc with pictures, code blocks, HTML, link
+        definitions or line breaks inside a paragraph, which the export lays out differently).
 
         Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
-        why: never read it as a pass), and `findings`, each with `severity` (`error`: fix it;
-        `warning`: judge it), `where` (`page`, `slide`, `sheet` and `cell`, or `part`),
-        `problem`, and `evidence` and `fix` where the check knows them. Fix the errors, then
-        check again.
+        why: never read it as a pass), `pages` (how many, once the pages were laid out), and
+        `findings`, each with `severity` (`error`: fix it; `warning`: judge it), `where` (`page`,
+        `slide`, `sheet` and `cell`, or `part`), `problem`, and `evidence` and `fix` where the
+        check knows them. Fix the errors, then check again.
 
         Args:
             path: the file, relative to the workspace root

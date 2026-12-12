@@ -190,9 +190,10 @@ def test_a_pdf_is_checked_page_by_page(tmp_path: Path) -> None:
     report = _check(tmp_path, "report.pdf")
     broken = _check(tmp_path, "broken.pdf")
 
-    assert report["checked"] == ["layout"]
+    assert report["checked"] == ["layout"] and report["pages"] == 3
     assert [f["where"] for f in report["findings"]] == [{"page": 2}]
     assert broken["checked"] == [] and "layout" in broken["not_checked"]
+    assert "pages" not in broken
 
 
 def test_a_word_or_excel_file_is_laid_out_by_the_office_program(
@@ -212,7 +213,7 @@ def test_a_word_or_excel_file_is_laid_out_by_the_office_program(
     report = _check(tmp_path, "letter.docx")
 
     assert laid_out == [tmp_path / "letter.docx"]
-    assert report["checked"] == ["package", "review", "layout"]
+    assert report["checked"] == ["package", "review", "layout"] and report["pages"] == 2
     assert [f["where"] for f in report["findings"]] == [{"page": 2}]
 
 
@@ -380,3 +381,81 @@ def test_it_reads_without_asking_and_takes_the_old_deck_check_names(tmp_path: Pa
     assert metadata.risk_category == "READ" and metadata.category == "documents"
     assert tool_titles.current_tool_name("CheckPresentation") == "CheckDocument"
     assert tool_titles.current_tool_name("check_pptx_delivery") == "CheckDocument"
+
+
+# The memo of issue #1326, which the app's PDF once put on two pages.
+_MEMO_DOC = Path(__file__).parent / "fixtures" / "memo-doc.md"
+
+
+def test_a_doc_is_laid_out_as_its_word_export_and_its_pages_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docx import Document
+
+    shutil.copy(_MEMO_DOC, tmp_path / "memo.md")
+    laid_out: list[str] = []
+
+    def office(file_path: Path, pdf_path: Path, state_dir: Path | None) -> str:
+        laid_out.append("\n".join(p.text for p in Document(str(file_path)).paragraphs))
+        _pdf(pdf_path, [_FULL, [(72, 700, "Action requested")]])
+        return "Word"
+
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", office)
+    report = _check(tmp_path, "memo.md")
+
+    assert "Action requested" in laid_out[0] and "coscribe: doc" not in laid_out[0]
+    assert report["checked"] == ["layout"] and report["pages"] == 2
+    assert [f["problem"] for f in report["findings"]] == ["the last page holds only a line or two"]
+    assert sorted(tmp_path.iterdir()) == [tmp_path / "memo.md"]
+
+
+def test_markdown_that_is_not_a_doc_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "notes.md").write_text("# Notes\n\nPlain markdown.\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Word, Excel, PowerPoint and PDF files and Docs"):
+        _check(tmp_path, "notes.md")
+
+
+def test_a_doc_without_an_office_program_is_not_counted(tmp_path: Path, no_office: None) -> None:
+    shutil.copy(_MEMO_DOC, tmp_path / "memo.md")
+
+    report = _check(tmp_path, "memo.md")
+
+    assert report["not_checked"] == {"layout": NO_OFFICE_PROGRAM} and "pages" not in report
+
+
+@pytest.mark.real_libreoffice
+def test_the_one_page_memo_doc_is_one_page_in_libreoffice(tmp_path: Path) -> None:
+    from tests.libreoffice_probe import libreoffice_works
+
+    if not libreoffice_works():
+        pytest.skip("LibreOffice not usable here")
+    shutil.copy(_MEMO_DOC, tmp_path / "memo.md")
+
+    report = _check(tmp_path, "memo.md")
+
+    assert report["checked"] == ["layout"] and report["pages"] == 1
+
+
+@pytest.mark.parametrize(
+    ("extra", "lost"),
+    [
+        ("![The site plan](memo.doc/assets/plan.png)", "pictures"),
+        ("```\nline one\nline two\n```", "code blocks"),
+        ("<div>raw</div>", "HTML"),
+        ("[site]: https://example.com/site", "lines the export leaves out"),
+        ("To: Dana  \nFrom: Lee", "line breaks inside a paragraph"),
+        ("To: Dana\\\nFrom: Lee", "line breaks inside a paragraph"),
+    ],
+)
+def test_a_doc_the_export_lays_out_differently_is_not_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str, lost: str
+) -> None:
+    memo = _MEMO_DOC.read_text(encoding="utf-8")
+    (tmp_path / "memo.md").write_text(f"{memo}\n{extra}\n", encoding="utf-8")
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: pytest.fail("laid out"))
+
+    report = _check(tmp_path, "memo.md")
+
+    assert report["checked"] == [] and "pages" not in report
+    assert report["not_checked"]["layout"].startswith(f"the Doc has {lost}, ")

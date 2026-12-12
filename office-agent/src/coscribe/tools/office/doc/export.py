@@ -10,6 +10,10 @@ from .blocks import Block, read_doc
 _ALERT = re.compile(r"^>\s*\[!(\w+)\]\s*$")
 _PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _FENCE = re.compile(r"^\s*(```|~~~)")
+# Word's subset knows `-`/`*` bullets and `1.` numbers; a list the editor shows with `+` or `1)`
+# would otherwise come out as one run-on paragraph.
+_PLUS_BULLET = re.compile(r"^(\s*)\+(?=\s)", re.MULTILINE)
+_PAREN_NUMBER = re.compile(r"^(\s*\d+)\)(?=\s)", re.MULTILINE)
 _TASK = re.compile(r"^(\s*(?:[-*+]|\d+[.)]))\s+\[([ xX])\]\s+", re.MULTILINE)
 
 
@@ -44,6 +48,8 @@ def _block(block: Block) -> str | None:
         return "\n".join(re.sub(r"^\s{0,3}>\s?", "", line) for line in text.splitlines())
     if block.kind in ("html", "other"):
         return None
+    if block.kind == "list":
+        text = _PAREN_NUMBER.sub(r"\1.", _PLUS_BULLET.sub(r"\1-", text))
     text = _PICTURE.sub(lambda m: f"[Picture: {m[1]}]" if m[1] else "[Picture]", text)
     return _TASK.sub(lambda m: f"{m[1]} {'☐' if m[2] == ' ' else '☑'} ", text)
 
