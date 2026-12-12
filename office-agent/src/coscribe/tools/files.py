@@ -558,7 +558,7 @@ def build_file_tools(
     Read; `protected` paths are never written."""
     kept = {"extra_readable": extra_readable, "extra_writable": extra_writable}
     revisions = revisions if revisions is not None else {}
-    bind_revisions(office_tools, revisions)
+    office_tools = bind_revisions(office_tools, revisions)
     toolkit = FileToolkit(
         root, protected=protected, extra_deletable=extra_deletable, revisions=revisions, **kept
     )

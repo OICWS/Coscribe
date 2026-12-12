@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ._workspace import WorkspaceScope
 
 Revisions = dict[Path, bytes]
-_REVISION_ATTR = "_office_revisions"
+_SCOPE_ATTR = "_office_revision_scope"
 OFFICE_SUFFIXES = {".pptx", ".xlsx"}
 
 
@@ -25,27 +25,31 @@ def _digest(path: Path) -> bytes:
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def office_tools_with_revisions(
+def mark_office_tools(
     tools: list[Callable[..., Any]], scope: WorkspaceScope
 ) -> list[Callable[..., Any]]:
-    # Standalone toolkit users also get revision checks. When folded into Read, all
-    # the wrappers instead use the file toolkit's dictionary for this conversation.
-    revisions: Revisions = {}
-    return [_checked(tool, scope, revisions) for tool in tools]
-
-
-def bind_revisions(tools: Sequence[Callable[..., Any]], revisions: Revisions) -> None:
+    # Only the deck and workbook tool tables opt in. Keep their narrower folder
+    # permissions even when the file tools also have access to internal folders.
     for tool in tools:
-        if hasattr(tool, _REVISION_ATTR):
-            setattr(tool, _REVISION_ATTR, revisions)
+        if "path" in inspect.signature(tool).parameters:
+            setattr(tool, _SCOPE_ATTR, scope)
+    return tools
+
+
+def bind_revisions(
+    tools: Sequence[Callable[..., Any]], revisions: Revisions
+) -> list[Callable[..., Any]]:
+    bound = []
+    for tool in tools:
+        scope = getattr(tool, _SCOPE_ATTR, None)
+        bound.append(_checked(tool, scope, revisions) if scope is not None else tool)
+    return bound
 
 
 def _checked(
     tool: Callable[..., Any], scope: WorkspaceScope, revisions: Revisions
 ) -> Callable[..., Any]:
     signature = inspect.signature(tool)
-    if "path" not in signature.parameters:
-        return tool
     write = get_tool_metadata(tool).risk_category == "WRITE_LOCAL"
 
     @wraps(tool)
@@ -54,20 +58,22 @@ def _checked(
         if Path(name).suffix.lower() not in OFFICE_SUFFIXES:
             return tool(*args, **kwargs)
         path = scope.resolve(name, write=write)
-        known: Revisions = getattr(checked, _REVISION_ATTR)
         # locked_by_path re-enters this same lock, so no other tool can save
         # between the comparison, the operation and remembering its result.
         with file_lock(path):
-            if write and path in known and (not path.is_file() or _digest(path) != known[path]):
+            if (
+                write
+                and path in revisions
+                and (not path.is_file() or _digest(path) != revisions[path])
+            ):
                 raise ValueError(f"{name} changed since this conversation read it. Read it again.")
             result = tool(*args, **kwargs)
             if write and isinstance(result, dict) and result.get("saved_as_copy"):
                 path = path.with_name(Path(result["path"]).name)
             if path.is_file():
-                known[path] = _digest(path)
+                revisions[path] = _digest(path)
             return result
 
-    setattr(checked, _REVISION_ATTR, revisions)
     return checked
 
 

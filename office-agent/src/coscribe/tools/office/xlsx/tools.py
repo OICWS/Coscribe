@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional
 
 from ....runtime import tool_metadata
 from ..._output_truncation import cap_read_output
-from ..._revisions import office_tools_with_revisions
+from ..._revisions import mark_office_tools
 from .toolkit import SpreadsheetToolkit
 
 _LARGE = (
@@ -239,4 +239,4 @@ def build_spreadsheet_tools(
         _excel(write_xlsx_cells, "WriteCells", "WRITE_LOCAL"),
         _excel(modify_xlsx, "EditSpreadsheet", "WRITE_LOCAL"),
     ]
-    return office_tools_with_revisions(registered, toolkit._scope)
+    return mark_office_tools(registered, toolkit._scope)

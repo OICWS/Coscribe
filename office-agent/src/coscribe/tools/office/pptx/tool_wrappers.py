@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ....runtime import tool_metadata
-from ..._revisions import office_tools_with_revisions
+from ..._revisions import mark_office_tools
 from .toolkit import PresentationToolkit
 from .wrappers_design import build_design_tools
 from .wrappers_images import build_images_tools
@@ -97,4 +97,4 @@ def build_presentation_tools(
         )
         for name, risk in _TOOLS
     ]
-    return office_tools_with_revisions(registered, toolkit._scope)
+    return mark_office_tools(registered, toolkit._scope)
