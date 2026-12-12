@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnnotateEntry } from "./ImageAnnotator";
-import { CloseIcon } from "./icons";
+import { ChevronDownIcon, CloseIcon } from "./icons";
 
 import { type AttachmentView } from "../lib/attachments";
 import { copyImage } from "../lib/copyImage";
@@ -9,6 +9,8 @@ import { DIALOG_INSET_CLASS } from "../lib/titleBar";
 
 const SpreadsheetPreview = lazy(() => import("./SpreadsheetPreview"));
 const WordPreview = lazy(() => import("./files").then((m) => m.loadWordPreview()));
+// Loaded with the menu: the artifacts feature reaches the panels, which a message bubble does not need.
+const PanelFileMenu = lazy(() => import("./artifacts").then((m) => ({ default: m.PanelFileMenu })));
 
 function pdfPageUrl(path: string, threadId: string, page: number, width: number): string {
   const query = new URLSearchParams({ path, page: String(page), width: String(width) });
@@ -180,6 +182,7 @@ export function AttachmentDialog({
   const [pages, setPages] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
+  const [fileMenu, setFileMenu] = useState<DOMRect | null>(null);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -225,7 +228,20 @@ export function AttachmentDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 px-7 pb-3 pt-6">
-          <h2 className="min-w-0 break-words text-2xl font-semibold leading-tight">{view.name}</h2>
+          {/* A Word document's "Open in Word" is in the menu under its name, as in the viewer panel. */}
+          {view.kind === "docx" ? (
+            <h2 className="min-w-0 text-2xl font-semibold leading-tight">
+              <button type="button" aria-haspopup="menu" aria-expanded={!!fileMenu}
+                className="-mx-1.5 flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-left hover:bg-[var(--card-bg)]"
+                onClick={(event) => setFileMenu(event.currentTarget.getBoundingClientRect())}>
+                <span className="break-words">{view.name}</span>
+                <ChevronDownIcon className="h-5 w-5 shrink-0 text-[var(--muted)]" />
+              </button>
+            </h2>
+          ) : <h2 className="min-w-0 break-words text-2xl font-semibold leading-tight">{view.name}</h2>}
+          {fileMenu && view.kind === "docx" && (
+            <Suspense fallback={null}><PanelFileMenu anchor={fileMenu} threadId={threadId} path={view.path} onClose={() => setFileMenu(null)} /></Suspense>
+          )}
           {view.kind === "image" && onAnnotated && <AnnotateEntry src={view.src} onSaved={(dataUrl) => { onAnnotated(dataUrl); onClose(); }} />}
           <button
             type="button"
