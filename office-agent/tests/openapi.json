@@ -116,6 +116,56 @@
         "title": "Body_post_asset_api_threads__thread_id__slides_assets_post",
         "type": "object"
       },
+      "Body_post_native_api_threads__thread_id__slides_native_post": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "slide_id": {
+            "title": "Slide Id",
+            "type": "integer"
+          },
+          "target": {
+            "default": 0,
+            "title": "Target",
+            "type": "integer"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "version",
+          "slide_id",
+          "action"
+        ],
+        "title": "Body_post_native_api_threads__thread_id__slides_native_post",
+        "type": "object"
+      },
       "Body_put_overview_api_scheduled_tasks__trigger_id__overview_put": {
         "properties": {
           "text": {
@@ -9702,6 +9752,55 @@
           }
         },
         "summary": "Post History"
+      }
+    },
+    "/api/threads/{thread_id}/slides/native": {
+      "post": {
+        "operationId": "post_native_api_threads__thread_id__slides_native_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_post_native_api_threads__thread_id__slides_native_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Native Api Threads  Thread Id  Slides Native Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Native"
       }
     },
     "/api/threads/{thread_id}/slides/{index}/parts": {
