@@ -9,6 +9,8 @@ lines.
 
 Last reviewed: 2026-12-10.
 
+Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 

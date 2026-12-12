@@ -1,22 +1,27 @@
 ---
 name: Task for a coding session
-about: A well-scoped piece of work for a person or an AI session to pick up
-labels: task
+about: A piece of work a person or an AI session can pick up without anyone's chat history
+type: Task
 ---
 
-**Area**
-<!-- runtime / tools / server / code module / frontend / desktop / docs -->
+<!-- This body is the task's current truth: edit it when the scope or a decision changes, and put
+it here rather than in a comment. Set the parent (Relationships) and any real "blocked by"; the
+planner adds the owner label and moves it from Backlog to Todo. Rules: docs/workflow.md. -->
 
 **Goal**
-<!-- One or two sentences. -->
+<!-- One or two sentences: the outcome, and why it matters. -->
 
-**Context a newcomer needs**
-<!-- Files and docs to read first (paths), related issues or phases, invariants that apply (see CLAUDE.md). -->
+**Evidence**
+<!-- What was reproduced or read, on which commit: commands, files and lines, numbers. -->
+
+**Touches**
+<!-- Area (runtime / tools / server / code module / frontend / desktop / docs) and the files or
+hot files you expect to change. Name the component card and decision records that apply. -->
 
 **Done when**
-<!-- Concrete checks: tests that pass, behaviour you can see. -->
+<!-- Checks someone else can repeat: tests that pass, behaviour you can see. -->
 
 **Out of scope**
 
-**Who is working on it**
-<!-- Claim it with a comment before starting: your GitHub name, the area, and the hot files you will touch. Others' sessions read this to avoid colliding. -->
+**Decisions**
+<!-- `**Decision:**` entries (docs/workflow.md, "Decisions") and `**Changed:**` lines, newest last. -->
