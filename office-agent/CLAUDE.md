@@ -167,8 +167,8 @@ Nothing is pushed to `main` directly.
   it (`scripts/strip_footer.py`; `strip-footer.yml` does the same for issues, comments and
   reviews).
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never merge a PR, enable auto-merge or push to `main`.** The maintainer
-  merges, when the PR's checks and `main`'s latest run are green.
+- **Never enable auto-merge or push to `main`.** An executor never merges; who merges an accepted
+  PR is in `docs/workflow.md`, once its checks and `main`'s latest run are green.
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 
