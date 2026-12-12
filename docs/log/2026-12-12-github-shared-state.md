@@ -13,13 +13,13 @@ status comment per issue, in Codex task cards outside the repository, and in cha
 - Issue templates set the issue type; the task template is the body shape the workflow asks for.
   The PR template gains "Follow-ups", where a session that cannot edit GitHub asks the planner.
 - Decision 0071 (proposed) changes 0070's rules: no status comments, no task-card difficulty,
-  `astra` folds into `codex`, no skill copy.
+  `astra` folds into `codex` (the six open `astra` issues were relabelled and the label deleted),
+  no skill copy.
 
 ## Not verified
 - Whether Codex's GitHub connector can set every relationship (it has created issues with a
   parent and a type, #1359 and #1360); the PR "Follow-ups" route covers what it cannot.
 
 ## Follow-ups
-- Relabel the open `astra` issues as `codex` and retire the label, after the maintainer agrees.
 - `docs/plan.md` is about 600 lines against its own 150-line aim; prune it to direction and
   uncommitted ideas.
