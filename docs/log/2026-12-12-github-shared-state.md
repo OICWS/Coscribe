@@ -7,7 +7,8 @@ status comment per issue, in Codex task cards outside the repository, and in cha
 - `docs/workflow.md` rewritten around where each kind of information lives (issue body, sub-issues
   and their order, blocked-by, type and status, owner label, `Closes #N`, PR description, decision
   records), plus "Starting a task", re-checking before a PR, "Changing the plan" (any session, with
-  evidence, at most three new issues a day), comment rules with author prefixes, and tool notes for
+  evidence, at most five new issues a day across the repository, since every agent posts
+  as one account), comment rules with author prefixes, and tool notes for
   Claude's REST access and Codex's connector.
 - `AGENTS.md` points to those sections; its new-issue rule matches.
 - Issue templates set the issue type; the task template is the body shape the workflow asks for.

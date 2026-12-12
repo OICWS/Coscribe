@@ -75,8 +75,9 @@ A plan is a hypothesis; code is the evidence. When the work shows the plan is wr
   why in a one-line `**Changed:**` entry in it.
 - **Missing work**: open an issue with the template, status `Backlog`, as a sub-issue of the goal it
   serves, with **blocked by** where real. No owner label: the planner triages it (label, `Todo`,
-  place in the order). At most three new issues per session per day; past that, or for an idea
-  without evidence yet, add a line to `docs/plan.md` instead.
+  place in the order). Every agent posts as one GitHub account, so the pace limit is the
+  account's: if five issues were already opened in the repository today, or the idea has no
+  evidence yet, add a line to `docs/plan.md` instead.
 - **Overlap or conflict with another issue or PR**: say so in both, link them, and let the planner
   decide which goes first.
 - **An architecture choice** a later session would otherwise reopen: a decision record in the PR

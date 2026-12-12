@@ -144,8 +144,8 @@ plan"). Record what the maintainer settles in the body of the related issue or P
   a maintainer's account suspended (2026-11), so across all sessions:
   - One PR per goal. Fixes, review answers and follow-ups to it are new commits on
     the same PR, not new PRs; small changes in one area go in one PR.
-  - A new issue for work someone should do, at most three per session per day
-    (`docs/workflow.md`, "Changing the plan"); an idea or finding without that goes in
-    `docs/plan.md` or the PR's "Follow-ups".
+  - A new issue for work someone should do, with evidence, and at most five a day across
+    the whole repository (`docs/workflow.md`, "Changing the plan"); an idea or finding
+    without that goes in `docs/plan.md` or the PR's "Follow-ups".
   - No throwaway PRs or branches to try CI, no closing and reopening, and only the
     comments a person needs.
