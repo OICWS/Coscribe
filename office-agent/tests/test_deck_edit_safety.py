@@ -1,5 +1,6 @@
 """The last readable revision survives a refused panel change."""
 
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -124,3 +125,14 @@ def test_a_short_text_box_still_reports_layout_advice(tmp_path: Path) -> None:
     saved = save_slide(deck, 0, source=source, version=read["version"], resource_root=tmp_path)
     assert any("height" in problem for problem in saved["problems"])
     assert slide_parts(deck, 0, tmp_path)["source"] == source
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows sharing rules")
+def test_real_windows_sharing_violation_preserves_the_card(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    before = _snapshot(tmp_path)
+    with deck.open("rb"), pytest.raises(PermissionError):
+        _edit(deck)
+    assert _snapshot(tmp_path) == before
+    _edit(deck)
+    assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
