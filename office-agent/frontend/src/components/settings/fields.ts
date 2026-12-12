@@ -51,7 +51,7 @@ export const PERMISSION_MODE_KEY = "COSCRIBE_DEFAULT_PERMISSION_MODE";
 export const ALLOW_BYPASS_KEY = "COSCRIBE_ALLOW_BYPASS_MODE";
 export const PERMISSION_MODES = [
   { value: "manual", label: "Manual" },
-  { value: "accept-edits", label: "Accept Edits" },
+  { value: "accept-edits", label: "Accept edits" },
   { value: "plan", label: "Plan" },
   { value: "auto", label: "Auto" },
 ] as const;

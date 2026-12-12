@@ -1366,10 +1366,10 @@ files still works exactly as before.
 that serves the frontend and a `/ws/<thread-id>` WebSocket per
 conversation; opening `/` generates a thread id and puts it in the URL
 (`?thread=...`), so reloading or revisiting that URL resumes the same
-thread, same as `coscribe --thread <id>`. The mode pill (bottom-left of
-the message box) covers Manual/Accept Edits/Plan/Auto/Bypass -- it just sends the
-same `/accept-edits`/`/plan`/`/auto`/`/bypass` text the CLI understands, no separate
-protocol.
+thread, same as `coscribe --thread <id>`. The mode pill below the message box changes the
+conversation mode through the same slash commands as the CLI. Until Bypass is allowed, its menu
+ends with a link to the Bypass switch in Settings › General; once you turn on that switch, Bypass is
+a fifth choice in the menu.
 
 The server answers only requests whose `Host` is `localhost`, `127.0.0.1` or `::1` and, when a
 browser sends an `Origin`, only that same set (a page on another site, or a rebound hostname,

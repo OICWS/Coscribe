@@ -137,7 +137,9 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
     if (!open) return;
     setCategory(initialCategory ?? "general");
     setStatus(null);
-    setTarget(null);
+    setTarget(initialCategory === "general" && start === "bypass"
+      ? { category: "general", label: "Allow bypass permissions mode" }
+      : null);
     getConfig().then((cfg) => {
       setConfig(cfg);
       setValues(Object.fromEntries(CONFIG_KEYS.map((key) => [key, (cfg as unknown as Record<string, string | null>)[key] ?? ""])));

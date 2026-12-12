@@ -799,6 +799,7 @@ function App() {
             autoMode={state.autoMode}
             bypassMode={state.bypassMode}
             bypassAllowed={state.bypassAllowed}
+            onOpenBypassSettings={() => showSettings("general", "bypass")}
             sendRaw={sendRaw}
           />
         )
