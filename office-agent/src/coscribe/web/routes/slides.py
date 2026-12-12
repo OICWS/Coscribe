@@ -187,39 +187,7 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(f"{base}/{{comment_id}}", remove_comment, methods=["DELETE"])
 
 
-def _edit_routes(router: APIRouter, state: AppState) -> None:
-    """One slide as the editor's parts, and a slide saved back as a section."""
-    base = "/api/threads/{thread_id}/slides/{index}"
-
-    async def get_parts(thread_id: str, index: int, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
-        return (
-            _no_deck(path) if found is None else await _run(slide_parts, found[0], index, found[1])
-        )
-
-    async def put_source(thread_id: str, index: int, body: SlideSave) -> Any:
-        found = _deck_file(state, thread_id, body.path)
-        if found is None:
-            return _no_deck(body.path)
-        deck, root = found
-        return await _run(
-            lambda: save_slide(
-                deck, index, source=body.source, version=body.version, resource_root=root
-            )
-        )
-
-    async def post_asset(thread_id: str, file: UploadFile, path: Annotated[str, Form()]) -> Any:
-        found = _deck_file(state, thread_id, path)
-        if found is None:
-            return _no_deck(path)
-        data = await file.read(_MAX_PICTURE + 1)
-        try:
-            return await asyncio.to_thread(add_slide_asset, found[0], file.filename or "", data)
-        except NotBuiltFromPages:
-            return JSONResponse({"error": _NOT_BUILT, "built": False}, status_code=409)
-        except ValueError:
-            return JSONResponse({"error": _NOT_A_PICTURE}, status_code=400)
-
+def _native_routes(router: APIRouter, state: AppState) -> None:
     async def post_native(
         thread_id: str,
         path: Annotated[str, Form()],
@@ -258,6 +226,42 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse(
                 {"error": "Cannot apply this edit. The original file was kept."}, status_code=400
             )
+
+    router.add_api_route("/api/threads/{thread_id}/slides/native", post_native, methods=["POST"])
+
+
+def _edit_routes(router: APIRouter, state: AppState) -> None:
+    """One slide as the editor's parts, and a slide saved back as a section."""
+    base = "/api/threads/{thread_id}/slides/{index}"
+
+    async def get_parts(thread_id: str, index: int, path: str) -> Any:
+        found = _deck_file(state, thread_id, path)
+        return (
+            _no_deck(path) if found is None else await _run(slide_parts, found[0], index, found[1])
+        )
+
+    async def put_source(thread_id: str, index: int, body: SlideSave) -> Any:
+        found = _deck_file(state, thread_id, body.path)
+        if found is None:
+            return _no_deck(body.path)
+        deck, root = found
+        return await _run(
+            lambda: save_slide(
+                deck, index, source=body.source, version=body.version, resource_root=root
+            )
+        )
+
+    async def post_asset(thread_id: str, file: UploadFile, path: Annotated[str, Form()]) -> Any:
+        found = _deck_file(state, thread_id, path)
+        if found is None:
+            return _no_deck(path)
+        data = await file.read(_MAX_PICTURE + 1)
+        try:
+            return await asyncio.to_thread(add_slide_asset, found[0], file.filename or "", data)
+        except NotBuiltFromPages:
+            return JSONResponse({"error": _NOT_BUILT, "built": False}, status_code=409)
+        except ValueError:
+            return JSONResponse({"error": _NOT_A_PICTURE}, status_code=400)
 
     async def post_arrange(thread_id: str, body: SlideArrange) -> Any:
         found = _deck_file(state, thread_id, body.path)
@@ -300,7 +304,7 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(
         "/api/threads/{thread_id}/slides/design-system", get_design_system, methods=["GET"]
     )
-    router.add_api_route("/api/threads/{thread_id}/slides/native", post_native, methods=["POST"])
+    _native_routes(router, state)
     history = "/api/threads/{thread_id}/slides/history"
     router.add_api_route(history, get_history, methods=["GET"])
     router.add_api_route(history, post_history, methods=["POST"])
