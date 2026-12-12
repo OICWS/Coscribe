@@ -53,7 +53,9 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     """Slide `index` (from 0) for the editor: its section source, the version a save must name,
     and per element of the section, in document order with a container before what it holds, its
     box (canvas px, where the layout put it) and, for all but text, a picture of it alone (an SVG
-    data URI covering the box plus `MARGIN`). Text is drawn by the editor itself."""
+    data URI covering the box plus `MARGIN`). Text is drawn by the editor itself, which lines its
+    first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
+    px from the top of the slide), or null for text with no line."""
     folder, page = _page(deck, index)
     text = page.read_text(encoding="utf-8")
     source = text
@@ -78,8 +80,12 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
         picture = None
         if part is not None and part.kind == "drawing" and box is not None:
             picture = _picture(box, root.get("font-family", ""), defs, part.drawn)
+        kind = part.kind if part else "stack"
+        entry: dict[str, Any] = {"kind": kind, "box": box, "picture": picture}
+        if part is not None and part.kind == "text":
+            entry["baseline"] = _first_baseline(part.drawn)
         # A container with no card of its own draws nothing.
-        parts.append({"kind": part.kind if part else "stack", "box": box, "picture": picture})
+        parts.append(entry)
     return {
         "name": page.name,
         "kind": "section" if page.suffix.lower() == ".html" else "page",
@@ -156,6 +162,14 @@ def _page(deck: Path, index: int) -> tuple[Path, Path]:
     if not 0 <= index < len(entries):
         raise IndexError(f"no slide {index + 1}")
     return folder, folder / entries[index]["page"]
+
+
+def _first_baseline(drawn: list[ET.Element]) -> float | None:
+    for elem in drawn:
+        line = next(elem.iter(f"{{{SVG_NS}}}text"), None)
+        if line is not None and line.get("y"):
+            return float(line.get("y", "0"))
+    return None
 
 
 def _picture(box: list[float], font: str, defs: list[ET.Element], drawn: list[ET.Element]) -> str:

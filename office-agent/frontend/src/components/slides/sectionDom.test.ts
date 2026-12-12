@@ -4,8 +4,9 @@
 /// <reference types="node" />
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
-import { drawSection, textNode, writeTextBack } from "./sectionDom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NORMAL_LINE_HEIGHT, drawSection, textNode, writeTextBack } from "./sectionDom";
+import { windowPath } from "./useTypingWindow";
 import { slideLayouts, type SlideLook } from "../../lib/slideLayouts";
 import { boxOf, elementsOf, newElement, parseSection, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
 
@@ -157,6 +158,45 @@ describe("changing an element's tag and a slide's notes", () => {
     keep("notes", doc);
     setNotes(doc, "  ");
     expect(doc.documentElement.querySelector("aside")).toBeNull();
+  });
+});
+
+/** jsdom lays nothing out: each node reports the rect `place` gives it, the slide at half size. */
+function laidOut(place: (node: HTMLElement) => Partial<DOMRect>) {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(1080);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1920);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, ...place(this) } as DOMRect;
+  });
+}
+
+describe("text drawn where the slide's picture has it", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const source = '<section><p style="left:100px;top:200px;width:800px;height:100px;font-size:40px;line-height:normal">Revenue</p></section>';
+
+  it("takes line-height normal as the compiler does", () => {
+    const nodes = drawSection(document.createElement("div").attachShadow({ mode: "open" }), parseSection(source), [{ kind: "text", box: null, picture: null }]);
+    expect(textNode(nodes[0])!.style.lineHeight).toBe(String(NORMAL_LINE_HEIGHT));
+  });
+
+  it("moves the text to the picture's first baseline, and leaves a far one alone", () => {
+    // The browser puts the baseline at 240 canvas px; the picture at 243, then at 300.
+    laidOut((node) => (node.className === "slide" ? { height: 540 } : node.style.display === "inline-block" ? { bottom: 120 } : {}));
+    const draw = (baseline: number) =>
+      textNode(drawSection(document.createElement("div").attachShadow({ mode: "open" }), parseSection(source), [{ kind: "text", box: null, picture: null, baseline }])[0])!;
+    const near = draw(243);
+    expect(near.style.top).toBe("3px");
+    expect(near.querySelector("span")).toBeNull();
+    expect(draw(300).style.top).toBe("");
+  });
+
+  it("clips the live drawing to the typed box, its text and a margin", () => {
+    const host = document.createElement("div");
+    const nodes = drawSection(host.attachShadow({ mode: "open" }), parseSection(source), [{ kind: "text", box: null, picture: null }]);
+    // At half size: the box at (100, 200) 800 by 100, its text 40 px past the bottom; margin 0.3 × 40.
+    laidOut((node) => (node === host ? { width: 960 } : node === nodes[0] ? { left: 50, top: 100, right: 450, bottom: 150 } : node === textNode(nodes[0]) ? { left: 50, top: 100, right: 300, bottom: 170 } : {}));
+    expect(windowPath(host, nodes, new Set([0]))).toBe('path("M88 188H912V352H88Z")');
+    expect(windowPath(host, nodes, new Set())).toBe('path("M0 0Z")');
   });
 });
 

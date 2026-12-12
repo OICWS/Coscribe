@@ -7,6 +7,8 @@ export interface SlidePart {
   box: Box | null;
   /** An SVG data URI of the element alone, `PICTURE_MARGIN` px past its box; null for text. */
   picture: string | null;
+  /** Text only: where the slide's picture puts its first baseline, canvas px from the top. */
+  baseline?: number | null;
 }
 
 export interface SlideParts {

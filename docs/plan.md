@@ -29,6 +29,8 @@ Desktop verification for messages added while working (#1101) covers copying one
 
 Check the slide card's preview-to-edit transition and double-clicking text near the top of
 a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stable-slide-card.md).
+Check there too that typing in a slide built from SVG pages moves no other text and the typed text
+does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending

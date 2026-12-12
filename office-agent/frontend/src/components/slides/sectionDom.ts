@@ -22,6 +22,8 @@ img { position: absolute; display: block; }
 const BOX_STYLES = new Set(["left", "top", "width", "height", "padding", "background"]);
 const TEXT_TAGS = new Set(["h1", "h2", "h3", "p", "ul", "ol"]);
 const INLINE_TAGS = new Set(["b", "strong", "i", "em", "u", "span", "br", "li"]);
+/** What the compiler takes `line-height: normal` to be (engine/text_layout.py). */
+export const NORMAL_LINE_HEIGHT = 1.32;
 const JUSTIFY: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
 
 /** Draws `doc` into `root` and returns each element's node, in the section's order. */
@@ -39,7 +41,35 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
     return node;
   });
   root.replaceChildren(sheet, slide);
+  alignBaselines(slide, nodes, parts);
   return nodes;
+}
+
+/** The server draws text with PowerPoint's line metrics and the browser with the font's own, so
+ * the same line can sit a few px apart. Each text node moves to where the slide's picture puts its
+ * first baseline, so the text does not jump when the picture gives way to the editor. A gap wider
+ * than this share of the text's size is a different line, not a metric, and is left alone. */
+const BASELINE_GAP = 0.6;
+
+function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts: SlidePart[]) {
+  const frame = slide.getBoundingClientRect();
+  if (!frame.height || !slide.offsetHeight) return;
+  const scale = frame.height / slide.offsetHeight;
+  nodes.forEach((node, i) => {
+    const target = parts[i]?.baseline;
+    const text = textNode(node);
+    if (target == null || !text) return;
+    const line = text.firstElementChild?.localName === "li" ? (text.firstElementChild as HTMLElement) : text;
+    // An empty inline block sits with its bottom on the line's baseline.
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+    line.prepend(probe);
+    const shift = target - (probe.getBoundingClientRect().bottom - frame.top) / scale;
+    probe.remove();
+    if (!(Math.abs(shift) < BASELINE_GAP * (parseFloat(getComputedStyle(text).fontSize) || 0))) return;
+    text.style.position = "relative";
+    text.style.top = `${shift}px`;
+  });
 }
 
 /** `editable`: a table drawn here, with typeable cells, in place of the server's picture of it. */
@@ -55,6 +85,8 @@ function drawElement(el: Element, part: SlidePart | undefined, editable: boolean
     outer.style.justifyContent = JUSTIFY[style.get("vertical-align") ?? "top"] ?? "flex-start";
     const inner = copyText(el);
     applyStyle(inner, new Map([...style].filter(([name]) => !BOX_STYLES.has(name) && name !== "vertical-align")));
+    // The compiler gives "normal" a fixed share of the size, not the font's own line gap.
+    if (inner.style.lineHeight === "normal") inner.style.lineHeight = String(NORMAL_LINE_HEIGHT);
     outer.append(inner);
     return outer;
   }

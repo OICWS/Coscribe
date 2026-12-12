@@ -12,6 +12,7 @@ import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
 import { useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
+import { useTypingWindow } from "./useTypingWindow";
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
@@ -91,14 +92,14 @@ export function SlideEditor({
     startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
     layerRef.current?.focus({ preventScroll: true });
   }, [slide.doc, firstPoint, startDrag]);
-
   useInsert(insert, slide, input.select, text.start, onInserted, focusLayer);
 
   const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
   const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
   const selectedLine = lineAt(slide.doc, selected);
-  // Retain the preview until an edit needs the live canvas.
-  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active;
+  // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
+  const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
+  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active || holding;
   return (
     <div
       className="absolute inset-0"
