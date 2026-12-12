@@ -269,6 +269,8 @@ Verify that a live model declares the required write tool when it delegates a fi
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
     `EditSlideText`/`EditShape` have no echo or batch form yet.
+  - PowerPoint performance (#1359). Compare real Office layout and end-to-end timing for template edits,
+    style references and redraws after removing duplicate work (`docs/log/2026-12-11-pptx-render-reuse.md`).
   - PPT quality round (`docs/log/2026-12-07-pptx-quality-round.md`): 15 PPT dev tasks on main
     have a mean of 0.52; 069 went from 0.11 to 0.55 (red band) and 045 from 0.63 to 0.87 (`AddVideo` phone frame).
     Own tasks have an `unchanged` check (pptx 11, docx 03/07/11) for `--check-only` re-scoring.

@@ -688,3 +688,58 @@ def test_fill_pptx_template_respects_overwrite_false(
         tools["FillTemplate"](
             path="out.pptx", template_id="fake", content="# Title\n- x", overwrite=False
         )
+
+
+@pytest.mark.parametrize("blocked_preview", [False, True])
+def test_edit_checks_and_previews_the_same_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked_preview: bool
+) -> None:
+    from PIL import Image
+
+    from coscribe.tools import _office_com
+
+    _tools_by_name(tmp_path)["WritePresentation"](path="deck.pptx", content="# Before")
+    renders = []
+
+    def convert(source: Path, target: Path, to_format: str, timeout: float) -> str:
+        renders.append(target)
+        Image.new("RGB", (160, 90), "blue").save(target, "PDF")
+        return "Office"
+
+    monkeypatch.setattr(_office_com, "convert", convert)
+    tools = {tool.__name__: tool for tool in build_presentation_tools(tmp_path, state_dir=tmp_path)}
+    if blocked_preview:
+        (tmp_path / "previews").touch()
+    result = tools["EditSlideText"](path="deck.pptx", slide=1, title="After")
+    assert len(renders) == 1 and not renders[0].exists()
+    assert result["qa_skipped_reason"] is None
+    if blocked_preview:
+        assert result["preview_path"] is None and result["preview_skipped_reason"]
+    else:
+        assert (tmp_path / "previews" / result["preview_path"]).is_file()
+
+
+@pytest.mark.parametrize("broken_pdf", [False, True])
+def test_bad_render_does_not_retry_or_fail_a_saved_deck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken_pdf: bool
+) -> None:
+    from pptx import Presentation
+
+    from coscribe.tools import _office_com
+
+    renders = []
+
+    def convert(source: Path, target: Path, to_format: str, timeout: float) -> str:
+        renders.append(target)
+        if not broken_pdf:
+            raise ValueError("conversion failed")
+        target.write_bytes(b"%PDF-1.4")
+        return "Office"
+
+    monkeypatch.setattr(_office_com, "convert", convert)
+    tools = {tool.__name__: tool for tool in build_presentation_tools(tmp_path, state_dir=tmp_path)}
+    result = tools["WritePresentation"](path="deck.pptx", content="# Saved")
+    assert len(renders) == 1 and not renders[0].exists()
+    assert result["qa_skipped_reason"]
+    assert result["preview_skipped_reason"] and result["preview_path"] is None
+    assert Presentation(tmp_path / "deck.pptx").slides[0].shapes.title.text == "Saved"

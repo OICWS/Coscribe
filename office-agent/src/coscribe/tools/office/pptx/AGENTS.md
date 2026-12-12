@@ -4,7 +4,7 @@
 Owns the PowerPoint tools: the deck engine that compiles whole-page sources into a deck
 (`engine/`), the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
 transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
-and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its dashed boxes in
+and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its reusable report and text geometry in `picture_reference.py`, its dashed boxes in
 `picture_dashes.py`, the width of its drawn lines in `picture_strokes.py`, one style for repeated shapes in
 `picture_alike.py`, text centred in its box in `picture_align.py`; the build compares a page's text sizes with the picture it redraws in
 `engine/picture_sizes.py`). The engine builds a
