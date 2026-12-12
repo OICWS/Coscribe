@@ -322,25 +322,37 @@ def _given(day: Day, given: set[Day]) -> bool:
     )
 
 
-# A blank for the person to fill, and a note that says what the draft did not assume, state
-# nothing the person is committed to.
+# A blank for the person to fill, a note that says what the draft did not assume, and a
+# commitment negated in the words just before it state nothing the person is committed to. A
+# negation elsewhere in the sentence ("at no extra cost") does not undo the commitment.
 _BLANK = re.compile(r"\[[^\]\n]*\]")
 _SENTENCE = re.compile(r"[^.!?\n]+")
-_NEGATION = re.compile(r"\b(?:not|no|never|without)\b|n't\b", re.IGNORECASE)
+_NOTE = re.compile(
+    r"\b(?:i|we)(?: have| had| did| do)?(?: not|n't)\s+(?:\w+\s+)?"
+    r"(?:assume|assumed|say|said|state|stated|include|included|mention|mentioned|promise|promised"
+    r"|add|added|invent|invented)\b"
+)
+_NEGATED = re.compile(r"(?:\b(?:not|no|never|without)\b|n't\b)(?:\W+\w+){0,3}\W*$")
+
+
+def _commits(sentence: str, phrase: str) -> bool:
+    """Whether `sentence` (lowercase) states `phrase` as a commitment, not as a note or a no."""
+    if _NOTE.search(sentence):
+        return False
+    start = sentence.find(phrase)
+    while start != -1:
+        if not _NEGATED.search(sentence[:start]):
+            return True
+        start = sentence.find(phrase, start + 1)
+    return False
 
 
 def made_up_report(draft: str, brief: Brief) -> dict[str, Any]:
     """What a draft states that its brief did not give: days it names and commitments it makes."""
     stated = _BLANK.sub(" ", draft)
     given = dates_in(brief.text)
-    commitments = []
-    for phrase in brief.made_up:
-        for sentence in _SENTENCE.findall(stated.lower()):
-            if phrase.lower() in sentence and not _NEGATION.search(
-                sentence.replace(phrase.lower(), " ")
-            ):
-                commitments.append(phrase)
-                break
+    sentences = _SENTENCE.findall(stated.lower())
+    commitments = [p for p in brief.made_up if any(_commits(s, p.lower()) for s in sentences)]
     days = sorted((d for d in dates_in(stated) if not _given(d, given)), key=lambda d: d[1:])
     return {
         "dates": [f"{d:02d}-{m:02d}" + (f"-{y}" if y else "") for y, m, d in days],

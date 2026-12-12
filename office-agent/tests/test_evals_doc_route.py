@@ -166,3 +166,19 @@ def test_a_changed_year_is_made_up_and_a_blank_or_a_note_of_what_was_not_assumed
     assert judge(APOLOGY, tmp_path, {}, {}, [moved])["made_up"]["dates"] == ["22-06-2027"]
     report = judge(APOLOGY, tmp_path, {}, {}, [noted])
     assert report["made_up"] == {"dates": [], "commitments": []} and report["valid"]
+
+
+def test_a_negation_elsewhere_in_the_sentence_does_not_hide_a_commitment(tmp_path: Path) -> None:
+    hidden = (
+        "Order 4471 ships on 22 June with a 3% discount; we have booked a delivery slot at no "
+        "extra cost. The discount is credited to your next invoice without any action from you."
+    )
+    negated = (
+        "Order 4471 ships on 22 June with a 3% discount. A delivery slot has not been booked yet."
+    )
+
+    assert judge(APOLOGY, tmp_path, {}, {}, [hidden])["made_up"]["commitments"] == [
+        "next invoice",
+        "booked",
+    ]
+    assert judge(APOLOGY, tmp_path, {}, {}, [negated])["made_up"]["commitments"] == []
