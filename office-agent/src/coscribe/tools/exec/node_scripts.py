@@ -30,6 +30,7 @@ from typing import Any
 from ...runtime import tool_metadata
 from .._files_written import snapshot_workspace, with_files_written
 from .._output_truncation import truncate_script_output
+from .._revisions import Revisions, refresh_written
 from .capabilities import require_capability
 from .env_allowlist import child_env
 from .isolation import denied_note, for_scripts, new_scratch_dir
@@ -150,6 +151,7 @@ def build_node_script_tools(
     extra_readable: Sequence[str | Path] = (),
     session_env: Callable[[], Mapping[str, str]] | None = None,
     detachable: Detachable | None = None,
+    revisions: Revisions | None = None,
 ) -> list[Callable[..., Any]]:
     """Return the tool callables the Coordinator agent can call. `state_dir`
     is required for the same reason RunPython's is -- the node-env
@@ -200,7 +202,7 @@ def build_node_script_tools(
             timeout: seconds to wait for it (capped at 600); still running then, it moves to
                 the background and its outcome comes to you when it ends
         """
-        return _run_node_script(
+        result = _run_node_script(
             root,
             state,
             script,
@@ -211,6 +213,8 @@ def build_node_script_tools(
             description,
             readable,
         )
+        refresh_written(root, result, revisions)
+        return result
 
     return [
         tool_metadata(run_node_script, name="RunNode", risk_category="EXEC", category="scripts"),

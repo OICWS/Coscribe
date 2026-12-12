@@ -26,6 +26,7 @@ from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._read_every_format import fold_office_readers
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
 
@@ -136,6 +137,7 @@ class FileToolkit:
         extra_writable: Sequence[str | Path] = (),
         extra_deletable: Sequence[str | Path] = (),
         protected: Sequence[str | Path] = (),
+        revisions: Revisions | None = None,
     ) -> None:
         self._scope = WorkspaceScope(
             root,
@@ -145,7 +147,7 @@ class FileToolkit:
             protected=protected,
         )
 
-        self._revisions: dict[Path, bytes] = {}
+        self._revisions = revisions if revisions is not None else {}
 
     def _check_revision(self, path: Path, data: bytes | None) -> None:
         expected = self._revisions.get(path)
@@ -175,6 +177,10 @@ class FileToolkit:
     def reading(self, path: str) -> Callable[[], None]:
         """Call the result once another format's reader has read `path`: from then on Edit and
         Write may change the file as it was before that read."""
+        # These readers record the bytes under their own lock. A pre-read snapshot
+        # could replace a newer revision after that lock has been released.
+        if Path(path).suffix.lower() in OFFICE_SUFFIXES:
+            return lambda: None
         file_path = self._resolve(path)
         data = file_path.read_bytes() if file_path.is_file() else None
 
@@ -545,11 +551,17 @@ def build_file_tools(
     protected: Sequence[str | Path] = (),
     extra_deletable: Sequence[str | Path] = (),
     office_tools: Sequence[Callable[..., Any]] = (),
+    *,
+    revisions: Revisions | None = None,
 ) -> list[Callable[..., Any]]:
     """The Coordinator's file tools, then `office_tools` with their format readers folded into
     Read; `protected` paths are never written."""
     kept = {"extra_readable": extra_readable, "extra_writable": extra_writable}
-    toolkit = FileToolkit(root, protected=protected, extra_deletable=extra_deletable, **kept)
+    revisions = revisions if revisions is not None else {}
+    office_tools = bind_revisions(office_tools, revisions)
+    toolkit = FileToolkit(
+        root, protected=protected, extra_deletable=extra_deletable, revisions=revisions, **kept
+    )
 
     def list_files(
         path: str = ".", pattern: str = "*", recursive: bool = True, folders: bool = False
