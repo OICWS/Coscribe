@@ -442,6 +442,11 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         url = "/api/threads/t_edit/slides/0"
         parts = client.get(f"{url}/parts", params={"path": "q3.pptx"}).json()
         body = {"path": "q3.pptx", "source": parts["source"], "version": parts["version"]}
+        missing = '<img src="missing.png" style="left:1px;top:1px;width:80px;height:60px"/>'
+        broken = parts["source"].replace("</section>", missing + "</section>")
+        unsafe = client.put(f"{url}/source", json={**body, "source": broken})
+        assert unsafe.status_code == 400
+        assert "Change not saved" in unsafe.json()["error"] and "missing.png" not in unsafe.text
         saved = client.put(f"{url}/source", json=body)
         stale = client.put(f"{url}/source", json=body)
         fresh = {**body, "version": saved.json()["version"]}

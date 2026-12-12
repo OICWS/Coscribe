@@ -104,6 +104,8 @@ class PageReport:
     shapes: int = 0
     # The shapes the slide starts with from a template slide, first in its shape tree.
     template_shapes: int = 0
+    layout_errors: int = 0
+    unsafe_to_publish: bool = False
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 

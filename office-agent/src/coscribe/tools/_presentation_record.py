@@ -37,9 +37,11 @@ def read_manifest(path: Path) -> dict[str, Any]:
     return {**data, "deck": str((path.parent / data["deck"]).resolve())}
 
 
-def write_manifest(folder: Path, record: dict[str, Any]) -> None:
+def write_manifest(
+    folder: Path, record: dict[str, Any], *, destination: Path | None = None
+) -> None:
     try:
-        deck = os.path.relpath(record["deck"], folder.resolve())
+        deck = os.path.relpath(record["deck"], (destination or folder).resolve())
     except ValueError:  # another drive on Windows
         deck = record["deck"]
     (folder / MANIFEST).write_text(

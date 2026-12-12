@@ -218,6 +218,7 @@ def _text(element: TextElement, report: PageReport) -> TextBox:
     needed = text_height(element.paragraphs, measured_width, element.line_height)
     needed += 2 * element.padding
     if needed > height + _TOLERANCE_PX:
+        report.layout_errors += 1
         report.errors.append(
             f"{element.label}: its text needs {needed:.0f} px of height and the box has "
             f"{height:.0f}: make the box taller or the text shorter or smaller"
