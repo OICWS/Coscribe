@@ -29,7 +29,7 @@ coscribe runs on your own computer.
   conversation says (decision 0066). A web page read or search whose address carries what it
   read from your files goes to the reviewer too (decision 0067). In Auto mode, deleting or
   moving a file the conversation didn't create asks you, not the reviewer, and no file tool
-  deletes or moves the `~$` lock file Word, Excel or PowerPoint keeps for an open document
+  deletes, moves or replaces the `~$` lock file Word, Excel or PowerPoint keeps for an open document
   (decision 0073).
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the

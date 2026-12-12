@@ -12,8 +12,9 @@ permission mode, and there a `DeleteFile` goes to the reviewer, which can't see 
 can't tell the person's file from a leftover. Nobody was asked.
 
 ## Decision
-- **No tool removes an Office lock file.** `DeleteFile`, and `MoveFile`'s source, refuse a file
-  whose name starts with `~$` (`WorkspaceScope.resolve` with `delete`), whatever the mode. The
+- **No tool removes an Office lock file.** `DeleteFile`, `MoveFile`'s source, and a write that
+  would replace an existing one (`Write`, a `MoveFile` or `CopyFile` destination with overwrite)
+  refuse a file whose name starts with `~$` (`WorkspaceScope.resolve`), whatever the mode. The
   refusal tells the model the file goes away when Word, Excel or PowerPoint closes it, and to ask
   the person to close it.
 - **In the conversation's Auto mode, the person decides on taking away their file**

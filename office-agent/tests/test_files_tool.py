@@ -528,10 +528,16 @@ def test_an_office_lock_file_is_never_deleted_or_moved(
 
     with pytest.raises(PermissionError, match="ask the user to close it"):
         tools["DeleteFile"](path=name)
-    with pytest.raises(PermissionError, match="Don't delete or move it"):
+    with pytest.raises(PermissionError, match="Don't delete, move or replace it"):
         tools["MoveFile"](source=name, destination="kept.txt")
+    (tmp_path / "temp.txt").write_text("new")
+    with pytest.raises(PermissionError, match="replace it"):
+        tools["MoveFile"](source="temp.txt", destination=name, overwrite=True)
+    with pytest.raises(PermissionError, match="replace it"):
+        tools["CopyFile"](source="temp.txt", destination=name, overwrite=True)
 
-    assert lock.exists() and recycled == []
+    assert lock.read_text() == "owner" and recycled == []
+    assert (tmp_path / "temp.txt").exists()
 
 
 def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:

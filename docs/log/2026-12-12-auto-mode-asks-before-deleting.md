@@ -5,7 +5,8 @@ Why: a tester's workbook was open in Excel; after failed writes the model delete
 Decision record: [0073](../decisions/0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md).
 
 ## Shipped
-- `DeleteFile` and `MoveFile`'s source refuse a `~$` file in every mode, and the refusal tells
+- `DeleteFile`, `MoveFile`'s source and a write over an existing `~$` file (`Write`, or a
+  `MoveFile` or `CopyFile` destination with overwrite) refuse it in every mode, and the refusal tells
   the model to ask the person to close the document (`tools/_workspace.py`).
 - In the conversation's Auto mode a delete or move of an existing file this conversation didn't
   create goes to the person's card with the reason, not to the reviewer

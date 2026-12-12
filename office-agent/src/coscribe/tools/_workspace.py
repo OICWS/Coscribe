@@ -21,8 +21,9 @@ from .exec import suggested_folder
 
 _OFFICE_LOCK_REFUSAL = (
     "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
-    "goes away when the program closes the document. Don't delete or move it. If a file can't "
-    "be changed because it is open, ask the user to close it and tell you when to continue."
+    "goes away when the program closes the document. Don't delete, move or replace it. If a "
+    "file can't be changed because it is open, ask the user to close it and tell you when to "
+    "continue."
 )
 
 
@@ -65,13 +66,16 @@ class WorkspaceScope:
     def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
-        if delete and _is_office_lock_file(path):
+        # Replacing an existing lock file takes it away as surely as deleting it.
+        if _is_office_lock_file(path) and (
+            delete or write and (self.root / path.replace("\\", "/")).exists()
+        ):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         candidate = Path(path).expanduser()
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
-        if delete and resolved.name.startswith("~$"):
+        if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         write = write or delete
         if write and any(self._under(resolved, p) for p in self._protected):
