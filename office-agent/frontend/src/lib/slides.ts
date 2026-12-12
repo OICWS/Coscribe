@@ -1,3 +1,4 @@
+import type { NativeDeck } from "./nativeSlides";
 import type { SlideElement } from "./slideComments";
 
 /** A deck built from pages, as the server reads it (`GET /api/threads/{id}/slides`). */
@@ -21,6 +22,7 @@ export interface SlideDeck {
   changed: boolean;
   /** A deck coscribe did not build: drawn by the office program, not editable here. */
   readOnly?: boolean;
+  native?: NativeDeck | null;
   slides: SlideInfo[];
 }
 

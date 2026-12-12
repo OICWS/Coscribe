@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { freshDeckName, WORKSPACE } from "./slides-helpers";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
-// A presentation coscribe did not build is shown, not edited: the controls that change a deck are
+// Without native capabilities an imported file stays read-only. The controls that change it are
 // left out, and a slide the server cannot draw says so instead of showing a broken picture.
 test.skip(!WORKSPACE, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -23,7 +23,7 @@ async function answerAsForeign(page: Page, drawable: boolean) {
   );
 }
 
-async function openForeignDeck(page: Page, name: string, drawable = true) {
+async function openForeignDeck(page: Page, name: string, drawable = true, native = false) {
   execFileSync("python", [
     "-c",
     `from pptx import Presentation
@@ -31,9 +31,17 @@ p = Presentation()
 for title in ("First", "Second"):
     slide = p.slides.add_slide(p.slide_layouts[5])
     slide.shapes.title.text = title
+if ${native ? "True" : "False"}:
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.util import Inches
+    from pptx.dml.color import RGBColor
+    box = p.slides[0].shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(2), Inches(3), Inches(6), Inches(1))
+    box.fill.solid()
+    box.fill.fore_color.rgb = RGBColor(22,90,144)
+    box.text = "Quarterly results"
 p.save(r"${WORKSPACE}/${name}.pptx")`,
   ]);
-  await answerAsForeign(page, drawable);
+  if (!native) await answerAsForeign(page, drawable);
   await page.goto(freshThreadPath("foreign"));
   await waitForConnected(page);
   await page.locator("textarea").fill(`open it [[stub-tool read_pptx {"path":"${name}.pptx"}]]`);
@@ -63,4 +71,84 @@ test("a slide that cannot be drawn says so instead of showing a broken picture",
   await openForeignDeck(page, freshDeckName(), false);
 
   await expect(page.getByText("This slide can't be shown here").first()).toBeVisible();
+});
+
+test("native operations are bound to the original revision and stale edits surface an error", async ({ page }) => {
+  const name = freshDeckName();
+  const native = {
+    version: "base-revision", ratio: 4/3, undo: false, redo: false,
+    slides: [{ id: 701, objects: [{ id: 91, name: "Heading", text: "First", actions: ["text"] }] }],
+  };
+  await page.route(/\/slides\?path=/, (route) => route.fulfill({
+    json: { title: "Imported", folder: "", changed: false, readOnly: true, native, slides: [{ ...SLIDE, name: "slide 1" }] },
+  }));
+  await page.route(/\/slides\/\d+\/svg/, (route) => route.fulfill({ body: SVG, contentType: "image/svg+xml" }));
+  await page.route("**/slides/native", (route) => route.fulfill({ status: 409, json: { error: "Presentation changed." } }));
+  await openForeignDeck(page, name, true, true);
+  await page.getByLabel("Choose a PowerPoint object").selectOption("91");
+  await expect(page.getByText("Delete object")).toHaveCount(0);
+  await page.getByLabel("Object text").fill("New title");
+  const request = page.waitForRequest("**/slides/native");
+  await page.getByText("Apply text").click();
+  const sent = (await request).postDataBuffer()!.toString();
+  for (const value of [name, "base-revision", "701", "91", "New title"]) expect(sent).toContain(value);
+  await expect(page.getByRole("alert").filter({ hasText: "Presentation changed." })).toBeVisible();
+  await expect(page.getByLabel("Object text")).toHaveValue("New title");
+  const paste = page.waitForRequest("**/slides/native");
+  await page.getByLabel("Object text").evaluate((input) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "ignore");
+    data.items.add(new File(["image"], "paste.png", { type: "image/png" }));
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  const image = (await paste).postDataBuffer()!.toString();
+  for (const value of ["base-revision", "701", "picture", "paste.png"]) expect(image).toContain(value);
+});
+
+test("native text, fill, image, delete and undo survive a real Office render", async ({ page }) => {
+  test.skip(!process.env.COSCRIBE_E2E_NATIVE, "Requires a server with a working Office converter");
+  test.setTimeout(100_000);
+  const name = freshDeckName();
+  await openForeignDeck(page, name, true, true);
+  const choose = page.getByLabel("Choose a PowerPoint object");
+  const select = () => choose.selectOption("3");
+  const state = () => JSON.parse(execFileSync("python", ["-c", `
+from pptx import Presentation
+import json
+p = Presentation(r"${WORKSPACE}/${name}.pptx")
+s = p.slides[0].shapes
+print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "", p.slides[1].shapes.title.text]))
+`], { encoding: "utf8" }));
+  const done = async () => {
+    await expect(choose).toBeEnabled();
+    await expect(page.getByText("Saving…")).toHaveCount(0);
+  };
+  await page.getByRole("button", { name: /Select .*Quarterly results/ }).dblclick();
+  const text = page.getByLabel("Object text");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue("Quarterly results");
+  await text.fill("Annual results");
+  await page.getByText("Apply text").click();
+  await done();
+  expect(state()).toEqual([2, "Annual results", "Second"]);
+  await select();
+  await page.getByText("Apply fill").click();
+  await done();
+  const picker = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Insert picture" }).click();
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 50, height: 50 } });
+  await (await picker).setFiles({ name: "picture.png", buffer, mimeType: "image/png" });
+  await expect(choose.locator("option")).toHaveCount(4);
+  expect(state()).toEqual([3, "Annual results", "Second"]);
+  await select();
+  await page.getByText("Delete object").click();
+  await page.getByText("Confirm delete").click();
+  await done();
+  expect(state()).toEqual([2, "", "Second"]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await done();
+  expect(state()).toEqual([3, "Annual results", "Second"]);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await done();
+  expect(state()).toEqual([2, "", "Second"]);
 });
