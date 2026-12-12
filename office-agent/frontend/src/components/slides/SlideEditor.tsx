@@ -154,8 +154,9 @@ function useFirstGesture(
     const hit = pending.current;
     pending.current = null;
     applied.current = firstPoint;
+    input.select(elementIndexAt(boxes, hit.x, hit.y));
+    layerRef.current?.focus({ preventScroll: true });
     if (hit.typing) typeAt(hit);
-    else input.select(elementIndexAt(boxes, hit.x, hit.y));
   });
   useEffect(() => {
     if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
@@ -605,6 +606,7 @@ function useEditedSlide(
       (read) => {
         if (!live || requested !== generation.current) return;
         invalid.current = false;
+        dirty.current = false;
         version.current = read.version;
         setLoaded({ doc: parseSection(read.source), parts: read.parts, drawn: 0 });
       },
@@ -635,10 +637,8 @@ function useEditedSlide(
           version.current = saved.version;
           onProblem(saved.problems[0] ?? null);
           onSaved(saved);
-          if (dirty.current && revision === generation.current) {
-            dirty.current = false;
-            setReads((n) => n + 1);
-          }
+          // Keep the layout request outstanding until a read actually installs it.
+          if (dirty.current && revision === generation.current) setReads((n) => n + 1);
         },
         (e: unknown) => {
           onProblem(e instanceof Error ? e.message : String(e));
