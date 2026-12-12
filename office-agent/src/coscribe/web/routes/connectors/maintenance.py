@@ -30,11 +30,11 @@ _NPM_PACKAGE_NAME_RE = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9.
 
 
 def router(state: AppState) -> APIRouter:
+    from ...connector_manager import ConnectorManager
+
     router = APIRouter()
     settings = state.settings
-    _connect_and_register_mcp_server_lg = state.connect_and_register_mcp_server_lg
-    _disconnect_mcp_server_lg = state.disconnect_mcp_server_lg
-    _refresh_all_sessions_extra_tools = state.refresh_all_sessions_extra_tools
+    manager = ConnectorManager.from_state(state)
 
     @router.get("/api/mcp/npm-latest-version")
     async def npm_latest_version(package: str) -> dict[str, Any]:
@@ -62,43 +62,35 @@ def router(state: AppState) -> APIRouter:
         + re-add, which also throws away the saved config. Same
         disconnect-then-reconnect shape as bump_mcp_server_version, just
         without touching the config at all first."""
-        if settings.mcp_config_path is None or not settings.mcp_config_path.is_file():
-            return {"error": "not found", "connected": False}
-        raw = _read_mcp_servers_raw(settings.mcp_config_path)
-        entry = raw["mcpServers"].get(name)
-        if entry is None:
-            return {"error": "not found", "connected": False}
-        try:
-            config = validate_mcp_config({"type": "mcp", "name": name, **entry})
-        except ValueError as exc:
-            return {"error": str(exc), "connected": False}
-        await _disconnect_mcp_server_lg(name)
-        connected, error = await _connect_and_register_mcp_server_lg(name, config)
-        await _refresh_all_sessions_extra_tools()
-        return {"connected": connected, "error": error}
+        async with manager.change(name):
+            return await reconnect(name)
 
     @router.post("/api/mcp/servers/{name}/bump-version")
     async def bump_mcp_server_version(name: str, payload: MCPVersionBump) -> dict[str, Any]:
+        async with manager.change(name):
+            return await reconnect(name, payload)
+
+    async def reconnect(name: str, payload: MCPVersionBump | None = None) -> dict[str, Any]:
         if settings.mcp_config_path is None or not settings.mcp_config_path.is_file():
             return {"error": "not found", "connected": False}
         raw = _read_mcp_servers_raw(settings.mcp_config_path)
         entry = raw["mcpServers"].get(name)
         if entry is None:
             return {"error": "not found", "connected": False}
-        prefix = f"{payload.package}@"
-        entry["args"] = [
-            f"{payload.package}@{payload.version}" if arg.startswith(prefix) else arg
-            for arg in entry.get("args", [])
-        ]
+        if payload is not None:
+            prefix = f"{payload.package}@"
+            entry["args"] = [
+                f"{payload.package}@{payload.version}" if arg.startswith(prefix) else arg
+                for arg in entry.get("args", [])
+            ]
         try:
             config = validate_mcp_config({"type": "mcp", "name": name, **entry})
         except ValueError as exc:
             return {"error": str(exc), "connected": False}
-        raw["mcpServers"][name] = entry
-        settings.mcp_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-        await _disconnect_mcp_server_lg(name)
-        connected, error = await _connect_and_register_mcp_server_lg(name, config)
-        await _refresh_all_sessions_extra_tools()
+        if payload is not None:
+            settings.mcp_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+        connected, error = await manager.replace_locked(name, config)
+        await manager.refresh_all_sessions_extra_tools()
         return {"connected": connected, "error": error}
 
     return router

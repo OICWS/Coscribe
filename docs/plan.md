@@ -553,9 +553,6 @@ Verify that a live model declares the required write tool when it delegates a fi
   reopening the Browser panel in the conversation the user switches to (#1068).
 - A Hugging Face connector call once hung a turn; a 120 s limit and an automatic
   reconnect were added, the cause is unknown.
-- Connector Retry and automatic reconnect can overlap. Each path disconnects before awaiting
-  a new connection, and both can then register tools for the same name. Serialize connector
-  changes and test Retry or Remove while a reconnect is in flight (#1058).
 - Validate direct connector exports with a signed-in Canva account and check deployments that
   require an HTTP proxy. Chat delivery currently accepts public HTTPS file links and downloads
   directly. MCP resources without direct links and fixed workflow steps need their own delivery

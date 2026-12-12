@@ -47,13 +47,13 @@ def _mask_value(value: str) -> str:
 
 
 def router(state: AppState) -> APIRouter:
+    from ...connector_manager import ConnectorManager
+
     router = APIRouter()
     settings = state.settings
     _connector_tools = state.connector_tools
     mcp_connections = state.mcp_connections
-    _connect_and_register_mcp_server_lg = state.connect_and_register_mcp_server_lg
-    _disconnect_mcp_server_lg = state.disconnect_mcp_server_lg
-    _refresh_all_sessions_extra_tools = state.refresh_all_sessions_extra_tools
+    manager = ConnectorManager.from_state(state)
     mcp_oauth = state.mcp_oauth
     _begin_oauth_sign_in = make_begin_oauth_sign_in(state)
 
@@ -136,55 +136,54 @@ def router(state: AppState) -> APIRouter:
         except (SecretError, RuntimeError) as exc:
             return {"rejected": {payload.name: str(exc)}, "connected": False}
 
-        # .resolve() -- see add_provider's identical fallback for why a
-        # bare relative path here is a real, cwd-dependent bug.
-        path = settings.mcp_config_path or Path("./mcp.json").resolve()
-        raw = _read_mcp_servers_raw(path)
-        # `config` above (used to actually connect, just below) keeps the
-        # real env/headers values; only what's persisted to disk gets
-        # routed through store_secret per value.
-        stored_entry = dict(entry)
-        if payload.env:
-            stored_entry["env"] = {
-                key: store_secret(f"mcp:{payload.name}:env:{key}", value)
-                for key, value in payload.env.items()
-            }
-        if payload.headers:
-            stored_entry["headers"] = {
-                key: store_secret(f"mcp:{payload.name}:headers:{key}", value)
-                for key, value in payload.headers.items()
-            }
-        raw["mcpServers"][payload.name] = stored_entry
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-        harden_file_permissions(path)
-        if settings.mcp_config_path is None:
-            settings.mcp_config_path = path
-            set_key(".env", "COSCRIBE_MCP_CONFIG_PATH", str(path))
+        async with manager.change(payload.name):
+            path = settings.mcp_config_path or Path("./mcp.json").resolve()
+            raw = _read_mcp_servers_raw(path)
+            # Connect with the supplied values, but persist only secret references.
+            stored_entry = dict(entry)
+            if payload.env:
+                stored_entry["env"] = {
+                    key: store_secret(f"mcp:{payload.name}:env:{key}", value)
+                    for key, value in payload.env.items()
+                }
+            if payload.headers:
+                stored_entry["headers"] = {
+                    key: store_secret(f"mcp:{payload.name}:headers:{key}", value)
+                    for key, value in payload.headers.items()
+                }
+            raw["mcpServers"][payload.name] = stored_entry
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+            harden_file_permissions(path)
+            if settings.mcp_config_path is None:
+                settings.mcp_config_path = path
+                set_key(".env", "COSCRIBE_MCP_CONFIG_PATH", str(path))
 
-        if config.get("auth") == "oauth":
-            return {"rejected": {}, **await _begin_oauth_sign_in(payload.name, config, request)}
-        await _disconnect_mcp_server_lg(payload.name)
-        connected, error = await _connect_and_register_mcp_server_lg(payload.name, config)
-        await _refresh_all_sessions_extra_tools()
-        return {"rejected": {}, "connected": connected, "error": error}
+            if config.get("auth") != "oauth":
+                connected, error = await manager.replace_locked(payload.name, config)
+                await manager.refresh_all_sessions_extra_tools()
+                return {"rejected": {}, "connected": connected, "error": error}
+
+        # Sign-in starts a separate task that takes the same lock.
+        return {"rejected": {}, **await _begin_oauth_sign_in(payload.name, config, request)}
 
     @router.delete("/api/mcp/servers/{name}")
     async def remove_mcp_server(name: str) -> dict[str, Any]:
-        await _disconnect_mcp_server_lg(name)
-        if settings.mcp_config_path is not None and settings.mcp_config_path.is_file():
-            raw = _read_mcp_servers_raw(settings.mcp_config_path)
-            removed = raw["mcpServers"].pop(name, None)
-            if removed is not None:
-                for value in (removed.get("env") or {}).values():
-                    delete_secret(value)
-                for value in (removed.get("headers") or {}).values():
-                    delete_secret(value)
-            settings.mcp_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-            harden_file_permissions(settings.mcp_config_path)
-        ConnectorPermissions(settings.state_dir).forget(name)
-        mcp_oauth.forget(name)
-        await _refresh_all_sessions_extra_tools()
-        return {}
+        async with manager.change(name):
+            await manager.disconnect_locked(name)
+            if settings.mcp_config_path is not None and settings.mcp_config_path.is_file():
+                raw = _read_mcp_servers_raw(settings.mcp_config_path)
+                removed = raw["mcpServers"].pop(name, None)
+                if removed is not None:
+                    for value in (removed.get("env") or {}).values():
+                        delete_secret(value)
+                    for value in (removed.get("headers") or {}).values():
+                        delete_secret(value)
+                settings.mcp_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+                harden_file_permissions(settings.mcp_config_path)
+            ConnectorPermissions(settings.state_dir).forget(name)
+            mcp_oauth.forget(name)
+            await manager.refresh_all_sessions_extra_tools()
+            return {}
 
     return router
