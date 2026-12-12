@@ -48,6 +48,9 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
    (`static_refuse`), with no model (`conversation/static_gate.py`, decision 0065). A web read,
    never gated otherwise, goes to the reviewer when its address carries what the conversation
    read from the person's files or accounts (`conversation/provenance.py`, decision 0067).
+   A delete, or a move of a file, the conversation didn't create goes to the person's card,
+   not the reviewer (verdict `person`), and `DeleteFile` and `MoveFile` refuse a `~$` Office
+   lock file in every mode (`tools/_workspace.py`, decision 0073).
 8. A scheduled run's approval mode (decision 0062): `skip` approves every tier, as Bypass mode
    does, only while Settings allows Bypass mode, and runs as `auto` otherwise; `auto` approves
    local writes and hands scripts, connectors and commands to Auto mode's reviewer, weighed
