@@ -35,6 +35,8 @@ PAGE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"
       dy="28">目标完成率 104%</tspan></text>
   </g>
   <text x="710" y="430" font-size="16" text-anchor="middle" fill="#5B6B7B">Q3</text>
+  <text x="900" y="600" font-size="20" fill="#5B6B7B">完成 <tspan
+    font-family="Microsoft YaHei">98</tspan> 项</text>
 </svg>"""
 
 # Each text's first line and its baseline on the page, in canvas px.
@@ -44,13 +46,12 @@ BASELINES = {
     "12.6": 310,
     "较上季度 +2.1 亿": 360,
     "Q3": 430,
+    "完成": 600,
 }
 
 
 def _lines(root: ET.Element) -> list[tuple[str, float]]:
-    return [
-        ("".join(t.itertext()), float(t.get("y", "0"))) for t in root.iter(f"{_SVG_NS}text")
-    ]
+    return [("".join(t.itertext()), float(t.get("y", "0"))) for t in root.iter(f"{_SVG_NS}text")]
 
 
 def test_each_converted_text_keeps_its_first_baseline_in_the_drawing() -> None:
@@ -72,8 +73,10 @@ def test_a_latin_run_inside_a_chinese_line_keeps_the_lines_faces() -> None:
     source, _ = convert_page(PAGE)
     run = re.search(r"<span[^>]*>18\.4%</span>", source)
     assert run is not None and "font-family" not in run.group(0)
-    # A text whose own face differs keeps it.
+    # A text whose own face differs keeps it, and so does a run that picks a face PowerPoint would
+    # not take for it from the line's fonts.
     assert "font-family:Arial" in re.search(r"<p[^>]*>12\.6</p>", source).group(0)
+    assert "font-family:Microsoft YaHei" in re.search(r"<span[^>]*>98</span>", source).group(0)
 
 
 def test_the_editor_reads_each_texts_first_baseline(tmp_path: Path) -> None:
