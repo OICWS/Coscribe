@@ -24,6 +24,8 @@ import { TaskDraftCard } from "../TaskDraftCard";
 import { TaskCard } from "./TaskCard";
 import { WorkflowDraftCard } from "../workflow";
 import { CONNECTED_NOTE_PREFIX, ConnectorConnectedNote, ConnectorOfferCard } from "./ConnectorOfferCard";
+import { WakeUpNote } from "./WakeUpNote";
+import { WAKE_UP_PREFIX } from "./wakeUpNote";
 import { FolderAccessCard } from "./FolderAccessCard";
 import { PackageInstallCard } from "./PackageInstallCard";
 import { asksThePerson } from "../../state/folderAccess";
@@ -150,6 +152,7 @@ const CARD_PREFIXES = [
   MONITOR_PREFIX,
   CONNECTED_NOTE_PREFIX,
   CONVERSATION_MESSAGE_PREFIX,
+  WAKE_UP_PREFIX,
 ];
 
 function isCardMessage(text: string): boolean {
@@ -171,6 +174,7 @@ export function LogItemView({
     if (item.text.startsWith(SUBAGENT_REPORT_PREFIX)) return <SubAgentReportCard text={item.text} />;
     if (item.text.startsWith(BACKGROUND_REPORT_PREFIX) || item.text.startsWith(MONITOR_PREFIX)) return <BackgroundTaskReportCard text={item.text} />;
     if (item.text.startsWith(CONNECTED_NOTE_PREFIX)) return <ConnectorConnectedNote text={item.text} />;
+    if (item.text.startsWith(WAKE_UP_PREFIX)) return <WakeUpNote text={item.text} />;
     if (item.text.startsWith(CONVERSATION_MESSAGE_PREFIX)) return <ConversationMessageCard text={item.text} />;
     // The card it answers shows the answer.
     if (isAnswerMessage(item.text)) return null;
