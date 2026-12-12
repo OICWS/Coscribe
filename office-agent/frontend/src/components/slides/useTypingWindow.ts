@@ -105,7 +105,12 @@ export function useTypingWindow(
       const s = state.current;
       const image = stageImage(hostRef.current);
       const shown = !!image && image.complete && image.naturalWidth > 0;
-      if ((s.seen >= s.edits && shown && drawnNow.current === 0) || Date.now() - s.since > HOLD_LIMIT_MS) release();
+      if (s.seen >= s.edits && shown && drawnNow.current === 0) release();
+      else if (Date.now() - s.since > HOLD_LIMIT_MS) {
+        // The picture may never show what was typed: no window opens until the slide is read again.
+        if (drawnNow.current !== 0) s.clean = -1;
+        release();
+      }
     }, POLL_MS);
     return () => window.clearInterval(timer);
   });
