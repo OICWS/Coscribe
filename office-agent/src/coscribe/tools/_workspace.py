@@ -12,11 +12,23 @@ identical to before this existed: everything is confined to `root`.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 from ..needs_permission import NeedsPermission
 from .exec import suggested_folder
+
+_OFFICE_LOCK_REFUSAL = (
+    "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
+    "goes away when the program closes the document. Don't delete or move it. If a file can't "
+    "be changed because it is open, ask the user to close it and tell you when to continue."
+)
+
+
+def _is_office_lock_file(path: str) -> bool:
+    # Read from the name as given: `Path("~$a.xlsx").expanduser()` reads `~$a` as a user's home.
+    return re.split(r"[\\/]", path)[-1].startswith("~$")
 
 
 class WorkspaceScope:
@@ -51,6 +63,8 @@ class WorkspaceScope:
     def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
+        if delete and _is_office_lock_file(path):
+            raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         candidate = Path(path).expanduser()
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()

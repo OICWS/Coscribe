@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from ..tool_titles import current_tool_name
 from .approval_scope import reviewer_where
+from .chat_files import CREATED, ChatFiles, file_key
 
 COMMAND_TOOL = "RunCommandInBackground"
 # A file tool that replaces the whole file at `path`, and its argument names.
@@ -91,10 +92,11 @@ _DECODE_AND_RUN = re.compile(
 
 @dataclass(frozen=True)
 class StaticCall:
-    """What the static layer made of a call: run it, refuse it to the agent with `reason`, or
-    hand it to the reviewer with `reason` added to what the reviewer is told."""
+    """What the static layer made of a call: run it, refuse it to the agent with `reason`, hand
+    it to the reviewer with `reason` added to what the reviewer is told, or ask the person, with
+    `reason` on their card."""
 
-    verdict: Literal["allow", "refuse", "review"]
+    verdict: Literal["allow", "refuse", "review", "person"]
     reason: str
 
 
@@ -228,7 +230,11 @@ class StaticLayer:
         """Called as a write is approved, before it runs: only a path with no file yet becomes
         the conversation's own, so a write that fails or is refused claims nothing."""
         target = args.get("destination") if name == "CopyFile" else args.get("path")
-        if current_tool_name(name) in (*WRITERS, "CopyFile") and target:
+        source, destination = args.get("source"), args.get("destination")
+        if name == "MoveFile" and isinstance(source, str) and self.made_here(source):
+            # A file the conversation made stays its own under its new name.
+            target = destination
+        if current_tool_name(name) in (*WRITERS, "CopyFile", "MoveFile") and target:
             resolved = self._resolve(str(target))
             if resolved is not None and not resolved.exists():
                 self.written.add(resolved)
@@ -247,11 +253,44 @@ class StaticLayer:
         resolved = self._resolve(path)
         return resolved is not None and resolved.is_file() and resolved not in self.written
 
+    def made_here(self, path: str) -> bool:
+        """Whether this conversation created `path` with a file tool, in this session or, by its
+        record, an earlier one."""
+        resolved = self._resolve(path)
+        if resolved is None:
+            return False
+        if resolved in self.written:
+            return True
+        record = ChatFiles.record(
+            self._decider._host.settings.state_dir, self._decider._host.thread_id
+        )
+        entry = {} if record is None else record.entries().get(file_key(str(resolved)), {})
+        return isinstance(entry, dict) and entry.get("origin") == CREATED
+
+    def _takes_persons_file(self, name: str, args: dict[str, Any]) -> str | None:
+        """The file a delete or a move would take from where the person had it, when this
+        conversation didn't make it."""
+        key = {"DeleteFile": "path", "MoveFile": "source"}.get(name)
+        target = args.get(key) if key else None
+        if not isinstance(target, str) or not self.existed(target) or self.made_here(target):
+            return None
+        return target
+
     def check(self, name: str, args: dict[str, Any], auto_reason: str | None) -> StaticCall | None:
         """A command wherever the reviewer decides, and a file write only where Auto mode would
         otherwise let it through unreviewed (`auto_reason`)."""
         if not self._decider._auto_review_active():
             return None
+        # The reviewer can't tell the person's report from a leftover, and a wrong guess loses a
+        # file (#1318). A scheduled run has nobody to ask: it keeps its task's tier.
+        conversation = self._decider._effective_run_approval_mode() is None
+        if auto_reason is None and conversation and (gone := self._takes_persons_file(name, args)):
+            verb = "deletes" if name == "DeleteFile" else "moves"
+            return StaticCall(
+                "person",
+                f"Auto mode asks you before it {verb} a file this conversation didn't make: "
+                f"{gone}.",
+            )
         if name == COMMAND_TOOL or auto_reason in ("auto_mode_edit", "approval_mode_auto"):
             return static_check(name, args, existed=self.existed, shadowed=self.shadowed)
         # The reviewer can't look at the disk: whether a named file is the person's own is what

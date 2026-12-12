@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from coscribe.conversation.chat_files import MadeFiles
 from coscribe.conversation.static_gate import check_command, check_write
 from coscribe.runtime_lg.audit import AuditLog
 from tests.test_approval_bypass import _sandbox
@@ -319,3 +320,65 @@ async def test_the_reviewer_is_told_which_named_files_the_person_had(
     first, second = (str(asked[-1].content) for asked in reviewer.flagged)
     assert "(so possibly the user's own): final.docx." in first
     assert "Not made by" not in second
+
+
+async def test_deleting_or_moving_the_persons_file_asks_the_person_not_the_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks.update(DeleteFile="WRITE_LOCAL", MoveFile="WRITE_LOCAL")
+    workspace = Path(session.workspace_root)
+    (workspace / "report.xlsx").write_text("the person's", encoding="utf-8")
+    reviewer = _use_reviewer(session, _verdict("allow"))
+    socket = _Socket(True)
+
+    deleted = await _decide(session, "DeleteFile", socket, args={"path": "report.xlsx"})
+    move = {"source": "report.xlsx", "destination": "old/report.xlsx"}
+    moved = await _decide(session, "MoveFile", socket, answer=True, args=move)
+
+    assert reviewer.asked == []
+    assert deleted["type"] == "reject" and moved["type"] == "approve"
+    cards = [e for e in socket.sent if e["type"] == "approval_required"]
+    assert [card["asked_because"] for card in cards] == ["approval_mode", "approval_mode"]
+    assert "deletes a file this conversation didn't make: report.xlsx" in cards[0]["reviewer_note"]
+    assert "moves a file" in cards[1]["reviewer_note"]
+
+
+async def test_the_conversations_own_files_still_go_to_the_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks.update(
+        Write="WRITE_LOCAL", DeleteFile="WRITE_LOCAL", MoveFile="WRITE_LOCAL"
+    )
+    workspace = Path(session.workspace_root)
+    reviewer = _use_reviewer(session, _verdict("allow"))
+    socket = _Socket(True)
+    # Made in an earlier session of this conversation: only its record says so.
+    (workspace / "chart.png").write_text("x", encoding="utf-8")
+    MadeFiles(session.settings.state_dir, session.thread_id).wrote(workspace / "chart.png", True)
+
+    await _decide(session, "Write", socket, args={"path": "draft.md", "content": "x"})
+    (workspace / "draft.md").write_text("x", encoding="utf-8")
+    move = {"source": "draft.md", "destination": "final.md"}
+    await _decide(session, "MoveFile", socket, args=move)
+    (workspace / "draft.md").rename(workspace / "final.md")
+    await _decide(session, "DeleteFile", socket, args={"path": "final.md"})
+    await _decide(session, "DeleteFile", socket, args={"path": "chart.png"})
+
+    assert len(reviewer.asked) == 3
+    assert not [e for e in socket.sent if e["type"] == "approval_required"]
+
+
+async def test_outside_auto_mode_a_delete_is_asked_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks["DeleteFile"] = "WRITE_LOCAL"
+    (Path(session.workspace_root) / "report.xlsx").write_text("x", encoding="utf-8")
+    socket = _Socket(True)
+
+    await _decide(session, "DeleteFile", socket, args={"path": "report.xlsx"})
+
+    cards = [e for e in socket.sent if e["type"] == "approval_required"]
+    assert len(cards) == 1 and cards[0]["reviewer_note"] is None
