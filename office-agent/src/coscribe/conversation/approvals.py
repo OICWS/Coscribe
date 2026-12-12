@@ -433,11 +433,9 @@ class ApprovalDecider:
         decided, static = await self.static.decide(audit_log, name, args, websocket, auto_reason)
         if decided is not None:
             return decided
-        reviewer_note: str | None = None
+        reviewer_note = static.reason if static and static.verdict == "person" else None
         because: AskReason = rule or "approval_mode"
-        if static is not None and static.verdict == "person":
-            reviewer_note = static.reason
-        elif self._auto_review_active():
+        if reviewer_note is None and self._auto_review_active():
             decision, reviewer_note = await self._auto_review_decision(
                 audit_log, name, args, websocket, self.static.where(rule, static)
             )
