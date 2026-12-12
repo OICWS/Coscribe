@@ -7,10 +7,14 @@ import { textNode } from "./sectionDom";
 const HOLD_LIMIT_MS = 10_000;
 const POLL_MS = 80;
 
+type Extent = [left: number, top: number, right: number, bottom: number];
+
 interface Windows {
   /** Elements shown from the live drawing: the one being typed into, and any whose new text the
    * slide's picture does not show yet. */
   live: Set<number>;
+  /** Each window's widest extent so far: text deleted while typing still shows in the picture. */
+  kept: Map<number, Extent>;
   /** Up to which change count every change was typing in a window; -1 once something else
    * changed, until the slide is read again. */
   clean: number;
@@ -42,7 +46,7 @@ export function useTypingWindow(
 ): boolean {
   // Typing into what a container lays out moves what is beside it.
   const steady = (at: number) => !!doc && !inStack(elementsOf(doc)[at] ?? doc.documentElement);
-  const state = useRef<Windows>({ live: new Set(), clean: 0, edits: 0, seen: 0, src: "", since: 0 });
+  const state = useRef<Windows>({ live: new Set(), kept: new Map(), clean: 0, edits: 0, seen: 0, src: "", since: 0 });
   const prev = useRef<{ typing: number | null; drawn: number }>({ typing, drawn });
   const drawnNow = useRef(drawn);
   const [holding, setHolding] = useState(false);
@@ -50,6 +54,7 @@ export function useTypingWindow(
   const release = () => {
     const s = state.current;
     s.live.clear();
+    s.kept.clear();
     s.edits = s.seen = 0;
     setHolding(false);
   };
@@ -134,7 +139,7 @@ function useWindowClip(hostRef: RefObject<HTMLDivElement | null>, nodes: { curre
     const host = hostRef.current;
     if (!host) return;
     const clip = () => {
-      host.style.clipPath = state.current.live.size ? windowPath(host, nodes.current, state.current.live) : "";
+      host.style.clipPath = state.current.live.size ? windowPath(host, nodes.current, state.current.live, state.current.kept) : "";
     };
     clip();
     const root = host.shadowRoot;
@@ -147,8 +152,9 @@ function useWindowClip(hostRef: RefObject<HTMLDivElement | null>, nodes: { curre
 const stageImage = (host: HTMLElement | null) => host?.closest("[data-slide]")?.querySelector<HTMLImageElement>("img") ?? null;
 
 /** The boxes of elements `live`, with their text where it runs past the box and a margin for
- * the caret and glyphs that reach outside the line, as a clip path in the host's own canvas px. */
-export function windowPath(host: HTMLElement, nodes: (HTMLElement | null)[], live: Set<number>): string {
+ * the caret and glyphs that reach outside the line, as a clip path in the host's own canvas px.
+ * A window never shrinks while `kept` holds its widest extent so far. */
+export function windowPath(host: HTMLElement, nodes: (HTMLElement | null)[], live: Set<number>, kept = new Map<number, Extent>()): string {
   const frame = host.getBoundingClientRect();
   const scale = frame.width / host.offsetWidth || 1;
   const rects: string[] = [];
@@ -159,11 +165,16 @@ export function windowPath(host: HTMLElement, nodes: (HTMLElement | null)[], liv
     const margin = Math.max(8, 0.3 * (parseFloat(getComputedStyle(text).fontSize) || 0));
     // Text that does not wrap runs past its own element too: its glyphs are measured as well.
     const rs = [node.getBoundingClientRect(), text.getBoundingClientRect(), glyphs(text)].filter((r): r is DOMRect => !!r);
-    const left = (Math.min(...rs.map((r) => r.left)) - frame.left) / scale - margin;
-    const top = (Math.min(...rs.map((r) => r.top)) - frame.top) / scale - margin;
-    const right = (Math.max(...rs.map((r) => r.right)) - frame.left) / scale + margin;
-    const bottom = (Math.max(...rs.map((r) => r.bottom)) - frame.top) / scale + margin;
-    rects.push(`M${round(left)} ${round(top)}H${round(right)}V${round(bottom)}H${round(left)}Z`);
+    const was = kept.get(at) ?? [Infinity, Infinity, -Infinity, -Infinity];
+    const extent: Extent = [
+      Math.min(was[0], (Math.min(...rs.map((r) => r.left)) - frame.left) / scale - margin),
+      Math.min(was[1], (Math.min(...rs.map((r) => r.top)) - frame.top) / scale - margin),
+      Math.max(was[2], (Math.max(...rs.map((r) => r.right)) - frame.left) / scale + margin),
+      Math.max(was[3], (Math.max(...rs.map((r) => r.bottom)) - frame.top) / scale + margin),
+    ];
+    kept.set(at, extent);
+    const [left, top, right, bottom] = extent.map(round);
+    rects.push(`M${left} ${top}H${right}V${bottom}H${left}Z`);
   }
   // Nothing to show still clips: an empty path hides the whole drawing, as no window should.
   return `path("${rects.join("") || "M0 0Z"}")`;

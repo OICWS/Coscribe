@@ -201,13 +201,15 @@ describe("text drawn where the slide's picture has it", () => {
     laidOut((node) => (node === host ? { width: 960 } : node === nodes[0] ? { left: 50, top: 100, right: 450, bottom: 150 } : node === textNode(nodes[0]) ? { left: 50, top: 100, right: 300, bottom: 170 } : {}));
     expect(windowPath(host, nodes, new Set([0]))).toBe('path("M88 188H912V352H88Z")');
     // A line that does not wrap runs 100 px past the box's right side.
-    // jsdom's Range has no rect of its own.
+    // jsdom's Range has no rect of its own. A window that has been wider stays as wide.
+    const kept = new Map<number, [number, number, number, number]>();
     Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => ({ left: 50, top: 100, right: 500, bottom: 120, width: 450, height: 20 }) });
     try {
-      expect(windowPath(host, nodes, new Set([0]))).toBe('path("M88 188H1012V352H88Z")');
+      expect(windowPath(host, nodes, new Set([0]), kept)).toBe('path("M88 188H1012V352H88Z")');
     } finally {
       delete (Range.prototype as Partial<Range>).getBoundingClientRect;
     }
+    expect(windowPath(host, nodes, new Set([0]), kept)).toBe('path("M88 188H1012V352H88Z")');
     expect(windowPath(host, nodes, new Set())).toBe('path("M0 0Z")');
   });
 });
