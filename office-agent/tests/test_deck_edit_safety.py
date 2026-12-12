@@ -136,3 +136,23 @@ def test_real_windows_sharing_violation_preserves_the_card(tmp_path: Path) -> No
     assert _snapshot(tmp_path) == before
     _edit(deck)
     assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+@pytest.mark.parametrize("damage", ["missing", "modified", "unbuilt"])
+def test_undo_never_discards_an_unbuilt_page_or_restores_a_partial_snapshot(
+    tmp_path: Path, damage: str
+) -> None:
+    from coscribe.tools.office.pptx import DeckChangedError
+
+    deck = _deck(tmp_path, ("01.svg", _page()), ("02.svg", _page()))
+    _edit(deck)
+    pages = tmp_path / "pages"
+    other = (pages if damage == "unbuilt" else pages / ".history/1") / "02.svg"
+    if damage == "missing":
+        other.unlink()
+    else:
+        other.write_text(_page().replace("第三季度汇报", "Changed"), encoding="utf-8")
+    before = _snapshot(tmp_path)
+    with pytest.raises(DeckChangedError if damage == "unbuilt" else SectionError):
+        step_history(deck, -1, resource_root=tmp_path)
+    assert _snapshot(tmp_path) == before

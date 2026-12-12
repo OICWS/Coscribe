@@ -8,10 +8,16 @@ from pathlib import Path
 from typing import Any
 
 from ...._file_locks import file_lock
-from .build import build_deck, page_files
-from .history import HISTORY, read_log, restore_state, set_position
+from ...._presentation_record import MANIFEST, read_manifest
+from .build import DeckChangedError, _source_hash, build_deck, page_files
+from .history import HISTORY, read_log, restore_state, set_position, state_digest
 from .panel_revision import revision
+from .section_format import SectionError
 from .view import NotBuiltFromPages, pages_folder
+
+
+class IncompleteHistory(SectionError):
+    user_message = "This revision is incomplete or has changed. The current deck was kept."
 
 
 def deck_history(deck: Path) -> dict[str, Any]:
@@ -47,9 +53,19 @@ def step_history(
         if log["at"] < 0 or not 0 <= target < len(states):
             raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
         with revision(deck, folder) as (work, candidate):
-            restore_state(
-                work, folder / HISTORY / states[target]["dir"], page_files(work, (".svg", ".html"))
-            )
+            pages = page_files(work, (".svg", ".html"))
+            entries = read_manifest(work / MANIFEST)["pages"]
+            # Undo replaces all sources, including any edits that have yet to be built.
+            if any(
+                _source_hash(page.read_text(encoding="utf-8")) != entry["source"]
+                for page, entry in zip(pages, entries, strict=True)
+            ):
+                raise DeckChangedError("Source edits have not been built")
+            state = states[target]
+            restore_state(work, folder / HISTORY / state["dir"], pages)
+            restored = page_files(work, (".svg", ".html"))
+            if state_digest(work, restored) != state.get("digest"):
+                raise IncompleteHistory("incomplete history snapshot")
             build_deck(
                 work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as=None
             )

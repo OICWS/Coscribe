@@ -69,8 +69,8 @@ _NOT_BUILT = "This presentation was not built from slide pages"
 _UNREADABLE = "This presentation or one of its pages could not be read"
 _CHANGED = "This slide changed since it was opened; it has been read again"
 _DECK_CHANGED = (
-    "The .pptx was changed outside Coscribe since it was built; saving would replace those "
-    "changes, so the slide was not saved"
+    "The presentation or its source pages changed since the last build. "
+    "Reopen the presentation to review those changes before editing."
 )
 _REFUSED = "The slide could not be saved as it is"
 # Read one byte past the engine's limit, so a larger file is refused without being read whole.

@@ -23,7 +23,7 @@ _COMMENTS = "comments.json"
 def record_state(folder: Path, pages: list[Path], by: str) -> None:
     root = folder / HISTORY
     log = read_log(folder)
-    digest = _digest(folder, pages)
+    digest = state_digest(folder, pages)
     states = log["states"][: log["at"] + 1]
     if states and states[-1]["digest"] == digest:
         return
@@ -89,7 +89,7 @@ def _write_log(folder: Path, log: dict[str, Any]) -> None:
     path.write_text(json.dumps(log, indent=1), encoding="utf-8")
 
 
-def _digest(folder: Path, pages: list[Path]) -> str:
+def state_digest(folder: Path, pages: list[Path]) -> str:
     digest = hashlib.sha256()
     for page in [*pages, folder / _COMMENTS]:
         if page.is_file():

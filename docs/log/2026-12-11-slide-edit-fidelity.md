@@ -14,6 +14,7 @@ page could land outside the editor.
 - If the PPTX cannot be replaced, the panel rolls back changed pages, the manifest,
   comments and undo state. Template builds now record their dependence on a template.
   The panel refuses template rebuilds and incompatible mixed canvases.
+- Undo and redo check the snapshot digest and refuse to overwrite unbuilt page changes.
 
 ## Not verified
 - Windows PowerPoint rendering and real file locks. Tests inject a sharing failure.
