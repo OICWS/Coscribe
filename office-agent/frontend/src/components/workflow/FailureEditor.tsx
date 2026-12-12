@@ -1,4 +1,4 @@
-import { NO_FAILURE, waitWords, withFailure } from "../../lib/failureWords";
+import { NO_FAILURE, waitWords, withFailure } from "./failureWords";
 import type { LoopStep, OnFailure, RecoveringStep } from "../../types/workflow";
 import { FieldLabel } from "./fields";
 import { SelectMenu } from "../SelectMenu";

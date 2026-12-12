@@ -157,6 +157,9 @@ Nothing is pushed to `main` directly.
   each living document to the code it describes, and for each one whose code changed the PR
   edits the document or adds `Docs checked: <path> (<why it still holds>)`. The `docs-checked`
   job of the PR text workflow fails otherwise (`scripts/doc_impact.py`, run it before pushing).
+- A change to `office-agent/frontend/src/` (not its tests) shows screenshots under `## Screenshots`
+  in the description (before and after, light and dark where colours changed), or says
+  `Screenshots: none (<why>)`; the `PR text` check fails without one (`scripts/screenshots.py`).
 - No signature lines: a commit message, PR title or description has no
   `Co-authored-by`, session link or "Generated with/by ..." line. The `PR text`
   check fails a pull request that has one. The attribution header and footer a cloud
@@ -164,8 +167,8 @@ Nothing is pushed to `main` directly.
   it (`scripts/strip_footer.py`; `strip-footer.yml` does the same for issues, comments and
   reviews).
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never merge a PR, enable auto-merge or push to `main`.** The maintainer
-  merges, when the PR's checks and `main`'s latest run are green.
+- **Never enable auto-merge or push to `main`.** An executor never merges; who merges an accepted
+  PR is in `docs/workflow.md`, once its checks and `main`'s latest run are green.
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 

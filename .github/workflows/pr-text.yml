@@ -59,6 +59,20 @@ jobs:
             status=1
           fi
           exit $status
+      # A change to the frontend shows screenshots (office-agent/scripts/screenshots.py). It sits
+      # here, after the footer is stripped, so it reads the same description; it runs even when
+      # the signature check failed, so one push shows every problem.
+      - name: Screenshots for a frontend change
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          PR_BODY=$(gh api "$PR_API" --jq '.body // ""')
+          export PR_BODY
+          python3 office-agent/scripts/screenshots.py --base "$BASE_SHA" --head "$HEAD_SHA"
 
   # A change to code a living document describes either changes the document or says it still
   # holds (`Docs checked:` in the description); docs/doc-map.toml says which code each covers.

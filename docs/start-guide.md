@@ -37,6 +37,8 @@ For a new person and their own Claude Code or Codex session. The rules live in
 8. **Push and open a draft PR** titled `[area] goal`, filling
    [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): the issue
    (`Closes #N`), a "Touches:" line, and a plain "Not verified" section.
+   A change to `office-agent/frontend/src/` also needs images under `## Screenshots`, or the line
+   `Screenshots: none (<why>)`; `PR text` fails without one.
    The attribution header and footer a cloud session's GitHub integration adds to the
    description are removed by `PR text` itself before it checks, and from issues, comments and
    reviews by `strip-footer.yml` (`office-agent/scripts/strip_footer.py`).
@@ -51,8 +53,9 @@ For a new person and their own Claude Code or Codex session. The rules live in
 
 ## What the maintainer does
 
-The maintainer reviews and squash-merges when the checks are green. Sessions never merge,
-enable auto-merge or push to `main`. A change to an invariant path also needs an independent review:
+An accepted PR is squash-merged by the planner (no frontend change) or the maintainer
+(frontend change), as `docs/workflow.md` says, when the checks are green. Executors never merge, and
+nobody enables auto-merge or pushes to `main`. A change to an invariant path also needs an independent review:
 comment `@codex review` after the last push, and the `independent-review` job of `PR text`
 passes once Codex has reviewed the head commit with no unresolved findings. Where Codex can't,
 another session posts a GitHub review (`/code-review <PR> --comment`) and the description
