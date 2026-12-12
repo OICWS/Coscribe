@@ -72,11 +72,11 @@ export const saveSlideSource = async (threadId: string, path: string, index: num
   );
 
 /** Stores a picture in the deck's assets; returns its `src` and size in px. */
-export async function uploadSlidePicture(threadId: string, path: string, file: File) {
+export async function uploadSlidePicture(threadId: string, path: string, file: File, signal?: AbortSignal) {
   const form = new FormData();
   form.append("path", path);
   form.append("file", file);
-  const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/assets`, { method: "POST", body: form });
+  const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/assets`, { method: "POST", body: form, signal });
   return json<{ src: string; width: number; height: number }>(response);
 }
 

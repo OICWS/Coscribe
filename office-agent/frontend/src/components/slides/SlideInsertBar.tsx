@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import type { Insert } from "../../lib/slideSource";
-import { uploadSlidePicture } from "../../lib/slideEditing";
 import { ChevronDownIcon, TextToolIcon } from "../icons";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
 import { PictureIcon, ShapesIcon, TableIcon } from "./formatIcons";
@@ -18,27 +17,14 @@ const SHAPES: [string, Extract<Insert, { kind: "shape" }>["shape"]][] = [
 /** The card at the stage's top left: a text box, a picture, a table or a shape, added to the
  * middle of the slide and selected. */
 export function SlideInsertBar({
-  threadId,
-  path,
   disabled,
   onInsert,
-  onProblem,
 }: {
-  threadId: string;
-  path: string;
   disabled: boolean;
-  onInsert: (insert: Insert) => void;
-  onProblem: (message: string | null) => void;
+  onInsert: (insert: Insert | File) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [shapes, setShapes] = useState<DOMRect | null>(null);
-  const pick = (file: File | undefined) => {
-    if (!file) return;
-    uploadSlidePicture(threadId, path, file).then(
-      (picture) => onInsert({ kind: "picture", ...picture }),
-      (e: unknown) => onProblem(e instanceof Error ? e.message : String(e)),
-    );
-  };
   return (
     <div className="absolute left-4 top-4 z-10 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[var(--panel-shadow)]">
       <button type="button" title="Add a text box" aria-label="Add a text box" disabled={disabled} className={button} onClick={() => onInsert({ kind: "text" })}>
@@ -68,7 +54,8 @@ export function SlideInsertBar({
         hidden
         accept="image/png,image/jpeg,image/gif,image/webp"
         onChange={(e) => {
-          pick(e.target.files?.[0]);
+          const file = e.target.files?.[0];
+          if (file) onInsert(file);
           e.target.value = "";
         }}
       />

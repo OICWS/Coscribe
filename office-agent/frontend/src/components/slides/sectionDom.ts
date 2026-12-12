@@ -161,7 +161,8 @@ export function placeNode(node: HTMLElement, box: Box, rises?: boolean) {
 }
 
 function placePicture(image: HTMLImageElement, [x, y, w, h]: Box) {
-  const m = PICTURE_MARGIN;
+  // A freshly inserted local image has no server-rendered SVG margin.
+  const m = image.src.startsWith("blob:") ? 0 : PICTURE_MARGIN;
   Object.assign(image.style, { left: `${x - m}px`, top: `${y - m}px`, width: `${w + 2 * m}px`, height: `${h + 2 * m}px` });
 }
 
