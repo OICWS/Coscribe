@@ -165,6 +165,25 @@ export function AttachmentCard({
 const attachmentFrame = (kind: AttachmentView["kind"]) =>
   kind === "xlsx" ? "h-full w-full max-w-6xl" : kind === "docx" ? "h-full w-full max-w-5xl" : kind === "file" ? "min-h-[26rem] w-full max-w-[40rem]" : "w-full max-w-[34rem]";
 
+/** The file's name; a Word document's "Open in Word" is in the menu under it, as in the viewer panel. */
+function AttachmentTitle({ view, threadId }: { view: AttachmentView; threadId: string }) {
+  const [fileMenu, setFileMenu] = useState<DOMRect | null>(null);
+  if (view.kind !== "docx") return <h2 className="min-w-0 break-words text-2xl font-semibold leading-tight">{view.name}</h2>;
+  return (
+    <h2 className="min-w-0 text-2xl font-semibold leading-tight">
+      <button type="button" aria-haspopup="menu" aria-expanded={!!fileMenu}
+        className="-mx-1.5 flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-left hover:bg-[var(--card-bg)]"
+        onClick={(event) => setFileMenu(event.currentTarget.getBoundingClientRect())}>
+        <span className="break-words">{view.name}</span>
+        <ChevronDownIcon className="h-5 w-5 shrink-0 text-[var(--muted)]" />
+      </button>
+      {fileMenu && (
+        <Suspense fallback={null}><PanelFileMenu anchor={fileMenu} threadId={threadId} path={view.path} onClose={() => setFileMenu(null)} /></Suspense>
+      )}
+    </h2>
+  );
+}
+
 /** A file shown on its own: the picture or the pages when it has them, and a
  * plain line when it can't be shown here. */
 export function AttachmentDialog({
@@ -182,7 +201,6 @@ export function AttachmentDialog({
   const [pages, setPages] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
-  const [fileMenu, setFileMenu] = useState<DOMRect | null>(null);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -228,20 +246,7 @@ export function AttachmentDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 px-7 pb-3 pt-6">
-          {/* A Word document's "Open in Word" is in the menu under its name, as in the viewer panel. */}
-          {view.kind === "docx" ? (
-            <h2 className="min-w-0 text-2xl font-semibold leading-tight">
-              <button type="button" aria-haspopup="menu" aria-expanded={!!fileMenu}
-                className="-mx-1.5 flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-left hover:bg-[var(--card-bg)]"
-                onClick={(event) => setFileMenu(event.currentTarget.getBoundingClientRect())}>
-                <span className="break-words">{view.name}</span>
-                <ChevronDownIcon className="h-5 w-5 shrink-0 text-[var(--muted)]" />
-              </button>
-            </h2>
-          ) : <h2 className="min-w-0 break-words text-2xl font-semibold leading-tight">{view.name}</h2>}
-          {fileMenu && view.kind === "docx" && (
-            <Suspense fallback={null}><PanelFileMenu anchor={fileMenu} threadId={threadId} path={view.path} onClose={() => setFileMenu(null)} /></Suspense>
-          )}
+          <AttachmentTitle view={view} threadId={threadId} />
           {view.kind === "image" && onAnnotated && <AnnotateEntry src={view.src} onSaved={(dataUrl) => { onAnnotated(dataUrl); onClose(); }} />}
           <button
             type="button"
