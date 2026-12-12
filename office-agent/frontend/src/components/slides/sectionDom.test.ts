@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NORMAL_LINE_HEIGHT, drawSection, textNode, writeTextBack } from "./sectionDom";
+import { NORMAL_LINE_HEIGHT, drawSection, textNode, withReadLayouts, writeTextBack } from "./sectionDom";
 import { windowPath } from "./useTypingWindow";
 import { slideLayouts, type SlideLook } from "../../lib/slideLayouts";
 import { boxOf, elementsOf, newElement, parseSection, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
@@ -182,8 +182,8 @@ describe("text drawn where the slide's picture has it", () => {
   it("moves the text to the picture's first baseline, and leaves a far one alone", () => {
     // The browser puts the baseline at 240 canvas px; the picture at 243, then at 300.
     laidOut((node) => (node.className === "slide" ? { height: 540 } : node.style.display === "inline-block" ? { bottom: 120 } : {}));
-    const draw = (baseline: number, box: [number, number, number, number] = [100, 200, 800, 100]) =>
-      textNode(drawSection(document.createElement("div").attachShadow({ mode: "open" }), parseSection(source), [{ kind: "text", box, picture: null, baseline }])[0])!;
+    const draw = (baseline: number, box: [number, number, number, number] = [100, 200, 800, 100], now = source) =>
+      textNode(drawSection(document.createElement("div").attachShadow({ mode: "open" }), parseSection(now), withReadLayouts([{ kind: "text", box, picture: null, baseline }], parseSection(source)))[0])!;
     const near = draw(243);
     expect(near.style.top).toBe("3px");
     expect(near.querySelector("span")).toBeNull();
@@ -192,6 +192,9 @@ describe("text drawn where the slide's picture has it", () => {
     expect(draw(223, [100, 180, 800, 100]).style.top).toBe("3px");
     // The box was resized since: the picture's baseline no longer applies.
     expect(draw(243, [100, 200, 800, 80]).style.top).toBe("");
+    // A move alone keeps it; padding added since (same box) lays the text out anew.
+    expect(draw(223, [100, 200, 800, 100], source.replace("top:200px", "top:220px")).style.top).toBe("3px");
+    expect(draw(243, undefined, source.replace("font-size", "padding:12px;font-size")).style.top).toBe("");
   });
 
   it("clips the live drawing to the typed box, its text and a margin", () => {

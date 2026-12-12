@@ -1,5 +1,5 @@
 import { PICTURE_MARGIN, type SlidePart } from "../../lib/slideEditing";
-import { boxOnSlide, elementsOf, hexColour, parseStyle, type Box } from "../../lib/slideSource";
+import { boxOnSlide, elementsOf, hexColour, parseStyle, styleText, type Box } from "../../lib/slideSource";
 
 /** A section drawn as the browser's own elements, the way the compiler lays it out: each
  * element in its box, text in its own tag, everything else as the server's picture of it. Drawn
@@ -41,7 +41,7 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
     return node;
   });
   root.replaceChildren(sheet, slide);
-  alignBaselines(slide, nodes, parts);
+  alignBaselines(slide, nodes, parts, elementsOf(doc));
   return nodes;
 }
 
@@ -51,14 +51,23 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
  * than this share of the text's size is a different line, not a metric, and is left alone. */
 const BASELINE_GAP = 0.6;
 
-function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts: SlidePart[]) {
+/** What lays an element's text out: its style, less where its box sits. */
+const layoutOf = (el: Element) => styleText(new Map([...parseStyle(el.getAttribute("style") ?? "")].filter(([name]) => name !== "left" && name !== "top")));
+
+/** `parts` as read with `doc`, each stamped with the layout its baseline was found for. */
+export const withReadLayouts = (parts: SlidePart[], doc: Document): SlidePart[] => {
+  const elements = elementsOf(doc);
+  return parts.map((part, i) => (elements[i] ? { ...part, readLayout: layoutOf(elements[i]) } : part));
+};
+
+function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts: SlidePart[], elements: Element[]) {
   const frame = slide.getBoundingClientRect();
   if (!frame.height || !slide.offsetHeight) return;
   const scale = frame.height / slide.offsetHeight;
   nodes.forEach((node, i) => {
-    const { baseline, box } = parts[i] ?? {};
+    const { baseline, box, readLayout } = parts[i] ?? {};
     const text = textNode(node);
-    if (baseline == null || !box || !node || !text) return;
+    if (baseline == null || !box || !node || !text || readLayout !== layoutOf(elements[i])) return;
     // The baseline is where the picture had the box: a box moved since keeps it at the same
     // height in the box, and a box resized since has no target the picture can give.
     const [, y, w, h] = ["left", "top", "width", "height"].map((side) => parseFloat(node.style.getPropertyValue(side)));

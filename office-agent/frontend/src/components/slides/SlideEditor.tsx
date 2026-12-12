@@ -4,7 +4,7 @@ import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, 
 import type { CommentStart } from "./SlideComments";
 import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, newElement, parseSection, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
-import { drawSection, isLine, placeNode } from "./sectionDom";
+import { drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
 import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
@@ -555,7 +555,8 @@ function useEditedSlide(
       (read) => {
         if (!live) return;
         version.current = read.version;
-        setLoaded({ doc: parseSection(read.source), parts: read.parts, drawn: 0 });
+        const doc = parseSection(read.source);
+        setLoaded({ doc, parts: withReadLayouts(read.parts, doc), drawn: 0 });
       },
       (e: unknown) => live && onProblem(e instanceof Error ? e.message : String(e)),
     );
