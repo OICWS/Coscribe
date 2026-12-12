@@ -56,9 +56,14 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
   if (!frame.height || !slide.offsetHeight) return;
   const scale = frame.height / slide.offsetHeight;
   nodes.forEach((node, i) => {
-    const target = parts[i]?.baseline;
+    const { baseline, box } = parts[i] ?? {};
     const text = textNode(node);
-    if (target == null || !text) return;
+    if (baseline == null || !box || !node || !text) return;
+    // The baseline is where the picture had the box: a box moved since keeps it at the same
+    // height in the box, and a box resized since has no target the picture can give.
+    const [, y, w, h] = ["left", "top", "width", "height"].map((side) => parseFloat(node.style.getPropertyValue(side)));
+    if (Math.abs(w - box[2]) > 0.5 || Math.abs(h - box[3]) > 0.5) return;
+    const target = baseline + y - box[1];
     const line = text.firstElementChild?.localName === "li" ? (text.firstElementChild as HTMLElement) : text;
     // An empty inline block sits with its bottom on the line's baseline.
     const probe = document.createElement("span");

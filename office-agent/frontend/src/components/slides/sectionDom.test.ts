@@ -182,12 +182,16 @@ describe("text drawn where the slide's picture has it", () => {
   it("moves the text to the picture's first baseline, and leaves a far one alone", () => {
     // The browser puts the baseline at 240 canvas px; the picture at 243, then at 300.
     laidOut((node) => (node.className === "slide" ? { height: 540 } : node.style.display === "inline-block" ? { bottom: 120 } : {}));
-    const draw = (baseline: number) =>
-      textNode(drawSection(document.createElement("div").attachShadow({ mode: "open" }), parseSection(source), [{ kind: "text", box: null, picture: null, baseline }])[0])!;
+    const draw = (baseline: number, box: [number, number, number, number] = [100, 200, 800, 100]) =>
+      textNode(drawSection(document.createElement("div").attachShadow({ mode: "open" }), parseSection(source), [{ kind: "text", box, picture: null, baseline }])[0])!;
     const near = draw(243);
     expect(near.style.top).toBe("3px");
     expect(near.querySelector("span")).toBeNull();
     expect(draw(300).style.top).toBe("");
+    // The box moved 20 px down since the picture: its baseline moves with it.
+    expect(draw(223, [100, 180, 800, 100]).style.top).toBe("3px");
+    // The box was resized since: the picture's baseline no longer applies.
+    expect(draw(243, [100, 200, 800, 80]).style.top).toBe("");
   });
 
   it("clips the live drawing to the typed box, its text and a margin", () => {
@@ -196,6 +200,14 @@ describe("text drawn where the slide's picture has it", () => {
     // At half size: the box at (100, 200) 800 by 100, its text 40 px past the bottom; margin 0.3 × 40.
     laidOut((node) => (node === host ? { width: 960 } : node === nodes[0] ? { left: 50, top: 100, right: 450, bottom: 150 } : node === textNode(nodes[0]) ? { left: 50, top: 100, right: 300, bottom: 170 } : {}));
     expect(windowPath(host, nodes, new Set([0]))).toBe('path("M88 188H912V352H88Z")');
+    // A line that does not wrap runs 100 px past the box's right side.
+    // jsdom's Range has no rect of its own.
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => ({ left: 50, top: 100, right: 500, bottom: 120, width: 450, height: 20 }) });
+    try {
+      expect(windowPath(host, nodes, new Set([0]))).toBe('path("M88 188H1012V352H88Z")');
+    } finally {
+      delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+    }
     expect(windowPath(host, nodes, new Set())).toBe('path("M0 0Z")');
   });
 });

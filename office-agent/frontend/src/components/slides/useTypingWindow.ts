@@ -157,15 +157,24 @@ export function windowPath(host: HTMLElement, nodes: (HTMLElement | null)[], liv
     const text = textNode(node);
     if (!node || !text) continue;
     const margin = Math.max(8, 0.3 * (parseFloat(getComputedStyle(text).fontSize) || 0));
-    const [a, b] = [node.getBoundingClientRect(), text.getBoundingClientRect()];
-    const left = (Math.min(a.left, b.left) - frame.left) / scale - margin;
-    const top = (Math.min(a.top, b.top) - frame.top) / scale - margin;
-    const right = (Math.max(a.right, b.right) - frame.left) / scale + margin;
-    const bottom = (Math.max(a.bottom, b.bottom) - frame.top) / scale + margin;
+    // Text that does not wrap runs past its own element too: its glyphs are measured as well.
+    const rs = [node.getBoundingClientRect(), text.getBoundingClientRect(), glyphs(text)].filter((r): r is DOMRect => !!r);
+    const left = (Math.min(...rs.map((r) => r.left)) - frame.left) / scale - margin;
+    const top = (Math.min(...rs.map((r) => r.top)) - frame.top) / scale - margin;
+    const right = (Math.max(...rs.map((r) => r.right)) - frame.left) / scale + margin;
+    const bottom = (Math.max(...rs.map((r) => r.bottom)) - frame.top) / scale + margin;
     rects.push(`M${round(left)} ${round(top)}H${round(right)}V${round(bottom)}H${round(left)}Z`);
   }
   // Nothing to show still clips: an empty path hides the whole drawing, as no window should.
   return `path("${rects.join("") || "M0 0Z"}")`;
+}
+
+/** Where the text's glyphs are drawn, or null where nothing is laid out. */
+function glyphs(text: HTMLElement): DOMRect | null {
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+  return rect && (rect.width || rect.height) ? rect : null;
 }
 
 const round = (value: number) => Math.round(value * 10) / 10;
