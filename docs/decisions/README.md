@@ -74,10 +74,11 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0062](0062-auto-mode-reviews-commands-and-bypass-mode-asks-for-nothing.md) | Auto mode reviews commands, a card can allow similar calls, and Bypass mode asks for nothing (proposed; narrowed by 0065 and 0066) |
 | [0063](0063-tool-ids-move-to-claude-code-style-names.md) | Tool ids move to Claude Code style names, and an old id keeps working (proposed) |
 | [0064](0064-a-saved-login-is-typed-into-its-own-site.md) | A saved login is a secret that the browser types into its own site (proposed; narrows 0003) |
-| [0065](0065-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed; narrowed by 0067) |
+| [0065](0065-auto-mode-decides-certain-calls-without-its-reviewer.md) | Auto mode decides certain calls without its reviewer, and shows it what it would misjudge (proposed; narrowed by 0067 and 0073) |
 | [0066](0066-auto-modes-reviewer-judges-by-office-rules-in-two-stages.md) | Auto mode's reviewer judges by office rules, in two stages (proposed) |
 | [0067](0067-auto-mode-reviews-a-web-read-that-carries-the-persons-data.md) | Auto mode reviews a web read whose address carries the person's data (proposed) |
 | [0068](0068-word-inserts-its-own-gallery-designs.md) | Word inserts its own gallery designs when it is installed (proposed; adds to 0012) |
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
 | [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071) |
 | [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed) |
+| [0073](0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md) | Auto mode asks the person before it takes away their file, and no tool removes an Office lock file (proposed; narrows 0065) |

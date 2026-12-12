@@ -507,6 +507,39 @@ def test_a_read_write_and_delete_folder_allows_both(tmp_path: Path, recycled: li
     assert recycled == [(deletable / "b.txt").resolve()]
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "~$deck.pptx",
+        "sub/~$report.docx",
+        "sub\\~$data.xlsx",
+        "sub/~$report.docx/.",
+        "sub/~$report.docx/",
+        "sub/x/../~$report.docx",
+    ],
+)
+def test_an_office_lock_file_is_never_deleted_or_moved(
+    tmp_path: Path, recycled: list[Path], name: str
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    lock = (tmp_path / name.replace("\\", "/")).resolve()
+    (tmp_path / "sub" / "x").mkdir(parents=True, exist_ok=True)
+    lock.write_text("owner")
+
+    with pytest.raises(PermissionError, match="ask the user to close it"):
+        tools["DeleteFile"](path=name)
+    with pytest.raises(PermissionError, match="Don't delete, move or replace it"):
+        tools["MoveFile"](source=name, destination="kept.txt")
+    (tmp_path / "temp.txt").write_text("new")
+    with pytest.raises(PermissionError, match="replace it"):
+        tools["MoveFile"](source="temp.txt", destination=name, overwrite=True)
+    with pytest.raises(PermissionError, match="replace it"):
+        tools["CopyFile"](source="temp.txt", destination=name, overwrite=True)
+
+    assert lock.read_text() == "owner" and recycled == []
+    assert (tmp_path / "temp.txt").exists()
+
+
 def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 

@@ -12,11 +12,26 @@ identical to before this existed: everything is confined to `root`.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 from ..needs_permission import NeedsPermission
 from .exec import suggested_folder
+
+_OFFICE_LOCK_REFUSAL = (
+    "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
+    "goes away when the program closes the document. Don't delete, move or replace it. If a "
+    "file can't be changed because it is open, ask the user to close it and tell you when to "
+    "continue."
+)
+
+
+def _is_office_lock_file(path: str) -> bool:
+    # Read from the name as given: `Path("~$a.xlsx").expanduser()` reads `~$a` as a user's home.
+    # A trailing separator or `.` still names the same file.
+    parts = [part for part in re.split(r"[\\/]", path) if part not in ("", ".")]
+    return bool(parts) and parts[-1].startswith("~$")
 
 
 class WorkspaceScope:
@@ -51,10 +66,17 @@ class WorkspaceScope:
     def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
+        # Replacing an existing lock file takes it away as surely as deleting it.
+        if _is_office_lock_file(path) and (
+            delete or write and (self.root / path.replace("\\", "/")).exists()
+        ):
+            raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         candidate = Path(path).expanduser()
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
+        if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
+            raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         write = write or delete
         if write and any(self._under(resolved, p) for p in self._protected):
             # The model writes files in Accept Edits without asking, so a settings file it could
