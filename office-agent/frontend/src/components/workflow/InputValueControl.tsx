@@ -1,5 +1,5 @@
 import { controlClass } from "../../lib/formStyles";
-import { isRelativeDate, RELATIVE_DATES, resolveDate } from "../../lib/inputKinds";
+import { isRelativeDate, RELATIVE_DATES, resolveDate } from "./inputKinds";
 import type { WorkflowInput } from "../../types/workflow";
 import { useThisTaskReach } from "../../lib/taskReach";
 import { SelectMenu } from "../SelectMenu";

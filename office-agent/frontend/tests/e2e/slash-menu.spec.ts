@@ -140,7 +140,7 @@ test("the mode button says Switching until the server applies the change", async
   const box = page.locator("textarea");
   await box.fill("hello");
   await box.press("Enter");
-  const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept Edits)$/ });
+  const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept edits)$/ });
   await pill.click();
   await page.getByRole("menuitemradio", { name: /^Plan/ }).click();
   await expect(page.getByRole("button", { name: "Switching", exact: true })).toBeVisible();

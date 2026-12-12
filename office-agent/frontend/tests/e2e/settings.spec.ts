@@ -212,3 +212,65 @@ test("General tab: a manual proxy saves when focus leaves it, without sending it
   const restored = await page.evaluate(() => fetch("/api/settings/proxy").then((r) => r.json()));
   expect(restored).toMatchObject({ mode: "system", password_set: false });
 });
+
+test("the permission menu offers Bypass only after it is allowed in Settings", async ({ page }) => {
+  const key = "COSCRIBE_ALLOW_BYPASS_MODE";
+  const config = async () => (await (await page.request.get("/api/config")).json())[key];
+  const set = async (value: string) => {
+    const response = await page.request.post("/api/config", { data: { updates: { [key]: value } } });
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).rejected).toEqual({});
+  };
+  const earlier = await config();
+  await set("false");
+  try {
+    await page.goto(freshThreadPath("bypass-menu"));
+    await waitForConnected(page);
+    await page.getByRole("textbox", { name: "Type / for commands" }).fill("Hello");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("OK", { exact: true })).toBeVisible();
+    const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept edits|Plan|Bypass permissions)$/ });
+    await pill.click();
+    const menu = page.getByRole("menu", { name: "Permission mode" });
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(4);
+    await expect(menu.getByRole("menuitemradio").first()).toHaveAccessibleName(/^Auto/);
+    await page.keyboard.press("2");
+    await expect(pill).toHaveText("Manual");
+
+    await pill.click();
+    await page.keyboard.press("5");
+    await expect(menu.getByRole("menuitem")).toHaveCount(1);
+    await expect(menu.getByRole("menuitemradio", { name: /^Bypass permissions/ })).toHaveCount(0);
+    await expect(pill).toHaveText("Manual");
+    expect(await config()).toBe("false");
+
+    await menu.getByRole("menuitem", { name: "Allow bypass permissions in Settings" }).click();
+    const setting = page.getByRole("switch", { name: "Allow bypass permissions mode" });
+    await expect(setting).toBeInViewport();
+    await expect(setting).toHaveAttribute("aria-checked", "false");
+    await setting.click();
+    await expect.poll(config).toBe("true");
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await expect(pill).toHaveText("Manual");
+
+    await pill.click();
+    const bypass = menu.getByRole("menuitemradio", { name: /^Bypass permissions/ });
+    await expect(bypass).toBeVisible();
+    await bypass.click();
+    await expect(pill).toHaveText("Bypass permissions");
+    await pill.click();
+    await expect(bypass).toHaveAttribute("aria-checked", "true");
+    await expect(menu.getByRole("menuitem")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(setting).toHaveAttribute("aria-checked", "true");
+    await setting.click();
+    await expect.poll(config).toBe("false");
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await pill.click();
+    await expect(menu.getByRole("menuitem", { name: "Allow bypass permissions in Settings" })).toBeVisible();
+    await expect(bypass).toHaveCount(0);
+  } finally {
+    await set(earlier ?? "false");
+  }
+});

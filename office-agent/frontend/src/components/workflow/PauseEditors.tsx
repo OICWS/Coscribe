@@ -1,6 +1,6 @@
 import { controlClass, inputClass } from "../../lib/formStyles";
-import { FIELD_TYPE_LABEL, hasEveryDefault, TIMEOUTS } from "../../lib/pauseWords";
-import { duration } from "../../lib/plainSteps";
+import { FIELD_TYPE_LABEL, hasEveryDefault, TIMEOUTS } from "./pauseWords";
+import { duration } from "./plainSteps";
 import { IDENTIFIER } from "../../lib/workflowEdit";
 import type { AskField, AskStep, WaitStep } from "../../types/workflow";
 import type { EditorProps } from "./editorParts";

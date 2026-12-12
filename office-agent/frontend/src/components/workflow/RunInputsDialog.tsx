@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { startingValue } from "../../lib/inputKinds";
+import { startingValue } from "./inputKinds";
 import type { WorkflowInput } from "../../types/workflow";
 import { PlayIcon } from "../icons";
 import { InputValueControl } from "./InputValueControl";
