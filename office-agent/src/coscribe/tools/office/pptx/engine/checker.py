@@ -142,6 +142,8 @@ def _check(prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | N
     # The compiler always sets the slide size, so neither is None here.
     width, height = _px(prs.slide_width or 0), _px(prs.slide_height or 0)
     page.errors.extend(_schema(slide._element))
+    # Layout advice below can be fixed after a save. Lost objects or invalid XML cannot.
+    page.unsafe_to_publish = len(page.errors) > page.layout_errors
     texts = _texts(slide._element)
     page.errors.extend(_outside(texts, width, height))
     page.errors.extend(_overlaps(texts))

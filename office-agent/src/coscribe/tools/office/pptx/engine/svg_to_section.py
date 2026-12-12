@@ -34,8 +34,8 @@ from .compiler import (
     PageReport,
     convert_element,
 )
-from .section_format import CANVAS, SectionError
-from .text_box import EMU_PER_PX
+from .icons import expand_icons
+from .section_format import CANVAS, SectionError, TemplateEdit
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _ALIGN = {"l": "left", "ctr": "center", "r": "right", "just": "justify"}
@@ -93,7 +93,7 @@ def convert_page(
     kept as drawings that a fuller conversion would have made editable."""
     root = ET.fromstring(svg_text)
     if root.get("data-template-slide") or root.get("data-layout"):
-        raise SectionError("a slide built on a template stays an SVG page")
+        raise TemplateEdit("a slide built on a template stays an SVG page")
     scale = _scale(root)
     page = _prepared(root)
     defs = [c for c in page if _local(c) == "defs"]
@@ -174,7 +174,7 @@ class _Writer:
             if any(_local(d) == "text" for d in elem.iter()):
                 self._split_group(elem, ctx)
                 return
-            shapes = _group_shapes(elem, self.scale)
+            shapes = _group_shapes(elem, self.scale, ctx)
             if shapes is not None:
                 self.parts.extend(shapes)
                 return
@@ -186,7 +186,7 @@ class _Writer:
         if tag == "image":
             return _image(elem, self.scale)
         if tag in _SHAPE_ATTRS:
-            return _shape(elem, self.scale)
+            return _shape(elem, self.scale, ctx)
         if tag == "use" and elem.get("data-icon"):
             return _icon(elem, self.scale)
         if tag == "g" and native.native_kind(elem) == "chart":
@@ -204,7 +204,7 @@ class _Writer:
             self.kept.append(f"{_label(group)}: {why}")
             self._drawing(group)
             return
-        flat = _group_shapes(group, self.scale)
+        flat = _group_shapes(group, self.scale, ctx)
         if flat is not None:
             self.parts.extend(flat)
             self.parts.extend(boxes)
@@ -229,10 +229,9 @@ class _Writer:
         )
         ident = f' id="{_attr(elem.get("id", ""))}"' if elem.get("id") else ""
         drawing = copy.deepcopy(elem)
-        # A drawing split from the page loses its inherited fill and stroke.
-        for name, value in self.ctx.inherited_styles.items():
-            if name.startswith(("fill", "stroke")) and drawing.get(name) in (None, "inherit"):
-                drawing.set(name, value)
+        # Icon expansion picks its own ink before the page paint is inherited.
+        if _local(drawing) != "use":
+            _inherit_paint(drawing, self.ctx)
         body = _svg_markup(drawing)
         self.parts.append(
             f'<svg xmlns="{SVG_NS}"{ident} viewBox="{" ".join(f"{v:g}" for v in view)}" '
@@ -249,14 +248,17 @@ def _text(elem: ET.Element, ctx: ConvertContext, scale: float) -> str:
     if xfrm is None or xfrm.get("rot") or xfrm.get("flipH") or xfrm.get("flipV"):
         raise _Unsupported("rotated or flipped text")
     off, ext = xfrm.find(f"{_A}off"), xfrm.find(f"{_A}ext")
-    x, y = int(off.get("x")) / EMU_PER_PX, int(off.get("y")) / EMU_PER_PX
-    w, h = int(ext.get("cx")) / EMU_PER_PX, int(ext.get("cy")) / EMU_PER_PX
+    # The emitter uses the original viewBox, which may be wider than 1280 px.
+    px_per_emu = scale / PAGE_EMU_PER_PX
+    px_per_pt = 12700 * px_per_emu
+    x, y = int(off.get("x")) * px_per_emu, int(off.get("y")) * px_per_emu
+    w, h = int(ext.get("cx")) * px_per_emu, int(ext.get("cy")) * px_per_emu
     paragraphs = shape.findall(f".//{_A}p")
     runs = [r for p in paragraphs for r in p if etree.QName(r).localname in {"r", "br"}]
     first = next((r for r in runs if etree.QName(r).localname == "r"), None)
     if first is None:
         raise _Unsupported("no text")
-    base = _run_style(first.find(f"{_A}rPr"))
+    base = _run_style(first.find(f"{_A}rPr"), px_per_pt)
     align = paragraphs[0].find(f"{_A}pPr")
     algn = align.get("algn", "l") if align is not None else "l"
     style = {
@@ -270,7 +272,7 @@ def _text(elem: ET.Element, ctx: ConvertContext, scale: float) -> str:
         "font-family": base["family"],
         "color": base["color"],
         "text-align": _ALIGN.get(algn, "left"),
-        "line-height": _line_height(paragraphs[0], base["size"]),
+        "line-height": _line_height(paragraphs[0], base["size"], px_per_pt),
         # The page's lines are where its author put them; the box wraps once the user edits it.
         "white-space": "nowrap",
     }
@@ -280,14 +282,14 @@ def _text(elem: ET.Element, ctx: ConvertContext, scale: float) -> str:
         style["font-style"] = "italic"
     if base["tracking"]:
         style["letter-spacing"] = f"{base['tracking']:g}px"
-    content = "<br/>".join(_paragraph_markup(p, base) for p in paragraphs)
+    content = "<br/>".join(_paragraph_markup(p, base, px_per_pt) for p in paragraphs)
     ident = elem.get("id") or ""
     attr = f' id="{_attr(ident)}"' if ident else ""
     css = ";".join(f"{k}:{v}" for k, v in style.items())
     return f'<p{attr} style="{css}">{content}</p>'
 
 
-def _run_style(rpr: Any) -> dict[str, Any]:
+def _run_style(rpr: Any, px_per_pt: float) -> dict[str, Any]:
     if rpr is None:
         raise _Unsupported("a run without properties")
     fill = rpr.find(f"{_A}solidFill")
@@ -299,17 +301,17 @@ def _run_style(rpr: Any) -> dict[str, Any]:
     faces = [f.get("typeface") for f in (ea, latin) if f is not None and f.get("typeface")]
     family = ", ".join(dict.fromkeys(faces)) or "Microsoft YaHei, Arial"
     return {
-        "size": int(rpr.get("sz", "1800")) / 100 * 2,  # pt to the 1920 canvas's px
+        "size": int(rpr.get("sz", "1800")) / 100 * px_per_pt,
         "bold": rpr.get("b") == "1",
         "italic": rpr.get("i") == "1",
         "underline": rpr.get("u", "none") != "none",
-        "tracking": int(rpr.get("spc", "0")) / 100 * 2,
+        "tracking": int(rpr.get("spc", "0")) / 100 * px_per_pt,
         "color": f"#{colour.get('val').upper()}",
         "family": family,
     }
 
 
-def _paragraph_markup(paragraph: Any, base: dict[str, Any]) -> str:
+def _paragraph_markup(paragraph: Any, base: dict[str, Any], px_per_pt: float) -> str:
     out = []
     for node in paragraph:
         kind = etree.QName(node).localname
@@ -317,7 +319,7 @@ def _paragraph_markup(paragraph: Any, base: dict[str, Any]) -> str:
             out.append("<br/>")
         elif kind == "r":
             text = escape(_kept_spaces("".join(t.text or "" for t in node.iter(f"{_A}t"))))
-            out.append(_run_markup(text, _run_style(node.find(f"{_A}rPr")), base))
+            out.append(_run_markup(text, _run_style(node.find(f"{_A}rPr"), px_per_pt), base))
     return "".join(out)
 
 
@@ -348,7 +350,7 @@ def _run_markup(text: str, run: dict[str, Any], base: dict[str, Any]) -> str:
     return f"<u>{text}</u>" if run["underline"] else text
 
 
-def _line_height(paragraph: Any, size: float) -> str:
+def _line_height(paragraph: Any, size: float, px_per_pt: float) -> str:
     """Exact spacing as a multiple of the size; the emitter writes none for a single line,
     which is the face's own spacing."""
     pts = paragraph.find(f"{_A}pPr/{_A}lnSpc/{_A}spcPts")
@@ -356,7 +358,7 @@ def _line_height(paragraph: Any, size: float) -> str:
         if paragraph.find(f"{_A}pPr/{_A}lnSpc") is not None:
             raise _Unsupported("line spacing as a percentage")
         return "normal"
-    return f"{int(pts.get('val')) / 100 * 2 / size:.4g}"
+    return f"{int(pts.get('val')) / 100 * px_per_pt / size:.4g}"
 
 
 def _image(elem: ET.Element, scale: float) -> str:
@@ -412,10 +414,20 @@ def _paint(elem: ET.Element, scale: float, *, fill: bool) -> str:
     return ";".join(css)
 
 
-def _shape(elem: ET.Element, scale: float, dx: float = 0.0, dy: float = 0.0) -> str:
+def _inherit_paint(elem: ET.Element, ctx: ConvertContext) -> None:
+    # A shape split from the page loses the paint it inherited from the SVG root.
+    for name, value in ctx.inherited_styles.items():
+        if name.startswith(("fill", "stroke")) and elem.get(name) in (None, "inherit"):
+            elem.set(name, value)
+
+
+def _shape(
+    elem: ET.Element, scale: float, ctx: ConvertContext, dx: float = 0.0, dy: float = 0.0
+) -> str:
     """A plain rectangle, ellipse or line as the section's own shape, in the same place with the
     same paint; `dx`, `dy` are the translate of the group it sits in."""
     tag = _local(elem)
+    _inherit_paint(elem, ctx)
     if set(elem.attrib) - _SHAPE_ATTRS[tag]:
         raise _Unsupported("")
     kind, extra, attrs = "rect", "", ""
@@ -451,7 +463,7 @@ def _shape(elem: ET.Element, scale: float, dx: float = 0.0, dy: float = 0.0) -> 
     return f'<x-shape{ident} data-shape="{kind}"{attrs} style="{box};{css}{extra}"/>'
 
 
-def _group_shapes(group: ET.Element, scale: float) -> list[str] | None:
+def _group_shapes(group: ET.Element, scale: float, ctx: ConvertContext) -> list[str] | None:
     """A group that only moves (a translate) and holds nothing but plain shapes and texts, as
     its shapes one by one; None when anything in it needs the drawing."""
     if set(group.attrib) - {"id", "transform"}:
@@ -470,7 +482,7 @@ def _group_shapes(group: ET.Element, scale: float) -> list[str] | None:
         if tag not in _SHAPE_ATTRS:
             return None
         try:
-            shapes.append(_shape(child, scale, dx, dy))
+            shapes.append(_shape(child, scale, ctx, dx, dy))
         except _Unsupported:
             return None
     return shapes or None
@@ -607,7 +619,13 @@ def _box(elem: ET.Element, scale: float) -> str:
 def _bounds(elem: ET.Element, ctx: ConvertContext) -> tuple[float, float, float, float] | None:
     """The element's box on the page, from what the compiler draws for it."""
     probe = copy.deepcopy(ctx)
-    result = convert_element(copy.deepcopy(elem), probe, PageReport("bounds"))
+    # The emitter only sees expanded icons. Keep the original <use> in the editable source.
+    holder = ET.Element(f"{{{SVG_NS}}}svg")
+    holder.append(copy.deepcopy(elem))
+    errors = expand_icons(holder)
+    if errors:
+        raise SectionError(errors[0])
+    result = convert_element(holder[0], probe, PageReport("bounds"))
     if result is None:
         return None
     if result.bounds_emu is not None:

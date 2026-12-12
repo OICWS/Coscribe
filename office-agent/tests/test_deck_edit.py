@@ -180,3 +180,57 @@ def test_an_inserted_picture_is_kept_in_the_decks_assets(tmp_path: Path) -> None
         add_slide_asset(deck, "x.png", b"<svg/>")
     with pytest.raises(ValueError):
         add_slide_asset(deck, "../../x.png", b"\x89PNG" + b"0" * 100)
+
+
+def test_icons_and_inherited_shapes_survive_editing(tmp_path: Path) -> None:
+    page = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" fill="#1269AC">
+      <g transform="translate(80 100)">
+        <use data-icon="ship" width="48" height="48"/>
+        <text x="100" y="40" font-size="32">Before</text>
+      </g>
+      <use data-icon="ship" x="600" y="300" width="48" height="48" stroke-width="3"/>
+      <g transform="translate(200 400)"><rect width="120" height="60"/></g>
+      <circle cx="900" cy="500" r="30"/>
+    </svg>"""
+    deck = _deck(tmp_path, ("01.svg", page))
+    read = slide_parts(deck, 0, tmp_path)
+
+    def check_drawings(read: dict) -> None:
+        drawings = [_picture(p) for p in read["parts"] if p["kind"] == "drawing"]
+        assert len(drawings) == 4
+        assert all("<path" in svg for svg in drawings[:2])
+        assert 'stroke-width="3"' in drawings[1]
+        assert all('fill="#1269AC"' in svg for svg in drawings[2:])
+
+    check_drawings(read)
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("Before", "After"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    updated = slide_parts(deck, 0, tmp_path)
+    check_drawings(updated)
+    assert "After" in updated["source"]
+
+
+def test_full_hd_text_stays_on_the_canvas_when_edited(tmp_path: Path) -> None:
+    page = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <text x="1500" y="950" font-size="40">Before</text>
+    </svg>"""
+    deck = _deck(tmp_path, ("01.svg", page))
+    read = slide_parts(deck, 0, tmp_path)
+    x, y, w, h = read["parts"][0]["box"]
+    assert x < 1500 < x + w <= 1920 and y < 950 < y + h <= 1080
+    assert "font-size:40px" in read["source"]
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("Before", "After"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    prs = Presentation(deck)
+    shape = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text == "After")
+    assert shape.left / prs.slide_width == pytest.approx(1500 / 1920, abs=0.005)

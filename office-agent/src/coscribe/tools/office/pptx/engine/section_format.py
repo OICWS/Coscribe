@@ -94,6 +94,21 @@ MIN_READABLE_PX = 24.0
 class SectionError(ValueError):
     """The section is outside the language; the message says where and what to write instead."""
 
+    user_message: str | None = None
+
+
+class UnsafeRebuild(SectionError):
+    """The panel can explain this refusal without exposing raw XML or local paths."""
+
+    user_message = (
+        "Change not saved. Check that all pictures are available and the slides use "
+        "compatible sizes, or edit this presentation in PowerPoint."
+    )
+
+
+class TemplateEdit(SectionError):
+    user_message = "Open this presentation in PowerPoint to preserve its template during edits."
+
 
 @dataclass
 class Style:

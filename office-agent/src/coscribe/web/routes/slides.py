@@ -301,7 +301,12 @@ async def _run(job: Callable[..., Any], *args: Any) -> Any:
         return JSONResponse({"error": _CHANGED, "changed": "slide"}, status_code=409)
     except DeckChangedError:
         return JSONResponse({"error": _DECK_CHANGED, "changed": "deck"}, status_code=409)
-    except SectionError:
-        return JSONResponse({"error": _REFUSED}, status_code=400)
+    except SectionError as error:
+        return JSONResponse({"error": error.user_message or _REFUSED}, status_code=400)
+    except OSError:
+        return JSONResponse(
+            {"error": "Cannot access the presentation. Check file permissions and disk space."},
+            status_code=503,
+        )
     except (ValueError, SyntaxError, zipfile.BadZipFile):
         return JSONResponse({"error": _UNREADABLE}, status_code=400)

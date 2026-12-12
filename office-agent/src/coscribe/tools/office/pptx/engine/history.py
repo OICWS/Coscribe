@@ -48,7 +48,10 @@ def read_log(folder: Path) -> dict[str, Any]:
         log: Any = json.loads((folder / HISTORY / _STATES).read_text(encoding="utf-8"))
         states = log["states"]
         at = int(log["at"])
-        if isinstance(states, list) and all(isinstance(s, dict) and "dir" in s for s in states):
+        if isinstance(states, list) and all(
+            isinstance(s, dict) and isinstance(s.get("dir"), str) and s["dir"].isdecimal()
+            for s in states
+        ):
             told = log.get("told")
             found = {"states": states, "at": min(at, len(states) - 1)}
             return {**found, "told": told} if isinstance(told, str) else found
@@ -57,12 +60,15 @@ def read_log(folder: Path) -> dict[str, Any]:
     return {"states": [], "at": -1}
 
 
-def restore_state(folder: Path, state: dict[str, Any], pages: list[Path]) -> None:
+def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
     """Puts the state's pages and comments in place of the current ones."""
-    source = folder / HISTORY / state["dir"]
     for page in pages:
         page.unlink()
     for saved in source.iterdir():
+        if saved.is_symlink() or (
+            saved.name != _COMMENTS and saved.suffix.lower() not in (".svg", ".html")
+        ):
+            raise ValueError("invalid history entry")
         shutil.copy2(saved, folder / saved.name)
     if not (source / _COMMENTS).is_file():
         (folder / _COMMENTS).unlink(missing_ok=True)
