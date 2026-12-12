@@ -30,7 +30,7 @@ For a new person and their own Claude Code or Codex session. The rules live in
    [`.github/ISSUE_TEMPLATE/session_task.md`](../.github/ISSUE_TEMPLATE/session_task.md).
    Start with a docs or tests task; skip invariant paths (they need an independent review).
 6. **Branch `<area>/<slug>`** (areas: runtime, tools, server, workflows, code, secrets,
-   frontend, desktop, docs), from a fresh `origin/main`. If `git fetch` looks stale behind a
+   frontend, desktop, docs, ci, evals), from a fresh `origin/main`. If `git fetch` looks stale behind a
    proxy, cross-check with `git ls-remote origin main`.
 7. **Make the change, small and in one area,** with its test. Add
    `docs/log/<date>-<slug>.md` in the same PR (format: [`docs/log/README.md`](log/README.md))
