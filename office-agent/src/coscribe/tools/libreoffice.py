@@ -10,6 +10,7 @@ preferred.
 from __future__ import annotations
 
 import functools
+import json
 import os
 import re
 import shutil
@@ -164,7 +165,13 @@ def convert_to_pdf(
 
 
 def _convert(
-    launcher: Path, source: Path, outdir: Path, profile: Path, to_format: str, timeout: float
+    launcher: Path,
+    source: Path,
+    outdir: Path,
+    profile: Path,
+    to_format: str,
+    timeout: float,
+    page: int | None = None,
 ) -> Path:
     """Convert `source` to `outdir/<name>.<to_format>` and return it.
 
@@ -174,13 +181,19 @@ def _convert(
     """
     outdir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
+    export = _FILTERS[to_format]
+    if page is not None:
+        if to_format != "pdf" or source.suffix.lower() != ".pptx" or page < 1:
+            raise ValueError("Expected one presentation page")
+        params = {"PageRange": {"type": "string", "value": str(page)}}
+        export = "pdf:impress_pdf_Export:" + json.dumps(params, separators=(",", ":"))
     run_killable(
         [
             str(launcher),
             profile_argument(profile),
             "--headless",
             "--convert-to",
-            _FILTERS[to_format],
+            export,
             "--outdir",
             str(outdir),
             str(source),
@@ -197,7 +210,13 @@ def _convert(
 
 
 def convert_with_libreoffice(
-    state_dir: Path, source: Path, target: Path, to_format: str, timeout: float
+    state_dir: Path,
+    source: Path,
+    target: Path,
+    to_format: str,
+    timeout: float,
+    *,
+    page: int | None = None,
 ) -> str | None:
     """Write `source` as `to_format` ("pdf", "docx", "xlsx" or "pptx") to `target` with the
     LibreOffice this computer has, in a profile of coscribe's own. Returns "LibreOffice", or None
@@ -209,7 +228,7 @@ def convert_with_libreoffice(
     profile = run_profile(state_dir)
     with _RUN_LOCK:
         try:
-            made = _convert(launcher, source, target.parent, profile, to_format, timeout)
+            made = _convert(launcher, source, target.parent, profile, to_format, timeout, page)
         except (subprocess.CalledProcessError, OSError, subprocess.TimeoutExpired, TimeoutError):
             raise ValueError("LibreOffice could not convert this file.") from None
     if made != target:
