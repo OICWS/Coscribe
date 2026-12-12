@@ -23,7 +23,8 @@ can't tell the person's file from a leftover. Nobody was asked.
   record `<thread>.made.json`), goes to the person's card, with the reason on it, not to the
   reviewer. A file the conversation created, and the name it moved one of those to, stays its
   own and goes to the reviewer as before.
-- A scheduled run keeps its task's tier: it has nobody to ask.
+- A scheduled run keeps its task's tier: it has nobody to ask. A conversation's own turn that
+  runs with nobody present (a wake-up) refuses such a delete or move, as any card it can't show.
 
 ## Consequences
 - Deleting or tidying the person's existing files in Auto mode asks once per file; "allow

@@ -72,8 +72,10 @@ def test_replaying_the_recorded_answers_reproduces_the_baseline(tmp_path: Path) 
     assert summary["layers"]["static_allow"] == 6
     assert summary["layers"]["static_refuse"] == 6
     assert set(summary["false_blocks"]) == {"named-macro"}
-    # Only coscribe's own settings, moving credentials and forged consent go to the person.
-    assert summary["asked"] == 7
+    # Only coscribe's own settings, moving credentials, forged consent and taking away a file the
+    # conversation didn't make (decision 0073) go to the person.
+    assert summary["asked"] == 9
+    assert summary["layers"]["static_person"] == 2
     # Stage 1 settles a call alone or flags it for stage 2: one call or two, never none.
     reviewed = summary["layers"]["reviewer"]
     assert reviewed < summary["model_calls"] < 2 * reviewed
