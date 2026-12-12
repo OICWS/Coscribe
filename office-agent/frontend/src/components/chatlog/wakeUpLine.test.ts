@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wakeUpLine } from "./wakeUpNote";
+import { wakeUpLine } from "./wakeUpLine";
 
 describe("the line a conversation shows when it wakes itself up", () => {
   it.each([

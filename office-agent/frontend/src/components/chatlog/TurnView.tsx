@@ -25,7 +25,7 @@ import { TaskCard } from "./TaskCard";
 import { WorkflowDraftCard } from "../workflow";
 import { CONNECTED_NOTE_PREFIX, ConnectorConnectedNote, ConnectorOfferCard } from "./ConnectorOfferCard";
 import { WakeUpNote } from "./WakeUpNote";
-import { WAKE_UP_PREFIX } from "./wakeUpNote";
+import { WAKE_UP_PREFIX } from "./wakeUpLine";
 import { FolderAccessCard } from "./FolderAccessCard";
 import { PackageInstallCard } from "./PackageInstallCard";
 import { asksThePerson } from "../../state/folderAccess";

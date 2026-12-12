@@ -9,7 +9,7 @@ maintainer chose the look on 2026-12-12.
   the connected-connector note: why it carried on ("Resumed at the time you set", "A background
   task finished, carrying on", "A helper task finished, carrying on", "The event it waited for
   happened, carrying on"), then the model's own reason, cut to one line, whole on hover.
-- `wakeUpNote.ts` reads the message `runtime_lg/selfwake.py` sends; `TurnView.tsx` routes it and
+- `wakeUpLine.ts` reads the message `runtime_lg/selfwake.py` sends; `TurnView.tsx` routes it and
   leaves it out of the plain user turns.
 
 ## Not verified

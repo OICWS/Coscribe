@@ -1,5 +1,5 @@
 import { ClockIcon } from "../icons";
-import { wakeUpLine } from "./wakeUpNote";
+import { wakeUpLine } from "./wakeUpLine";
 
 /** Stands in for the message a due wake-up sends: the conversation carried on by itself, and
  * the person didn't write it. */
