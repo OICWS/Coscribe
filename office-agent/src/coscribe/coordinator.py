@@ -641,6 +641,7 @@ def build_coordinator_agent(
 
     network = NetworkGuard(settings.state_dir, thread_id)
 
+    revisions: dict[Path, bytes] = {}
     office_tools = (
         build_document_tools(
             root, state_dir=settings.state_dir,
@@ -667,7 +668,7 @@ def build_coordinator_agent(
     tools = (
         build_file_tools(
             root, file_tool_readable, file_tool_writable, settings.protected_paths(),
-            file_tool_deletable, office_tools,
+            file_tool_deletable, office_tools, revisions=revisions,
         )
         + build_image_tools(
             root, extra_readable=extra_readable, extra_writable=extra_writable, network=network
@@ -681,11 +682,11 @@ def build_coordinator_agent(
         + build_websearch_tools(network, partial(_custom_providers, settings))
         + build_script_tools(
             root, settings.state_dir, extra_writable=extra_writable, extra_readable=extra_readable,
-            session_env=session_env, detachable=detachable,
+            session_env=session_env, detachable=detachable, revisions=revisions,
         )
         + build_node_script_tools(
             root, settings.state_dir, extra_writable=extra_writable, extra_readable=extra_readable,
-            session_env=session_env, detachable=detachable,
+            session_env=session_env, detachable=detachable, revisions=revisions,
         )
         + build_background_task_tools(
             thread_id, root, settings.state_dir, extra_writable=extra_writable,

@@ -133,14 +133,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   `test_run_node_script_returns_stdout_and_exit_code` (empty stderr) fails in the mutation jobs
   that reach it. The node script tool should drop those lines from stderr (or not pass the flags it
   does not need); found on #1285.
-- **Revision checks beyond the Doc editor and text tools** (#1264). The pptx, xlsx and docx
-  write tools still save over a file another conversation changed. Their toolkit methods all run
-  under `locked_by_path`, but that decorator cannot tell a reader from a writer; the tool tables
-  that give each tool its risk tier (`tool_wrappers.py`, `xlsx/tools.py`) can: hash on a READ
-  tool, check before a WRITE_LOCAL one, under the same file lock. Open before building it: the
-  conversation's own scripts (RunPython with openpyxl or python-pptx) change these files all the
-  time, and each would then cost a refused edit and a re-read, so a script's own writes have to
-  refresh the hashes first. Also the future MCP write tools (#1261).
+- **Revision checks for Word and MCP write tools** (#1264). Extend stale-write protection
+  to the Word (.docx) tools and future MCP write tools (#1261).
 - **The mutation run never picks `tests/test_doc_files.py`**: it is in `scripts/ci_scope.py`'s
   ALWAYS list (it reads no tree), so a change to `tools/office/doc/history.py` finds only tests
   that never call it and the run stops with "could not find any test case" (#1267).
