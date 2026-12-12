@@ -332,12 +332,15 @@ def _kept_spaces(text: str) -> str:
 def _run_markup(text: str, run: dict[str, Any], base: dict[str, Any]) -> str:
     css = []
     for key, prop, value in (
-        ("family", "font-family", run["family"]),
+        # A Latin run the emitter split off a CJK line names the line's Latin face alone. Where it
+        # resolves to the same PowerPoint faces as the line's fonts, inheriting them changes nothing
+        # in the file, and the browser keeps the face the page drew it in.
+        ("family", "font-family", None if _faces(run) == _faces(base) else run["family"]),
         ("size", "font-size", f"{run['size']:g}px"),
         ("color", "color", run["color"]),
         ("tracking", "letter-spacing", f"{run['tracking']:g}px"),
     ):
-        if run[key] != base[key]:
+        if value is not None and run[key] != base[key]:
             css.append(f"{prop}:{value}")
     if run["bold"] != base["bold"]:
         css.append(f"font-weight:{'bold' if run['bold'] else 'normal'}")
@@ -346,6 +349,10 @@ def _run_markup(text: str, run: dict[str, Any], base: dict[str, Any]) -> str:
     if css:
         text = f'<span style="{";".join(css)}">{text}</span>'
     return f"<u>{text}</u>" if run["underline"] else text
+
+
+def _faces(run: dict[str, Any]) -> dict[str, str]:
+    return utils.parse_font_family(str(run["family"]))
 
 
 def _line_height(paragraph: Any, size: float) -> str:

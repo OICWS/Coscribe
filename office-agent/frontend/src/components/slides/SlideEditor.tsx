@@ -4,7 +4,7 @@ import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, 
 import type { CommentStart } from "./SlideComments";
 import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, newElement, parseSection, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
-import { drawSection, isLine, placeNode } from "./sectionDom";
+import { drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
 import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
@@ -12,6 +12,7 @@ import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
 import { useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
+import { useTypingWindow } from "./useTypingWindow";
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
@@ -91,14 +92,14 @@ export function SlideEditor({
     startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
     layerRef.current?.focus({ preventScroll: true });
   }, [slide.doc, firstPoint, startDrag]);
-
   useInsert(insert, slide, input.select, text.start, onInserted, focusLayer);
 
   const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
   const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
   const selectedLine = lineAt(slide.doc, selected);
-  // Retain the preview until an edit needs the live canvas.
-  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active;
+  // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
+  const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
+  const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active || holding;
   return (
     <div
       className="absolute inset-0"
@@ -554,7 +555,8 @@ function useEditedSlide(
       (read) => {
         if (!live) return;
         version.current = read.version;
-        setLoaded({ doc: parseSection(read.source), parts: read.parts, drawn: 0 });
+        const doc = parseSection(read.source);
+        setLoaded({ doc, parts: withReadLayouts(read.parts, doc), drawn: 0 });
       },
       (e: unknown) => live && onProblem(e instanceof Error ? e.message : String(e)),
     );
