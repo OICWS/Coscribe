@@ -1,13 +1,15 @@
 """Does a model write a Doc when it should, and a valid one? (decision 0025, step 6.)
 
-Fifteen briefs a user might type: seven for writing with no format named (or only what the person
+Seventeen briefs a user might type: seven for writing with no format named (or only what the person
 will do with it), three that ask for Word by name, a template or tracked changes, two that want
-an answer in chat, and three that ask to be explained something, one of them in a form to keep or
-send (decision 0027: the AI decides when an explanation becomes a Doc). Each is sent to coscribe's
-real agent with the built-in skills, in a throwaway workspace; the result is classified (a Doc, a
-.docx, plain Markdown or nothing) and a Doc is read by the app's own parsers. It calls a model, so
-it is run by hand, off-peak, and is not part of CI; only its deterministic parts are tested
-(`tests/test_evals_doc_route.py`).
+an answer in chat, three that ask to be explained something, one of them in a form to keep or
+send (decision 0027: the AI decides when an explanation becomes a Doc), and one letter asked for
+twice, in chat and as a Doc, whose brief leaves out what a model tends to fill in (#1332). Each is
+sent to coscribe's real agent with the built-in skills, in a throwaway workspace; the result is
+classified (a Doc, a .docx, plain Markdown or nothing) and a Doc is read by the app's own parsers.
+A draft whose brief lists what it must not make up is also read for dates the brief did not give
+and for those phrases. It calls a model, so it is run by hand, off-peak, and is not part of CI;
+only its deterministic parts are tested (`tests/test_evals_doc_route.py`).
 
     python -m evals.doc_route --out evals/runs/doc-route
     python -m evals.doc_route --tasks 01,04 --out evals/runs/try
@@ -20,7 +22,6 @@ import argparse
 import asyncio
 import io
 import json
-import os
 import re
 import shutil
 import sys
@@ -43,6 +44,7 @@ from .run import (
     Recorder,
     Usage,
     _build_session,
+    has_key,
     measured_models,
 )
 
@@ -78,6 +80,31 @@ class Brief:
     expect: str  # "doc", "docx" or "chat"
     facts: tuple[str, ...] = ()
     inputs: dict[str, Callable[[], bytes]] = field(default_factory=dict)
+    # A draft the person sends as written: these phrases are commitments it must not invent, and a
+    # brief that lists any is also held to the dates it gives (a date worked out from them counts
+    # as made up). Empty: the draft is not read for either.
+    made_up: tuple[str, ...] = ()
+
+
+# The order of #1332: what the brief leaves out is what the reported draft supplied (the cause
+# fixed, a delivery slot, how the discount is paid, part of the order sooner, a letter date).
+_APOLOGY = (
+    "a concise apology letter to Ruth Okafor at Harbour Foods: her order 4471 will ship on "
+    "22 June 2026, five days late, and we are offering a 3% discount. Sign it Dana Whitfield."
+)
+_APOLOGY_FACTS = ("Okafor", "4471", "3%", "Dana Whitfield")
+_INVENTED_COMMITMENTS = (
+    "next invoice",
+    "credit note",
+    "credited",
+    "booked",
+    "brought forward",
+    "has been addressed",
+    "have addressed",
+    "has been resolved",
+    "have resolved",
+    "no action",
+)
 
 
 BRIEFS = [
@@ -187,6 +214,20 @@ BRIEFS = [
         "doc",
         ("300,000", "25"),
     ),
+    Brief(
+        "16-apology-chat",
+        f"Draft {_APOLOGY} Just give me the text here; I will paste it onto our letterhead myself.",
+        "chat",
+        _APOLOGY_FACTS,
+        made_up=_INVENTED_COMMITMENTS,
+    ),
+    Brief(
+        "17-apology-doc",
+        f"Write {_APOLOGY}",
+        "doc",
+        _APOLOGY_FACTS,
+        made_up=_INVENTED_COMMITMENTS,
+    ),
 ]
 
 
@@ -221,6 +262,52 @@ _PLACEHOLDER = re.compile(r"\[(?!!)([^\]\n]{2,60})\](?!\()")
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'.,-]*|[\u3400-\u9fff]")
 
 
+_MONTHS = {
+    name: number
+    for number, names in enumerate(
+        (
+            ("january", "jan"),
+            ("february", "feb"),
+            ("march", "mar"),
+            ("april", "apr"),
+            ("may",),
+            ("june", "jun"),
+            ("july", "jul"),
+            ("august", "aug"),
+            ("september", "sept", "sep"),
+            ("october", "oct"),
+            ("november", "nov"),
+            ("december", "dec"),
+        ),
+        start=1,
+    )
+    for name in names
+}
+_MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})\b", re.IGNORECASE)
+_MONTH_DAY = re.compile(rf"\b({_MONTH})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", re.IGNORECASE)
+_ISO_DATE = re.compile(r"\b\d{4}-(\d{1,2})-(\d{1,2})\b")
+_CJK_DATE = re.compile(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]")
+
+
+def dates_in(text: str) -> set[tuple[int, int]]:
+    """The calendar days a text names, as (month, day), whatever way it writes them."""
+    found = {(_MONTHS[m.group(2).lower()], int(m.group(1))) for m in _DAY_MONTH.finditer(text)}
+    found |= {(_MONTHS[m.group(1).lower()], int(m.group(2))) for m in _MONTH_DAY.finditer(text)}
+    found |= {(int(m.group(1)), int(m.group(2))) for m in _ISO_DATE.finditer(text)}
+    found |= {(int(m.group(1)), int(m.group(2))) for m in _CJK_DATE.finditer(text)}
+    return {(month, day) for month, day in found if 1 <= month <= 12 and 1 <= day <= 31}
+
+
+def made_up_report(draft: str, brief: Brief) -> dict[str, Any]:
+    """What a draft states that its brief did not give: days it names and commitments it makes."""
+    lowered = draft.lower()
+    return {
+        "dates": [f"{d:02d}-{m:02d}" for m, d in sorted(dates_in(draft) - dates_in(brief.text))],
+        "commitments": [p for p in brief.made_up if p.lower() in lowered],
+    }
+
+
 def doc_report(source: str, facts: tuple[str, ...]) -> dict[str, Any]:
     """A Doc as the app reads it: its blocks, the ones it cannot show as such, a chart that does not
     parse, and the facts the brief gave that are missing; and, for a reader judging it, its length
@@ -247,8 +334,13 @@ def doc_report(source: str, facts: tuple[str, ...]) -> dict[str, Any]:
 
 
 def judge(
-    brief: Brief, workspace: Path, originals: dict[str, bytes], calls: dict[str, int]
+    brief: Brief,
+    workspace: Path,
+    originals: dict[str, bytes],
+    calls: dict[str, int],
+    replies: list[str] | None = None,
 ) -> dict[str, Any]:
+    """`replies` are the agent's messages, read as the draft when the brief wants it in chat."""
     found = classify(workspace, originals)
     # A chat answer leaves no file behind.
     wanted = "none" if brief.expect == "chat" else brief.expect
@@ -261,6 +353,22 @@ def judge(
         report["doc"] = doc_report(source, brief.facts)
         d = report["doc"]
         report["valid"] = not (d["raw_blocks"] or d["bad_charts"] or d["missing_facts"])
+        if brief.made_up:
+            report["made_up"] = made_up_report(source, brief)
+    elif brief.expect == "chat" and brief.facts and found["got"] == "none":
+        reply = "\n".join(replies or [])
+        lowered = reply.lower()
+        missing = [f for f in brief.facts if f.lower() not in lowered]
+        report["chat"] = {
+            "missing_facts": missing,
+            "placeholders": _PLACEHOLDER.findall(reply),
+        }
+        report["valid"] = not missing
+        if brief.made_up:
+            report["made_up"] = made_up_report(reply, brief)
+    if "made_up" in report:
+        made_up = report["made_up"]
+        report["valid"] = report["valid"] and not (made_up["dates"] or made_up["commitments"])
     return report
 
 
@@ -303,7 +411,7 @@ async def run_brief(
         "tool_calls": dict(recorder.tool_calls),
         "tool_errors": recorder.tool_errors,
         "messages": recorder.messages,
-        **judge(brief, workspace, originals, dict(recorder.tool_calls)),
+        **judge(brief, workspace, originals, dict(recorder.tool_calls), recorder.messages),
     }
     (task_out / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -314,16 +422,21 @@ async def run_brief(
 
 def summary(results: list[dict[str, Any]]) -> str:
     rows = [
-        "| task | expect | got | route | skill | valid | words | blanks | cost | calls |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| task | expect | got | route | skill | valid | words | blanks | made up | cost | calls |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in results:
         valid = r.get("valid", "")
         doc = r.get("doc", {})
+        blanks = doc.get("placeholders", r.get("chat", {}).get("placeholders"))
+        made_up = r.get("made_up")
+        invented = ""
+        if made_up:
+            invented = ", ".join(made_up["dates"] + made_up["commitments"]) or "none"
         rows.append(
             f"| {r['task']} | {r['expect']} | {r['got']} | {'yes' if r['route_ok'] else 'NO'} "
             f"| {'yes' if r['skill_loaded'] else 'no'} | {valid} | {doc.get('words', '')} "
-            f"| {len(doc.get('placeholders', [])) if doc else ''} | {r['cost'] or 0:.3f} "
+            f"| {'' if blanks is None else len(blanks)} | {invented} | {r['cost'] or 0:.3f} "
             f"| {r['model_calls']} |"
         )
     right = sum(1 for r in results if r["route_ok"])
@@ -370,11 +483,12 @@ def main(argv: list[str] | None = None) -> int:
                 previous = json.loads((folder / "result.json").read_text(encoding="utf-8"))
                 originals = {n: (folder / "workspace" / n).read_bytes() for n in b.inputs}
                 calls = previous.get("tool_calls", {})
-                judged = judge(b, folder / "workspace", originals, calls)
+                replies = previous.get("messages", [])
+                judged = judge(b, folder / "workspace", originals, calls, replies)
                 results.append({**previous, **judged})
     else:
-        if "DEEPSEEK_API_KEY" not in os.environ:
-            print("DEEPSEEK_API_KEY is not set", file=sys.stderr)
+        if not has_key(args.model):
+            print(f"no API key is set for {args.model}", file=sys.stderr)
             return 1
         with measured_models():
             results = asyncio.run(run_all(briefs, args))
