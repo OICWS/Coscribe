@@ -2,6 +2,7 @@
 name: Feature request
 about: Something that would help office work
 labels: enhancement
+type: Feature
 ---
 
 **What do you want to do, and what gets in the way today?**

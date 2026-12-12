@@ -24,8 +24,9 @@ For a new person and their own Claude Code or Codex session. The rules live in
    anything an invariant in `AGENTS.md` covers, and
    [`0007`](decisions/0007-working-with-more-than-one-human.md) for how people and sessions
    share the work.
-5. **Pick a `task` issue and claim it with a comment** (area, hot files) before you start.
-   The open issues and PRs are the board; a new task uses
+5. **Pick an issue with your owner label and claim it** as `docs/workflow.md`, "Starting a task",
+   says (status `In progress`, then an early PR with `Closes #N`). The open issues and PRs are the
+   board; a new task uses
    [`.github/ISSUE_TEMPLATE/session_task.md`](../.github/ISSUE_TEMPLATE/session_task.md).
    Start with a docs or tests task; skip invariant paths (they need an independent review).
 6. **Branch `<area>/<slug>`** (areas: runtime, tools, server, workflows, code, secrets,

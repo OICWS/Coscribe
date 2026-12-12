@@ -24,7 +24,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | `office-agent/frontend/` | React + TypeScript UI, built into `web/static/` |
 | `office-agent-desktop/` | Electron shell: starts the server as a sidecar, the built-in browser panel |
 | `office-agent/evals/` | Evaluations that call a real model and cost money: read its `AGENTS.md` before running one |
-| `docs/workflow.md` | Roles, how issues are assigned and claimed, acceptance and who merges |
+| `docs/workflow.md` | How sessions share work through GitHub: roles, where each kind of information lives, starting and handing over a task, who merges |
 | `office-agent/tests/` | pytest; `frontend/tests/e2e/` holds Playwright specs run against a live backend |
 
 ## How to find your slice
@@ -108,10 +108,12 @@ the session suggests another name such as `claude/...`.
 
 ## How work is assigned and merged
 
-Work is planned in the Plan issue (#1341), assigned by issue, reviewed by Codex and merged by the
-planner or the maintainer, each by a rule in `docs/workflow.md`: read it before you claim an issue
-or open a PR. When you stop to ask the maintainer to settle something, record the answer on the
-related issue or PR (`docs/workflow.md`, "Decisions").
+No session can read another's chat, so GitHub is the shared memory: an issue's body says what the
+task is now, its sub-issues, blocked-by and status say how it fits and where it stands, its PR says
+how it was done. Work is planned in the Plan issue (#1341), assigned by issue, reviewed by Codex and
+merged by the planner or the maintainer. Read `docs/workflow.md` before you start or claim an issue
+("Starting a task"), before you open a PR, and when the work shows the plan is wrong ("Changing the
+plan"). Record what the maintainer settles in the body of the related issue or PR ("Decisions").
 
 ## Working with other sessions
 
@@ -142,7 +144,8 @@ related issue or PR (`docs/workflow.md`, "Decisions").
   a maintainer's account suspended (2026-11), so across all sessions:
   - One PR per goal. Fixes, review answers and follow-ups to it are new commits on
     the same PR, not new PRs; small changes in one area go in one PR.
-  - A new issue only where the rule above asks for one. A follow-up, idea or
-    finding goes in `docs/plan.md` or the PR's "Follow-ups", not its own issue.
+  - A new issue for work someone should do, with evidence, and at most five a day across
+    the whole repository (`docs/workflow.md`, "Changing the plan"); an idea or finding
+    without that goes in `docs/plan.md` or the PR's "Follow-ups".
   - No throwaway PRs or branches to try CI, no closing and reopening, and only the
     comments a person needs.

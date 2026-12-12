@@ -1,51 +1,125 @@
-# How work is planned, assigned, reviewed and merged
+# How sessions share work: plan, claim, hand over, review and merge
 
-The working rules agreed on 2026-12-11 (maintainer, in #1341, #1345 and the planner's handoff).
-`AGENTS.md` points here; the rules for one change (branches, checks, commits) are in
-`office-agent/CLAUDE.md`, "how a change reaches `main`".
+No session can read another session's chat, and every session ends. **GitHub is the shared memory**:
+what a later session needs to know is in an issue, a pull request or the repository, never only in
+a conversation. `AGENTS.md` points here; the rules for one change (branches, checks, commits) are in
+`office-agent/CLAUDE.md`, "how a change reaches `main`". Why it is shaped this way: decision 0071.
 
 ## Roles
 
 - **Maintainer**: decides anything labelled `needs-collins`, merges frontend PRs, and is the only
   one who raises the limits of decision 0009 and adds `loosening-approved`.
-- **Planner**: keeps the Plan issue in order, assigns work, accepts results, merges accepted
+- **Planner**: keeps the Plan issue in order, triages new issues, accepts results, merges accepted
   backend PRs. Does not write the fix for a PR that fails acceptance.
 - **Executor**: claims issues and does the work. Never merges.
 
-Today: the maintainer is Collins; the planner is the coordinator session; the executors are
-**Duet** (a Claude Code session, label `duet`) and **Codex** (label `codex`, task cards written by
-the planner). Change this line, not the rules, when it changes.
+Roles say who decides and who merges, not who may think. Any session may investigate, propose a
+design, split a task or open an issue (see "Changing the plan").
 
-## Plan, assign, claim
+Today: the maintainer is Collins; the planner is the coordinator session (Claude); the executors are
+**Duet** (a Claude Code session, label `duet`: all frontend work and general work) and **Codex**
+(label `codex`: backend work; one Codex session may split it among its own sub-agents). Change this
+line, not the rules, when it changes.
 
-1. Work comes from an issue labelled with the executor's label and is a sub-issue of the Plan issue
-   (#1341). Only the planner reorders the Plan; an executor proposes a change in a comment there.
-   Anything that changes the frontend goes to Duet only; Codex takes backend work, preferably
-   clear and demanding. A Codex task card states its difficulty (small / demanding); the
-   maintainer picks the model when starting it.
-2. Every open issue has a **type** (`Bug`, `Feature`, `Task`) and a **status**: `Backlog` (not
-   assigned), `Todo` (assigned), `In progress` (claimed with a comment "starting"), `In review`
-   (its PR is open, with `Closes #N`), closed as `Done` or `Not planned`. Set both through the REST
-   API: `gh api -X PATCH repos/OICWS/Coscribe/issues/N -f status="In progress" -f type=Task`.
-   An issue that must wait for another records it under Relationships as "blocked by".
-3. An executor starts each of its GitHub comments with its prefix (`[Duet]`), and keeps one status
-   comment per issue on the Plan issue, edited in place.
+## Where each kind of information lives
+
+| What | Where | Kept current by |
+|---|---|---|
+| A task's goal, scope, files it touches, done-when, decisions so far | The issue **body**, edited in place | Whoever changes it |
+| A goal and its parts; the order of the parts | Sub-issues of the parent; their order under it is the priority | Planner |
+| A task that must wait for another | Relationships: **blocked by** | Whoever finds it |
+| Who should do it / where it stands | Owner label; issue **type** and **status** | Planner, then the executor |
+| The code for it | A PR with `Closes #N` (this fills the issue's Development) | Executor |
+| How it was built and checked, what is left | The PR description | Executor |
+| Why the system is shaped as it is | `docs/decisions/`, `ARCHITECTURE.md`, component cards | The PR that changes it |
+| Ideas and findings nobody has committed to | `docs/plan.md` | Anyone |
+
+A comment is an event, not a store: when it holds something that stays true, fold it into the body
+or description too. GitHub Projects is not used.
+
+## The Plan issue and the Backlog
+
+The Plan issue (#1341) is the parent of everything that is assigned. Its sub-issue order is the
+order of work; its body holds only what that order cannot say (what was decided, what waits on the
+maintainer). Only the planner reorders it; an executor proposes a change in the issue concerned.
+
+Status (set through the REST API, see "Tool notes"): `Backlog` (open, not assigned), `Todo`
+(owner label set), `In progress` (claimed), `In review` (its PR is open), closed as `Done` or
+`Not planned`. Every open issue also has a type: `Bug`, `Feature` or `Task`.
+
+## Starting a task
+
+Read only what bears on the task, in this order, and stop when you can act:
+
+1. The issue body, then its comments newer than the body's last edit.
+2. Its parent and siblings (titles; open the ones your change touches), and its **blocked by**
+   list. If a blocker is open, stop and say so in the issue.
+3. Open PRs that close it or touch the same files; on a hot file (`office-agent/CLAUDE.md`), any
+   open PR that changes it.
+4. The component card and the decision records the issue names; then the code on `main`.
+
+Claim it: status `In progress`, then open the PR early (draft is fine) with `Closes #N` and a
+`Touches:` line. The owner label and the status are the claim, because every session posts as the
+same GitHub account. A claim with no PR after two days may be taken back by the planner.
+
+## Before you change a shared interface, open a PR or finish
+
+Read the issue, its blockers and the open PRs on the same files again, and merge `origin/main`.
+If the picture changed, adjust the work or the issue before going on.
+
+## Changing the plan
+
+A plan is a hypothesis; code is the evidence. When the work shows the plan is wrong:
+
+- **The issue you work on**: edit its body (scope, done-when, a new case) and say what changed and
+  why in a one-line `**Changed:**` entry in it.
+- **Missing work**: open an issue with the template, status `Backlog`, as a sub-issue of the goal it
+  serves, with **blocked by** where real. No owner label: the planner triages it (label, `Todo`,
+  place in the order). Every agent posts as one GitHub account, so the pace limit is the
+  account's: if five issues were already opened in the repository today, or the idea has no
+  evidence yet, add a line to `docs/plan.md` instead.
+- **Overlap or conflict with another issue or PR**: say so in both, link them, and let the planner
+  decide which goes first.
+- **An architecture choice** a later session would otherwise reopen: a decision record in the PR
+  that makes it. A choice between options for the maintainer: `needs-collins` on the issue.
+
+## Comments
+
+A comment is for something that happens once: a review finding, an acceptance result, a question
+that needs an answer, or a handover when a session stops mid-task (what is done, what is next, the
+branch). Start it with the author's prefix: `[Planner]`, `[Duet]`, `[Codex]`. No progress reports:
+status and the PR already show progress. Nobody is notified reliably, so anything a person or
+session must act on also changes a field they will see: a status, a label, a blocked-by.
 
 ## Decisions
 
-4. A disagreement goes in the issue or PR with the `needs-collins` label; the maintainer decides.
-5. **Every decision the maintainer makes is recorded** in the related issue or PR, whether they
-   took the AI's recommendation or chose something else. It starts `**Decision:**` and states the
-   question, the options offered, what was chosen and by whom, and why in a short line. That keeps
-   every session working from the same decisions, not from its own private chat.
+1. A disagreement goes in the issue or PR with the `needs-collins` label; the maintainer decides.
+2. **Every decision the maintainer makes is recorded** in the body of the related issue or PR,
+   whether they took the AI's recommendation or chose something else. It starts `**Decision:**`
+   and states the question, the options offered, what was chosen and by whom, and why in a short
+   line. That keeps every session working from the same decisions, not from its own private chat.
 
 ## Review and merge
 
-6. **Acceptance** = CI green and a clean Codex review of the head commit. A PR that fails it gets
-   the reason in a PR comment from the planner; the executor makes the fix.
-7. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
+3. **Acceptance** = CI green and a clean Codex review of the head commit. A PR that fails it gets
+   the reason in a PR comment from the planner; the executor makes the fix. Codex also writes code,
+   so for a Codex-written PR the planner's acceptance reads the diff, not only the checks.
+4. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
    A PR that touches `office-agent/frontend/src/` is merged by the maintainer and shows screenshots
-   in its description (CI enforces it, #1343). Nobody pushes to `main` or enables
-   auto-merge.
-8. **Leftovers** go in `docs/plan.md`, or in a new issue only where `AGENTS.md` asks for one.
-   Closing an issue as done says in one line where it shipped and where any leftover is recorded.
+   in its description (CI enforces it, #1343). Nobody pushes to `main` or enables auto-merge.
+5. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
+   the plan" allows. Closing an issue as done says in one line where it shipped and where any
+   leftover is recorded.
+
+## Tool notes
+
+- **Claude cloud sessions** reach GitHub through `gh api` (REST only; GraphQL is refused). Type and
+  status: `gh api -X PATCH repos/OICWS/Coscribe/issues/N -f type=Task -f status="In progress"`.
+  Relationships take the issue's `id`, not its number (`gh api repos/OICWS/Coscribe/issues/N -q .id`):
+  `POST issues/N/sub_issues -F sub_issue_id=ID`, `PATCH issues/N/sub_issues/priority -F
+  sub_issue_id=ID -F after_id=ID`, `POST issues/N/dependencies/blocked_by -F issue_id=ID`; read
+  them with `GET issues/N/sub_issues`, `issues/N/parent`, `issues/N/dependencies/blocked_by`.
+- **Codex cloud tasks** have no GitHub token in their shell; Codex reads and writes issues through
+  its GitHub connector. Where it cannot set a field, it writes the change it wants (new issue,
+  blocked-by, status) under the PR's "Follow-ups", and the planner applies it.
+- A Development link to a branch needs GraphQL; a PR with `Closes #N` is the link we rely on.
