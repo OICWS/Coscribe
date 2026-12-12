@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ScheduledRun } from "../../types/settings";
 import type { RunReport } from "../../types/workflow";
-import { memoryPreview } from "../../lib/memoryWords";
+import { memoryPreview } from "./memoryWords";
 import { AUTONOMY_LABEL } from "./AutonomySetting";
 import { HealFixesSection } from "./HealFixesSection";
 import { AddedStepsSection } from "./AddedStepsSection";

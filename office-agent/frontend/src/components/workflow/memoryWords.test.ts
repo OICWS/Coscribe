@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { CheckStep, RememberStep, Workflow } from "../types/workflow";
+import type { CheckStep, RememberStep, Workflow } from "../../types/workflow";
 import { memoryFromText, memoryPreview, memoryText } from "./memoryWords";
 import { plainDetail, plainKind } from "./plainSteps";
 import { applyQuick, quickFields } from "./quickEdit";
-import { describeSchedule } from "./scheduleLabels";
-import { fileInputs, initialSchedule, schedulePayload } from "./scheduleForm";
-import { newStep, renameValue } from "./workflowEdit";
-import { ROOT, scopeAt, scopes } from "./workflowTree";
+import { describeSchedule } from "../../lib/scheduleLabels";
+import { fileInputs, initialSchedule, schedulePayload } from "../../lib/scheduleForm";
+import { newStep, renameValue } from "../../lib/workflowEdit";
+import { ROOT, scopeAt, scopes } from "../../lib/workflowTree";
 
 const remember: RememberStep = { id: "keep", kind: "remember", title: "Keep", name: "seen", value: "{{found.ids}}" };
 const check: CheckStep = {

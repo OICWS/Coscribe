@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Workflow, WorkflowStep } from "../types/workflow";
+import type { Workflow, WorkflowStep } from "../../types/workflow";
 import { dataFlow, flowRole } from "./dataFlow";
 
 function read(id: string, path: string, saveAs: string): WorkflowStep {

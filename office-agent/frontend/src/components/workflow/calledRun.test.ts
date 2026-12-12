@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ScheduledRun } from "../types/settings";
-import type { Workflow } from "../types/workflow";
+import type { ScheduledRun } from "../../types/settings";
+import type { Workflow } from "../../types/workflow";
 import { runStepTitle } from "./calledRun";
 
 const workflow = {

@@ -1,4 +1,4 @@
-import type { OutputField, Workflow, WorkflowInput, WorkflowStep } from "../types/workflow";
+import type { OutputField, Workflow, WorkflowInput, WorkflowStep } from "../../types/workflow";
 import { failureLine } from "./failureWords";
 import { listWords, plainConditions, plainDetail, plainReference } from "./plainSteps";
 

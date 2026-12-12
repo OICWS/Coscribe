@@ -1,4 +1,4 @@
-import type { NodeStatus } from "../../lib/workflowRunMap";
+import type { NodeStatus } from "./workflowRunMap";
 import { CheckIcon, ClockIcon, CloseIcon, RetryIcon } from "../icons";
 
 /** A step's state in a run, as a small round mark: in the run's list and on

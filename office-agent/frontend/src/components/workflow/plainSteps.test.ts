@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WorkflowInput, WorkflowStep } from "../types/workflow";
+import type { WorkflowInput, WorkflowStep } from "../../types/workflow";
 import { plainDetail, plainKind, plainReference } from "./plainSteps";
 
 const inputs: WorkflowInput[] = [{ name: "sheet", label: "Claims CSV", type: "file", default: null }];

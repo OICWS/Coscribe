@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { controlClass, primaryButton, secondaryButton } from "../../lib/formStyles";
-import { MEMORY_TYPE_LABEL, memoryFromText, memoryPreview, memoryText } from "../../lib/memoryWords";
+import { MEMORY_TYPE_LABEL, memoryFromText, memoryPreview, memoryText } from "./memoryWords";
 import { IDENTIFIER } from "../../lib/workflowEdit";
 import type { MemoryEntry, RememberStep } from "../../types/workflow";
 import { type EditorProps, ValuesHint } from "./editorParts";

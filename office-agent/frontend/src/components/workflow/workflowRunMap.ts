@@ -1,7 +1,7 @@
-import type { ScheduledRun } from "../types/settings";
-import type { StepRecord, StepStatus, Workflow, WorkflowStep } from "../types/workflow";
-import { loopProgress, stoppedInside } from "./workflowProgress";
-import { childLists, everyStep, placeSteps } from "./workflowTree";
+import type { ScheduledRun } from "../../types/settings";
+import type { StepRecord, StepStatus, Workflow, WorkflowStep } from "../../types/workflow";
+import { loopProgress, stoppedInside } from "../../lib/workflowProgress";
+import { childLists, everyStep, placeSteps } from "../../lib/workflowTree";
 
 /** A step's state on the run's canvas. "not_taken" is a step in a branch arm
  * the run went past; "stopped" a step that was running when the run stopped; "recovered" a step

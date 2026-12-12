@@ -8,9 +8,9 @@ import type {
   WaitStep,
   WorkflowInput,
   WorkflowStep,
-} from "../types/workflow";
-import { originalToolId, toolLabel } from "./toolLabels";
-import { shortPlace, splitTemplate, wholeReference } from "./workflowLabels";
+} from "../../types/workflow";
+import { originalToolId, toolLabel } from "../../lib/toolLabels";
+import { shortPlace, splitTemplate, wholeReference } from "../../lib/workflowLabels";
 
 // The simple view says what a step does in words a person would use: no tool names, no variable
 // names, no code. Where a value comes from an earlier step it reads "the claim's name"; where it

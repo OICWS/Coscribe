@@ -1,4 +1,4 @@
-import type { MemoryEntry } from "../types/workflow";
+import type { MemoryEntry } from "../../types/workflow";
 
 // What a task remembers between runs (decision 0034), as a person reads and edits it: a list one
 // item per line, everything else as written.

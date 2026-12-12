@@ -1,6 +1,6 @@
-import type { StepRecord, WorkflowStep } from "../types/workflow";
-import { KIND_COLOR } from "./workflowLabels";
-import { canRecover } from "./workflowTree";
+import type { StepRecord, WorkflowStep } from "../../types/workflow";
+import { KIND_COLOR } from "../../lib/workflowLabels";
+import { canRecover } from "../../lib/workflowTree";
 
 interface RunArm {
   arm: string;

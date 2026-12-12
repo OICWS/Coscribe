@@ -1,9 +1,9 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { WorkflowDraftEntry, WorkflowTestResult } from "../../lib/transcriptGrouping";
 import { DraftCardsContext, draftStatus, type Status } from "./draftCards";
-import { memoryPreview } from "../../lib/memoryWords";
-import { runArms } from "../../lib/runArms";
-import { runMap } from "../../lib/workflowRunMap";
+import { memoryPreview } from "./memoryWords";
+import { runArms } from "./runArms";
+import { runMap } from "./workflowRunMap";
 import { placeSteps } from "../../lib/workflowTree";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import {

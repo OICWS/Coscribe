@@ -8,12 +8,12 @@ import type {
   Workflow,
   WorkflowInput,
   WorkflowStep,
-} from "../types/workflow";
+} from "../../types/workflow";
 import { failureFields, withFailure } from "./failureWords";
 import { applyAskQuick, applyWaitQuick, askQuickFields, waitQuickFields } from "./pauseWords";
 import { OP_WORDS, operandWords, plainElement, plainReference } from "./plainSteps";
-import { splitTemplate, wholeReference } from "./workflowLabels";
-import { mapWorkflow } from "./workflowTree";
+import { splitTemplate, wholeReference } from "../../lib/workflowLabels";
+import { mapWorkflow } from "../../lib/workflowTree";
 
 // The simple view's quick edit: every fixed value a step holds, in plain words, and nothing that
 // changes the workflow's shape (which steps there are, what feeds what, code, a model's fields).

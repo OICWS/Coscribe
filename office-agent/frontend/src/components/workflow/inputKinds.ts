@@ -1,4 +1,4 @@
-import type { WorkflowInput } from "../types/workflow";
+import type { WorkflowInput } from "../../types/workflow";
 
 // Mirrors workflow_spec/inputs.py: the kinds of value a workflow asks for at each run, and the
 // dates a date input can default to, worked out on the day each run starts.

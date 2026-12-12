@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Workflow, WorkflowInput, WorkflowStep } from "../types/workflow";
+import type { Workflow, WorkflowInput, WorkflowStep } from "../../types/workflow";
 import { applyQuick, quickFields, replaceStep } from "./quickEdit";
 
 const inputs: WorkflowInput[] = [{ name: "dept", label: "Department", type: "choice", default: null, options: ["A"] }];

@@ -1,6 +1,6 @@
-import type { ScheduledRun } from "../types/settings";
-import type { Workflow, WorkflowStep } from "../types/workflow";
-import { everyStep, mapWorkflow, placeSteps } from "./workflowTree";
+import type { ScheduledRun } from "../../types/settings";
+import type { Workflow, WorkflowStep } from "../../types/workflow";
+import { everyStep, mapWorkflow, placeSteps } from "../../lib/workflowTree";
 
 // A step that ran another task (decision 0035) keeps that task's records as "<step>/<its step>":
 // the called task's steps, renamed the same way, are what those records belong to.

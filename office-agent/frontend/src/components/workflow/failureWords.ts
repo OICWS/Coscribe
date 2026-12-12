@@ -1,6 +1,6 @@
-import type { OnFailure, RecoveringStep, WorkflowStep } from "../types/workflow";
+import type { OnFailure, RecoveringStep, WorkflowStep } from "../../types/workflow";
 import type { QuickField } from "./quickEdit";
-import { canRecover } from "./workflowTree";
+import { canRecover } from "../../lib/workflowTree";
 
 // What a step does when it fails (decision 0032), in plain words and as quick-edit fields.
 
