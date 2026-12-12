@@ -73,6 +73,21 @@ jobs:
           PR_BODY=$(gh api "$PR_API" --jq '.body // ""')
           export PR_BODY
           python3 office-agent/scripts/screenshots.py --base "$BASE_SHA" --head "$HEAD_SHA"
+      # One format for every pull request (office-agent/scripts/pr_format.py): the title, the
+      # branch and the template's sections. Like the screenshots step, it reads the description
+      # after the footer is stripped and runs even when an earlier step failed.
+      - name: Title, branch and sections
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          PR_TITLE=$(gh api "$PR_API" --jq .title)
+          PR_BODY=$(gh api "$PR_API" --jq '.body // ""')
+          export PR_BODY
+          python3 office-agent/scripts/pr_format.py --title "$PR_TITLE" --branch "$PR_BRANCH" --author "$PR_AUTHOR"
 
   # A change to code a living document describes either changes the document or says it still
   # holds (`Docs checked:` in the description); docs/doc-map.toml says which code each covers.
