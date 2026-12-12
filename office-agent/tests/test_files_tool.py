@@ -507,13 +507,23 @@ def test_a_read_write_and_delete_folder_allows_both(tmp_path: Path, recycled: li
     assert recycled == [(deletable / "b.txt").resolve()]
 
 
-@pytest.mark.parametrize("name", ["~$deck.pptx", "sub/~$report.docx", "sub\\~$data.xlsx"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "~$deck.pptx",
+        "sub/~$report.docx",
+        "sub\\~$data.xlsx",
+        "sub/~$report.docx/.",
+        "sub/~$report.docx/",
+        "sub/x/../~$report.docx",
+    ],
+)
 def test_an_office_lock_file_is_never_deleted_or_moved(
     tmp_path: Path, recycled: list[Path], name: str
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    lock = tmp_path / name.replace("\\", "/")
-    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock = (tmp_path / name.replace("\\", "/")).resolve()
+    (tmp_path / "sub" / "x").mkdir(parents=True, exist_ok=True)
     lock.write_text("owner")
 
     with pytest.raises(PermissionError, match="ask the user to close it"):

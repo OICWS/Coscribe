@@ -28,7 +28,9 @@ _OFFICE_LOCK_REFUSAL = (
 
 def _is_office_lock_file(path: str) -> bool:
     # Read from the name as given: `Path("~$a.xlsx").expanduser()` reads `~$a` as a user's home.
-    return re.split(r"[\\/]", path)[-1].startswith("~$")
+    # A trailing separator or `.` still names the same file.
+    parts = [part for part in re.split(r"[\\/]", path) if part not in ("", ".")]
+    return bool(parts) and parts[-1].startswith("~$")
 
 
 class WorkspaceScope:
@@ -69,6 +71,8 @@ class WorkspaceScope:
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
+        if delete and resolved.name.startswith("~$"):
+            raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         write = write or delete
         if write and any(self._under(resolved, p) for p in self._protected):
             # The model writes files in Accept Edits without asking, so a settings file it could
