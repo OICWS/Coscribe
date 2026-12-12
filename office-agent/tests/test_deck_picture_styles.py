@@ -75,7 +75,9 @@ def test_the_panels_picture_draws_the_border_over_the_rounded_picture() -> None:
     assert len(outline) == 1
     assert outline[0].get("rx") == "40" and outline[0].get("stroke-width") == "6"
     assert outline[0].get("width") == "400" and outline[0].get("fill") == "none"
-    assert ET.tostring(root, encoding="unicode").count("<image") == 1
+    # Counted by tag, not in the text: the text's prefix ("<image" or "<ns0:image") depends on
+    # whether a module that registers the SVG namespace was imported earlier in the run.
+    assert len(list(root.iter(f"{s}image"))) == 1
 
 
 def test_a_bad_border_is_refused_with_what_to_write(tmp_path: Path) -> None:
