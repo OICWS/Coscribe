@@ -91,22 +91,7 @@ export function useTypingWindow(
     }
   });
 
-  // Each save gives the slide's picture a new address. Every change of it is counted, while typing
-  // too, so two saves that land close together are both seen.
-  useEffect(() => {
-    const slide = hostRef.current?.closest("[data-slide]");
-    if (!slide) return;
-    const observer = new MutationObserver(() => {
-      const s = state.current;
-      const src = stageImage(hostRef.current)?.src ?? "";
-      if (s.live.size && src !== s.src) {
-        s.src = src;
-        s.seen += 1;
-      }
-    });
-    observer.observe(slide, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
-    return () => observer.disconnect();
-  }, [hostRef]);
+  useNewPictures(hostRef, state);
 
   // Waits for the picture with every change typed so far, and for the editor's own read after it.
   useEffect(() => {
@@ -120,7 +105,31 @@ export function useTypingWindow(
     return () => window.clearInterval(timer);
   });
 
-  // The window follows the text as it grows; set on the node itself, so typing renders nothing.
+  useWindowClip(hostRef, nodes, state);
+  return holding;
+}
+
+/** Counts each change of the slide picture's address while a window is open, while typing too,
+ * so two saves that land close together are both seen: each save gives the picture a new one. */
+function useNewPictures(hostRef: RefObject<HTMLDivElement | null>, state: RefObject<Windows>) {
+  useEffect(() => {
+    const slide = hostRef.current?.closest("[data-slide]");
+    if (!slide) return;
+    const observer = new MutationObserver(() => {
+      const s = state.current;
+      const src = stageImage(hostRef.current)?.src ?? "";
+      if (s.live.size && src !== s.src) {
+        s.src = src;
+        s.seen += 1;
+      }
+    });
+    observer.observe(slide, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+    return () => observer.disconnect();
+  }, [hostRef, state]);
+}
+
+/** The window follows the text as it grows; set on the node itself, so typing renders nothing. */
+function useWindowClip(hostRef: RefObject<HTMLDivElement | null>, nodes: { current: (HTMLElement | null)[] }, state: RefObject<Windows>) {
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -132,8 +141,6 @@ export function useTypingWindow(
     root?.addEventListener("input", clip);
     return () => root?.removeEventListener("input", clip);
   });
-
-  return holding;
 }
 
 /** The slide's picture on the stage, under the editor. */
