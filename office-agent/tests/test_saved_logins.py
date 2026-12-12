@@ -31,7 +31,7 @@ def keychain(monkeypatch: pytest.MonkeyPatch) -> _FakeKeyring:
 def _setup(tmp_path: Path) -> tuple[_FakeHost, dict[str, Any]]:
     store = SecretStore(tmp_path)
     store.save("OA_LOGIN", PASSWORD, ["oa.example.com"], username="collins")
-    store.save("API_KEY", "sk-live-abcdef123456", ["api.example.com"])
+    store.save("API_KEY", "fixture value for the API", ["api.example.com"])
     in_environment(tmp_path, "t1", secrets=["OA_LOGIN", "API_KEY"])
     host = _FakeHost({"type_secret": {"element": "Password"}})
     tools = {t.__name__: t for t in build_browser_tools("t1", host, state_dir=tmp_path)}
