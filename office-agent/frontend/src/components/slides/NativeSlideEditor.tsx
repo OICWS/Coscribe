@@ -19,7 +19,7 @@ interface Props {
 /** Preserve the Office drawing. Hit areas follow object-contain, including on 4:3 slides. */
 export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index, refresh }: Props) {
   const page = deck.slides[index];
-  const [selected, select] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -29,8 +29,17 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
   const object = page.objects.find((item) => item.id === selected);
   const top = slide.elements.find((item) => Number(item.id) === selected)?.box[1] ?? 1;
   const ratio = deck.ratio / (16 / 9);
+  const hasDraft = () => {
+    if (!field.current || field.current.value === object?.text) return false;
+    setFailure("Apply text or close the editor to discard your draft first.");
+    field.current.focus();
+    return true;
+  };
+  const select = (id: number | null) => {
+    if (!hasDraft()) setSelected(id);
+  };
   const save = async (change: NativeAction) => {
-    if (saving) return;
+    if (saving || (change.action !== "text" && hasDraft())) return;
     setSaving(true);
     setFailure("");
     try {
@@ -43,11 +52,8 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
     }
   };
   const insert = (file: File) => {
-    if (!["image/png", "image/jpeg", "image/gif"].includes(file.type) || file.size > 15 * 1024 * 1024) {
-      setFailure("Choose a PNG, JPEG or GIF up to 15 MB.");
-      return;
-    }
-    void save({ action: "picture", file });
+    if (validPicture(file)) void save({ action: "picture", file });
+    else setFailure("Choose a PNG, JPEG or GIF up to 15 MB.");
   };
   return (
     <div
@@ -56,37 +62,19 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
       aria-label="PowerPoint objects"
       className="absolute inset-0 outline-none"
       onKeyDown={(e) => {
-        if (e.key === "Escape") select(null);
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return e.stopPropagation();
-        if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
-          e.preventDefault();
-          e.stopPropagation();
-          const action = e.shiftKey || e.key.toLowerCase() === "y" ? "redo" : "undo";
-          if (deck[action]) void save({ action });
-        }
+        if (e.key === "Escape") { setSelected(null); setFailure(""); }
+        handleHistory(e, deck, save);
       }}
-      onPaste={(e) => {
-        const file = Array.from(e.clipboardData.files).find((item) => item.type.startsWith("image/"));
-        if (!file) return;
-        e.preventDefault();
-        e.stopPropagation();
-        insert(file);
-      }}
+      onPaste={(e) => takePicture(e, e.clipboardData.files, insert)}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); }
       }}
-      onDrop={(e) => {
-        const file = e.dataTransfer.files[0];
-        if (!file) return;
-        e.preventDefault();
-        e.stopPropagation();
-        insert(file);
-      }}
+      onDrop={(e) => takePicture(e, e.dataTransfer.files, insert)}
     >
       <div
         className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
         style={{ width: `${100 * Math.min(1, ratio)}%`, height: `${100 * Math.min(1, 1 / ratio)}%` }}
-        onClick={() => { select(null); card.current?.focus(); }}
+        onClick={() => { card.current?.focus(); select(null); }}
       >
         {slide.elements.map(({ id, box: [x, y, w, h], label }, at) => (
           <button
@@ -106,10 +94,16 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
       {selected !== null && (
         <div className={`absolute left-2 ${top < 0.5 ? "bottom-2" : "top-2"} z-10 max-w-[calc(100%-1rem)] ${bar}`}>
           <ObjectForm key={selected} {...{ object, saving, save, field }} />
-          <button className={control} onClick={() => select(null)}>Close</button>
+          <button className={control} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
         </div>
       )}
-      {failure && <div role="alert" className={`absolute bottom-2 left-2 z-10 ${bar}`}>{failure}<button className={control} onClick={refresh}>Refresh</button></div>}
+      {failure && (
+        <div role="alert" className={`absolute left-2 top-1/2 z-20 max-w-[calc(100%-1rem)] -translate-y-1/2 ${bar}`}>
+          {failure}
+          <button className={control} onClick={() => setFailure("")}>Dismiss</button>
+          <button className={control} onClick={() => { setSelected(null); setFailure(""); refresh(); }}>Discard and refresh</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -117,6 +111,28 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
 type Page = NativeDeck["slides"][number];
 type Save = (change: NativeAction) => Promise<void>;
 type Input = React.RefObject<HTMLInputElement | null>;
+
+function takePicture(e: React.SyntheticEvent, files: FileList, insert: (file: File) => void) {
+  const file = Array.from(files).find((item) => item.type.startsWith("image/")) ?? files[0];
+  if (!file) return;
+  e.preventDefault();
+  e.stopPropagation();
+  insert(file);
+}
+
+function validPicture(file: File) {
+  return ["image/png", "image/jpeg", "image/gif"].includes(file.type) && file.size <= 15 * 1024 * 1024;
+}
+
+function handleHistory(e: React.KeyboardEvent, deck: NativeDeck, save: Save) {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return e.stopPropagation();
+  if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
+    e.preventDefault();
+    e.stopPropagation();
+    const action = e.shiftKey || e.key.toLowerCase() === "y" ? "redo" : "undo";
+    if (deck[action]) void save({ action });
+  }
+}
 
 function NativeControls({ page, deck, picker, insert, select, save, selected, saving }: {
   page: Page; deck: NativeDeck; picker: Input; insert: (file: File) => void;
