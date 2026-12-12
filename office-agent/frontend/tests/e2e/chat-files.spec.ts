@@ -38,7 +38,7 @@ test(`a file named in a reply is a chip with a card on hover, and the turn ends 
 });
 }
 
-test("a Word file card opens the preview and its menu opens the original in Word", async ({ page }) => {
+test("a Word file card opens the preview and the menu under its name opens the original in Word", async ({ page }) => {
   const name = `word-${Math.random().toString(36).slice(2, 8)}`;
   const opened: string[] = [];
   const pdf = readFileSync(new URL("./fixtures/sample.pdf", import.meta.url));
@@ -61,7 +61,9 @@ test("a Word file card opens the preview and its menu opens the original in Word
   await card.click();
   await expect(viewer.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   expect(opened).toHaveLength(0);
-  await page.getByRole("button", { name: `File options for ${name}.docx` }).click();
+  // The card has no menu of its own: the file's actions are under its name in the panel.
+  await expect(page.getByRole("button", { name: `File options for ${name}.docx` })).toHaveCount(0);
+  await viewer.getByRole("button", { name: `${name}.docx`, exact: true }).click();
   await page.getByRole("menuitem", { name: "Open in Word" }).click();
   await expect.poll(() => opened.length).toBe(1);
   expect(JSON.parse(opened[0])).toEqual({ path: `${name}.docx`, reveal: false });

@@ -2,14 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "pdfjs-dist/web/pdf_viewer.css";
-import { openThreadFile } from "../../lib/rest";
 import type { FilePlace } from "../../lib/viewers";
+import { ChevronDownIcon } from "../icons";
+import { SlideMenu } from "../slides";
 import { findOnPage, needles, type PageRun } from "./wordFind";
 import { useWordPreview } from "./useWordPreview";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const pointsToPixels = 96 / 72;
+const ZOOMS = ["fit", "75", "100", "125", "150", "200"];
+const zoomLabel = (zoom: string) => (zoom === "fit" ? "Fit width" : `${zoom}%`);
 const control = "h-7 rounded-md bg-transparent px-2 text-sm hover:bg-[var(--card-bg)] disabled:opacity-40";
 
 function WordPage({ pdf, number, zoom, fitWidth }: { pdf: PDFDocumentProxy; number: number; zoom: string; fitWidth: number }) {
@@ -138,7 +141,7 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
   const [zoom, setZoom] = useState("fit");
   const [active, setActive] = useState(1);
   const [width, setWidth] = useState(640);
-  const [openError, setOpenError] = useState<string | null>(null);
+  const [zoomMenu, setZoomMenu] = useState<DOMRect | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const restore = useRef<{ page: number; offset: number }>(null);
   const query = new URLSearchParams({ path, thread_id: threadId });
@@ -182,11 +185,8 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
     if (page) setActive(Number(page.dataset.wordPage));
   };
   const current = Math.min(active, pages);
-  const openOriginal = () => void openThreadFile(threadId, path, false)
-    .then(setOpenError).catch(() => setOpenError("Couldn't open the original Word file."));
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      {openError && <p role="alert" className="px-4 py-2 text-sm text-[var(--danger)]">{openError}</p>}
       <div ref={scroll} onScroll={pageAtTop} className="min-h-0 flex-1 overflow-auto bg-[var(--card-bg)]">
         {!pdf && !error && <p role="status" className="p-6 text-center text-sm text-[var(--muted)]">Preparing Word preview…</p>}
         {error && <div role="alert" className="flex items-center justify-center gap-3 p-4 text-sm text-[var(--muted)]">
@@ -198,17 +198,20 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
           </div>
         )}
       </div>
-      {/* Pages turn by scrolling; the controls float over the corner instead of taking a row. */}
-      <div className="absolute bottom-4 right-6 flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 text-sm shadow-[0_2px_10px_rgba(0,0,0,0.08)]">
+      {/* Pages turn by scrolling; the controls float over the page instead of taking a row. Opening
+          the file in Word is in the menu under its name in the panel's header. */}
+      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 text-sm shadow-[0_2px_10px_rgba(0,0,0,0.08)]">
         {pages > 0 && <span aria-live="polite" className="px-2 tabular-nums text-[var(--muted)]">
           <span aria-hidden="true">{current} / {pages}</span><span className="sr-only">Page {current} of {pages}</span>
         </span>}
-        <select aria-label="Zoom" className={control} value={zoom} onChange={(event) => setZoom(event.target.value)}>
-          <option value="fit">Fit width</option>
-          {[75, 100, 125, 150, 200].map((level) => <option key={level} value={level}>{level}%</option>)}
-        </select>
-        <button type="button" className={control} onClick={openOriginal}>Open in Word</button>
+        <button type="button" aria-haspopup="menu" aria-expanded={!!zoomMenu} aria-label={`Zoom ${zoomLabel(zoom)}`}
+          className={`${control} flex items-center gap-1.5 tabular-nums`}
+          onClick={(event) => setZoomMenu(event.currentTarget.getBoundingClientRect())}>
+          {zoomLabel(zoom)}<ChevronDownIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
+        </button>
       </div>
+      {zoomMenu && <SlideMenu anchor={zoomMenu} label="Zoom" width={160} align="left" above onClose={() => setZoomMenu(null)}
+        entries={ZOOMS.map((level) => ({ label: zoomLabel(level), checked: level === zoom, onSelect: () => setZoom(level) }))} />}
     </div>
   );
 }

@@ -44,6 +44,18 @@ describe("the files at the end of a reply", () => {
     expect(html).toContain('aria-label="File options for data.csv"');
   });
 
+  it("gives a sent Word or Excel file no menu of its own: its panel has it under the name", () => {
+    const html = render([
+      call("SendUserFile", { paths: ["memo.docx", "quotes.xlsx"] }, {
+        sent: [{ path: "memo.docx", name: "memo.docx", size: 3 }, { path: "quotes.xlsx", name: "quotes.xlsx", size: 3 }],
+        missing: [],
+      }),
+    ]);
+    expect(html).toContain("Open memo.docx");
+    expect(html).toContain("Open quotes.xlsx");
+    expect(html).not.toContain("File options for");
+  });
+
   it("keeps a sent file the app has no preview of, such as Markdown that is no Doc", () => {
     const html = render([
       call("SendUserFile", { paths: ["notes.md"] }, { sent: [{ path: "notes.md", name: "notes.md", size: 3 }], missing: [] }),
