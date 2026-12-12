@@ -47,7 +47,6 @@ export function useTypingWindow(
   const drawnNow = useRef(drawn);
   const [holding, setHolding] = useState(false);
 
-  const stageImage = () => hostRef.current?.closest("[data-slide]")?.querySelector<HTMLImageElement>("img") ?? null;
   const release = () => {
     const s = state.current;
     s.live.clear();
@@ -74,9 +73,14 @@ export function useTypingWindow(
       if (s.live.size) release();
       return;
     }
-    if (typing !== null && typing !== was.typing && drawn === s.clean && steady(typing)) {
+    if (typing !== null && typing !== was.typing) {
+      // Text a container lays out moves its neighbours, which no window around it would show.
+      if (drawn !== s.clean || !steady(typing)) {
+        if (s.live.size) release();
+        return;
+      }
       if (!s.live.size) {
-        s.src = stageImage()?.src ?? "";
+        s.src = stageImage(hostRef.current)?.src ?? "";
         s.since = Date.now();
       }
       s.live.add(typing);
@@ -87,16 +91,29 @@ export function useTypingWindow(
     }
   });
 
-  // Waits for the picture with every change typed so far: each save gives the slide a new address.
+  // Each save gives the slide's picture a new address. Every change of it is counted, while typing
+  // too, so two saves that land close together are both seen.
+  useEffect(() => {
+    const slide = hostRef.current?.closest("[data-slide]");
+    if (!slide) return;
+    const observer = new MutationObserver(() => {
+      const s = state.current;
+      const src = stageImage(hostRef.current)?.src ?? "";
+      if (s.live.size && src !== s.src) {
+        s.src = src;
+        s.seen += 1;
+      }
+    });
+    observer.observe(slide, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+    return () => observer.disconnect();
+  }, [hostRef]);
+
+  // Waits for the picture with every change typed so far, and for the editor's own read after it.
   useEffect(() => {
     if (!holding || typing !== null) return;
     const timer = window.setInterval(() => {
       const s = state.current;
-      const image = stageImage();
-      if (image && image.src !== s.src) {
-        s.src = image.src;
-        s.seen += 1;
-      }
+      const image = stageImage(hostRef.current);
       const shown = !!image && image.complete && image.naturalWidth > 0;
       if ((s.seen >= s.edits && shown && drawnNow.current === 0) || Date.now() - s.since > HOLD_LIMIT_MS) release();
     }, POLL_MS);
@@ -118,6 +135,9 @@ export function useTypingWindow(
 
   return holding;
 }
+
+/** The slide's picture on the stage, under the editor. */
+const stageImage = (host: HTMLElement | null) => host?.closest("[data-slide]")?.querySelector<HTMLImageElement>("img") ?? null;
 
 /** The boxes of elements `live`, with their text where it runs past the box and a margin for
  * the caret and glyphs that reach outside the line, as a clip path in the host's own canvas px. */
