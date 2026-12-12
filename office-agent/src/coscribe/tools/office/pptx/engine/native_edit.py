@@ -116,10 +116,14 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
     with ZipFile(io.BytesIO(data)) as package:
         if not _supported(package):
             return None
+    # A PDF converter may omit hidden slides. Do not map the visible pages by index then.
+    if any(slide._element.get("show") in ("0", "false") for slide in prs.slides):
+        return None
     version = _digest(data)
     history = _history((owner, deck.resolve()), version)
     return {
         "version": version,
+        "ratio": (prs.slide_width or 1) / (prs.slide_height or 1),
         "undo": bool(history.undo),
         "redo": bool(history.redo),
         "slides": [{"id": slide.slide_id, "objects": _objects(slide)} for slide in prs.slides],
@@ -191,6 +195,11 @@ def _patch(data: bytes, slide_id: int, target: int, action: str, value: str, ima
         raise SlideChanged("slide")
     part = prs.part.related_part(refs[0].rId)
     slide, name = part.slide, str(part.partname).lstrip("/")
+    if any(
+        prs.part.related_part(ref.rId).slide._element.get("show") in ("0", "false")
+        for ref in prs._element.sldIdLst
+    ):
+        raise ValueError("hidden slide")
     out = io.BytesIO()
     with ZipFile(io.BytesIO(data)) as package, ZipFile(out, "w", ZIP_DEFLATED) as result:
         if not _supported(package):

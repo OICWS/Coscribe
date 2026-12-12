@@ -140,3 +140,12 @@ def test_protected_package_stays_read_only(tmp_path: Path) -> None:
     with pytest.raises(SlideChanged):
         ImportedSlides.edit(deck, "thread", read["version"], 256, 2, "delete")
     assert deck.read_bytes() == before
+
+
+def test_hidden_pages_do_not_offer_an_edit_against_another_preview(tmp_path: Path) -> None:
+    deck = _deck(tmp_path)
+    assert _read(deck)["ratio"] == pytest.approx(4 / 3)
+    prs = Presentation(str(deck))
+    prs.slides[0]._element.set("show", "0")
+    prs.save(str(deck))
+    assert capabilities(deck, "thread", Presentation(str(deck)), deck.read_bytes()) is None
