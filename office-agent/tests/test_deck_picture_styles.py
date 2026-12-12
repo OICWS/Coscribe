@@ -9,7 +9,6 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
 from coscribe.tools.office.pptx.engine import build_deck
 from coscribe.tools.office.pptx.engine.section_view import section_drawing
