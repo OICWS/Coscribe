@@ -197,6 +197,7 @@ POST /api/threads/{thread_id}/slides/comments
 POST /api/threads/{thread_id}/slides/comments/{comment_id}
 POST /api/threads/{thread_id}/slides/comments/{comment_id}/replies
 POST /api/threads/{thread_id}/slides/history
+POST /api/threads/{thread_id}/slides/native
 POST /api/threads/{thread_id}/workflow-draft
 POST /api/threads/{thread_id}/workspace-notes
 POST /api/upload

@@ -18,6 +18,7 @@ from ...tools import (
     CommentNotFound,
     DeckChangedError,
     DesignSystemStore,
+    ImportedSlides,
     NotBuiltFromPages,
     SectionError,
     SlideChanged,
@@ -32,7 +33,6 @@ from ...tools import (
     delete_slide,
     design_system,
     duplicate_slide,
-    foreign_deck,
     foreign_slide_svg,
     insert_slide,
     move_slide,
@@ -96,8 +96,12 @@ def router(state: AppState) -> APIRouter:
             return _no_deck(path)
         deck = await _run(read_deck, found[0])
         if isinstance(deck, Response) and deck.status_code == 409:
-            # Not built by coscribe: shown read-only when an office program can draw it.
-            return await _run(foreign_deck, found[0], state.settings.state_dir) or deck
+            imported = await _run(
+                ImportedSlides.read, found[0], state.settings.state_dir, thread_id
+            )
+            if isinstance(imported, dict) and not _deck_file(state, thread_id, path, write=True):
+                imported.pop("native", None)
+            return imported or deck
         return deck
 
     async def get_slide_svg(thread_id: str, index: int, path: str) -> Response:
@@ -183,6 +187,49 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(f"{base}/{{comment_id}}", remove_comment, methods=["DELETE"])
 
 
+def _native_routes(router: APIRouter, state: AppState) -> None:
+    async def post_native(
+        thread_id: str,
+        path: Annotated[str, Form()],
+        version: Annotated[str, Form()],
+        slide_id: Annotated[int, Form()],
+        action: Annotated[str, Form()],
+        target: Annotated[int, Form()] = 0,
+        value: Annotated[str, Form()] = "",
+        file: UploadFile | None = None,
+    ) -> Any:
+        found = _deck_file(state, thread_id, path, write=True)
+        if not found:
+            return _no_deck(path)
+        image = await file.read(_MAX_PICTURE + 1) if file else b""
+        try:
+            return await asyncio.to_thread(
+                ImportedSlides.edit,
+                found[0],
+                thread_id,
+                version,
+                slide_id,
+                target,
+                action,
+                value,
+                image,
+            )
+        except SlideChanged:
+            return JSONResponse(
+                {"error": "Presentation changed. Reopen it before editing."}, status_code=409
+            )
+        except PermissionError:
+            return JSONResponse(
+                {"error": "Close the presentation in PowerPoint and try again."}, status_code=409
+            )
+        except (OSError, ValueError, RuntimeError, KeyError, SyntaxError, zipfile.BadZipFile):
+            return JSONResponse(
+                {"error": "Cannot apply this edit. The original file was kept."}, status_code=400
+            )
+
+    router.add_api_route("/api/threads/{thread_id}/slides/native", post_native, methods=["POST"])
+
+
 def _edit_routes(router: APIRouter, state: AppState) -> None:
     """One slide as the editor's parts, and a slide saved back as a section."""
     base = "/api/threads/{thread_id}/slides/{index}"
@@ -257,6 +304,7 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(
         "/api/threads/{thread_id}/slides/design-system", get_design_system, methods=["GET"]
     )
+    _native_routes(router, state)
     history = "/api/threads/{thread_id}/slides/history"
     router.add_api_route(history, get_history, methods=["GET"])
     router.add_api_route(history, post_history, methods=["POST"])
@@ -271,11 +319,13 @@ def _author() -> str:
     return getpass.getuser()
 
 
-def _deck_file(state: AppState, thread_id: str, path: str) -> tuple[Path, Path] | None:
+def _deck_file(
+    state: AppState, thread_id: str, path: str, *, write: bool = False
+) -> tuple[Path, Path] | None:
     """The deck and the workspace it may draw pictures from, when `path` is a .pptx there."""
     try:
         scope = state.get_session(thread_id).workspace_scope()
-        deck = scope.resolve(path)
+        deck = scope.resolve(path, write=write)
     except (PermissionError, OSError, ValueError):
         return None
     if not deck.is_file() or deck.suffix.lower() != ".pptx":

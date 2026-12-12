@@ -63,6 +63,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   of SVG pages and HTML sections), a Design (a canvas of HTML artboards) and a Dashboard (a page
   and its datasets). A Word, Excel or PowerPoint file the person brings is shown, not owned
   (decisions 0015, 0025, 0027).
+  An imported presentation keeps its OOXML as the source. The Slides panel can patch supported
+  native objects under a package revision check (decision 0072).
 - **Package layers**, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
   `workflows | code_runtime`, `tools`, `runtime | config`. A package
   imports only from below; the rule is checked in CI (`lint-imports`).
