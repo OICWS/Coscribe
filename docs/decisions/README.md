@@ -81,3 +81,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
 | [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071) |
 | [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed) |
+| [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed) |

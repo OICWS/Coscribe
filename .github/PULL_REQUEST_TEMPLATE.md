@@ -8,7 +8,7 @@
 
 ## Area
 
-<!-- runtime / tools / server / code module / frontend / desktop / docs: one area per PR -->
+<!-- runtime / tools / server / workflows / code / secrets / frontend / desktop / docs / ci / evals: one area per PR; the title is `[area] goal` and the branch `<area>/<slug>` (the `PR text` check reads them) -->
 
 ## How it was checked
 
