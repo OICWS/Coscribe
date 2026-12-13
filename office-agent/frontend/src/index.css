@@ -1167,33 +1167,57 @@ body {
     margin: 0 !important;
     padding: 0 !important;
   }
-  /* Paper takes the type of the Word export, not the screen's reading size: a one-page memo
-     stays one page, and CheckDocument, which counts a Doc's pages on that export, holds for it. */
+  /* Paper takes the type of the Word export, not the screen's reading size, and no more height
+     for any block than Word gives it (office/docx/_style.py, docx/_markers.py; Calibri's single
+     line is about 1.22em): CheckDocument counts a Doc's pages on that export, so a Doc it counts as
+     one page must print on one. The PDF's wider text column only ever saves lines. */
   #doc-print-root .doc-editor {
     min-height: 0;
     font-size: 11pt;
-    line-height: 1.35;
+    line-height: 1.3;
   }
   #doc-print-root .doc-editor > * + * {
-    margin-top: 0.45em;
-  }
-  #doc-print-root .doc-editor :is(h1, h2, h3) {
-    margin-top: 0.9em;
+    margin-top: 4pt;
   }
   #doc-print-root .doc-editor h1 {
-    font-size: 18pt;
+    font-size: 16pt;
+    margin-top: 12pt;
   }
   #doc-print-root .doc-editor h2 {
-    font-size: 14pt;
+    font-size: 13pt;
+    margin-top: 10pt;
   }
   #doc-print-root .doc-editor h3 {
-    font-size: 12pt;
+    font-size: 11.5pt;
+    margin-top: 8pt;
+  }
+  /* A Doc that opens with a heading opens with its title, as the export's Title style. */
+  #doc-print-root .doc-editor > h1:first-child {
+    font-size: 22pt;
+  }
+  #doc-print-root .doc-editor > :first-child {
+    margin-top: 0;
   }
   #doc-print-root .doc-editor :is(th, td) {
-    padding: 3px 8px;
+    padding: 1pt 5pt;
+    line-height: 1.15;
   }
   #doc-print-root .doc-editor .doc-callout {
-    padding: 0.35rem 0.75rem;
+    padding: 2pt 0.75rem;
+  }
+  #doc-print-root .doc-editor .doc-callout::before {
+    margin-bottom: 0;
+  }
+  #doc-print-root .doc-editor .doc-callout > p + p {
+    margin-top: 3pt;
+  }
+  /* Word draws a chart 3.2in high across the text column. */
+  #doc-print-root .doc-editor .doc-chart {
+    padding: 0;
+    margin-bottom: 0;
+  }
+  #doc-print-root .doc-editor .doc-chart svg {
+    height: 3.1in;
   }
   #doc-print-root :is(h1, h2, h3, h4) {
     break-after: avoid;

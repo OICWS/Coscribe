@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
-const MEMO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "tests", "fixtures", "memo-doc.md");
+const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "tests", "fixtures");
+const MEMO = path.join(FIXTURES, "memo-doc.md");
+const FULL_PAGE = path.join(FIXTURES, "full-page-doc.md");
 
 test.skip(!process.env.COSCRIBE_E2E_WORKSPACE, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -136,17 +138,18 @@ test("a conflicting Doc draft survives loading the other session's revision", as
   await expect(changes.nth(1)).toContainText("A paragraph of my own");
 });
 
-test("a memo that fits one page stays one page in the desktop app's PDF", async ({ page }) => {
-  // The memo of issue #1326. The desktop shell prints the window itself (docPdf.ts: A4, 0.7in
-  // margins); page.pdf is the same Chromium print, standing in for the shell here.
-  const name = `doc-memo-${Date.now()}`;
-  const memo = await readFile(MEMO, "utf8");
+/** Export a Doc through its PDF menu, as the desktop shell prints it, and count the pages. */
+async function exportedPages(page: Page, prefix: string, file: string, shownText: string): Promise<number> {
+  // The desktop shell prints the window itself (docPdf.ts: A4, 0.7in margins); page.pdf is the
+  // same Chromium print, standing in for the shell here.
+  const name = `${prefix}-${Date.now()}`;
+  const doc = await readFile(file, "utf8");
   await page.goto(freshThreadPath(name));
   await waitForConnected(page);
-  await page.locator("textarea").fill(`write it [[stub-tool write_file ${JSON.stringify({ path: `${name}.md`, content: memo })}]] [[stub-say I wrote ${name}.md for you.]]`);
+  await page.locator("textarea").fill(`write it [[stub-tool write_file ${JSON.stringify({ path: `${name}.md`, content: doc })}]] [[stub-say I wrote ${name}.md for you.]]`);
   await page.keyboard.press("Enter");
   await openCard(page, name);
-  await expect(page.locator(".doc-editor", { hasText: "Action requested" })).toBeAttached();
+  await expect(page.locator(".doc-editor", { hasText: shownText })).toBeAttached();
 
   await page.exposeFunction("printDocForTest", async () =>
     Array.from(await page.pdf({ format: "A4", printBackground: true, margin: { top: "0.7in", bottom: "0.7in", left: "0.7in", right: "0.7in" } })));
@@ -160,8 +163,19 @@ test("a memo that fits one page stays one page in the desktop app's PDF", async 
     await page.getByRole("menuitem", { name: /^Export as PDF/ }).click();
     const pdf = await readFile(await (await saved).path());
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g)).toHaveLength(1);
+    return pdf.toString("latin1").match(/\/Type\s*\/Page(?![a-zA-Z])/g)?.length ?? 0;
   } finally {
     await page.evaluate(() => { delete (window as unknown as { coscribeDesktop?: unknown }).coscribeDesktop; });
   }
+}
+
+test("a memo that fits one page stays one page in the desktop app's PDF", async ({ page }) => {
+  // The memo of issue #1326.
+  expect(await exportedPages(page, "doc-memo", MEMO, "Action requested")).toBe(1);
+});
+
+test("a Doc that fills its Word page prints on one page", async ({ page }) => {
+  // CheckDocument counts a Doc's pages on its Word export (test_check_document.py has this Doc
+  // fill exactly one), so no kind of block may take more height in the PDF than in Word.
+  expect(await exportedPages(page, "doc-full", FULL_PAGE, "Step 14")).toBe(1);
 });

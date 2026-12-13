@@ -7,8 +7,9 @@ export of the same Doc, and nothing could count a Doc's pages, so "one page" was
 
 ## Shipped
 - `frontend/src/index.css`: the print rules for `#doc-print-root` set the paper in the Word
-  export's type: 11pt text at 1.35 lines, 18/14/12pt headings, smaller gaps between blocks and
-  table cells. The editor on screen is unchanged. `lib/docExport.ts`: the browser's print dialog
+  export's type, and give no block more height than Word does: 11pt text at 1.3 lines, 4pt
+  between blocks, a title at 22pt and 16/13/11.5pt headings with Word's space above them, table
+  cells and callouts as tight as Word's, a chart 3.1in high. The editor on screen is unchanged. `lib/docExport.ts`: the browser's print dialog
   gets the same rules.
 - `tools/_check_document.py`: CheckDocument takes a Doc (a `.md` file marked `coscribe: doc`),
   lays out its Word export with the office program and returns its findings and `pages`; every
@@ -27,9 +28,13 @@ export of the same Doc, and nothing could count a Doc's pages, so "one page" was
 - Tests: `tests/test_check_document.py` (the memo Doc laid out as its export, its pages counted;
   one page in real LibreOffice), and a Playwright spec in `frontend/tests/e2e/doc-editor.spec.ts`
   that exports the memo (`office-agent/tests/fixtures/memo-doc.md`) through the PDF menu and expects one A4 page.
+  `tests/fixtures/full-page-doc.md` holds a title, headings, a table, a list, a callout and
+  paragraphs that fill exactly one Word page (one more line makes two, in real LibreOffice); the
+  spec prints it on one page.
 
 ## Not verified
 - The desktop app on Windows: the spec prints with Playwright's Chromium in place of Electron's
   `printToPDF` (same engine, same A4 and 0.7in margins).
-- That the PDF never takes more pages than the Word export for every Doc: the PDF has wider
-  margins and the same type, which holds for the memo, not proved for all content.
+- That the PDF never takes more pages than the Word export for every Doc: no block is taller in
+  the PDF than in Word and its text column is wider, which the full-page Doc tests at the limit;
+  a font other than Calibri in Word could still set lines differently.

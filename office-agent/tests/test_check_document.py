@@ -437,6 +437,26 @@ def test_the_one_page_memo_doc_is_one_page_in_libreoffice(tmp_path: Path) -> Non
     assert report["checked"] == ["layout"] and report["pages"] == 1
 
 
+# A Doc of every kind of block that fills its Word page: one more line takes a second page.
+_FULL_PAGE_DOC = Path(__file__).parent / "fixtures" / "full-page-doc.md"
+
+
+@pytest.mark.real_libreoffice
+def test_the_full_page_doc_fills_exactly_one_page_in_libreoffice(tmp_path: Path) -> None:
+    # The desktop app's PDF must print this Doc on one page too (doc-editor.spec.ts), so a count of
+    # one from CheckDocument holds even for a Doc that fills its page.
+    from tests.libreoffice_probe import libreoffice_works
+
+    if not libreoffice_works():
+        pytest.skip("LibreOffice not usable here")
+    source = _FULL_PAGE_DOC.read_text(encoding="utf-8")
+    (tmp_path / "full.md").write_text(source, encoding="utf-8")
+    (tmp_path / "over.md").write_text(source + "One more line.\n", encoding="utf-8")
+
+    assert _check(tmp_path, "full.md")["pages"] == 1
+    assert _check(tmp_path, "over.md")["pages"] == 2
+
+
 @pytest.mark.parametrize(
     ("extra", "lost"),
     [
