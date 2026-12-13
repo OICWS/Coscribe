@@ -66,6 +66,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    tokens (`docs/log/2026-11-15-llm-step-tokens.md`). A high or full step's agent hands parts of
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
+   Use the approved PDF insertion (#1385) to test interrupted writes on packaged Windows builds
+   and decide which guarantees extend to nested tasks (#1384) and shared documents (#1381).
 
 3. **How turns go, measured in real use** (#867, decision 0045). Done: one line per turn in
    `turns.jsonl`, without the conversation's words (`docs/log/2026-11-10-turn-trace.md`), and

@@ -330,6 +330,10 @@ def _run_control_routes(router: APIRouter, state: AppState) -> None:
             store.finish_run(trigger_id, run_id, "stopped")
             return JSONResponse({"ok": True})
         if run.status != "running" or not stop_run(run_id, run.thread_id):
+            if run.status == "running" and run.pdf_insert is not None:
+                return JSONResponse(
+                    {"error": "Could not stop the PDF save. Check the result."}, status_code=409
+                )
             return JSONResponse({"error": "This run isn't going"}, status_code=409)
         return JSONResponse({"ok": True})
 

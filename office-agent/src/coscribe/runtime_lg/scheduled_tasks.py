@@ -35,6 +35,7 @@ from ..tools import (
     compute_next_run_at,
     page_screenshot,
 )
+from ..tools.office.pdf import ApprovedInsert
 from ..workflows import (
     RunOutcome,
     StepRecord,
@@ -51,6 +52,7 @@ from ..workflows import (
     wake_due,
     walk,
 )
+from .approved_pdf import approved_insert
 from .connector_checks import check_connectors, forget_paused
 from .messages import extract_text, strip_mode_note
 
@@ -63,6 +65,7 @@ _PAGE_CHARS = 6000
 
 # The task driving each run that's going now, so Stop can cancel it.
 _RUNNING: dict[str, asyncio.Task[Any]] = {}
+_INSERTS: dict[str, ApprovedInsert] = {}
 
 
 @contextlib.contextmanager
@@ -75,6 +78,8 @@ def _running(run_id: str) -> Any:
     finally:
         if _RUNNING.get(run_id) is task:
             del _RUNNING[run_id]
+            if edit := _INSERTS.pop(run_id, None):
+                edit.stop()
 
 
 def stop_run(run_id: str, thread_id: str) -> bool:
@@ -82,6 +87,8 @@ def stop_run(run_id: str, thread_id: str) -> bool:
     failed. False if it isn't running here."""
     task = _RUNNING.get(run_id)
     if task is None or task.done():
+        return False
+    if (edit := _INSERTS.get(run_id)) and not edit.stop():
         return False
     # A browser step can be waiting on the desktop app for an hour.
     BROWSER_HOST.cancel(thread_id)
@@ -220,6 +227,9 @@ async def _run_workflow(
     # A run may stop for an answer; a test in a conversation just fails.
     ctx.ask_permission = True
     ctx.file_scope = session.workspace_scope
+    insert = await approved_insert(store, trigger, run, workflow, ctx)
+    if insert:
+        _INSERTS[run.run_id] = insert
     if run.file_inputs is None:
         file_inputs = _run_input_files(session.workspace_scope(), workflow, run)
         store.record_evidence(trigger.trigger_id, run.run_id, file_inputs=file_inputs)
@@ -247,6 +257,9 @@ async def _run_workflow(
         BROWSER_HOST.set_active(run.thread_id, True)
         try:
             outcome = await action(workflow_run)
+            # A recovered graph can already have passed the step when the app died.
+            if insert and outcome.status == "completed" and not insert.verified:
+                await asyncio.to_thread(insert.reconcile)
             if outcome.status == "failed" and uses_browser(workflow):
                 # Before another run takes the tab.
                 await _record_failure_page(store, trigger, run, session)

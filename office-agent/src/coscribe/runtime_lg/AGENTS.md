@@ -7,7 +7,7 @@ it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_r
 `exec_policy.py`), delegated sub-agents and their ready-made roles (`subagents.py`, `subagent_kinds.py`), ReviewWork's report in CheckDocument's shape (`review_report.py`), one streamed pass of a sub-agent or an agent step, which fails on a model gone quiet and tells the conversation's record of how the run went (`agent_stream.py`), the runner a workflow's agent step runs through
 (`workflow_agent.py`, its token cap `token_limit.py`, the sub-agents a high or full step starts `workflow_sub_agents.py`), the code module's entry point
 (`code_agent.py`), hosted and local MCP connectors and their sign-in (`mcp.py`, `mcp_oauth.py`),
-the run side of scheduled tasks and self-wakes (`scheduled_tasks.py`, `selfwake.py`) and asking a
+scheduled runs and self-wakes (`scheduled_tasks.py`, `selfwake.py`), binding one PDF approval to its run (`approved_pdf.py`, 0074) and asking a
 connector for a task's new items (`connector_checks.py`, decision 0039), turning a
 conversation into a skill (`skill_authoring.py`), the guard that keeps a write from using a Word, Excel or PowerPoint copy the person has since edited (`edit_guard.py`), the files a conversation's own writes created, told to it as they happen (`made_files.py`), the order of the `TaskCreate` calls of one answer (`call_order.py`), the clearing of older tool results from each request (`context_editing.py`), the end-of-turn check of the plan and of the Word, Excel and PowerPoint files the turn wrote (`turn_checks.py`, `delivery_check.py`), the note on a repeated read (`turn_checks.py`), the repair of a tool call whose arguments a provider left inside DeepSeek's DSML markup (`dsml_calls.py`) and message-shape helpers (`messages.py`,
 `tool_calls.py`). Does not own the turn itself, the approval cards or history
@@ -23,7 +23,7 @@ Skills and messages: `CheckpointConversations`, `SkillSaveProposal`, `propose_sk
 Callers import these from `coscribe.runtime_lg`, not a submodule.
 
 ## Depends on
-`coscribe.code_runtime`, `coscribe.runtime`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflows`.
+`coscribe.code_runtime`, `coscribe.runtime`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
 - `tool_deferral.py` and `mcp_oauth.py` are invariant paths (`office-agent/CLAUDE.md`): a change
@@ -49,7 +49,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
 `tests/test_tool_deferral.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
 `tests/test_runtime_lg_*.py`, `tests/test_effort.py`, `tests/test_audit_log.py`,
 `tests/test_exec_policy.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
-`tests/test_scheduled_runs_lg.py`, `tests/test_selfwake_resume.py`; the sign-in through the
+`tests/test_scheduled_runs_lg.py`, `tests/web/test_scheduled_pdf.py`, `tests/test_selfwake_resume.py`; the sign-in through the
 server is in `tests/web/test_connectors.py`.
 
 ## Verify by hand

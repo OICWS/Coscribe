@@ -42,13 +42,15 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
   `file_in` then refuses a resolved path outside the folder (the check code scanning follows).
 - `scheduled_tasks` validates a workflow against `coscribe.workflow_spec`, a package below `tools`,
   so nothing in `tools` imports `workflows`; a fixed workflow run never reaches an agent.
+- The PDF insertion receipt stays in private run storage (0074). A task settings save must
+  preserve the latest run, including any intent saved while the settings were being edited.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
 
 ## Tests
 `tests/test_task_tools.py`, `tests/test_scheduled_tasks_tool.py`, `tests/test_scheduled_runs_lg.py`,
 `tests/test_subagent_tasks.py`, `tests/test_background_tasks.py`, `tests/test_selfwake_tool.py`,
 `tests/test_conversations_tool.py`, `tests/test_memory_tool.py`, `tests/test_trigger_files.py`,
-`tests/test_connector_trigger.py`.
+`tests/test_connector_trigger.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
 A scheduled task firing while the app is closed and reopened; a background command's output in
