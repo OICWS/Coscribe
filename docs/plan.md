@@ -130,7 +130,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
   a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
   block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
-  definitions (blocks of kind `other`) are dropped. Until the export keeps them, CheckDocument
+  definitions (blocks of kind `other`) are dropped; a heading underlined with `===` or `---`, or
+  one of level 4 or more, comes out as a paragraph. Until the export keeps them, CheckDocument
   gives no page count for a Doc that has any of them.
 - **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
   two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).

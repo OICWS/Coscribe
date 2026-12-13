@@ -461,3 +461,25 @@ def test_a_doc_the_export_lays_out_differently_is_not_counted(
 
     assert report["checked"] == [] and "pages" not in report
     assert report["not_checked"]["layout"].startswith(f"the Doc has {lost}, ")
+
+
+@pytest.mark.parametrize(
+    ("extra", "run_together"),
+    [
+        ("Appendix\n========", "headings"),
+        ("#### Fine print", "headings"),
+    ],
+)
+def test_a_doc_whose_export_runs_its_parts_together_is_not_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str, run_together: str
+) -> None:
+    memo = _MEMO_DOC.read_text(encoding="utf-8")
+    (tmp_path / "memo.md").write_text(f"{memo}\n{extra}\n", encoding="utf-8")
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: pytest.fail("laid out"))
+
+    report = _check(tmp_path, "memo.md")
+
+    assert "pages" not in report
+    assert report["not_checked"]["layout"].startswith(
+        f"the Doc's Word export runs some of its {run_together} into other text"
+    )

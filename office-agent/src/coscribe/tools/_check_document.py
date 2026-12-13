@@ -5,6 +5,7 @@ check that could not run is listed with its reason, never counted as passed."""
 
 from __future__ import annotations
 
+import io
 import shutil
 import tempfile
 import zipfile
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ..runtime import tool_metadata
+from ._doc_marker import doc_front_matter
 from ._file_locks import locked_by_path
 from ._page_check import counted_page_findings
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
@@ -41,6 +43,10 @@ _LOST_TOKENS = {
     "hardbreak": "line breaks inside a paragraph",
 }
 _LOST_BLOCKS = {"other": "lines the export leaves out, such as link definitions"}
+# What the PDF sets apart, against what the Word file holds of it: fewer in the Word file means the
+# export ran some of them into a paragraph (a heading underlined with ===, say), so its count would
+# be too low.
+_KEPT_APART = {"heading_open": "headings", "list_item_open": "list items", "tr_open": "table rows"}
 
 
 class _Checker:
@@ -97,21 +103,25 @@ class _Checker:
                 f"the Doc has {lost}, which its Word export does not lay out as its PDF does, "
                 "so its pages could not be counted"
             )
+        word = docx_from_markdown(docx_markdown(source))
+        run_together = _run_together(source, word)
+        if run_together:
+            return (
+                f"the Doc's Word export runs some of its {run_together} into other text, which its "
+                "PDF keeps apart, so its pages could not be counted"
+            )
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
         try:
             word_path = out_dir / f"{stem}.docx"
-            word_path.write_bytes(docx_from_markdown(docx_markdown(source)))
+            word_path.write_bytes(word)
             return self._layout(word_path, report)
         finally:
             shutil.rmtree(out_dir, ignore_errors=True)
 
 
 def _lost_in_export(source: str) -> str:
-    from markdown_it import MarkdownIt
-
     lost: dict[str, None] = {}
-    tokens = MarkdownIt("commonmark").enable("table").parse(source)
-    for token in tokens:
+    for token in _tokens(source):
         # A chart at the top level is drawn by the export as a native chart, not run together.
         info = token.info.strip().split(" ")[0].lower()
         chart = token.type == "fence" and token.level == 0 and info == "chart"
@@ -120,7 +130,34 @@ def _lost_in_export(source: str) -> str:
                 lost[_LOST_TOKENS[found.type]] = None
     kinds = {block.kind for block in read_doc(source).blocks}
     lost.update((name, None) for kind, name in _LOST_BLOCKS.items() if kind in kinds)
-    *rest, last = [*lost] or [""]
+    return _listed([*lost])
+
+
+def _run_together(source: str, word: bytes) -> str:
+    from docx import Document
+
+    printed = Counter(token.type for token in _tokens(source) if token.type in _KEPT_APART)
+    document = Document(io.BytesIO(word))
+    styles = [paragraph.style.name if paragraph.style else "" for paragraph in document.paragraphs]
+    kept = {
+        "heading_open": sum(style == "Title" or style.startswith("Heading") for style in styles),
+        "list_item_open": sum(style.startswith("List") for style in styles),
+        "tr_open": sum(len(table.rows) for table in document.tables),
+    }
+    return _listed([name for kind, name in _KEPT_APART.items() if kept[kind] < printed[kind]])
+
+
+def _tokens(source: str) -> list[Any]:
+    """The Doc's body as the editor parses it; its front matter would read as a heading."""
+    from markdown_it import MarkdownIt
+
+    lines = source.splitlines(keepends=True)
+    body = "".join(lines[doc_front_matter(lines)[1] :])
+    return MarkdownIt("commonmark").enable("table").parse(body)
+
+
+def _listed(names: list[str]) -> str:
+    *rest, last = names or [""]
     return f"{', '.join(rest)} and {last}" if rest else last
 
 
@@ -228,8 +265,8 @@ def build_check_document_tools(
         slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
         slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
         Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
-        on a larger area of the page; not a Doc with pictures, code blocks, HTML, link
-        definitions or line breaks inside a paragraph, which the export lays out differently).
+        on a larger area of the page; not a Doc whose export lays it out differently, such as one
+        with pictures, code blocks, HTML, link definitions or line breaks inside a paragraph).
 
         Returns `checked` (the checks that ran), `not_checked` (each check that could not run, and
         why: never read it as a pass), `pages` (how many, once the pages were laid out), and
