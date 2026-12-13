@@ -38,12 +38,15 @@ async def test_a_previous_attempt_cannot_publish_after_a_run_reopens(tmp_path: P
     edit = await approved_insert(store, task, run, parse_workflow(task.workflow), ctx)
     stored = ScheduledRun.from_dict(run.to_dict(private=True))
     assert edit and stored.pdf_insert and "pdf_insert" not in stored.to_dict()
+    assert not ctx.adds_steps
     assert stored.pdf_insert["operation_id"] == f"{run.thread_id}/edit"
     assert stored.pdf_insert["attempt"] == 1
+    store.record_step(tid, run.run_id, {"step_id": "check", "status": "done"})
     with pytest.raises(ValueError, match="still going"):
         store.reopen_run(tid, run.run_id)
     store.finish_run(tid, run.run_id, "failed")
     again = store.reopen_run(tid, run.run_id)
+    assert again.status == "running" and again.finished_at is None and not again.queued
     assert again.pdf_insert == {**stored.pdf_insert, "attempt": 2}
     before = (tmp_path / "book.pdf").read_bytes()
     with pytest.raises(ValueError, match="new run"):

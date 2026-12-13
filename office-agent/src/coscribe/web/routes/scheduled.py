@@ -385,7 +385,9 @@ def _run_reopeners(state: AppState) -> tuple[Callable[..., Any], Callable[..., N
     _track_background = state.track_background
     _announce_run = state.announce_run
 
-    def _reopen_workflow_run(trigger_id: str, run_id: str) -> tuple[Any, Any] | JSONResponse:
+    def _reopen_workflow_run(
+        trigger_id: str, run_id: str, *, answering: bool
+    ) -> tuple[Any, Any] | JSONResponse:
         store = ScheduledTriggerStore(settings.state_dir)
         trigger = store.load(trigger_id)
         if trigger is None or trigger.workflow is None:
@@ -393,6 +395,8 @@ def _run_reopeners(state: AppState) -> tuple[Callable[..., Any], Callable[..., N
         existing = trigger.find_run(run_id)
         if existing is None:
             return JSONResponse({"error": f"No run {run_id!r}"}, status_code=404)
+        if existing.pdf_insert and existing.status == "needs_approval" and not answering:
+            return JSONResponse({"error": "Answer the PDF approval first."}, status_code=409)
         try:
             run = store.reopen_run(trigger_id, run_id)
         except ValueError as exc:
@@ -453,7 +457,7 @@ def _approval_routes(router: APIRouter, state: AppState) -> None:
             problem = await _allow_for_run(store, owner, before.thread_id, permission)
             if problem:
                 return JSONResponse({"error": problem}, status_code=409)
-        reopened = _reopen_workflow_run(trigger_id, run_id)
+        reopened = _reopen_workflow_run(trigger_id, run_id, answering=True)
         if isinstance(reopened, JSONResponse):
             return reopened
         _continue_in_background(
@@ -470,7 +474,7 @@ def _retry_routes(router: APIRouter, state: AppState) -> None:
     async def retry_workflow_run(
         trigger_id: str, run_id: str, payload: WorkflowRetry
     ) -> JSONResponse:
-        reopened = _reopen_workflow_run(trigger_id, run_id)
+        reopened = _reopen_workflow_run(trigger_id, run_id, answering=False)
         if isinstance(reopened, JSONResponse):
             return reopened
         before, run = reopened

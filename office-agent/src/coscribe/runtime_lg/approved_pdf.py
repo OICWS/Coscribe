@@ -63,11 +63,19 @@ async def approved_insert(
         proof = {"operation_id": f"{run.thread_id}/{step.id}", "attempt": 1, "action": action}
 
     def active(saved: ScheduledTrigger, current: ScheduledRun) -> bool:
-        return (
-            current.status == "running"
-            and current.pdf_insert == run.pdf_insert
-            and _action(saved, current) == action
-        )
+        if (
+            current.status != "running"
+            or current.pdf_insert != run.pdf_insert
+            or _action(saved, current) != action
+        ):
+            return False
+        # An edit checkpoint may predate a later refusal. Only the initial snapshot
+        # can be saved without the latest approval, checked under the run lock.
+        if current.pdf_insert is not None and not any(
+            s["step_id"] == workflow.steps[0].id and s["status"] == "done" for s in current.steps
+        ):
+            raise ValueError("This PDF insertion needs fresh approval. Start a new run.")
+        return True
 
     def persist(receipt: dict[str, Any]) -> None:
         store.record_evidence(trigger.trigger_id, run.run_id, require=active, pdf_insert=receipt)

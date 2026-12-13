@@ -152,6 +152,33 @@ def test_approval_can_be_declined_then_requested_again_for_a_copy(
         assert (root / "book.pdf").read_bytes() == original
 
 
+@pytest.mark.parametrize("decision", ["pending", "declined"])
+def test_a_retry_cannot_skip_a_newer_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: str
+) -> None:
+    root = tmp_path / "workspace"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        ids = _start(client, root)
+        book, page = root / "book.pdf", root / "new.pdf"
+        original, signed = book.read_bytes(), page.read_bytes()
+        # The first approval reached the edit, so a checkpoint for that step exists.
+        _pdf(page, ["substituted"])
+        assert _advance(client, ids, approved=True)["status"] == "failed"
+        page.write_bytes(signed)
+        assert _advance(client, ids, "retry", step_id="check")["status"] == "needs_approval"
+        if decision == "pending":
+            retry = f"/api/scheduled-tasks/{ids[0]}/runs/{ids[1]}/retry"
+            assert client.post(retry, json={"step_id": "edit"}).status_code == 409
+            assert book.read_bytes() == original
+            assert _advance(client, ids, approved=True)["status"] == "completed"
+            assert _texts(book) == ["cover", "signed", "end"]
+        else:
+            assert "Not approved" in _advance(client, ids, approved=False)["error"]
+            run = _advance(client, ids, "retry", step_id="edit")
+            assert run["status"] == "failed" and "approval" in run["error"].lower()
+            assert book.read_bytes() == original
+
+
 @pytest.mark.parametrize("publishing", [False, True])
 def test_stop_cannot_report_success_then_write_later(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publishing: bool

@@ -7,6 +7,7 @@ Why: A retry could insert the same page twice, or use a page changed during appr
   followed by one fixed insertion. A retry checks the saved candidate against the destination.
   If the result is uncertain the run stops and asks the person to inspect the file.
 - For a copy, activity records both inputs as read and shows which file the run created.
+- Asking again invalidates the previous approval, including on retry from an older checkpoint.
 - The scheduled API tests exercise the real PDF engine, including Stop racing the worker.
 
 ## Not verified

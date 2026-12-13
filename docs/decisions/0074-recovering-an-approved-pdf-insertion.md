@@ -11,8 +11,10 @@ For a scheduled workflow with one unconditional approval followed by one literal
 insertion, bind the operation to the run and step. Before asking, record a digest of the task,
 inputs and permissions, the resolved paths and the file digests, including whether a copy
 already exists. Refuse stale or missing evidence. A new run gets its own decision.
-The runtime owns the attempt and checks the task when saving evidence. The PDF tool checks
-current access, prepares the approved bytes and serializes publication by destination.
+The runtime checks the task, attempt and latest approval under the run lock before recording
+intent or confirming a result. Asking again revokes the previous answer, even if an older
+checkpoint still leads to the edit. The PDF tool checks current access, prepares the approved
+bytes and serializes publication by destination.
 
 | Last durable evidence | What a retry can do |
 |---|---|
