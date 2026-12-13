@@ -573,6 +573,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   apps (third-party source, not checked against Slack's docs).
 - A sent message does not keep its attached files as cards; the file picker takes
   one file at a time.
+- **LibreOffice installation status.** If installation finishes during a status read, Settings
+  can stop polling with both `working` and `found` false. Test that interleaving on the settings
+  route. [A removal test passed only on rerun](https://github.com/OICWS/Coscribe/actions/runs/49062814885/job/150918152935).
 - `slash-menu.spec.ts` "/clear archives the conversation" failed twice on the maintainer's
   Windows machine: after Enter the page stayed on the old conversation
   (`docs/log/2026-11-22-windows-real-machine-check.md`).

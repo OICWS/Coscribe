@@ -9,6 +9,9 @@ Why: A retry could insert the same page twice, or use a page changed during appr
 - For a copy, activity records both inputs as read and shows which file the run created.
 - Asking again invalidates the previous approval, including on retry from an older checkpoint.
 - The scheduled API tests exercise the real PDF engine, including Stop racing the worker.
+- Recovery probes with two versions kept the file unchanged for runs from 83a3f331 without
+  a revision. In the other direction, retrying on 83a3f331 after replacement inserted the same
+  page again. Finish or abandon these runs and keep copies before downgrading.
 
 ## Not verified
 - Desktop packaging, power loss and Windows file sharing with an open PDF reader.
