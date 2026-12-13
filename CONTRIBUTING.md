@@ -55,8 +55,9 @@ See [`README.md`](README.md). Then check your setup works:
 ## Where the change goes
 
 `main` is protected: every change, including the maintainer's and doc-only
-ones, is a pull request whose `test` check passes, squash-merged by the
-maintainer. Branch `<area>/<slug>`, open a draft PR on your first push that
+ones, is a pull request whose `test` check passes, squash-merged by whoever
+[`docs/workflow.md`](docs/workflow.md) says merges it (the maintainer, or the
+planner for an accepted PR that does not touch the frontend). Branch `<area>/<slug>`, open a draft PR on your first push that
 says what you are changing and which hot files it touches, and update it with
 `git merge origin/main`. The full rules are in
 [`office-agent/CLAUDE.md`](office-agent/CLAUDE.md).
