@@ -17,7 +17,9 @@ _EXAMPLES = 3
 _STORIES = re.compile(r"word/(header\d*|footer\d*|footnotes|endnotes)\.xml")
 # Every kind of tracked change by local name: text insertions and deletions, then the rest.
 REVISION_KINDS = ("ins", "del", *_OTHER_CHANGES)
-_CHANGE_TAGS = tuple(f"{W}{name}" for name in REVISION_KINDS)
+# A Strict OOXML file names the same elements in its own namespace.
+_STRICT_W = "{http://purl.oclc.org/ooxml/wordprocessingml/main}"
+_CHANGE_TAGS = tuple(f"{ns}{name}" for ns in (W, _STRICT_W) for name in REVISION_KINDS)
 
 
 def review_findings(path: Path) -> list[dict[str, Any]]:

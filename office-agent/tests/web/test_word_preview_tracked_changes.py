@@ -68,6 +68,18 @@ def test_preview_detects_formatting_and_table_revisions(tmp_path: Path, tag: str
     assert word_preview._check_document(path)
 
 
+def test_preview_detects_strict_namespace_revisions_in_a_header(tmp_path: Path) -> None:
+    path = tmp_path / "strict-header.docx"
+    Document().save(path)
+    with ZipFile(path, "a") as archive:
+        archive.writestr(
+            "word/header1.xml",
+            '<w:hdr xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
+            '<w:ins w:id="1"><w:r><w:t>Revised text</w:t></w:r></w:ins></w:hdr>',
+        )
+    assert word_preview._check_document(path)
+
+
 def test_preview_treats_a_broken_header_as_damaged(tmp_path: Path) -> None:
     path = tmp_path / "broken-header.docx"
     Document().save(path)
