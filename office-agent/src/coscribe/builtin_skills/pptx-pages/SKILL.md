@@ -59,6 +59,11 @@ explicit approval. Leave the original in place while waiting.
 Not for this way: a few words in a deck the user brought (use the edit tools); for their
 template, see "Changing the template's own slides".
 
+When pictures are style references for new content ("参考这个风格", "参考配色"), read them
+once for palette, type, spacing and layout. Use those choices in the design spec and write
+the new content as SVG pages. Keep style-only references out of the redraw size check in
+`sources`. If a picture also supplies facts, include it as a source.
+
 ## Redrawing a picture as an editable slide
 
 When the user gives a picture (a flowchart, a process diagram, an infographic, a slide screenshot)
@@ -217,7 +222,10 @@ pick the way by how much changes:
   CopyFile the template to the new deck's name and edit the copy: Read for what each slide
   holds, DuplicateSlide / DeleteSlide / MoveSlide for the slides you need,
   EditSlideText, EditTableCell, EditTableCells, ReplaceImage, AddSlideChart. These tools add no
-  new table, and a table's rows stay as many as the template has.
+  new table, and a table's rows stay as many as the template has. For the same phrase
+  everywhere, use one EditSlideText with `slide=0`, `find` and `replace`. Send a slide's
+  title and body together when both placeholders change. Group cell edits by table with
+  EditTableCells.
 - **A lot** (new slides, a new table, another structure): build pages on the template as above,
   each page starting from the template slide whose look it keeps (`data-template-slide`), with
   native tables and charts ("Charts and tables" below) and your own text. Put the template

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { withFailure } from "../../lib/failureWords";
+import { withFailure } from "./failureWords";
 import { inputClass } from "../../lib/formStyles";
 import { IDENTIFIER } from "../../lib/workflowEdit";
 import type { ToolInfo } from "../../types/settings";

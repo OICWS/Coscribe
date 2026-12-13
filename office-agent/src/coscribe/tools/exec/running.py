@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -38,7 +38,7 @@ _CHUNK = 65536
 _PIPE_GRACE_SECONDS = 5.0
 _POLL_SECONDS = 0.1
 
-_RUNNING: dict[tuple[str, str], RunningCommand] = {}
+_RUNNING: dict[tuple[str, object], RunningCommand | asyncio.Future[None]] = {}
 
 
 def request_detach(
@@ -47,12 +47,18 @@ def request_detach(
     loop: asyncio.AbstractEventLoop | None,
     why: str = "user",
 ) -> bool:
-    """Whether a command of this conversation was waiting on this script (on any, for `None`).
+    """Detach a matching script, or all foreground waits on a conversation steer.
     `loop` is the one that must hear about the background task later, from the watcher's
     thread; `why` picks what the model is told (`_LET_GO`)."""
     found = False
     for (owner, running), command in list(_RUNNING.items()):
-        if owner == thread_id and script in (None, running):
+        if owner != thread_id:
+            continue
+        if isinstance(command, asyncio.Future):
+            if script is None and why == "steer" and not command.done():
+                command.set_result(None)
+                found = True
+        elif script in (None, running):
             command.detach(loop, why)
             found = True
     return found
@@ -64,7 +70,7 @@ def stop_commands(thread_id: str) -> None:
     tool calls then return, with the output so far. A script let go on in the background is
     no longer waited on and is stopped from its own panel."""
     for (owner, _script), command in list(_RUNNING.items()):
-        if owner == thread_id:
+        if owner == thread_id and not isinstance(command, asyncio.Future):
             command.kill()
 
 
@@ -210,6 +216,20 @@ class Detachable:
 
     thread_id: str
     hand_off: HandOff
+
+    @staticmethod
+    @contextlib.contextmanager
+    def on_steer(thread_id: str) -> Iterator[asyncio.Future[None]]:
+        """A conversation steer runs on the same loop as its foreground waits.
+        A unique key keeps parallel waits separate and out of script button matches."""
+        signal: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        key = (thread_id, signal)
+        _RUNNING[key] = signal
+        try:
+            yield signal
+        finally:
+            del _RUNNING[key]
+            signal.cancel()
 
     def cut_output_dir(self, state_dir: Path) -> Path:
         """Where this conversation's cut script output is kept whole. Its file tools may read

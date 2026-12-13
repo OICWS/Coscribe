@@ -1,3 +1,4 @@
+import { pictureInput } from "./slidePictures";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
 import {
@@ -74,7 +75,7 @@ export function SlidesPanel({
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
-  const ui = useSlidesUi(slides.length, at);
+  const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, refreshKey, edits.outside]));
   const { index, view, setCurrent } = ui;
   const history = useSlideHistory(threadId, path, `${refreshKey}.${edits.count}`, () => edits.changed(() => undefined), edits.setProblem);
   const arranging = useSlideArranging({ threadId, path, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
@@ -133,7 +134,7 @@ export function SlidesPanel({
                 )
               }
             >
-              <StageControls ui={ui} locked={locked} count={slides.length} zoom={shownZoom} beside={beside} busy={downloads.busy} onMenu={(kind, anchor) => setMenu({ kind, anchor })} deck={{ threadId, path, onProblem: edits.setProblem }} />
+              <StageControls ui={ui} locked={locked} count={slides.length} zoom={shownZoom} beside={beside} busy={downloads.busy} onMenu={(kind, anchor) => setMenu({ kind, anchor })} />
             </SlideStage>
             <BelowStage ui={ui} locked={locked} slides={slides} srcOf={srcOf} edits={edits} arranging={arranging} />
             {!beside && properties}
@@ -219,6 +220,7 @@ function SlideEditing({
     return (
       <div
         aria-label="Edit the slide"
+        {...pictureInput(ui.requestInsert)}
         className="absolute inset-0"
         onPointerDown={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
@@ -229,7 +231,7 @@ function SlideEditing({
   }
   return (
     <SlideEditor
-      key={ui.index}
+      key={JSON.stringify([threadId, path, ui.index, refreshKey])}
       threadId={threadId}
       path={path}
       index={ui.index}
@@ -257,7 +259,6 @@ function StageControls({
   beside,
   busy,
   onMenu,
-  deck,
 }: {
   ui: ReturnType<typeof useSlidesUi>;
   /** The deck is not coscribe's: nothing to insert, no panel of properties. */
@@ -267,12 +268,11 @@ function StageControls({
   beside: boolean;
   busy: boolean;
   onMenu: (kind: Menu["kind"], anchor: DOMRect) => void;
-  deck: { threadId: string; path: string; onProblem: (message: string | null) => void };
 }) {
   return (
     <>
       {ui.view === "slide" && !locked && (
-        <SlideInsertBar {...deck} disabled={count === 0 || ui.commenting} onInsert={ui.requestInsert} />
+        <SlideInsertBar disabled={count === 0 || ui.commenting} onInsert={ui.requestInsert} />
       )}
       <SlideToolbar
         zoom={zoom}
@@ -451,7 +451,7 @@ function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: 
 }
 
 /** Which slide, which view, and what is shown around it; the keys that change them. */
-function useSlidesUi(count: number, at?: FilePlace) {
+function useSlidesUi(count: number, at: FilePlace | undefined, revision: string) {
   const [current, setPage] = useState(0);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
@@ -464,19 +464,23 @@ function useSlidesUi(count: number, at?: FilePlace) {
   // The slide where editing started and the click that started it, to select what was clicked.
   const [editing, setEditing] = useState<{ index: number; point: { x: number; y: number } | null } | null>(null);
   // An insert asked for from the toolbar, for the editor to add once the slide is read.
-  const [insert, setInsert] = useState<{ what: Insert } | null>(null);
+  const [insert, setInsert] = useState<{ what: Insert | File; revision: string; index: number } | null>(null);
+  const stopEditing = () => {
+    setInsert(null);
+    setEditing(null);
+  };
   const [commentAt, setCommentAt] = useState<CommentStart | null>(null);
   const [selection, setSelection] = useState<EditorSelection | null>(null);
   const index = Math.min(current, Math.max(count - 1, 0));
   const setCurrent = (next: number) => {
-    if (next !== index) setEditing(null);
+    if (next !== index) stopEditing();
     setPage(next);
   };
   const go = (delta: number) => setCurrent(Math.max(0, Math.min(count - 1, index + delta)));
   const showView = (next: SlidesView) => {
     setView(next);
     setZoom(null);
-    if (next !== "slide") setEditing(null);
+    if (next !== "slide") stopEditing();
   };
   const openSlide = (i: number) => {
     setCurrent(i);
@@ -502,21 +506,21 @@ function useSlidesUi(count: number, at?: FilePlace) {
   };
   const toggleCommenting = () => {
     setCommenting((on) => !on);
-    setEditing(null);
+    stopEditing();
     showView("slide");
   };
   return {
-    insert,
-    requestInsert: (what: Insert) => {
-      if (!editing) setEditing({ index, point: null });
-      setInsert({ what });
+    insert: insert?.revision === revision && insert.index === index ? insert : null,
+    requestInsert: (what: Insert | File) => {
+      if (editing?.index !== index) setEditing({ index, point: null });
+      setInsert({ what, index, revision });
     },
     clearInsert: () => setInsert(null),
     commentAt,
     setCommentAt,
     editing,
     startEditing: (point: { x: number; y: number }) => setEditing({ index, point }),
-    stopEditing: () => setEditing(null),
+    stopEditing,
     commenting,
     toggleCommenting,
     showResolved,

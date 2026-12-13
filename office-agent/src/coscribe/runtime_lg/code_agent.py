@@ -41,7 +41,7 @@ from ..tools import (
     register_subagent_run,
     take_stop_requester,
 )
-from .subagents import SubAgentHost, subagent_outcome
+from .subagents import SubAgentHost, subagent_outcome, wait_for_delegate
 
 logger = logging.getLogger(__name__)
 
@@ -332,7 +332,9 @@ def _report(record: SubAgentTask) -> str:
 def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callable[..., Any]:
     store = SubAgentTaskStore(host.state_dir)
 
-    async def run_code_task(description: str, task: str, continue_task: str = "") -> str:
+    async def run_code_task(
+        description: str, task: str, continue_task: str = ""
+    ) -> str | dict[str, Any]:
         """Hand a programming task to the code module -- a coding agent
         that reads and edits the text files in this conversation's folder --
         and wait for its report. Where the command sandbox is set up and
@@ -393,22 +395,8 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
         runner = asyncio.create_task(run.drive(), context=contextvars.Context())
         register_subagent_run(record.task_id, runner, lambda: list(run.entries))
         store.save(record)
-        try:
-            # The panel's badge and list learn of it now, not at the first update.
-            await host.changed(record)
-            await asyncio.shield(runner)
-        except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if current is None or not current.cancelling():
-                return _report(record)
-            # The parent's turn is ending: a Stop stops this run too (the
-            # session cancels it); a dropped connection leaves it running as
-            # a background run whose report waits in the panel.
-            if not runner.done() and not runner.cancelling():
-                record.background = True
-                store.save(record)
-            raise
-        return _report(record)
+        detached = await wait_for_delegate(host, store, record, runner)
+        return detached or _report(record)
 
     return tool_metadata(
         run_code_task, name="DelegateToCode", risk_category="READ", category="subagents"
