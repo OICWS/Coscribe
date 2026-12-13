@@ -7,7 +7,7 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
 
 ## Roles
 
-- **Maintainer**: decides anything labelled `needs-collins`, merges frontend PRs, and is the only
+- **Maintainer**: decides anything labelled `needs-maintainer`, merges frontend PRs, and is the only
   one who raises the limits of decision 0009 and adds `loosening-approved`.
 - **Planner**: keeps the Plan issue in order, triages new issues, accepts results, merges accepted
   backend PRs. Does not write the fix for a PR that fails acceptance.
@@ -20,7 +20,9 @@ Today: the maintainer is Collins; the planner is the coordinator session (Claude
 **Codex** (label `codex`: the main executor since 2026-12-13, backend and frontend work alike, and
 the architecture work under #1381 and #1384; one Codex session may split it among its own
 sub-agents) and **Duet** (a Claude Code session, label `duet`: finishes the PRs it has open and
-takes the tasks the planner hands it). Since Codex writes most of the code, the planner's reading
+takes the tasks the planner hands it). Work that needs a real model API key or a browser (a
+live-model check, an end-to-end run, screenshots) goes to the planner's own threads, not to Duet,
+which cannot run those parts. Since Codex writes most of the code, the planner's reading
 of the diff (rule 3 below) is the review by the other model family. Change this line, not the
 rules, when it changes.
 
@@ -84,7 +86,7 @@ A plan is a hypothesis; code is the evidence. When the work shows the plan is wr
 - **Overlap or conflict with another issue or PR**: say so in both, link them, and let the planner
   decide which goes first.
 - **An architecture choice** a later session would otherwise reopen: a decision record in the PR
-  that makes it. A choice between options for the maintainer: `needs-collins` on the issue.
+  that makes it. A choice between options for the maintainer: `needs-maintainer` on the issue.
 
 ## Comments
 
@@ -96,7 +98,7 @@ session must act on also changes a field they will see: a status, a label, a blo
 
 ## Decisions
 
-1. A disagreement goes in the issue or PR with the `needs-collins` label; the maintainer decides.
+1. A disagreement goes in the issue or PR with the `needs-maintainer` label; the maintainer decides.
 2. **Every decision the maintainer makes is recorded** in the body of the related issue or PR,
    whether they took the AI's recommendation or chose something else. It starts `**Decision:**`
    and states the question, the options offered, what was chosen and by whom, and why in a short
