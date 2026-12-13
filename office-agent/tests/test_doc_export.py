@@ -110,6 +110,18 @@ def test_plus_bullets_and_paren_numbers_stay_lists() -> None:
     assert styles["first"] == styles["second"] == "List Number"
 
 
+def test_a_table_without_outer_pipes_stays_a_table() -> None:
+    source = "---\ncoscribe: doc\n---\n\nName | Value\n--- | ---\nA | B\nC | D\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    (table,) = document.tables
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["Name", "Value"],
+        ["A", "B"],
+        ["C", "D"],
+    ]
+
+
 def test_a_chart_without_data_keeps_its_title_over_the_table() -> None:
     source = "---\ncoscribe: doc\n---\n\n```chart\nbar Empty\n| q |\n| --- |\n```\n"
     document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))

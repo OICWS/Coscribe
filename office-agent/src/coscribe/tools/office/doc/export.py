@@ -17,6 +17,16 @@ _PAREN_NUMBER = re.compile(r"^(\s*\d+)\)(?=\s)", re.MULTILINE)
 _TASK = re.compile(r"^(\s*(?:[-*+]|\d+[.)]))\s+\[([ xX])\]\s+", re.MULTILINE)
 
 
+def _piped(line: str) -> str:
+    # Word's subset reads a table row only between outer pipes, which Markdown lets a row leave out.
+    row = line.strip()
+    if not row.startswith("|"):
+        row = "| " + row
+    if not row.endswith("|") or row.endswith("\\|"):
+        row += " |"
+    return row
+
+
 def _callout(text: str) -> str:
     head, *rest = text.splitlines()
     alert = _ALERT.match(head.strip())
@@ -48,6 +58,8 @@ def _block(block: Block) -> str | None:
         return "\n".join(re.sub(r"^\s{0,3}>\s?", "", line) for line in text.splitlines())
     if block.kind in ("html", "other"):
         return None
+    if block.kind == "table":
+        text = "\n".join(_piped(line) for line in text.splitlines() if line.strip())
     if block.kind == "list":
         text = _PAREN_NUMBER.sub(r"\1.", _PLUS_BULLET.sub(r"\1-", text))
     text = _PICTURE.sub(lambda m: f"[Picture: {m[1]}]" if m[1] else "[Picture]", text)
