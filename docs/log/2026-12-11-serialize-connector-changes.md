@@ -16,23 +16,11 @@ also finish while a reconnect was still opening a session and leave its tools li
 
 ## How it was checked
 
-With the new tests and the Python sources from main at `4460187c`, the parallel
-case passed and the five race regressions failed.
-
-```text
-$ python -m pytest -q tests/test_connector_serialization.py --tb=line
-=========================== short test summary info ============================
-FAILED tests/test_connector_serialization.py::test_retry_during_automatic_reconnect
-FAILED tests/test_connector_serialization.py::test_remove_during_reconnect_and_queued_retry
-FAILED tests/test_connector_serialization.py::test_stale_callbacks_before_and_during_retry_are_superseded
-FAILED tests/test_connector_serialization.py::test_late_failure_from_replaced_connection_is_ignored
-FAILED tests/test_connector_serialization.py::test_stale_task_skips_retry_that_finished_before_it_ran
-5 failed, 1 passed in 2.98s
-```
-
-On the branch, `python -m pytest -q tests/test_connector_serialization.py tests/web/test_connectors.py`
-passed all 52 tests. `TZ=UTC bash scripts/check.sh --fast` passed. Two frontend date
-assertions expect November 18 for a timestamp that falls on November 17 in Denver.
+The six race tests in `tests/web/test_connectors.py` use the real connector
+routes and a fake MCP service. On main at `fa4dd73c`, five failed and the
+parallel connection test passed. All six passed on the branch in five
+consecutive runs. The connector, OpenAPI and document freshness tests passed
+together (57 tests).
 
 ## Not verified
 
