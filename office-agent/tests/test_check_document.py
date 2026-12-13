@@ -468,8 +468,10 @@ def test_the_full_page_doc_fills_exactly_one_page_in_libreoffice(tmp_path: Path)
         ("- Item:\n\n  ```\n  line one\n  line two\n  ```", "code blocks"),
         ("To: Dana  \nFrom: Lee", "line breaks inside a paragraph"),
         ("To: Dana\\\nFrom: Lee", "line breaks inside a paragraph"),
-        ("- One\n  - Two\n    - Three", "lists nested more than two deep"),
-        ("1. One\n   - Two\n     1. Three", "lists nested more than two deep"),
+        ("- One\n  - Two\n    - Three", "lists or quotes nested more than two deep"),
+        ("1. One\n   - Two\n     1. Three", "lists or quotes nested more than two deep"),
+        ("> One\n>> Two\n>>> Three", "lists or quotes nested more than two deep"),
+        ("- One\n\n  > Two\n  >\n  > - Three", "lists or quotes nested more than two deep"),
     ],
 )
 def test_a_doc_the_export_lays_out_differently_is_not_counted(
@@ -485,14 +487,12 @@ def test_a_doc_the_export_lays_out_differently_is_not_counted(
     assert report["not_checked"]["layout"].startswith(f"the Doc has {lost}, ")
 
 
-def test_a_list_nested_two_deep_is_still_counted() -> None:
-    # Its PDF column, two indents in, is still wider than Word's by more than the font is.
-    assert (
-        _check_document._lost_in_export(
-            "---\ncoscribe: doc\n---\n\n- One\n  - Two\n- Three\n  1. Four\n"
-        )
-        == ""
-    )
+@pytest.mark.parametrize(
+    "nested", ["- One\n  - Two\n- Three\n  1. Four", "> One\n>> Two", "- One\n\n  > Two"]
+)
+def test_lists_and_quotes_nested_two_deep_are_still_counted(nested: str) -> None:
+    # Their PDF column, two indents in, is still wider than Word's by more than the font is.
+    assert _check_document._lost_in_export(f"---\ncoscribe: doc\n---\n\n{nested}\n") == ""
 
 
 @pytest.mark.parametrize(

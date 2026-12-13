@@ -18,9 +18,9 @@ export of the same Doc, and nothing could count a Doc's pages, so "one page" was
   says so: the export writes a picture as a one-line note, runs a code block's lines and a
   paragraph's broken lines together, and drops HTML and link definitions. Nor is a Doc whose Word
   file holds fewer headings, list items or table rows than the editor shows (a heading underlined
-  with `===`, a `####` heading), nor one with a list nested more than two deep: the export writes
-  every item at the first level, and a third indent in the PDF would narrow its column below
-  Word's. Other Markdown is still refused.
+  with `===`, a `####` heading), nor one with lists or quotes nested more than two deep: the export
+  writes a nested item or quote at the first level, and a third indent in the PDF would narrow its
+  column below Word's. Other Markdown is still refused.
 - `tools/office/doc/export.py`: a Doc's list written with `+` bullets or `1)` numbers stays a list
   in its Word export, and so does a table or a chart's data written without outer pipes; the Word
   subset read only `-`, `*`, `1.` and piped rows, so these came out as one paragraph (a chart as
