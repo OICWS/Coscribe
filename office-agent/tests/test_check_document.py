@@ -444,6 +444,8 @@ def test_the_one_page_memo_doc_is_one_page_in_libreoffice(tmp_path: Path) -> Non
         ("```\nline one\nline two\n```", "code blocks"),
         ("<div>raw</div>", "HTML"),
         ("[site]: https://example.com/site", "lines the export leaves out"),
+        ("> Quoted:\n>\n> ```\n> line one\n> line two\n> ```", "code blocks"),
+        ("- Item:\n\n  ```\n  line one\n  line two\n  ```", "code blocks"),
         ("To: Dana  \nFrom: Lee", "line breaks inside a paragraph"),
         ("To: Dana\\\nFrom: Lee", "line breaks inside a paragraph"),
     ],

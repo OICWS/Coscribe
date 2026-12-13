@@ -5,7 +5,6 @@ check that could not run is listed with its reason, never counted as passed."""
 
 from __future__ import annotations
 
-import re
 import shutil
 import tempfile
 import zipfile
@@ -29,18 +28,19 @@ _BOOKS = {".xlsx", ".xlsm"}
 _PACKAGES = {".docx", ".docm"} | _BOOKS | _DECKS
 # A deck checked slide by slide can name many problems; past this the rest are counted.
 _LISTED = 40
-# What the Word export does not lay out as the PDF does: a picture becomes a one-line note, a code
-# block's lines run together into one paragraph, and HTML and link definitions are dropped. Its
-# count would be too low.
-_PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-# Two spaces or a backslash before a line that goes on: the editor breaks the line there, the
-# Word export joins the lines into one.
-_HARD_BREAK = re.compile(r"(?: {2,}|\\)\n(?=[ \t]*\S)")
-_NOT_LAID_OUT_ALIKE = {
-    "code": "code blocks",
-    "html": "HTML",
-    "other": "lines the export leaves out, such as link definitions",
+# What the Word export does not lay out as the PDF does, at any depth (a code block inside a quote
+# or a list too): a picture becomes a one-line note, a code block's lines and a paragraph's broken
+# lines run together into one paragraph, and HTML and link definitions are dropped. Its count would
+# be too low.
+_LOST_TOKENS = {
+    "image": "pictures",
+    "fence": "code blocks",
+    "code_block": "code blocks",
+    "html_block": "HTML",
+    "html_inline": "HTML",
+    "hardbreak": "line breaks inside a paragraph",
 }
+_LOST_BLOCKS = {"other": "lines the export leaves out, such as link definitions"}
 
 
 class _Checker:
@@ -107,11 +107,21 @@ class _Checker:
 
 
 def _lost_in_export(source: str) -> str:
+    from markdown_it import MarkdownIt
+
+    lost: dict[str, None] = {}
+    tokens = MarkdownIt("commonmark").enable("table").parse(source)
+    for token in tokens:
+        # A chart at the top level is drawn by the export as a native chart, not run together.
+        info = token.info.strip().split(" ")[0].lower()
+        chart = token.type == "fence" and token.level == 0 and info == "chart"
+        for found in [token, *(token.children or [])]:
+            if found.type in _LOST_TOKENS and not chart:
+                lost[_LOST_TOKENS[found.type]] = None
     kinds = {block.kind for block in read_doc(source).blocks}
-    lost = ["pictures"] if _PICTURE.search(source) else []
-    lost += [name for kind, name in _NOT_LAID_OUT_ALIKE.items() if kind in kinds]
-    lost += ["line breaks inside a paragraph"] if _HARD_BREAK.search(source) else []
-    return " and ".join(lost)
+    lost.update((name, None) for kind, name in _LOST_BLOCKS.items() if kind in kinds)
+    *rest, last = [*lost] or [""]
+    return f"{', '.join(rest)} and {last}" if rest else last
 
 
 def _doc_source(file_path: Path) -> str | None:
