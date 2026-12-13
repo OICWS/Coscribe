@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from ..picture_measure import measured
+from ..picture_reference import TextLine
 
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 _SVG = "{http://www.w3.org/2000/svg}"
@@ -27,36 +27,9 @@ _TARGET = 0.9
 _TRANSLATE = re.compile(r"translate\(\s*([-\d.eE]+)(?:[\s,]+([-\d.eE]+))?\s*\)")
 
 
-@dataclass(frozen=True)
-class TextLine:
-    """A line of text in the picture, in the page's coordinates: its ink's box, and how many
-    separate marks it is made of (one mark is a symbol or a stray, not a line of text)."""
-
-    x: float
-    y: float
-    width: float
-    height: float
-    marks: int
-
-    @property
-    def font_size(self) -> float:
-        # Chinese ink fills about 0.85 of the em, as MeasurePicture reckons it.
-        return self.height / 0.85
-
-
 def text_lines(path: Path, page_width: float, page_height: float) -> list[TextLine]:
     """The picture's lines of text, placed as MeasurePicture places them."""
-    found = measured(path, page_width, page_height)
-    place = found.place
-    return [
-        TextLine(
-            *place.point(m.left, m.top),
-            place.length(m.right - m.left),
-            place.length(m.bottom - m.top),
-            parts,
-        )
-        for m, _colour, parts in found.texts
-    ]
+    return list(measured(path, page_width, page_height).lines)
 
 
 def smaller_than_picture(

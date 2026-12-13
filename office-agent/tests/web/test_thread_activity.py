@@ -397,7 +397,8 @@ def test_the_slides_routes_show_a_deck_coscribe_did_not_build_read_only_lg(
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     prs = Presentation()
-    prs.slides.add_slide(prs.slide_layouts[6])
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, 800000, 400000).text = "Before"
     prs.save(str(workspace / "theirs.pptx"))
 
     def office(source: Path, target: Path, to_format: str, timeout: float) -> str | None:
@@ -418,6 +419,20 @@ def test_the_slides_routes_show_a_deck_coscribe_did_not_build_read_only_lg(
         deck = client.get(url, params={"path": "theirs.pptx"})
         svg = client.get(f"{url}/0/svg", params={"path": "theirs.pptx"})
         edit = client.get(f"{url}/0/parts", params={"path": "theirs.pptx"})
+
+        native = deck.json()["native"]
+        change = {
+            "path": "theirs.pptx",
+            "slide_id": native["slides"][0]["id"],
+            "target": native["slides"][0]["objects"][0]["id"],
+            "action": "text",
+            "value": "After",
+            "version": native["version"],
+        }
+        assert client.post(f"{url}/native", data=change).status_code == 200
+        assert client.post(f"{url}/native", data=change).status_code == 409
+        saved = Presentation(str(workspace / "theirs.pptx"))
+        assert saved.slides[0].shapes[0].text == "After"
 
     # Without an office program the panel keeps saying it was not built by coscribe.
     assert without_program.status_code == 409 and without_program.json()["built"] is False
@@ -442,6 +457,11 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         url = "/api/threads/t_edit/slides/0"
         parts = client.get(f"{url}/parts", params={"path": "q3.pptx"}).json()
         body = {"path": "q3.pptx", "source": parts["source"], "version": parts["version"]}
+        missing = '<img src="missing.png" style="left:1px;top:1px;width:80px;height:60px"/>'
+        broken = parts["source"].replace("</section>", missing + "</section>")
+        unsafe = client.put(f"{url}/source", json={**body, "source": broken})
+        assert unsafe.status_code == 400
+        assert "Change not saved" in unsafe.json()["error"] and "missing.png" not in unsafe.text
         saved = client.put(f"{url}/source", json=body)
         stale = client.put(f"{url}/source", json=body)
         fresh = {**body, "version": saved.json()["version"]}
