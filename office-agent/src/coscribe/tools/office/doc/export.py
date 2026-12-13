@@ -38,7 +38,7 @@ def _callout(text: str) -> str:
 def _chart(text: str) -> str:
     lines = [line for line in text.splitlines() if line.strip() and not _FENCE.match(line)]
     kind, _, title = (lines[0].strip() if lines else "").partition(" ")
-    table = "\n".join(lines[1:])
+    table = "\n".join(_piped(line) for line in lines[1:])
     title = title.strip() or kind.capitalize() + " chart"
     # The writer turns the table that follows the marker into the chart's data.
     return f"§chart:{kind}:{title.replace('§', '')}§\n\n{table}" if table else f"**{title}**"

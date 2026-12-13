@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 
+import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
@@ -120,6 +121,20 @@ def test_a_table_without_outer_pipes_stays_a_table() -> None:
         ["A", "B"],
         ["C", "D"],
     ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    ["q | n\n--- | ---\nQ1 | 3\nQ2 | 5", "q | n\nQ1 | 3\nQ2 | 5"],
+    ids=["with a separator", "without one"],
+)
+def test_a_chart_without_outer_pipes_is_still_a_chart(rows: str) -> None:
+    source = f"---\ncoscribe: doc\n---\n\n```chart\nbar Sales\n{rows}\n```\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    parts = {str(part.partname) for part in document.part.package.iter_parts()}
+    assert "/word/charts/chart1.xml" in parts
+    assert not document.tables
 
 
 def test_a_chart_without_data_keeps_its_title_over_the_table() -> None:

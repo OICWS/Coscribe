@@ -19,8 +19,9 @@ export of the same Doc, and nothing could count a Doc's pages, so "one page" was
   file holds fewer headings, list items or table rows than the editor shows (a heading underlined
   with `===`, a `####` heading). Other Markdown is still refused.
 - `tools/office/doc/export.py`: a Doc's list written with `+` bullets or `1)` numbers stays a list
-  in its Word export, and so does a table written without outer pipes; the Word subset read only
-  `-`, `*`, `1.` and piped rows, so these came out as one paragraph.
+  in its Word export, and so does a table or a chart's data written without outer pipes; the Word
+  subset read only `-`, `*`, `1.` and piped rows, so these came out as one paragraph (a chart as
+  its title over a paragraph).
 - `builtin_skills/doc/SKILL.md`: a page count is measured with CheckDocument before the model
   says a Doc fits a page, and said to be unchecked when it could not be.
 - Tests: `tests/test_check_document.py` (the memo Doc laid out as its export, its pages counted;
