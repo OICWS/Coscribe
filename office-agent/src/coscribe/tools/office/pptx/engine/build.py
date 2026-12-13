@@ -25,6 +25,7 @@ from .compiler import PageReport, compile_pages
 from .design_check import PICTURE, library_system, off_system, unplaced_logo
 from .history import record_state
 from .picture_sizes import smaller_than_picture
+from .section_format import UnsafeRebuild
 from .sections import check_sections, compile_sections
 from .svg_to_section import convert_page
 
@@ -143,13 +144,16 @@ def build_deck(
     replace_changes: bool = False,
     template: Path | None = None,
     recorded_as: str | None = "coscribe",
+    panel_assets: Path | None = None,
 ) -> BuildReport:
     """Compile every page in `pages_dir` into `out`, check it and record the build.
 
     `sources` are the files the deck's content comes from (for the number check); without any,
     that check is skipped. Raises `DeckChangedError` when `out` exists and is not exactly what
     these pages last built, unless `replace_changes`. The pages are recorded for undo as made
-    by `recorded_as` ("coscribe", "you"); None records nothing (an undo itself)."""
+    by `recorded_as` ("coscribe", "you"); None records nothing (an undo itself).
+    A panel candidate reads assets from `panel_assets`, its live folder. Such a build
+    must pass compiler and schema checks before it can be published."""
     files, sections = _sources(pages_dir, template)
     manifest_path = pages_dir / MANIFEST
     if out.exists():
@@ -159,15 +163,18 @@ def build_deck(
         _refuse_if_changed(out, previous)
 
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
+    assets = panel_assets or pages_dir
     if sections:
-        compiled = compile_sections(texts, out, resource_root=resource_root, sections_dir=pages_dir)
+        compiled = compile_sections(texts, out, resource_root=resource_root, sections_dir=assets)
     else:
         compiled = compile_pages(
-            texts, out, resource_root=resource_root, svg_dir=pages_dir, template=template
+            texts, out, resource_root=resource_root, svg_dir=assets, template=template
         )
     report = BuildReport(out, compiled.pages)
     source_texts, report.warnings = _source_texts(sources)
     (check_sections if sections else check_deck)(compiled, source_texts if sources else None)
+    if panel_assets is not None and any(page.unsafe_to_publish for page in compiled.pages):
+        raise UnsafeRebuild("unsafe rebuild")
     if not sections:
         small = smaller_than_picture(sources, texts)
         for page in report.pages:
@@ -193,6 +200,7 @@ def build_deck(
     manifest = {
         "deck": str(out.resolve()),
         "failing_builds": failing,
+        **({"template": True} if template is not None else {}),
         "pages": [
             {"page": name, "source": source, "slide": slide}
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})

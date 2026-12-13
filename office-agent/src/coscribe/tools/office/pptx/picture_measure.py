@@ -16,6 +16,7 @@ grouped into lines of text by height and spacing.
 
 from __future__ import annotations
 
+import io
 import math
 import re
 from collections.abc import Iterable
@@ -28,6 +29,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from .picture_align import centred_note
 from .picture_alike import alike
 from .picture_dashes import dashed_boxes
+from .picture_reference import Placement, Reference, TextLine, reference
 from .picture_strokes import stroke_width
 
 # A picture is measured at no more than this on its long side: enough for a 2 px border.
@@ -72,21 +74,6 @@ class _Area:
 
 
 @dataclass
-class Placement:
-    """Where the picture lands on the page: proportions kept, centred."""
-
-    scale: float
-    x: float
-    y: float
-
-    def point(self, x: float, y: float) -> tuple[int, int]:
-        return round(self.x + x * self.scale), round(self.y + y * self.scale)
-
-    def length(self, value: float) -> float:
-        return value * self.scale
-
-
-@dataclass
 class Measured:
     """Everything MeasurePicture lists, in working pixels with where they land on the page."""
 
@@ -106,7 +93,10 @@ class Measured:
 
 def measure_picture(path: Path, page_width: float = 1280, page_height: float = 720) -> str:
     """The picture's boxes, ellipses, lines and text lines, in the page's coordinates."""
-    found = measured(path, page_width, page_height)
+    return measured(path, page_width, page_height).report
+
+
+def _report(found: Measured, page_width: float, page_height: float) -> str:
     place, (width, height), (work_w, work_h) = found.place, found.picture_size, found.work_size
     boxes, ellipses, diamonds, lines = found.boxes, found.ellipses, found.diamonds, found.lines
     dashed, strokes, icons, texts = found.dashed, found.strokes, found.icons, found.texts
@@ -156,8 +146,12 @@ def measure_picture(path: Path, page_width: float = 1280, page_height: float = 7
     return "\n".join(out)
 
 
-def measured(path: Path, page_width: float, page_height: float) -> Measured:
-    with Image.open(path) as opened:
+def measured(path: Path, page_width: float, page_height: float) -> Reference:
+    return reference(path, page_width, page_height, _measure)
+
+
+def _measure(source: Path | io.BytesIO, page_width: float, page_height: float) -> Reference:
+    with Image.open(source) as opened:
         picture = _flatten(opened)
     width, height = picture.size
     shrink = min(1.0, _WORK_SIDE / max(width, height))
@@ -190,11 +184,11 @@ def measured(path: Path, page_width: float, page_height: float) -> Measured:
         corner = max((b[4] for b in same), default=0.0)
         boxes = [b for b in boxes if not any(b is c for c in same)]
         dashed.append((box, fill, colour, thickness, corner))
-    strokes = [s for s in strokes if not any(_outlines(s[0], a) for a in shapes)]
+    strokes = [s for s in strokes if not any(_same_box(s[0], a, tolerance=8) for a in shapes)]
     icons, texts = _icons(texts, shapes)
     boxes, ellipses = alike(boxes), alike(ellipses)
 
-    return Measured(
+    result = Measured(
         (width, height),
         (work_w, work_h),
         place,
@@ -208,6 +202,16 @@ def measured(path: Path, page_width: float, page_height: float) -> Measured:
         icons,
         texts,
     )
+    positions = tuple(
+        TextLine(
+            *place.point(m.left, m.top),
+            place.length(m.right - m.left),
+            place.length(m.bottom - m.top),
+            parts,
+        )
+        for m, _colour, parts in texts
+    )
+    return Reference(_report(result, page_width, page_height), positions)
 
 
 def _flatten(picture: Image.Image) -> Image.Image:
@@ -745,14 +749,10 @@ def _in_column(mark: Mark, marks: list[Mark]) -> bool:
     return False
 
 
-def _same_box(mark: Mark, area: _Area) -> bool:
-    edges = (
-        (mark.left, area.left),
-        (mark.top, area.top),
-        (mark.right, area.right),
-        (mark.bottom, area.bottom),
-    )
-    return all(abs(a - b) <= 4 for a, b in edges)
+def _same_box(mark: Mark, area: _Area, tolerance: int = 4) -> bool:
+    horizontal = max(abs(mark.left - area.left), abs(mark.right - area.right))
+    vertical = max(abs(mark.top - area.top), abs(mark.bottom - area.bottom))
+    return max(horizontal, vertical) <= tolerance
 
 
 def _icon_line(place: Placement, mark: Mark, colour: Colour) -> str:
@@ -784,13 +784,3 @@ def _stroke_line(
         f"{place.length(mark.bottom - mark.top):.0f} {_hex(colour)} {place.length(thickness):.1f}"
     )
     return f"{text} {widens}" if widens else text
-
-
-def _outlines(mark: Mark, area: _Area) -> bool:
-    """The mark runs round the area's edge: it is that shape's border, listed with it."""
-    return (
-        abs(mark.left - area.left) <= 8
-        and abs(mark.right - area.right) <= 8
-        and abs(mark.top - area.top) <= 8
-        and abs(mark.bottom - area.bottom) <= 8
-    )
