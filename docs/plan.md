@@ -9,6 +9,8 @@ lines.
 
 Last reviewed: 2026-12-10.
 
+Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 
@@ -36,9 +38,8 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
-Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
-ordinary subagent retry coverage. The Code command failure limit shipped
-(`docs/log/2026-12-02-code-command-failure-recovery.md`).
+Delegation recovery (#1196) still needs short Office task routing and retry coverage for
+ordinary sub-agents.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -128,6 +129,16 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
+  two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
+  Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,
+  `ScheduleFields`, `ConnectorTriggerFields`, `WebhookTriggerFields`, `ItemInputs`, about 1,900
+  lines) and `lib/workflowLabels.ts` with `lib/workflowEdit.ts` (550). Three of those pages and
+  `workflowEdit.ts` have entries in `quality/baseline.json` keyed by their path, and
+  `scripts/loosened.py` reads a moved key as a new one, so such a move needs the maintainer's
+  `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
+  number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
+  frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
 - **Revision checks beyond the Doc editor and text tools** (#1264). The pptx, xlsx and docx
   write tools still save over a file another conversation changed. Their toolkit methods all run
   under `locked_by_path`, but that decorator cannot tell a reader from a writer; the tool tables
@@ -136,9 +147,6 @@ Verify that a live model declares the required write tool when it delegates a fi
   conversation's own scripts (RunPython with openpyxl or python-pptx) change these files all the
   time, and each would then cost a refused edit and a re-read, so a script's own writes have to
   refresh the hashes first. Also the future MCP write tools (#1261).
-- **The mutation run never picks `tests/test_doc_files.py`**: it is in `scripts/ci_scope.py`'s
-  ALWAYS list (it reads no tree), so a change to `tools/office/doc/history.py` finds only tests
-  that never call it and the run stops with "could not find any test case" (#1267).
 
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
@@ -258,6 +266,8 @@ Verify that a live model declares the required write tool when it delegates a fi
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
     `EditSlideText`/`EditShape` have no echo or batch form yet.
+  - PowerPoint performance (#1359). Compare real Office layout and end-to-end timing for template edits,
+    style references and redraws after removing duplicate work (`docs/log/2026-12-11-pptx-render-reuse.md`).
   - PPT quality round (`docs/log/2026-12-07-pptx-quality-round.md`): 15 PPT dev tasks on main
     have a mean of 0.52; 069 went from 0.11 to 0.55 (red band) and 045 from 0.63 to 0.87 (`AddVideo` phone frame).
     Own tasks have an `unchanged` check (pptx 11, docx 03/07/11) for `--check-only` re-scoring.
@@ -292,9 +302,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   - Videos on a slide: `AddVideo` embeds the file as given and chains playback; on dev task
     045 `frame="phone"` now draws the phone frames (0.63 to 0.87), and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
-  - Eval runs use DeepSeek's own API only: the OpenCode Go path is removed, since that subscription
-    needs the product's own `x-opencode-session` header, which we don't imitate
-    (`docs/log/2026-12-11-evals-no-opencode-go.md`).
+  - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
+    same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
   - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
@@ -337,7 +346,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   the detailed view labels `browser_*` calls, `BuildPresentation`, `PreviewSlides`,
   `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `CopyFile` and `MoveFile` by
   their raw names (`frontend/src/lib/transcriptGrouping.ts` has no entry for them); the task
-  page's words in `lib/plainSteps.ts` could be reused. The homepage demo words them itself
+  page's words in `components/workflow/plainSteps.ts` could be reused. The homepage demo words them itself
   (`site/demo/demo.js`, `WORDS`) until then.
 - **Seen in the real runs behind the promo demo** (`docs/log/2026-11-24-promo-page-refresh.md`,
   desktop app on Windows): two dollar amounts in a reply are drawn as maths (`$13,375,000 revenue,
@@ -436,6 +445,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   office formats' layers contract still ignores 3 imports (the pptx engine); golden files next for
   pptx templates and SmartArt edits, audio and CJK text, then `pdf` and `RecalculateSpreadsheet`; the layout
   of the Word open tasks 09 and 10.
+- **Slides panel** ([edit fidelity](log/2026-12-11-slide-edit-fidelity.md))
+  #1359 covers faithful template and mixed canvas editing, retention of versioned assets and
+  recovery after a process interruption. Verify these paths in Windows PowerPoint.
 - **PowerPoint, only when a real case asks:** checking names (people, companies) against the
   sources, not only numbers; lifting a slide back to SVG; a group's own rotate and scale.
 - **Python lock** (`docs/log/2026-11-09-python-lock.md`): check the first weekly Dependabot

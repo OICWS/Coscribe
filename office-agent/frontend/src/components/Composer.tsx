@@ -121,7 +121,7 @@ interface ComposerProps {
   card?: ReactNode;
   /** A message sent while a reply is being worked on, attachments included: a note the model
    * reads before its next step, instead of a message waiting for the reply. */
-  onSteer: (note: SteerDraft) => void;
+  onSteer: (note: SteerDraft) => void | false;
   onStop: () => void;
   stopping?: boolean;
   onLocalError: (message: string) => void;
@@ -198,6 +198,7 @@ export function Composer({
 }: ComposerProps) {
   const threadId = useContext(ThreadIdContext);
   const [value, setValue] = useState("");
+  const [sendFailed, setSendFailed] = useState(false);
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [pendingPastes, setPendingPastes] = useState<PendingPaste[]>([]);
@@ -334,11 +335,11 @@ export function Composer({
     // While a reply is being worked on, a message goes to it as a note, attachments and all (or
     // answers the card it waits on), rather than queuing behind it; "/stop" still stops it.
     if (heldDuringReply(text)) return;
-    if (turnInFlight && text.trim().toLowerCase() !== "/stop") {
-      onSteer({ ...message, displayText: message.displayText.trim(), outgoingText: message.outgoingText.trim() });
-    } else {
-      if (onSend({ ...message, isInstant: INSTANT_COMMANDS.has(commandWord ?? "") }) === false) return;
-    }
+    const sent = turnInFlight && text.trim().toLowerCase() !== "/stop"
+      ? onSteer({ ...message, displayText: message.displayText.trim(), outgoingText: message.outgoingText.trim() })
+      : onSend({ ...message, isInstant: INSTANT_COMMANDS.has(commandWord ?? "") });
+    setSendFailed(sent === false);
+    if (sent === false) return;
     setValue("");
     setPendingImages([]);
     setPendingFiles([]);
@@ -486,6 +487,11 @@ export function Composer({
       className="@container mx-auto w-full max-w-[880px] px-4 pb-4"
     >
       <div data-tour="composer"
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget || !textareaRef.current) return;
+          e.preventDefault(); textareaRef.current.focus();
+          textareaRef.current.setSelectionRange(textareaRef.current.value.length, textareaRef.current.value.length);
+        }}
         className={`relative rounded-2xl p-3 shadow-sm transition-colors ${
           turnInFlight
             ? // Running-turn indicator: a rose->sage wave sweeping around
@@ -596,6 +602,7 @@ export function Composer({
         )}
       </div>
 
+      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">Your message wasn't sent. Try again.</p>}
       <div className="flex items-center justify-between gap-2 whitespace-nowrap pt-2">
         {/* ml-1.5 puts the + under the first letter typed in the box above. */}
         <div className="ml-1.5 flex min-w-0 items-center gap-0.5">

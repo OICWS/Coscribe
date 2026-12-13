@@ -247,3 +247,31 @@ def test_text_centred_in_its_box_is_said_to_be_and_left_set_text_is_not(tmp_path
     assert all(line.endswith("centred in its box") for x, line in lines if x < 600)
     assert not any("centred" in line for x, line in lines if x > 600)
     assert len(lines) == 6
+
+
+def test_build_reuses_measurement_until_the_reference_changes(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools.office.pptx.engine.picture_sizes import text_lines
+
+    path = tmp_path / "example.png"
+    Image.new("RGB", (150, 90), "#123ABC").save(path)
+    with patch.object(Image, "open", wraps=Image.open) as opened:
+        first = measure_picture(path)
+        text_lines(path, 1280, 720)
+        assert opened.call_count == 1
+        assert measure_picture(path, 1920, 1080) != first
+        Image.new("RGB", (150, 90), "#ABC123").save(path)
+        assert measure_picture(path) != first
+
+
+def test_large_references_bypass_measurement_cache(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    path = tmp_path / "large.png"
+    Image.new("RGB", (64, 64), "#123456").save(path)
+    with path.open("ab") as stream:
+        stream.truncate(2 * 1024 * 1024 + 1)
+    with patch.object(Image, "open", wraps=Image.open) as opened:
+        assert measure_picture(path) == measure_picture(path)
+        assert opened.call_count == 2

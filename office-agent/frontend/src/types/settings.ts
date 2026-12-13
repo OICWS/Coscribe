@@ -41,6 +41,7 @@ export interface ConfigResponse {
   COSCRIBE_CODE_MODULE_ENABLED: string | null;
   COSCRIBE_PROMPT_SUGGESTIONS: string | null;
   COSCRIBE_ALLOW_BYPASS_MODE: string | null;
+  COSCRIBE_DEFAULT_PERMISSION_MODE: string | null;
   COSCRIBE_BACKGROUND_AGENTS: string | null;
   COSCRIBE_ARCHIVE_INACTIVE_DAYS: string | null;
   COSCRIBE_WEBHOOK_PORT: string | null;
