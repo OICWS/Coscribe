@@ -42,7 +42,11 @@ def _pdf(deck: Path, state_dir: Path) -> Path:
         try:
             written = convert(deck, target, "pdf", _OFFICE_TIMEOUT)
             if written is None:
-                written = convert_with_libreoffice(state_dir, deck, target, "pdf", _OFFICE_TIMEOUT)
+                from .import_preview import render_preview
+
+                written = render_preview(
+                    state_dir, deck, target, _OFFICE_TIMEOUT, convert_with_libreoffice
+                )
         except ValueError as error:
             raise NotBuiltFromPages(str(error)) from None
         if written is None or not target.is_file():
