@@ -3,21 +3,16 @@
 from __future__ import annotations
 
 import re
-import shutil
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ... import _office_com
 from ..._pptx_shapes import find_shape
 from .smartart import SMARTART_NS
 from .xmlns import A14_NS, A_NS, P14_NS, P15_NS, P159_NS, P_NS, R_NS
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
-
-OFFICE_TIMEOUT = 60.0
 
 
 # AddShape's own curated subset of python-pptx's ~180-member
@@ -289,21 +284,6 @@ def analyze_pptx_delivery(file_path: Path) -> dict[str, Any]:
         "fonts_used": sorted(fonts_used),
         "unsafe_fonts": unsafe_fonts,
     }
-
-
-def render_to_pdf(pptx_path: Path) -> Path | None:
-    """`pptx_path` as a PDF drawn by the office program installed, for the overflow check
-    below. None -- "QA skipped", not an error -- without an office program or when it fails:
-    the write has already succeeded, and this check is an extra on top of it."""
-    out_dir = Path(tempfile.mkdtemp(prefix="coscribe_pptx_qa_"))
-    pdf_path = out_dir / f"{pptx_path.stem}.pdf"
-    try:
-        if _office_com.convert(pptx_path, pdf_path, "pdf", OFFICE_TIMEOUT) is not None:
-            return pdf_path
-    except ValueError:
-        pass
-    shutil.rmtree(out_dir, ignore_errors=True)
-    return None
 
 
 def resolve_xml_qname(name: str) -> str:
