@@ -79,8 +79,8 @@ def _locked_file_message(exc: Exception) -> str | None:
     if not locked or not target:
         return None
     name = Path(str(target)).name
-    # Told only to "ask", the model retried on Wait/WaitUntil timers and talked of EXCEL.EXE and
-    # read-only attributes, then deleted Excel's lock file (#1318): say to stop and how to ask.
+    # Only the person can close the other program, so anything the model tries instead (timers,
+    # processes, attributes, the lock file) either loops or damages their file.
     return (
         f"{name} can't be changed right now: it is probably open in another program "
         "(Excel, Word, a PDF viewer) or read-only. End your turn here: tell the user in plain "
