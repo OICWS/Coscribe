@@ -6,6 +6,7 @@ type View = {
   pdf?: PDFDocumentProxy;
   task?: ReturnType<typeof getDocument>;
   error?: string;
+  hasTrackedChanges?: boolean;
 };
 
 export function useWordPreview(query: URLSearchParams, beforeReplace: () => void) {
@@ -59,7 +60,7 @@ export function useWordPreview(query: URLSearchParams, beforeReplace: () => void
         pending = undefined;
         published = received;
         prepareSwap.current();
-        setView({ url, pdf, task });
+        setView({ url, pdf, task, hasTrackedChanges: response.headers.get("X-Coscribe-Has-Tracked-Changes") === "true" });
       } catch (error) {
         if (!abort.signal.aborted && desired === started) {
           const message = error instanceof Error ? error.message : "Couldn't prepare this Word preview.";
@@ -97,5 +98,5 @@ export function useWordPreview(query: URLSearchParams, beforeReplace: () => void
     };
   }, [url, events]);
 
-  return { pdf, error: visible?.error, retry: () => retry.current() };
+  return { pdf, error: visible?.error, hasTrackedChanges: visible?.hasTrackedChanges, retry: () => retry.current() };
 }
