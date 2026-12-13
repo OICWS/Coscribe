@@ -17,9 +17,12 @@ Roles say who decides and who merges, not who may think. Any session may investi
 design, split a task or open an issue (see "Changing the plan").
 
 Today: the maintainer is Collins; the planner is the coordinator session (Claude); the executors are
-**Duet** (a Claude Code session, label `duet`: all frontend work and general work) and **Codex**
-(label `codex`: backend work; one Codex session may split it among its own sub-agents). Change this
-line, not the rules, when it changes.
+**Codex** (label `codex`: the main executor since 2026-12-13, backend and frontend work alike, and
+the architecture work under #1381 and #1384; one Codex session may split it among its own
+sub-agents) and **Duet** (a Claude Code session, label `duet`: finishes the PRs it has open and
+takes the tasks the planner hands it). Since Codex writes most of the code, the planner's reading
+of the diff (rule 3 below) is the review by the other model family. Change this line, not the
+rules, when it changes.
 
 ## Where each kind of information lives
 
