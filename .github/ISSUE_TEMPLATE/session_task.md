@@ -15,7 +15,7 @@ planner adds the owner label and moves it from Backlog to Todo. Rules: docs/work
 <!-- What was reproduced or read, on which commit: commands, files and lines, numbers. -->
 
 **Touches**
-<!-- Area (runtime / tools / server / code module / frontend / desktop / docs) and the files or
+<!-- Area (runtime / tools / server / workflows / code / secrets / frontend / desktop / docs / ci / evals) and the files or
 hot files you expect to change. Name the component card and decision records that apply. -->
 
 **Done when**
