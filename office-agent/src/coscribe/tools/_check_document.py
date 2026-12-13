@@ -43,6 +43,10 @@ _LOST_TOKENS = {
     "hardbreak": "line breaks inside a paragraph",
 }
 _LOST_BLOCKS = {"other": "lines the export leaves out, such as link definitions"}
+# The export writes every list item at the first level, while the PDF indents each level by 1.5em.
+# Two levels still leave the PDF's column wider than Word's by more than the app's font is wider
+# than Calibri (about 9%); a third would not.
+_LIST_DEPTH = 2
 # What the PDF sets apart, against what the Word file holds of it: fewer in the Word file means the
 # export ran some of them into a paragraph (a heading underlined with ===, say), so its count would
 # be too low.
@@ -121,7 +125,14 @@ class _Checker:
 
 def _lost_in_export(source: str) -> str:
     lost: dict[str, None] = {}
+    depth = 0
     for token in _tokens(source):
+        if token.type in ("bullet_list_open", "ordered_list_open"):
+            depth += 1
+            if depth > _LIST_DEPTH:
+                lost["lists nested more than two deep"] = None
+        elif token.type in ("bullet_list_close", "ordered_list_close"):
+            depth -= 1
         # A chart at the top level is drawn by the export as a native chart, not run together.
         info = token.info.strip().split(" ")[0].lower()
         chart = token.type == "fence" and token.level == 0 and info == "chart"
