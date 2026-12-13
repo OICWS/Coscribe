@@ -142,7 +142,7 @@ goes through a pull request** whose `test` check is green, squash-merged.
 Nothing is pushed to `main` directly.
 
 - Branch name `<area>/<slug>` (areas: runtime, tools, server, workflows, code,
-  secrets, frontend, desktop, docs).
+  secrets, frontend, desktop, docs, ci, evals).
 - Open a *draft* PR with your first push, titled `[area] goal`, with a
   "Touches:" line naming the hot files you expect to edit. The list of open PRs
   is the board of who is doing what.
@@ -157,6 +157,10 @@ Nothing is pushed to `main` directly.
   each living document to the code it describes, and for each one whose code changed the PR
   edits the document or adds `Docs checked: <path> (<why it still holds>)`. The `docs-checked`
   job of the PR text workflow fails otherwise (`scripts/doc_impact.py`, run it before pushing).
+- The `PR text` check fails a title that is not `[area] goal`, a branch that is not `<area>/<slug>`
+  (areas as above) and a description missing a section of the template that every PR fills in, or
+  an `## Issue` with no `Closes #N`, `Part of #N` or `none: <why>` (`scripts/pr_format.py`;
+  Dependabot is exempt).
 - A change to `office-agent/frontend/src/` (not its tests) shows screenshots under `## Screenshots`
   in the description (before and after, light and dark where colours changed), or says
   `Screenshots: none (<why>)`; the `PR text` check fails without one (`scripts/screenshots.py`).

@@ -962,7 +962,10 @@ The Coordinator can hand a self-contained task to a sub-agent
 
 - `Agent(description, prompt, instructions="", model="", tool_names="", kind="", required_write_tool="", run_in_background=False)`
   waits for the sub-agent's report; with `run_in_background=True` it returns a
-  `task_id` at once. Only the report re-enters the conversation.
+  `task_id` at once. Only the report re-enters the conversation. A message you
+  send while the Coordinator waits moves the task to the background, so the reply
+  comes now and the report arrives later as a background one does (`DelegateToCode`
+  does the same); Stop still stops it.
 - **Kinds** (`runtime_lg/subagent_kinds.py`): `kind="research"` finds things
   in files and on the web and reports each with its source, with read-only
   tools; `kind="check"` confirms the figures and statements it is given

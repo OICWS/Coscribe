@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import re
 import shutil
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from ..._file_locks import locked_by_path
 from ..._pptx_text import replace_text
 from ..._svg_slide import add_svg_slide
-from ..._thumbnail import render_thumbnail
+from ..._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf, render_thumbnail
 from ...pptx_templates import load_builtin_templates as _load_builtin_templates
 from ...pptx_templates import load_pptx_templates as _load_pptx_templates
 from ..markdown_blocks import parse_blocks
 from . import slide_builders as sb
-from . import toolkit_helpers as th
 from .qa import (
     check_overflow,
     leftover_placeholder_warnings,
@@ -31,9 +31,6 @@ from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
     pass
-
-
-
 
 
 # python-pptx's own bundled default template (used whenever WritePresentation gets
@@ -53,6 +50,46 @@ _TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$")
 
 
 class TemplateToolsMixin(ToolkitBase):
+    def _check_and_preview(self, file_path: Path) -> dict[str, object]:
+        # Office lays out the entire deck even for a single thumbnail.
+        state = Path(self._state_dir) if self._state_dir is not None else None
+        try:
+            directory = tempfile.TemporaryDirectory(
+                prefix="coscribe_pptx_qa_", ignore_cleanup_errors=True
+            )
+        except OSError:
+            return {
+                "overflow_warnings": [],
+                "qa_skipped_reason": "could not create temporary folder",
+                "preview_path": None,
+                "preview_skipped_reason": "could not create temporary folder",
+            }
+        with directory as folder:
+            pdf = Path(folder) / f"{file_path.stem}.pdf"
+            try:
+                program = lay_out_as_pdf(file_path, pdf, state)
+                reason = None if program else NO_OFFICE_PROGRAM
+            except (ValueError, SyntaxError, RuntimeError, OSError):
+                reason = "page rendering failed"
+            warnings = []
+            if reason is None:
+                try:
+                    preview, skipped = render_thumbnail(pdf, state)
+                except OSError:
+                    preview, skipped = None, "could not store preview"
+                try:
+                    warnings = check_overflow(pdf)
+                except Exception:  # A broken PDF must not turn a successful write into a retry.
+                    reason = "could not check the rendered PDF"
+            else:
+                preview, skipped = None, reason if state is not None else "no state_dir configured"
+            return {
+                "overflow_warnings": warnings,
+                "qa_skipped_reason": reason,
+                "preview_path": preview,
+                "preview_skipped_reason": skipped,
+            }
+
     @locked_by_path
     def write_pptx(
         self,
@@ -129,9 +166,7 @@ class TemplateToolsMixin(ToolkitBase):
             headings = [block for block in blocks if block.kind == "heading"]
             title = headings[0].text if headings else ""
             table_blocks = [block for block in blocks if block.kind == "table"]
-            other_blocks = [
-                block for block in blocks if block.kind not in ("heading", "table")
-            ]
+            other_blocks = [block for block in blocks if block.kind not in ("heading", "table")]
 
             if layout_id == "icon-list":
                 if table_blocks:
@@ -163,29 +198,12 @@ class TemplateToolsMixin(ToolkitBase):
                 sb.add_bullet_slide(prs, title, blocks)
         prs.save(str(file_path))
 
-        overflow_warnings: list[dict[str, object]] = []
-        qa_skipped_reason: str | None = None
-        pdf_path = th.render_to_pdf(file_path)
-        if pdf_path is None:
-            qa_skipped_reason = "no office program to draw the deck, or it failed"
-        else:
-            try:
-                overflow_warnings = check_overflow(pdf_path)
-            finally:
-                shutil.rmtree(pdf_path.parent, ignore_errors=True)
-
-        state_dir = Path(self._state_dir) if self._state_dir is not None else None
-        preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
-
         return {
             "path": self._scope.relative(file_path),
             "slide_count": len(prs.slides),
             "bytes_written": file_path.stat().st_size,
-            "overflow_warnings": overflow_warnings,
+            **self._check_and_preview(file_path),
             "placeholder_warnings": leftover_placeholder_warnings(prs),
-            "qa_skipped_reason": qa_skipped_reason,
-            "preview_path": preview_path,
-            "preview_skipped_reason": preview_skipped_reason,
         }
 
     @locked_by_path
@@ -280,30 +298,13 @@ class TemplateToolsMixin(ToolkitBase):
                 sb.fill_content_placeholder(body_placeholder, body_blocks)
         prs.save(str(file_path))
 
-        overflow_warnings: list[dict[str, object]] = []
-        qa_skipped_reason: str | None = None
-        pdf_path = th.render_to_pdf(file_path)
-        if pdf_path is None:
-            qa_skipped_reason = "no office program to draw the deck, or it failed"
-        else:
-            try:
-                overflow_warnings = check_overflow(pdf_path)
-            finally:
-                shutil.rmtree(pdf_path.parent, ignore_errors=True)
-
-        state_dir = Path(self._state_dir) if self._state_dir is not None else None
-        preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
-
         return {
             "path": self._scope.relative(file_path),
             "template_id": template_id,
             "slide_count": len(prs.slides),
             "bytes_written": file_path.stat().st_size,
-            "overflow_warnings": overflow_warnings,
+            **self._check_and_preview(file_path),
             "placeholder_warnings": leftover_placeholder_warnings(prs),
-            "qa_skipped_reason": qa_skipped_reason,
-            "preview_path": preview_path,
-            "preview_skipped_reason": preview_skipped_reason,
         }
 
     def extract_pptx_template(
@@ -479,27 +480,10 @@ class TemplateToolsMixin(ToolkitBase):
             sb.fill_content_placeholder(body_placeholder, blocks)
         prs.save(str(file_path))
 
-        overflow_warnings: list[dict[str, object]] = []
-        qa_skipped_reason: str | None = None
-        pdf_path = th.render_to_pdf(file_path)
-        if pdf_path is None:
-            qa_skipped_reason = "no office program to draw the deck, or it failed"
-        else:
-            try:
-                overflow_warnings = check_overflow(pdf_path)
-            finally:
-                shutil.rmtree(pdf_path.parent, ignore_errors=True)
-
-        state_dir = Path(self._state_dir) if self._state_dir is not None else None
-        preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
-
         return {
             "path": self._scope.relative(file_path),
             "slide": slide,
             "replaced": replaced,
-            "overflow_warnings": overflow_warnings,
+            **self._check_and_preview(file_path),
             "placeholder_warnings": leftover_placeholder_warnings(prs),
-            "qa_skipped_reason": qa_skipped_reason,
-            "preview_path": preview_path,
-            "preview_skipped_reason": preview_skipped_reason,
         }
