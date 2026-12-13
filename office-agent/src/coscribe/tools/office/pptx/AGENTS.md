@@ -32,6 +32,9 @@ a deck.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool); a wrapper change must not
   change them.
 - Every write is validated against the OOXML schemas before the file is touched.
+- Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
+  the deck lock. Only publish a candidate that preserves all slides and passes the compiler
+  and schema checks. A failed replacement must restore the previous sources and metadata.
 
 ## Tests
 `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
