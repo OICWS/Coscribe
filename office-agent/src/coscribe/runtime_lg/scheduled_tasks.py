@@ -219,7 +219,8 @@ async def _run_workflow(
         if ctx.budget is not None:
             ctx.budget.count(record)
         data = record.to_dict()
-        saved = {**data, "file_activity": record.file_activity} if record.file_activity else data
+        files = insert.verified_files if insert and insert.verified_files else record.file_activity
+        saved = {**data, "file_activity": files} if files else data
         store.record_step(trigger.trigger_id, run.run_id, saved)
         await socket.send_json({"type": "workflow_step", "run_id": run.run_id, "record": data})
 
@@ -258,7 +259,7 @@ async def _run_workflow(
         try:
             outcome = await action(workflow_run)
             # A recovered graph can already have passed the step when the app died.
-            if insert and outcome.status == "completed" and not insert.verified:
+            if insert and outcome.status == "completed" and not insert.verified_files:
                 await asyncio.to_thread(insert.reconcile)
             if outcome.status == "failed" and uses_browser(workflow):
                 # Before another run takes the tab.

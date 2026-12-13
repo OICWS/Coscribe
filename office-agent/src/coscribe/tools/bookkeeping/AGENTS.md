@@ -57,4 +57,4 @@ A scheduled task firing while the app is closed and reopened; a background comma
 the panel on Windows.
 
 ## Reviewed
-2026-10-17 (first card).
+2026-10-17 (first card). 2026-12-12 (private run evidence).

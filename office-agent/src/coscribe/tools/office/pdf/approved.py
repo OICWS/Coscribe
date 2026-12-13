@@ -24,6 +24,8 @@ _active: ContextVar[ApprovedInsert | None] = ContextVar("approved_pdf", default=
 
 
 def _digest(path: Path) -> str:
+    if not path.is_file():
+        raise ValueError(_CHANGED)
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -61,7 +63,7 @@ class ApprovedInsert:
         self.persist = persist
         self._gate = threading.Lock()
         self._stopped = self._publishing = False
-        self.verified = False
+        self.verified_files: list[dict[str, str]] = []
 
     def _paths(self) -> tuple[Path, Path, Path]:
         scope = self.scope()
@@ -116,7 +118,12 @@ class ApprovedInsert:
         report = self.evidence["report"]
         _verify(target, self.evidence["expected"], report["pages"])
         self._record({**self.evidence, "verified": True})
-        self.verified = True
+        # A retry sees an existing file even if this operation created it.
+        action = "created" if self.evidence["base"]["target"] is None else "edited"
+        self.verified_files = [
+            {"path": str(p), "action": "read"} for p in dict.fromkeys(paths[:2]) if p != target
+        ]
+        self.verified_files.append({"path": str(target), "action": action})
         return dict(report)
 
     def _record(self, evidence: dict[str, Any]) -> None:

@@ -14,23 +14,16 @@ from ..workflows import StepContext
 
 
 def _insertion(workflow: Workflow) -> ToolStep | None:
-    if len(workflow.steps) != 2 or workflow.after_failure:
-        return None
-    approval, edit = workflow.steps
-    if not isinstance(approval, ApprovalStep) or approval.when:
-        return None
-    if not isinstance(edit, ToolStep) or edit.tool != "EditPdf" or step_references(edit):
-        return None
-    if edit.on_failure and edit.on_failure.then != "stop":
-        return None
-    ops = edit.args.get("ops")
-    if (
-        isinstance(ops, list)
-        and len(ops) == 1
-        and isinstance(ops[0], dict)
-        and ops[0].get("op") == "insert"
-    ):
-        return edit
+    match workflow.steps:
+        case [
+            ApprovalStep(when=[]),
+            ToolStep(tool="EditPdf", args={"ops": [{"op": "insert"}]}) as edit,
+        ]:
+            if workflow.after_failure or step_references(edit):
+                return None
+            if edit.on_failure and edit.on_failure.then != "stop":
+                return None
+            return edit
     return None
 
 
@@ -62,8 +55,8 @@ async def approved_insert(
     # second step, an iteration, a different workspace or an edited definition.
     action = _action(trigger, run)
     proof = run.pdf_insert
-    if not step or ctx.file_scope is None or (proof and proof["action"] != action):
-        raise ValueError("The task changed since the PDF was reviewed. Start a new run.")
+    if not step or ctx.file_scope is None or (proof is not None and proof.get("action") != action):
+        raise ValueError("The task changed. Review the PDF before starting a new run.")
     if proof is None:
         if run.steps:
             raise ValueError("This approval has no PDF revision. Review the files in a new run.")

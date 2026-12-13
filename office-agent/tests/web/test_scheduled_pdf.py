@@ -6,30 +6,13 @@ from typing import Any
 
 import pytest
 
+from coscribe.runtime_lg import reconcile_interrupted_runs
 from coscribe.tools import ScheduledTriggerStore
 from coscribe.tools.office.pdf import PdfToolkit
 
+from ..test_approved_pdf import _plan
 from ..test_pdf_edit import _pdf, _texts
 from .helpers import FakeToolCallingChatModel, _client_lg, _wait_for_run_status
-
-
-def _plan(source: str = "new.pdf", save_as: str = "") -> dict[str, Any]:
-    return {
-        "steps": [
-            {"id": "check", "kind": "approval", "title": "Review", "message": "Insert the page?"},
-            {
-                "id": "edit",
-                "kind": "tool",
-                "title": "Insert",
-                "tool": "EditPdf",
-                "args": {
-                    "path": "book.pdf",
-                    "ops": [{"op": "insert", "from": source, "at": 2}],
-                    "save_as": save_as,
-                },
-            },
-        ]
-    }
 
 
 def _start(client: Any, root: Path, save_as: str = "") -> tuple[str, str]:
@@ -133,9 +116,14 @@ def test_only_approving_a_new_run_can_insert_again(
         assert client.post(url, json={"approved": True}).status_code == 409
         assert _advance(client, ids, "retry", step_id="edit")["status"] == "completed"
         assert _texts(root / "book.pdf") == ["cover", "signed", "end"]
+        # A completed graph can outlive a crash before the run's last status save.
+        store.reopen_run(*ids)
+        assert reconcile_interrupted_runs(store.state_dir) == 1
         rid = client.post(task + "/run", json={}).json()["run"]["run_id"]
         assert _wait_for_run_status(client, ids[0], rid)["status"] == "needs_approval"
         assert _advance(client, (ids[0], rid), approved=True)["status"] == "completed"
+        interrupted = _advance(client, ids, "retry")
+        assert interrupted["status"] == "failed" and "verify" in interrupted["error"].lower()
         assert _texts(root / "book.pdf") == ["cover", "signed", "signed", "end"]
 
 
@@ -149,7 +137,17 @@ def test_approval_can_be_declined_then_requested_again_for_a_copy(
         assert "Not approved" in _advance(client, ids, approved=False)["error"]
         assert _advance(client, ids, "retry")["status"] == "needs_approval"
         assert not (root / "out.pdf").exists()
-        assert _advance(client, ids, approved=True)["status"] == "completed"
+        run = _advance(client, ids, approved=True)
+        assert run["status"] == "completed"
+        activity = run["steps"][-1]["file_activity"]
+        assert {(Path(item["path"]).name, item["action"]) for item in activity} == {
+            ("book.pdf", "read"),
+            ("new.pdf", "read"),
+            ("out.pdf", "created"),
+        }
+        assert (
+            _advance(client, ids, "retry", step_id="edit")["steps"][-1]["file_activity"] == activity
+        )
         assert _texts(root / "out.pdf") == ["cover", "signed", "end"]
         assert (root / "book.pdf").read_bytes() == original
 

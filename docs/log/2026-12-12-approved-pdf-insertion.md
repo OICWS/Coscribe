@@ -6,6 +6,7 @@ Why: A retry could insert the same page twice, or use a page changed during appr
 - [Decision 0074](../decisions/0074-recovering-an-approved-pdf-insertion.md) covers one approval
   followed by one fixed insertion. A retry checks the saved candidate against the destination.
   If the result is uncertain the run stops and asks the person to inspect the file.
+- For a copy, activity records both inputs as read and shows which file the run created.
 - The scheduled API tests exercise the real PDF engine, including Stop racing the worker.
 
 ## Not verified

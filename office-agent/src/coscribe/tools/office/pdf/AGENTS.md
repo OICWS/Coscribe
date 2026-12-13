@@ -43,3 +43,4 @@ A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
 2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).
+2026-12-12 (approved insertion and recovery).
