@@ -41,6 +41,7 @@ from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
     ConvertContext,
+    ProjectImageSource,
     ShapeResult,
 )
 from .hyperlinks import (
@@ -350,14 +351,6 @@ def _decode_data_image_uri(href: str) -> tuple[str, bytes] | None:
     return img_format, img_data
 
 
-@dataclass(frozen=True)
-class ProjectImageSource:
-    """Validated bytes and package extension for one SVG image reference."""
-
-    img_format: str
-    img_data: bytes
-
-
 def _project_image_href(elem: ET.Element) -> str:
     href_keys = tuple(
         key for key in ('href', f'{{{XLINK_NS}}}href')
@@ -414,12 +407,8 @@ def load_project_image_source(
 
 
 def _drawing_image_source(elem: ET.Element, ctx: ConvertContext) -> ProjectImageSource:
-    # Observe the bytes handed to the converter, before resizing or transcoding.
-    # A second read from disk could describe a different picture.
     source = load_project_image_source(elem, ctx.svg_dir, ctx.resource_root)
-    href = _project_image_href(elem)
-    if not href.startswith('data:'):
-        ctx.image_inputs.append((href, hashlib.sha256(source.img_data).hexdigest()))
+    ctx.record_image(_project_image_href(elem), source.img_data)
     return source
 
 

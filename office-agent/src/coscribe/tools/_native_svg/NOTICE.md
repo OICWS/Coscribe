@@ -53,7 +53,8 @@ coscribe's own code that walks an SVG page and packages the slides lives in
 8. The DrawingML context shares local picture references and input digests with child
    contexts. The image, cropped picture and text fill conversions in `elements.py`
    observe the original bytes before optimization. The deck engine checks them on
-   panel edits and undo (#1406). This adds no new image resolution path.
+   panel edits and undo (#1406). `ProjectImageSource` now lives beside `ShapeResult`
+   in `context.py`. The image resolver is unchanged.
 9. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
 
 The upstream project checks its own attribution (SKILL.md metadata, LICENSE, SPONSORS) at its
