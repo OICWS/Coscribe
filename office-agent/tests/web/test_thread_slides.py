@@ -1,0 +1,132 @@
+"""The index in a Slides request belongs to the revision the person saw."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from coscribe.tools.office.pptx import add_comment, read_comments
+
+from ..test_deck_arrange import NEW, _deck, _names
+from ..test_deck_edit_safety import _snapshot
+from .helpers import FakeToolCallingChatModel, TokenClient, _client_lg
+
+_URL = "/api/threads/t_review/slides"
+_PATH = {"path": "deck.pptx"}
+
+
+def _read(client: TokenClient) -> dict[str, Any]:
+    response = client.get(_URL, params=_PATH)
+    assert response.status_code == 200
+    return response.json()
+
+
+def _apply(client: TokenClient, route: str, action: str, **fields: Any) -> None:
+    body = {**_PATH, "version": _read(client)["version"], "action": action, **fields}
+    assert client.post(f"{_URL}/{route}", json=body).status_code == 200
+
+
+def _comment(deck: Path) -> None:
+    add_comment(
+        deck, slide="02-cards", text="Keep", author="A", x=0.4, y=0.5, element="", sent=False
+    )
+
+
+@pytest.mark.parametrize("action", ["move", "duplicate", "delete", "insert"])
+def test_arrange_requires_the_order_on_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    deck = _deck(root)
+    _comment(deck)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        before = _snapshot(root)
+        shown = _read(client)
+        assert _snapshot(root) == before
+        request = {**_PATH, "action": action, "index": 0, "source": NEW, "to": 1}
+        url = f"{_URL}/arrange"
+        assert client.post(url, json=request).status_code == 409
+        assert _snapshot(root) == before
+        _apply(client, "arrange", "move", index=1, to=0)
+        moved = _snapshot(root)
+        stale = client.post(url, json={**request, "version": shown["version"]})
+        assert stale.status_code == 409 and stale.json()["changed"] == "deck"
+        assert _snapshot(root) == moved
+        assert _names(deck) == ["01-cards.svg", "02-cover.svg"]
+        assert read_comments(deck)[0]["slide"] == "01-cards"
+        _apply(client, "arrange", "delete", index=1)
+        assert _names(deck) == ["01-cards.svg"] and read_comments(deck)[0]["text"] == "Keep"
+
+
+@pytest.mark.parametrize("action", ["undo", "redo", "discard"])
+def test_history_requires_the_same_branch_and_position(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    deck = _deck(root)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        _apply(client, "arrange", "duplicate", index=0)
+        if action == "redo":
+            _apply(client, "history", "undo")
+        shown = _read(client)
+        if action == "redo":
+            # The same two pages are on screen, but the next redo would insert a new slide.
+            _apply(client, "arrange", "insert", index=0, source=NEW)
+            _apply(client, "history", "undo")
+            assert _names(deck) == [s["name"] for s in shown["slides"]]
+        else:
+            _apply(client, "arrange", "move", index=1, to=0)
+        now = _snapshot(root)
+        for guard in ({}, {"version": shown["version"]}):
+            body = {**_PATH, "action": action, **guard}
+            assert client.post(f"{_URL}/history", json=body).status_code == 409
+            assert _snapshot(root) == now
+        _apply(client, "history", action)
+        assert _snapshot(root) != now
+
+
+@pytest.mark.parametrize("change", ["comment", "source"])
+def test_delete_cannot_remove_a_later_comment_or_unbuilt_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    deck = _deck(root)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        shown = _read(client)
+        if change == "comment":
+            _comment(deck)
+        else:
+            page = root / "pages" / "02-cards.svg"
+            page.write_bytes(page.read_bytes() + b"\n<!-- new work -->")
+        now = _snapshot(root)
+        body = {**_PATH, "action": "delete", "index": 1, "version": shown["version"]}
+        assert client.post(f"{_URL}/arrange", json=body).status_code == 409
+        assert _snapshot(root) == now
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_identical_source_does_not_make_two_covers_interchangeable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: int
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    deck = _deck(root)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        _apply(client, "arrange", "duplicate", index=0)
+        read = client.get(f"{_URL}/{index}/parts", params=_PATH).json()
+        assert _read(client)["slides"][index]["version"] == read["version"]
+        if index == 0:
+            _apply(client, "arrange", "move", index=1, to=0)
+        else:
+            # The next copy takes both the file name and the contents of the first copy.
+            _apply(client, "arrange", "duplicate", index=0)
+            assert _names(deck)[1:3] == ["02-cover-copy.svg", "03-cover-copy.svg"]
+        now = _snapshot(root)
+        old = {**_PATH, "version": read["version"], "source": read["source"]}
+        assert client.put(f"{_URL}/{index}/source", json=old).status_code == 409
+        assert _snapshot(root) == now

@@ -39,7 +39,8 @@ a deck.
   Compare package contents and slide hashes with the last build. Never adopt the current
   file as proof for an older record. See `tests/test_deck_package.py` (#1408).
 - Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
-  the deck lock. Only publish a candidate that preserves all slides and passes the compiler
+  the deck lock. Check the preview version for order and history, or the selected page
+  version for a save. Only publish a candidate that preserves all slides and passes the compiler
   and schema checks. A failed replacement must restore the previous sources and metadata.
 
 ## Tests
@@ -52,4 +53,4 @@ A generated and an edited deck opened in the real PowerPoint on Windows: fonts, 
 animation and transitions.
 
 ## Reviewed
-2026-11-30 (dash types).
+2026-12-14 (generated slide selection and history, #1403).

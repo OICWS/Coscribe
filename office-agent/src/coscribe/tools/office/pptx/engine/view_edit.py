@@ -22,20 +22,23 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from .build import (
-    _source_hash,
-    build_deck,
-    page_files,
-)
+from .build import build_deck, page_files
 from .compiler import SVG_NS
-from .history import record_state
+from .history import read_log, record_state
 from .icons import expand_icons
 from .panel_revision import revision
 from .section_format import SectionError, TemplateEdit, parse_section
 from .section_view import Part, section_drawing
 from .svg_to_section import convert_page
 from .text_box import EMU_PER_PX
-from .view import NotBuiltFromPages, _draw_natives, _inline_images, _make_safe, pages_folder
+from .view import (
+    NotBuiltFromPages,
+    _draw_natives,
+    _inline_images,
+    _make_safe,
+    page_version,
+    pages_folder,
+)
 
 _ASSET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "WEBP": ".webp"}
 MAX_ASSET_BYTES = 15 * 1024 * 1024
@@ -56,6 +59,11 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     data URI covering the box plus `MARGIN`). Text is drawn by the editor itself, which lines its
     first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
     px from the top of the slide), or null for text with no line."""
+    with file_lock(deck):
+        return _slide_parts(deck, index, resource_root)
+
+
+def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     folder, page = _page(deck, index)
     text = page.read_text(encoding="utf-8")
     source = text
@@ -89,7 +97,7 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     return {
         "name": page.name,
         "kind": "section" if page.suffix.lower() == ".html" else "page",
-        "version": _source_hash(text),
+        "version": page_version(page, text, read_log(folder)),
         "source": source,
         "parts": parts,
     }
@@ -107,9 +115,10 @@ def save_slide(
     parse_section(source)
     with file_lock(deck):
         folder, page = _page(deck, index)
-        if _source_hash(page.read_text(encoding="utf-8")) != version:
-            raise SlideChanged(page.name)
         with revision(deck, folder) as (work, candidate):
+            text = (work / page.name).read_text(encoding="utf-8")
+            if page_version(page, text, read_log(work)) != version:
+                raise SlideChanged(page.name)
             # The pages as they are before the change, so it can be undone even when no build was
             # recorded since they were written.
             record_state(work, page_files(work, (".svg", ".html")), "coscribe")
@@ -118,9 +127,11 @@ def save_slide(
             write_atomically(target, lambda tmp: tmp.write_text(source, encoding="utf-8"))
             if page != target:
                 page.unlink()
-            saved_version = _source_hash(target.read_text(encoding="utf-8"))
             report = build_deck(
                 work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
+            )
+            saved_version = page_version(
+                folder / target.name, target.read_text(encoding="utf-8"), read_log(work)
             )
     built = next((p for p in report.pages if p.name == target.name), None)
     return {

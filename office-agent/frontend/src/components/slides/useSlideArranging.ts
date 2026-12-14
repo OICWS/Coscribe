@@ -10,27 +10,33 @@ import type { MenuEntry } from "./SlideMenu";
 export function useSlideArranging({
   threadId,
   path,
+  version,
   loadSource,
   onDone,
   onProblem,
 }: {
   threadId: string;
   path: string;
+  version: string | null;
   loadSource: (index: number) => Promise<string>;
   onDone: (index: number) => void;
   onProblem: (message: string | null) => void;
 }) {
-  const [dialog, setDialog] = useState<{ after: number; layouts: SlideLayout[] } | null>(null);
-  const [menu, setMenu] = useState<{ index: number; anchor: DOMRect } | null>(null);
+  const [dialog, setDialog] = useState<{ after: number; layouts: SlideLayout[]; version: string } | null>(null);
+  const [menu, setMenu] = useState<{ index: number; anchor: DOMRect; version: string } | null>(null);
   const fail = (e: unknown) => onProblem(e instanceof Error ? e.message : String(e));
 
-  const act = (change: Arrange) =>
-    void arrangeSlides(threadId, path, change).then(({ index }) => {
+  const act = (change: Arrange) => {
+    if (!version) return;
+    void arrangeSlides(threadId, path, version, change).then(({ index }) => {
       onProblem(null);
       onDone(index);
     }, fail);
-  const openNew = (after: number) =>
-    void loadSource(Math.max(after, 0)).then((source) => setDialog({ after, layouts: slideLayouts(lookOf(source)) }), fail);
+  };
+  const openNew = (after: number) => {
+    if (!version) return;
+    void loadSource(Math.max(after, 0)).then((source) => setDialog({ after, layouts: slideLayouts(lookOf(source)), version }), fail);
+  };
 
   const menuEntries = (index: number, count: number): MenuEntry[] => [
     { label: "New slide after this", onSelect: () => openNew(index) },
@@ -38,15 +44,16 @@ export function useSlideArranging({
     { label: "Delete", disabled: count <= 1, onSelect: () => act({ action: "delete", index }) },
   ];
   return {
-    dialog,
+    version,
+    dialog: dialog?.version === version ? dialog : null,
     closeDialog: () => setDialog(null),
     pick: (layout: SlideLayout) => {
-      if (dialog) act({ action: "insert", index: dialog.after, source: layout.source });
+      if (dialog?.version === version) act({ action: "insert", index: dialog.after, source: layout.source });
       setDialog(null);
     },
     openNew,
-    menu,
-    setMenu,
+    menu: menu?.version === version ? menu : null,
+    setMenu: (target: { index: number; anchor: DOMRect } | null) => setMenu(target && version ? { ...target, version } : null),
     menuEntries,
     move: (index: number, to: number) => index !== to && act({ action: "move", index, to }),
   };

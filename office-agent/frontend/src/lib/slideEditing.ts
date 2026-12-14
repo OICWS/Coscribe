@@ -64,8 +64,13 @@ async function fetchAgain(input: string): Promise<Response> {
   }
 }
 
-export const getSlideParts = async (threadId: string, path: string, index: number) =>
-  json<SlideParts>(await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}`));
+export async function getSlideParts(threadId: string, path: string, index: number, expected?: string | null) {
+  const read = await json<SlideParts>(await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}`));
+  if (expected !== undefined && expected !== read.version) {
+    throw new SlideChangedError("This slide changed. Reopen the presentation to review it before editing.", "slide");
+  }
+  return read;
+}
 
 export const saveSlideSource = async (threadId: string, path: string, index: number, source: string, version: string) =>
   json<SavedSlide>(
@@ -87,8 +92,8 @@ export async function uploadSlidePicture(threadId: string, path: string, file: F
 
 /** One change to a slide made outside the editor (its notes, transition, background): the
  * slide is read, changed and saved in one go. */
-export async function editSlide(threadId: string, path: string, index: number, edit: (doc: Document) => void) {
-  const read = await getSlideParts(threadId, path, index);
+export async function editSlide(threadId: string, path: string, index: number, version: string | null, edit: (doc: Document) => void) {
+  const read = await getSlideParts(threadId, path, index, version);
   const doc = parseSection(read.source);
   edit(doc);
   return saveSlideSource(threadId, path, index, writeSection(doc), read.version);
@@ -100,12 +105,12 @@ export type Arrange =
   | { action: "move"; index: number; to: number };
 
 /** A new, copied, moved or deleted slide; returns the index of the slide to show. */
-export const arrangeSlides = async (threadId: string, path: string, change: Arrange) =>
+export const arrangeSlides = async (threadId: string, path: string, version: string, change: Arrange) =>
   json<{ index: number }>(
     await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/arrange`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, ...change }),
+      body: JSON.stringify({ path, version, ...change }),
     }),
   );
 
@@ -117,15 +122,12 @@ export interface SlideHistory {
 
 const historyUrl = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides/history`;
 
-export const getSlideHistory = async (threadId: string, path: string) =>
-  json<SlideHistory>(await fetch(`${historyUrl(threadId)}?path=${encodeURIComponent(path)}`));
-
-export const stepSlideHistory = async (threadId: string, path: string, action: "undo" | "redo" | "discard") =>
+export const stepSlideHistory = async (threadId: string, path: string, version: string, action: "undo" | "redo" | "discard") =>
   json<SlideHistory>(
     await fetch(historyUrl(threadId), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, action }),
+      body: JSON.stringify({ path, version, action }),
     }),
   );
 

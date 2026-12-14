@@ -1428,6 +1428,12 @@
             "minimum": 0.0,
             "title": "To",
             "type": "integer"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Version",
+            "type": "string"
           }
         },
         "required": [
@@ -1539,6 +1545,12 @@
           },
           "path": {
             "title": "Path",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Version",
             "type": "string"
           }
         },
