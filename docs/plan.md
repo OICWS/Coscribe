@@ -101,6 +101,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    `docs/log/2026-11-19-workspace-settings-trust.md`. D part 2 (an accepted `mcp.json` connects
    for that workspace's conversations) is in `docs/log/2026-11-19-workspace-connectors.md`, part 3
    (`settings.json`'s permissions decide gated calls) in `docs/log/2026-11-19-workspace-permissions.md`.
+   Recheck the Python dependency update (#1390) on Windows after the workspace path fix
+   (#1396) reaches main. Keep the existing containment property and its generated cases.
    A workspace reaches only the Allowed folders it picks (decision 0053); the server is in
    `docs/log/2026-11-19-allowed-folders-per-workspace.md`, the dialog's picker in
    `docs/log/2026-11-19-workspace-folder-picker.md`. `settings.json`'s env reaches scripts and commands in `docs/log/2026-11-21-workspace-settings-env.md`.
