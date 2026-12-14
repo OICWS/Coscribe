@@ -10,10 +10,19 @@ digest and slide ID. A rejected change leaves the text field available to copy.
 Refresh explicitly to load the latest file after a conflict. Undo and redo use
 the imported package history, separate from page edits.
 
+The native API can save a single line. If one text run already contains a
+line break, the card shows the full text for copying and leaves editing it to
+PowerPoint. Pasting multiple lines into a single-line object keeps the draft
+and asks for the breaks to be removed. An unapplied draft also keeps the
+current slide open on thumbnail, keyboard and Canvas navigation, including
+after a rejected save. Apply the text or close the form to leave.
+
 ## Verification
 
-The Slides browser tests cover read-only fallback and a rejected stale edit.
+The Slides browser tests cover read-only fallback, line breaks, navigation
+and a rejected stale edit.
 Set COSCRIBE_E2E_NATIVE=1 with a working Office converter to check the real file
 after double-clicking a shape, changing text and fill, inserting a picture,
-deleting a shape and stepping back and forward. The local run used Chromium,
+deleting a shape and stepping back and forward. Each reopen checks an
+untouched title with a literal line break. The local run used Chromium,
 LibreOffice and a stub model. Windows PowerPoint remains unverified.

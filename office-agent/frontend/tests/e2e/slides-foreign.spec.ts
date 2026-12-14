@@ -35,6 +35,7 @@ if ${native ? "True" : "False"}:
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.util import Inches
     from pptx.dml.color import RGBColor
+    p.slides[0].shapes.title.text_frame.paragraphs[0].runs[0].text = "First\\nLine"
     box = p.slides[0].shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(2), Inches(3), Inches(6), Inches(1))
     box.fill.solid()
     box.fill.fore_color.rgb = RGBColor(22,90,144)
@@ -73,26 +74,78 @@ test("a slide that cannot be drawn says so instead of showing a broken picture",
   await expect(page.getByText("This slide can't be shown here").first()).toBeVisible();
 });
 
-test("native operations are bound to the original revision and stale edits surface an error", async ({ page }) => {
+async function openNativeDeck(page: Page) {
   const name = freshDeckName();
   const native = {
     version: "base-revision", ratio: 4/3, undo: false, redo: false,
-    slides: [{ id: 701, objects: [{ id: 91, name: "Heading", text: "First", actions: ["text"] }] }],
+    slides: [
+      { id: 701, objects: [
+        { id: 91, name: "Heading", text: "First", actions: ["text"] },
+        { id: 92, name: "Caption", text: "First\nLine", actions: ["text", "fill"] },
+      ] },
+      { id: 702, objects: [] },
+    ],
   };
   await page.route(/\/slides\?path=/, (route) => route.fulfill({
-    json: { title: "Imported", folder: "", changed: false, readOnly: true, native, slides: [{ ...SLIDE, name: "slide 1" }] },
+    json: { title: "Imported", folder: "", changed: false, readOnly: true, native, slides: [{ ...SLIDE, name: "slide 1" }, { ...SLIDE, name: "slide 2" }] },
   }));
   await page.route(/\/slides\/\d+\/svg/, (route) => route.fulfill({ body: SVG, contentType: "image/svg+xml" }));
   await page.route("**/slides/native", (route) => route.fulfill({ status: 409, json: { error: "Presentation changed." } }));
   await openForeignDeck(page, name, true, true);
+  return name;
+}
+
+test("a line break in a native text run stays intact and does not create a draft", async ({ page }) => {
+  await openNativeDeck(page);
+  const choose = page.getByLabel("Choose a PowerPoint object");
+  await choose.selectOption("92");
+  const text = page.getByLabel("Object text");
+  await expect(text).toHaveValue("First\nLine");
+  await expect(text).not.toBeEditable();
+  await expect(page.getByText("Apply text")).toHaveCount(0);
+  await expect(page.getByText("Apply fill")).toBeEnabled();
+  await choose.selectOption("91");
+  await expect(text).toHaveValue("First");
+  await expect(text).toBeEditable();
+  await text.fill("Pasted\nlines");
+  await page.getByText("Apply text").click();
+  await expect(text).toHaveValue("Pasted\nlines");
+  await expect(text).toHaveJSProperty("validationMessage", "Remove the line breaks before applying text.");
+});
+
+test("a native text draft survives thumbnail, keyboard and Canvas navigation until discarded", async ({ page }) => {
+  await openNativeDeck(page);
+  await page.getByLabel("Choose a PowerPoint object").selectOption("91");
+  const text = page.getByLabel("Object text");
+  const second = page.getByRole("button", { name: "Slide 2", exact: true });
+  await text.fill("Edited title");
+  await second.click();
+  await expect(second).toHaveAttribute("aria-current", "false");
+  await expect(text).toBeFocused();
+  await second.press("PageDown");
+  await expect(text).toHaveValue("Edited title");
+  const canvas = page.getByRole("radio", { name: "Canvas" });
+  await canvas.click();
+  await expect(canvas).not.toBeChecked();
+  await expect(text).toHaveValue("Edited title");
+  await page.getByLabel("PowerPoint objects").getByRole("button", { name: "Close" }).click();
+  await second.click();
+  await expect(second).toHaveAttribute("aria-current", "true");
+  await canvas.click();
+  await expect(canvas).toBeChecked();
+});
+
+test("native operations are bound to the original revision and stale edits surface an error", async ({ page }) => {
+  const name = await openNativeDeck(page);
   await page.getByLabel("Choose a PowerPoint object").selectOption("91");
   await expect(page.getByText("Delete object")).toHaveCount(0);
   await page.getByLabel("Object text").fill("New title");
   const request = page.waitForRequest("**/slides/native");
-  await page.getByText("Apply text").click();
+  await page.getByLabel("Object text").press("Enter");
   const sent = (await request).postDataBuffer()!.toString();
   for (const value of [name, "base-revision", "701", "91", "New title"]) expect(sent).toContain(value);
   await expect(page.getByRole("alert").filter({ hasText: "Presentation changed." })).toBeVisible();
+  await page.getByRole("button", { name: "Slide 2", exact: true }).click();
   await expect(page.getByLabel("Object text")).toHaveValue("New title");
   await page.getByLabel("Choose a PowerPoint object").selectOption("");
   await expect(page.getByRole("alert").filter({ hasText: "discard your draft" })).toBeVisible();
@@ -121,14 +174,18 @@ from pptx import Presentation
 import json
 p = Presentation(r"${WORKSPACE}/${name}.pptx")
 s = p.slides[0].shapes
+assert s.title.text == "First\\nLine"
 print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "", p.slides[1].shapes.title.text]))
 `], { encoding: "utf8" }));
   const done = async () => {
     await expect(choose).toBeEnabled();
     await expect(page.getByText("Saving…")).toHaveCount(0);
   };
-  await page.getByRole("button", { name: /Select .*Quarterly results/ }).dblclick();
   const text = page.getByLabel("Object text");
+  await choose.selectOption("2");
+  await expect(text).toHaveValue("First\nLine");
+  await expect(text).not.toBeEditable();
+  await page.getByRole("button", { name: /Select .*Quarterly results/ }).dblclick();
   await expect(text).toBeFocused();
   await expect(text).toHaveValue("Quarterly results");
   await text.fill("Annual results");

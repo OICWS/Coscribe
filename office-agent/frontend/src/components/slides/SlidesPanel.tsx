@@ -200,6 +200,7 @@ function SlideLayers({
           deck={at.native}
           slide={at.slide}
           index={at.ui.index}
+          blockNavigation={at.ui.blockNativeNavigation}
           refresh={edits.saved}
         />
       )}
@@ -466,6 +467,7 @@ function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: 
 /** Which slide, which view, and what is shown around it; the keys that change them. */
 function useSlidesUi(count: number, at: FilePlace | undefined, revision: string) {
   const [current, setPage] = useState(0);
+  const blockNativeNavigation = useRef<(() => boolean) | null>(null);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
   const [notesShown, setNotesShown] = useState(false);
@@ -486,11 +488,13 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   const [selection, setSelection] = useState<EditorSelection | null>(null);
   const index = Math.min(current, Math.max(count - 1, 0));
   const setCurrent = (next: number) => {
+    if (next !== index && blockNativeNavigation.current?.()) return;
     if (next !== index) stopEditing();
     setPage(next);
   };
   const go = (delta: number) => setCurrent(Math.max(0, Math.min(count - 1, index + delta)));
   const showView = (next: SlidesView) => {
+    if (next !== view && blockNativeNavigation.current?.()) return;
     setView(next);
     setZoom(null);
     if (next !== "slide") stopEditing();
@@ -523,6 +527,7 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     showView("slide");
   };
   return {
+    blockNativeNavigation,
     insert: insert?.revision === revision && insert.index === index ? insert : null,
     requestInsert: (what: Insert | File) => {
       if (editing?.index !== index) setEditing({ index, point: null });

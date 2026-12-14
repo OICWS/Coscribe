@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState } from "react";
 import { editNative, type NativeAction, type NativeDeck } from "../../lib/nativeSlides";
 import type { SlideInfo } from "../../lib/slides";
 
@@ -13,28 +13,31 @@ interface Props {
   deck: NativeDeck;
   slide: SlideInfo;
   index: number;
+  blockNavigation: React.Ref<() => boolean>;
   refresh: () => void;
 }
 
 /** Preserve the Office drawing. Hit areas follow object-contain, including on 4:3 slides. */
-export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index, refresh }: Props) {
+export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index, blockNavigation, refresh }: Props) {
   const page = deck.slides[index];
   const [selected, setSelected] = useState<number | null>(null);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const field = useRef<HTMLInputElement>(null);
-  if (!page) return null;
-  const object = page.objects.find((item) => item.id === selected);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const object = page?.objects.find((item) => item.id === selected);
   const top = slide.elements.find((item) => Number(item.id) === selected)?.box[1] ?? 1;
   const ratio = deck.ratio / (16 / 9);
   const hasDraft = () => {
-    if (!field.current || field.current.value === object?.text) return false;
+    if (!field.current || field.current.readOnly || field.current.value === (object?.text ?? "")) return false;
     setFailure("Apply text or close the editor to discard your draft first.");
     field.current.focus();
     return true;
   };
+  // Switching the slide or the view unmounts this form, including a draft left by a rejected save.
+  useImperativeHandle(blockNavigation, () => () => saving || hasDraft());
+  if (!page) return null;
   const select = (id: number | null) => {
     if (!hasDraft()) setSelected(id);
   };
@@ -62,7 +65,10 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
       aria-label="PowerPoint objects"
       className="absolute inset-0 outline-none"
       onKeyDown={(e) => {
-        if (e.key === "Escape") { setSelected(null); setFailure(""); }
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && !saving && !hasDraft()) {
+          setSelected(null);
+          setFailure("");
+        }
         handleHistory(e, deck, save);
       }}
       onPaste={(e) => takePicture(e, e.clipboardData.files, insert)}
@@ -94,7 +100,7 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
       {selected !== null && (
         <div className={`absolute left-2 ${top < 0.5 ? "bottom-2" : "top-2"} z-10 max-w-[calc(100%-1rem)] ${bar}`}>
           <ObjectForm key={selected} {...{ object, saving, save, field }} />
-          <button className={control} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
+          <button className={control} disabled={saving} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
         </div>
       )}
       {failure && (
@@ -110,7 +116,6 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
 
 type Page = NativeDeck["slides"][number];
 type Save = (change: NativeAction) => Promise<void>;
-type Input = React.RefObject<HTMLInputElement | null>;
 
 function takePicture(e: React.SyntheticEvent, files: FileList, insert: (file: File) => void) {
   const file = Array.from(files).find((item) => item.type.startsWith("image/")) ?? files[0];
@@ -125,7 +130,10 @@ function validPicture(file: File) {
 }
 
 function handleHistory(e: React.KeyboardEvent, deck: NativeDeck, save: Save) {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return e.stopPropagation();
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
+    e.stopPropagation();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
     e.preventDefault();
     e.stopPropagation();
@@ -135,7 +143,7 @@ function handleHistory(e: React.KeyboardEvent, deck: NativeDeck, save: Save) {
 }
 
 function NativeControls({ page, deck, picker, insert, select, save, selected, saving }: {
-  page: Page; deck: NativeDeck; picker: Input; insert: (file: File) => void;
+  page: Page; deck: NativeDeck; picker: React.RefObject<HTMLInputElement | null>; insert: (file: File) => void;
   select: (id: number | null) => void; save: Save; selected: number | null; saving: boolean;
 }) {
   return (
@@ -158,21 +166,36 @@ function NativeControls({ page, deck, picker, insert, select, save, selected, sa
 }
 
 function ObjectForm({ object, save, saving, field }: {
-  object?: Page["objects"][number]; save: Save; saving: boolean; field: Input;
+  object?: Page["objects"][number]; save: Save; saving: boolean; field: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [confirm, setConfirm] = useState(false);
   if (!object?.actions.length) return <span>This object can only be edited in PowerPoint.</span>;
   const target = object.id;
+  // The native API accepts one line. Even a single OOXML run can contain a literal line break.
+  const multiline = /[\r\n]/.test(object.text ?? "");
   return (
     <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-center gap-1">
       <span className="max-w-36 truncate px-2">{object.name}</span>
       {object.actions.includes("text") && (
         <form className="flex min-w-0 gap-1" onSubmit={(e) => {
           e.preventDefault();
-          if (field.current) void save({ action: "text", target, value: field.current.value });
+          if (!multiline && field.current) void save({ action: "text", target, value: field.current.value });
         }}>
-          <input className={`${control} min-w-0`} aria-label="Object text" ref={field} maxLength={10000} defaultValue={object.text} />
-          <button className={control}>Apply text</button>
+          <textarea
+            className={`${control} min-w-0`} aria-label="Object text" ref={field} maxLength={10000}
+            rows={multiline ? 3 : 1} wrap="off" readOnly={multiline} defaultValue={object.text}
+            onChange={(e) => {
+              const invalid = /[\r\n]/.test(e.currentTarget.value);
+              e.currentTarget.setCustomValidity(invalid ? "Remove the line breaks before applying text." : "");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && !multiline) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          {multiline ? <span>Edit multiline text in PowerPoint.</span> : <button className={control}>Apply text</button>}
         </form>
       )}
       {object.actions.includes("fill") && <form className="flex items-center gap-1" onSubmit={(e) => {
