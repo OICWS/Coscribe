@@ -109,10 +109,11 @@ def renumber(slide: Any, copied: list[Any]) -> None:
     the page's own shapes also use, and the edit tools find a shape by its id. A connector
     between two copied shapes follows them."""
     ours = [node for element in copied for node in element.iter(f"{_P}cNvPr")]
+    copied_nodes = set(ours)
     taken = [
         int(node.get("id"))
         for node in slide.element.cSld.spTree.iter(f"{_P}cNvPr")
-        if not any(node is mine for mine in ours) and str(node.get("id", "")).isdigit()
+        if node not in copied_nodes and str(node.get("id", "")).isdigit()
     ]
     next_id = max(taken, default=1) + 1
     moved: dict[str, str] = {}
