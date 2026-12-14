@@ -27,15 +27,22 @@ _MAX_SLIDES = 200
 New = tuple[str, str, str]
 
 
-def insert_slide(deck: Path, after: int, source: str, *, resource_root: Path) -> int:
+def insert_slide(
+    deck: Path, after: int, source: str, *, resource_root: Path, version: str | None = None
+) -> int:
     """Adds the section `source` as a slide after slide `after` (-1: first). Returns its index."""
     parse_section(source)
     return _arrange(
-        deck, resource_root, lambda pages: _put(pages, after + 1, ("slide", ".html", source))
+        deck,
+        resource_root,
+        version,
+        lambda pages: _put(pages, after + 1, ("slide", ".html", source)),
     )
 
 
-def duplicate_slide(deck: Path, index: int, *, resource_root: Path) -> int:
+def duplicate_slide(
+    deck: Path, index: int, *, resource_root: Path, version: str | None = None
+) -> int:
     """A copy of slide `index` right after it; returns the copy's index."""
 
     def copy(pages: list[Path | New]) -> int:
@@ -43,10 +50,12 @@ def duplicate_slide(deck: Path, index: int, *, resource_root: Path) -> int:
         text = page.read_text(encoding="utf-8")
         return _put(pages, index + 1, (f"{_stem(page)}-copy", page.suffix.lower(), text))
 
-    return _arrange(deck, resource_root, copy)
+    return _arrange(deck, resource_root, version, copy)
 
 
-def move_slide(deck: Path, index: int, to: int, *, resource_root: Path) -> int:
+def move_slide(
+    deck: Path, index: int, to: int, *, resource_root: Path, version: str | None = None
+) -> int:
     def move(pages: list[Path | New]) -> int:
         page = _existing(pages, index)
         pages.remove(page)
@@ -54,10 +63,10 @@ def move_slide(deck: Path, index: int, to: int, *, resource_root: Path) -> int:
         pages.insert(to_, page)
         return to_
 
-    return _arrange(deck, resource_root, move)
+    return _arrange(deck, resource_root, version, move)
 
 
-def delete_slide(deck: Path, index: int, *, resource_root: Path) -> int:
+def delete_slide(deck: Path, index: int, *, resource_root: Path, version: str | None = None) -> int:
     """Removes slide `index` and its comments; the last slide of a deck stays. Returns the index
     of the slide shown after it."""
 
@@ -67,15 +76,15 @@ def delete_slide(deck: Path, index: int, *, resource_root: Path) -> int:
         pages.remove(_existing(pages, index))
         return min(index, len(pages) - 1)
 
-    return _arrange(deck, resource_root, delete)
+    return _arrange(deck, resource_root, version, delete)
 
 
-def _arrange(deck: Path, resource_root: Path, change: Any) -> int:
+def _arrange(deck: Path, resource_root: Path, version: str | None, change: Any) -> int:
     with file_lock(deck):
         folder = pages_folder(deck)
         if folder is None:
             raise NotBuiltFromPages(f"{deck.name} was not built from pages")
-        with revision(deck, folder) as (work, candidate):
+        with revision(deck, folder, version) as (work, candidate):
             before = page_files(work, (".svg", ".html"))
             record_state(work, before, "coscribe")
             pages: list[Path | New] = list(before)

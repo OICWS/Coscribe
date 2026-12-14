@@ -469,7 +469,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   of the Word open tasks 09 and 10.
 - **Slides panel** ([edit fidelity](log/2026-12-11-slide-edit-fidelity.md))
   #1359 covers faithful template and mixed canvas editing, retention of versioned assets and
-  recovery after a process interruption. Verify these paths in Windows PowerPoint.
+  recovery after a process interruption. After the [selection checks](log/2026-12-14-slides-selection.md)
+  in #1403, test draft recovery across a conflict and verify these paths in Windows PowerPoint.
 - **PowerPoint, only when a real case asks:** checking names (people, companies) against the
   sources, not only numbers; lifting a slide back to SVG; a group's own rotate and scale.
 - **Python lock** (`docs/log/2026-11-09-python-lock.md`): check the first weekly Dependabot

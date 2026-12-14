@@ -67,9 +67,9 @@ _SVG_HEADERS = {
 # say what to do.
 _NOT_BUILT = "This presentation was not built from slide pages"
 _UNREADABLE = "This presentation or one of its pages could not be read"
-_CHANGED = "This slide changed since it was opened; it has been read again"
+_CHANGED = "This slide changed. Reopen the presentation to review it before editing."
 _DECK_CHANGED = (
-    "The presentation or its source pages changed since the last build. "
+    "The presentation, its pages or its history changed. "
     "Reopen the presentation to review those changes before editing."
 )
 _REFUSED = "The slide could not be saved as it is"
@@ -241,7 +241,7 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         )
 
     async def put_source(thread_id: str, index: int, body: SlideSave) -> Any:
-        found = _deck_file(state, thread_id, body.path)
+        found = _deck_file(state, thread_id, body.path, write=True)
         if found is None:
             return _no_deck(body.path)
         deck, root = found
@@ -264,15 +264,23 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"error": _NOT_A_PICTURE}, status_code=400)
 
     async def post_arrange(thread_id: str, body: SlideArrange) -> Any:
-        found = _deck_file(state, thread_id, body.path)
+        found = _deck_file(state, thread_id, body.path, write=True)
         if found is None:
             return _no_deck(body.path)
         deck, root = found
         jobs = {
-            "insert": lambda: insert_slide(deck, body.index, body.source, resource_root=root),
-            "duplicate": lambda: duplicate_slide(deck, body.index, resource_root=root),
-            "move": lambda: move_slide(deck, body.index, body.to, resource_root=root),
-            "delete": lambda: delete_slide(deck, body.index, resource_root=root),
+            "insert": lambda: insert_slide(
+                deck, body.index, body.source, resource_root=root, version=body.version
+            ),
+            "duplicate": lambda: duplicate_slide(
+                deck, body.index, resource_root=root, version=body.version
+            ),
+            "move": lambda: move_slide(
+                deck, body.index, body.to, resource_root=root, version=body.version
+            ),
+            "delete": lambda: delete_slide(
+                deck, body.index, resource_root=root, version=body.version
+            ),
         }
         index = await _run(jobs[body.action])
         return index if isinstance(index, Response) else {"index": index}
@@ -282,14 +290,16 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         return _no_deck(path) if found is None else await _run(deck_history, found[0])
 
     async def post_history(thread_id: str, body: SlideHistoryStep) -> Any:
-        found = _deck_file(state, thread_id, body.path)
+        found = _deck_file(state, thread_id, body.path, write=True)
         if found is None:
             return _no_deck(body.path)
         deck, root = found
         direction = 1 if body.action == "redo" else -1
         discard = body.action == "discard"
         return await _run(
-            lambda: step_history(deck, direction, resource_root=root, discard=discard)
+            lambda: step_history(
+                deck, direction, resource_root=root, discard=discard, version=body.version
+            )
         )
 
     async def get_design_system(thread_id: str, path: str) -> Any:

@@ -25,7 +25,7 @@ const POPOVER_HEIGHT = 380;
 const slideId = (slide: SlideInfo) => slide.name.replace(/\.[^.]+$/, "");
 
 /** The deck's comments, kept fresh while an answer from coscribe is on its way. */
-export function useSlideComments(threadId: string, path: string, refreshKey: string) {
+export function useSlideComments(threadId: string, path: string, refreshKey: string, onSaved: () => void) {
   const [comments, setComments] = useState<SlideComment[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
   const refresh = useCallback(
@@ -49,7 +49,10 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
     return () => clearInterval(timer);
   }, [waiting, refresh]);
   const act = (job: Promise<unknown>) =>
-    job.then(refresh, (e: unknown) => setFailed(`The comment could not be saved: ${e instanceof Error ? e.message : String(e)}`));
+    job.then(() => {
+      onSaved();
+      return refresh();
+    }, (e: unknown) => setFailed(`The comment could not be saved: ${e instanceof Error ? e.message : String(e)}`));
   return { comments, failed, refresh, act };
 }
 

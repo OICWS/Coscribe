@@ -1,9 +1,12 @@
 import type { NativeDeck } from "./nativeSlides";
 import type { SlideElement } from "./slideComments";
+import type { SlideHistory } from "./slideEditing";
 
 /** A deck built from pages, as the server reads it (`GET /api/threads/{id}/slides`). */
 export interface SlideInfo {
   name: string;
+  /** Generated page identity and source at the time the preview was read. */
+  version?: string | null;
   /** "page": an unedited SVG page. "section": a slide that was edited. Both are drawn as images. */
   kind: "page" | "section";
   notes: string;
@@ -20,6 +23,9 @@ export interface SlideDeck {
   folder: string;
   /** The .pptx or a page changed since the last build: what is shown may differ from the file. */
   changed: boolean;
+  /** The order and available history actions come from the same locked read. */
+  version?: string | null;
+  history?: SlideHistory;
   /** Lock page-source edits. Imported decks may advertise separate native actions. */
   readOnly?: boolean;
   native?: NativeDeck | null;

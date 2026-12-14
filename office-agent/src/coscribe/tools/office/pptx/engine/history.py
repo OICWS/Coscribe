@@ -17,7 +17,15 @@ from typing import Any
 HISTORY = ".history"
 _STATES = "states.json"
 _KEEP = 50
-_COMMENTS = "comments.json"
+COMMENTS = "comments.json"
+
+
+def actions(log: dict[str, Any]) -> dict[str, Any]:
+    states, at = log["states"], log["at"]
+    return {
+        "undo": states[at]["by"] if at > 0 else None,
+        "redo": states[at + 1]["by"] if 0 <= at < len(states) - 1 else None,
+    }
 
 
 def record_state(folder: Path, pages: list[Path], by: str) -> None:
@@ -30,7 +38,7 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
     number = max((int(s["dir"]) for s in log["states"]), default=0) + 1
     target = root / str(number)
     target.mkdir(parents=True)
-    for page in [*pages, folder / _COMMENTS]:
+    for page in [*pages, folder / COMMENTS]:
         if page.is_file():
             shutil.copy2(page, target / page.name)
     states.append({"dir": str(number), "by": by, "digest": digest})
@@ -66,12 +74,12 @@ def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
         page.unlink()
     for saved in source.iterdir():
         if saved.is_symlink() or (
-            saved.name != _COMMENTS and saved.suffix.lower() not in (".svg", ".html")
+            saved.name != COMMENTS and saved.suffix.lower() not in (".svg", ".html")
         ):
             raise ValueError("invalid history entry")
         shutil.copy2(saved, folder / saved.name)
-    if not (source / _COMMENTS).is_file():
-        (folder / _COMMENTS).unlink(missing_ok=True)
+    if not (source / COMMENTS).is_file():
+        (folder / COMMENTS).unlink(missing_ok=True)
 
 
 def set_position(folder: Path, at: int) -> None:
@@ -91,7 +99,7 @@ def _write_log(folder: Path, log: dict[str, Any]) -> None:
 
 def state_digest(folder: Path, pages: list[Path]) -> str:
     digest = hashlib.sha256()
-    for page in [*pages, folder / _COMMENTS]:
+    for page in [*pages, folder / COMMENTS]:
         if page.is_file():
             digest.update(page.name.encode() + b"\0" + page.read_bytes() + b"\0")
     return digest.hexdigest()
