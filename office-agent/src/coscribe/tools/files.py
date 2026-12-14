@@ -26,7 +26,7 @@ from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._read_every_format import fold_office_readers
-from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
 
@@ -147,7 +147,11 @@ class FileToolkit:
             protected=protected,
         )
 
-        self._revisions = revisions if revisions is not None else {}
+        self._by_agent = revisions if revisions is not None else {}
+
+    @property
+    def _revisions(self) -> dict[Path, bytes]:
+        return observations(self._by_agent)
 
     def _check_revision(self, path: Path, data: bytes | None) -> None:
         expected = self._revisions.get(path)
@@ -788,5 +792,5 @@ def build_file_tools(
         *build_send_user_file_tools(root, extra_readable=extra_readable),
         *office,
     ]
-    get_tool_metadata(read).observed_revision = revisions.get
+    get_tool_metadata(read).observed_revision = lambda path: observations(revisions).get(path)
     return tools

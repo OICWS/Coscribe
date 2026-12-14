@@ -160,7 +160,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
 - **Revision checks beyond the first Office writers** (#1264, #1381). Extend protection
-  to Word, deck builds, compound outputs and future MCP writes (#1261). Keep pending
+  to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
   drafts independent across delegated work. An unrelated change seen by a workspace
   scan never establishes who saved it.
 

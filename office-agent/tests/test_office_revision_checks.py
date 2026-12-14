@@ -12,6 +12,7 @@ from pptx import Presentation
 
 from coscribe.config import Settings
 from coscribe.coordinator import build_coordinator_agent
+from coscribe.runtime import current_agent, get_tool_metadata
 from coscribe.runtime_lg.agent import _edit_guard
 from coscribe.tools.exec import node_scripts, scripts
 
@@ -238,3 +239,62 @@ def test_peer_saves_between_middleware_and_tool(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Read it again"):
         guard.wrap_tool_call(request, after_check)
     assert load_workbook(path).active["A1"].value == 120
+
+
+@pytest.mark.parametrize("suffix", [".xlsx", ".md"])
+def test_delegation_cannot_advance_a_parent_read(tmp_path: Path, suffix: str) -> None:
+    tools = _conversation(tmp_path / "workspace", "shared")
+    path = tmp_path / "workspace" / f"report{suffix}"
+
+    def save(text: str) -> None:
+        if suffix == ".xlsx":
+            tools["WriteCells"](path.name, _cells(text), overwrite=True)
+        else:
+            tools["Write"](path.name, text)
+
+    save("original")
+    tools["Read"](path.name)
+    token = current_agent.set("subagent-test")
+    try:
+        tools["Read"](path.name)
+        save("child")
+    finally:
+        current_agent.reset(token)
+    with pytest.raises(ValueError, match="changed since"):
+        save("stale")
+    assert "child" in tools["Read"](path.name)
+
+
+def test_page_rebuild_is_the_writers_new_base_only(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    a, b = _conversation(root, "a"), _conversation(root, "b")
+    folder, deck = root / "pages", root / "report.pptx"
+    folder.mkdir()
+    for title in ("First", "Second"):
+        (folder / "1.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+            f'<text x="50" y="80" font-size="32">{title}</text></svg>',
+            encoding="utf-8",
+        )
+        assert a["BuildPresentation"](folder.name, deck.name)["ok"]
+        if title == "First":
+            a["Read"](deck.name)
+            b["Read"](deck.name)
+    a["SetSpeakerNotes"](deck.name, 1, "Keep")
+    saved = deck.read_bytes()
+    with pytest.raises(ValueError, match="Read it again"):
+        b["BuildPresentation"](folder.name, deck.name, replace_changes=True)
+    assert deck.read_bytes() == saved
+
+
+def test_template_inspection_cannot_observe_a_prospective_output(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "a")
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[0])
+    deck.save(root / "template.pptx")
+    target = root / "other.pptx"
+    deck.save(target)
+    assert "template" in tools["BuildPresentation"]("empty", target.name, template="template.pptx")
+    observed = get_tool_metadata(tools["Read"]).observed_revision
+    assert observed and observed(target) is None

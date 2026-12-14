@@ -1,4 +1,4 @@
-"""One set of file digests per coordinator, including its format readers and scripts."""
+"""A coordinator shares tools across agents. Each reader needs its own revisions."""
 
 from __future__ import annotations
 
@@ -10,15 +10,21 @@ from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..runtime import get_tool_metadata
+from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
 from ._file_locks import file_lock
 
 if TYPE_CHECKING:
     from ._workspace import WorkspaceScope
 
-Revisions = dict[Path, bytes]
+Revisions = dict[str, dict[Path, bytes]]
 _SCOPE_ATTR = "_office_revision_scope"
 OFFICE_SUFFIXES = {".pptx", ".xlsx"}
+
+
+def observations(by_agent: Revisions) -> dict[Path, bytes]:
+    # The saved step is a trusted tool call in the same run, not a delegated reader.
+    actor = current_agent.get()
+    return by_agent.setdefault("" if actor == SAVED_STEP else actor, {})
 
 
 def _digest(path: Path) -> bytes:
@@ -48,7 +54,7 @@ def bind_revisions(
 
 
 def _checked(
-    tool: Callable[..., Any], scope: WorkspaceScope, revisions: Revisions
+    tool: Callable[..., Any], scope: WorkspaceScope, by_agent: Revisions
 ) -> Callable[..., Any]:
     signature = inspect.signature(tool)
     write = get_tool_metadata(tool).risk_category == "WRITE_LOCAL"
@@ -62,6 +68,7 @@ def _checked(
         # locked_by_path re-enters this same lock, so no other tool can save
         # between the comparison, the operation and remembering its result.
         with file_lock(path):
+            revisions = observations(by_agent)
             if (
                 write
                 and path in revisions
@@ -69,6 +76,9 @@ def _checked(
             ):
                 raise ValueError(f"{name} changed since this conversation read it. Read it again.")
             result = tool(*args, **kwargs)
+            # With no pages the engine only describes the input template.
+            if tool.__name__ == "BuildPresentation" and "path" not in result:
+                return result
             if write and isinstance(result, dict) and result.get("saved_as_copy"):
                 path = path.with_name(Path(result["path"]).name)
             if path.is_file():
@@ -82,15 +92,15 @@ class ScriptOutputs:
     """An observation can advance only to bytes reported by a writer in this invocation."""
 
     def __init__(self, revisions: Revisions | None) -> None:
-        self.revisions = revisions
+        self.revisions = observations(revisions) if revisions is not None else {}
         self.watched = {
             hashlib.sha256(os.path.normcase(str(p)).encode()).hexdigest(): (p, digest)
-            for p, digest in (revisions or {}).copy().items()
+            for p, digest in self.revisions.copy().items()
             if p.suffix.lower() in OFFICE_SUFFIXES
         }
 
     def confirm(self, scratch: Path, root: Path, writable: Sequence[Path]) -> None:
-        if not self.watched or self.revisions is None:
+        if not self.watched:
             return
         # WorkspaceScope imports the script guard through the exec package.
         from ._workspace import WorkspaceScope

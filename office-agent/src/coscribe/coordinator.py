@@ -651,7 +651,7 @@ def build_coordinator_agent(
 
     network = NetworkGuard(settings.state_dir, thread_id)
 
-    revisions: dict[Path, bytes] = {}
+    revisions: dict[str, dict[Path, bytes]] = {}
     office_tools = (
         build_document_tools(
             root, state_dir=settings.state_dir,

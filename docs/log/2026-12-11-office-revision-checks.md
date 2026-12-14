@@ -2,9 +2,11 @@
 
 ## Shipped
 
-- The coordinator shares the file tools' revision dictionary with its Office tools.
-  Each conversation keeps its own SHA-256 digests. The early edit guard consults
-  the reader's observations. The writer compares again under its file lock.
+- File and Office tools use the same SHA-256 observations for each reader.
+  A delegated worker or reviewer cannot advance the parent's version by reading
+  or saving the file. The early edit guard consults that reader's observations.
+  The writer compares again under its file lock. A page rebuild advances the
+  author's deck revision. Describing a template does not observe an output.
   A conflict leaves the file and proposed edits alone. A first write still works.
 - A workspace scan is a hint. For a known workbook or deck, foreground RunPython
   and RunNode can report the exact output from a completed ZIP save, synchronous
@@ -21,5 +23,5 @@
 
 ## Follow-ups
 
-- #1264 and #1381 cover private drafts, independent delegated work, the remaining
+- #1264 and #1381 cover private drafts, delegated delivery, the remaining
   writers and recovery. MCP writes are also tracked in #1261.
