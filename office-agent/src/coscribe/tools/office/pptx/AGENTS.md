@@ -32,6 +32,9 @@ a deck.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool); a wrapper change must not
   change them.
 - Every write is validated against the OOXML schemas before the file is touched.
+- Protect the entire generated PPTX, including themes, document settings and embedded data.
+  Compare package contents and slide hashes with the last build. Never adopt the current
+  file as proof for an older record. See `tests/test_deck_package.py` (#1408).
 - Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
   the deck lock. Only publish a candidate that preserves all slides and passes the compiler
   and schema checks. A failed replacement must restore the previous sources and metadata.

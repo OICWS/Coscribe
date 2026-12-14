@@ -2,8 +2,8 @@
 
 A deck's sources are a folder of SVG pages and sections, one file per slide, in file-name order.
 Building compiles them all (it takes well under a second a page), checks the result and writes
-`build.json` next to the pages: a hash of each page and of each slide as written. The slide hashes
-are what makes a rebuild safe: if the .pptx changed since it was built (edited in PowerPoint, or by
+`build.json` next to the pages: a hash of the package, each page and each slide.
+If the .pptx changed since it was built (edited in PowerPoint, or by
 an object tool), rebuilding from the sources would silently throw that work away, so it is refused
 unless the caller says to replace it.
 """
@@ -12,26 +12,39 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ...._presentation_record import MANIFEST as MANIFEST
-from ...._presentation_record import pages_folder, read_manifest, write_manifest
+from ...._presentation_record import (
+    package_digest,
+    pages_folder,
+    read_manifest,
+    write_manifest,
+)
 from ...._presentation_record import slide_hashes as slide_hashes
 from .checker import check_deck, source_text
 from .compiler import PageReport, compile_pages
 from .design_check import PICTURE, library_system, off_system, unplaced_logo
 from .history import record_state
 from .picture_sizes import smaller_than_picture
-from .section_format import UnsafeRebuild
+from .section_format import SectionError, UnsafeRebuild
 from .sections import check_sections, compile_sections
 from .svg_to_section import convert_page
 
 
 class DeckChangedError(Exception):
     """The .pptx is not the one these pages last built."""
+
+
+class _UnverifiedBuild(SectionError):
+    user_message = (
+        "Change not saved. This presentation has an older build record. Check the file in "
+        "PowerPoint before asking Coscribe to rebuild it from the slide pages."
+    )
 
 
 # Each repair is a model call over every page it touches; past two the cost grows faster than
@@ -160,7 +173,12 @@ def build_deck(
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
     previous = read_manifest(manifest_path)
     if out.exists() and not replace_changes:
-        _refuse_if_changed(out, previous)
+        try:
+            _refuse_if_changed(out, previous, pages_dir)
+        except _UnverifiedBuild as error:
+            raise DeckChangedError(
+                f"Cannot verify all parts of the older build of {out.name}"
+            ) from error
 
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     assets = panel_assets or pages_dir
@@ -208,11 +226,28 @@ def build_deck(
                 texts, hashes, slide_hashes(out), compiled.pages, strict=True
             )
         ],
+        "package": package_digest(out),
     }
     write_manifest(pages_dir, manifest)
     if recorded_as is not None:
         record_state(pages_dir, files, recorded_as)
     return report
+
+
+def matches_build(
+    deck: Path, folder: Path, *, displayed: list[dict[str, Any]] | None = None
+) -> bool:
+    """Check the saved package and the page list, if the caller already selected one."""
+    manifest = read_manifest(folder / MANIFEST)
+    if manifest.get("deck") != str(deck.resolve()):
+        return False
+    # Another writer can publish while the preview loads. Do not pair a new
+    # build's proof with the old page order, even when both packages are valid.
+    if displayed is not None and displayed != manifest["pages"]:
+        return False
+    if "package" in manifest and package_digest(deck) != manifest["package"]:
+        return False
+    return slide_hashes(deck) == [page["slide"] for page in manifest["pages"]]
 
 
 def built_from_pages(deck: Path) -> Path | None:
@@ -221,8 +256,7 @@ def built_from_pages(deck: Path) -> Path | None:
     folder = pages_folder(deck)
     if folder is None:
         return None
-    built = [entry["slide"] for entry in read_manifest(folder / MANIFEST)["pages"]]
-    return folder if built == slide_hashes(deck) else None
+    return folder if matches_build(deck, folder) else None
 
 
 def built_pages(deck: Path) -> list[Path] | None:
@@ -250,7 +284,32 @@ def built_slide_svg(deck: Path, index: int) -> str:
     return slide_svg(deck, index, None)
 
 
-def _refuse_if_changed(out: Path, previous: dict[str, Any]) -> None:
+def _reproduces_legacy_build(folder: Path, previous: dict[str, Any], package: str) -> bool:
+    # Old receipts never tracked the theme, slide size or embedded workbooks.
+    # Prove an exact match once, without trusting the current output as the baseline.
+    if previous.get("template") or any(entry.get("template_shapes") for entry in previous["pages"]):
+        return False
+    files = page_files(folder, (".svg", ".html"))
+    entries = previous["pages"]
+    if (
+        not files
+        or any(p.is_symlink() for p in files)
+        or [p.name for p in files] != [entry["page"] for entry in entries]
+    ):
+        return False
+    texts = [(page.name, page.read_text(encoding="utf-8")) for page in files]
+    if [_source_hash(text) for _, text in texts] != [entry["source"] for entry in entries]:
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "original.pptx"
+        if any(page.suffix.lower() == ".html" for page in files):
+            report = compile_sections(texts, probe, resource_root=folder, sections_dir=folder)
+        else:
+            report = compile_pages(texts, probe, resource_root=folder, svg_dir=folder)
+        return report.ok and package_digest(probe) == package
+
+
+def _refuse_if_changed(out: Path, previous: dict[str, Any], folder: Path) -> None:
     if previous.get("deck") != str(out.resolve()):
         raise DeckChangedError(
             f"{out.name} exists and was not built from these pages; building would replace it"
@@ -268,6 +327,18 @@ def _refuse_if_changed(out: Path, previous: dict[str, Any]) -> None:
             f"{out.name} changed after it was built ({what}); building from the pages would "
             "throw those changes away"
         )
+    package = package_digest(out)
+    if previous.get("package") == package:
+        return
+    if "package" not in previous:
+        if not _reproduces_legacy_build(folder, previous, package):
+            raise _UnverifiedBuild("unverified package")
+        # A panel save compares the same approved package again just before publication.
+        previous["package"] = package
+        return
+    raise DeckChangedError(
+        f"{out.name} changed after it was built. Rebuilding would discard other package changes"
+    )
 
 
 def _source_texts(sources: Sequence[Path]) -> tuple[list[str], list[str]]:

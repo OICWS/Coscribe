@@ -21,7 +21,7 @@ def revision(deck: Path, folder: Path) -> Iterator[tuple[Path, Path]]:
     """The caller holds the deck lock. Only page sources and edit metadata are mutable.
     Assets stay in their original location so even references outside the folder still work."""
     manifest = read_manifest(folder / MANIFEST)
-    _refuse_if_changed(deck, manifest)
+    _refuse_if_changed(deck, manifest, folder)
     if manifest.get("template") or any(p.get("template_shapes") for p in manifest["pages"]):
         raise TemplateEdit("template")
     with (
@@ -59,7 +59,7 @@ def revision(deck: Path, folder: Path) -> Iterator[tuple[Path, Path]]:
 
         built = read_manifest(work / MANIFEST)
         write_manifest(work, {**built, "deck": str(deck.resolve())}, destination=folder)
-        _refuse_if_changed(deck, manifest)
+        _refuse_if_changed(deck, manifest, folder)
         if page_files(folder, (".svg", ".html")) != before or originals != {
             p: p.read_bytes() for p in [*before, *metadata] if p.exists()
         }:

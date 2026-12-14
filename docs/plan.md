@@ -275,6 +275,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
     contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
     on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
+  - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
+    from #1408 with a theme edit, resizing and chart data changes in Windows PowerPoint.
+    Exercise recovery when a legacy build cannot be reproduced from its remaining sources.
   - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
