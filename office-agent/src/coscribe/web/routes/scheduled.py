@@ -20,7 +20,6 @@ from ...coordinator import build_coordinator_agent
 from ...runtime import get_tool_metadata, load_custom_providers
 from ...runtime_lg import (
     continue_workflow_run,
-    prepare_pdf_resume,
     resolve_chat_model,
     start_investigation,
     stop_run,
@@ -127,6 +126,7 @@ def _workflow_routes(router: APIRouter, state: AppState) -> None:
         except ValidationError as exc:
             return JSONResponse({"error": workflow_error(exc, body.workflow)}, status_code=400)
         return JSONResponse({"workflow": workflow.model_dump(mode="json")})
+
 
     def _tool_facts() -> tuple[dict[str, str], set[str]]:
         """Each tool's risk tier, and the tools that bring in outside
@@ -402,12 +402,14 @@ def _run_reopeners(state: AppState) -> tuple[Callable[..., Any], Callable[..., N
         if existing.pdf_insert and existing.status == "needs_approval" and not answer:
             return JSONResponse({"error": "Answer the PDF approval first."}, status_code=409)
         try:
-            prepare = None
-            if existing.pdf_insert and not _waiting_permission(existing):
-                prepare = prepare_pdf_resume(
-                    existing, answer.model_dump() if answer else None, retry_step
-                )
-            run = store.reopen_run(trigger_id, run_id, prepare=prepare)
+            pdf = existing.pdf_insert and not _waiting_permission(existing)
+            run = store.reopen_run(
+                trigger_id,
+                run_id,
+                seen=existing if pdf else None,
+                answer=(answer.approved, answer.note, answer.pause_id) if answer else None,
+                retry_step=retry_step,
+            )
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
         return existing, run

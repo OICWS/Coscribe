@@ -34,7 +34,7 @@ from .schedule_rule import (
 from .scheduled_run import (
     SCHEDULED_THREAD_PREFIX as SCHEDULED_THREAD_PREFIX,
 )
-from .scheduled_run import ScheduledRun, retain_runs, run_thread_id
+from .scheduled_run import ScheduledRun, keep_pdf_runs, retain_runs, run_thread_id
 from .scheduled_run import parse_run_thread_id as parse_run_thread_id
 from .task_calls import TaskCalls, check_calls
 from .task_memory import TaskMemory
@@ -215,22 +215,8 @@ class ScheduledTriggerStore:
         self.calls = TaskCalls(self)
 
     def save(self, trigger: ScheduledTrigger) -> None:
-        # A settings edit can hold a copy from before the worker recorded its intent.
         with self._run_lock:
-            current = self.load(trigger.trigger_id)
-            if current and any(r.pdf_insert for r in current.runs):
-                trigger.runs = current.runs
-                trigger.last_run_at = current.last_run_at
-                trigger.last_run_status = current.last_run_status
-                if (trigger.permissions, trigger.environment, trigger.approval_mode) != (
-                    current.permissions,
-                    current.environment,
-                    current.approval_mode,
-                ):
-                    # Restoring a former grant must not revive a suspended writer.
-                    for run in trigger.runs:
-                        if run.pdf_insert:
-                            run.pdf_insert["revoked"] = True
+            keep_pdf_runs(trigger, self.load(trigger.trigger_id))
             self._save(trigger)
 
     def _save(self, trigger: ScheduledTrigger) -> None:
@@ -388,19 +374,17 @@ class ScheduledTriggerStore:
         trigger_id: str,
         run_id: str,
         *,
-        prepare: Callable[[ScheduledTrigger, ScheduledRun], None] | None = None,
+        seen: ScheduledRun | None = None,
+        answer: tuple[bool, str, str | None] | None = None,
+        retry_step: str | None = None,
     ) -> ScheduledRun:
-        """Mark a finished run as running again -- it's being resumed, a
-        step retried, or an approval answered."""
+        """Consume the answer and advance the attempt in one save."""
         with self._run_lock:
             trigger = self.load(trigger_id)
             run = trigger.find_run(run_id) if trigger is not None else None
             if trigger is None or run is None:
                 raise KeyError(f"No run {run_id!r} of scheduled task {trigger_id!r}")
-            # Consume a live approval and advance the attempt in the same atomic save.
-            if prepare:
-                prepare(trigger, run)
-            run.reopen()
+            run.reopen(trigger, seen, answer, retry_step)
             if trigger.runs[-1] is run:
                 trigger.last_run_status = "running"
             self._save(trigger)

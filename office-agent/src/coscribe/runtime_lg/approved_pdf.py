@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -27,61 +25,6 @@ def _insertion(workflow: Workflow) -> ToolStep | None:
                 return None
             return edit
     return None
-
-
-def _action(trigger: ScheduledTrigger, run: ScheduledRun) -> str:
-    binding = [
-        trigger.workflow,
-        trigger.environment,
-        trigger.approval_mode,
-        trigger.permissions,
-        run.inputs,
-        "EditPdf/insert-v1",
-        run.thread_id,
-        run.workspace_id,
-    ]
-    return hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
-
-
-def prepare_pdf_resume(
-    seen: ScheduledRun, answer: dict[str, Any] | None, retry_step: str | None
-) -> Callable[[ScheduledTrigger, ScheduledRun], None]:
-    """Run under the store lock before reopening. An old response cannot answer a new pause."""
-
-    def prepare(trigger: ScheduledTrigger, run: ScheduledRun) -> None:
-        proof = run.pdf_insert
-        if run.status != seen.status or proof != seen.pdf_insert:
-            raise ValueError("This PDF approval expired. Refresh the run.")
-        if not proof or proof.get("revoked") or _action(trigger, run) != proof["action"]:
-            return
-        pause = proof.get("pause")
-        if answer is not None:
-            if not pause:
-                raise ValueError(
-                    "This older PDF approval has no pause ID. Review the files and start a new run."
-                )
-            supplied = answer.get("pause_id")
-            if supplied != pause["id"] and (supplied is not None or pause["renewed"]):
-                raise ValueError("This PDF approval expired. Refresh the run.")
-            if run.status != "needs_approval" or "decision" in proof:
-                raise ValueError("This PDF approval was already answered.")
-            proof["decision"] = {
-                "pause_id": pause["id"],
-                "attempt": proof["attempt"] + 1,
-                "action": proof["action"],
-                "approved": answer["approved"],
-                "note": answer["note"],
-            }
-        elif pause and (
-            retry_step == pause["step"]
-            or (not retry_step and proof.get("decision", {}).get("approved") is False)
-        ):
-            # Re-asking revokes the old decision even if the graph later forks an old step.
-            proof.pop("decision", None)
-            proof["renew"] = pause["step"]
-            del proof["pause"]
-
-    return prepare
 
 
 async def drive_insert(
@@ -134,6 +77,17 @@ async def drive_insert(
     return outcome
 
 
+def _check_decision(proof: dict[str, Any], action: str) -> None:
+    if "renew" in proof or "pause" in proof:
+        decision = proof.get("decision", {})
+        if not (
+            decision.get("approved") is True
+            and decision["pause_id"] == proof["pause"]["id"]
+            and decision["action"] == action
+        ):
+            raise ValueError("This PDF insertion needs fresh approval. Start a new run.")
+
+
 async def approved_insert(
     store: ScheduledTriggerStore,
     trigger: ScheduledTrigger,
@@ -146,7 +100,7 @@ async def approved_insert(
         return None
     # Only one decision and one effect per run. Do not reuse that identity for a
     # second step, an iteration, a different workspace or an edited definition.
-    action = _action(trigger, run)
+    action = run.pdf_action(trigger)
     proof = run.pdf_insert
     if (proof and proof.get("revoked")) or ctx.file_scope is None:
         raise ValueError("PDF access was revoked. Start a new run.")
@@ -173,16 +127,9 @@ async def approved_insert(
             raise ValueError("PDF access was revoked. Start a new run.")
         if current.status != "running" or current.pdf_insert != run.pdf_insert:
             raise ValueError("This PDF attempt expired. Start a new run.")
-        if _action(saved, current) != action:
+        if current.pdf_action(saved) != action:
             raise ValueError("PDF conflict: the task changed. Start a new run.")
-        if "renew" in proof or "pause" in proof:
-            decision = proof.get("decision", {})
-            if not (
-                decision.get("approved") is True
-                and decision["pause_id"] == proof["pause"]["id"]
-                and decision["action"] == action
-            ):
-                raise ValueError("This PDF insertion needs fresh approval. Start a new run.")
+        _check_decision(proof, action)
         # An edit checkpoint may predate a later refusal. Only the initial snapshot
         # can be saved without the latest approval, checked under the run lock.
         if current.pdf_insert is not None and not any(
