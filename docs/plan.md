@@ -418,6 +418,13 @@ Verify that a live model declares the required write tool when it delegates a fi
   single-execution form batches are covered; authenticated SAP verification remains with
   the maintainer (`docs/log/2026-11-17-page-batch-input.md`).
 
+- **Desktop width in the AI's browser** (#1401): chats keep the panel's width; saved runs and
+  sites switched by the person or `OpenPage` get 1280 px (`docs/log/2026-12-14-browser-layout-switch.md`).
+  Open: while a page is wider than the panel the person sees only its left part. A display-only
+  scale (`Emulation.setDeviceMetricsOverride` `scale`) shows all of it, but CDP input then takes
+  screen coordinates and `capturePage` returns the unscaled frame, so every input and capture
+  path would need converting. Verify on Windows with a real SAP WebGUI page.
+
 - **Plan review** (#901): done (the model asks for review outside Plan mode; the person edits
   the task list in the Plan panel before accepting). Later: drag to reorder; `TaskUpdate`
   rewording or dropping a step, `TaskCreate` taking several steps
