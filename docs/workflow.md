@@ -81,6 +81,41 @@ until its owner has verified the combined outcome and recorded outstanding risks
 Read the issue, its blockers and the open PRs on the same files again, and merge `origin/main`.
 If the picture changed, adjust the work or the issue before going on.
 
+## Check the PR against GitHub
+
+The planner owns the advisory rules under #1378. From a clean, trusted checkout of current
+`main` with Python 3.11 and authenticated `gh`, run `cd office-agent` then
+`python -m scripts.pr_governance 1392` (replace 1392 with the PR number, add `--json` for data).
+Before merging, the authorized reviewer repeats this read, checks Development and blockers,
+and verifies CI and independent review on the current revisions.
+
+| Report | What to check |
+|---|---|
+| OWNER, CLAIM | Put one registered agent label on the PR and the task it closes. For a person, write `Contributor: human` on a separate line in Area without an agent label. Resolve conflicting claims with the planner. |
+| KIND, TOPIC | Add a change label and one applicable path label where mapped. See [the registry](../office-agent/scripts/pr_labels.toml). GitHub Bot authors skip these and the owner and missing-issue checks. |
+| ISSUE, PARTIAL, TARGET | Use the Issue section as above. Reference an open issue. Reviewers judge the reason for an exception and the scope of intermediate work. |
+| LINK, EXTRA, PARENT | Compare declared `Closes` numbers with GitHub's closing list, including manual links. Remove unintended closures and check open children. `Part of` supplies context only. |
+| BASE, STALE | Compare the recorded base with the live branch, refresh the merge candidate and repeat the check if the event or the read went stale. |
+| SCOPE, UNKNOWN | Verify foreign targets, non-default bases, unavailable data or incomplete pages by hand. Limits are 100 labels, files or reviews per list, 25 closures and 15 extra lookups. |
+
+`PR text / governance` uses the event's default-branch policy after description cleanup.
+The summary reports `observed` (no findings), `attention` or `unknown`. All are advisory.
+Compare the head, live base, policy digest and metadata digest (body, labels, links, target
+state, review versions and files). Pushes, PR edits, reopenings and PR label changes trigger
+reads. Changes to issues, reviews or the base can invalidate a result without another run.
+If the base lacks the checker or access fails, review manually. Never give PR code a token
+to fill the gap. A proposed workflow change itself needs independent inspection.
+
+Register another agent by agreeing its role here, creating its GitHub label with the planner,
+and adding the lowercase name to `owners` and a test. No vendor-specific workflow is needed.
+If you cannot edit fields, list the exact changes in Follow-ups for the planner.
+
+Record per-rule incorrect and missed findings, unknowns, elapsed time and review effort in
+#1378 during at least two weeks of live observation. Promotion requires fixture replay,
+correction, rollback and maintainer approval per rule. Keep existing checks intact. To stop
+the pilot, remove just `governance` and its `test_advisory_job_uses_only_base_code` test.
+Retain the local command.
+
 ## Changing the plan
 
 A plan is a hypothesis; code is the evidence. When the work shows the plan is wrong:
@@ -127,13 +162,12 @@ session must act on also changes a field they will see: a status, a label, a blo
 
 ## Tool notes
 
-- **Claude cloud sessions** reach GitHub through `gh api` (REST only; GraphQL is refused). Type and
+- With REST access via `gh api`, set type and
   status: `gh api -X PATCH repos/OICWS/Coscribe/issues/N -f type=Task -f status="In progress"`.
   Relationships take the issue's `id`, not its number (`gh api repos/OICWS/Coscribe/issues/N -q .id`):
   `POST issues/N/sub_issues -F sub_issue_id=ID`, `PATCH issues/N/sub_issues/priority -F
   sub_issue_id=ID -F after_id=ID`, `POST issues/N/dependencies/blocked_by -F issue_id=ID`; read
   them with `GET issues/N/sub_issues`, `issues/N/parent`, `issues/N/dependencies/blocked_by`.
-- **Codex cloud tasks** have no GitHub token in their shell; Codex reads and writes issues through
-  its GitHub connector. Where it cannot set a field, it writes the change it wants (new issue,
-  blocked-by, status) under the PR's "Follow-ups", and the planner applies it.
+- If shell access is unavailable, use the GitHub connector or web interface. When GraphQL is
+  unavailable, check the Development panel and leave a live recheck to the merger.
 - A Development link to a branch needs GraphQL; a PR with `Closes #N` is the link we rely on.

@@ -515,6 +515,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## For the maintainer (settings and decisions)
 
+- Review the advisory PR checks after at least two weeks of live evidence (#1378,
+  [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
+
 - Required checks for #1051: `PR text / loosened`, `PR text / independent-review` and
   `PR tests / fails-before`. Create the `loosening-approved` label; only the maintainer adds it
   (`docs/log/2026-11-23-loosening-gate.md`, `docs/log/2026-11-23-pr-test-gates.md`).
