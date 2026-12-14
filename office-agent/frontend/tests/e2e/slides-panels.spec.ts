@@ -285,3 +285,74 @@ test("the comments card closes on a click outside and on Escape", async ({ page 
     await expect(reply).toBeHidden();
   });
 });
+
+test("the first double-click types even when the editor is still reading the slide", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName());
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route(/\/slides\/0\/parts\?/, async (route) => {
+    await hold;
+    await route.continue();
+  });
+  await clickSlide(page, 260, 175, { dbl: true });
+  resume();
+  const editor = page.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText("Panel text");
+});
+
+test("pasting an image while typing preserves text, and a drop uses the same image path", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name);
+  await clickSlide(page, 260, 175);
+  await settled(page);
+  await clickSlide(page, 260, 175, { dbl: true });
+  const editor = page.locator('[contenteditable="true"]');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Keep this");
+  await editor.evaluate(async (node) => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+    const data = new DataTransfer();
+    data.items.add(new File([png], "clip.png", { type: "image/png" }));
+    data.setData("text/plain", "do not paste this");
+    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, composed: true, cancelable: true }));
+  });
+  await expect.poll(() => pageSource(name, PANELS)).toContain("assets/clip.png");
+  expect(pageSource(name, PANELS)).toContain("Keep this");
+  expect(pageSource(name, PANELS)).not.toContain("do not paste this");
+  await settled(page);
+  await page.getByLabel("Slide editor", { exact: true }).evaluate(async (node) => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+    const data = new DataTransfer();
+    data.items.add(new File([png], "drop.png", { type: "image/png" }));
+    node.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => pageSource(name, PANELS)).toContain("assets/drop.png");
+  expect(pageSource(name, PANELS).match(/<img/g)).toHaveLength(2);
+});
+
+test("switching pages while a picture uploads cannot paste it onto either page", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/slides/assets", async (route) => {
+    await hold;
+    await route.continue();
+  });
+  const request = page.waitForRequest("**/slides/assets");
+  const picker = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Insert a picture" }).click();
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 40, height: 40 } });
+  await (await picker).setFiles({ buffer, name: "late.png", mimeType: "image/png" });
+  await request;
+  await goToSlide(page, 2);
+  release();
+  await settled(page);
+  await goToSlide(page, 1);
+  await settled(page);
+  for (const i of [0, 1]) expect((await partsOf(page, name, i))?.source).not.toContain("late.png");
+});

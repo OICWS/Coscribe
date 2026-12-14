@@ -1,3 +1,4 @@
+import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
 import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
@@ -66,7 +67,7 @@ export function SlideEditor({
   /** The format bar's ⋮: shows the properties panel. */
   onMore: () => void;
   /** An element to add from the toolbar; each new object is added once. */
-  insert: { what: Insert } | null;
+  insert: { what: Insert | File } | null;
   onInserted: () => void;
   onExit: () => void;
 }) {
@@ -79,20 +80,17 @@ export function SlideEditor({
   const startTyping = (at: number, point?: { x: number; y: number }) =>
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
   const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
-  const { boxes, selected, drag, drop, point, startDrag } = input;
+  const { boxes, selected, drag, drop, startDrag } = input;
   usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), (file) => uploadSlidePicture(threadId, path, file), () => input.select(null), onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
-  const applied = useRef<object | null>(null);
-  useEffect(() => {
-    if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
-    applied.current = firstPoint;
-    startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
-    layerRef.current?.focus({ preventScroll: true });
-  }, [slide.doc, firstPoint, startDrag]);
-
-  useInsert(insert, slide, input.select, text.start, onInserted, focusLayer);
+  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping);
+  const { addPicture, command, finish } = usePictureInsert(
+    threadId, path, insert, onInserted, onProblem, slide.doc !== null,
+    text.typing !== null || table.editing !== null, () => { text.stop(); table.stop(); },
+  );
+  useInsert(command, slide, input.select, text.start, finish, focusLayer);
 
   const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
   const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
@@ -103,6 +101,7 @@ export function SlideEditor({
     <div
       className="absolute inset-0"
       onKeyDown={(e) => (text.onKey(e), table.onKey(e))}
+      {...pictureInput(addPicture)}
       onPaste={(e) => (text.onPaste(e), table.onPaste(e))}
     >
       <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
@@ -113,13 +112,10 @@ export function SlideEditor({
         tabIndex={0}
         aria-label="Slide editor"
         className={`absolute inset-0 cursor-default outline-none ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
-        onPointerDown={(e) => startDrag(e, elementIndexAt(boxes, point(e).x, point(e).y), [0, 0])}
+        onPointerDown={first.onDown}
         onPointerMove={input.onMove}
         onPointerUp={input.onUp}
-        onDoubleClick={(e) => {
-          const at = elementIndexAt(boxes, point(e).x, point(e).y);
-          if (at !== null && (slide.parts[at]?.kind === "text" || isTable(slide.doc, at))) startTyping(at, { x: e.clientX, y: e.clientY });
-        }}
+        onDoubleClick={first.onDoubleClick}
         onKeyDown={input.onKey}
       >
         {drop && <DropMark drop={drop} zoom={zoom} />}
@@ -132,6 +128,58 @@ export function SlideEditor({
       )}
     </div>
   );
+}
+
+function useFirstGesture(
+  slide: ReturnType<typeof useEditedSlide>,
+  firstPoint: { x: number; y: number } | null,
+  input: ReturnType<typeof useEditorInput>,
+  layerRef: { current: HTMLDivElement | null },
+  zoom: number,
+  startTyping: (at: number, point: { x: number; y: number }) => void,
+) {
+  const { boxes, point, startDrag } = input;
+  const pending = useRef<{ x: number; y: number; typing: boolean } | null>(null);
+  const applied = useRef<object | null>(null);
+  const typeAt = (hit: { x: number; y: number }) => {
+    const at = elementIndexAt(boxes, hit.x, hit.y);
+    if (at === null || !(slide.parts[at]?.kind === "text" || isTable(slide.doc, at))) return;
+    const rect = layerRef.current!.getBoundingClientRect();
+    input.select(at);
+    startTyping(at, { x: rect.left + hit.x * zoom, y: rect.top + hit.y * zoom });
+  };
+  // The first pointer press mounts the editor. Its double-click can beat the parts response.
+  useEffect(() => {
+    if (!slide.doc || !pending.current) return;
+    const hit = pending.current;
+    pending.current = null;
+    applied.current = firstPoint;
+    input.select(elementIndexAt(boxes, hit.x, hit.y));
+    layerRef.current?.focus({ preventScroll: true });
+    if (hit.typing) typeAt(hit);
+  });
+  useEffect(() => {
+    if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
+    applied.current = firstPoint;
+    startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
+    layerRef.current?.focus({ preventScroll: true });
+  }, [slide.doc, firstPoint, startDrag]);
+
+  return {
+    onDown(e: PointerEvent) {
+      const hit = point(e);
+      pending.current = null;
+      if (!slide.doc) {
+        pending.current = { ...hit, typing: false };
+        return;
+      }
+      startDrag(e, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
+    },
+    onDoubleClick(e: React.MouseEvent) {
+      if (slide.doc) typeAt(point(e));
+      else pending.current = { ...point(e), typing: true };
+    },
+  };
 }
 
 /** A press on the stage's own grey, beside the slide, clears the selection as a press on an empty
@@ -203,7 +251,7 @@ function usePublishedSelection(
 
 /** Adds the toolbar's element to the slide, selected; a text box with its text ready to type over. */
 function useInsert(
-  insert: { what: Insert } | null,
+  insert: { what: Insert; preview?: string } | null,
   slide: ReturnType<typeof useEditedSlide>,
   select: (at: number) => void,
   startText: (at: number) => void,
@@ -222,7 +270,7 @@ function useInsert(
     slide.change(
       () => doc.documentElement.append(el),
       !isText,
-      (parts) => [...parts, { kind: isText ? "text" : "drawing", box: boxOf(el), picture: null }],
+      (parts) => [...parts, { kind: isText ? "text" : "drawing", box: boxOf(el), picture: insert.preview ?? null }],
     );
     select(at);
     if (isText) setTypeInto(at);
@@ -548,11 +596,17 @@ function useEditedSlide(
   const [reads, setReads] = useState(0);
   const version = useRef("");
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const generation = useRef(0);
+  const dirty = useRef(false);
+  const invalid = useRef(false);
   useEffect(() => {
     let live = true;
+    const requested = generation.current;
     getSlideParts(threadId, path, index).then(
       (read) => {
-        if (!live) return;
+        if (!live || requested !== generation.current) return;
+        invalid.current = false;
+        dirty.current = false;
         version.current = read.version;
         setLoaded({ doc: parseSection(read.source), parts: read.parts, drawn: 0 });
       },
@@ -567,28 +621,35 @@ function useEditedSlide(
    * the slide from the server after, for pictures that must be drawn at a new size; `reorder`
    * keeps the parts in step with elements the edit added, took out or moved in the stack. */
   const change = (edit: (elements: Element[]) => void, redraw: boolean, reorder?: (parts: SlidePart[]) => SlidePart[]) => {
-    if (!loaded) return;
+    if (!loaded || invalid.current) return;
+    const revision = ++generation.current;
     const hadStack = hasStack(loaded.doc);
     edit(elementsOf(loaded.doc));
     const source = writeSection(loaded.doc);
     // Where a container puts what it holds is the server's layout: the slide is read again.
     const laidOut = hadStack || hasStack(loaded.doc);
-    redraw = redraw || laidOut;
+    dirty.current ||= redraw || laidOut;
     setLoaded({ doc: loaded.doc, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
-    queue.current = queue.current.then(() =>
-      saveSlideSource(threadId, path, index, source, version.current).then(
+    queue.current = queue.current.then(async () => {
+      if (invalid.current) return;
+      await saveSlideSource(threadId, path, index, source, version.current).then(
         (saved) => {
           version.current = saved.version;
           onProblem(saved.problems[0] ?? null);
           onSaved(saved);
-          if (redraw) setReads((n) => n + 1);
+          // Keep the layout request outstanding until a read actually installs it.
+          if (dirty.current && revision === generation.current) setReads((n) => n + 1);
         },
         (e: unknown) => {
           onProblem(e instanceof Error ? e.message : String(e));
-          if (e instanceof SlideChangedError && e.what === "slide") setReads((n) => n + 1);
+          if (e instanceof SlideChangedError) {
+            invalid.current = true;
+            ++generation.current;
+            setReads((n) => n + 1);
+          }
         },
-      ),
-    );
+      );
+    });
   };
   return { doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
 }

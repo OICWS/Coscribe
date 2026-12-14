@@ -78,8 +78,15 @@ way any other Word 2010+ extension already does (see
 
 from __future__ import annotations
 
-from .check import review_findings
+from .check import REVISION_KINDS, changes_outside_the_body, review_findings
 from .toolkit import DocxToolkit, docx_from_markdown
 from .tools import build_docx_tools
 
-__all__ = ["DocxToolkit", "build_docx_tools", "docx_from_markdown", "review_findings"]
+__all__ = [
+    "REVISION_KINDS",
+    "DocxToolkit",
+    "build_docx_tools",
+    "changes_outside_the_body",
+    "docx_from_markdown",
+    "review_findings",
+]
