@@ -1,4 +1,4 @@
-"""A .pptx coscribe did not build, drawn read-only for the Slides panel.
+"""A .pptx coscribe did not build, drawn by Office for the Slides panel.
 
 Its slides are not pages coscribe can draw, so the installed office program (Microsoft Office or
 WPS, with LibreOffice as a fallback) writes the deck as a PDF once per file version. PDFium
@@ -18,9 +18,11 @@ from xml.sax.saxutils import escape
 
 from pptx import Presentation
 
+from ...._file_locks import file_lock
 from ...._office_com import convert
 from ...._pdfium import PDFIUM_LOCK
 from ....libreoffice import convert_with_libreoffice
+from .native_edit import capabilities, edit_native
 from .view import NotBuiltFromPages, _notes, _transition, slide_elements
 
 _OFFICE_TIMEOUT = 60.0
@@ -33,7 +35,9 @@ _PDF_LOCK = threading.Lock()
 def _pdf(deck: Path, state_dir: Path) -> Path:
     """The deck's PDF under `state_dir`, made once for this version of the file."""
     stat = deck.stat()
-    key = hashlib.sha256(f"{deck.resolve()}:{stat.st_mtime_ns}:{stat.st_size}".encode()).hexdigest()
+    key = hashlib.sha256(
+        f"{deck.resolve()}:{stat.st_mtime_ns}:{stat.st_ctime_ns}:{stat.st_size}".encode()
+    ).hexdigest()
     target = state_dir / "foreign-decks" / f"{key[:32]}.pdf"
     with _PDF_LOCK:
         if target.is_file():
@@ -42,7 +46,11 @@ def _pdf(deck: Path, state_dir: Path) -> Path:
         try:
             written = convert(deck, target, "pdf", _OFFICE_TIMEOUT)
             if written is None:
-                written = convert_with_libreoffice(state_dir, deck, target, "pdf", _OFFICE_TIMEOUT)
+                from .import_preview import render_preview
+
+                written = render_preview(
+                    state_dir, deck, target, _OFFICE_TIMEOUT, convert_with_libreoffice
+                )
         except ValueError as error:
             raise NotBuiltFromPages(str(error)) from None
         if written is None or not target.is_file():
@@ -52,10 +60,12 @@ def _pdf(deck: Path, state_dir: Path) -> Path:
     return target
 
 
-def foreign_deck(deck: Path, state_dir: Path) -> dict[str, Any]:
-    """What `read_deck` returns for a deck coscribe built, for one it did not: read-only."""
-    _pdf(deck, state_dir)
-    prs = Presentation(str(deck))
+def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]:
+    """The source editor stays locked. A separate native capability lists safe operations."""
+    with file_lock(deck):
+        data = deck.read_bytes()
+        _pdf(deck, state_dir)
+    prs = Presentation(io.BytesIO(data))
     width, height = prs.slide_width or 1, prs.slide_height or 1
     slides = [
         {
@@ -73,6 +83,7 @@ def foreign_deck(deck: Path, state_dir: Path) -> dict[str, Any]:
         "folder": "",
         "changed": False,
         "readOnly": True,
+        "native": capabilities(deck, owner, prs, data),
         "slides": slides,
     }
 
@@ -102,3 +113,10 @@ def foreign_slide_svg(deck: Path, index: int, state_dir: Path) -> str:
         f'<image width="{_WIDTH}" height="{height}" href="data:image/png;base64,{escape(data)}"/>'
         "</svg>"
     )
+
+
+class ImportedSlides:
+    """The card's read and write boundary for presentations with no page sources."""
+
+    read = staticmethod(foreign_deck)
+    edit = staticmethod(edit_native)

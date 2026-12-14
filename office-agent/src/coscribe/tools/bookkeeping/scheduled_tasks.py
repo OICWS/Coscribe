@@ -63,7 +63,7 @@ _WATCH_FIELDS = tuple(
 # What a run records besides its steps and status.
 _EVIDENCE = frozenset(
     ("screenshot page files sites investigation queued versions called "
-     "token_cap file_inputs quiet").split()
+     "token_cap file_inputs quiet pdf_insert").split()
 )
 
 # Older run records are dropped from the trigger, and their conversations deleted with them.
@@ -124,7 +124,7 @@ class ScheduledTrigger:
         """ "skip" holds only while Settings allows Bypass mode, else "auto" (decision 0062)."""
         return "auto" if approval_mode == "skip" and not allow_bypass else approval_mode
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, private: bool = False) -> dict[str, Any]:
         return {
             "trigger_id": self.trigger_id,
             "name": self.name,
@@ -139,7 +139,7 @@ class ScheduledTrigger:
             "approval_mode": self.approval_mode,
             "max_steps": self.max_steps,
             "notes_enabled": self.notes_enabled,
-            "runs": [run.to_dict() for run in self.runs],
+            "runs": [run.to_dict(private=private) for run in self.runs],
             "workflow": self.workflow,
             "environment": self.environment,
             **({"workspace": self.legacy_workspace} if self.legacy_workspace else {}),
@@ -215,11 +215,21 @@ class ScheduledTriggerStore:
         self.calls = TaskCalls(self)
 
     def save(self, trigger: ScheduledTrigger) -> None:
+        # A settings edit can hold a copy from before the worker recorded its intent.
+        with self._run_lock:
+            current = self.load(trigger.trigger_id)
+            if current and any(r.pdf_insert for r in current.runs):
+                trigger.runs = current.runs
+                trigger.last_run_at = current.last_run_at
+                trigger.last_run_status = current.last_run_status
+            self._save(trigger)
+
+    def _save(self, trigger: ScheduledTrigger) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         path = trigger_file(self.root, trigger.trigger_id, ".json")
         tmp_path = path.with_suffix(".tmp")
         with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(trigger.to_dict(), handle, ensure_ascii=False, indent=2)
+            json.dump(trigger.to_dict(private=True), handle, ensure_ascii=False, indent=2)
         os.replace(tmp_path, path)
 
     def load(self, trigger_id: str) -> ScheduledTrigger | None:
@@ -306,7 +316,7 @@ class ScheduledTriggerStore:
             trigger.runs, pruned = retain_runs([*trigger.runs, run], MAX_RUNS_KEPT)
             trigger.last_run_at = run.started_at
             trigger.last_run_status = run.status
-            self.save(trigger)
+            self._save(trigger)
             # The run's conversation reaches what its task's environment allows, like any other.
             environments = Environments(self.state_dir)
             if environments.get(trigger.environment) is not None:
@@ -331,21 +341,27 @@ class ScheduledTriggerStore:
             run.finished_at = _now_iso()
             if trigger.runs and trigger.runs[-1] is run:
                 trigger.last_run_status = status
-            self.save(trigger)
+            self._save(trigger)
             return trigger
 
-    def record_evidence(self, trigger_id: str, run_id: str, **fields: Any) -> None:
-        """Set a run's screenshot, page, files, sites, investigation, queued or quiet flag."""
+    def record_evidence(
+        self, trigger_id: str, run_id: str, *,
+        require: Callable[[ScheduledTrigger, ScheduledRun], bool] | None = None,
+        **fields: Any,
+    ) -> None:
+        """Compare and record evidence under the same lock as a run changing hands."""
         with self._run_lock:
             trigger = self.load(trigger_id)
             run = trigger.find_run(run_id) if trigger is not None else None
+            if require and (not trigger or not run or not require(trigger, run)):
+                raise ValueError("The task or run changed. Review its files and start a new run.")
             if trigger is None or run is None:
                 return
             for name, value in fields.items():
                 if name not in _EVIDENCE:
                     raise ValueError(f"{name!r} isn't run evidence")
                 setattr(run, name, value)
-            self.save(trigger)
+            self._save(trigger)
 
     def record_step(self, trigger_id: str, run_id: str, record: dict[str, Any]) -> None:
         """Replace this step's record on the run -- this pass of it, inside
@@ -356,7 +372,7 @@ class ScheduledTriggerStore:
             if trigger is None or run is None:
                 return
             run.keep_step(record)
-            self.save(trigger)
+            self._save(trigger)
 
     def reopen_run(self, trigger_id: str, run_id: str) -> ScheduledRun:
         """Mark a finished run as running again -- it's being resumed, a
@@ -366,18 +382,10 @@ class ScheduledTriggerStore:
             run = trigger.find_run(run_id) if trigger is not None else None
             if trigger is None or run is None:
                 raise KeyError(f"No run {run_id!r} of scheduled task {trigger_id!r}")
-            if run.status == "running":
-                raise ValueError("This run is still going")
-            run.status = "running"
-            run.error = None
-            run.finished_at = None
-            run.queued = False
-            run.screenshot = None
-            run.page = None
-            run.files = []
+            run.reopen()
             if trigger.runs[-1] is run:
                 trigger.last_run_status = "running"
-            self.save(trigger)
+            self._save(trigger)
             return run
 
     def read_notes(self, trigger_id: str) -> str:

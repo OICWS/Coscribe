@@ -7,18 +7,22 @@ import json
 import logging
 import shutil
 import tempfile
+import zlib
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from enum import Enum
 from pathlib import Path
 from threading import Lock
+from xml.etree.ElementTree import Element, ParseError, iterparse
 from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from lxml.etree import XMLSyntaxError
 from watchfiles import awatch
 
 from ..tools import WorkspaceScope, build_convert_tools
+from ..tools.office.docx import REVISION_KINDS, changes_outside_the_body
 
 _MAX_DOCX_BYTES = 50 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -26,6 +30,15 @@ _MAX_CACHE_BYTES = 48 * 1024 * 1024
 _WORD_DOCUMENT_TYPE = (
     b"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
+# The kinds come from CheckDocument's definition; the Strict namespace is added here.
+_REVISION_TAGS = {
+    f"{{{namespace}}}{kind}"
+    for namespace in (
+        "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    )
+    for kind in REVISION_KINDS
+}
 logger = logging.getLogger(__name__)
 
 
@@ -53,7 +66,23 @@ def word_preview_version(path: Path) -> str:
     return f'"{stat.st_size:x}-{stat.st_mtime_ns:x}-{stat.st_ctime_ns:x}-{stat.st_ino:x}"'
 
 
-def _check_document(path: Path) -> None:
+def _body_has_revisions(archive: ZipFile) -> bool:
+    parents: list[Element] = []
+    tracked_changes = False
+    with archive.open("word/document.xml") as document:
+        for event, element in iterparse(document, events=("start", "end")):
+            if event == "start":
+                parents.append(element)
+            else:
+                tracked_changes |= element.tag in _REVISION_TAGS
+                parents.pop()
+                # Keep memory bounded even for a long document story.
+                if parents:
+                    parents[-1].remove(element)
+    return tracked_changes
+
+
+def _check_document(path: Path) -> bool:
     # An Office file renamed to DOCX must not reach the preview engine as a macro-enabled file.
     try:
         with ZipFile(path) as archive:
@@ -64,17 +93,29 @@ def _check_document(path: Path) -> None:
                 raise _WordPreviewError(_PreviewProblem.INVALID)
             if any(part.filename.lower().endswith("vbaproject.bin") for part in archive.infolist()):
                 raise _WordPreviewError(_PreviewProblem.MACROS)
-    except (BadZipFile, KeyError, RuntimeError):
+
+            # The body is streamed; headers, footers and notes are small and counted by the
+            # same function CheckDocument uses.
+            return _body_has_revisions(archive) or bool(changes_outside_the_body(path))
+    except (
+        BadZipFile,
+        EOFError,
+        LookupError,
+        ParseError,
+        RuntimeError,
+        XMLSyntaxError,
+        zlib.error,
+    ):
         raise _WordPreviewError(_PreviewProblem.DAMAGED) from None
 
 
 class WordPreviews:
     def __init__(self, state_dir: Path) -> None:
         self._state_dir = state_dir
-        self._cache: OrderedDict[tuple[Path, str], bytes] = OrderedDict()
+        self._cache: OrderedDict[tuple[Path, str], tuple[bytes, bool]] = OrderedDict()
         self._lock = Lock()
 
-    def get(self, source: Path, version: str) -> bytes:
+    def get(self, source: Path, version: str) -> tuple[bytes, bool]:
         key = (source, version)
         # The Office worker and its app instance are shared. Concurrent clicks on the same
         # document should share the results, even if an earlier HTTP request disconnected.
@@ -88,11 +129,14 @@ class WordPreviews:
             if word_preview_version(source) != version:
                 raise _WordPreviewError(_PreviewProblem.CHANGED)
             self._cache[key] = data
-            while len(self._cache) > 6 or sum(map(len, self._cache.values())) > _MAX_CACHE_BYTES:
+            while (
+                len(self._cache) > 6
+                or sum(len(pdf) for pdf, _ in self._cache.values()) > _MAX_CACHE_BYTES
+            ):
                 self._cache.popitem(last=False)
             return data
 
-    def _convert(self, source: Path, version: str) -> bytes:
+    def _convert(self, source: Path, version: str) -> tuple[bytes, bool]:
         # Word can return an existing open Document object when asked to open its path again.
         # Using a separate path means the converter can only close the copy it opened.
         with tempfile.TemporaryDirectory(prefix="coscribe_word_preview_") as directory:
@@ -101,7 +145,7 @@ class WordPreviews:
             shutil.copyfile(source, snapshot)
             if word_preview_version(source) != version:
                 raise _WordPreviewError(_PreviewProblem.CHANGED)
-            _check_document(snapshot)
+            tracked_changes = _check_document(snapshot)
             target = folder / "preview.pdf"
             convert = build_convert_tools(folder, state_dir=self._state_dir)[0]
             try:
@@ -111,7 +155,7 @@ class WordPreviews:
                 raise _WordPreviewError(_PreviewProblem.CONVERSION_FAILED) from exc
             if size > _MAX_PDF_BYTES:
                 raise _WordPreviewError(_PreviewProblem.OUTPUT_TOO_LARGE)
-            return target.read_bytes()
+            return target.read_bytes(), tracked_changes
 
 
 def _source(scope: WorkspaceScope, path: str) -> Path:
@@ -188,7 +232,8 @@ def add_word_preview_routes(
             headers = {"ETag": version, "Cache-Control": "no-store"}
             if request.method == "HEAD":
                 return Response(headers=headers)
-            pdf = await asyncio.to_thread(word_previews.get, file_path, version)
+            pdf, tracked_changes = await asyncio.to_thread(word_previews.get, file_path, version)
+            headers["X-Coscribe-Has-Tracked-Changes"] = "true" if tracked_changes else "false"
             return Response(pdf, media_type="application/pdf", headers=headers)
         except PermissionError:
             return JSONResponse(

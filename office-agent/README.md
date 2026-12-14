@@ -962,7 +962,10 @@ The Coordinator can hand a self-contained task to a sub-agent
 
 - `Agent(description, prompt, instructions="", model="", tool_names="", kind="", required_write_tool="", run_in_background=False)`
   waits for the sub-agent's report; with `run_in_background=True` it returns a
-  `task_id` at once. Only the report re-enters the conversation.
+  `task_id` at once. Only the report re-enters the conversation. A message you
+  send while the Coordinator waits moves the task to the background, so the reply
+  comes now and the report arrives later as a background one does (`DelegateToCode`
+  does the same); Stop still stops it.
 - **Kinds** (`runtime_lg/subagent_kinds.py`): `kind="research"` finds things
   in files and on the web and reports each with its source, with read-only
   tools; `kind="check"` confirms the figures and statements it is given
@@ -1366,10 +1369,10 @@ files still works exactly as before.
 that serves the frontend and a `/ws/<thread-id>` WebSocket per
 conversation; opening `/` generates a thread id and puts it in the URL
 (`?thread=...`), so reloading or revisiting that URL resumes the same
-thread, same as `coscribe --thread <id>`. The mode pill (bottom-left of
-the message box) covers Manual/Accept Edits/Plan/Auto/Bypass -- it just sends the
-same `/accept-edits`/`/plan`/`/auto`/`/bypass` text the CLI understands, no separate
-protocol.
+thread, same as `coscribe --thread <id>`. The mode pill below the message box changes the
+conversation mode through the same slash commands as the CLI. Until Bypass is allowed, its menu
+ends with a link to the Bypass switch in Settings › General; once you turn on that switch, Bypass is
+a fifth choice in the menu.
 
 The server answers only requests whose `Host` is `localhost`, `127.0.0.1` or `::1` and, when a
 browser sends an `Origin`, only that same set (a page on another site, or a rebound hostname,

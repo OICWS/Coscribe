@@ -1,0 +1,158 @@
+"""The last readable revision survives a refused panel change."""
+
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from coscribe.tools.office.pptx import (
+    SectionError,
+    delete_slide,
+    save_slide,
+    slide_parts,
+    step_history,
+)
+from coscribe.tools.office.pptx.engine import view_edit
+
+from .test_deck_edit import _deck
+from .test_deck_view_template import _build, _page, _template
+
+
+def _snapshot(root: Path) -> dict[Path, bytes]:
+    return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def _edit(deck: Path) -> None:
+    slide = slide_parts(deck, 0, deck.parent)
+    save_slide(
+        deck,
+        0,
+        source=slide["source"].replace("第三季度汇报", "Edited"),
+        version=slide["version"],
+        resource_root=deck.parent,
+    )
+
+
+def test_deleting_a_template_slide_cannot_strip_the_cover(tmp_path: Path) -> None:
+    _template(tmp_path / "t.pptx")
+    deck = _build(tmp_path, _page('data-template-slide="1"'), _page('data-template-slide="2"'))
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        delete_slide(deck, 1, resource_root=tmp_path)
+    assert _snapshot(tmp_path) == before
+
+
+def test_incompatible_canvas_on_an_untouched_slide_blocks_save(tmp_path: Path) -> None:
+    page = _page().replace("1280 720", "1920 1080").replace('x="64"', 'x="1500"')
+    deck = _deck(tmp_path, ("01.svg", page), ("02.svg", page))
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        _edit(deck)
+    assert _snapshot(tmp_path) == before
+
+
+def test_missing_asset_blocks_save_until_restored(tmp_path: Path) -> None:
+    image = '<image href="assets/photo.png" width="190" height="150" x="400" y="320"/>'
+    deck = _deck(tmp_path, ("01.svg", _page(body=image)))
+    photo = tmp_path / "pages/assets/photo.png"
+    photo.rename(tmp_path / "moved.png")
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        _edit(deck)
+    assert _snapshot(tmp_path) == before
+    (tmp_path / "moved.png").rename(photo)
+    _edit(deck)
+    assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+def test_build_failure_leaves_original_svg_readable(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    before = _snapshot(tmp_path)
+    with patch.object(view_edit, "build_deck", side_effect=OSError("disk full")):
+        with pytest.raises(OSError):
+            _edit(deck)
+    assert _snapshot(tmp_path) == before
+    _edit(deck)
+    step_history(deck, -1, resource_root=tmp_path)
+    assert slide_parts(deck, 0, tmp_path)["kind"] == "page"
+
+
+@pytest.mark.parametrize("operation", ["edit", "delete", "undo"])
+def test_locked_output_rolls_back_sources_comments_and_history(
+    tmp_path: Path, operation: str
+) -> None:
+    from coscribe.tools.office.pptx import add_comment
+    from coscribe.tools.office.pptx.engine import panel_revision
+
+    deck = _deck(tmp_path, ("01.svg", _page()), ("02.svg", _page()))
+    add_comment(
+        deck, slide="01", x=0.2, y=0.4, element="title", text="Keep", author="A", sent=False
+    )
+    if operation == "undo":
+        _edit(deck)
+    before = _snapshot(tmp_path)
+    replace = panel_revision.replace_with_retry
+
+    def locked(src: Path, dst: Path) -> None:
+        if dst == deck:
+            raise PermissionError("open in PowerPoint")
+        replace(src, dst)
+
+    def change() -> None:
+        if operation == "edit":
+            _edit(deck)
+        elif operation == "delete":
+            delete_slide(deck, 0, resource_root=tmp_path)
+        else:
+            step_history(deck, -1, resource_root=tmp_path)
+
+    with patch.object(panel_revision, "replace_with_retry", locked):
+        with pytest.raises(PermissionError):
+            change()
+    assert _snapshot(tmp_path) == before
+    change()
+    assert _snapshot(tmp_path) != before
+
+
+def test_a_short_text_box_still_reports_layout_advice(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    read = slide_parts(deck, 0, tmp_path)
+    source = (
+        '<section><p style="left:100px;top:100px;width:300px;height:5px;font-size:40px">'
+        "Title</p></section>"
+    )
+    saved = save_slide(deck, 0, source=source, version=read["version"], resource_root=tmp_path)
+    assert any("height" in problem for problem in saved["problems"])
+    assert slide_parts(deck, 0, tmp_path)["source"] == source
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows sharing rules")
+def test_real_windows_sharing_violation_preserves_the_card(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    before = _snapshot(tmp_path)
+    with deck.open("rb"), pytest.raises(PermissionError):
+        _edit(deck)
+    assert _snapshot(tmp_path) == before
+    _edit(deck)
+    assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+@pytest.mark.parametrize("damage", ["missing", "modified", "unbuilt"])
+def test_undo_never_discards_an_unbuilt_page_or_restores_a_partial_snapshot(
+    tmp_path: Path, damage: str
+) -> None:
+    from coscribe.tools.office.pptx import DeckChangedError
+
+    deck = _deck(tmp_path, ("01.svg", _page()), ("02.svg", _page()))
+    _edit(deck)
+    pages = tmp_path / "pages"
+    other = (pages if damage == "unbuilt" else pages / ".history/1") / "02.svg"
+    if damage == "missing":
+        other.unlink()
+    else:
+        other.write_text(_page().replace("第三季度汇报", "Changed"), encoding="utf-8")
+    before = _snapshot(tmp_path)
+    with pytest.raises(DeckChangedError if damage == "unbuilt" else SectionError):
+        step_history(deck, -1, resource_root=tmp_path)
+    assert _snapshot(tmp_path) == before

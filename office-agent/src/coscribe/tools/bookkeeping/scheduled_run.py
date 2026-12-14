@@ -72,6 +72,7 @@ class ScheduledRun:
     token_cap: int | None = None
     workspace_id: str | None = None
     file_inputs: list[str] | None = None
+    pdf_insert: dict[str, Any] | None = None
 
     def keep_step(self, record: dict[str, Any]) -> None:
         key = record.get("step_id"), record.get("iteration") or []
@@ -87,7 +88,20 @@ class ScheduledRun:
             return
         self.steps.append(record)
 
-    def to_dict(self) -> dict[str, Any]:
+    def reopen(self) -> None:
+        if self.status == "running":
+            raise ValueError("This run is still going")
+        if self.pdf_insert:
+            self.pdf_insert["attempt"] += 1
+        self.status = "running"
+        self.error = None
+        self.finished_at = None
+        self.queued = False
+        self.screenshot = None
+        self.page = None
+        self.files = []
+
+    def to_dict(self, *, private: bool = False) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
             "thread_id": self.thread_id,
@@ -111,6 +125,7 @@ class ScheduledRun:
             "token_cap": self.token_cap,
             "workspace_id": self.workspace_id,
             "file_inputs": self.file_inputs,
+            **({"pdf_insert": self.pdf_insert} if private and self.pdf_insert else {}),
         }
 
     @classmethod
@@ -138,6 +153,7 @@ class ScheduledRun:
             token_cap=data.get("token_cap"),
             workspace_id=data.get("workspace_id"),
             file_inputs=data.get("file_inputs"),
+            pdf_insert=data.get("pdf_insert"),
         )
 
 

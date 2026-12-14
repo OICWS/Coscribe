@@ -15,7 +15,11 @@ from ._review import _OTHER_CHANGES, W, read_review
 _EXAMPLES = 3
 # The parts besides the body that hold text a reader sees, and so can hold tracked changes.
 _STORIES = re.compile(r"word/(header\d*|footer\d*|footnotes|endnotes)\.xml")
-_CHANGE_TAGS = tuple(f"{W}{name}" for name in ("ins", "del", *_OTHER_CHANGES))
+# Every kind of tracked change by local name: text insertions and deletions, then the rest.
+REVISION_KINDS = ("ins", "del", *_OTHER_CHANGES)
+# A Strict OOXML file names the same elements in its own namespace.
+_STRICT_W = "{http://purl.oclc.org/ooxml/wordprocessingml/main}"
+_CHANGE_TAGS = tuple(f"{ns}{name}" for ns in (W, _STRICT_W) for name in REVISION_KINDS)
 
 
 def review_findings(path: Path) -> list[dict[str, Any]]:
@@ -23,7 +27,7 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
     review = read_review(path.read_bytes())
     findings = []
     changes = review["changes"]
-    elsewhere = _changes_outside_the_body(path)
+    elsewhere = changes_outside_the_body(path)
     count = len(changes) + review["other_changes"] + sum(elsewhere.values())
     if count:
         examples = [
@@ -58,7 +62,7 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
     return findings
 
 
-def _changes_outside_the_body(path: Path) -> dict[str, int]:
+def changes_outside_the_body(path: Path) -> dict[str, int]:
     """Tracked changes by part, for each header, footer and note part that has any."""
     found = {}
     with zipfile.ZipFile(path) as archive:

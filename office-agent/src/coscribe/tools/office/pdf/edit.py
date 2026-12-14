@@ -4,6 +4,7 @@ CJK text that reads back as the characters on the page."""
 from __future__ import annotations
 
 import re
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -134,7 +135,7 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
 
     kind = op["op"]
     if kind == "insert":
-        other = PdfReader(str(resolve(str(op["from"]))))
+        other = PdfReader(resolve(str(op["from"])))
         chosen = [other.pages[i] for i in page_numbers(op.get("pages", ""), len(other.pages))]
         at = int(op.get("at", len(order) + 1))
         if not 1 <= at <= len(order) + 1:
@@ -178,13 +179,13 @@ def _stale_contents(writer: Any, order: list[Any], before: set[int]) -> str:
 
 
 def apply_edits(
-    source: Path, target: Path, ops: list[dict[str, Any]], resolve: Any
+    source: Path | BytesIO, target: Path, ops: list[dict[str, Any]], resolve: Any
 ) -> dict[str, Any]:
     """`ops` in order on `source`, saved to `target` with the source's own document properties."""
     from pypdf import PdfReader, PdfWriter
     from pypdf.generic import NullObject
 
-    writer = PdfWriter(clone_from=PdfReader(str(source)))
+    writer = PdfWriter(clone_from=PdfReader(source))
     order: list[Any] = list(writer.pages)
     before = [id(page) for page in order]
     page_ops = [op for op in ops if op.get("op") in ("insert", "delete", "move")]

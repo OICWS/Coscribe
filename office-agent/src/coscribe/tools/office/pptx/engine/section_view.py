@@ -3,7 +3,9 @@
 Shapes, pictures and drawings are the SVG the compiler hands to the emitter; text is laid out in
 lines as the checks measure it (`text_layout.lines`), since an image has no text flow of its own.
 Lines can differ from PowerPoint's by a word where the estimated advances are off; the editor
-draws the slide being edited with the browser's own text instead.
+draws the slide being edited with the browser's own text instead. The first line sits where
+PowerPoint puts it, by the emitter's own rule, so a converted SVG page's text stays where the page
+drew it and the editor can line its own text up with this drawing.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from ...._native_svg.svg_to_pptx.drawingml.text_baseline import drawingml_text_baseline_offset
+from ...._native_svg.svg_to_pptx.drawingml.utils import parse_font_family
 from .compiler import SVG_NS, PageReport
 from .section_format import CANVAS, SectionError, parse_section
 from .sections import _plan
@@ -19,9 +23,11 @@ from .text_box import TextBox
 from .text_layout import NORMAL_LINE_HEIGHT, Paragraph, Run, lines, text_height
 
 _S = f"{{{SVG_NS}}}"
-# Where the baseline sits in a line, as a share of the font size below the line's middle: about
-# where the default faces put it.
+# Where the baseline sits in a line after the first, as a share of the font size below the line's
+# middle: about where the default faces put it.
 _BASELINE = 0.36
+# The emitter's rule measures in px of a 1280-wide page; the canvas is 1920 wide.
+_PAGE_PX = CANVAS[0] / 1280
 _ANCHOR = {"l": "start", "just": "start", "ctr": "middle", "r": "end"}
 _SHIFT = {"t": 0.0, "ctr": 0.5, "b": 1.0}
 
@@ -120,11 +126,13 @@ def _text_group(box: TextBox) -> ET.Element:
     spacing = box.line_height or NORMAL_LINE_HEIGHT
     used = text_height(box.paragraphs, float("inf") if box.nowrap else inner, box.line_height)
     top = y + box.padding + (height - 2 * box.padding - used) * _SHIFT[box.anchor]
+    if box.paragraphs:
+        top += _first_line_shift(box, inner)
     for number, paragraph in enumerate(box.paragraphs, start=1):
         if number > 1:
             top += paragraph.space_before
         pitch = paragraph.size * spacing
-        broken = [_one_line(paragraph)] if box.nowrap else lines(paragraph, inner)
+        broken = _hard_lines(paragraph) if box.nowrap else lines(paragraph, inner)
         left = x + box.padding
         if box.bullets:
             marker = "•" if box.bullets == "bullet" else f"{number}."
@@ -142,8 +150,47 @@ def _text_group(box: TextBox) -> ET.Element:
     return group
 
 
-def _one_line(paragraph: Paragraph) -> list[tuple[str, Run]]:
-    return [(run.text, run) for run in paragraph.runs]
+def _first_line_shift(box: TextBox, inner: float) -> float:
+    """How far the lines move so the first baseline lands where PowerPoint puts it (the emitter's
+    rule, which placed a converted page's box from its text's baseline) rather than where this
+    drawing's even spacing would."""
+    first = box.paragraphs[0]
+    first_line = (_hard_lines(first) if box.nowrap else lines(first, inner) or [[]])[0]
+    runs = [
+        {
+            "text": text,
+            "font_size": run.font.size / _PAGE_PX,
+            "font_family": run.font.family,
+            "font_weight": "700" if run.font.bold else "400",
+            "font_style": "italic" if run.font.italic else "normal",
+        }
+        for text, run in first_line
+        if text.strip()
+    ]
+    if not runs:
+        return 0.0
+    spacing = first.size * box.line_height / _PAGE_PX if box.line_height is not None else None
+    baseline = _PAGE_PX * drawingml_text_baseline_offset(
+        runs,
+        parse_font_family(str(runs[0]["font_family"])),
+        default_size=first.size / _PAGE_PX,
+        line_spacing_px=spacing,
+    )
+    size = max(run.font.size for _text, run in first_line)
+    pitch = first.size * (box.line_height or NORMAL_LINE_HEIGHT)
+    return baseline - (pitch / 2 + size * _BASELINE)
+
+
+def _hard_lines(paragraph: Paragraph) -> list[list[tuple[str, Run]]]:
+    """The paragraph's lines where only its own line breaks end them (a converted page's text)."""
+    found: list[list[tuple[str, Run]]] = [[]]
+    for run in paragraph.runs:
+        for i, piece in enumerate(run.text.split("\n")):
+            if i:
+                found.append([])
+            if piece:
+                found[-1].append((piece, run))
+    return found
 
 
 def _line(

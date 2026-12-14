@@ -7,7 +7,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import weakref
-from collections.abc import Callable, Mapping
+from collections import defaultdict
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from functools import partial
+from itertools import count
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -62,7 +66,12 @@ class ConnectorManager:
         self._connecting: set[str] = set()
         # The configured connectors a startup connect that outlasted its wait still owes, until
         # open conversations have their tools.
-        self.starting: set[str] = set()
+        self._starting: set[str] = set()
+        self._startup_done = asyncio.Event()
+        self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._revisions = count(1)
+        self._revision: dict[str, int] = {}
+        self.reconnect_stale_connector = partial(self._reconnect_stale_connector, 0)
         # Run after every open conversation has the new tools, so a conversation woken by a
         # connection (a connector it offered) already has them.
         self.after_refresh: Callable[[], None] | None = None
@@ -141,39 +150,80 @@ class ConnectorManager:
             )
         return result
 
+    @staticmethod
+    def from_state(state: Any) -> ConnectorManager:
+        # AppState exposes the manager through its bound methods.
+        manager = state.connect_and_register_mcp_server_lg.__self__
+        assert isinstance(manager, ConnectorManager)
+        return manager
+
+    @property
+    def starting(self) -> set[str]:
+        return self._starting
+
+    @starting.setter
+    def starting(self, names: set[str]) -> None:
+        self._starting = names
+        if names:
+            self._startup_done.clear()
+        else:
+            self._startup_done.set()
+
+    @asynccontextmanager
+    async def change(self, name: str) -> AsyncIterator[None]:
+        # Startup publishes its entire batch at once, even after its timeout.
+        # A change must see that connection before it can close or replace it.
+        async with self._locks[name]:
+            if name in self.starting:
+                await self._startup_done.wait()
+            if name in self._reconnecting:
+                self._invalidate_stale_callbacks(name)
+            yield
+
     async def disconnect_mcp_server_lg(self, name: str) -> None:
-        """Strips `name`'s tools from `tools` so the *next* new
-        session doesn't get them; already-open ChatSessionLG instances only
-        stop seeing them once their caller also calls
-        refresh_all_sessions_extra_tools() (every current caller
-        does, right after this). Async: also closes and forgets `name`'s
-        McpServerConnection, if any -- unlike before the persistent-session
-        fix (runtime_lg/mcp.py), there is now a real subprocess to actually
-        tear down here, not just a tool list to filter."""
+        async with self.change(name):
+            await self.disconnect_locked(name)
+
+    async def disconnect_locked(self, name: str) -> None:
         self.tools = [t for t in self.tools if get_tool_metadata(t).category != f"mcp:{name}"]
         connection = self.connections.pop(name, None)
         if connection is not None:
+            self._invalidate_stale_callbacks(name)
             await connection.close()
 
-    def reconnect_stale_connector(self, name: str) -> None:
+    def _invalidate_stale_callbacks(self, name: str) -> None:
+        # A tool call on a closed session can report failure after its replacement
+        # is already healthy. Each connection keeps the callback it was given.
+        revision = self._revision[name] = next(self._revisions)
+        self.reconnect_stale_connector = partial(self._reconnect_stale_connector, revision)
+
+    def _reconnect_stale_connector(self, revision: int, name: str) -> None:
         """A connector call hung or hit a dead session: connect it afresh in
         the background, once at a time per connector."""
-        if name in self._reconnecting:
+        lock = self._locks[name]
+        if name in self._reconnecting or lock.locked() or name in self.starting:
+            return
+        if revision < self._revision.get(name, 0):
             return
         self._reconnecting.add(name)
 
         async def reconnect() -> None:
             try:
-                mcp_config_path = self._settings.mcp_config_path
-                if mcp_config_path is None or not mcp_config_path.is_file():
+                # A manual change can finish between scheduling and running this task.
+                if lock.locked():
                     return
-                entry = _read_mcp_servers_raw(mcp_config_path)["mcpServers"].get(name)
-                if entry is None:
-                    return
-                config = validate_mcp_config({"type": "mcp", "name": name, **entry})
-                await self.disconnect_mcp_server_lg(name)
-                await self.connect_and_register_mcp_server_lg(name, config)
-                await self.refresh_all_sessions_extra_tools()
+                async with lock:
+                    if revision < self._revision.get(name, 0):
+                        return
+                    mcp_config_path = self._settings.mcp_config_path
+                    if mcp_config_path is None or not mcp_config_path.is_file():
+                        return
+                    entry = _read_mcp_servers_raw(mcp_config_path)["mcpServers"].get(name)
+                    if entry is None:
+                        return
+                    config = validate_mcp_config({"type": "mcp", "name": name, **entry})
+                    await self.replace_locked(name, config)
+                    await self.refresh_all_sessions_extra_tools()
             except Exception:  # noqa: BLE001 -- the Connectors page shows it as not connected
                 logging.getLogger(__name__).warning(
                     "Reconnecting connector %r failed", name, exc_info=True
@@ -186,14 +236,17 @@ class ConnectorManager:
     async def connect_and_register_mcp_server_lg(
         self, name: str, config: Any, connect_timeout: float | None = None
     ) -> tuple[bool, str | None]:
-        """Connects one MCP server and registers its tools into
-        `tools`. Returns (connected, error) -- error is a
-        human-readable failure reason from connect_one_mcp_server_lg, or
-        None on success. connect_one_mcp_server_lg's only positive-connect
-        signal is a non-empty tool list, same imprecision as treating a
-        real server that happens to expose zero tools as "didn't connect";
-        accepted here since real MCP servers always expose at least one
-        tool in practice."""
+        async with self.change(name):
+            # OAuth starts its connect in a separate task, possibly behind Remove.
+            if self._settings.mcp_config_path is not None and name not in self.configured_names():
+                return False, "not found"
+            return await self.replace_locked(name, config, connect_timeout)
+
+    async def replace_locked(
+        self, name: str, config: Any, connect_timeout: float | None = None
+    ) -> tuple[bool, str | None]:
+        """Close the previous session before opening its replacement under change(name)."""
+        await self.disconnect_locked(name)
         # Deferred import: runtime_lg.mcp drags in langchain_mcp_adapters and the mcp
         # SDK, ~250-360 ms of startup for a user with no MCP servers.
         from ..runtime_lg import connect_one_mcp_server_lg

@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
-import { INPUT_TYPE_LABEL, isRelativeDate, resolveDate } from "../../lib/inputKinds";
-import { plainDetail, plainKind } from "../../lib/plainSteps";
+import { INPUT_TYPE_LABEL, isRelativeDate, resolveDate } from "./inputKinds";
+import { plainDetail, plainKind } from "./plainSteps";
 import { useTaskNames } from "../../lib/taskCalls";
-import { dataFlow } from "../../lib/dataFlow";
-import { applyQuick, type QuickField, quickFields, replaceStep } from "../../lib/quickEdit";
+import { dataFlow } from "./dataFlow";
+import { applyQuick, type QuickField, quickFields, replaceStep } from "./quickEdit";
 import { allSteps } from "../../lib/workflowTree";
 import { APP_HEADER_HEIGHT } from "../../lib/titleBar";
 import type { Workflow, WorkflowInput, WorkflowStep } from "../../types/workflow";
