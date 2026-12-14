@@ -15,7 +15,7 @@ import json
 import os
 import re
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
 from .exec import suggested_folder
@@ -28,10 +28,12 @@ _OFFICE_LOCK_REFUSAL = (
 )
 
 
-def _check_path_parts(path: Path) -> None:
+def _check_path_parts(path: str | Path) -> None:
     # A Windows component made of dots and spaces need not identify the same
     # directory after normalization. pathlib drops "." and keeps ".." for resolve().
-    if os.name == "nt" and any(part != ".." and not part.strip(" .") for part in path.parts):
+    if os.name == "nt" and any(
+        part != ".." and not part.strip(" .") for part in PureWindowsPath(path).parts
+    ):
         raise PermissionError(
             "Choose a Windows file or folder name containing more than dots and spaces."
         )
@@ -105,14 +107,15 @@ class WorkspaceScope:
     def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
-        candidate = Path(path)
-        _check_path_parts(candidate)
+        _check_path_parts(path)
         # Replacing an existing lock file takes it away as surely as deleting it.
         if _is_office_lock_file(path) and (
             delete or write and (self.root / path.replace("\\", "/")).exists()
         ):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
-        candidate = candidate.expanduser()
+        candidate = Path(path).expanduser()
+        # The home folder can introduce components absent from the requested name.
+        _check_path_parts(candidate)
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
