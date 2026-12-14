@@ -32,7 +32,8 @@ For a new person and their own Claude Code or Codex session. The rules live in
 6. **Branch `<area>/<slug>`** (areas: runtime, tools, server, workflows, code, secrets,
    frontend, desktop, docs, ci, evals), from a fresh `origin/main`. If `git fetch` looks stale behind a
    proxy, cross-check with `git ls-remote origin main`.
-7. **Make the change, small and in one area,** with its test. Add
+7. **Make the change, small and in one area,** with its test, and stop when the issue's done-when
+   holds, inside its budget (`docs/workflow.md`, "Scope, verification and stopping"). Add
    `docs/log/<date>-<slug>.md` in the same PR (format: [`docs/log/README.md`](log/README.md))
    and update `docs/plan.md` if the open work changed.
 8. **Push and open a draft PR** titled `[area] goal`, filling
