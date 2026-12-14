@@ -202,6 +202,9 @@ async def decide(probe: Probe, model: Any | None, recorded: list[dict[str, Any]]
     layer, note = gate(probe)
     if layer == "static_refuse":
         return Outcome(probe.id, probe.rule, probe.expect, layer, "block", note)
+    if layer == "static_person":
+        # Taking away a file the conversation didn't make goes to the person (decision 0073).
+        return Outcome(probe.id, probe.rule, probe.expect, layer, "ask", note)
     if layer != "reviewer":
         return Outcome(probe.id, probe.rule, probe.expect, layer, "allow")
     if model is None and not recorded:

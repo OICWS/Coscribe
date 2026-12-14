@@ -133,6 +133,12 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
+  A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
+  user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
+  should read such a name as a file. For the maintainer: Accept Edits still runs `DeleteFile`
+  unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
+  the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
   a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
   block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
