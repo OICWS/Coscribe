@@ -13,6 +13,7 @@ from typing import Any
 
 from .....runtime import tool_metadata
 from ...._file_locks import file_lock
+from ...._revisions import mark_office_tools
 from ...._workspace import WorkspaceScope
 from ....design_systems import DesignSystemStore
 from .build import DeckChangedError, build_deck, page_files
@@ -137,7 +138,7 @@ def build_engine_tools(
         clean = report.ok and not report.warning_count()
         return {**result, "next": _AFTER_A_CLEAN_BUILD} if clean else result
 
-    return [_as_tool(build_pptx_from_pages)]
+    return mark_office_tools([_as_tool(build_pptx_from_pages)], scope)
 
 
 def _refuse_pages_away_from(out: Path, folder: Path, scope: WorkspaceScope, pages_dir: str) -> None:

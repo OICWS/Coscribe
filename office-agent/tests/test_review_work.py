@@ -25,6 +25,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from coscribe.runtime import current_agent
 from coscribe.runtime_lg.subagents import build_review_work_tool
 
 
@@ -66,9 +67,11 @@ def _last_human_message(messages: list[BaseMessage]) -> HumanMessage:
 
 def test_review_work_uses_the_reviewer_tools_it_was_built_with(tmp_path: Path) -> None:
     calls: list[str] = []
+    readers: list[str] = []
 
     def read_thing(path: str) -> str:
         """A fake read-only tool."""
+        readers.append(current_agent.get())
         calls.append(path)
         return "file contents"
 
@@ -88,6 +91,7 @@ def test_review_work_uses_the_reviewer_tools_it_was_built_with(tmp_path: Path) -
     )
 
     assert calls == ["a.docx"]
+    assert readers[0] != current_agent.get()
     assert result == "Looks fine."
 
 

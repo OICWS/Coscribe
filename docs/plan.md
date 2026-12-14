@@ -161,14 +161,10 @@ Verify that a live model declares the required write tool when it delegates a fi
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
-- **Revision checks beyond the Doc editor and text tools** (#1264). The pptx, xlsx and docx
-  write tools still save over a file another conversation changed. Their toolkit methods all run
-  under `locked_by_path`, but that decorator cannot tell a reader from a writer; the tool tables
-  that give each tool its risk tier (`tool_wrappers.py`, `xlsx/tools.py`) can: hash on a READ
-  tool, check before a WRITE_LOCAL one, under the same file lock. Open before building it: the
-  conversation's own scripts (RunPython with openpyxl or python-pptx) change these files all the
-  time, and each would then cost a refused edit and a re-read, so a script's own writes have to
-  refresh the hashes first. Also the future MCP write tools (#1261).
+- **Revision checks beyond the first Office writers** (#1264, #1381). Extend protection
+  to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
+  drafts independent across delegated work. An unrelated change seen by a workspace
+  scan never establishes who saved it.
 
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.

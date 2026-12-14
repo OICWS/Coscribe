@@ -815,7 +815,7 @@ def build_review_work_tool(
         # A fresh context, as Agent's runner gets: the parent's run
         # config lives in contextvars, and inheriting it streams the
         # reviewer's tokens and usage into the parent's chat as its own.
-        result = contextvars.Context().run(
+        result = _child_context(thread_id).run(
             reviewer.invoke,
             {"messages": [{"role": "user", "content": content}]},
             config={"configurable": {"thread_id": thread_id}},

@@ -30,6 +30,8 @@ from typing import Any
 from ...runtime import tool_metadata
 from .._files_written import snapshot_workspace, with_files_written
 from .._output_truncation import truncate_script_output
+from .._revisions import Revisions, ScriptOutputs
+from . import _office_outputs
 from .capabilities import require_capability
 from .env_allowlist import child_env
 from .isolation import denied_note, for_scripts, new_scratch_dir
@@ -62,6 +64,7 @@ def _run_node_script(
     detachable: Detachable | None = None,
     description: str = "",
     extra_readable: Sequence[Path] = (),
+    revisions: Revisions | None = None,
 ) -> dict[str, object]:
     require_capability(state_dir, "scripts", detachable.thread_id if detachable else None)
     timeout = min(max(timeout, 1.0), _MAX_TIMEOUT)
@@ -95,13 +98,19 @@ def _run_node_script(
     # A command let go on in the background owns the scratch directory from then on.
     handed_over = False
     try:
+        outputs = ScriptOutputs(revisions)
+        preload = []
+        if outputs.watched:
+            probe = scratch_dir / "output.cjs"
+            probe.write_text(_office_outputs.NODE, encoding="utf-8")
+            preload = ["--require", str(probe)]
         ran = run_to_end(
             # Resolved via shutil.which -- same Windows PATHEXT bug
             # runtime_lg/mcp.py's _to_lg_connection already documents;
             # `node` is a real .exe on Windows (not a .cmd like npm/
             # npx), but the same PATH-search gap still applies to
             # locating it via a bare name through CreateProcess.
-            [node, *(guard or []), str(script_path)],
+            [node, *(guard or []), *preload, str(script_path)],
             str(workspace_root),
             env,
             timeout,
@@ -136,7 +145,10 @@ def _run_node_script(
                 finished["blocked_folder"] = folder
         if guard is None:
             finished["folder_guard"] = "off: this Node is too old (22 or newer needed)"
-        return with_files_written(finished, before, workspace_root)
+        result = with_files_written(finished, before, workspace_root)
+        if not blocked and ran.returncode == 0:
+            outputs.confirm(scratch_dir, workspace_root, extra_writable)
+        return result
     finally:
         if not handed_over:
             shutil.rmtree(scratch_dir, ignore_errors=True)
@@ -150,6 +162,7 @@ def build_node_script_tools(
     extra_readable: Sequence[str | Path] = (),
     session_env: Callable[[], Mapping[str, str]] | None = None,
     detachable: Detachable | None = None,
+    revisions: Revisions | None = None,
 ) -> list[Callable[..., Any]]:
     """Return the tool callables the Coordinator agent can call. `state_dir`
     is required for the same reason RunPython's is -- the node-env
@@ -210,6 +223,7 @@ def build_node_script_tools(
             detachable,
             description,
             readable,
+            revisions,
         )
 
     return [

@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 # ROADMAP.md's Phase 4 risk taxonomy, replacing the old plain "low/medium/
@@ -67,6 +68,10 @@ class ToolMetadata:
     # Text the tool appends to a result that must stay in front of the model for the rest of the
     # conversation; compaction and the clearing of old results put it back (runtime_lg).
     standing_note: str | None = None
+    # The guard needs the reader’s snapshot without another read after its lock is released.
+    observed_revision: Callable[[Path], bytes | None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     @property
     def requires_approval(self) -> bool:
