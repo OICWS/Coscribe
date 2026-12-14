@@ -44,6 +44,16 @@ def _office_lock_file_inside(folder: Path) -> Path | None:
     return None
 
 
+def _without_office_lock_file(resolved: Path, delete: bool) -> Path:
+    # Looked for only once the folder is known to be allowed, so a refusal never names a file
+    # in a folder the model may not read.
+    if delete and resolved.is_dir() and (lock := _office_lock_file_inside(resolved)):
+        raise PermissionError(
+            _OFFICE_LOCK_REFUSAL.format(path=lock.relative_to(resolved.parent).as_posix())
+        )
+    return resolved
+
+
 class WorkspaceScope:
     def __init__(
         self,
@@ -87,10 +97,6 @@ class WorkspaceScope:
         )
         if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
-        if delete and resolved.is_dir() and (lock := _office_lock_file_inside(resolved)):
-            raise PermissionError(
-                _OFFICE_LOCK_REFUSAL.format(path=lock.relative_to(resolved.parent).as_posix())
-            )
         write = write or delete
         if write and any(self._under(resolved, p) for p in self._protected):
             # The model writes files in Accept Edits without asking, so a settings file it could
@@ -108,7 +114,7 @@ class WorkspaceScope:
                 "saves a note you offer with the Remember tool."
             )
         if self._under(resolved, self.root):
-            return resolved
+            return _without_office_lock_file(resolved, delete)
         allowed = self._extra_writable if write else self._extra_readable
         for extra_root in allowed:
             if self._under(resolved, extra_root):
@@ -118,7 +124,7 @@ class WorkspaceScope:
                         "moving or renaming. The user can allow those by adding the folder in "
                         'Settings > Environments as "Read, write and delete".'
                     )
-                return resolved
+                return _without_office_lock_file(resolved, delete)
         verb = "written to" if write else "read"
         message = f"Path cannot be {verb} -- outside any allowed directory: {path}"
         folder = suggested_folder(str(resolved))
