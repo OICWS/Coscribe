@@ -21,6 +21,13 @@ hot files you expect to change. Name the component card and decision records tha
 **Done when**
 <!-- Checks someone else can repeat: tests that pass, behaviour you can see. -->
 
+**Verification**
+<!-- normal / data-loss / architecture / selection (docs/workflow.md, "Scope, verification and
+stopping"). Lowest tier that fits. -->
+
+**Budget**
+<!-- Default: 2 hours of investigation, 4 hours for the task. At the budget, checkpoint and stop. -->
+
 **Out of scope**
 
 **Decisions**

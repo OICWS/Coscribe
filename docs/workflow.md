@@ -76,6 +76,39 @@ Verify what merging will close in Development. Keep an umbrella open
 until its owner has verified the combined outcome and recorded outstanding risks
 ([decision 0075](decisions/0075-advisory-checks-for-shared-work.md)).
 
+## Scope, verification and stopping
+
+A task ends when its done-when holds, not when nothing more could be checked. Finding real
+problems is welcome; fixing all of them inside one task is not.
+
+1. **The issue sets the limits.** An assigned issue carries `Done when`, `Verification` (a tier
+   from the table below) and `Budget` (default: 2 hours of investigation before the first
+   change, 4 hours for the whole task). If one is missing, use the default and the lowest tier
+   that fits, and say which in the PR.
+2. **Stop at done.** When every done-when check passes at the issue's tier, stop: open or
+   finish the PR, report, and move on. Do not keep hardening, add defensive paths nobody asked
+   for or test cases beyond the tier. Good enough at the tier is done, even if more could be
+   checked; list what you would check next in "Not verified".
+3. **New findings are recorded, not fixed.** A problem found along the way gets one line in the
+   PR's "Follow-ups" (with evidence), or a new issue as "Changing the plan" allows. Fix it in this
+   task only when the done-when cannot pass without it, or the planner says so. An executor may
+   narrow its issue's done-when; widening it is the planner's call.
+4. **At the budget, checkpoint and stop.** Post one `[Codex]` comment on the issue: what is
+   done, what is left, the branch, and your estimate for the rest. Set the issue back to `Todo`
+   and wait for the planner; do not continue past the budget on your own.
+5. **Code slated for replacement gets no hardening.** Where an accepted design will replace the
+   code (today: the document lifecycle of #1381), fix only data loss in a shipped path, with the
+   smallest change, and leave the rest to the replacement.
+6. **Work in plan order.** Take the top open, unblocked sub-issue of #1341 that carries your
+   label. Something more urgent goes to the planner as a finding, not into your current task.
+
+| Tier | When | What verification is enough |
+|---|---|---|
+| `normal` | An ordinary bug or small feature | Reproduce, one regression test, CI, independent review |
+| `data-loss` | A user's file or data can be lost or corrupted | `normal` plus the failure paths that lose data and an integrity check of the result |
+| `architecture` | A change across components or of a shared contract | `data-loss` plus integration across the components and fault injection where it fails |
+| `selection` | Choosing a technology or approach | A written comparison with measurements, before any production code |
+
 ## Before you change a shared interface, open a PR or finish
 
 Read the issue, its blockers and the open PRs on the same files again, and merge `origin/main`.
@@ -120,8 +153,9 @@ Retain the local command.
 
 A plan is a hypothesis; code is the evidence. When the work shows the plan is wrong:
 
-- **The issue you work on**: edit its body (scope, done-when, a new case) and say what changed and
-  why in a one-line `**Changed:**` entry in it.
+- **The issue you work on**: edit its body (narrower scope, a clarified done-when) and say what
+  changed and why in a one-line `**Changed:**` entry in it. Wider scope is the planner's call
+  ("Scope, verification and stopping").
 - **Missing work**: open an issue with the template, status `Backlog`, as a sub-issue of the goal it
   serves, with **blocked by** where real. No owner label: the planner triages it (label, `Todo`,
   place in the order). Every agent posts as one GitHub account, so the pace limit is the
