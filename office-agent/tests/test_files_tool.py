@@ -568,6 +568,28 @@ def test_a_folder_outside_the_workspace_is_refused_before_it_is_searched(tmp_pat
     assert (private / "~$secret.docx").exists()
 
 
+def test_a_folder_move_stops_if_a_subfolder_cannot_be_checked_for_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    folder = tmp_path.resolve() / "reports" / "private"
+    folder.mkdir(parents=True)
+    lock = folder / "~$budget.xlsx"
+    lock.write_text("owner")
+    scan = os.scandir
+
+    def restricted_scan(path: Any) -> Any:
+        if path == str(folder):
+            raise PermissionError("cannot list the subfolder")
+        return scan(path)
+
+    monkeypatch.setattr(os, "scandir", restricted_scan)
+    with pytest.raises(PermissionError, match="check for Office lock files"):
+        tools["MoveFile"](source="reports", destination="archived")
+
+    assert lock.read_text() == "owner" and not (tmp_path / "archived").exists()
+
+
 def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 

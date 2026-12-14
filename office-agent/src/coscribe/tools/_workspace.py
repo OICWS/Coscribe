@@ -36,8 +36,14 @@ def _is_office_lock_file(path: str) -> bool:
 
 
 def _office_lock_file_inside(folder: Path) -> Path | None:
-    # Moving or deleting a folder takes every lock file in it along.
-    for current, _dirs, files in os.walk(folder):
+    # A rename can succeed even when listing a subfolder fails. Skipping it could move a lock.
+    def unreadable(error: OSError) -> None:
+        raise PermissionError(
+            f"Cannot check for Office lock files in {folder.name}. "
+            "Ask the user to check that every subfolder is readable before moving it."
+        ) from error
+
+    for current, _dirs, files in os.walk(folder, onerror=unreadable):
         for name in files:
             if name.startswith("~$"):
                 return Path(current) / name
