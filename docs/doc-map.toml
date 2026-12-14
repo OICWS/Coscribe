@@ -67,6 +67,15 @@ covers = [
 ]
 
 [[doc]]
+path = "docs/workflow.md"
+covers = [
+  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/workflows/pr-text.yml",
+  "office-agent/scripts/pr_governance.py",
+  "office-agent/scripts/pr_labels.toml",
+]
+
+[[doc]]
 path = "office-agent/CLAUDE.md"
 covers = [
   "office-agent/scripts/check.sh",

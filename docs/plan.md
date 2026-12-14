@@ -326,6 +326,8 @@ Verify that a live model declares the required write tool when it delegates a fi
     same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
   - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
+    A call whose outer name arrives as `name_2` beside nested arguments is also recovered
+    (`docs/log/2026-12-11-use-tool-nested-name.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `CopyShapeFormat` copies size, outline, fill,
@@ -517,6 +519,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   design and a dashboard, and a refused write still reads "Wrote" in the conversation.
 
 ## For the maintainer (settings and decisions)
+
+- Review the advisory PR checks after at least two weeks of live evidence (#1378,
+  [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 
 - Required checks for #1051: `PR text / loosened`, `PR text / independent-review` and
   `PR tests / fails-before`. Create the `loosening-approved` label; only the maintainer adds it

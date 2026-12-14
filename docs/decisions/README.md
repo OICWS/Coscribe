@@ -83,3 +83,5 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed) |
 | [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed) |
 | [0073](0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md) | Auto mode asks the person before it takes away their file, and no tool removes an Office lock file (proposed; narrows 0065) |
+| [0074](0074-recovering-an-approved-pdf-insertion.md) | Recover a single approved PDF insertion on retry (proposed, narrows 0035) |
+| [0075](0075-advisory-checks-for-shared-work.md) | Verify shared work from GitHub and the repository (accepted, builds on 0071) |

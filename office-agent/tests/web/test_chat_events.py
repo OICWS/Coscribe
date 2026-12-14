@@ -149,6 +149,36 @@ def test_a_tool_call_is_announced_before_it_runs_lg(
     assert types.index("tool_started") < types.index("tool_result")
 
 
+def test_presentation_turn_continues_after_name_collision_in_use_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    call = _tool_call("call_style", "UseTool", {
+        "name_2": "ReadSkillFile",
+        "arguments": {"name": "PPTX Pages", "path": "visual-styles/zine.md"},
+    })
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[call]),
+            AIMessage(content="Ready to lay out slides."),
+        ]
+    )
+    results = []
+    with _client_lg(tmp_path, monkeypatch, model, defer_tools=True) as client:
+        with client.websocket_connect("/ws/style-call") as ws:
+            ws.receive_json()
+            ws.receive_json()
+            ws.send_json({"type": "user_message", "text": "Read the zine layout guide"})
+            while (event := ws.receive_json())["type"] not in {"error", "agent_message"}:
+                if event["type"] == "tool_result":
+                    results.append(event)
+
+    assert event == {"type": "agent_message", "text": "Ready to lay out slides."}
+    [result] = results
+    assert result["tool_name"] == "ReadSkillFile"
+    assert not result["is_error"]
+    assert "# Visual style: zine" in result["result"]
+
+
 def test_a_call_waiting_for_approval_is_shown_only_as_its_approval_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
