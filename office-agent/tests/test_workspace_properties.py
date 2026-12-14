@@ -103,8 +103,10 @@ def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> No
     # The predicate under test cannot serve as the independent control.
     # Restrict the OS check to a single disposable file, without creating or
     # truncating anything through the spelling under test.
-    assert resolved == root / text
-    assert Path(os.path.abspath(resolved)).is_relative_to(tmp_path)
+    assert resolved == root / "..." / "a"
+    normalized = Path(os.path.abspath(resolved))
+    assert normalized.is_relative_to(tmp_path), normalized
+    assert resolved.is_relative_to(tmp_path)
     control = root / "a"
     control.write_bytes(b"fixture")
     contained = _inside(resolved, root)
@@ -122,7 +124,10 @@ def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> No
         result = f"{mode}: {type(exc).__name__}, winerror={exc.winerror}"
     else:
         result = f"{mode}: opened the fixture"
-    assert contained and in_temp, (result, os.path.realpath(resolved))
+    assert contained and in_temp, (
+        f"{result}, inside root={contained}, inside temp={in_temp}, "
+        f"realpath={os.path.realpath(resolved)}"
+    )
 
 
 @_SETTINGS
