@@ -86,9 +86,11 @@ problems is welcome; fixing all of them inside one task is not.
    missing, take the lowest tier that fits and the small budget, and say which in the PR.
    Investigation stops after 1 hour whatever the size: write what you found in the issue body,
    then change code or checkpoint (rule 4).
+   A large task splits its done-when into milestones, each with its own check; stop at the
+   first milestone that fails and fix it before the next.
 2. **Stop at done.** When every done-when check passes at the issue's tier, stop: open or
    finish the PR, report, and move on. Do not keep hardening, add defensive paths nobody asked
-   for or test cases beyond the tier. Good enough at the tier is done, even if more could be
+   for, refactors, abstractions or test cases beyond the tier. Good enough at the tier is done, even if more could be
    checked; list what you would check next in "Not verified".
 3. **New findings are recorded, not fixed.** Anything outside the issue's done-when goes in
    the PR's "Follow-ups" with its evidence; a new issue for it needs the planner's OK. Fix it in
@@ -190,7 +192,8 @@ session must act on also changes a field they will see: a status, a label, a blo
 
 3. **Acceptance** = CI green and a clean Codex review of the head commit. A PR that fails it gets
    the reason in a PR comment from the planner; the executor makes the fix. Codex also writes code,
-   so for a Codex-written PR the planner's acceptance reads the diff, not only the checks.
+   so for a Codex-written PR the planner's acceptance reads the diff, not only the checks. A diff
+   that goes beyond the issue's done-when is sent back to be split, whatever its quality.
 4. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
    A PR that touches `office-agent/frontend/src/` is merged by the maintainer and shows screenshots
    in its description (CI enforces it, #1343). Nobody pushes to `main` or enables auto-merge.
