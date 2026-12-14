@@ -35,9 +35,14 @@ stable. Carry operation context out of band.
 
 ## Five paths converge
 
-The reference for an operation is the **approved PDF insertion**. Extract its ordering of
-intent, replace, verify and reconcile. Its task shape, run store and PDF checks stay with
-their owners. The common unit is a change to a set of resources, even for one file.
+The **approved PDF insertion** is the first caller of [SingleFileCommit](../office-agent/src/coscribe/tools/_document_commit.py).
+The runtime supplies the operation ID, scheduled actor and authority to record a change.
+The run still holds one private receipt. Its versioned request digest binds the approved
+action, arguments and original files across attempts. The destination stays locked from
+preparation through verification. After intent is recorded, a retry can only verify the
+destination. A missing or different result requires inspection. The runtime recognizes
+0074 records by their original operation and action before adding the new fields on a
+successful write. No other writer has moved to this boundary yet.
 
 | Existing path | Protection to keep | Next change |
 | --- | --- | --- |
@@ -45,7 +50,7 @@ their owners. The common unit is a change to a set of resources, even for one fi
 | [Generated Slides](../office-agent/src/coscribe/tools/office/pptx/engine/panel_revision.py) | Private build, recheck page set and metadata, back up changes, publish PPTX last | Use its multi-file preparation and reversal rules. Record the manifest, dependencies, backups and progress durably before replacements. Keep template refusals. |
 | [Imported PPTX](../office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py) | Complete package SHA-256, slide and shape IDs, locked final comparison and native validation | Preserve untouched package members. Publish through the one-file path and advance bounded undo only on confirmed success. |
 | [Office tool draft #1356](https://github.com/OICWS/Coscribe/pull/1356) | Recheck a known XLSX or PPTX digest under the writer's reentrant lock | Treat as a partial safeguard. Bind reads per edit and actor. A workspace scan cannot refresh that evidence. Keep independent and delegated reads separate. |
-| [Approved insert](../office-agent/src/coscribe/tools/office/pdf/approved.py) | Freeze inputs and task, persist expected output before replacement, verify bytes and page count before returning | Generalize evidence and reconciliation. The adapter supplies the page check. Continue to read the old receipt for that exact workflow. |
+| [Approved insert](../office-agent/src/coscribe/tools/office/pdf/approved.py) | Freeze inputs and task, persist expected output before replacement, verify bytes and page count before returning | Keep page checks in the adapter and preserve 0074 records for that exact workflow. |
 
 An incoming format extends the closest of these paths and records the differences in its
 PR. Keep each existing protection until parity tests pass. Do not fork another receipt or
