@@ -38,6 +38,7 @@ For a new person and their own Claude Code or Codex session. The rules live in
 8. **Push and open a draft PR** titled `[area] goal`, filling
    [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): the issue
    (`Closes #N`), a "Touches:" line, and a plain "Not verified" section.
+   [Check the owner, labels and Development](workflow.md#check-the-pr-against-github).
    A change to `office-agent/frontend/src/` also needs images under `## Screenshots`, or the line
    `Screenshots: none (<why>)`; `PR text` fails without one.
    The attribution header and footer a cloud session's GitHub integration adds to the

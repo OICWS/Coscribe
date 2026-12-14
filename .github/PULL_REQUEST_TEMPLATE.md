@@ -4,10 +4,11 @@
 
 ## Issue
 
-<!-- `Closes #N` or `Part of #N` (this links the PR under the issue's Development). Needed when the change is over about 200 lines, touches a hot file (see office-agent/CLAUDE.md) or an invariant path. Otherwise write `none: <why>`. -->
+<!-- Use `Closes #N` for the task delivered. Verify Development. `Part of #N` gives context only. For partial work say here what remains open. Use `none: <why>` only for a small change (under about 200 lines, no hot file or invariant path). -->
 
 ## Area
 
+<!-- Add one agent owner label or write `Contributor: human` here on its own line. Add change and applicable topic labels. If you lack access, list needed labels in Follow-ups. See docs/workflow.md. -->
 <!-- runtime / tools / server / workflows / code / secrets / frontend / desktop / docs / ci / evals: one area per PR; the title is `[area] goal` and the branch `<area>/<slug>` (the `PR text` check reads them) -->
 
 ## How it was checked

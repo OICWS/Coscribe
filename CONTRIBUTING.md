@@ -18,14 +18,15 @@ See [`README.md`](README.md). Then check your setup works:
 
 1. **Look first.** Read the open issues and pull requests and `git log origin/main`,
    so you don't repeat or collide with someone's work.
-2. **Say which area you are in** when you start (a comment on the issue, or in
-   the PR description). Areas: *runtime* (`runtime_lg/`, `runtime/`), *tools*
+2. **Check the claim** in [the workflow](docs/workflow.md#starting-a-task) and name
+   the area in the PR description. Areas: *runtime* (`runtime_lg/`, `runtime/`), *tools*
    (`tools/`), *server* (`web/`), *code module* (`code_runtime/`), *frontend*
    (`office-agent/frontend/`), *desktop* (`office-agent-desktop/`), *docs*.
-   Stay inside one area per change; file an issue for what you notice elsewhere.
+   Stay inside one area per change and record unrelated findings in Follow-ups.
    Open an issue before a change that is over about 200 lines, touches a hot file
-   or an invariant path, and link it in the pull request (`Closes #N` or
-   `Part of #N`); a smaller change writes `none: <why>` there.
+   or an invariant path. Use `Closes #N` for the task delivered, `Part of #N` with what
+   remains for partial work, or `none: <why>` for a small exception. Check [the report
+   and human contributor instructions](docs/workflow.md#check-the-pr-against-github).
 3. **Write the test with the change.** A change to code under `office-agent/src` comes with a
    test that fails without it; the `PR tests` check runs your changed tests against the base's
    code, and the `test` job asks for 80% of the changed lines covered. A line in the

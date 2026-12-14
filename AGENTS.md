@@ -114,6 +114,8 @@ how it was done. Work is planned in the Plan issue (#1341), assigned by issue, r
 merged by the planner or the maintainer. Read `docs/workflow.md` before you start or claim an issue
 ("Starting a task"), before you open a PR, and when the work shows the plan is wrong ("Changing the
 plan"). Record what the maintainer settles in the body of the related issue or PR ("Decisions").
+Use [the advisory report](docs/workflow.md#check-the-pr-against-github) to check ownership,
+labels and what merging the PR would close. Verify again against the latest base before acceptance.
 
 ## Working with other sessions
 
