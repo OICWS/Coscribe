@@ -103,6 +103,7 @@ protected_modules = [
     "coscribe.tools._check_document",
     "coscribe.tools._compare_documents",
     "coscribe.tools._doc_marker",
+    "coscribe.tools._document_commit",
     "coscribe.tools._docx_chart",
     "coscribe.tools._edit_every_format",
     "coscribe.tools._file_locks",
