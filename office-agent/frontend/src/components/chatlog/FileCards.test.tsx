@@ -41,10 +41,10 @@ describe("the files at the end of a reply", () => {
     expect(html).not.toContain("draft");
     expect(html.indexOf("Open report.pdf")).toBeLessThan(html.indexOf("Open data.csv"));
     expect(html).toContain("PDF · .pdf");
-    expect(html).toContain('aria-label="File options for data.csv"');
+    expect(html).not.toContain("File options for");
   });
 
-  it("gives a sent Word or Excel file no menu of its own: its panel has it under the name", () => {
+  it("gives a sent file no menu of its own: its panel or the notice above the message box has it", () => {
     const html = render([
       call("SendUserFile", { paths: ["memo.docx", "quotes.xlsx"] }, {
         sent: [{ path: "memo.docx", name: "memo.docx", size: 3 }, { path: "quotes.xlsx", name: "quotes.xlsx", size: 3 }],
@@ -61,6 +61,9 @@ describe("the files at the end of a reply", () => {
       call("SendUserFile", { paths: ["notes.md"] }, { sent: [{ path: "notes.md", name: "notes.md", size: 3 }], missing: [] }),
     ]);
     expect(html).toContain("Open notes.md");
+    expect(html).toContain("Markdown · .md");
+    expect(html).not.toContain("Document");
+    expect(html).not.toContain("File options for");
   });
 
   it("keeps the files a turn made when it handed none over, or the handing over failed", () => {

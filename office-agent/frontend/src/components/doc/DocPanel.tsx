@@ -28,10 +28,11 @@ export type Step = { kind: "undo" | "redo"; to: string } | { kind: "failed"; mes
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const EXPORTS: { kind: DocExportKind; label: string; hint: string }[] = [
-  { kind: "word", label: "Export as Word", hint: ".docx" },
-  { kind: "pdf", label: "Export as PDF", hint: "Print" },
-  { kind: "markdown", label: "Export as Markdown", hint: ".md" },
+// The label names the format; a second word for it beside the label only crowded the menu.
+const EXPORTS: { kind: DocExportKind; label: string }[] = [
+  { kind: "word", label: "Export as Word" },
+  { kind: "pdf", label: "Export as PDF" },
+  { kind: "markdown", label: "Export as Markdown" },
 ];
 
 function useDocRevisions(threadId: string, path: string, refreshKey: string, commit: string | null) {
@@ -107,9 +108,8 @@ export function DocPanel(props: PanelProps) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const dock = useDockPanel();
 
-  const exports: MenuEntry[] = EXPORTS.map(({ kind, label, hint }) => ({
+  const exports: MenuEntry[] = EXPORTS.map(({ kind, label }) => ({
     label,
-    hint,
     icon: <DownloadIcon className="h-4 w-4" />,
     onSelect: () => {
       setProblem(null);
