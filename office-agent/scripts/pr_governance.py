@@ -126,19 +126,13 @@ class Report:
         tags = labels(pr)
         owners = tags.intersection(policy["owners"])
         kinds = tags.intersection(policy["kinds"])
-        paths = [row["path"] for row in nodes(pr["files"])]
-        topics = {
-            t
-            for t, patterns in policy["topics"].items()
-            if any(fnmatchcase(p, pattern) for p in paths for pattern in patterns)
-        }
         bot = pr["author"]["__typename"] == "Bot"
         human = re.search(r"(?im)^contributor:[ \t]*human[ \t]*\r?$", area)
+        contributor = "agent" if owners else "undeclared"
         self.data.update(
             owners=sorted(owners),
             kinds=sorted(kinds),
-            topics=sorted(tags & topics),
-            contributor="bot" if bot else "human" if human else "agent or undeclared",
+            contributor="bot" if bot else "human" if human else contributor,
         )
         if bot:
             return
@@ -148,7 +142,16 @@ class Report:
             )
         if not kinds:
             self.note("KIND", "Add a change label from " + ", ".join(policy["kinds"]) + ".")
-        if topics and not tags.intersection(topics):
+
+    def check_topics(self, pr: Record, policy: Record) -> None:
+        paths = [row["path"] for row in nodes(pr["files"])]
+        topics = {
+            t
+            for t, patterns in policy["topics"].items()
+            if any(fnmatchcase(p, pattern) for p in paths for pattern in patterns)
+        }
+        self.data["topics"] = sorted(labels(pr) & topics)
+        if self.data["contributor"] != "bot" and topics and not self.data["topics"]:
             self.note("TOPIC", "Add a matching topic from " + ", ".join(sorted(topics)) + ".")
 
     def verify_links(
@@ -220,9 +223,11 @@ class Report:
             if data["pullRequest"] != pr:
                 self.note("STALE", "PR metadata changed during the read. Run the report again.")
                 return
+        # A long file or review list must not hide an unexpected parent closure.
+        self.verify_links(data, policy, closing, missing)
+        self.check_topics(pr, policy)
         nodes(pr["reviews"])
         self.data["metadata"] = digest(data)
-        self.verify_links(data, policy, closing, missing)
 
 
 def report(repo: str, number: int, head: str = "", base: str = "") -> Record:

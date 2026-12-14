@@ -120,7 +120,8 @@ def test_another_owner_only_needs_registration(
     assert rules() == {"OWNER"}
     before = gov.report(REPO, 9)
     registry = tmp_path / "pr_labels.toml"
-    registry.write_text(gov.POLICY.read_text().replace("owners = [", 'owners = ["third", '))
+    policy = gov.POLICY.read_text(encoding="utf-8").replace("owners = [", 'owners = ["third", ')
+    registry.write_text(policy, encoding="utf-8")
     monkeypatch.setattr(gov, "POLICY", registry)
     after = gov.report(REPO, 9)
     assert not after["findings"] and after["policy"] != before["policy"]
@@ -157,8 +158,11 @@ def test_evidence_tracks_later_changes(pr: Record) -> None:
 
 
 def test_incomplete_or_mixed_reads_are_unknown(pr: Record, monkeypatch: pytest.MonkeyPatch) -> None:
-    pr["reviews"]["totalCount"] = 101
-    assert rules() == {"UNKNOWN"}
+    pr["closingIssuesReferences"] = page(task(1, children=1))
+    for key in ("reviews", "files"):
+        pr[key]["totalCount"] = 101
+        assert rules() == {"UNKNOWN", "PARENT"}
+        pr[key]["totalCount"] = len(pr[key]["nodes"])
     read = gov.github
 
     def changed(repo: str, number: int, targets: set[int]) -> Record:
@@ -201,7 +205,7 @@ def test_summary_redacts_inputs_and_scopes_foreign_links(
 
 
 def test_advisory_job_uses_only_base_code() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/pr-text.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows/pr-text.yml").read_bytes())
     job = workflow["jobs"]["governance"]
     assert job["continue-on-error"] and set(job["permissions"].values()) == {"read"}
     checkout, _, step = job["steps"]
