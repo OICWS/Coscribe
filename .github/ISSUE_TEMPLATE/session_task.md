@@ -26,7 +26,8 @@ hot files you expect to change. Name the component card and decision records tha
 stopping"). Lowest tier that fits. -->
 
 **Budget**
-<!-- Default: 2 hours of investigation, 4 hours for the task. At the budget, checkpoint and stop. -->
+<!-- small 2 h / medium half a day / large 1 day; investigation stops after 1 h. At the budget,
+checkpoint and stop. -->
 
 **Out of scope**
 

@@ -6,9 +6,10 @@ be where the executor reads them.
 
 ## Shipped
 - `docs/workflow.md`, "Scope, verification and stopping": stop when done-when holds; four
-  verification tiers (normal, data-loss, architecture, selection); default budget of 2 hours of
-  investigation and 4 hours per task, with a checkpoint comment and a stop at the budget; findings
-  are recorded, not fixed; no hardening of code slated for replacement (#1381); work in plan order.
+  verification tiers (normal, data-loss, architecture, selection); budgets of 2 hours, half a day
+  or 1 day, investigation capped at 1 hour, a checkpoint comment and a stop at the budget;
+  findings go to Follow-ups, not into the fix; a new check on a save path states its
+  cost; no hardening of code slated for replacement (#1381); work in plan order.
 - The task issue template asks for `Verification` and `Budget`; `AGENTS.md` points to the rule.
 
 ## Not verified
