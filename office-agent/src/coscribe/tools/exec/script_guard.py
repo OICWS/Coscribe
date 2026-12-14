@@ -107,6 +107,8 @@ os.makedirs = makedirs
 sys.dont_write_bytecode = True
 atexit.register(report)
 sys.addaudithook(hook)
+if sys.argv[3:] == ["--office-outputs"]:
+    runpy.run_path(os.path.join(os.path.dirname(__file__), "output.py"))
 sys.argv = [script]
 runpy.run_path(script, run_name="__main__")
 """.replace("@@MARK@@", _BLOCKED_MARK).replace("@@SCRATCH_VAR@@", SCRATCH_TEMP_VAR)

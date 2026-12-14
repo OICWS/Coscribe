@@ -1,0 +1,88 @@
+"""Optional output witnesses in the child process. An unsupported save requires a reread.
+
+These run inside the script's existing permissions. They cannot establish authority or
+ownership for cleanup. Only the matching digest of a previously observed file is useful.
+"""
+
+# openpyxl and python-pptx finish their ZIP on close. A duplicate handle stays on that
+# archive even if a different writer has already replaced the directory entry.
+PYTHON = r"""
+import hashlib, os, zipfile
+
+close = zipfile.ZipFile.close
+def observed_close(archive):
+    stream = archive.fp
+    name = getattr(stream, 'name', None)
+    office = isinstance(name, str) and name.lower().endswith(('.xlsx', '.pptx'))
+    if not office or archive.mode != 'w' or getattr(archive, '_filePassed', True):
+        return close(archive)
+    try:
+        handle = os.fdopen(os.dup(stream.fileno()), 'rb')
+    except (OSError, ValueError, AttributeError):
+        return close(archive)
+    with handle:
+        result = close(archive)
+        try:
+            path = os.path.normcase(os.path.realpath(name))
+            key = hashlib.sha256(path.encode()).hexdigest()
+            digest = hashlib.sha256()
+            handle.seek(0)
+            for block in iter(lambda: handle.read(65536), b''):
+                digest.update(block)
+            marker = os.path.join(os.path.dirname(__file__), key + '.' + digest.hexdigest())
+            open(marker, 'xb').close()
+        except (OSError, ValueError):
+            pass
+        return result
+
+zipfile.ZipFile.close = observed_close
+"""
+
+# A destination read after copyFileSync could belong to a different writer.
+NODE = r"""
+const fs = require('fs'), path = require('path'), crypto = require('crypto')
+const sha = data => crypto.createHash('sha256').update(data).digest('hex')
+const office = target => typeof target === 'string' && /\.(xlsx|pptx)$/i.test(target)
+function mark(target, digest) {
+    if (!digest) return
+    try {
+        const name = fs.realpathSync.native(target)
+        const key = sha(process.platform === 'win32' ? name.toLowerCase() : name)
+        fs.closeSync(fs.openSync(path.join(__dirname, key + '.' + digest), 'wx'))
+    } catch {}
+}
+const copy = fs.copyFileSync
+fs.copyFileSync = function(source, target, ...options) {
+    let digest
+    if (office(target)) {
+        try {
+            if (fs.statSync(source).isFile()) {
+                const hash = crypto.createHash('sha256'), block = Buffer.alloc(65536)
+                const fd = fs.openSync(source, 'r')
+                try {
+                    let count
+                    while ((count = fs.readSync(fd, block))) hash.update(block.subarray(0, count))
+                    digest = hash.digest('hex')
+                } finally { fs.closeSync(fd) }
+            }
+        } catch {}
+    }
+    const result = copy(source, target, ...options)
+    mark(target, digest)
+    return result
+}
+const written = (target, data) => office(target) && data instanceof Uint8Array && sha(data)
+const write = fs.writeFileSync, save = fs.promises.writeFile
+fs.writeFileSync = function(target, data, ...options) {
+    const digest = written(target, data)
+    const result = write(target, data, ...options)
+    mark(target, digest)
+    return result
+}
+fs.promises.writeFile = async function(target, data, ...options) {
+    const digest = written(target, data)
+    const result = await save(target, data, ...options)
+    mark(target, digest)
+    return result
+}
+"""

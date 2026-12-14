@@ -466,7 +466,11 @@ def _edit_guard(
     on_move: Callable[[Path, Path], None] | None = None,
 ) -> EditGuardMiddleware:
     writes, scripts = _writer_names(tools), _writer_names(tools, "EXEC")
-    return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move)
+    reader = next((t for t in tools if tool_name(t) == "Read"), None)
+    lookup = (
+        get_tool_metadata(cast(Callable[..., Any], reader)).observed_revision if reader else None
+    )
+    return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move, lookup)
 
 
 def build_langgraph_agent(

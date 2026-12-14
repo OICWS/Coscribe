@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from ..runtime import SAVED_STEP, current_agent, tool_metadata
+from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
 from ._doc_marker import is_doc
 from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path, write_atomically
@@ -779,7 +779,7 @@ def build_file_tools(
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
     writes: _Named = [(write_file, "Write"), (edit, "Edit"), (edit_batch, "MultiEdit")]
     writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
-    return [
+    tools = [
         *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),
         *(
             tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
@@ -788,3 +788,5 @@ def build_file_tools(
         *build_send_user_file_tools(root, extra_readable=extra_readable),
         *office,
     ]
+    get_tool_metadata(read).observed_revision = revisions.get
+    return tools

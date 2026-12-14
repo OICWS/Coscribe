@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import os
 from collections.abc import Callable, Sequence
 from functools import wraps
 from pathlib import Path
@@ -55,9 +56,9 @@ def _checked(
     @wraps(tool)
     def checked(*args: Any, **kwargs: Any) -> Any:
         name = signature.bind(*args, **kwargs).arguments["path"]
-        if Path(name).suffix.lower() not in OFFICE_SUFFIXES:
-            return tool(*args, **kwargs)
         path = scope.resolve(name, write=write)
+        if path.suffix.lower() not in OFFICE_SUFFIXES:
+            return tool(*args, **kwargs)
         # locked_by_path re-enters this same lock, so no other tool can save
         # between the comparison, the operation and remembering its result.
         with file_lock(path):
@@ -77,18 +78,43 @@ def _checked(
     return checked
 
 
-def refresh_written(root: Path, result: dict[str, object], revisions: Revisions | None) -> None:
-    written = result.get("files_written")
-    if revisions is None or not isinstance(written, list):
-        return
-    for name in written:
-        if Path(name).suffix.lower() not in OFFICE_SUFFIXES:
-            continue
+class ScriptOutputs:
+    """An observation can advance only to bytes reported by a writer in this invocation."""
+
+    def __init__(self, revisions: Revisions | None) -> None:
+        self.revisions = revisions
+        self.watched = {
+            hashlib.sha256(os.path.normcase(str(p)).encode()).hexdigest(): (p, digest)
+            for p, digest in (revisions or {}).copy().items()
+            if p.suffix.lower() in OFFICE_SUFFIXES
+        }
+
+    def confirm(self, scratch: Path, root: Path, writable: Sequence[Path]) -> None:
+        if not self.watched or self.revisions is None:
+            return
+        # WorkspaceScope imports the script guard through the exec package.
+        from ._workspace import WorkspaceScope
+
+        scope = WorkspaceScope(root, extra_writable=writable)
+        # Match against existing bindings only. A child cannot direct us to open a path.
         try:
-            path = (root / name).resolve()
-            if path.is_relative_to(root.resolve()):
-                with file_lock(path):
-                    revisions[path] = _digest(path)
+            markers = os.listdir(scratch)
         except OSError:
-            # A file can disappear between the workspace scan and the refresh.
-            continue
+            return
+        for marker in markers:
+            key, _, output = marker.partition(".")
+            if key not in self.watched:
+                continue
+            path, before = self.watched[key]
+            with file_lock(path):
+                try:
+                    if (
+                        self.revisions.get(path) != before
+                        or scope.resolve(str(path), write=True) != path
+                    ):
+                        continue
+                    if path.is_file() and (current := _digest(path)).hex() == output:
+                        self.revisions[path] = current
+                except (OSError, ValueError, RuntimeError):
+                    # An unconfirmed output leaves the last observation intact.
+                    continue

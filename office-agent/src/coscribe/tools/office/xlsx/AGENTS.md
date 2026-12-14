@@ -13,7 +13,7 @@ or PowerPoint, or how the viewer draws a workbook.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._file_locks`, `coscribe.tools._output_truncation`,
-`coscribe.tools._workspace`.
+`coscribe.tools._revisions`, `coscribe.tools._workspace`.
 
 ## Invariants
 - A workbook is written as engine-neutral blocks, not engine calls
@@ -23,6 +23,7 @@ or PowerPoint, or how the viewer draws a workbook.
 - `guard.py` runs before every save of an existing workbook.
 
 ## Tests
+`tests/test_office_revision_checks.py`,
 `tests/test_spreadsheets_tool.py`, `tests/test_xlsx_blocks.py`, `tests/test_xlsx_calc.py`,
 `tests/test_xlsx_column_widths.py`, `tests/test_evals_xlsx.py`.
 

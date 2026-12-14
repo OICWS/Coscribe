@@ -23,7 +23,8 @@ GUARDED_SUFFIXES = frozenset({".docx", ".pptx", ".xlsx"})
 
 def _digest(path: Path) -> str | None:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
     except OSError:
         return None
 
@@ -42,12 +43,14 @@ class EditGuardMiddleware(AgentMiddleware):
         script_tools: Iterable[str] = (),
         on_write: Callable[[Path, bool], None] | None = None,
         on_move: Callable[[Path, Path], None] | None = None,
+        observed: Callable[[Path], bytes | None] | None = None,
     ) -> None:
         super().__init__()
         self._resolve = resolve
         self._writes = frozenset(write_tools)
         self._scripts = frozenset(script_tools)
         self._seen: dict[Path, str] = {}
+        self._observed = observed
         self._made = (
             MadeFiles(resolve, self._writes, self._scripts, on_write, on_move)
             if on_write is not None
@@ -69,9 +72,8 @@ class EditGuardMiddleware(AgentMiddleware):
         call = request.tool_call
         return ToolMessage(
             content=(
-                f"{given} was changed in the app by the user after you last read it, so nothing "
-                "was written. Read it again (it holds their edits), then make the change on "
-                "what you read."
+                f"The last known version of {given} could not be confirmed, so nothing was "
+                "written. Read it again and apply the proposed change to the current version."
             ),
             tool_call_id=call["id"],
             name=call["name"],
@@ -79,23 +81,30 @@ class EditGuardMiddleware(AgentMiddleware):
         )
 
     def _stale(self, name: str, path: Path | None) -> bool:
-        if path is None or name not in self._writes or path not in self._seen:
+        if path is None or name not in self._writes:
             return False
-        now = _digest(path)
-        return now is not None and now != self._seen[path]
+        if self._observed and path.suffix.lower() in {".xlsx", ".pptx"}:
+            known = self._observed(path)
+            if known is not None:
+                return _digest(path) != known.hex()
+        return path in self._seen and _digest(path) not in (None, self._seen[path])
 
     def _after_script(self, name: str) -> None:
-        # The model's script changed what it changed: taking that for the person's edit sent it
-        # back to read a file it had just written, once in every few runs.
+        # Word still uses the legacy guard. An unrelated script cannot vouch for a
+        # workbook or deck. Their writer checks the bytes independently.
         if name not in self._scripts:
             return
         for path in list(self._seen):
+            if path.suffix.lower() != ".docx":
+                continue
             now = _digest(path)
             if now is not None:
                 self._seen[path] = now
 
     def _remember(self, path: Path | None, result: Any) -> None:
         if path is None or getattr(result, "status", None) == "error":
+            return
+        if self._observed and path.suffix.lower() in {".xlsx", ".pptx"} and self._observed(path):
             return
         now = _digest(path)
         if now is not None:
