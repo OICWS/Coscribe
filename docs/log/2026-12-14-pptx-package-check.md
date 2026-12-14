@@ -7,7 +7,8 @@ Excel workbook behind a chart (#1408).
 ## Shipped
 
 - A generated deck's `build.json` records a SHA-256 digest of member names and contents.
-  Repacking identical parts in another order or with another compression level is harmless.
+  A second hash ties the exact ZIP to that digest. Only a mismatch requires opening each
+  member again. Repacking identical parts in another order or compression level is harmless.
   The slide hashes still identify direct edits. Both checks protect a renamed deck's binding.
 - A preview checks the current build and selected pages. The panel checks the output before
   preparing an edit and again before publishing it. Agent builds prepare a private candidate

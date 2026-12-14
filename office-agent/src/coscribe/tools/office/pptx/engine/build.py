@@ -249,6 +249,7 @@ def _build_and_publish(
     # Record only what we wrote. Another program can change the live file
     # during compilation, or as soon as the replacement becomes visible.
     slides = slide_hashes(candidate)
+    package = package_digest(candidate)
     manifest = {
         "deck": str(out.resolve()),
         "failing_builds": failing,
@@ -260,7 +261,8 @@ def _build_and_publish(
                 texts, hashes, slides, compiled.pages, strict=True
             )
         ],
-        "package": package_digest(candidate),
+        "package": package,
+        "archive": _archive_digest(candidate, package),
     }
     if _output_digest(out) != expected:
         raise DeckChangedError(f"{out.name} changed during the build")
@@ -271,13 +273,31 @@ def _build_and_publish(
     return report
 
 
-def _output_digest(out: Path) -> bytes | None:
+def _archive_digest(deck: Path, package: str) -> str:
+    # Bind the fast check to the recorded content digest. An intact ZIP must
+    # not make a damaged package record look valid.
+    with deck.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256")
+    digest.update(package.encode("ascii"))
+    return digest.hexdigest()
+
+
+def _output_digest(out: Path) -> str | None:
     """Even a confirmed replacement is for the bytes at the start of this build."""
     try:
-        with out.open("rb") as stream:
-            return hashlib.file_digest(stream, "sha256").digest()
+        return _archive_digest(out, "")
     except FileNotFoundError:
         return None
+
+
+def _matches_package(deck: Path, manifest: dict[str, Any]) -> bool:
+    package = manifest["package"]
+    if not isinstance(package, str) or not re.fullmatch("[0-9a-f]{64}", package):
+        return False
+    # Only a different archive needs a second pass through every member.
+    return (
+        manifest.get("archive") == _archive_digest(deck, package) or package_digest(deck) == package
+    )
 
 
 def matches_build(
@@ -291,7 +311,7 @@ def matches_build(
     # build's proof with the old page order, even when both packages are valid.
     if displayed is not None and displayed != manifest["pages"]:
         return False
-    if "package" in manifest and package_digest(deck) != manifest["package"]:
+    if "package" in manifest and not _matches_package(deck, manifest):
         return False
     return slide_hashes(deck) == [page["slide"] for page in manifest["pages"]]
 
@@ -373,10 +393,11 @@ def _refuse_if_changed(out: Path, previous: dict[str, Any], folder: Path) -> Non
             f"{out.name} changed after it was built ({what}); building from the pages would "
             "throw those changes away"
         )
-    package = package_digest(out)
-    if previous.get("package") == package:
-        return
-    if "package" not in previous:
+    if "package" in previous:
+        if _matches_package(out, previous):
+            return
+    else:
+        package = package_digest(out)
         if not _reproduces_legacy_build(folder, previous, package):
             raise _UnverifiedBuild("unverified package")
         # A panel save compares the same approved package again just before publication.

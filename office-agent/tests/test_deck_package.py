@@ -269,11 +269,24 @@ def test_missing_evidence_cannot_bless_new_bytes(tmp_path: Path) -> None:
     assert _snapshot(tmp_path) == before
 
 
-def test_a_malformed_receipt_is_not_an_old_build(tmp_path: Path) -> None:
+def test_only_a_repack_needs_a_full_member_check_on_read(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import build
+
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    with patch.object(build, "package_digest", wraps=build.package_digest) as inspect:
+        assert not read_deck(deck)["changed"]
+        inspect.assert_not_called()
+        _change(deck, "repack")
+        assert not read_deck(deck)["changed"]
+        inspect.assert_called_once_with(deck)
+
+
+@pytest.mark.parametrize("invalid", [None, "0" * 64])
+def test_a_malformed_receipt_is_not_an_old_build(tmp_path: Path, invalid: str | None) -> None:
     deck = _deck(tmp_path, ("01.svg", _page()))
     path = tmp_path / "pages/build.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(json.dumps({**manifest, "package": None}), encoding="utf-8")
+    path.write_text(json.dumps({**manifest, "package": invalid}), encoding="utf-8")
     before = _snapshot(tmp_path)
     assert read_deck(deck)["changed"]
     with pytest.raises(DeckChangedError):
