@@ -62,4 +62,5 @@ class ApprovedInsert(SingleFileCommit):
     def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
         from pypdf import PdfReader
 
-        return len(PdfReader(data).pages) == report["pages"]
+        pages: int = report["pages"]
+        return len(PdfReader(data).pages) == pages
