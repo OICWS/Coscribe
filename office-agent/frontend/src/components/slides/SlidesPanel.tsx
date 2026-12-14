@@ -1,13 +1,10 @@
 import { pictureInput } from "./slidePictures";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
+import { threadFileDownloadUrl } from "../../lib/rest";
 import {
-  DeckNotBuilt,
   fitZoom,
-  getSlideDeck,
   saveBlob,
   slideExport,
-  slideImageUrl,
   stepZoom,
   type SlideDeck,
   type SlideExport,
@@ -19,11 +16,13 @@ import { DraftPages } from "../../lib/draftPages";
 import type { CommentLink } from "../../lib/slideComments";
 import type { FilePlace } from "../../lib/viewers";
 import { SlideComments, useSlideComments, type CommentStart } from "./SlideComments";
+import { NativeSlideEditor } from "./NativeSlideEditor";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { NewSlideDialog } from "./NewSlideDialog";
 import { useSlideArranging } from "./useSlideArranging";
+import { useSlideDeck } from "./useSlideDeck";
 import { useSlideHistory } from "./useSlideHistory";
 import { deckEntries, downloadEntries, presentEntries, zoomEntries } from "./slideMenus";
 import { PanelFileMenu } from "../artifacts";
@@ -64,14 +63,13 @@ export function SlidesPanel({
   /** Sends a comment to coscribe as a message; absent where there is no conversation. */
   onSendComment?: (text: string, link: CommentLink) => void;
 }) {
+  const [nativeBar, setNativeBar] = useState<HTMLDivElement | null>(null);
   const edits = useEdits(threadId, path);
-  const { deck, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.count}`);
+  const { deck, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.count}`);
   const comments = useSlideComments(threadId, path, refreshKey);
   const design = useDesignSystem(threadId, path);
   const [menu, setMenu] = useState<Menu | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const { stage, panelWidth } = useSizes(rootRef, stageRef, deck !== null);
+  const { stage, panelWidth, rootRef, stageRef } = useSizes(deck !== null);
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
@@ -97,7 +95,7 @@ export function SlidesPanel({
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
       <PanelTop title={deck?.title ?? name} path={path} ui={ui} canComment={!locked} onMenu={(kind, anchor) => setMenu({ kind, anchor })} />
-      <DeckNotices changed={deck?.changed ?? false} readOnly={locked} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
+      <DeckNotices changed={deck?.changed ?? false} readOnly={locked && !deck?.native} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
       ) : notBuilt ? (
@@ -105,6 +103,7 @@ export function SlidesPanel({
       ) : (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
+            {deck?.native && <div ref={setNativeBar} />}
             <SlideStage
               ref={stageRef}
               view={view}
@@ -117,7 +116,7 @@ export function SlidesPanel({
               onOpen={ui.openSlide}
               overlay={
                 slide && (
-                  <SlideLayers at={{ threadId, path, ui, zoom: shownZoom }} edits={edits} refreshKey={refreshKey} readOnly={locked}>
+                  <SlideLayers at={{ threadId, path, ui, zoom: shownZoom, slide, nativeBar, native: deck?.native, refreshing }} edits={edits} refreshKey={refreshKey} readOnly={locked}>
                     <SlideComments
                       threadId={threadId}
                       path={path}
@@ -182,7 +181,7 @@ function SlideLayers({
   readOnly,
   children,
 }: {
-  at: { threadId: string; path: string; ui: ReturnType<typeof useSlidesUi>; zoom: number };
+  at: { threadId: string; path: string; ui: ReturnType<typeof useSlidesUi>; zoom: number; slide: SlideInfo; nativeBar: HTMLDivElement | null; native: SlideDeck["native"]; refreshing: boolean };
   edits: ReturnType<typeof useEdits>;
   refreshKey: string;
   readOnly: boolean;
@@ -190,6 +189,20 @@ function SlideLayers({
 }) {
   return (
     <>
+      {readOnly && at.native && (
+        <NativeSlideEditor
+          key={JSON.stringify([at.threadId, at.path, at.native.version, at.ui.index])}
+          threadId={at.threadId}
+          path={at.path}
+          toolbar={at.nativeBar}
+          deck={at.native}
+          refreshing={at.refreshing}
+          slide={at.slide}
+          index={at.ui.index}
+          blockNavigation={at.ui.blockNativeNavigation}
+          refresh={edits.saved}
+        />
+      )}
       {!at.ui.commenting && !readOnly && (
         <SlideEditing {...at} refreshKey={`${refreshKey}.${edits.outside}`} onSaved={edits.saved} onProblem={edits.setProblem} />
       )}
@@ -453,6 +466,7 @@ function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: 
 /** Which slide, which view, and what is shown around it; the keys that change them. */
 function useSlidesUi(count: number, at: FilePlace | undefined, revision: string) {
   const [current, setPage] = useState(0);
+  const blockNativeNavigation = useRef<(() => boolean) | null>(null);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
   const [notesShown, setNotesShown] = useState(false);
@@ -473,11 +487,13 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   const [selection, setSelection] = useState<EditorSelection | null>(null);
   const index = Math.min(current, Math.max(count - 1, 0));
   const setCurrent = (next: number) => {
+    if (next !== index && blockNativeNavigation.current?.()) return;
     if (next !== index) stopEditing();
     setPage(next);
   };
   const go = (delta: number) => setCurrent(Math.max(0, Math.min(count - 1, index + delta)));
   const showView = (next: SlidesView) => {
+    if (next !== view && blockNativeNavigation.current?.()) return;
     setView(next);
     setZoom(null);
     if (next !== "slide") stopEditing();
@@ -510,6 +526,7 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     showView("slide");
   };
   return {
+    blockNativeNavigation,
     insert: insert?.revision === revision && insert.index === index ? insert : null,
     requestInsert: (what: Insert | File) => {
       if (editing?.index !== index) setEditing({ index, point: null });
@@ -548,36 +565,9 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   };
 }
 
-function useSlideDeck(threadId: string, path: string, refreshKey: string) {
-  const [deck, setDeck] = useState<SlideDeck | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notBuilt, setNotBuilt] = useState(false);
-  useEffect(() => {
-    let live = true;
-    getSlideDeck(threadId, path).then(
-      (loaded) => {
-        if (!live) return;
-        setDeck(loaded);
-        setNotBuilt(false);
-        setError(null);
-      },
-      (e: unknown) => {
-        if (!live) return;
-        setDeck(null);
-        setNotBuilt(e instanceof DeckNotBuilt);
-        setError(e instanceof DeckNotBuilt ? null : e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [threadId, path, refreshKey]);
-  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
-  const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, refreshKey), [threadId, path, refreshKey]);
-  return { deck, error, notBuilt, open, srcOf };
-}
-
-function useSizes(rootRef: React.RefObject<HTMLDivElement | null>, stageRef: React.RefObject<HTMLDivElement | null>, ready: boolean) {
+function useSizes(ready: boolean) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const [panelWidth, setPanelWidth] = useState(0);
   useEffect(() => {
@@ -590,7 +580,7 @@ function useSizes(rootRef: React.RefObject<HTMLDivElement | null>, stageRef: Rea
     if (rootRef.current) observer.observe(rootRef.current);
     return () => observer.disconnect();
   }, [rootRef, stageRef, ready]);
-  return { stage, panelWidth };
+  return { stage, panelWidth, rootRef, stageRef };
 }
 
 type SlideKey = "in" | "out" | "fit" | "first" | "last" | "open" | "undo" | "redo" | 1 | -1;
