@@ -554,6 +554,20 @@ def test_a_folder_holding_an_office_lock_file_is_not_moved(
     assert lock.read_text() == "owner" and not (tmp_path / "archived").exists()
 
 
+def test_a_folder_outside_the_workspace_is_refused_before_it_is_searched(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "~$secret.docx").write_text("owner")
+    tools = _tools_by_name(workspace)
+
+    with pytest.raises(PermissionError) as refused:
+        tools["MoveFile"](source=str(private), destination="moved")
+
+    assert "secret" not in str(refused.value)
+    assert (private / "~$secret.docx").exists()
+
+
 def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 
