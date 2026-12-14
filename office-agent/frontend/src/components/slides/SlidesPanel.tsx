@@ -1,13 +1,10 @@
 import { pictureInput } from "./slidePictures";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
+import { threadFileDownloadUrl } from "../../lib/rest";
 import {
-  DeckNotBuilt,
   fitZoom,
-  getSlideDeck,
   saveBlob,
   slideExport,
-  slideImageUrl,
   stepZoom,
   type SlideDeck,
   type SlideExport,
@@ -25,6 +22,7 @@ import { SlideInsertBar } from "./SlideInsertBar";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { NewSlideDialog } from "./NewSlideDialog";
 import { useSlideArranging } from "./useSlideArranging";
+import { useSlideDeck } from "./useSlideDeck";
 import { useSlideHistory } from "./useSlideHistory";
 import { deckEntries, downloadEntries, presentEntries, zoomEntries } from "./slideMenus";
 import { PanelFileMenu } from "../artifacts";
@@ -564,35 +562,6 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     onKey,
     toggleNotes,
   };
-}
-
-function useSlideDeck(threadId: string, path: string, refreshKey: string) {
-  const [deck, setDeck] = useState<SlideDeck | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notBuilt, setNotBuilt] = useState(false);
-  useEffect(() => {
-    let live = true;
-    getSlideDeck(threadId, path).then(
-      (loaded) => {
-        if (!live) return;
-        setDeck(loaded);
-        setNotBuilt(false);
-        setError(null);
-      },
-      (e: unknown) => {
-        if (!live) return;
-        setDeck(null);
-        setNotBuilt(e instanceof DeckNotBuilt);
-        setError(e instanceof DeckNotBuilt ? null : e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [threadId, path, refreshKey]);
-  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
-  const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, refreshKey), [threadId, path, refreshKey]);
-  return { deck, error, notBuilt, open, srcOf };
 }
 
 function useSizes(ready: boolean) {
