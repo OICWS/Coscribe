@@ -23,8 +23,8 @@ COMMENTS = "comments.json"
 def actions(log: dict[str, Any]) -> dict[str, Any]:
     states, at = log["states"], log["at"]
     return {
-        "undo": states[at]["by"] if at > 0 else None,
-        "redo": states[at + 1]["by"] if 0 <= at < len(states) - 1 else None,
+        "undo": states[at].get("by") if at > 0 else None,
+        "redo": states[at + 1].get("by") if 0 <= at < len(states) - 1 else None,
     }
 
 

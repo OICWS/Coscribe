@@ -44,7 +44,7 @@ def step_history(
         states = log["states"]
         if discard:
             target = log["at"]
-            while target > 0 and states[target]["by"] == "you":
+            while target > 0 and states[target].get("by") == "you":
                 target -= 1
             if log["at"] < 0 or target == log["at"]:
                 raise ValueError("you have not changed anything since Coscribe's last version")

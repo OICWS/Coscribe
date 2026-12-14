@@ -42,7 +42,13 @@ import { SlideFooter, SlideMiniBar, SlideThumbnails, type SlidesView } from "./S
 /** From this panel width the properties sit beside the slide instead of below it. */
 const PROPERTIES_BESIDE_FROM = 880;
 
-type Menu = { version?: string | null; kind: "zoom" | "title" | "present" | "download" | "comments"; anchor: DOMRect };
+type Menu = { kind: "zoom" | "title" | "present" | "download" | "comments"; anchor: DOMRect };
+
+function useDeckMenu(version?: string | null) {
+  const [menu, setMenu] = useState<(Menu & { version?: string | null }) | null>(null);
+  const openMenu = (kind: Menu["kind"], anchor: DOMRect) => setMenu({ kind, anchor, version });
+  return { menu: menu?.version === version ? menu : null, openMenu, closeMenu: () => setMenu(null) };
+}
 
 /** A deck coscribe built, beside the conversation: the slide, its thumbnails, its notes and
  * properties, and all slides at once in Canvas view. A click on the slide starts editing it. */
@@ -68,8 +74,7 @@ export function SlidesPanel({
   const { deck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
   const comments = useSlideComments(threadId, path, editorKey, edits.saved);
   const design = useDesignSystem(threadId, path);
-  const [menu, setMenu] = useState<Menu | null>(null);
-  const openMenu = (kind: Menu["kind"], anchor: DOMRect) => setMenu({ kind, anchor, version: deck?.version });
+  const { menu, openMenu, closeMenu } = useDeckMenu(deck?.version);
   const { stage, panelWidth, rootRef, stageRef } = useSizes(deck !== null);
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
@@ -142,7 +147,7 @@ export function SlidesPanel({
           {beside && properties}
         </div>
       )}
-      <SlidesOverlays menu={menu?.version === deck?.version ? menu : null} ui={ui} slides={slides} zoom={shownZoom} srcOf={srcOf} onCloseMenu={() => setMenu(null)} onStopped={() => rootRef.current?.focus()}
+      <SlidesOverlays menu={menu} ui={ui} slides={slides} zoom={shownZoom} srcOf={srcOf} onCloseMenu={closeMenu} onStopped={() => rootRef.current?.focus()}
         actions={{ download: (format) => downloads.download(format, index), history }} file={{ threadId, path, onChanged: onFileChanged }} />
     </div>
   );
@@ -440,17 +445,18 @@ function PanelTop({
 
 /** The slide's speaker notes under it, written here; saved when the box loses focus. */
 function SpeakerNotes({ notes, readOnly, onSave }: { notes: string; readOnly: boolean; onSave: (text: string) => void }) {
-  const [text, setText] = useState(notes);
+  // A refresh while typing must not rebind the draft to the new occupant of this slot.
+  const [draft, setDraft] = useState<{ text: string; save: typeof onSave } | null>(null);
   return (
     <textarea
       aria-label="Speaker notes"
       placeholder={readOnly ? "No speaker notes" : "Add speaker notes"}
       readOnly={readOnly}
       maxLength={4000}
-      value={text}
+      value={draft?.text ?? notes}
       className="h-[120px] w-full shrink-0 resize-none border-t border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-[15px] text-[var(--fg)] outline-none placeholder:text-[var(--muted)]"
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => text.trim() !== notes.trim() && onSave(text)}
+      onChange={(e) => setDraft({ text: e.target.value, save: draft?.save ?? onSave })}
+      onBlur={() => draft && draft.text.trim() !== notes.trim() && draft.save(draft.text)}
     />
   );
 }
