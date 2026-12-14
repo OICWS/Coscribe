@@ -23,23 +23,36 @@ END = "# END generated"
 
 def load() -> list[dict[str, object]]:
     with MAP.open("rb") as handle:
-        return list(tomllib.load(handle)["component"])
+        items: list[dict[str, object]] = tomllib.load(handle)["component"]
+    # Keep card ownership local. Readers can use the nearest enclosing card without
+    # assigning that card to every child in the freshness check.
+    cards = {Path(str(c["path"])): c["card"] for c in items if c.get("card")}
+    for item in items:
+        path = Path(str(item["path"]))
+        if not item.get("card") and not item.get("guide"):
+            for parent in path.parents:
+                if parent in cards:
+                    item["guide"] = cards[parent]
+                    break
+        if str(item["name"]).startswith("frontend."):
+            item.setdefault("interface", (path / "index.ts").as_posix())
+    return items
 
 
 def render_doc(components: list[dict[str, object]]) -> str:
     lines = [
         "# Components",
         "",
-        "Generated from `components.toml`; do not edit. Find the component you change here, read",
-        "its card, then the interface the card lists, then only that component's implementation.",
+        "Generated from `components.toml`. Run `python office-agent/scripts/slice.py <path>`",
+        "for interfaces, consumer examples and checks. A guide can be an enclosing card.",
         "",
-        "| Component | Path | Layer | Owner | Card |",
+        "| Component | Path | Layer | Owner | Card or guide |",
         "|---|---|---|---|---|",
     ]
     for item in components:
         path = str(item["path"])
-        card = item.get("card")
-        card_cell = f"[AGENTS.md](../{card})" if card else "none"
+        card = item.get("card") or item.get("guide")
+        card_cell = f"[{Path(str(card)).name}](../{card})" if card else "none"
         owners = " ".join(str(o) for o in item["owner"])  # type: ignore[attr-defined]
         layer = str(item["layer"]).replace("|", "\\|")
         lines.append(f"| `{item['name']}` | `{path}` | {layer} | {owners} | {card_cell} |")

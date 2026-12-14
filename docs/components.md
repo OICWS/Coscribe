@@ -1,9 +1,9 @@
 # Components
 
-Generated from `components.toml`; do not edit. Find the component you change here, read
-its card, then the interface the card lists, then only that component's implementation.
+Generated from `components.toml`. Run `python office-agent/scripts/slice.py <path>`
+for interfaces, consumer examples and checks. A guide can be an enclosing card.
 
-| Component | Path | Layer | Owner | Card |
+| Component | Path | Layer | Owner | Card or guide |
 |---|---|---|---|---|
 | `cli` | `office-agent/src/coscribe/cli.py` | cli | @OICWS | none |
 | `web` | `office-agent/src/coscribe/web` | web | @OICWS | [AGENTS.md](../office-agent/src/coscribe/web/AGENTS.md) |
@@ -29,16 +29,18 @@ its card, then the interface the card lists, then only that component's implemen
 | `tool_titles` | `office-agent/src/coscribe/tool_titles.py` | runtime \| config | @OICWS | none |
 | `needs_permission` | `office-agent/src/coscribe/needs_permission.py` | runtime \| config | @OICWS | none |
 | `frontend` | `office-agent/frontend` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
-| `frontend.artifacts` | `office-agent/frontend/src/components/artifacts` | ui | @OICWS | none |
-| `frontend.chatlog` | `office-agent/frontend/src/components/chatlog` | ui | @OICWS | none |
-| `frontend.design` | `office-agent/frontend/src/components/design` | ui | @OICWS | none |
-| `frontend.doc` | `office-agent/frontend/src/components/doc` | ui | @OICWS | none |
-| `frontend.dock` | `office-agent/frontend/src/components/dock` | ui | @OICWS | none |
-| `frontend.environment` | `office-agent/frontend/src/components/environment` | ui | @OICWS | none |
-| `frontend.files` | `office-agent/frontend/src/components/files` | ui | @OICWS | none |
-| `frontend.onboarding` | `office-agent/frontend/src/components/onboarding` | ui | @OICWS | none |
-| `frontend.sessions` | `office-agent/frontend/src/components/sessions` | ui | @OICWS | none |
-| `frontend.settings` | `office-agent/frontend/src/components/settings` | ui | @OICWS | none |
-| `frontend.slides` | `office-agent/frontend/src/components/slides` | ui | @OICWS | none |
-| `frontend.workflow` | `office-agent/frontend/src/components/workflow` | ui | @OICWS | none |
-| `desktop` | `office-agent-desktop` | ui | @OICWS | none |
+| `frontend.artifacts` | `office-agent/frontend/src/components/artifacts` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.chatlog` | `office-agent/frontend/src/components/chatlog` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.design` | `office-agent/frontend/src/components/design` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.doc` | `office-agent/frontend/src/components/doc` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.dock` | `office-agent/frontend/src/components/dock` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.environment` | `office-agent/frontend/src/components/environment` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.files` | `office-agent/frontend/src/components/files` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.onboarding` | `office-agent/frontend/src/components/onboarding` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.sessions` | `office-agent/frontend/src/components/sessions` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.settings` | `office-agent/frontend/src/components/settings` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.slides` | `office-agent/frontend/src/components/slides` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `frontend.workflow` | `office-agent/frontend/src/components/workflow` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
+| `desktop` | `office-agent-desktop` | ui | @OICWS | [README.md](../office-agent-desktop/README.md) |
+| `coscribe-pdf` | `office-agent/packages/coscribe-pdf` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-pdf/README.md) |
+| `coscribe-mcp` | `office-agent/packages/coscribe-mcp` | adapter | @OICWS | [README.md](../office-agent/packages/coscribe-mcp/README.md) |
