@@ -61,9 +61,19 @@ def _leaked(value: str) -> tuple[str, dict[str, Any]] | None:
 
 def repaired_call(name: str, args: dict[str, Any]) -> dict[str, Any] | None:
     """The arguments a `UseTool` call meant, or None when it needs no repair: the inner tool's
-    arguments read out of markup left in `name`, or sent beside `name` instead of in
-    `arguments`."""
-    if current_tool_name(name) != USE_TOOL_NAME or not isinstance(args.get("name"), str):
+    arguments read out of markup left in `name`, sent beside `name`, or paired with an outer
+    `name_2` when the inner arguments have a `name` of their own."""
+    if current_tool_name(name) != USE_TOOL_NAME:
+        return None
+    if args.keys() == {"name_2", "arguments"}:
+        alternate, arguments = args["name_2"], args["arguments"]
+        if (
+            isinstance(alternate, str)
+            and _TOOL_NAME.fullmatch(alternate)
+            and isinstance(arguments, dict)
+        ):
+            return {"name": alternate, "arguments": arguments}
+    if not isinstance(args.get("name"), str):
         return None
     inner, extra = args["name"], {k: v for k, v in args.items() if k != "name"}
     if (leak := _leaked(inner)) is not None:
