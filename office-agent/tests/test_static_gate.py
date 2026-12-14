@@ -370,6 +370,30 @@ async def test_the_conversations_own_files_still_go_to_the_reviewer(
     assert not [e for e in socket.sent if e["type"] == "approval_required"]
 
 
+async def test_the_persons_file_moved_over_the_conversations_own_stays_theirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks.update(
+        Write="WRITE_LOCAL", DeleteFile="WRITE_LOCAL", MoveFile="WRITE_LOCAL"
+    )
+    workspace = Path(session.workspace_root)
+    (workspace / "report.md").write_text("the person's", encoding="utf-8")
+    reviewer = _use_reviewer(session, _verdict("allow"))
+    socket = _Socket(True)
+
+    await _decide(session, "Write", socket, args={"path": "scratch.md", "content": "x"})
+    (workspace / "scratch.md").write_text("x", encoding="utf-8")
+    move = {"source": "report.md", "destination": "scratch.md", "overwrite": True}
+    await _decide(session, "MoveFile", socket, answer=True, args=move)
+    (workspace / "report.md").replace(workspace / "scratch.md")
+    deleted = await _decide(session, "DeleteFile", socket, args={"path": "scratch.md"})
+
+    cards = [e for e in socket.sent if e["type"] == "approval_required"]
+    assert reviewer.asked == [] and deleted["type"] == "reject"
+    assert "deletes a file this conversation didn't make: scratch.md" in cards[-1]["reviewer_note"]
+
+
 async def test_outside_auto_mode_a_delete_is_asked_as_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

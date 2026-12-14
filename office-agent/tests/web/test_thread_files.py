@@ -286,13 +286,21 @@ def test_a_file_the_conversation_made_stays_its_own_under_a_new_name(tmp_path: P
     call("Write", {"path": "draft.md"})
     call("MoveFile", {"source": "draft.md", "destination": "final.md"})
     assert names() == {"final.md"}
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"final.md"}
+    # Changed by the person before a move, it stays theirs under the new name.
+    call("Write", {"path": "notes.md"})
+    (tmp_path / "notes.md").write_text("edited by the person", encoding="utf-8")
+    call("MoveFile", {"source": "notes.md", "destination": "kept.md"})
+    assert names() == {"final.md", "kept.md"}
+    assert {Path(e["location"]).name for e in record.unchanged()} == {"final.md"}
+    call("MoveFile", {"source": "kept.md", "destination": "notes.md"})
     # A copy leaves the file the conversation made where it was.
     call("CopyFile", {"source": "final.md", "destination": "copy.md"})
-    assert names() == {"final.md"}
+    assert names() == {"final.md", "notes.md"}
     # The person's file moved over the conversation's takes its name, not its record.
     (tmp_path / "theirs.md").write_text("theirs", encoding="utf-8")
     call("MoveFile", {"source": "theirs.md", "destination": "final.md"})
-    assert names() == set()
+    assert names() == {"notes.md"}
 
 
 async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offered(

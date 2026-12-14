@@ -67,10 +67,10 @@ class MadeFiles:
         entry = known.pop(file_key(str(source)), None)
         replaced = known.pop(file_key(str(destination)), None)
         if isinstance(entry, dict):
-            self._record(
-                known, file_key(str(destination)), destination, entry.get("origin", CREATED)
-            )
-        elif replaced is not None:
+            # The size and time stay as recorded: a change made before the move is still not
+            # the conversation's.
+            known[file_key(str(destination))] = {**entry, "location": str(destination)}
+        if entry is not None or replaced is not None:
             self._save(known)
 
     def uploaded(self, path: Path) -> None:

@@ -231,9 +231,17 @@ class StaticLayer:
         the conversation's own, so a write that fails or is refused claims nothing."""
         target = args.get("destination") if name == "CopyFile" else args.get("path")
         source, destination = args.get("source"), args.get("destination")
-        if name == "MoveFile" and isinstance(source, str) and self.made_here(source):
-            # A file the conversation made stays its own under its new name.
-            target = destination
+        if name == "MoveFile" and isinstance(source, str) and isinstance(destination, str):
+            own = self.made_here(source)
+            # The source's name holds nothing after the move, and a destination the person's
+            # file replaces is theirs from then on; a move that fails only asks more later.
+            for gone in (source,) if own else (source, destination):
+                resolved = self._resolve(gone)
+                if resolved is not None:
+                    self.written.discard(resolved)
+            if own:
+                # A file the conversation made stays its own under its new name.
+                target = destination
         if current_tool_name(name) in (*WRITERS, "CopyFile", "MoveFile") and target:
             resolved = self._resolve(str(target))
             if resolved is not None and not resolved.exists():
