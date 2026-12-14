@@ -9,7 +9,9 @@ import stat
 import sys
 import threading
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1255,6 +1257,148 @@ def _connector_tool(connector: str, name: str) -> Any:
     return _tool
 
 
+@pytest.fixture
+async def connectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[SimpleNamespace]:
+    from unittest.mock import Mock
+
+    import httpx
+    from fastapi import FastAPI
+
+    from coscribe import runtime_lg
+    from coscribe.web.routes.connectors import maintenance, servers
+
+    path = tmp_path / "mcp.json"
+    entries = {name: {"command": "uvx", "args": [name]} for name in ("a", "b")}
+    path.write_text(json.dumps({"mcpServers": entries}), encoding="utf-8")
+    settings = _settings(tmp_path, mcp_config_path=path)
+    manager = ConnectorManager(settings, {}, Mock())
+    started = {name: asyncio.Event() for name in entries}
+    release = asyncio.Event()
+    calls: list[str] = []
+
+    class Connection:
+        async def close(self) -> None:
+            live.remove(self)
+
+    live: list[Connection] = []
+
+    async def connect_one(
+        name: str, config: Any, auth: Any, **kwargs: Any
+    ) -> tuple[list[Any], Connection, None]:
+        calls.append(name)
+        started[name].set()
+        await release.wait()
+        connection = Connection()
+        live.append(connection)
+        return [_connector_tool(name, "tool")], connection, None
+
+    monkeypatch.setattr(runtime_lg, "connect_one_mcp_server_lg", connect_one)
+    state = SimpleNamespace(
+        settings=settings,
+        connector_tools=manager.connector_tools,
+        mcp_connections=manager.connections,
+        connect_and_register_mcp_server_lg=manager.connect_and_register_mcp_server_lg,
+        disconnect_mcp_server_lg=manager.disconnect_mcp_server_lg,
+        refresh_all_sessions_extra_tools=manager.refresh_all_sessions_extra_tools,
+        mcp_oauth=Mock(),
+        app_callback=Mock(),
+        sign_in_tasks=manager.sign_in_tasks,
+    )
+    app = FastAPI()
+    app.include_router(servers.router(state))
+    app.include_router(maintenance.router(state))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test/api/mcp/servers/"
+    ) as client:
+        yield SimpleNamespace(
+            manager=manager, client=client, started=started, release=release, live=live, calls=calls
+        )
+        release.set()
+        await asyncio.gather(*manager.sign_in_tasks)
+
+
+async def test_retry_during_automatic_reconnect(connectors: SimpleNamespace) -> None:
+    connectors.manager.reconnect_stale_connector("a")
+    await asyncio.wait_for(connectors.started["a"].wait(), 2)
+    retry = asyncio.create_task(connectors.client.post("a/reconnect"))
+    await asyncio.sleep(0)
+    connectors.release.set()
+    assert (await retry).json()["connected"]
+    await asyncio.gather(*connectors.manager.sign_in_tasks)
+    assert connectors.live == [connectors.manager.connections["a"]]
+    assert len(connectors.manager.tools) == 1
+
+
+async def test_remove_during_reconnect_and_queued_retry(connectors: SimpleNamespace) -> None:
+    first = asyncio.create_task(connectors.client.post("a/reconnect"))
+    await asyncio.wait_for(connectors.started["a"].wait(), 2)
+    remove = asyncio.create_task(connectors.client.delete("a"))
+    retry = asyncio.create_task(connectors.client.post("a/reconnect"))
+    await asyncio.sleep(0)
+    connectors.release.set()
+    _, removed, retried = await asyncio.gather(first, remove, retry)
+    assert removed.json() == {}
+    assert retried.json() == {"connected": False, "error": "not found"}
+    assert "a" not in connectors.manager.configured_names()
+    assert not connectors.live
+    assert not connectors.manager.connections
+    assert not connectors.manager.tools
+
+
+async def test_different_connectors_can_reconnect_together(connectors: SimpleNamespace) -> None:
+    tasks = [
+        asyncio.create_task(connectors.client.post(f"{name}/reconnect")) for name in ("a", "b")
+    ]
+    try:
+        for event in connectors.started.values():
+            await asyncio.wait_for(event.wait(), 2)
+    finally:
+        connectors.release.set()
+        await asyncio.gather(*tasks)
+    assert set(connectors.manager.connections) == {"a", "b"}
+
+
+async def test_stale_callbacks_before_and_during_retry_are_superseded(
+    connectors: SimpleNamespace,
+) -> None:
+    retry = asyncio.create_task(connectors.client.post("a/reconnect"))
+    connectors.manager.reconnect_stale_connector("a")
+    await asyncio.wait_for(connectors.started["a"].wait(), 2)
+    connectors.manager.reconnect_stale_connector("a")
+    connectors.release.set()
+    await retry
+    await asyncio.gather(*connectors.manager.sign_in_tasks)
+    assert connectors.calls == ["a"]
+
+
+async def test_late_failure_from_replaced_connection_is_ignored(
+    connectors: SimpleNamespace,
+) -> None:
+    connectors.release.set()
+    assert (await connectors.client.post("a/reconnect")).json()["connected"]
+    previous = connectors.manager.reconnect_stale_connector
+    assert (await connectors.client.post("a/reconnect")).json()["connected"]
+    previous("a")
+    await asyncio.gather(*connectors.manager.sign_in_tasks)
+    assert connectors.calls == ["a", "a"]
+    connectors.manager.reconnect_stale_connector("a")
+    await asyncio.gather(*connectors.manager.sign_in_tasks)
+    assert connectors.calls == ["a", "a", "a"]
+    assert connectors.live == [connectors.manager.connections["a"]]
+
+
+async def test_stale_task_skips_retry_that_finished_before_it_ran(
+    connectors: SimpleNamespace,
+) -> None:
+    connectors.release.set()
+    connectors.manager.reconnect_stale_connector("a")
+    assert (await connectors.client.post("a/reconnect")).json()["connected"]
+    await asyncio.gather(*connectors.manager.sign_in_tasks)
+    assert connectors.calls == ["a"]
+
+
 def test_connector_manager_lists_a_connectors_tools_with_their_policy(tmp_path: Path) -> None:
     from coscribe.tools import ConnectorPermissions
 
@@ -1676,8 +1820,6 @@ def test_a_connector_tool_is_asked_once_for_the_task_form_lg(
 def test_connector_download_survives_chat_replay_without_exposing_signed_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from types import SimpleNamespace
-
     import httpx
     from langchain_core.tools import StructuredTool
 
