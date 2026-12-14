@@ -202,8 +202,9 @@ remembers what its last finished run kept, and starts on the clock, every few mi
 file arrives in a folder; a run with nothing to do ends quietly (0034). A step can run another
 task as a run of its own, and every save keeps a version a person can compare and restore (0035).
 For a task with one approval followed by a single fixed PDF insertion, the run binds the decision
-to the action and file revisions. After an interruption the PDF tool checks the saved candidate
-against the file on disk before the run can report success (0074).
+to the action and file revisions. After an interruption the [single-file commit](office-agent/src/coscribe/tools/_document_commit.py)
+checks the saved digest on disk and asks the PDF adapter to verify the page count before the
+run can report success (0074, 0076).
 A step can run lanes of steps at the same time, each a run of its own, and go on once all have
 ended (0036). Decision 0028 (built in phases from #719) replaces
 the two kinds below with one: each step chooses its autonomy, and a run follows

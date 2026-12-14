@@ -1,5 +1,7 @@
 """The run store and bound PDF tool across two attempts of one scheduled run."""
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +23,8 @@ def _plan(source: str = "new.pdf", save_as: str = "") -> dict[str, Any]:
     return {"steps": [ask, edit]}
 
 
-async def test_a_previous_attempt_cannot_publish_after_a_run_reopens(tmp_path: Path) -> None:
+@pytest.mark.parametrize("change", ["attempt", "grant"])
+async def test_a_late_worker_cannot_publish(tmp_path: Path, change: str) -> None:
     from coscribe.runtime_lg.approved_pdf import approved_insert
 
     store = ScheduledTriggerStore(tmp_path / "state")
@@ -44,10 +47,13 @@ async def test_a_previous_attempt_cannot_publish_after_a_run_reopens(tmp_path: P
     store.record_step(tid, run.run_id, {"step_id": "check", "status": "done"})
     with pytest.raises(ValueError, match="still going"):
         store.reopen_run(tid, run.run_id)
-    store.finish_run(tid, run.run_id, "failed")
-    again = store.reopen_run(tid, run.run_id)
-    assert again.status == "running" and again.finished_at is None and not again.queued
-    assert again.pdf_insert == {**stored.pdf_insert, "attempt": 2}
+    if change == "grant":
+        store.grant(tid, "folders", str(tmp_path))
+    else:
+        store.finish_run(tid, run.run_id, "failed")
+        again = store.reopen_run(tid, run.run_id)
+        assert again.status == "running" and again.finished_at is None and not again.queued
+        assert again.pdf_insert == {**stored.pdf_insert, "attempt": 2}
     before = (tmp_path / "book.pdf").read_bytes()
     with pytest.raises(ValueError, match="new run"):
         ctx.tools["EditPdf"](**edit.args)
@@ -61,7 +67,8 @@ def test_recovery_requires_the_same_destination_and_current_permission(tmp_path:
     book, page = tmp_path / "book.pdf", tmp_path / "new.pdf"
     _pdf(book, ["original"])
     _pdf(page, ["additional"])
-    edit = ApprovedInsert(lambda: scope, _plan()["steps"][1]["args"], {}, lambda _: None)
+    identity = {"operation_id": "run/edit", "actor": "scheduled:test", "action": "approved"}
+    edit = ApprovedInsert(lambda: scope, _plan()["steps"][1]["args"], identity, lambda _: None)
     edit.capture()
     edit.apply(book, book, page)
     assert edit.evidence["verified"] is True
@@ -72,3 +79,82 @@ def test_recovery_requires_the_same_destination_and_current_permission(tmp_path:
     (scope.root / book.name).write_bytes(book.read_bytes())
     with pytest.raises(ValueError, match="verify"):
         edit.reconcile()
+
+
+def test_the_same_operation_cannot_authorize_a_different_position(tmp_path: Path) -> None:
+    from coscribe.tools.office.pdf import ApprovedInsert
+
+    book, page = tmp_path / "book.pdf", tmp_path / "new.pdf"
+    _pdf(book, ["cover", "end"])
+    _pdf(page, ["signed"])
+    original = book.read_bytes()
+    identity = {"operation_id": "run/edit", "actor": "scheduled:test", "action": "approved"}
+    args = _plan()["steps"][1]["args"]
+    first = ApprovedInsert(lambda: WorkspaceScope(tmp_path), args, identity, lambda _: None)
+    first.capture()
+    changed = _plan()["steps"][1]["args"]
+    changed["ops"][0]["at"] = 1
+    retry = ApprovedInsert(
+        lambda: WorkspaceScope(tmp_path), changed, first.evidence, lambda _: None
+    )
+    with pytest.raises(ValueError, match="changed"):
+        retry.apply(book, book, page)
+    assert book.read_bytes() == original
+
+
+async def test_reopen_a_0074_receipt_without_reinserting(tmp_path: Path) -> None:
+    from coscribe.runtime_lg.approved_pdf import approved_insert
+
+    store = ScheduledTriggerStore(tmp_path / "state")
+    tid = create_trigger(
+        store, name="Insert", kind="manual", at="", prompt="", workflow=_plan()
+    ).trigger_id
+    task, run, _ = store.start_run(tid, "manual")
+    store.record_step(tid, run.run_id, {"step_id": "check", "status": "done"})
+    book, page = tmp_path / "book.pdf", tmp_path / "new.pdf"
+    _pdf(book, ["cover", "end"])
+    _pdf(page, ["signed"])
+
+    # Encode the original 0074 record independently of the current receipt writer.
+    source = hashlib.sha256(book.read_bytes()).hexdigest()
+    paths = [str(book.resolve()), str(page.resolve()), str(book.resolve())]
+    binding = [
+        task.workflow,
+        task.environment,
+        task.approval_mode,
+        task.permissions,
+        run.inputs,
+        "EditPdf/insert-v1",
+        run.thread_id,
+        run.workspace_id,
+    ]
+    toolkit = PdfToolkit(tmp_path)
+    report = toolkit.modify_pdf(**_plan()["steps"][1]["args"])
+    report.pop("path")
+    saved = book.read_bytes()
+    legacy = {
+        "operation_id": f"{run.thread_id}/edit",
+        "attempt": 1,
+        "action": hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest(),
+        "base": {
+            "binding": hashlib.sha256(json.dumps(paths).encode()).hexdigest(),
+            "source": source,
+            "insert": hashlib.sha256(page.read_bytes()).hexdigest(),
+            "target": source,
+        },
+        "expected": hashlib.sha256(saved).hexdigest(),
+        "report": report,
+        "verified": True,
+    }
+    store.record_evidence(tid, run.run_id, pdf_insert=legacy)
+    store.finish_run(tid, run.run_id, "failed")
+    resumed = store.reopen_run(tid, run.run_id)
+    ctx = StepContext({"EditPdf": toolkit.modify_pdf}, tmp_path, store.state_dir, lambda _: None)
+    ctx.file_scope = lambda: WorkspaceScope(tmp_path)
+    edit = await approved_insert(store, task, resumed, parse_workflow(task.workflow), ctx)
+    assert edit and not edit.stop()
+    assert edit.reconcile() == report
+    assert book.read_bytes() == saved
+    assert resumed.pdf_insert and resumed.pdf_insert["operation_id"] == legacy["operation_id"]
+    assert resumed.pdf_insert["attempt"] == 2
+    assert resumed.pdf_insert["request"].startswith("v1:")

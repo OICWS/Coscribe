@@ -57,10 +57,20 @@ async def approved_insert(
     proof = run.pdf_insert
     if not step or ctx.file_scope is None or (proof is not None and proof.get("action") != action):
         raise ValueError("The task changed. Review the PDF before starting a new run.")
+    operation_id = f"{run.thread_id}/{step.id}"
+    actor = f"scheduled:{trigger.trigger_id}"
     if proof is None:
         if run.steps:
             raise ValueError("This approval has no PDF revision. Review the files in a new run.")
-        proof = {"operation_id": f"{run.thread_id}/{step.id}", "attempt": 1, "action": action}
+        proof = {"operation_id": operation_id, "attempt": 1, "action": action, "actor": actor}
+    elif proof.get("operation_id") != operation_id:
+        raise ValueError("The operation changed. Review the PDF before starting a new run.")
+    elif "actor" not in proof and "request" not in proof:
+        # Decision 0074 bound the scheduled task through its thread and action digest.
+        # Leave the stored record intact until the next authorized write.
+        proof = {**proof, "actor": actor}
+    elif proof.get("actor") != actor or "request" not in proof:
+        raise ValueError("The approval changed. Review the PDF before starting a new run.")
 
     def active(saved: ScheduledTrigger, current: ScheduledRun) -> bool:
         if (

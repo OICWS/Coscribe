@@ -20,7 +20,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Depends on
 `coscribe_pdf` (the engine), `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
 `coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
-`coscribe.tools.office.toolkit`, `coscribe.tools._file_locks`, `coscribe.tools._workspace`.
+`coscribe.tools.office.toolkit`, `coscribe.tools._document_commit`, `coscribe.tools._workspace`.
 
 ## Invariants
 - `pypdfium2` is not thread-safe: the engine's reader and the renderers in
@@ -28,8 +28,8 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `reportlab` and `pypdf` are imported inside the method that needs them (startup time).
 - `EditPdf` writes to a temporary file next to the target and replaces it only when every op
   succeeded, so a refused op leaves the file as it was.
-- For one scheduled insertion, `ApprovedInsert` (`approved.py`, decision 0074) checks file
-  revisions, records the candidate before replacement and verifies it again on retry.
+- For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
+  checks the page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
 - `running_text` changes only the label's own text-showing ops and the line starts that place
   them, and moves the line start back before text placed after it in the same text object; a digit a font subset lacks comes from another subset of the same font, never from a
   different font, and a page it cannot change is named in the report, not drawn over.
