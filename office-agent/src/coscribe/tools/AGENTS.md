@@ -38,8 +38,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 
 ## Invariants
 - Extend the closest existing writer under the [commit contract](../../../../docs/document-lifecycle.md).
-- `tools` never imports LangChain or LangGraph (import contract); only `runtime` and above know
-  the agent loop. Tool schemas come from function signatures and are fixed
+- Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
   (`docs/decisions/0001-fixed-cached-tool-list.md`, `tests/test_tool_schema_snapshot.py`).
 - Every tool carries a risk tier (`READ`, `WRITE_LOCAL`, `EXEC`, `EXTERNAL`) through
   `tool_metadata`; approvals read it.
