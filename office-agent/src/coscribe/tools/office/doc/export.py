@@ -10,7 +10,21 @@ from .blocks import Block, read_doc
 _ALERT = re.compile(r"^>\s*\[!(\w+)\]\s*$")
 _PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _FENCE = re.compile(r"^\s*(```|~~~)")
+# Word's subset knows `-`/`*` bullets and `1.` numbers; a list the editor shows with `+` or `1)`
+# would otherwise come out as one run-on paragraph.
+_PLUS_BULLET = re.compile(r"^(\s*)\+(?=\s)", re.MULTILINE)
+_PAREN_NUMBER = re.compile(r"^(\s*\d+)\)(?=\s)", re.MULTILINE)
 _TASK = re.compile(r"^(\s*(?:[-*+]|\d+[.)]))\s+\[([ xX])\]\s+", re.MULTILINE)
+
+
+def _piped(line: str) -> str:
+    # Word's subset reads a table row only between outer pipes, which Markdown lets a row leave out.
+    row = line.strip()
+    if not row.startswith("|"):
+        row = "| " + row
+    if not row.endswith("|") or row.endswith("\\|"):
+        row += " |"
+    return row
 
 
 def _callout(text: str) -> str:
@@ -24,7 +38,7 @@ def _callout(text: str) -> str:
 def _chart(text: str) -> str:
     lines = [line for line in text.splitlines() if line.strip() and not _FENCE.match(line)]
     kind, _, title = (lines[0].strip() if lines else "").partition(" ")
-    table = "\n".join(lines[1:])
+    table = "\n".join(_piped(line) for line in lines[1:])
     title = title.strip() or kind.capitalize() + " chart"
     # The writer turns the table that follows the marker into the chart's data.
     return f"§chart:{kind}:{title.replace('§', '')}§\n\n{table}" if table else f"**{title}**"
@@ -44,6 +58,10 @@ def _block(block: Block) -> str | None:
         return "\n".join(re.sub(r"^\s{0,3}>\s?", "", line) for line in text.splitlines())
     if block.kind in ("html", "other"):
         return None
+    if block.kind == "table":
+        text = "\n".join(_piped(line) for line in text.splitlines() if line.strip())
+    if block.kind == "list":
+        text = _PAREN_NUMBER.sub(r"\1.", _PLUS_BULLET.sub(r"\1-", text))
     text = _PICTURE.sub(lambda m: f"[Picture: {m[1]}]" if m[1] else "[Picture]", text)
     return _TASK.sub(lambda m: f"{m[1]} {'☐' if m[2] == ' ' else '☑'} ", text)
 

@@ -357,7 +357,9 @@ When a task genuinely needs to wait before continuing *this conversation*, \
 use WaitUntil(wake_at, reason) or Wait(seconds, reason) to end this \
 turn and automatically resume later at that time -- do not just say \
 "I'll check back then" with nothing actually scheduled, and do not \
-busy-wait by repeatedly calling a tool in a loop. Use \
+busy-wait by repeatedly calling a tool in a loop. A file another program \
+has open is not something to wait for: tell the user to close it and end \
+the turn. Use \
 WaitForEvent(event_key, reason) to wait \
 on a named event instead, and SignalEvent(event_key) -- from this \
 conversation or another one -- to fire it; this only works if something \

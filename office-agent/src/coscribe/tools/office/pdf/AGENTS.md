@@ -14,13 +14,13 @@ that lacks it, reading the page's fonts through `running_fonts.py`. Does not own
 PowerPoint.
 
 ## Public interface
-`PdfToolkit`, `build_pdf_tools`, `pdf_page_texts`, `PDFIUM_LOCK` (the lock around pdfium, shared with `tools/pdf_pages.py`). Import them from `coscribe.tools.office.pdf`; the coordinator
+`ApprovedInsert`, `PdfToolkit`, `build_pdf_tools`, `pdf_page_texts`, `PDFIUM_LOCK` (the lock around pdfium, shared with `tools/pdf_pages.py`). Import them from `coscribe.tools.office.pdf`; the coordinator
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe_pdf` (the engine), `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
 `coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
-`coscribe.tools.office.toolkit`.
+`coscribe.tools.office.toolkit`, `coscribe.tools._file_locks`, `coscribe.tools._workspace`.
 
 ## Invariants
 - `pypdfium2` is not thread-safe: the engine's reader and the renderers in
@@ -28,16 +28,19 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `reportlab` and `pypdf` are imported inside the method that needs them (startup time).
 - `EditPdf` writes to a temporary file next to the target and replaces it only when every op
   succeeded, so a refused op leaves the file as it was.
+- For one scheduled insertion, `ApprovedInsert` (`approved.py`, decision 0074) checks file
+  revisions, records the candidate before replacement and verifies it again on retry.
 - `running_text` changes only the label's own text-showing ops and the line starts that place
   them, and moves the line start back before text placed after it in the same text object; a digit a font subset lacks comes from another subset of the same font, never from a
   different font, and a page it cannot change is named in the report, not drawn over.
 
 ## Tests
 `tests/test_documents_tool.py` (the PDF cases), `tests/test_pdf_edit.py`,
-`tests/test_pdf_running_text.py`.
+`tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
 A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
 2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).
+2026-12-12 (approved insertion and recovery).

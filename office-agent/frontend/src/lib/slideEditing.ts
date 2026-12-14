@@ -7,6 +7,11 @@ export interface SlidePart {
   box: Box | null;
   /** An SVG data URI of the element alone, `PICTURE_MARGIN` px past its box; null for text. */
   picture: string | null;
+  /** Text only: where the slide's picture puts its first baseline, canvas px from the top. */
+  baseline?: number | null;
+  /** Set by the editor when it reads the slide: the element's style then, less where it sits, so
+   * a later change to what lays the text out (padding, size, line height) drops `baseline`. */
+  readLayout?: string;
 }
 
 export interface SlideParts {

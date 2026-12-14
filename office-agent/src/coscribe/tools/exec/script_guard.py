@@ -197,7 +197,7 @@ def blocked_write(stderr: str) -> tuple[str | None, str]:
 
 
 _NODE_GUARD_WARNING = re.compile(
-    r"^\(node:\d+\) SecurityWarning: The flag --allow-.*\n"
+    r"^\(node:\d+\) (?:\[PERM(?:0001|0002|0006)\] )?SecurityWarning: The flag --allow-.*\n"
     r"|^\(node:\d+\) ExperimentalWarning: Permission is an experimental feature.*\n"
     r"|^\(Use `node --trace-warnings.*\n",
     re.MULTILINE,
@@ -244,6 +244,8 @@ def locked_file_note(stderr: str) -> str:
     name = Path(match.group(1)).name
     return (
         f'\n[coscribe] "{name}" could not be written: it is probably open in another '
-        "program (Excel, Word, a PDF viewer) or read-only. Ask the user to close it and "
-        "try again; don't save a copy under another name unless they say so."
+        "program (Excel, Word, a PDF viewer) or read-only. End your turn here: tell the user "
+        f"in plain words to close {name} and to tell you when to continue. Don't retry it, "
+        "wait on a timer, name a program's process, change the file's attributes or touch its "
+        "~$ lock file, and don't save a copy under another name unless they say so."
     )
