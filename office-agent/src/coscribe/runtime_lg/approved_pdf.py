@@ -77,7 +77,8 @@ async def drive_insert(
     return outcome
 
 
-def _check_decision(proof: dict[str, Any], action: str) -> None:
+def _check_decision(current: ScheduledRun, action: str, approval_step: str) -> None:
+    proof = current.pdf_insert or {}
     if "renew" in proof or "pause" in proof:
         decision = proof.get("decision", {})
         if not (
@@ -86,6 +87,12 @@ def _check_decision(proof: dict[str, Any], action: str) -> None:
             and decision["action"] == action
         ):
             raise ValueError("This PDF insertion needs fresh approval. Start a new run.")
+    # An edit checkpoint may predate a later refusal. Only the initial snapshot
+    # can be saved without the latest approval, checked under the run lock.
+    if current.pdf_insert is not None and not any(
+        s["step_id"] == approval_step and s["status"] == "done" for s in current.steps
+    ):
+        raise ValueError("This PDF insertion needs fresh approval. Start a new run.")
 
 
 async def approved_insert(
@@ -129,13 +136,7 @@ async def approved_insert(
             raise ValueError("This PDF attempt expired. Start a new run.")
         if current.pdf_action(saved) != action:
             raise ValueError("PDF conflict: the task changed. Start a new run.")
-        _check_decision(proof, action)
-        # An edit checkpoint may predate a later refusal. Only the initial snapshot
-        # can be saved without the latest approval, checked under the run lock.
-        if current.pdf_insert is not None and not any(
-            s["step_id"] == workflow.steps[0].id and s["status"] == "done" for s in current.steps
-        ):
-            raise ValueError("This PDF insertion needs fresh approval. Start a new run.")
+        _check_decision(current, action, workflow.steps[0].id)
         return True
 
     def persist(receipt: dict[str, Any]) -> None:
