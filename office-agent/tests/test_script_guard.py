@@ -193,6 +193,12 @@ def test_guard_warnings_are_dropped_from_node_stderr() -> None:
         "(node:2695) SecurityWarning: The flag --allow-child-process must be used"
         " with extreme caution.\n"
         "(Use `node --trace-warnings ...` to show where the warning was created)\n"
+        "(node:2695) [PERM0001] SecurityWarning: The flag --allow-addons"
+        " must be used with extreme caution.\n"
+        "(node:2695) [PERM0002] SecurityWarning: The flag --allow-child-process"
+        " must be used with extreme caution.\n"
+        "(node:2695) [PERM0006] SecurityWarning: The flag --allow-worker"
+        " must be used with extreme caution.\n"
         "real error\n"
     )
     assert without_guard_warnings(stderr) == "real error\n"

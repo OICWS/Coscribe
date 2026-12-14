@@ -197,7 +197,7 @@ def blocked_write(stderr: str) -> tuple[str | None, str]:
 
 
 _NODE_GUARD_WARNING = re.compile(
-    r"^\(node:\d+\) SecurityWarning: The flag --allow-.*\n"
+    r"^\(node:\d+\) (?:\[PERM(?:0001|0002|0006)\] )?SecurityWarning: The flag --allow-.*\n"
     r"|^\(node:\d+\) ExperimentalWarning: Permission is an experimental feature.*\n"
     r"|^\(Use `node --trace-warnings.*\n",
     re.MULTILINE,

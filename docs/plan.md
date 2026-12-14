@@ -139,11 +139,6 @@ Verify that a live model declares the required write tool when it delegates a fi
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
-- **Node's permission-flag warnings fail a script test on CI.** Newer Node prints PERM0001/0002/0006
-  SecurityWarnings to stderr for `--allow-addons`, `--allow-child-process` and `--allow-worker`, so
-  `test_run_node_script_returns_stdout_and_exit_code` (empty stderr) fails in the mutation jobs
-  that reach it. The node script tool should drop those lines from stderr (or not pass the flags it
-  does not need); found on #1285.
 - **Revision checks beyond the Doc editor and text tools** (#1264). The pptx, xlsx and docx
   write tools still save over a file another conversation changed. Their toolkit methods all run
   under `locked_by_path`, but that decorator cannot tell a reader from a writer; the tool tables
