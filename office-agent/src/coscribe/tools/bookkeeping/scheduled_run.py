@@ -101,7 +101,28 @@ class ScheduledRun:
         self.page = None
         self.files = []
 
+    def _public_approval(self, private: bool) -> dict[str, Any]:
+        proof = self.pdf_insert
+        if private or not proof or "pause" not in proof:
+            return {}
+        return {
+            "pdf_approval": {
+                "pause_id": proof["pause"]["id"],
+                "approved": proof.get("decision", {}).get("approved"),
+            }
+        }
+
     def to_dict(self, *, private: bool = False) -> dict[str, Any]:
+        if not private and self.pdf_insert and self.pdf_insert.get("revoked"):
+            return ScheduledRun(
+                self.run_id,
+                self.thread_id,
+                self.started_at,
+                self.source,
+                status=self.status,
+                finished_at=self.finished_at,
+                error="PDF access was revoked. Start a new run.",
+            ).to_dict()
         return {
             "run_id": self.run_id,
             "thread_id": self.thread_id,
@@ -126,6 +147,7 @@ class ScheduledRun:
             "workspace_id": self.workspace_id,
             "file_inputs": self.file_inputs,
             **({"pdf_insert": self.pdf_insert} if private and self.pdf_insert else {}),
+            **self._public_approval(private),
         }
 
     @classmethod

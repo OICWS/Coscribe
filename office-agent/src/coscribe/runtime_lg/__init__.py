@@ -5,6 +5,7 @@ the vendored Gemini provider. Not imported by cli.py/web/coordinator.py yet
 from typing import TYPE_CHECKING
 
 from .agent import build_langgraph_agent, tool_name
+from .approved_pdf import prepare_pdf_resume
 from .audit import AuditLog, AutoApproveReason, record_decision, redact_secrets
 from .audit import Decision as AuditDecision
 from .audit import Reason as AuditReason
@@ -122,6 +123,7 @@ __all__ = [
     "connect_mcp_tools_lg",
     "connect_one_mcp_server_lg",
     "continue_workflow_run",
+    "prepare_pdf_resume",
     "extract_text",
     "execute_run",
     "fire_trigger_now",

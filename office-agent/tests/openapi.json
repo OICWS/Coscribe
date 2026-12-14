@@ -1755,6 +1755,17 @@
             "title": "Note",
             "type": "string"
           },
+          "pause_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Id"
+          },
           "values": {
             "anyOf": [
               {

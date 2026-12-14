@@ -52,7 +52,7 @@ from ..workflows import (
     wake_due,
     walk,
 )
-from .approved_pdf import approved_insert
+from .approved_pdf import approved_insert, drive_insert
 from .connector_checks import check_connectors, forget_paused
 from .messages import extract_text, strip_mode_note
 
@@ -257,7 +257,12 @@ async def _run_workflow(
         # Downloads from the run's tab, however late, are the run's.
         BROWSER_HOST.set_active(run.thread_id, True)
         try:
-            outcome = await action(workflow_run)
+            if insert:
+                outcome = await drive_insert(
+                    store, trigger, run, workflow_run, action, workflow.steps[0].id
+                )
+            else:
+                outcome = await action(workflow_run)
             # A recovered graph can already have passed the step when the app died.
             if insert and outcome.status == "completed" and not insert.verified_files:
                 await asyncio.to_thread(insert.reconcile)
@@ -714,11 +719,15 @@ def reconcile_interrupted_runs(state_dir: str | Path) -> int:
     for trigger in store.list_all():
         for run in trigger.runs:
             if run.status == "running":
-                store.finish_run(
-                    trigger.trigger_id,
-                    run.run_id,
-                    "failed",
-                    "Interrupted -- Coscribe closed while this run was in progress.",
-                )
+                proof = run.pdf_insert or {}
+                if "pause" in proof and "decision" not in proof:
+                    store.finish_run(trigger.trigger_id, run.run_id, "needs_approval")
+                else:
+                    store.finish_run(
+                        trigger.trigger_id,
+                        run.run_id,
+                        "failed",
+                        "Interrupted -- Coscribe closed while this run was in progress.",
+                    )
                 fixed += 1
     return fixed

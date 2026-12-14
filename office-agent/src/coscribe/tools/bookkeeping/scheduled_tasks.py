@@ -222,6 +222,15 @@ class ScheduledTriggerStore:
                 trigger.runs = current.runs
                 trigger.last_run_at = current.last_run_at
                 trigger.last_run_status = current.last_run_status
+                if (trigger.permissions, trigger.environment, trigger.approval_mode) != (
+                    current.permissions,
+                    current.environment,
+                    current.approval_mode,
+                ):
+                    # Restoring a former grant must not revive a suspended writer.
+                    for run in trigger.runs:
+                        if run.pdf_insert:
+                            run.pdf_insert["revoked"] = True
             self._save(trigger)
 
     def _save(self, trigger: ScheduledTrigger) -> None:
@@ -374,7 +383,13 @@ class ScheduledTriggerStore:
             run.keep_step(record)
             self._save(trigger)
 
-    def reopen_run(self, trigger_id: str, run_id: str) -> ScheduledRun:
+    def reopen_run(
+        self,
+        trigger_id: str,
+        run_id: str,
+        *,
+        prepare: Callable[[ScheduledTrigger, ScheduledRun], None] | None = None,
+    ) -> ScheduledRun:
         """Mark a finished run as running again -- it's being resumed, a
         step retried, or an approval answered."""
         with self._run_lock:
@@ -382,6 +397,9 @@ class ScheduledTriggerStore:
             run = trigger.find_run(run_id) if trigger is not None else None
             if trigger is None or run is None:
                 raise KeyError(f"No run {run_id!r} of scheduled task {trigger_id!r}")
+            # Consume a live approval and advance the attempt in the same atomic save.
+            if prepare:
+                prepare(trigger, run)
             run.reopen()
             if trigger.runs[-1] is run:
                 trigger.last_run_status = "running"
