@@ -9,11 +9,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.animation import TRIGGERS, add_animation_step, next_timing_id
+from coscribe_pptx.xmlns import P_NS
+
 from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
-from .animation import TRIGGERS, add_animation_step, next_timing_id
 from .toolkit_base import ToolkitBase
-from .xmlns import P_NS
 
 VIDEO_TYPES = {
     ".mp4": "video/mp4",

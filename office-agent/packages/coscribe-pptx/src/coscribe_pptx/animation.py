@@ -16,7 +16,7 @@ from .xmlns import A_NS, P14_NS, P_NS, R_NS
 # slide (renumbers ids, retargets spid, scales duration): hand-building 203 effects is not
 # realistic and a hand-built row is not guaranteed to be one PowerPoint writes.
 _ANIMATION_PRESETS_PATH = (
-    Path(__file__).resolve().parents[2] / "_native_animation_presets" / "animation_presets.json"
+    Path(__file__).resolve().parent / "_native_animation_presets" / "animation_presets.json"
 )
 
 # The six names the tool exposed before the full catalog, kept working: each maps to the preset

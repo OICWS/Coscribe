@@ -3,8 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx._ooxml_validate import assert_wml_valid
+
 from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_wml_valid
 from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
 from ..._thumbnail import render_thumbnail

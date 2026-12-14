@@ -24,7 +24,7 @@ which the ECMA-376 sequence requires the other way around).
 Every call site runs this *before* the mutated element is serialized back
 into the file being written -- `assert_ooxml_valid`/`assert_wml_valid`
 raising here means the user's file was never touched, the same guarantee
-`AddAnimation`'s own `verify_animation_readback` (`office/pptx/animation.py`) already
+`AddAnimation`'s own `verify_animation_readback` (`animation.py`) already
 makes for its own narrower, application-level check. This is a stronger, general
 check on top of that one, not a replacement for it: readback confirms
 *the specific animation we meant to add is there*; schema validation
@@ -57,7 +57,7 @@ _XML_1998_NS = "http://www.w3.org/XML/1998/namespace"
 # consumer runs *before* schema validation, not something the base schema
 # expresses. Real PowerPoint-authored files rely on exactly this: an
 # extension attribute/element in a foreign namespace (e.g. `p14:dur` on
-# `<p:transition>`, see `office/pptx/transitions.py`'s `set_slide_transition`) is
+# `<p:transition>`, see `transitions.py`'s `set_slide_transition`) is
 # valid OOXML only because its namespace prefix is declared ignorable via
 # `mc:Ignorable` on an ancestor -- `_strip_mce_ignorable` below is this
 # module's side of that same mechanism, so a real, deliberate extension

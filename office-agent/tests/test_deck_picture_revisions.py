@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from coscribe_pptx import compiler
 from PIL import Image
 from pptx import Presentation
 
@@ -24,7 +25,7 @@ from coscribe.tools.office.pptx import (
     slide_parts,
     step_history,
 )
-from coscribe.tools.office.pptx.engine import build_deck, compiler
+from coscribe.tools.office.pptx.engine import build_deck
 
 from .test_deck_edit import _deck
 from .test_deck_edit_safety import _snapshot

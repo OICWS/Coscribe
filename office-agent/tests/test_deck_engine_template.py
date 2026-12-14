@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from coscribe_pptx.template import describe
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
@@ -19,7 +20,6 @@ from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Emu, Inches
 
 from coscribe.tools.office.pptx.engine import compile_pages
-from coscribe.tools.office.pptx.engine.template import describe
 from coscribe.tools.office.pptx.engine.tool import build_engine_tools
 
 _NS = (

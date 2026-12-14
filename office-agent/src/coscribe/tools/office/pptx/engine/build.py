@@ -19,6 +19,11 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx.checker import check_deck
+from coscribe_pptx.compiler import PageReport, compile_pages
+from coscribe_pptx.section_format import SectionError, UnsafeRebuild
+from coscribe_pptx.sections import check_sections, compile_sections
+
 from ...._file_locks import replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import (
@@ -28,14 +33,11 @@ from ...._presentation_record import (
     write_manifest,
 )
 from ...._presentation_record import slide_hashes as slide_hashes
-from .checker import check_deck, source_text
-from .compiler import PageReport, compile_pages
 from .design_check import PICTURE, library_system, off_system, unplaced_logo
 from .history import record_state
 from .picture_inputs import check_pictures, picture_inputs
 from .picture_sizes import smaller_than_picture
-from .section_format import SectionError, UnsafeRebuild
-from .sections import check_sections, compile_sections
+from .source_text import source_text
 from .svg_to_section import convert_page
 
 

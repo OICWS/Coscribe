@@ -22,7 +22,7 @@ img { position: absolute; display: block; }
 const BOX_STYLES = new Set(["left", "top", "width", "height", "padding", "background"]);
 const TEXT_TAGS = new Set(["h1", "h2", "h3", "p", "ul", "ol"]);
 const INLINE_TAGS = new Set(["b", "strong", "i", "em", "u", "span", "br", "li"]);
-/** What the compiler takes `line-height: normal` to be (engine/text_layout.py). */
+/** What the compiler takes `line-height: normal` to be (coscribe_pptx/text_layout.py). */
 export const NORMAL_LINE_HEIGHT = 1.32;
 const JUSTIFY: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
 

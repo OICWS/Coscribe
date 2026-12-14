@@ -15,9 +15,8 @@ from dataclasses import dataclass
 from typing import Any
 from xml.sax.saxutils import escape
 
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import estimate_text_cluster_widths
 from lxml import etree
-
-from ...._native_svg.svg_to_pptx.drawingml.utils import estimate_text_cluster_widths
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
@@ -651,7 +650,9 @@ def _val(group: Any, tag: str) -> str | None:
 
 
 def _palette(index: int) -> str:
-    from ...._native_svg.svg_to_pptx.native_objects.chart_data import _DEFAULT_CHART_COLORS
+    from coscribe_pptx._native_svg.svg_to_pptx.native_objects.chart_data import (
+        _DEFAULT_CHART_COLORS,
+    )
 
     return str(_DEFAULT_CHART_COLORS[index % len(_DEFAULT_CHART_COLORS)])
 

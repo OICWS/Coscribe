@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 from coscribe.tools.office.pptx.engine import compile_sections
-from coscribe.tools.office.pptx.engine.section_format import CANVAS, parse_section, text_element
-from coscribe.tools.office.pptx.engine.text_layout import text_height
+from coscribe_pptx.section_format import CANVAS, parse_section, text_element
+from coscribe_pptx.text_layout import text_height
 
 _TEXTS = [
     "收入同比增长 23.5%，达到 5,410 万元，主要来自华东区新客户和续约率的提升。",

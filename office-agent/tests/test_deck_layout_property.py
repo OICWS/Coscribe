@@ -18,10 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import pytest
+from coscribe_pptx.section_format import SectionError, parse_section
 from hypothesis import HealthCheck, given, reject, settings
 from hypothesis import strategies as st
-
-from coscribe.tools.office.pptx.engine.section_format import SectionError, parse_section
 
 _SETTINGS = settings(
     deadline=None,

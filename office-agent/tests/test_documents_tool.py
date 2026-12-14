@@ -907,7 +907,7 @@ def test_tracked_edit_tools_still_validate_against_wml_xsd(tmp_path: Path) -> No
     # through the same validation gate WriteDocument does -- not just that
     # they produce *some* w:ins/w:del, but that the whole resulting tree
     # stays a schema-conformant document.
-    from coscribe.tools._ooxml_validate import _WML_XSD, ooxml_errors
+    from coscribe_pptx._ooxml_validate import _WML_XSD, ooxml_errors
 
     tools = _tools_by_name(tmp_path)
     tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)

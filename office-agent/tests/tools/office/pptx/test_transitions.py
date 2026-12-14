@@ -180,7 +180,7 @@ def test_set_pptx_transition_writes_the_registered_effect_for_every_transition(
     SetTransition itself makes) -- not just the few spot-checked
     above. A real, cheap way to catch a typo'd element/attribute name
     across the whole retyped registry at once."""
-    from coscribe.tools.office.pptx.transitions import TRANSITION_ALIASES, TRANSITION_SPECS
+    from coscribe_pptx.transitions import TRANSITION_ALIASES, TRANSITION_SPECS
 
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
@@ -200,7 +200,7 @@ def test_set_pptx_transition_writes_the_registered_effect_for_every_transition(
 
 
 def test_list_pptx_transition_types_matches_the_real_registry(tmp_path: Path) -> None:
-    from coscribe.tools.office.pptx.transitions import TRANSITION_ALIASES, TRANSITION_SPECS
+    from coscribe_pptx.transitions import TRANSITION_ALIASES, TRANSITION_SPECS
 
     tools = _tools_by_name(tmp_path)
 

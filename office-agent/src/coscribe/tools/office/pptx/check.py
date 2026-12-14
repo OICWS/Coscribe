@@ -12,10 +12,10 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.checker import check_deck
+from coscribe_pptx.compiler import CompileReport, PageReport
 from pptx import Presentation
 
-from .engine.checker import check_deck
-from .engine.compiler import CompileReport, PageReport
 from .toolkit_helpers import DELIVERY_MEDIA_ADVISORY_BYTES, analyze_pptx_delivery
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
