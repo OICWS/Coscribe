@@ -117,9 +117,24 @@ def test_expanded_windows_home_is_checked_before_resolution(
     lookup.assert_not_called()
 
 
-@pytest.mark.parametrize("name", [".", "..", ".hidden", "...notes", "a b", "a..b"])
-def test_normal_names_keep_their_meaning(layout: _Layout, name: str) -> None:
-    assert layout.scope.resolve(f"notes/{name}/a") == (layout.root / "notes" / name / "a").resolve()
+def test_resolved_windows_components_are_checked(
+    layout: _Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_workspace, "os", SimpleNamespace(name="nt"))
+    with patch.object(Path, "resolve", return_value=layout.root / "..." / "a"):
+        with pytest.raises(PermissionError, match="dots and spaces"):
+            layout.scope.resolve("notes/a")
+
+
+@pytest.mark.parametrize("name", [".", "..", ".hidden", "...notes", "a b", "a..b", "X"])
+def test_normal_names_keep_their_meaning(
+    layout: _Layout, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    text = f"notes/{name}/a"
+    expected = (layout.root / text).resolve()
+    assert layout.scope.resolve(text) == expected
+    monkeypatch.setattr(_workspace, "os", SimpleNamespace(name="nt"))
+    assert layout.scope.resolve(text) == expected
 
 
 @pytest.mark.parametrize("access", ["read", "write", "delete"])
