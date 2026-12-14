@@ -12,11 +12,52 @@ identical to before this existed: everything is confined to `root`.
 from __future__ import annotations
 
 import json
+import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 from ..needs_permission import NeedsPermission
 from .exec import suggested_folder
+
+_OFFICE_LOCK_REFUSAL = (
+    "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
+    "goes away when the program closes the document. Don't delete, move or replace it. If a "
+    "file can't be changed because it is open, ask the user to close it and tell you when to "
+    "continue."
+)
+
+
+def _is_office_lock_file(path: str) -> bool:
+    # Read from the name as given: `Path("~$a.xlsx").expanduser()` reads `~$a` as a user's home.
+    # A trailing separator or `.` still names the same file.
+    parts = [part for part in re.split(r"[\\/]", path) if part not in ("", ".")]
+    return bool(parts) and parts[-1].startswith("~$")
+
+
+def _office_lock_file_inside(folder: Path) -> Path | None:
+    # A rename can succeed even when listing a subfolder fails. Skipping it could move a lock.
+    def unreadable(error: OSError) -> None:
+        raise PermissionError(
+            f"Cannot check for Office lock files in {folder.name}. "
+            "Ask the user to check that every subfolder is readable before moving it."
+        ) from error
+
+    for current, _dirs, files in os.walk(folder, onerror=unreadable):
+        for name in files:
+            if name.startswith("~$"):
+                return Path(current) / name
+    return None
+
+
+def _without_office_lock_file(resolved: Path, delete: bool) -> Path:
+    # Looked for only once the folder is known to be allowed, so a refusal never names a file
+    # in a folder the model may not read.
+    if delete and resolved.is_dir() and (lock := _office_lock_file_inside(resolved)):
+        raise PermissionError(
+            _OFFICE_LOCK_REFUSAL.format(path=lock.relative_to(resolved.parent).as_posix())
+        )
+    return resolved
 
 
 class WorkspaceScope:
@@ -51,10 +92,17 @@ class WorkspaceScope:
     def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
+        # Replacing an existing lock file takes it away as surely as deleting it.
+        if _is_office_lock_file(path) and (
+            delete or write and (self.root / path.replace("\\", "/")).exists()
+        ):
+            raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         candidate = Path(path).expanduser()
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
+        if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
+            raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         write = write or delete
         if write and any(self._under(resolved, p) for p in self._protected):
             # The model writes files in Accept Edits without asking, so a settings file it could
@@ -72,7 +120,7 @@ class WorkspaceScope:
                 "saves a note you offer with the Remember tool."
             )
         if self._under(resolved, self.root):
-            return resolved
+            return _without_office_lock_file(resolved, delete)
         allowed = self._extra_writable if write else self._extra_readable
         for extra_root in allowed:
             if self._under(resolved, extra_root):
@@ -82,7 +130,7 @@ class WorkspaceScope:
                         "moving or renaming. The user can allow those by adding the folder in "
                         'Settings > Environments as "Read, write and delete".'
                     )
-                return resolved
+                return _without_office_lock_file(resolved, delete)
         verb = "written to" if write else "read"
         message = f"Path cannot be {verb} -- outside any allowed directory: {path}"
         folder = suggested_folder(str(resolved))

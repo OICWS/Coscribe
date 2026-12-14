@@ -4,6 +4,8 @@ import WordPreview from "./WordPreview";
 
 const { preview } = vi.hoisted(() => ({ preview: { hasTrackedChanges: false } }));
 vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {} }));
+// The zoom menu is the slides feature's, whose modules read window as they load.
+vi.mock("../slides", () => ({ SlideMenu: () => null }));
 vi.mock("./useWordPreview", () => ({
   useWordPreview: () => ({ ...preview, pdf: { numPages: 0, fingerprints: [] } }),
 }));

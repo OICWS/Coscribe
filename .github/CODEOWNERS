@@ -36,6 +36,8 @@
 /office-agent/frontend/src/components/slides/ @OICWS
 /office-agent/frontend/src/components/workflow/ @OICWS
 /office-agent-desktop/ @OICWS
+/office-agent/packages/coscribe-pdf/ @OICWS
+/office-agent/packages/coscribe-mcp/ @OICWS
 # END generated
 
 # Invariant paths (office-agent/CLAUDE.md, decision 0007). The maintainer is the

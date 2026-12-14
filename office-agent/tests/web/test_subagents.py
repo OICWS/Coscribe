@@ -19,6 +19,7 @@ from langchain_core.messages import (
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 from coscribe.config import Settings
+from coscribe.conversation.chat_files import MadeFiles
 from coscribe.tools.bookkeeping.subagent_tasks import SubAgentTaskStore
 
 from .helpers import (
@@ -368,6 +369,10 @@ def test_a_background_sub_agent_is_reviewed_against_its_task_and_reports_back_lg
     fake_model = RoutedChatModel(responses=[], route=route)
     (tmp_path / "workspace").mkdir(exist_ok=True)
     (tmp_path / "workspace" / "draft.txt").write_text("hi")
+    # The conversation made the draft: a move of the person's own file goes to them (0073).
+    MadeFiles(tmp_path / "state", "t_sub_report").wrote(
+        (tmp_path / "workspace" / "draft.txt").resolve(), True
+    )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         with client.websocket_connect("/ws/t_sub_report") as ws:
             _start_mode(ws, "/auto")

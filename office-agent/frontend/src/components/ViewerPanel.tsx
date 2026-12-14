@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { LiveDoc } from "../lib/docDrafts";
 import { DraftPages, draftPages, type DraftPage } from "../lib/draftPages";
 import type { CommentLink } from "../lib/slideComments";
@@ -6,8 +6,9 @@ import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
 import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
 import { baseName } from "../lib/fileMentions";
-import { openThreadFile, threadFileDownloadUrl } from "../lib/rest";
+import { PanelFileMenu, PanelTitleButton } from "./artifacts";
 import { DesignPanel } from "./DesignPanel";
+import { useDockPanel } from "./dock";
 import { SlidesPanel } from "./slides";
 
 // The editor and the canvas load when a document or a canvas is first opened, not with the app.
@@ -44,25 +45,29 @@ export function ViewerPanel({
   /** The conversation's log: the slide pages written so far show until the deck is built from them. */
   items?: Parameters<typeof draftPages>[0];
 }) {
+  const { controls, headerProps } = useDockPanel();
+  const [menu, setMenu] = useState<DOMRect | null>(null);
+  // Word and Excel files are shown, not edited: what can be done to the file (open it in its
+  // program, show it in its folder) is in the menu under its name, as in the Slides panel.
+  const header = isDocx(path) || isXlsx(path) ? <>
+    <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3" {...headerProps}>
+      <PanelTitleButton title={baseName(path)} path={path} onMenu={setMenu} />
+      <div className="flex-1" />
+      {controls}
+    </div>
+    {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
+  </> : null;
   if (isDocx(path)) {
     return <Suspense fallback={null}>
       <div className="flex h-full min-h-0 flex-col">
-        <div className="truncate border-b border-[var(--border)] px-3 py-2 text-sm" title={path}>{baseName(path)}</div>
+        {header}
         <div className="min-h-0 flex-1"><WordPreview key={path} threadId={threadId} path={path} at={at} /></div>
       </div>
     </Suspense>;
   }
   if (isXlsx(path)) {
     return <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div className="flex min-w-0 items-center gap-3 border-b border-[var(--border)] px-3 py-2 text-sm">
-        <span className="min-w-0 flex-1 truncate" title={path}>{baseName(path)}</span>
-        <a className="shrink-0 text-[var(--muted)] hover:underline" href={threadFileDownloadUrl(threadId, path)}
-          onClick={(event) => {
-            event.preventDefault();
-            const download = () => { window.location.href = threadFileDownloadUrl(threadId, path); };
-            void openThreadFile(threadId, path, false).then((error) => { if (error) download(); }, download);
-          }}>Open in Excel</a>
-      </div>
+      {header}
       <div className="min-h-0 flex-1">
         <Suspense fallback={null}>
           <SpreadsheetPreview key={path} path={path} threadId={threadId} refreshKey={refreshKey} at={at} />

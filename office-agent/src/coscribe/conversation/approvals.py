@@ -327,6 +327,8 @@ class ApprovalDecider:
         detail: str | None = None,
         asked_because: AskReason | None = None,
     ) -> None:
+        if decision == "approve":  # On the person's card too: a move changes whose file it is.
+            self.static.remember(name, args)
         record_decision(
             audit_log,
             thread_id=self._host.thread_id,
@@ -348,7 +350,6 @@ class ApprovalDecider:
         detail: str | None = None,
     ) -> dict[str, Any]:
         self._audit(audit_log, name, args, "approve", reason, detail)
-        self.static.remember(name, args)
         state_dir, thread = self._host.settings.state_dir, self._host.thread_id
         if name == _COMMAND_TOOL and command_rule(state_dir, thread) is None:
             # Approved on the ground that the sandbox holds it; counted only here, so a rejected
@@ -433,9 +434,9 @@ class ApprovalDecider:
         decided, static = await self.static.decide(audit_log, name, args, websocket, auto_reason)
         if decided is not None:
             return decided
-        reviewer_note: str | None = None
+        reviewer_note = static.reason if static and static.verdict == "person" else None
         because: AskReason = rule or "approval_mode"
-        if self._auto_review_active():
+        if reviewer_note is None and self._auto_review_active():
             decision, reviewer_note = await self._auto_review_decision(
                 audit_log, name, args, websocket, self.static.where(rule, static)
             )
@@ -573,8 +574,7 @@ class ApprovalDecider:
             if approved and (similar := similar_call(name, args)) is not None:
                 self._host._similar_allowances.add(similar.key)
         if approved and self._host._auto_paused:
-            self._host._auto_paused = False
-            self._host._auto_blocks_in_row = 0
+            self._host._auto_paused, self._host._auto_blocks_in_row = False, 0
         decided: AuditDecision = "approve" if approved else "reject"
         self._audit(audit_log, name, args, decided, "human", asked_because=because)
         return {"type": decided}

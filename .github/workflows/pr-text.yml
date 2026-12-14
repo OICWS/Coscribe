@@ -89,6 +89,43 @@ jobs:
           export PR_BODY
           python3 office-agent/scripts/pr_format.py --title "$PR_TITLE" --branch "$PR_BRANCH" --author "$PR_AUTHOR"
 
+  # Read after the description cleanup. A proposed policy must not judge its own change.
+  governance:
+    needs: signature-lines
+    if: ${{ !cancelled() && github.event.pull_request.base.ref == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: office-agent/scripts
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - name: Advisory report on ownership and Development
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ ! -f office-agent/scripts/pr_governance.py ]]; then
+            echo "Advisory report **unknown**. No checker on base $BASE_SHA. Verify manually." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd office-agent
+          python -m scripts.pr_governance "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --head "$HEAD_SHA" --base "$BASE_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # A change to code a living document describes either changes the document or says it still
   # holds (`Docs checked:` in the description); docs/doc-map.toml says which code each covers.
   docs-checked:

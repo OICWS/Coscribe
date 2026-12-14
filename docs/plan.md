@@ -11,6 +11,9 @@ Last reviewed: 2026-12-10.
 
 Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
 
+Track gaps in path discovery under #1378. Verify each new consumer or test mapping against
+a real change. Keep the full relevant suites when only a component guide is known.
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 
@@ -133,6 +136,12 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
+  A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
+  user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
+  should read such a name as a file. For the maintainer: Accept Edits still runs `DeleteFile`
+  unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
+  the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
   a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
   block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
@@ -317,6 +326,8 @@ Verify that a live model declares the required write tool when it delegates a fi
     same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
   - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
+    A call whose outer name arrives as `name_2` beside nested arguments is also recovered
+    (`docs/log/2026-12-11-use-tool-nested-name.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `CopyShapeFormat` copies size, outline, fill,
@@ -508,6 +519,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   design and a dashboard, and a refused write still reads "Wrote" in the conversation.
 
 ## For the maintainer (settings and decisions)
+
+- Review the advisory PR checks after at least two weeks of live evidence (#1378,
+  [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 
 - Required checks for #1051: `PR text / loosened`, `PR text / independent-review` and
   `PR tests / fails-before`. Create the `loosening-approved` label; only the maintainer adds it

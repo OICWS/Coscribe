@@ -507,6 +507,89 @@ def test_a_read_write_and_delete_folder_allows_both(tmp_path: Path, recycled: li
     assert recycled == [(deletable / "b.txt").resolve()]
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "~$deck.pptx",
+        "sub/~$report.docx",
+        "sub\\~$data.xlsx",
+        "sub/~$report.docx/.",
+        "sub/~$report.docx/",
+        "sub/x/../~$report.docx",
+    ],
+)
+def test_an_office_lock_file_is_never_deleted_or_moved(
+    tmp_path: Path, recycled: list[Path], name: str
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    lock = (tmp_path / name.replace("\\", "/")).resolve()
+    (tmp_path / "sub" / "x").mkdir(parents=True, exist_ok=True)
+    lock.write_text("owner")
+
+    with pytest.raises(PermissionError, match="ask the user to close it"):
+        tools["DeleteFile"](path=name)
+    with pytest.raises(PermissionError, match="Don't delete, move or replace it"):
+        tools["MoveFile"](source=name, destination="kept.txt")
+    (tmp_path / "temp.txt").write_text("new")
+    with pytest.raises(PermissionError, match="replace it"):
+        tools["MoveFile"](source="temp.txt", destination=name, overwrite=True)
+    with pytest.raises(PermissionError, match="replace it"):
+        tools["CopyFile"](source="temp.txt", destination=name, overwrite=True)
+
+    assert lock.read_text() == "owner" and recycled == []
+    assert (tmp_path / "temp.txt").exists()
+
+
+def test_a_folder_holding_an_office_lock_file_is_not_moved(
+    tmp_path: Path, recycled: list[Path]
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    lock = tmp_path / "reports" / "q4" / "~$report.docx"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("owner")
+
+    with pytest.raises(PermissionError, match="q4/~\\$report.docx is a lock file"):
+        tools["MoveFile"](source="reports", destination="archived")
+
+    assert lock.read_text() == "owner" and not (tmp_path / "archived").exists()
+
+
+def test_a_folder_outside_the_workspace_is_refused_before_it_is_searched(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "~$secret.docx").write_text("owner")
+    tools = _tools_by_name(workspace)
+
+    with pytest.raises(PermissionError) as refused:
+        tools["MoveFile"](source=str(private), destination="moved")
+
+    assert "secret" not in str(refused.value)
+    assert (private / "~$secret.docx").exists()
+
+
+def test_a_folder_move_stops_if_a_subfolder_cannot_be_checked_for_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    folder = tmp_path.resolve() / "reports" / "private"
+    folder.mkdir(parents=True)
+    lock = folder / "~$budget.xlsx"
+    lock.write_text("owner")
+    scan = os.scandir
+
+    def restricted_scan(path: Any) -> Any:
+        if path == str(folder):
+            raise PermissionError("cannot list the subfolder")
+        return scan(path)
+
+    monkeypatch.setattr(os, "scandir", restricted_scan)
+    with pytest.raises(PermissionError, match="check for Office lock files"):
+        tools["MoveFile"](source="reports", destination="archived")
+
+    assert lock.read_text() == "owner" and not (tmp_path / "archived").exists()
+
+
 def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 

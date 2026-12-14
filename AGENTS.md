@@ -35,15 +35,21 @@ act:
 1. This file.
 2. `docs/components.md`: find the component that owns the path you change (generated from
    `components.toml`). `python office-agent/scripts/slice.py <path>` does that for one path and
-   prints the card, the interface, the tests and the modules that import it. The budget is 15
-   files and 150k tokens; the script says when a slice is over it.
-3. The component's card (`AGENTS.md` next to its `__init__.py`).
-4. The interface the card lists (`__all__`), then the implementation files of that component
-   only. Import from the component, never from a submodule of another one.
+   shows a local card or guide, interface, tests and importers where known. Start each suggested
+   command at the repo root in a trusted checkout. Read the prerequisites first. The tool
+   displays commands without running them.
+3. The component's `AGENTS.md`, nearest enclosing card or linked package guide.
+4. The public interface (the package's `__all__` or the frontend feature's `index.ts`), then
+   the implementation files of that component only. Import through the component's interface.
 5. `office-agent/CLAUDE.md` for the working rules: read the sections for what you do (tests,
    comments, commits, live testing). `docs/plan.md` for what is open, `ARCHITECTURE.md` for why
    the system is shaped as it is, and a record in `docs/decisions/` before changing anything an
    invariant below covers.
+
+Direct TypeScript imports include types and re-exports. Consumer examples and test suggestions
+are starting points. A `gap:` needs the full relevant suites and a check of the mapping. Exit 1
+means an invalid or unmapped path. Exit 3 means the 15-file or 150k-token reading budget was
+exceeded. Split the reading or explain the size. Keep all relevant tests and the CI selection.
 
 Never read a file over 1,500 lines whole, and never read `docs/history/`, the frozen
 `office-agent/ROADMAP.md` history or `runtime_lg/README.md` except by `grep`. Past phases:
@@ -114,6 +120,8 @@ how it was done. Work is planned in the Plan issue (#1341), assigned by issue, r
 merged by the planner or the maintainer. Read `docs/workflow.md` before you start or claim an issue
 ("Starting a task"), before you open a PR, and when the work shows the plan is wrong ("Changing the
 plan"). Record what the maintainer settles in the body of the related issue or PR ("Decisions").
+Use [the advisory report](docs/workflow.md#check-the-pr-against-github) to check ownership,
+labels and what merging the PR would close. Verify again against the latest base before acceptance.
 
 ## Working with other sessions
 

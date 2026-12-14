@@ -311,8 +311,7 @@ class AgentAssembly:
         extra_interrupt_names = [
             tool_name(t)
             for t in lg_tools
-            if self._host.hooks_config["PreToolUse"]
-            or current_tool_name(tool_name(t)) in CARRIERS
+            if self._host.hooks_config["PreToolUse"] or current_tool_name(tool_name(t)) in CARRIERS
         ]
         # `model_string` is taken as its own parameter rather than read from
         # self._host._model_string -- switch_model (below) calls this *before*
@@ -336,6 +335,7 @@ class AgentAssembly:
             lg_tools = [
                 t for t in lg_tools if tool_name(t) in core_names or tool_name(t) not in held
             ]
+        made = MadeFiles(self._host.settings.state_dir, self._host.thread_id)
         return build_langgraph_agent(
             model,
             lg_tools,
@@ -350,7 +350,8 @@ class AgentAssembly:
             take_steers=self._host._take_steers,
             redact=redactor(self._host.settings.state_dir),
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
-            on_write=MadeFiles(self._host.settings.state_dir, self._host.thread_id).wrote,
+            on_write=made.wrote,
+            on_move=made.moved,
             open_tasks=lambda: TaskToolkit(
                 self._host.thread_id, self._host.settings.state_dir
             ).open_tasks_note(),

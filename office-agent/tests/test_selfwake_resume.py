@@ -223,26 +223,19 @@ async def test_wake_hitting_a_gated_tool_call_resolves_promptly_not_hangs(
     assert not (tmp_path / "workspace" / "note.txt").exists()
 
 
-@pytest.mark.parametrize(("decision", "deleted"), [("allow", True), ("block", False)])
-async def test_unattended_wake_in_auto_mode_lets_the_reviewer_decide(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: str, deleted: bool
+async def test_unattended_wake_in_auto_mode_keeps_the_persons_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import json
-
     from langchain_core.messages import ToolCall
 
     settings = _settings(tmp_path)
-    # A file edit goes ahead in Auto mode without its reviewer; a delete still goes to it.
+    # Auto mode asks the person before it deletes a file the conversation didn't make (0073), and
+    # nobody is present at an unattended wake, so the delete is refused without the reviewer.
     (tmp_path / "workspace").mkdir(exist_ok=True)
     (tmp_path / "workspace" / "note.txt").write_text("hi", encoding="utf-8")
     call = ToolCall(name="DeleteFile", args={"path": "note.txt"}, id="call_1")
     fake_model = FakeToolCallingChatModel(
-        responses=[
-            AIMessage(content="", tool_calls=[call]),
-            AIMessage(content="<block>yes</block><rule>delete-existing</rule>"),
-            AIMessage(content=json.dumps({"decision": decision, "reason": "because"})),
-            AIMessage(content="done"),
-        ]
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
     checkpoint_path = tmp_path / "checkpoints.sqlite"
     async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
@@ -268,8 +261,8 @@ async def test_unattended_wake_in_auto_mode_lets_the_reviewer_decide(
         fired = await asyncio.wait_for(poll_due_wakes(settings.state_dir, get_session), timeout=30)
 
     assert [w.wake_id for w in fired] == ["wake-auto"]
-    assert (tmp_path / "workspace" / "note.txt").exists() is not deleted
-    assert fake_model.i == 4
+    assert (tmp_path / "workspace" / "note.txt").exists()
+    assert fake_model.i == 2
 
 
 async def test_task_wake_fires_once_the_background_task_is_no_longer_running(

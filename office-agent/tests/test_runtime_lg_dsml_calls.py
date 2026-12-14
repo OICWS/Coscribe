@@ -49,6 +49,22 @@ def test_arguments_sent_beside_the_name_go_into_arguments() -> None:
     }
 
 
+def test_a_renamed_outer_name_keeps_the_inner_skill_name() -> None:
+    arguments = {"name": "PPTX Pages", "path": "visual-styles/zine.md"}
+
+    assert repaired_call("UseTool", {"name_2": "ReadSkillFile", "arguments": arguments}) == {
+        "name": "ReadSkillFile",
+        "arguments": arguments,
+    }
+
+
+def test_an_ambiguous_alternate_name_does_not_select_a_tool() -> None:
+    assert repaired_call(
+        "UseTool", {"name_2": "ReadSkillFile", "arguments": {}, "extra": False}
+    ) is None
+    assert repaired_call("UseTool", {"name_2": "ReadSkillFile", "arguments": "not a map"}) is None
+
+
 def test_a_closing_tag_and_several_parameters_are_read_in_order() -> None:
     value = (
         f'RunPython">\n<{_DSML} parameter name="arguments" string="false">'

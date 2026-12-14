@@ -15,6 +15,7 @@ from langchain_core.messages import (
 )
 
 from coscribe.conversation import session as conversation_session
+from coscribe.conversation.chat_files import MadeFiles
 from coscribe.runtime_lg import resolve_chat_model
 from coscribe.runtime_lg.audit import AuditLog
 from coscribe.runtime_lg.effort import runs_as
@@ -308,6 +309,10 @@ def test_auto_mode_runs_what_the_reviewer_allows_lg(
     )
     (tmp_path / "workspace").mkdir(exist_ok=True)
     (tmp_path / "workspace" / "draft.txt").write_text("hi")
+    # The conversation made the draft: a move of the person's own file goes to them (0073).
+    MadeFiles(tmp_path / "state", "t_auto_allow").wrote(
+        (tmp_path / "workspace" / "draft.txt").resolve(), True
+    )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         with client.websocket_connect("/ws/t_auto_allow") as ws:
             state = _start_mode(ws, "/auto")
@@ -385,6 +390,9 @@ def test_auto_mode_asks_after_three_blocks_in_a_row_lg(
     )
     (tmp_path / "workspace").mkdir(exist_ok=True)
     (tmp_path / "workspace" / "draft.txt").write_text("hi")
+    MadeFiles(tmp_path / "state", "t_auto_fallback").wrote(
+        (tmp_path / "workspace" / "draft.txt").resolve(), True
+    )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         with client.websocket_connect("/ws/t_auto_fallback") as ws:
             _start_mode(ws, "/auto")
