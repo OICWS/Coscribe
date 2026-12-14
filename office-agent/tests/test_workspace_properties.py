@@ -89,6 +89,36 @@ def _paths(draw: st.DrawFn, layout: _Layout) -> str:
     return out
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows path handling")
+@pytest.mark.parametrize("write", [False, True])
+def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> None:
+    root = tmp_path / "fixtures" / "data" / "ws"
+    scope = WorkspaceScope(root)
+    text = "./.../.../a"
+    try:
+        resolved = scope.resolve(text, write=write)
+    except PermissionError:
+        return
+
+    # Compare the scope check with file I/O only in an empty, disposable fixture.
+    assert _inside(resolved, tmp_path)
+    contained = _inside(resolved, root)
+    mode = "xb" if write else "rb"
+    if not write:
+        (root / "a").write_bytes(b"fixture")
+    try:
+        with resolved.open(mode) as stream:
+            if write:
+                stream.write(b"fixture")
+            else:
+                assert stream.read() == b"fixture"
+    except OSError as exc:
+        result = f"{mode}: {type(exc).__name__}, winerror={exc.winerror}"
+    else:
+        result = f"{mode}: opened, fixture present={(root / 'a').is_file()}"
+    assert contained, result
+
+
 @_SETTINGS
 @given(data=st.data(), write=st.booleans())
 def test_an_accepted_path_is_inside_an_allowed_folder(
