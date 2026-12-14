@@ -65,9 +65,9 @@ def page_problems(pdf_path: Path) -> dict[str, Any]:
     return {"pages": pages, "problems": problems}
 
 
-def page_findings(pdf_path: Path) -> list[dict[str, Any]]:
-    """The same check as `page_problems`, one finding per page in CheckDocument's shape. Raises
-    what PDFium raises for a file it cannot open."""
+def counted_page_findings(pdf_path: Path) -> tuple[int, list[dict[str, Any]]]:
+    """How many pages the PDF has, and the same check as `page_problems`, one finding per page in
+    CheckDocument's shape. Raises what PDFium raises for a file it cannot open."""
     pages, found = _found(pdf_path)
     findings = [
         _finding(
@@ -86,7 +86,7 @@ def page_findings(pdf_path: Path) -> list[dict[str, Any]]:
         findings.append(
             _finding(pages, "the last page holds only a line or two", "fit it on the page before")
         )
-    return sorted(findings, key=lambda finding: finding["where"]["page"])
+    return pages, sorted(findings, key=lambda finding: finding["where"]["page"])
 
 
 def _finding(page: int, problem: str, fix: str) -> dict[str, Any]:
