@@ -19,7 +19,7 @@ from pptx import Presentation
 
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
-from .build import _source_hash, slide_hashes
+from .build import _source_hash, matches_build
 from .compiler import EMU_PER_PX, SVG_NS
 from .icons import expand_icons
 from .native import native_kind
@@ -52,7 +52,7 @@ def read_deck(deck: Path) -> dict[str, Any]:
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
     entries = read_manifest(folder / MANIFEST)["pages"]
     prs = Presentation(str(deck))
-    changed = [e["slide"] for e in entries] != slide_hashes(deck)
+    changed = not matches_build(deck, folder, displayed=entries)
     slides = []
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
