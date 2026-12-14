@@ -411,7 +411,12 @@ def _reproduces_legacy_build(folder: Path, previous: dict[str, Any], package: st
             report = compile_sections(texts, probe, resource_root=folder, sections_dir=folder)
         else:
             report = compile_pages(texts, probe, resource_root=folder, svg_dir=folder)
-        return report.ok and package_digest(probe) == package
+        if not report.ok or package_digest(probe) != package:
+            return False
+        # Only an exact reproduction can supply the missing legacy picture record.
+        if "pictures" not in previous:
+            previous["pictures"] = picture_inputs(report.pages)
+        return True
 
 
 def _refuse_if_changed(out: Path, previous: dict[str, Any], folder: Path) -> None:

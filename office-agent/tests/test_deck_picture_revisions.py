@@ -193,6 +193,29 @@ def test_embedded_data_and_text_do_not_need_a_picture_receipt(tmp_path: Path) ->
     assert _colours(deck) == [_BLUE]
 
 
+def test_old_photo_deck_allows_card_edit_only_with_original_picture(tmp_path: Path) -> None:
+    deck = _photo_deck(tmp_path)
+    _legacy_receipt(tmp_path)
+    path = tmp_path / "pages/build.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.pop("package")
+    manifest.pop("archive")
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    photo = tmp_path / "pages/assets/photo.png"
+    original = photo.read_bytes()
+    Image.new("RGB", (96, 44), _RED).save(photo)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        _edit_title(deck)
+    assert _snapshot(tmp_path) == before
+
+    photo.write_bytes(original)
+    _edit_title(deck)
+    assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
+    assert _colours(deck) == [_BLUE]
+
+
 def test_a_linked_image_on_a_legacy_build_needs_explicit_verification(tmp_path: Path) -> None:
     deck = _photo_deck(tmp_path)
     _legacy_receipt(tmp_path)
