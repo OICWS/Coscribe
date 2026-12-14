@@ -3,6 +3,7 @@ import type { LiveDoc } from "../../lib/docDrafts";
 import { DocReading } from "./DocReading";
 import { exportDoc, type DocExportKind } from "../../lib/docExport";
 import { getDoc, NotADocError, restoreDoc, type DocRead } from "../../lib/docFile";
+import { fileTitle } from "../../lib/fileMentions";
 import type { CommentLink } from "../../lib/slideComments";
 import { PanelFileMenu } from "../artifacts";
 import { PanelTitleButton } from "../artifacts";
@@ -117,12 +118,11 @@ export function DocPanel(props: PanelProps) {
     },
   }));
   const visibleDraft = draft && readDraft !== draft.id && !unsaved.current ? draft : undefined;
-  const name = path.split(/[\\/]/).pop() ?? path;
   return (
     <div className="flex h-full min-h-0 flex-col">
       {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} extra={notADoc ? undefined : exports} onFileChanged={props.onFileChanged} onClose={() => setMenu(null)} />}
       <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
-        <PanelTitleButton title={name} path={path} onMenu={setMenu} />
+        <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
         <div className="flex-1" />
         {problem && (
           <span className="max-w-[40%] truncate text-xs text-[var(--danger)]" role="alert" title={problem}>

@@ -63,7 +63,7 @@ test("a Word file card opens the preview and the menu under its name opens the o
   expect(opened).toHaveLength(0);
   // The card has no menu of its own: the file's actions are under its name in the panel.
   await expect(page.getByRole("button", { name: `File options for ${name}.docx` })).toHaveCount(0);
-  await viewer.getByRole("button", { name: `${name}.docx`, exact: true }).click();
+  await viewer.getByRole("button", { name, exact: true }).click();
   await page.getByRole("menuitem", { name: "Open in Word" }).click();
   await expect.poll(() => opened.length).toBe(1);
   expect(JSON.parse(opened[0])).toEqual({ path: `${name}.docx`, reveal: false });

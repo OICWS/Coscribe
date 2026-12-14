@@ -8,6 +8,9 @@ import { RenameDialog } from "./RenameDialog";
 
 export interface ArtifactMenuProps {
   anchor: DOMRect;
+  /** The menu's width and the anchor edge it lines up with; a card's menu sits under its right edge. */
+  width?: number;
+  align?: "left" | "right";
   item: ArtifactSummary;
   pinned: boolean;
   onPin: () => void;
@@ -71,7 +74,7 @@ export function ArtifactMenu(props: ArtifactMenuProps) {
 
   return (
     <>
-      {menuOpen && <SlideMenu anchor={props.anchor} label={`Options for ${item.name}`} width={240} entries={entries} onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <SlideMenu anchor={props.anchor} label={`Options for ${item.name}`} width={props.width ?? 240} align={props.align} entries={entries} onClose={() => setMenuOpen(false)} />}
       {dialog === "rename" && <RenameDialog current={item.name} rename={(name) => renameArtifact(item.id, name)} onCancel={() => setDialog(null)} onDone={(next) => settle("renamed", next)} />}
       {dialog === "delete" && (
         <ConfirmDialog
