@@ -43,7 +43,10 @@ def test_names_are_unique_and_every_entry_is_complete() -> None:
     names = [c["name"] for c in COMPONENTS]
     assert len(names) == len(set(names))
     for item in COMPONENTS:
-        assert item["layer"] in LAYERS, item["name"]
+        if item["path"].startswith("office-agent/packages/"):
+            assert item["layer"] in {"engine", "adapter"}, item["name"]
+        else:
+            assert item["layer"] in LAYERS, item["name"]
         assert item["owner"], item["name"]
         assert (ROOT / item["path"]).exists(), f"{item['name']}: no such path"
 
@@ -68,6 +71,15 @@ def test_every_top_level_package_and_module_is_a_component() -> None:
 
 def test_generated_files_are_not_stale(capsys: pytest.CaptureFixture[str]) -> None:
     assert gen.main(["--check"]) == 0, capsys.readouterr().out
+
+
+def test_frontend_features_find_the_contract_without_reassigning_the_card() -> None:
+    for item in COMPONENTS:
+        if item["name"].startswith("frontend."):
+            assert item.get("card") or item["guide"] == "office-agent/frontend/AGENTS.md"
+            assert (ROOT / item["interface"]).is_file()
+    slides = next(c for c in COMPONENTS if c["name"] == "frontend.slides")
+    assert "card" not in slides
 
 
 def test_a_package_with_loose_modules_protects_each_of_them() -> None:

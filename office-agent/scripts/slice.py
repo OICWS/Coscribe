@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import ast
 import re
+import shlex
 import sys
-import tomllib
 from pathlib import Path
-from typing import cast
+from typing import NotRequired, TypedDict, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = "office-agent/src/"
@@ -21,9 +21,20 @@ BUDGET_FILES = 15
 BUDGET_TOKENS = 150_000
 
 
+class Check(TypedDict):
+    cwd: str
+    run: str
+    requires: str
+    tests: NotRequired[list[str]]
+
+
 def components() -> list[dict[str, object]]:
-    with (ROOT / "components.toml").open("rb") as handle:
-        return list(tomllib.load(handle)["component"])
+    # The direct script and python -m need the same map as the documentation generator.
+    if __name__ == "__main__" and not __package__:
+        sys.path.insert(0, str(ROOT / "office-agent"))
+    from scripts.gen_components import load
+
+    return load()
 
 
 def repo_path(argument: str) -> str:
@@ -112,6 +123,35 @@ def sibling_tests(path: str) -> list[str]:
     ]
 
 
+def checks_for(component: dict[str, object]) -> tuple[list[str], list[str], list[str]]:
+    """Resolve local examples as data. Never execute commands from a proposed map."""
+    tests: list[str] = []
+    commands: list[str] = []
+    gaps: list[str] = []
+    for check in cast(list[Check], component.get("checks", [])):
+        cwd = ROOT / check["cwd"]
+        if not cwd.is_dir() or not cwd.resolve().is_relative_to(ROOT):
+            gaps.append(f"missing check directory: {check['cwd']}")
+            continue
+        files: list[str] = []
+        for pattern in check.get("tests", []):
+            matches = [
+                f
+                for f in sorted(cwd.glob(pattern))
+                if f.is_file() and f.resolve().is_relative_to(cwd.resolve())
+            ]
+            if not matches:
+                # Dropping the final argument could turn a targeted check into a different run.
+                gaps.append(f"no tests match {check['cwd']}/{pattern}")
+                break
+            files.extend(f.relative_to(cwd).as_posix() for f in matches)
+            tests.extend(f.relative_to(ROOT).as_posix() for f in matches)
+        else:
+            command = f"cd {shlex.quote(check['cwd'])} && {check['run']} {shlex.join(files)}"
+            commands.append(f"requires:  {check['requires']}\ncheck:     {command.rstrip()}")
+    return tests, commands, gaps
+
+
 def dependents(module: str) -> dict[str, list[str]]:
     import grimp
 
@@ -137,26 +177,46 @@ def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print(__doc__)
         return 2
-    path = repo_path(argv[0])
+    try:
+        path = repo_path(argv[0])
+    except ValueError:
+        print("gap: choose a path inside the repository")
+        return 1
     items = components()
     component = owning_component(path, items)
     if component is None:
-        print(f"{path}: not in any component of components.toml")
+        print(f"gap: {path}: not in any component of components.toml. Check the full suites.")
+        return 1
+    if not (ROOT / path).exists():
+        print(f"gap: {path} does not exist. Verify the path before selecting tests.")
         return 1
     print(f"file:      {path}")
     owners = ", ".join(cast("list[str]", component["owner"]))
     print(f"component: {component['name']}  (layer {component['layer']}, owner {owners})")
     card = component.get("card")
-    print(f"card:      {card or 'none'}")
+    guide = card or component.get("guide")
+    reading = [path]
+    tests, commands, gaps = checks_for(component)
+    if guide:
+        label = "card" if card else "guide"
+        print(f"{label + ':':11}{guide}")
+        reading.append(str(guide))
+    if component.get("interface"):
+        print(f"interface: {component['interface']}")
+        reading.append(str(component["interface"]))
     names, reexported = public_names(component)
     if names:
         print(f"interface: {', '.join(names)}")
     if reexported:
         print(f"           (+{reexported} names re-exported from sub-components: see their cards)")
-    reading = [str(card)] if card else []
-    tests: list[str] = []
-    if card:
+    if card and (ROOT / str(card)).is_file():
         tests += [f"office-agent/{t}" for t in card_tests(ROOT / str(card))]
+    for example in cast(list[str], component.get("consumers", [])):
+        print(f"consumer example: {example}")
+        reading.append(example)
+    for name in reading[1:]:
+        if not (ROOT / name).is_file():
+            gaps.append(f"missing reference: {name}")
     module = module_name(path)
     if module:
         tests += tests_importing(module)
@@ -171,7 +231,14 @@ def main(argv: list[str]) -> int:
     print("tests:")
     for test in tests:
         print(f"  {test}")
-    reading += [path, *tests]
+    for command in commands:
+        print(command)
+    if not tests:
+        gaps.append("no focused test file resolved")
+    for gap in gaps:
+        print(f"gap: {gap}. Check the full relevant suites.")
+    # Reading budgets must never truncate the checks or count a shared entry point twice.
+    reading = list(dict.fromkeys([*reading, *tests]))
     size = tokens(reading)
     print(
         f"read: {len(reading)} files, about {size:,} tokens "

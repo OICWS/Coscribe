@@ -56,3 +56,77 @@ def test_a_packages_interface_leaves_out_what_its_sub_components_export() -> Non
     assert "build_file_tools" in own
     assert "RunPython" not in own
     assert reexported > len(own)
+
+
+@pytest.mark.parametrize(
+    ("path", "expect"),
+    [
+        (
+            "office-agent/frontend/src/components/slides/SlideEditor.tsx",
+            [
+                "frontend.slides",
+                "frontend/AGENTS.md",
+                "slides/index.ts",
+                "ViewerPanel.tsx",
+                "slides-foreign.spec.ts",
+                "cd office-agent/frontend && npm run test:e2e --",
+                "COSCRIBE_E2E_WORKSPACE",
+            ],
+        ),
+        (
+            "office-agent-desktop/src/main/mainWindow.ts",
+            [
+                "desktop/README.md",
+                "preload/index.ts",
+                "sessionActivity.ts",
+                "cd office-agent-desktop && npm run typecheck",
+                "node scripts/smoke.mjs",
+                "COSCRIBE_SERVER_BIN",
+            ],
+        ),
+        (
+            "office-agent/packages/coscribe-pdf/src/coscribe_pdf/text.py",
+            [
+                "layer engine",
+                "coscribe-pdf/README.md",
+                "coscribe_pdf/__init__.py",
+                "pdf/toolkit.py",
+                "coscribe_mcp/pdf.py",
+                "tests/test_text.py",
+                "cd office-agent && uv run",
+            ],
+        ),
+        (
+            "office-agent/packages/coscribe-mcp/src/coscribe_mcp/server.py",
+            [
+                "layer adapter",
+                "coscribe-mcp/README.md",
+                "coscribe_mcp/server.py",
+                "check_wheel.py",
+                "tests/test_server.py",
+                "--with-editable ./packages/coscribe-mcp",
+                "mcp-wheel.yml",
+            ],
+        ),
+    ],
+)
+def test_a_path_gives_a_contract_consumers_and_runnable_checks(
+    path: str, expect: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = slice_script.main([path])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "owner @OICWS" in out and "gap:" not in out
+    for part in expect:
+        assert part in out, out
+
+
+def test_reading_budget_does_not_trim_checks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(slice_script, "BUDGET_FILES", 1)
+    assert slice_script.main(["frontend/src/components/slides/SlideEditor.tsx"]) == 3
+    out = capsys.readouterr().out
+    for test in (SCRIPT.parents[1] / "frontend/tests/e2e").glob("slides*.spec.ts"):
+        assert test.name in out
+    assert "npm run test:e2e" in out
