@@ -101,6 +101,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    `docs/log/2026-11-19-workspace-settings-trust.md`. D part 2 (an accepted `mcp.json` connects
    for that workspace's conversations) is in `docs/log/2026-11-19-workspace-connectors.md`, part 3
    (`settings.json`'s permissions decide gated calls) in `docs/log/2026-11-19-workspace-permissions.md`.
+   Recheck the Python dependency update (#1390) on Windows after the workspace path fix
+   (#1396) reaches main. Keep the existing containment property and its generated cases.
    A workspace reaches only the Allowed folders it picks (decision 0053); the server is in
    `docs/log/2026-11-19-allowed-folders-per-workspace.md`, the dialog's picker in
    `docs/log/2026-11-19-workspace-folder-picker.md`. `settings.json`'s env reaches scripts and commands in `docs/log/2026-11-21-workspace-settings-env.md`.
@@ -275,6 +277,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
     contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
     on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
+  - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
+    from #1408 with a theme edit, resizing and chart data changes in Windows PowerPoint.
+    Exercise recovery when a legacy build cannot be reproduced from its remaining sources.
   - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
@@ -286,6 +291,9 @@ Verify that a live model declares the required write tool when it delegates a fi
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
     `EditSlideText`/`EditShape` have no echo or batch form yet.
+  - PowerPoint pictures (#1359). After the [input checks](log/2026-12-14-slides-picture-inputs.md)
+    in #1406, retain original bytes for undo without overwriting a user's replacement. Cover
+    interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
   - PowerPoint performance (#1359). Compare real Office layout and end-to-end timing for template edits,
     style references and redraws after removing duplicate work (`docs/log/2026-12-11-pptx-render-reuse.md`).
   - PPT quality round (`docs/log/2026-12-07-pptx-quality-round.md`): 15 PPT dev tasks on main
@@ -469,7 +477,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   of the Word open tasks 09 and 10.
 - **Slides panel** ([edit fidelity](log/2026-12-11-slide-edit-fidelity.md))
   #1359 covers faithful template and mixed canvas editing, retention of versioned assets and
-  recovery after a process interruption. Verify these paths in Windows PowerPoint.
+  recovery after a process interruption. After the [selection checks](log/2026-12-14-slides-selection.md)
+  in #1403, test draft recovery across a conflict and verify these paths in Windows PowerPoint.
 - **PowerPoint, only when a real case asks:** checking names (people, companies) against the
   sources, not only numbers; lifting a slide back to SVG; a group's own rotate and scale.
 - **Python lock** (`docs/log/2026-11-09-python-lock.md`): check the first weekly Dependabot

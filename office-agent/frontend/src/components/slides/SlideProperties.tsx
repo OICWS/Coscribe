@@ -76,7 +76,7 @@ export function SlideProperties({
       )}
       {selection && <ChildSizing selection={selection} />}
       {selection && <Arrange entries={selection.arrange} />}
-      {!selection && <SlideSettings slide={slide} onEdit={onEdit} loadSource={loadSource} />}
+      {!selection && <SlideSettings key={slide.version} slide={slide} onEdit={onEdit} loadSource={loadSource} />}
     </aside>
   );
 }

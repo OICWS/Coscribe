@@ -14,26 +14,37 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from ...._presentation_record import MANIFEST, read_manifest, write_manifest
+
 HISTORY = ".history"
 _STATES = "states.json"
 _KEEP = 50
-_COMMENTS = "comments.json"
+COMMENTS = "comments.json"
+
+
+def actions(log: dict[str, Any]) -> dict[str, Any]:
+    states, at = log["states"], log["at"]
+    return {
+        "undo": states[at].get("by") if at > 0 else None,
+        "redo": states[at + 1].get("by") if 0 <= at < len(states) - 1 else None,
+    }
 
 
 def record_state(folder: Path, pages: list[Path], by: str) -> None:
     root = folder / HISTORY
     log = read_log(folder)
-    digest = state_digest(folder, pages)
+    inputs = _picture_record(folder)
+    digest = _digest(folder, pages, inputs)
     states = log["states"][: log["at"] + 1]
     if states and states[-1]["digest"] == digest:
         return
     number = max((int(s["dir"]) for s in log["states"]), default=0) + 1
     target = root / str(number)
     target.mkdir(parents=True)
-    for page in [*pages, folder / _COMMENTS]:
+    for page in [*pages, folder / COMMENTS]:
         if page.is_file():
             shutil.copy2(page, target / page.name)
-    states.append({"dir": str(number), "by": by, "digest": digest})
+    states.append({"dir": str(number), "by": by, "digest": digest, **inputs})
     for dropped in [s for s in log["states"] if s not in states] + states[:-_KEEP]:
         shutil.rmtree(root / dropped["dir"], ignore_errors=True)
     states = states[-_KEEP:]
@@ -61,17 +72,28 @@ def read_log(folder: Path) -> dict[str, Any]:
 
 
 def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
-    """Puts the state's pages and comments in place of the current ones."""
+    """Puts the selected state into the panel's private candidate."""
+    # The target can contain an image deleted from the current deck. Its own
+    # receipt must drive both the snapshot check and the candidate rebuild.
+    states = read_log(folder)["states"]
+    saved_state = next((s for s in states if s["dir"] == source.name), None)
+    if saved_state is None:
+        raise ValueError("unrecorded history entry")
+    manifest = read_manifest(folder / MANIFEST)
+    manifest.pop("pictures", None)
+    if "pictures" in saved_state:
+        manifest["pictures"] = saved_state["pictures"]
+    write_manifest(folder, manifest)
     for page in pages:
         page.unlink()
     for saved in source.iterdir():
         if saved.is_symlink() or (
-            saved.name != _COMMENTS and saved.suffix.lower() not in (".svg", ".html")
+            saved.name != COMMENTS and saved.suffix.lower() not in (".svg", ".html")
         ):
             raise ValueError("invalid history entry")
         shutil.copy2(saved, folder / saved.name)
-    if not (source / _COMMENTS).is_file():
-        (folder / _COMMENTS).unlink(missing_ok=True)
+    if not (source / COMMENTS).is_file():
+        (folder / COMMENTS).unlink(missing_ok=True)
 
 
 def set_position(folder: Path, at: int) -> None:
@@ -89,9 +111,21 @@ def _write_log(folder: Path, log: dict[str, Any]) -> None:
     path.write_text(json.dumps(log, indent=1), encoding="utf-8")
 
 
+def _picture_record(folder: Path) -> dict[str, Any]:
+    manifest = read_manifest(folder / MANIFEST)
+    return {"pictures": manifest["pictures"]} if "pictures" in manifest else {}
+
+
 def state_digest(folder: Path, pages: list[Path]) -> str:
+    return _digest(folder, pages, _picture_record(folder))
+
+
+def _digest(folder: Path, pages: list[Path], inputs: dict[str, Any]) -> str:
     digest = hashlib.sha256()
-    for page in [*pages, folder / _COMMENTS]:
+    for page in [*pages, folder / COMMENTS]:
         if page.is_file():
             digest.update(page.name.encode() + b"\0" + page.read_bytes() + b"\0")
+    # Preserve the digest of historical snapshots without picture records.
+    if inputs.get("pictures"):
+        digest.update(json.dumps(inputs, sort_keys=True).encode("utf-8"))
     return digest.hexdigest()
