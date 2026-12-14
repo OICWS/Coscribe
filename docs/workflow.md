@@ -63,9 +63,18 @@ Read only what bears on the task, in this order, and stop when you can act:
    open PR that changes it.
 4. The component card and the decision records the issue names; then the code on `main`.
 
-Claim it: status `In progress`, then open the PR early (draft is fine) with `Closes #N` and a
+An executor claims a scoped task with one owner label and status `In progress`.
+Read the fields again after claiming. If another owner or PR claims the same work, pause
+the overlap and let the planner reconcile it. A label cannot reserve work atomically.
+Open the PR early (draft is fine) with `Closes #N` and a
 `Touches:` line. The owner label and the status are the claim, because every session posts as the
 same GitHub account. A claim with no PR after two days may be taken back by the planner.
+
+Close only the task the PR delivers. For an intermediate change, use `Part of #N` and
+explain the remaining work. For a small exception, give the reason with `none:`.
+Verify what merging will close in Development. Keep an umbrella open
+until its owner has verified the combined outcome and recorded outstanding risks
+([decision 0075](decisions/0075-advisory-checks-for-shared-work.md)).
 
 ## Before you change a shared interface, open a PR or finish
 
