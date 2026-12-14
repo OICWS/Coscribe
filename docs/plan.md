@@ -35,6 +35,10 @@ a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stab
 Check there too that typing in a slide built from SVG pages moves no other text and the typed text
 does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
+Use the [document lifecycle](document-lifecycle.md) for controlled changes (#1381).
+Start with conflicting edits, fresh IDs on path reuse, failed moves and stale selections.
+Keep the existing protections through migration and verify each writer separately.
+
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.

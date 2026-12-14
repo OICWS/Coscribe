@@ -25,6 +25,8 @@ still reach into `session` for private helpers and to patch it; do not copy that
 `coscribe.runtime_lg`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
+- For a new document handoff, keep the draft's original revision and owner. See the
+  [document lifecycle](../../../../docs/document-lifecycle.md) for private and shared state.
 - Only `coscribe.web` knows about HTTP: this package never imports FastAPI, Starlette or uvicorn
   (import contract, `lint-imports`); it talks to whoever is connected through `EventSink`.
 - `wire.py` is stdlib only, and the chat socket's payloads match it: `tests/wire_check.py`
