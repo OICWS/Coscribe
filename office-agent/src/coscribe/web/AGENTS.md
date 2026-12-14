@@ -25,6 +25,7 @@ None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` i
 `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
+- For document routes, handle [stale edits and lost replies](../../../../docs/document-lifecycle.md).
 - `web` is the only package that imports FastAPI, Starlette or uvicorn (import contract). The one
   upward import, `web.app -> cli`, is listed in `pyproject.toml`; do not add another.
 - `app.py` opens the network listener, an invariant path (`office-agent/CLAUDE.md`): it binds
@@ -53,8 +54,7 @@ subagents, internal), `tests/test_web_routes.py`, `tests/test_openapi_snapshot.p
 `frontend/tests/e2e/` runs the UI against a live server.
 
 ## Verify by hand
-A first start with no provider on a clean Windows profile; the browser panel and a connector sign-in in
-the desktop app; the tray notification for a finished background task.
+Check first run without a provider on a fresh Windows profile, desktop browser and connector login, and task completion in the tray.
 
 ## Reviewed
 2026-12-14 (Slides selection and history routes, #1403).
