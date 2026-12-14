@@ -10,7 +10,7 @@ from typing import Any
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from .build import DeckChangedError, _source_hash, build_deck, page_files
-from .history import HISTORY, read_log, restore_state, set_position, state_digest
+from .history import HISTORY, actions, read_log, restore_state, set_position, state_digest
 from .panel_revision import revision
 from .section_format import SectionError
 from .view import NotBuiltFromPages, pages_folder
@@ -24,27 +24,27 @@ def deck_history(deck: Path) -> dict[str, Any]:
     """What undo and redo would do now: who made the change each would take back or bring back
     ("coscribe" or "you"), None where there is none."""
     folder = _folder(deck)
-    log = read_log(folder)
-    states, at = log["states"], log["at"]
-    return {
-        "undo": states[at]["by"] if at > 0 else None,
-        "redo": states[at + 1]["by"] if 0 <= at < len(states) - 1 else None,
-    }
+    return actions(read_log(folder))
 
 
 def step_history(
-    deck: Path, direction: int, *, resource_root: Path, discard: bool = False
+    deck: Path,
+    direction: int,
+    *,
+    resource_root: Path,
+    discard: bool = False,
+    version: str | None = None,
 ) -> dict[str, Any]:
     """Undo (`direction` -1) or redo (+1) one change, or with `discard` take back every change
     the user made since coscribe's last (a redo brings them back). Raises ValueError when there
     is none."""
     folder = _folder(deck)
-    with file_lock(deck):
-        log = read_log(folder)
+    with file_lock(deck), revision(deck, folder, version) as (work, candidate):
+        log = read_log(work)
         states = log["states"]
         if discard:
             target = log["at"]
-            while target > 0 and states[target]["by"] == "you":
+            while target > 0 and states[target].get("by") == "you":
                 target -= 1
             if log["at"] < 0 or target == log["at"]:
                 raise ValueError("you have not changed anything since Coscribe's last version")
@@ -52,24 +52,23 @@ def step_history(
             target = log["at"] + direction
         if log["at"] < 0 or not 0 <= target < len(states):
             raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
-        with revision(deck, folder) as (work, candidate):
-            pages = page_files(work, (".svg", ".html"))
-            entries = read_manifest(work / MANIFEST)["pages"]
-            # Undo replaces all sources, including any edits that have yet to be built.
-            if any(
-                _source_hash(page.read_text(encoding="utf-8")) != entry["source"]
-                for page, entry in zip(pages, entries, strict=True)
-            ):
-                raise DeckChangedError("Source edits have not been built")
-            state = states[target]
-            restore_state(work, folder / HISTORY / state["dir"], pages)
-            restored = page_files(work, (".svg", ".html"))
-            if state_digest(work, restored) != state.get("digest"):
-                raise IncompleteHistory("incomplete history snapshot")
-            build_deck(
-                work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as=None
-            )
-            set_position(work, target)
+        pages = page_files(work, (".svg", ".html"))
+        entries = read_manifest(work / MANIFEST)["pages"]
+        # Undo replaces all sources, including any edits that have yet to be built.
+        if any(
+            _source_hash(page.read_text(encoding="utf-8")) != entry["source"]
+            for page, entry in zip(pages, entries, strict=True)
+        ):
+            raise DeckChangedError("Source edits have not been built")
+        state = states[target]
+        restore_state(work, folder / HISTORY / state["dir"], pages)
+        restored = page_files(work, (".svg", ".html"))
+        if state_digest(work, restored) != state.get("digest"):
+            raise IncompleteHistory("incomplete history snapshot")
+        build_deck(
+            work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as=None
+        )
+        set_position(work, target)
     return deck_history(deck)
 
 

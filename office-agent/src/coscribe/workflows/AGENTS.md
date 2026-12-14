@@ -14,13 +14,13 @@ that fires a run or its stored history (`runtime_lg/scheduled_tasks.py`), the ro
 `RunOutcome`, `StepContext`, `StepRecord`, `WorkflowNotRunnable`, `WorkflowRun` (a run);
 `brings_outside_content`, `granted_by`, `sites_in`, `summarize`, `untrusted_agent_steps`, `called_permissions`, `allowed_to_run` (permissions); `TaskSource` (where a run finds the tasks its steps run), `callable_tasks` (what the drafter is told it can run); `describe_params`, `tool_description`
 (catalog); `ask_connector` (a connector tool's answer as a value, or why it gave none); `output_files`, `run_test`, `uses_browser` (test run); `run_report` (what a run did, from its step records); `answer_problem`, `paused_at`, `wake_due` (a run paused at an ask or wait step, decision 0033); `write_overview` (a task's one-sentence overview, decision 0037); `heal_fixes`, `heals_to_revise` (the saved arguments a run's heals would change, and the heals a revision has to be drafted for); `added_fix` (a run's added steps as their step's `on_failure: steps`, decision 0042); `run_budget` (what a run may use before it asks, decision 0043); `DraftFailed`, `WorkflowDraft`,
-`draft_workflow`, `revise_workflow` (drafting from a conversation: it takes the serialized
-history, so this package does not import `runtime_lg`).
+`draft_workflow` and `revise_workflow` take serialized history to avoid importing `runtime_lg`.
 
 ## Depends on
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`.
 
 ## Invariants
+- Before retrying a document write, check the [recovery rules](../../../../docs/document-lifecycle.md).
 - Nothing here (or in `coscribe.workflow_spec`) imports `code_runtime`, `runtime_lg` or
   `coordinator` (decision 0028; the import contract "Workflows depend on no agent runtime"): an
   agent step's runner comes in through `StepContext.run_agent`.

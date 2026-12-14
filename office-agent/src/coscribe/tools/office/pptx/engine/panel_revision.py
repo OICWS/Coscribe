@@ -2,26 +2,38 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 from .build import DeckChangedError, _refuse_if_changed, page_files
-from .history import _STATES, HISTORY, read_log
+from .history import _STATES, COMMENTS, HISTORY, read_log, state_digest
 from .section_format import SectionError, TemplateEdit
-from .view_comments import COMMENTS
+
+
+def deck_version(deck: Path, folder: Path, pages: list[Path], log: dict[str, Any]) -> str:
+    # Undo can return to identical pages with a different redo branch. The marker
+    # recording what the agent was told is independent of which actions are available.
+    with deck.open("rb") as stream:
+        package = hashlib.file_digest(stream, "sha256").hexdigest()
+    sources = state_digest(folder, [*pages, folder / MANIFEST])
+    key = [str(deck.resolve()), str(folder.resolve()), package, sources, log["at"], log["states"]]
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
 
 
 @contextmanager
-def revision(deck: Path, folder: Path) -> Iterator[tuple[Path, Path]]:
+def revision(deck: Path, folder: Path, version: str | None = None) -> Iterator[tuple[Path, Path]]:
     """The caller holds the deck lock. Only page sources and edit metadata are mutable.
     Assets stay in their original location so even references outside the folder still work."""
     manifest = read_manifest(folder / MANIFEST)
-    _refuse_if_changed(deck, manifest)
+    _refuse_if_changed(deck, manifest, folder)
     if manifest.get("template") or any(p.get("template_shapes") for p in manifest["pages"]):
         raise TemplateEdit("template")
     with (
@@ -51,7 +63,10 @@ def revision(deck: Path, folder: Path) -> Iterator[tuple[Path, Path]]:
         (work / HISTORY).mkdir()
         if history / _STATES in originals:
             (work / HISTORY / _STATES).write_bytes(originals[history / _STATES])
-        prior = {s["dir"] for s in read_log(folder)["states"]}
+        log = read_log(folder)
+        if version is not None and version != deck_version(deck, folder, before, log):
+            raise DeckChangedError("The selection or history changed")
+        prior = {s["dir"] for s in log["states"]}
         if any((history / name).is_symlink() for name in prior):
             raise SectionError("invalid history")
         write_manifest(work, {**manifest, "deck": str(candidate)})
@@ -59,7 +74,7 @@ def revision(deck: Path, folder: Path) -> Iterator[tuple[Path, Path]]:
 
         built = read_manifest(work / MANIFEST)
         write_manifest(work, {**built, "deck": str(deck.resolve())}, destination=folder)
-        _refuse_if_changed(deck, manifest)
+        _refuse_if_changed(deck, manifest, folder)
         if page_files(folder, (".svg", ".html")) != before or originals != {
             p: p.read_bytes() for p in [*before, *metadata] if p.exists()
         }:
@@ -75,6 +90,8 @@ def revision(deck: Path, folder: Path) -> Iterator[tuple[Path, Path]]:
         added = [history / name for name in current - prior]
         if any(path.exists() for path in added):
             raise SectionError("history name collision")
+        if version is not None and version != deck_version(deck, folder, before, log):
+            raise DeckChangedError("The presentation changed during the build")
         paths = [*sorted(set(before) | targets), *added, *metadata]
         _publish(deck, candidate, work, paths, originals)
         for name in prior - current:

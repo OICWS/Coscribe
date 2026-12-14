@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from ..runtime import SAVED_STEP, current_agent, tool_metadata
+from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
 from ._doc_marker import is_doc
 from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path, write_atomically
@@ -26,6 +26,7 @@ from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._read_every_format import fold_office_readers
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
 
@@ -136,6 +137,7 @@ class FileToolkit:
         extra_writable: Sequence[str | Path] = (),
         extra_deletable: Sequence[str | Path] = (),
         protected: Sequence[str | Path] = (),
+        revisions: Revisions | None = None,
     ) -> None:
         self._scope = WorkspaceScope(
             root,
@@ -145,7 +147,11 @@ class FileToolkit:
             protected=protected,
         )
 
-        self._revisions: dict[Path, bytes] = {}
+        self._by_agent = revisions if revisions is not None else {}
+
+    @property
+    def _revisions(self) -> dict[Path, bytes]:
+        return observations(self._by_agent)
 
     def _check_revision(self, path: Path, data: bytes | None) -> None:
         expected = self._revisions.get(path)
@@ -175,6 +181,10 @@ class FileToolkit:
     def reading(self, path: str) -> Callable[[], None]:
         """Call the result once another format's reader has read `path`: from then on Edit and
         Write may change the file as it was before that read."""
+        # These readers record the bytes under their own lock. A pre-read snapshot
+        # could replace a newer revision after that lock has been released.
+        if Path(path).suffix.lower() in OFFICE_SUFFIXES:
+            return lambda: None
         file_path = self._resolve(path)
         data = file_path.read_bytes() if file_path.is_file() else None
 
@@ -545,11 +555,17 @@ def build_file_tools(
     protected: Sequence[str | Path] = (),
     extra_deletable: Sequence[str | Path] = (),
     office_tools: Sequence[Callable[..., Any]] = (),
+    *,
+    revisions: Revisions | None = None,
 ) -> list[Callable[..., Any]]:
     """The Coordinator's file tools, then `office_tools` with their format readers folded into
     Read; `protected` paths are never written."""
     kept = {"extra_readable": extra_readable, "extra_writable": extra_writable}
-    toolkit = FileToolkit(root, protected=protected, extra_deletable=extra_deletable, **kept)
+    revisions = revisions if revisions is not None else {}
+    office_tools = bind_revisions(office_tools, revisions)
+    toolkit = FileToolkit(
+        root, protected=protected, extra_deletable=extra_deletable, revisions=revisions, **kept
+    )
 
     def list_files(
         path: str = ".", pattern: str = "*", recursive: bool = True, folders: bool = False
@@ -767,7 +783,7 @@ def build_file_tools(
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
     writes: _Named = [(write_file, "Write"), (edit, "Edit"), (edit_batch, "MultiEdit")]
     writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
-    return [
+    tools = [
         *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),
         *(
             tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
@@ -776,3 +792,5 @@ def build_file_tools(
         *build_send_user_file_tools(root, extra_readable=extra_readable),
         *office,
     ]
+    get_tool_metadata(read).observed_revision = lambda path: observations(revisions).get(path)
+    return tools

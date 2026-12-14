@@ -113,6 +113,8 @@ class SlideSave(BaseModel):
 
 class SlideArrange(BaseModel):
     path: str
+    # A client predating this guard must see a conflict, never an unguarded write.
+    version: str = Field(default="", max_length=128)
     action: Literal["insert", "duplicate", "move", "delete"]
     # The slide acted on; for "insert", the one the new slide follows (-1: first).
     index: int = Field(ge=-1, le=10_000)
@@ -124,6 +126,7 @@ class SlideArrange(BaseModel):
 
 class SlideHistoryStep(BaseModel):
     path: str
+    version: str = Field(default="", max_length=128)
     action: Literal["undo", "redo", "discard"]
 
 

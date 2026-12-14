@@ -41,6 +41,7 @@ export function SlideEditor({
   index,
   zoom,
   refreshKey,
+  pageVersion,
   firstPoint,
   onSaved,
   onProblem,
@@ -57,6 +58,7 @@ export function SlideEditor({
   zoom: number;
   /** Changes when coscribe rebuilt the deck: the slide is read again. */
   refreshKey: string;
+  pageVersion: string;
   /** Where the click that started editing was (canvas px), to select what is there. */
   firstPoint: { x: number; y: number } | null;
   onSaved: (saved: SavedSlide) => void;
@@ -72,7 +74,7 @@ export function SlideEditor({
   onInserted: () => void;
   onExit: () => void;
 }) {
-  const slide = useEditedSlide(threadId, path, index, refreshKey, onSaved, onProblem);
+  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem);
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
   const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0]);
@@ -591,12 +593,14 @@ function useEditedSlide(
   path: string,
   index: number,
   refreshKey: string,
+  pageVersion: string,
   onSaved: (saved: SavedSlide) => void,
   onProblem: (message: string | null) => void,
 ) {
   const [loaded, setLoaded] = useState<{ doc: Document; parts: SlideParts["parts"]; drawn: number } | null>(null);
   const [reads, setReads] = useState(0);
-  const version = useRef("");
+  // A later preview can include a different author’s save. Advance only on our own reply.
+  const version = useRef(pageVersion);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
   const dirty = useRef(false);
@@ -604,7 +608,7 @@ function useEditedSlide(
   useEffect(() => {
     let live = true;
     const requested = generation.current;
-    getSlideParts(threadId, path, index).then(
+    getSlideParts(threadId, path, index, version.current).then(
       (read) => {
         if (!live || requested !== generation.current) return;
         invalid.current = false;
@@ -613,7 +617,7 @@ function useEditedSlide(
         const doc = parseSection(read.source);
         setLoaded({ doc, parts: withReadLayouts(read.parts, doc), drawn: 0 });
       },
-      (e: unknown) => live && onProblem(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => live && requested === generation.current && onProblem(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;

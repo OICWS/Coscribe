@@ -32,6 +32,8 @@ from typing import Any
 from ...runtime import tool_metadata
 from .._files_written import snapshot_workspace, with_files_written
 from .._output_truncation import truncate_script_output
+from .._revisions import Revisions, ScriptOutputs
+from . import _office_outputs
 from .capabilities import require_capability
 from .env_allowlist import child_env
 from .isolation import denied_note, for_scripts, new_scratch_dir, quiet_stderr
@@ -65,6 +67,7 @@ def _run_python_script(
     detachable: Detachable | None = None,
     description: str = "",
     extra_readable: Sequence[Path] = (),
+    revisions: Revisions | None = None,
 ) -> dict[str, object]:
     require_capability(state_dir, "scripts", detachable.thread_id if detachable else None)
     timeout = min(max(timeout, 1.0), _MAX_TIMEOUT)
@@ -79,15 +82,8 @@ def _run_python_script(
     scratch_dir = new_scratch_dir(state_dir, "coscribe_script_")
     script_path = scratch_dir / "script.py"
     script_path.write_text(script, encoding="utf-8")
-    # Windows has no UTF-8-by-default here: neither Path.write_text nor a
-    # child process's own stdio pick it up automatically the way they do on
-    # macOS/Linux (PEP 538/540's UTF-8 mode is opt-in via PYTHONUTF8, not a
-    # Windows default). Without both of these, a script containing (or
-    # printing) non-Latin1 text -- e.g. a Chinese comment or print() --
-    # fails with `'charmap' codec can't encode characters ...`: cp1252/
-    # cp936 (the console codepage) has no slot for most CJK text, so either
-    # the write above or the child's own stdout write raises. This was a
-    # real, live-reported failure on the user's Windows test machine.
+    # Windows may default to cp1252 or cp936. Both the script and the child's
+    # stdio need UTF-8 for non-Latin text, including comments and tracebacks.
     # Bytecode and font caches would be writes outside the allowed folders.
     env = {
         # The user's variables for this conversation come before what the
@@ -109,8 +105,14 @@ def _run_python_script(
     # A command let go on in the background owns the scratch directory from then on.
     handed_over = False
     try:
+        outputs = ScriptOutputs(revisions)
+        preload = []
+        if outputs.watched:
+            probe = scratch_dir / "output.py"
+            probe.write_text(_office_outputs.PYTHON, encoding="utf-8")
+            preload = ["--office-outputs"]
         ran = run_to_end(
-            [str(python), str(wrapper), str(guard_config), str(script_path)],
+            [str(python), str(wrapper), str(guard_config), str(script_path), *preload],
             str(workspace_root),
             env,
             timeout,
@@ -146,7 +148,10 @@ def _run_python_script(
             folder = suggested_folder(blocked)
             if folder:
                 finished["blocked_folder"] = folder
-        return with_files_written(finished, before, workspace_root)
+        result = with_files_written(finished, before, workspace_root)
+        if not blocked and ran.returncode == 0:
+            outputs.confirm(scratch_dir, workspace_root, extra_writable)
+        return result
     finally:
         if not handed_over:
             shutil.rmtree(scratch_dir, ignore_errors=True)
@@ -160,6 +165,7 @@ def build_script_tools(
     extra_readable: Sequence[str | Path] = (),
     session_env: Callable[[], Mapping[str, str]] | None = None,
     detachable: Detachable | None = None,
+    revisions: Revisions | None = None,
 ) -> list[Callable[..., Any]]:
     """Return the tool callables the Coordinator agent can call. `state_dir`
     is required (not optional like other tools' preview support) -- the
@@ -223,6 +229,7 @@ def build_script_tools(
             detachable,
             description,
             readable,
+            revisions,
         )
 
     return [

@@ -41,6 +41,7 @@ from .context import (
     TEXT_FLOW_PRESERVE,
     TEXT_FLOW_SPLIT,
     ConvertContext,
+    ProjectImageSource,
     ShapeResult,
 )
 from .hyperlinks import (
@@ -350,14 +351,6 @@ def _decode_data_image_uri(href: str) -> tuple[str, bytes] | None:
     return img_format, img_data
 
 
-@dataclass(frozen=True)
-class ProjectImageSource:
-    """Validated bytes and package extension for one SVG image reference."""
-
-    img_format: str
-    img_data: bytes
-
-
 def _project_image_href(elem: ET.Element) -> str:
     href_keys = tuple(
         key for key in ('href', f'{{{XLINK_NS}}}href')
@@ -411,6 +404,12 @@ def load_project_image_source(
             f'its {img_path.suffix} extension'
         )
     return ProjectImageSource(img_format, img_data)
+
+
+def _drawing_image_source(elem: ET.Element, ctx: ConvertContext) -> ProjectImageSource:
+    source = load_project_image_source(elem, ctx.svg_dir, ctx.resource_root)
+    ctx.record_image(_project_image_href(elem), source.img_data)
+    return source
 
 
 def project_image_errors(
@@ -2878,11 +2877,7 @@ def _build_text_fill_xml(
             )
         if paint_tag == 'pattern':
             mode, image = resolve_project_text_image_fill(paint)
-            source = load_project_image_source(
-                image,
-                ctx.svg_dir,
-                ctx.resource_root,
-            )
+            source = _drawing_image_source(image, ctx)
             r_id = _register_image_media(
                 ctx,
                 source.img_format,
@@ -4941,7 +4936,7 @@ def convert_image(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
     to DrawingML picture geometry (prstGeom or custGeom) so the image is
     natively clipped in PowerPoint.
     """
-    source = load_project_image_source(elem, ctx.svg_dir, ctx.resource_root)
+    source = _drawing_image_source(elem, ctx)
 
     # Raw coordinates (pre-context-transform) for clip path calculations
     raw_x = svg_length_x(elem.get('x'), ctx)
@@ -5573,11 +5568,7 @@ def convert_nested_svg(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | N
     image_elem = crop.image
     if empty_clip_path_reason(image_elem, ctx.defs, ctx.parent_by_id):
         return None
-    source = load_project_image_source(
-        image_elem,
-        ctx.svg_dir,
-        ctx.resource_root,
-    )
+    source = _drawing_image_source(image_elem, ctx)
 
     svg_x = crop.x
     svg_y = crop.y

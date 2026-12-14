@@ -177,6 +177,20 @@ installed Word: a gallery design the person names (a cover page, header, footer,
 page number, text box or watermark) is Word's own building block, so Word inserts
 it into a copy of the file (decision 0068); without Word nothing is inserted.
 
+### Editing a shared document
+
+Two conversations can read the same workbook and prepare different edits. Checking the
+version before either writer takes the file lock leaves room for a stale overwrite.
+[Decision 0076](docs/decisions/0076-document-commits.md) requires each controlled writer
+to compare the revision its own edit used under the final reservation. The format engine
+validates a candidate. The host supplies current authority. The document layer coordinates
+files, companions and recovery. The user's unacknowledged edits stay with their draft.
+
+This is the migration target. The Doc editor checks blocks and a file version, Slides has
+separate paths for managed pages and imported packages, and one approved PDF insertion
+can already reconcile an interrupted save. Their existing limits and the order for
+bringing them together are in the [document lifecycle](docs/document-lifecycle.md).
+
 ### Repeated work becomes fixed steps; autonomy is chosen per step
 
 Day to day, the user just asks and the coordinator plans and acts. Work that
