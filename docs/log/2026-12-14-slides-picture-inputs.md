@@ -9,6 +9,9 @@ the words of an earlier version with the wrong picture.
 - #1406 fingerprints the local reference and the bytes consumed by the
   DrawingML converter before image optimization. This uses the existing
   scoped loader. It never follows a path from a history record.
+- Claim a free filename when creating a pasted picture. If two uploads
+  choose the same name, the second gets a numbered file and the first
+  keeps its own bytes.
 - Each build and undo state keeps these fingerprints. A card edit may add
   and remove references. A retained input must match. Undo and redo compare
   the complete target set, including pictures removed since that version.

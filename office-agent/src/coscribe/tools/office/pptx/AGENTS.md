@@ -26,8 +26,8 @@ a deck.
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
-- For local pictures, keep the input digests captured during conversion with the build and
-  undo state. Check the target state's inputs before publishing an edit or restoring it.
+- Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
+  local pictures consumed by the build. Check retained inputs on edit and the target on undo.
   See `engine/picture_inputs.py` and `tests/test_deck_picture_revisions.py` (#1406).
 - Office files are compiled from whole-page sources
   (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`); every design

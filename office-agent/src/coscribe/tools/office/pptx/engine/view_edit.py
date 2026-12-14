@@ -149,12 +149,17 @@ def add_slide_asset(deck: Path, name: str, data: bytes) -> dict[str, Any]:
     assets = folder / "assets"
     assets.mkdir(exist_ok=True)
     stem = re.sub(r"[^\w-]+", "-", Path(name).stem).strip("-")[:60] or "picture"
-    target = assets / f"{stem}{_ASSET_FORMATS[kind]}"
+    # Another upload can claim a free name before the first byte is written.
     n = 1
-    while target.exists():
-        n += 1
-        target = assets / f"{stem}-{n}{_ASSET_FORMATS[kind]}"
-    target.write_bytes(data)
+    while True:
+        name = stem if n == 1 else f"{stem}-{n}"
+        target = assets / f"{name}{_ASSET_FORMATS[kind]}"
+        try:
+            with target.open("xb") as picture:
+                picture.write(data)
+            break
+        except FileExistsError:
+            n += 1
     return {"src": f"assets/{target.name}", "width": width, "height": height}
 
 

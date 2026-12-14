@@ -140,6 +140,29 @@ def test_unreferenced_files_and_new_picture_insertion_do_not_invalidate_an_edit(
     assert _colours(deck) == [_RED, _BLUE]
 
 
+def test_another_upload_can_claim_the_next_name_before_create(tmp_path: Path) -> None:
+    deck = _photo_deck(tmp_path)
+    assets = tmp_path / "pages/assets"
+    blue = (assets / "photo.png").read_bytes()
+    red = io.BytesIO()
+    Image.new("RGB", (96, 44), _RED).save(red, "PNG")
+    claimed = assets / "photo-2.png"
+    original_open = Path.open
+
+    def claim_first(path: Path, *args: Any, **kwargs: Any) -> Any:
+        # The other request completes after name selection but before creation.
+        if path == claimed and not claimed.exists():
+            with original_open(path, "xb") as file:
+                file.write(blue)
+        return original_open(path, *args, **kwargs)
+
+    with patch.object(Path, "open", claim_first):
+        uploaded = add_slide_asset(deck, "photo.png", red.getvalue())
+    assert claimed.read_bytes() == blue
+    assert uploaded["src"] == "assets/photo-3.png"
+    assert (assets / "photo-3.png").read_bytes() == red.getvalue()
+
+
 def _legacy_receipt(root: Path) -> None:
     folder = root / "pages"
     path = folder / "build.json"
