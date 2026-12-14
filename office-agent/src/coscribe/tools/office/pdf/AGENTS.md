@@ -27,7 +27,8 @@ reaches them through `coscribe.tools.office.document_tools`.
   `tools/pdf_pages.py` and `pptx` hold the same process-wide lock, `coscribe_pdf.PDFIUM_LOCK`.
 - `reportlab` and `pypdf` are imported inside the method that needs them (startup time).
 - `EditPdf` writes to a temporary file next to the target and replaces it only when every op
-  succeeded, so a refused op leaves the file as it was.
+  succeeded, so a refused op leaves the file as it was. For direct deletes and inserts at
+  a position, compare the reader's observed revision under the source lock before editing.
 - For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
   checks the page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
 - `running_text` changes only the label's own text-showing ops and the line starts that place

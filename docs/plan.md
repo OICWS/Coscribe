@@ -36,7 +36,8 @@ Check there too that typing in a slide built from SVG pages moves no other text 
 does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
 Use the [document lifecycle](document-lifecycle.md) for controlled changes (#1381).
-Start with conflicting edits, fresh IDs on path reuse, failed moves and stale selections.
+[Stage 1](log/2026-12-14-document-positions.md) covers conflicting edits, path reuse,
+failed file moves and stale PDF page positions on the existing paths.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
 Keep existing protections when extending this to grouped files, registry and history.
 
