@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ...._file_locks import replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import (
     package_digest,
@@ -167,12 +168,40 @@ def build_deck(
     by `recorded_as` ("coscribe", "you"); None records nothing (an undo itself).
     A panel candidate reads assets from `panel_assets`, its live folder. Such a build
     must pass compiler and schema checks before it can be published."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".pptx-build-") as work:
+        return _build_and_publish(
+            pages_dir,
+            out,
+            Path(work) / "build.pptx",
+            sources=sources,
+            resource_root=resource_root,
+            replace_changes=replace_changes,
+            template=template,
+            recorded_as=recorded_as,
+            panel_assets=panel_assets,
+        )
+
+
+def _build_and_publish(
+    pages_dir: Path,
+    out: Path,
+    candidate: Path,
+    *,
+    sources: Sequence[Path],
+    resource_root: Path | None,
+    replace_changes: bool,
+    template: Path | None,
+    recorded_as: str | None,
+    panel_assets: Path | None,
+) -> BuildReport:
+    expected = _output_digest(out)
     files, sections = _sources(pages_dir, template)
     manifest_path = pages_dir / MANIFEST
-    if out.exists():
+    if expected is not None:
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
     previous = read_manifest(manifest_path)
-    if out.exists() and not replace_changes:
+    if expected is not None and not replace_changes:
         try:
             _refuse_if_changed(out, previous, pages_dir)
         except _UnverifiedBuild as error:
@@ -183,10 +212,12 @@ def build_deck(
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     assets = panel_assets or pages_dir
     if sections:
-        compiled = compile_sections(texts, out, resource_root=resource_root, sections_dir=assets)
+        compiled = compile_sections(
+            texts, candidate, resource_root=resource_root, sections_dir=assets
+        )
     else:
         compiled = compile_pages(
-            texts, out, resource_root=resource_root, svg_dir=assets, template=template
+            texts, candidate, resource_root=resource_root, svg_dir=assets, template=template
         )
     report = BuildReport(out, compiled.pages)
     source_texts, report.warnings = _source_texts(sources)
@@ -215,6 +246,9 @@ def build_deck(
             f"build {failing} in a row with errors: stop repairing. The deck is written; tell the "
             "user which pages still have the problems above, so they can decide"
         )
+    # Record only what we wrote. Another program can change the live file
+    # during compilation, or as soon as the replacement becomes visible.
+    slides = slide_hashes(candidate)
     manifest = {
         "deck": str(out.resolve()),
         "failing_builds": failing,
@@ -223,15 +257,27 @@ def build_deck(
             {"page": name, "source": source, "slide": slide}
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})
             for (name, _), source, slide, page in zip(
-                texts, hashes, slide_hashes(out), compiled.pages, strict=True
+                texts, hashes, slides, compiled.pages, strict=True
             )
         ],
-        "package": package_digest(out),
+        "package": package_digest(candidate),
     }
+    if _output_digest(out) != expected:
+        raise DeckChangedError(f"{out.name} changed during the build")
+    replace_with_retry(candidate, out)
     write_manifest(pages_dir, manifest)
     if recorded_as is not None:
         record_state(pages_dir, files, recorded_as)
     return report
+
+
+def _output_digest(out: Path) -> bytes | None:
+    """Even a confirmed replacement is for the bytes at the start of this build."""
+    try:
+        with out.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").digest()
+    except FileNotFoundError:
+        return None
 
 
 def matches_build(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -131,6 +132,77 @@ def test_a_change_while_building_keeps_the_external_file(tmp_path: Path) -> None
             _edit(deck)
     assert Presentation(deck).slide_width == 9144000
     assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("event", ["edit", "save_as", "delete", "confirmed", "after_compile"])
+def test_a_rebuild_only_replaces_the_file_it_saw(tmp_path: Path, event: str) -> None:
+    from coscribe.tools.office.pptx.engine import build
+
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    folder = tmp_path / "pages"
+    original = deck.read_bytes()
+    if event == "save_as":
+        deck.unlink()
+    if event == "confirmed":
+        _change(deck, "theme")
+    before = _snapshot(tmp_path)
+    compile_pages = build.compile_pages
+
+    def external_save(*args, **kwargs):
+        if event == "after_compile":
+            report = compile_pages(*args, **kwargs)
+        if event == "delete":
+            deck.unlink()
+            del before[Path("deck.pptx")]
+        else:
+            if event == "save_as":
+                deck.write_bytes(original)
+            _change(deck, "size")
+            before[Path("deck.pptx")] = deck.read_bytes()
+        return report if event == "after_compile" else compile_pages(*args, **kwargs)
+
+    with patch.object(build, "compile_pages", side_effect=external_save):
+        with pytest.raises(DeckChangedError, match="during"):
+            build_deck(folder, deck, resource_root=tmp_path, replace_changes=event == "confirmed")
+    assert _snapshot(tmp_path) == before
+
+
+def test_a_save_immediately_after_publication_is_not_adopted(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.html", TABLE), ("02.html", CHART))
+    pages = tmp_path / "pages"
+    replace = os.replace
+
+    def external_save(src, dst):
+        replace(src, dst)
+        if Path(dst) == deck:
+            _change(deck, "workbook")
+
+    with patch.object(os, "replace", side_effect=external_save):
+        assert build_deck(pages, deck, resource_root=tmp_path).ok
+    before = _snapshot(tmp_path)
+    assert read_deck(deck)["changed"]
+    with pytest.raises(DeckChangedError):
+        build_deck(pages, deck, resource_root=tmp_path)
+    assert _snapshot(tmp_path) == before
+
+
+def test_a_locked_destination_keeps_the_previous_build(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    pages = tmp_path / "pages"
+    (pages / "01.svg").write_text(_page().replace("第三季度汇报", "New"), encoding="utf-8")
+    before = _snapshot(tmp_path)
+    replace = os.replace
+
+    def locked(src, dst):
+        if Path(dst) == deck:
+            raise PermissionError("open in PowerPoint")
+        replace(src, dst)
+
+    with patch.object(os, "replace", side_effect=locked):
+        with pytest.raises(PermissionError):
+            build_deck(pages, deck, resource_root=tmp_path)
+    assert _snapshot(tmp_path) == before
+    assert not list(tmp_path.glob(".pptx-build-*"))
 
 
 def test_a_changed_package_is_not_claimed_on_rename(tmp_path: Path) -> None:

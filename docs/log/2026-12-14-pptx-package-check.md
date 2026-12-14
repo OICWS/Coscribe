@@ -10,8 +10,9 @@ Excel workbook behind a chart (#1408).
   Repacking identical parts in another order or with another compression level is harmless.
   The slide hashes still identify direct edits. Both checks protect a renamed deck's binding.
 - A preview checks the current build and selected pages. The panel checks the output before
-  preparing an edit and again before publishing it. A normal agent rebuild checks before
-  compiling. The existing user-authorized replacement option remains available.
+  preparing an edit and again before publishing it. Agent builds prepare a private candidate
+  and record only its contents. A change to the destination during compilation stops the
+  replacement, even if the user agreed to replace a previous change.
 - Opening a deck with an older record retains its slide checks without rewriting the record.
   On the first write, unchanged local sources must reproduce the complete old package in a
   temporary directory. Otherwise the original stays in place. This includes templates and
