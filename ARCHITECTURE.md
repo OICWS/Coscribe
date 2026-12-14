@@ -236,6 +236,11 @@ call beyond them waits for the person), and a high or full one runs under the
 task's approval mode. The step editor edits workflows; a read-only canvas
 shows them; there is no general editable graph canvas.
 
+The [Office job design](docs/office-runtime.md) (0077) extends the PDF example to a
+versioned approval, one owner across attempts and a verified result per operation.
+A [validation plan](docs/office-runtime-validation.md) separates current behavior from
+acceptance tests for each migration. The existing graph still drives scheduled work.
+
 The person sets one switch per task instead of watching each step's level
 (decision 0030): fixed, self-healing, proactive or autonomous, a
 ceiling that saving enforces on the steps. A finished run has a report: what was
