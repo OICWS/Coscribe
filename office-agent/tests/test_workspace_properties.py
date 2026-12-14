@@ -100,23 +100,29 @@ def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> No
     except PermissionError:
         return
 
-    # Compare the scope check with file I/O only in an empty, disposable fixture.
-    assert _inside(resolved, tmp_path)
+    # The predicate under test cannot serve as the independent control.
+    # Restrict the OS check to a single disposable file, without creating or
+    # truncating anything through the spelling under test.
+    assert resolved == root / text
+    assert Path(os.path.abspath(resolved)).is_relative_to(tmp_path)
+    control = root / "a"
+    control.write_bytes(b"fixture")
     contained = _inside(resolved, root)
-    mode = "xb" if write else "rb"
-    if not write:
-        (root / "a").write_bytes(b"fixture")
+    in_temp = _inside(resolved, tmp_path)
+    mode = "r+b" if write else "rb"
     try:
         with resolved.open(mode) as stream:
+            assert os.path.samestat(os.fstat(stream.fileno()), control.stat())
+            assert stream.read() == b"fixture"
             if write:
-                stream.write(b"fixture")
-            else:
-                assert stream.read() == b"fixture"
+                stream.write(b"-updated")
+                stream.flush()
+                assert control.read_bytes() == b"fixture-updated"
     except OSError as exc:
         result = f"{mode}: {type(exc).__name__}, winerror={exc.winerror}"
     else:
-        result = f"{mode}: opened, fixture present={(root / 'a').is_file()}"
-    assert contained, result
+        result = f"{mode}: opened the fixture"
+    assert contained and in_temp, (result, os.path.realpath(resolved))
 
 
 @_SETTINGS
