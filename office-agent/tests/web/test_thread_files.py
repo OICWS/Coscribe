@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -247,6 +248,51 @@ def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
     # A later write by the conversation keeps the record up to date; anyone else's does not.
     call("Write", {"path": "mine.md"}, effect="mine.md")
     assert {Path(e["location"]).name for e in record.unchanged()} == {"mine.md"}
+
+
+def test_a_file_the_conversation_made_stays_its_own_under_a_new_name(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from langchain_core.messages import ToolMessage
+
+    from coscribe.conversation.chat_files import MadeFiles
+    from coscribe.runtime_lg.edit_guard import EditGuardMiddleware
+
+    record = MadeFiles(tmp_path / "state", "t1")
+    middleware = EditGuardMiddleware(
+        lambda p: tmp_path / p,
+        {"Write", "MoveFile", "CopyFile"},
+        set(),
+        record.wrote,
+        record.moved,
+    )
+
+    def call(name: str, args: dict[str, str]) -> None:
+        def handler(_: object) -> ToolMessage:
+            if name == "Write":
+                (tmp_path / args["path"]).write_text("new", encoding="utf-8")
+            elif name == "MoveFile":
+                (tmp_path / args["source"]).replace(tmp_path / args["destination"])
+            else:
+                shutil.copyfile(tmp_path / args["source"], tmp_path / args["destination"])
+            return ToolMessage(content="{}", tool_call_id="c")
+
+        request = SimpleNamespace(tool_call={"name": name, "args": args, "id": "c"})
+        middleware.wrap_tool_call(request, handler)
+
+    def names() -> set[str]:
+        return {Path(e["location"]).name for e in record.entries().values()}
+
+    call("Write", {"path": "draft.md"})
+    call("MoveFile", {"source": "draft.md", "destination": "final.md"})
+    assert names() == {"final.md"}
+    # A copy leaves the file the conversation made where it was.
+    call("CopyFile", {"source": "final.md", "destination": "copy.md"})
+    assert names() == {"final.md"}
+    # The person's file moved over the conversation's takes its name, not its record.
+    (tmp_path / "theirs.md").write_text("theirs", encoding="utf-8")
+    call("MoveFile", {"source": "theirs.md", "destination": "final.md"})
+    assert names() == set()
 
 
 async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offered(

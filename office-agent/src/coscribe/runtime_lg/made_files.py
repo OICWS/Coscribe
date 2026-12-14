@@ -8,14 +8,25 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .tool_deferral import unwrap_use_tool_call
 
 
+class Before(NamedTuple):
+    """A call's tool, the file its `path` names and that file's state then (None: absent), and
+    for a move, its source and destination."""
+
+    name: str
+    target: Path | None
+    was: tuple[int, int] | None
+    move: tuple[Path, Path] | None = None
+
+
 class MadeFiles:
     """`on_write(path, created)` after each successful write: `created` when nothing was at
-    `path` before the call. A script tells what it wrote and created in its result."""
+    `path` before the call. A script tells what it wrote and created in its result.
+    `on_move(source, destination)` after a call took the file at `source` to `destination`."""
 
     def __init__(
         self,
@@ -23,31 +34,47 @@ class MadeFiles:
         write_tools: Iterable[str],
         script_tools: Iterable[str],
         on_write: Callable[[Path, bool], None],
+        on_move: Callable[[Path, Path], None] | None = None,
     ) -> None:
         self._resolve = resolve
         self._writes = frozenset(write_tools)
         self._scripts = frozenset(script_tools)
         self._on_write = on_write
+        self._on_move = on_move
 
-    def before(self, request: Any) -> tuple[str, Path | None, tuple[int, int] | None]:
-        """The call's tool, the file its `path` names and that file's state now (None: absent)."""
+    def before(self, request: Any) -> Before:
         call = request.tool_call
         name, args = unwrap_use_tool_call(call["name"], call["args"])
+        if name not in self._writes:
+            return Before(name, None, None)
+        move = self._move(args)
         given = args.get("path")
-        if name not in self._writes or not isinstance(given, str):
-            return name, None, None
+        if not isinstance(given, str):
+            return Before(name, None, None, move)
         try:
             target = self._resolve(given)
         except (OSError, ValueError, PermissionError):
-            return name, None, None
-        return name, target, _state(target)
+            return Before(name, None, None)
+        return Before(name, target, _state(target))
 
-    def after(
-        self, before: tuple[str, Path | None, tuple[int, int] | None] | None, result: Any
-    ) -> None:
+    def _move(self, args: dict[str, Any]) -> tuple[Path, Path] | None:
+        source, destination = args.get("source"), args.get("destination")
+        if self._on_move is None or not isinstance(source, str) or not isinstance(destination, str):
+            return None
+        try:
+            return self._resolve(source), self._resolve(destination)
+        except (OSError, ValueError, PermissionError):
+            return None
+
+    def after(self, before: Before | None, result: Any) -> None:
         if before is None or getattr(result, "status", None) == "error":
             return
-        name, target, was = before
+        name, target, was, move = before
+        if move is not None and self._on_move is not None:
+            source, destination = move
+            # A copy leaves its source; only a call that took the file away moved it.
+            if source != destination and not source.exists() and destination.exists():
+                self._on_move(source, destination)
         # Some write tools only read the file `path` names (a conversion writes elsewhere): one
         # the call left as it was is not told.
         now = _state(target) if target is not None else None

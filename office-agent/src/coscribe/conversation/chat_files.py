@@ -61,6 +61,18 @@ class MadeFiles:
         if created or key in known:
             self._record(known, key, path, known.get(key, {}).get("origin", CREATED))
 
+    def moved(self, source: Path, destination: Path) -> None:
+        """After a move: the destination holds what the source held, the record's or not."""
+        known = self.entries()
+        entry = known.pop(file_key(str(source)), None)
+        replaced = known.pop(file_key(str(destination)), None)
+        if isinstance(entry, dict):
+            self._record(
+                known, file_key(str(destination)), destination, entry.get("origin", CREATED)
+            )
+        elif replaced is not None:
+            self._save(known)
+
     def uploaded(self, path: Path) -> None:
         known = self.entries()
         self._record(known, file_key(str(path)), path, UPLOADED)
@@ -76,6 +88,9 @@ class MadeFiles:
             "mtime_ns": info.st_mtime_ns,
             "size": info.st_size,
         }
+        self._save(known)
+
+    def _save(self, known: dict[str, Any]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(".tmp")
         tmp.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")

@@ -32,7 +32,8 @@ class EditGuardMiddleware(AgentMiddleware):
     """`resolve` turns a tool's `path` argument into the file it names (and raises for one outside
     the workspace); `write_tools` are the names of the tools that change a file; `script_tools`
     run the model's own code, which may change any file without naming it. `on_write`, when
-    given, hears each file a call wrote and whether the call created it (`made_files.py`)."""
+    given, hears each file a call wrote and whether the call created it, and `on_move` each file a
+    call moved (`made_files.py`)."""
 
     def __init__(
         self,
@@ -40,6 +41,7 @@ class EditGuardMiddleware(AgentMiddleware):
         write_tools: Iterable[str],
         script_tools: Iterable[str] = (),
         on_write: Callable[[Path, bool], None] | None = None,
+        on_move: Callable[[Path, Path], None] | None = None,
     ) -> None:
         super().__init__()
         self._resolve = resolve
@@ -47,7 +49,7 @@ class EditGuardMiddleware(AgentMiddleware):
         self._scripts = frozenset(script_tools)
         self._seen: dict[Path, str] = {}
         self._made = (
-            MadeFiles(resolve, self._writes, self._scripts, on_write)
+            MadeFiles(resolve, self._writes, self._scripts, on_write, on_move)
             if on_write is not None
             else None
         )

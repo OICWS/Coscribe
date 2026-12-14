@@ -463,9 +463,10 @@ def _edit_guard(
     resolve_file: Callable[[str], Path],
     tools: Sequence[Callable[..., Any] | BaseTool],
     on_write: Callable[[Path, bool], None] | None = None,
+    on_move: Callable[[Path, Path], None] | None = None,
 ) -> EditGuardMiddleware:
     writes, scripts = _writer_names(tools), _writer_names(tools, "EXEC")
-    return EditGuardMiddleware(resolve_file, writes, scripts, on_write)
+    return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move)
 
 
 def build_langgraph_agent(
@@ -486,6 +487,7 @@ def build_langgraph_agent(
     resolve_file: Callable[[str], Path] | None = None,
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
+    on_move: Callable[[Path, Path], None] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -588,7 +590,7 @@ def build_langgraph_agent(
     middleware: list[Any] = [_CatchToolErrorsMiddleware(after=repeat_note(tools))]
     middleware.append(CallOrderMiddleware())
     if resolve_file is not None:
-        middleware.append(_edit_guard(resolve_file, tools, on_write))
+        middleware.append(_edit_guard(resolve_file, tools, on_write, on_move))
     if redact is not None:
         middleware.insert(0, _RedactToolResultsMiddleware(redact))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the

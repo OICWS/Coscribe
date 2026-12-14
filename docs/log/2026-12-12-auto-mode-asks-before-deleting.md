@@ -14,7 +14,8 @@ Decision record: [0073](../decisions/0073-auto-mode-asks-the-person-before-it-ta
   create goes to the person's card with the reason, not to the reviewer
   (`conversation/static_gate.py` verdict `person`, `conversation/approvals.py`). A file it
   created, by this session or its `.made.json` record, and the name it moved one to, still go to
-  the reviewer.
+  the reviewer. A move of a file the record holds carries its entry to the new name
+  (`conversation/chat_files.py`, `runtime_lg/made_files.py`), so a later session still knows it.
 
 ## Not verified
 - On Windows, with a real Excel holding a workbook open; the tests use plain files.
