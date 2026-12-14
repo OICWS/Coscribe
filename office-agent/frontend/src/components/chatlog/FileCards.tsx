@@ -71,7 +71,9 @@ function FileCard({ path, view, calls, sent }: { path: string; view: (path: stri
         </span>
         <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
       </button>
-      {(officePreview || sent) && <button type="button" aria-label={`File options for ${name}`} aria-haspopup="menu"
+      {/* A Word or Excel file's actions are in the menu under its name in its panel, as a deck's
+          are; a sent file of another kind keeps them here. */}
+      {sent && !officePreview && <button type="button" aria-label={`File options for ${name}`} aria-haspopup="menu"
         aria-expanded={!!menu} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)]"
         onClick={(event) => setMenu(event.currentTarget.getBoundingClientRect())}>
         <MoreIcon className="h-4 w-4" />
