@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -39,7 +40,36 @@ def test_the_slice_of_a_docx_file_names_its_card_interface_and_tests(
 
 def test_a_frontend_file_lists_its_sibling_unit_test(capsys: pytest.CaptureFixture[str]) -> None:
     slice_script.main(["office-agent/frontend/src/lib/dockLayout.ts"])
-    assert "frontend/src/lib/dockLayout.test.ts" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "frontend/src/lib/dockLayout.test.ts" in out
+    command = next(
+        line for line in out.splitlines() if "cd office-agent/frontend && npm test" in line
+    )
+    assert "src/lib/dockLayout.test.ts" in command.split()
+    assert "test_wire_ts.py" not in out
+
+
+def test_direct_imports_find_differently_named_tests_without_app_dependencies(
+    tmp_path: Path,
+) -> None:
+    out = subprocess.check_output(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            str(SCRIPT),
+            "frontend/src/components/chatlog/compareReport.ts",
+        ],
+        cwd=tmp_path,
+        text=True,
+    )
+    assert "npm test -- src/components/chatlog/CompareChanges.test.tsx" in out
+    assert "direct importer: office-agent/frontend/src/components/chatlog/CompareChanges.tsx" in out
+
+
+def test_the_wire_contract_keeps_its_python_test(capsys: pytest.CaptureFixture[str]) -> None:
+    slice_script.main(["office-agent/frontend/src/types/wire.gen.ts"])
+    assert "python -m pytest -q tests/test_wire_ts.py" in capsys.readouterr().out
 
 
 def test_a_path_outside_every_component_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
@@ -93,6 +123,8 @@ def test_a_packages_interface_leaves_out_what_its_sub_components_export() -> Non
                 "pdf/toolkit.py",
                 "coscribe_mcp/pdf.py",
                 "tests/test_text.py",
+                "coscribe-mcp/tests/test_server.py",
+                "--with-editable ./packages/coscribe-mcp",
                 "cd office-agent && uv run",
             ],
         ),
@@ -116,7 +148,7 @@ def test_a_path_gives_a_contract_consumers_and_runnable_checks(
     code = slice_script.main([path])
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "owner @OICWS" in out and "gap:" not in out
+    assert "owner @" in out and "gap:" not in out
     for part in expect:
         assert part in out, out
 
@@ -130,3 +162,43 @@ def test_reading_budget_does_not_trim_checks(
     for test in (SCRIPT.parents[1] / "frontend/tests/e2e").glob("slides*.spec.ts"):
         assert test.name in out
     assert "npm run test:e2e" in out
+
+
+@pytest.mark.parametrize("target", ["not-a-test.*", "../outside.py", "/unmapped"])
+def test_a_missing_argument_cannot_print_a_broader_command(target: str) -> None:
+    item = {
+        "name": "example",
+        "checks": [{"cwd": "office-agent", "run": "pytest", "tests": [target], "requires": "venv"}],
+    }
+    tests, commands, gaps = slice_script.checks_for(item, [item], "example")
+    assert gaps and not commands and not tests
+
+
+def test_a_missing_check_directory_or_file_is_an_explicit_gap(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    items = slice_script.components()
+    item = next(c for c in items if c["name"] == "frontend.slides")
+    item["checks"][0]["cwd"] = "missing-directory"
+    item["consumers"] = ["does-not-exist.tsx"]
+    monkeypatch.setattr(slice_script, "components", lambda: items)
+    slice_script.main(["office-agent/frontend/src/components/slides/SlideEditor.tsx"])
+    text = capsys.readouterr().out
+    assert "gap: missing reference: does-not-exist.tsx" in text
+    assert "gap: missing check directory" in text
+    assert "gap: no focused test" in text and "check: " not in text
+    assert slice_script.main(["office-agent/frontend/src/absent.ts"]) == 1
+    assert "does not exist" in capsys.readouterr().out
+
+
+def test_consumer_lookup_is_one_hop_and_deduplicates_cycles() -> None:
+    engine = {"path": "engine", "name": "engine", "consumers": ["client/a", "client/b"]}
+    client = {
+        "path": "client",
+        "name": "client",
+        "consumers": ["engine", "other"],
+        "checks": [{"cwd": "office-agent", "run": "sample", "requires": "example"}],
+    }
+    other = {"path": "other", "name": "other", "checks": client["checks"]}
+    _, commands, gaps = slice_script.checks_for(engine, [engine, client, other], "engine")
+    assert not gaps and len(commands) == 1

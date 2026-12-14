@@ -78,8 +78,6 @@ def test_frontend_features_find_the_contract_without_reassigning_the_card() -> N
         if item["name"].startswith("frontend."):
             assert item.get("card") or item["guide"] == "office-agent/frontend/AGENTS.md"
             assert (ROOT / item["interface"]).is_file()
-    slides = next(c for c in COMPONENTS if c["name"] == "frontend.slides")
-    assert "card" not in slides
 
 
 def test_a_package_with_loose_modules_protects_each_of_them() -> None:

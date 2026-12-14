@@ -60,6 +60,8 @@ path = "AGENTS.md"
 covers = [
   "docs/decisions/",
   "components.toml",
+  "office-agent/scripts/gen_components.py",
+  "office-agent/scripts/slice.py",
   "office-agent/pyproject.toml",
   "office-agent/scripts/check.sh",
 ]

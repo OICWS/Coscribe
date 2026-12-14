@@ -11,6 +11,9 @@ Last reviewed: 2026-12-10.
 
 Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
 
+Track gaps in path discovery under #1378. Verify each new consumer or test mapping against
+a real change. Keep the full relevant suites when only a component guide is known.
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 

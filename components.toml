@@ -258,6 +258,13 @@ layer = "ui"
 owner = ["@OICWS"]
 card = "office-agent/frontend/AGENTS.md"
 
+[[component.checks]]
+path = "office-agent/frontend/src/types/wire.gen.ts"
+cwd = "office-agent"
+run = "python -m pytest -q"
+tests = ["tests/test_wire_ts.py"]
+requires = "Install the app's development dependencies."
+
 [[component]]
 name = "frontend.artifacts"
 path = "office-agent/frontend/src/components/artifacts"
