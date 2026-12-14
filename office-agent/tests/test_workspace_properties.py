@@ -108,6 +108,8 @@ def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> No
     assert normalized.is_relative_to(tmp_path), normalized
     assert resolved.is_relative_to(tmp_path)
     control = root / "a"
+    missing_in_root = _inside(resolved, root)
+    missing_in_temp = _inside(resolved, tmp_path)
     control.write_bytes(b"fixture")
     contained = _inside(resolved, root)
     in_temp = _inside(resolved, tmp_path)
@@ -124,9 +126,9 @@ def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> No
         result = f"{mode}: {type(exc).__name__}, winerror={exc.winerror}"
     else:
         result = f"{mode}: opened the fixture"
-    assert contained and in_temp, (
-        f"{result}, inside root={contained}, inside temp={in_temp}, "
-        f"realpath={os.path.realpath(resolved)}"
+    assert missing_in_root and missing_in_temp and contained and in_temp, (
+        f"{result}, missing (scope, temp)={missing_in_root, missing_in_temp}, "
+        f"existing (scope, temp)={contained, in_temp}"
     )
 
 
