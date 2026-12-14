@@ -8,19 +8,21 @@ prefix, and a symlink pointing out.
 What a piece means depends on the platform, and the property holds on both:
 on Linux a backslash and `C:` are ordinary file-name characters, so those
 paths resolve inside the root; on Windows they are separators and a drive, so
-they are refused or land where they say. Only the Linux behaviour has been run
-here; the nightly Windows job runs the other.
+they are refused or land where they say. Both platforms run these tests in CI.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from coscribe.tools import _workspace
 from coscribe.tools._workspace import WorkspaceScope
 
 # `tmp_path` is only read by the examples: `resolve` creates nothing.
@@ -89,47 +91,45 @@ def _paths(draw: st.DrawFn, layout: _Layout) -> str:
     return out
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows path handling")
-@pytest.mark.parametrize("write", [False, True])
-def test_reported_windows_path_stays_in_scope(tmp_path: Path, write: bool) -> None:
-    root = tmp_path / "fixtures" / "data" / "ws"
-    scope = WorkspaceScope(root)
-    text = "./.../.../a"
-    try:
-        resolved = scope.resolve(text, write=write)
-    except PermissionError:
-        return
+@pytest.mark.parametrize("part", ["...", "....", " ..", ".. ", ". .", "   "])
+def test_windows_components_are_checked_before_resolution(
+    layout: _Layout, monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    # Exercise the name check on every runner without changing pathlib's OS or process state.
+    monkeypatch.setattr(_workspace, "os", SimpleNamespace(name="nt"))
 
-    # The predicate under test cannot serve as the independent control.
-    # Restrict the OS check to a single disposable file, without creating or
-    # truncating anything through the spelling under test.
-    assert resolved == root / "..." / "a"
-    normalized = Path(os.path.abspath(resolved))
-    assert normalized.is_relative_to(tmp_path), normalized
-    assert resolved.is_relative_to(tmp_path)
-    control = root / "a"
-    missing_in_root = _inside(resolved, root)
-    missing_in_temp = _inside(resolved, tmp_path)
-    control.write_bytes(b"fixture")
-    contained = _inside(resolved, root)
-    in_temp = _inside(resolved, tmp_path)
-    mode = "r+b" if write else "rb"
-    try:
-        with resolved.open(mode) as stream:
-            assert os.path.samestat(os.fstat(stream.fileno()), control.stat())
-            assert stream.read() == b"fixture"
-            if write:
-                stream.write(b"-updated")
-                stream.flush()
-                assert control.read_bytes() == b"fixture-updated"
-    except OSError as exc:
-        result = f"{mode}: {type(exc).__name__}, winerror={exc.winerror}"
+    with patch.object(Path, "resolve", return_value=layout.root / "a") as lookup:
+        with pytest.raises(PermissionError, match="dots and spaces"):
+            layout.scope.resolve(f"notes/{part}/a")
+    lookup.assert_not_called()
+
+
+@pytest.mark.parametrize("name", [".", "..", ".hidden", "...notes", "a b", "a..b"])
+def test_normal_names_keep_their_meaning(layout: _Layout, name: str) -> None:
+    assert layout.scope.resolve(f"notes/{name}/a") == (layout.root / "notes" / name / "a").resolve()
+
+
+@pytest.mark.parametrize("access", ["read", "write", "delete"])
+def test_reported_windows_path_stays_in_scope(layout: _Layout, access: str) -> None:
+    text = "./.../.../a"
+    flags = {"write": access == "write", "delete": access == "delete"}
+    if os.name == "nt":
+        with pytest.raises(PermissionError, match="dots and spaces"):
+            layout.scope.resolve(text, **flags)
     else:
-        result = f"{mode}: opened the fixture"
-    assert missing_in_root and missing_in_temp and contained and in_temp, (
-        f"{result}, missing (scope, temp)={missing_in_root, missing_in_temp}, "
-        f"existing (scope, temp)={contained, in_temp}"
-    )
+        assert layout.scope.resolve(text, **flags) == layout.root.resolve() / text
+
+
+def test_ambiguous_names_in_allowed_folders_are_refused(
+    layout: _Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_workspace, "os", SimpleNamespace(name="nt"))
+    with pytest.raises(PermissionError, match="dots and spaces"):
+        layout.scope.resolve(str(layout.writable / ".. " / "a"), write=True)
+    with pytest.raises(PermissionError, match="dots and spaces"):
+        WorkspaceScope(layout.root, extra_readable=[layout.readable / " . "])
+    with pytest.raises(PermissionError, match="dots and spaces"):
+        WorkspaceScope(layout.root / "...")
 
 
 @_SETTINGS

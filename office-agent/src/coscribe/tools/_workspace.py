@@ -28,6 +28,23 @@ _OFFICE_LOCK_REFUSAL = (
 )
 
 
+def _check_path_parts(path: Path) -> None:
+    # A Windows component made of dots and spaces need not identify the same
+    # directory after normalization. pathlib drops "." and keeps ".." for resolve().
+    if os.name == "nt" and any(part != ".." and not part.strip(" .") for part in path.parts):
+        raise PermissionError(
+            "Choose a Windows file or folder name containing more than dots and spaces."
+        )
+
+
+def _scope_folder(value: str | Path) -> Path:
+    folder = Path(value).expanduser()
+    _check_path_parts(folder)
+    resolved = folder.resolve()
+    _check_path_parts(resolved)
+    return resolved
+
+
 def _is_office_lock_file(path: str) -> bool:
     # Read from the name as given: `Path("~$a.xlsx").expanduser()` reads `~$a` as a user's home.
     # A trailing separator or `.` still names the same file.
@@ -70,16 +87,12 @@ class WorkspaceScope:
         extra_deletable: Sequence[str | Path] = (),
         protected: Sequence[str | Path] = (),
     ) -> None:
-        self.root = Path(root).expanduser().resolve()
-        self._protected = [Path(p).expanduser().resolve() for p in protected]
+        self.root = _scope_folder(root)
+        self._protected = [_scope_folder(p) for p in protected]
         self.root.mkdir(parents=True, exist_ok=True)
-        self._extra_deletable = [Path(p).expanduser().resolve() for p in extra_deletable]
-        self._extra_writable = [
-            Path(p).expanduser().resolve() for p in extra_writable
-        ] + self._extra_deletable
-        self._extra_readable = [
-            Path(p).expanduser().resolve() for p in extra_readable
-        ] + self._extra_writable
+        self._extra_deletable = [_scope_folder(p) for p in extra_deletable]
+        self._extra_writable = [_scope_folder(p) for p in extra_writable] + self._extra_deletable
+        self._extra_readable = [_scope_folder(p) for p in extra_readable] + self._extra_writable
 
     @property
     def extra_readable(self) -> list[Path]:
@@ -92,15 +105,18 @@ class WorkspaceScope:
     def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
+        candidate = Path(path)
+        _check_path_parts(candidate)
         # Replacing an existing lock file takes it away as surely as deleting it.
         if _is_office_lock_file(path) and (
             delete or write and (self.root / path.replace("\\", "/")).exists()
         ):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
-        candidate = Path(path).expanduser()
+        candidate = candidate.expanduser()
         resolved = (
             candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
         )
+        _check_path_parts(resolved)
         if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
         write = write or delete
