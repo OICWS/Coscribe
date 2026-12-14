@@ -17,6 +17,9 @@ settles what may happen next.
 - Python wheels for the PDF engine and standalone MCP adapter passed independent SDK
   checks over stdio and loopback HTTP without the app or LangGraph. Seven pairs of
   read-only fixtures agreed between the graph and an isolated three-step test loop.
+- On Linux two Python processes reduced queue delay for the 32-page PDF compared with
+  two threads. A Rust supervisor saved 6.4 MiB over a Python supervisor. Its queue delay
+  was lower in half the pairs. Neither measure met the threshold for changing language.
 
 ## Not verified
 
@@ -27,4 +30,4 @@ settles what may happen next.
 
 - Make the single PDF pause and answer durable before broadening recovery. Compare
   checkpoint readers, a fixed graph-free job and host choices in that order. See
-  [the plan](../plan.md), #1196, #1381 and #1384.
+  [the plan](../plan.md), #1381 and #1384.

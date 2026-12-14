@@ -167,6 +167,7 @@ original plan cannot be reconstructed, block that effect and offer explicit reco
   waits and failure branches. Retry, skip and generated recovery steps must first account
   for earlier effects. Limit retries by attempt and deadline. Stop when the same difficulty
   recurs without new evidence. A failed check is never permission to expand scope.
+  Track repeated failures in Code and sub-agent work under #1196.
 - Each call, lane and delegated worker carries its own inputs, file observations, parent
   generation, scope, deadline and usage. Apply applicable caller limits and the called
   task's own grants together. A child cannot widen them. A read or edit by the child

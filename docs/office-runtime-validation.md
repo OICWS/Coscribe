@@ -8,7 +8,7 @@ Use explicit barriers instead of delays to decide which action wins. Record the 
 attempt, pause, ordered events, receipt phase, response and independently observed bytes.
 An HTTP success or a worker's exit status alone is insufficient.
 
-## First slice for #1196 and #1384
+## First slice for #1384
 
 Keep the existing single approval followed by one literal PDF insertion. Extend the
 [scheduled route tests](../office-agent/tests/web/test_scheduled_pdf.py) and [tool tests](../office-agent/tests/test_approved_pdf.py).
@@ -115,6 +115,25 @@ minimal relay. Both separate processes survived all 24 worker exits. The Rust re
 used about 6 MiB less warm proportional memory than the Python relay, with lower p95
 queue time in 11 of 24 paired trials. This leaves scheduling, packaged memory and
 Windows recovery open. No production host follows from that comparison.
+
+A second Linux experiment compared two Python threads with two Python worker
+processes supervised in Python or Rust. The PDF engine serializes calls within
+each process. A common driver owned the SQLite checks. Eighteen blocks rotated all
+six orders. Each trial timed six bursts of eight reads per size after warm-up.
+All 5,184 reports matched. In all 54 trials the queue rejected a ninth submission
+when full, cancellation and revocation prevented delivery, and retry after worker
+exit verified the result. Only the two process supervisors stayed alive.
+
+For 32 pages the Python process pair cut dispatch-to-start p95 against threads
+in 18 of 18 blocks, with a median paired reduction of 36% at about 20 MiB more
+sampled group memory. Switching just the supervisor to Rust saved 6.4 MiB but
+improved that p95 in only 9 of 18 blocks. The median paired saving was 0.67 ms
+(95% bootstrap interval from −6.31 to 8.23 ms). The pilot required at least 10%
+and 5 ms less queue delay or 10% and 16 MiB less sampled memory, with 14 wins
+and an interval excluding zero. Rust met neither threshold. Test isolation first.
+These synthetic reads did not exercise publication or the packaged Windows owner.
+
+### Packaged Windows tests
 
 1. **Correctness first.** On clean packaged Windows installations repeat both PDF targets,
    file held open in Office, stale attempts, worker termination, process suspension, loss
