@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import inspect
 import os
@@ -88,13 +89,18 @@ def _checked(
     return checked
 
 
+def _label(digest: bytes) -> str:
+    # Keep both SHA-256 values in a short filename under the Windows scratch path.
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
 class ScriptOutputs:
     """An observation can advance only to bytes reported by a writer in this invocation."""
 
     def __init__(self, revisions: Revisions | None) -> None:
         self.revisions = observations(revisions) if revisions is not None else {}
         self.watched = {
-            hashlib.sha256(os.path.normcase(str(p)).encode()).hexdigest(): (p, digest)
+            _label(hashlib.sha256(os.path.normcase(str(p)).encode()).digest()): (p, digest)
             for p, digest in self.revisions.copy().items()
             if p.suffix.lower() in OFFICE_SUFFIXES
         }
@@ -123,7 +129,7 @@ class ScriptOutputs:
                         or scope.resolve(str(path), write=True) != path
                     ):
                         continue
-                    if path.is_file() and (current := _digest(path)).hex() == output:
+                    if path.is_file() and _label(current := _digest(path)) == output:
                         self.revisions[path] = current
                 except (OSError, ValueError, RuntimeError):
                     # An unconfirmed output leaves the last observation intact.

@@ -109,7 +109,23 @@ def test_run_python_refreshes_only_its_own_workbook_revision(tmp_path: Path) -> 
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js is unavailable")
-def test_run_node_refreshes_the_deck_after_a_specialized_read(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "restriction",
+    [
+        "",
+        "fs.realpathSync.native = () => { throw new Error('attributes unavailable') }",
+        # The Windows runner uses about 160 characters for the invocation directory.
+        """const open = fs.openSync
+        fs.openSync = (name, ...args) => {
+            if (require('path').basename(name).length >= 99) throw new Error('long name')
+            return open(name, ...args)
+        }""",
+    ],
+    ids=["ordinary", "no-native-lookup", "long-scratch-path"],
+)
+def test_run_node_refreshes_the_deck_after_a_specialized_read(
+    tmp_path: Path, restriction: str
+) -> None:
     root = tmp_path / "workspace"
     tools = _conversation(root, "a")
     deck = Presentation()
@@ -119,7 +135,8 @@ def test_run_node_refreshes_the_deck_after_a_specialized_read(tmp_path: Path) ->
     slide.shapes.title.text = "Updated"
     deck.save(root / "updated.pptx")
     result = tools["RunNode"](
-        "require('fs').copyFileSync('updated.pptx', 'report.pptx')", "Replace the report"
+        f"const fs = require('fs')\n{restriction}\nfs.copyFileSync('updated.pptx', 'report.pptx')",
+        "Replace the report",
     )
     assert result["exit_code"] == 0, result
     assert result["files_written"] == ["report.pptx"]

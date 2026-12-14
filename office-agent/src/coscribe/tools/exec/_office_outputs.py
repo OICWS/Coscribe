@@ -7,7 +7,10 @@ ownership for cleanup. Only the matching digest of a previously observed file is
 # openpyxl and python-pptx finish their ZIP on close. A duplicate handle stays on that
 # archive even if a different writer has already replaced the directory entry.
 PYTHON = r"""
-import hashlib, os, zipfile
+import base64, hashlib, os, zipfile
+
+def label(digest):
+    return base64.urlsafe_b64encode(digest.digest()).rstrip(b'=').decode('ascii')
 
 close = zipfile.ZipFile.close
 def observed_close(archive):
@@ -24,12 +27,12 @@ def observed_close(archive):
         result = close(archive)
         try:
             path = os.path.normcase(os.path.realpath(name))
-            key = hashlib.sha256(path.encode()).hexdigest()
+            key = label(hashlib.sha256(path.encode()))
             digest = hashlib.sha256()
             handle.seek(0)
             for block in iter(lambda: handle.read(65536), b''):
                 digest.update(block)
-            marker = os.path.join(os.path.dirname(__file__), key + '.' + digest.hexdigest())
+            marker = os.path.join(os.path.dirname(__file__), key + '.' + label(digest))
             open(marker, 'xb').close()
         except (OSError, ValueError):
             pass
@@ -39,14 +42,16 @@ zipfile.ZipFile.close = observed_close
 """
 
 # A destination read after copyFileSync could belong to a different writer.
+# The container can write a file without being able to inspect the final path.
+# Resolve the spelling here. The host checks the actual binding before adoption.
 NODE = r"""
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
-const sha = data => crypto.createHash('sha256').update(data).digest('hex')
+const sha = data => crypto.createHash('sha256').update(data).digest('base64url')
 const office = target => typeof target === 'string' && /\.(xlsx|pptx)$/i.test(target)
 function mark(target, digest) {
     if (!digest) return
     try {
-        const name = fs.realpathSync.native(target)
+        const name = path.resolve(target)
         const key = sha(process.platform === 'win32' ? name.toLowerCase() : name)
         fs.closeSync(fs.openSync(path.join(__dirname, key + '.' + digest), 'wx'))
     } catch {}
@@ -62,7 +67,7 @@ fs.copyFileSync = function(source, target, ...options) {
                 try {
                     let count
                     while ((count = fs.readSync(fd, block))) hash.update(block.subarray(0, count))
-                    digest = hash.digest('hex')
+                    digest = hash.digest('base64url')
                 } finally { fs.closeSync(fd) }
             }
         } catch {}
