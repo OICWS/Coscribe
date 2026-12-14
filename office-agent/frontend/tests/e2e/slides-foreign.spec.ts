@@ -162,6 +162,40 @@ test("native operations are bound to the original revision and stale edits surfa
   for (const value of ["base-revision", "701", "picture", "paste.png"]) expect(image).toContain(value);
 });
 
+test("discard waits for the deck to reload before accepting another draft", async ({ page }) => {
+  await openNativeDeck(page);
+  const choose = page.getByLabel("Choose a PowerPoint object");
+  const text = page.getByLabel("Object text");
+  await choose.selectOption("91");
+  await text.fill("First draft");
+  await text.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Presentation changed." })).toBeVisible();
+
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => { resume = resolve; });
+  const deck = /\/slides\?path=/;
+  await page.route(deck, async (route) => {
+    await hold;
+    await route.fallback();
+  });
+  const requested = page.waitForRequest(deck);
+  await page.getByRole("button", { name: "Discard and refresh" }).click();
+  await requested;
+  try {
+    await expect(choose).toBeDisabled();
+    await expect(text).toHaveCount(0);
+    await page.getByRole("button", { name: "Slide 2", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Slide 1", exact: true })).toHaveAttribute("aria-current", "true");
+  } finally {
+    resume();
+  }
+  // Even a refresh that returns the same file version must unlock the controls.
+  await expect(choose).toBeEnabled();
+  await choose.selectOption("91");
+  await text.fill("Second draft");
+  await expect(text).toHaveValue("Second draft");
+});
+
 test("native text, fill, image, delete and undo survive a real Office render", async ({ page }) => {
   test.skip(!process.env.COSCRIBE_E2E_NATIVE, "Requires a server with a working Office converter");
   test.setTimeout(100_000);

@@ -15,12 +15,16 @@ line break, the card shows the full text for copying and leaves editing it to
 PowerPoint. Pasting multiple lines into a single-line object keeps the draft
 and asks for the breaks to be removed. An unapplied draft also keeps the
 current slide open on thumbnail, keyboard and Canvas navigation, including
-after a rejected save. Apply the text or close the form to leave.
+after a rejected save. Apply the text or close the form to leave. After a
+discard, the card waits for the next read before accepting a new edit. That
+read can return the same file version.
 
 ## Verification
 
-The Slides browser tests cover read-only fallback, line breaks, navigation
-and a rejected stale edit.
+The Slides browser tests cover read-only fallback, line breaks, navigation,
+a rejected stale edit and a delayed refresh. In a separate run, changing the
+second slide on disk caused a real conflict. The card kept the first draft
+until it was discarded and refused another edit until the new file arrived.
 Set COSCRIBE_E2E_NATIVE=1 with a working Office converter to check the real file
 after double-clicking a shape, changing text and fill, inserting a picture,
 deleting a shape and stepping back and forward. Each reopen checks an

@@ -65,7 +65,7 @@ export function SlidesPanel({
 }) {
   const [nativeBar, setNativeBar] = useState<HTMLDivElement | null>(null);
   const edits = useEdits(threadId, path);
-  const { deck, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.count}`);
+  const { deck, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.count}`);
   const comments = useSlideComments(threadId, path, refreshKey);
   const design = useDesignSystem(threadId, path);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -116,7 +116,7 @@ export function SlidesPanel({
               onOpen={ui.openSlide}
               overlay={
                 slide && (
-                  <SlideLayers at={{ threadId, path, ui, zoom: shownZoom, slide, nativeBar, native: deck?.native }} edits={edits} refreshKey={refreshKey} readOnly={locked}>
+                  <SlideLayers at={{ threadId, path, ui, zoom: shownZoom, slide, nativeBar, native: deck?.native, refreshing }} edits={edits} refreshKey={refreshKey} readOnly={locked}>
                     <SlideComments
                       threadId={threadId}
                       path={path}
@@ -181,7 +181,7 @@ function SlideLayers({
   readOnly,
   children,
 }: {
-  at: { threadId: string; path: string; ui: ReturnType<typeof useSlidesUi>; zoom: number; slide: SlideInfo; nativeBar: HTMLDivElement | null; native: SlideDeck["native"] };
+  at: { threadId: string; path: string; ui: ReturnType<typeof useSlidesUi>; zoom: number; slide: SlideInfo; nativeBar: HTMLDivElement | null; native: SlideDeck["native"]; refreshing: boolean };
   edits: ReturnType<typeof useEdits>;
   refreshKey: string;
   readOnly: boolean;
@@ -196,6 +196,7 @@ function SlideLayers({
           path={at.path}
           toolbar={at.nativeBar}
           deck={at.native}
+          refreshing={at.refreshing}
           slide={at.slide}
           index={at.ui.index}
           blockNavigation={at.ui.blockNativeNavigation}

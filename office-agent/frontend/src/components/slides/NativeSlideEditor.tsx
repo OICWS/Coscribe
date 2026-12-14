@@ -11,6 +11,7 @@ interface Props {
   threadId: string;
   path: string;
   deck: NativeDeck;
+  refreshing: boolean;
   slide: SlideInfo;
   index: number;
   blockNavigation: React.Ref<() => boolean>;
@@ -18,11 +19,12 @@ interface Props {
 }
 
 /** Preserve the Office drawing. Hit areas follow object-contain, including on 4:3 slides. */
-export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index, blockNavigation, refresh }: Props) {
+export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, slide, index, blockNavigation, refresh }: Props) {
   const page = deck.slides[index];
   const [selected, setSelected] = useState<number | null>(null);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
+  const busy = saving || refreshing;
   const card = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -36,21 +38,21 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
     return true;
   };
   // Switching the slide or the view unmounts this form, including a draft left by a rejected save.
-  useImperativeHandle(blockNavigation, () => () => saving || hasDraft());
+  useImperativeHandle(blockNavigation, () => () => busy || hasDraft());
   if (!page) return null;
   const select = (id: number | null) => {
-    if (!hasDraft()) setSelected(id);
+    if (!busy && !hasDraft()) setSelected(id);
   };
   const save = async (change: NativeAction) => {
-    if (saving || (change.action !== "text" && hasDraft())) return;
+    if (busy || (change.action !== "text" && hasDraft())) return;
     setSaving(true);
     setFailure("");
     try {
-      const result = await editNative(threadId, path, deck.version, page.id, change);
-      if (result.version === deck.version) setSaving(false);
+      await editNative(threadId, path, deck.version, page.id, change);
       refresh();
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Could not save the presentation.");
+    } finally {
       setSaving(false);
     }
   };
@@ -65,7 +67,7 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
       aria-label="PowerPoint objects"
       className="absolute inset-0 outline-none"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing && !saving && !hasDraft()) {
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && !busy && !hasDraft()) {
           setSelected(null);
           setFailure("");
         }
@@ -86,7 +88,7 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
           <button
             type="button"
             key={at}
-            disabled={saving}
+            disabled={busy}
             aria-label={`Select ${label}`}
             aria-pressed={selected === Number(id)}
             className="absolute hover:ring-1 hover:ring-[var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[var(--accent)]"
@@ -96,18 +98,18 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, slide, index,
           />
         ))}
       </div>
-      {toolbar && createPortal(<NativeControls {...{ page, deck, picker, insert, select, save, selected, saving }} />, toolbar)}
+      {toolbar && createPortal(<NativeControls {...{ page, deck, picker, insert, select, save, selected, saving, refreshing }} />, toolbar)}
       {selected !== null && (
         <div className={`absolute left-2 ${top < 0.5 ? "bottom-2" : "top-2"} z-10 max-w-[calc(100%-1rem)] ${bar}`}>
-          <ObjectForm key={selected} {...{ object, saving, save, field }} />
-          <button className={control} disabled={saving} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
+          <ObjectForm key={selected} {...{ object, busy, save, field }} />
+          <button className={control} disabled={busy} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
         </div>
       )}
       {failure && (
         <div role="alert" className={`absolute left-2 top-1/2 z-20 max-w-[calc(100%-1rem)] -translate-y-1/2 ${bar}`}>
           {failure}
           <button className={control} onClick={() => setFailure("")}>Dismiss</button>
-          <button className={control} onClick={() => { setSelected(null); setFailure(""); refresh(); }}>Discard and refresh</button>
+          <button className={control} disabled={busy} onClick={() => { setSelected(null); setFailure(""); refresh(); }}>Discard and refresh</button>
         </div>
       )}
     </div>
@@ -142,12 +144,12 @@ function handleHistory(e: React.KeyboardEvent, deck: NativeDeck, save: Save) {
   }
 }
 
-function NativeControls({ page, deck, picker, insert, select, save, selected, saving }: {
+function NativeControls({ page, deck, picker, insert, select, save, selected, saving, refreshing }: {
   page: Page; deck: NativeDeck; picker: React.RefObject<HTMLInputElement | null>; insert: (file: File) => void;
-  select: (id: number | null) => void; save: Save; selected: number | null; saving: boolean;
+  select: (id: number | null) => void; save: Save; selected: number | null; saving: boolean; refreshing: boolean;
 }) {
   return (
-    <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-center gap-1 border-b border-[var(--border)] px-3 py-1.5 text-xs">
+    <fieldset disabled={saving || refreshing} className="flex min-w-0 flex-wrap items-center gap-1 border-b border-[var(--border)] px-3 py-1.5 text-xs">
       <select className={`${control} max-w-44`} aria-label="Choose a PowerPoint object" value={selected ?? ""} onChange={(e) => select(e.target.value ? Number(e.target.value) : null)}>
         <option value="">Edit object</option>
         {page.objects.map((item, i) => <option key={i} value={item.id}>{item.name || `Object ${item.id}`}</option>)}
@@ -160,13 +162,13 @@ function NativeControls({ page, deck, picker, insert, select, save, selected, sa
       <button className={control} onClick={() => picker.current?.click()}>Insert picture</button>
       <button className={control} disabled={!deck.undo} onClick={() => void save({ action: "undo" })}>Undo</button>
       <button className={control} disabled={!deck.redo} onClick={() => void save({ action: "redo" })}>Redo</button>
-      {saving && <span role="status">Saving…</span>}
+      {(saving || refreshing) && <span role="status">{saving ? "Saving…" : "Refreshing…"}</span>}
     </fieldset>
   );
 }
 
-function ObjectForm({ object, save, saving, field }: {
-  object?: Page["objects"][number]; save: Save; saving: boolean; field: React.RefObject<HTMLTextAreaElement | null>;
+function ObjectForm({ object, save, busy, field }: {
+  object?: Page["objects"][number]; save: Save; busy: boolean; field: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [confirm, setConfirm] = useState(false);
   if (!object?.actions.length) return <span>This object can only be edited in PowerPoint.</span>;
@@ -174,7 +176,7 @@ function ObjectForm({ object, save, saving, field }: {
   // The native API accepts one line. Even a single OOXML run can contain a literal line break.
   const multiline = /[\r\n]/.test(object.text ?? "");
   return (
-    <fieldset disabled={saving} className="flex min-w-0 flex-wrap items-center gap-1">
+    <fieldset disabled={busy} className="flex min-w-0 flex-wrap items-center gap-1">
       <span className="max-w-36 truncate px-2">{object.name}</span>
       {object.actions.includes("text") && (
         <form className="flex min-w-0 gap-1" onSubmit={(e) => {
