@@ -26,6 +26,9 @@ a deck.
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
+- Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
+  local pictures consumed by the build. Check retained inputs on edit and the target on undo.
+  See `engine/picture_inputs.py` and `tests/test_deck_picture_revisions.py` (#1406).
 - Office files are compiled from whole-page sources
   (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`); every design
   decision is numbered in `office-agent/PPTX_DESIGN.md`, read it before changing a tool.
