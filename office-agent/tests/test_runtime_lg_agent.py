@@ -15,6 +15,7 @@ importorskip rather than failing collection when it isn't present.
 
 from __future__ import annotations
 
+import errno
 import warnings
 from typing import Any
 
@@ -32,7 +33,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import SecretStr
 
-from coscribe.runtime_lg.agent import build_langgraph_agent
+from coscribe.runtime_lg.agent import _locked_file_message, build_langgraph_agent
 
 
 class _FakeModel(BaseChatModel):
@@ -683,3 +684,13 @@ def test_a_reaction_that_fails_or_leaves_plan_tasks_open_goes_back_to_the_model(
     )
     assert model.i == 3
     assert result["messages"][-1].content == "Finishing the last task."
+
+
+def test_a_locked_file_ends_the_turn_with_a_plain_ask() -> None:
+    error = PermissionError(errno.EACCES, "Permission denied", "/work/transactions.xlsx")
+
+    message = _locked_file_message(error)
+
+    assert message is not None
+    assert "End your turn here: tell the user in plain words to close transactions.xlsx" in message
+    assert "Don't retry it, wait on a timer, name a program's process" in message

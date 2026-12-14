@@ -79,10 +79,14 @@ def _locked_file_message(exc: Exception) -> str | None:
     if not locked or not target:
         return None
     name = Path(str(target)).name
+    # Only the person can close the other program, so anything the model tries instead (timers,
+    # processes, attributes, the lock file) either loops or damages their file.
     return (
         f"{name} can't be changed right now: it is probably open in another program "
-        "(Excel, Word, a PDF viewer) or read-only. Ask the user to close it, then try "
-        "again -- don't save a copy under another name unless they say so. "
+        "(Excel, Word, a PDF viewer) or read-only. End your turn here: tell the user in plain "
+        f"words to close {name} and to tell you when to continue. Don't retry it, wait on a "
+        "timer, name a program's process, change the file's attributes or touch its ~$ lock "
+        "file, and don't save a copy under another name unless they say so. "
         f"({exc})"
     )
 
