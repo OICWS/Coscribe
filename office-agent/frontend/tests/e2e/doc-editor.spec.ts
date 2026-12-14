@@ -158,7 +158,7 @@ async function exportedPages(page: Page, prefix: string, file: string, shownText
     Object.assign(window, { coscribeDesktop: { printToPdf: async () => new Uint8Array(await print()) } });
   });
   try {
-    await page.locator('button[aria-haspopup="menu"]', { hasText: `${name}.md` }).click();
+    await page.locator(`button[aria-haspopup="menu"][title$="${name}.md"]`).click();
     const saved = page.waitForEvent("download");
     await page.getByRole("menuitem", { name: /^Export as PDF/ }).click();
     const pdf = await readFile(await (await saved).path());

@@ -5,7 +5,7 @@ import type { CommentLink } from "../lib/slideComments";
 import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
 import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
-import { baseName } from "../lib/fileMentions";
+import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu, PanelTitleButton } from "./artifacts";
 import { DesignPanel } from "./DesignPanel";
 import { useDockPanel } from "./dock";
@@ -51,7 +51,7 @@ export function ViewerPanel({
   // program, show it in its folder) is in the menu under its name, as in the Slides panel.
   const header = isDocx(path) || isXlsx(path) ? <>
     <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3" {...headerProps}>
-      <PanelTitleButton title={baseName(path)} path={path} onMenu={setMenu} />
+      <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
       <div className="flex-1" />
       {controls}
     </div>

@@ -52,6 +52,9 @@ export function touchedFiles(calls: Iterable<Call>): string[] {
 
 export const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
+/** A file's name as the title of the panel it is open in: the panel already shows its kind. */
+export const fileTitle = (path: string) => baseName(path).replace(/\.[^.]+$/, "") || baseName(path);
+
 /** The canvas an artboard's page belongs to, by the folder it sits in (a page in `<name>.design` is a
  * board of `<name>.design.json`), or null for a page of its own. */
 export function canvasOfPage(path: string): string | null {
