@@ -50,7 +50,11 @@ coscribe's own code that walks an SVG page and packages the slides lives in
 7. `svg_to_pptx/native_objects/table.py`'s `_build_native_table` falls back to the page's
    inherited `font-family` when the table's own text gives no face: a table marker holds its
    cells as JSON, so there is no text to read, and the table fell to the theme's Calibri: 1 line.
-8. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
+8. The DrawingML context shares local picture references and input digests with child
+   contexts. The image, cropped picture and text fill conversions in `elements.py`
+   observe the original bytes before optimization. The deck engine checks them on
+   panel edits and undo (#1406). This adds no new image resolution path.
+9. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
 
 The upstream project checks its own attribution (SKILL.md metadata, LICENSE, SPONSORS) at its
 script entry points; none of those entry points is in this copy. The MIT licence below is kept

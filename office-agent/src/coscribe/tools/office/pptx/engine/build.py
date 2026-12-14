@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import pages_folder, read_manifest, write_manifest
@@ -24,6 +25,7 @@ from .checker import check_deck, source_text
 from .compiler import PageReport, compile_pages
 from .design_check import PICTURE, library_system, off_system, unplaced_logo
 from .history import record_state
+from .picture_inputs import check_pictures, picture_inputs
 from .picture_sizes import smaller_than_picture
 from .section_format import UnsafeRebuild
 from .sections import check_sections, compile_sections
@@ -135,6 +137,39 @@ def convert_slide(page: Path) -> tuple[Path, list[str]]:
     return target, kept
 
 
+def _check_panel_inputs(
+    folder: Path,
+    previous: dict[str, Any],
+    pictures: dict[str, str],
+    *,
+    restoring: bool,
+) -> None:
+    if pictures and "pictures" not in previous and not restoring:
+        if _can_add_first_picture(folder, previous):
+            return
+    check_pictures(previous, pictures, restoring=restoring)
+
+
+def _can_add_first_picture(folder: Path, previous: dict[str, Any]) -> bool:
+    # Old builds have no input digests. A first paste is still safe if the
+    # original pages are intact and none had a picture to substitute.
+    pages = page_files(folder, (".svg", ".html"))
+    entries = previous["pages"]
+    if [p.name for p in pages] != [entry["page"] for entry in entries]:
+        return False
+    for page, entry in zip(pages, entries, strict=True):
+        text = page.read_text(encoding="utf-8")
+        if _source_hash(text) != entry["source"]:
+            return False
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            return False
+        if any(node.tag.rsplit("}", 1)[-1] in ("img", "image") for node in root.iter()):
+            return False
+    return True
+
+
 def build_deck(
     pages_dir: Path,
     out: Path,
@@ -173,8 +208,11 @@ def build_deck(
     report = BuildReport(out, compiled.pages)
     source_texts, report.warnings = _source_texts(sources)
     (check_sections if sections else check_deck)(compiled, source_texts if sources else None)
-    if panel_assets is not None and any(page.unsafe_to_publish for page in compiled.pages):
-        raise UnsafeRebuild("unsafe rebuild")
+    pictures = picture_inputs(compiled.pages)
+    if panel_assets is not None:
+        if any(page.unsafe_to_publish for page in compiled.pages):
+            raise UnsafeRebuild("unsafe rebuild")
+        _check_panel_inputs(panel_assets, previous, pictures, restoring=recorded_as is None)
     if not sections:
         small = smaller_than_picture(sources, texts)
         for page in report.pages:
@@ -200,6 +238,7 @@ def build_deck(
     manifest = {
         "deck": str(out.resolve()),
         "failing_builds": failing,
+        "pictures": pictures,
         **({"template": True} if template is not None else {}),
         "pages": [
             {"page": name, "source": source, "slide": slide}

@@ -26,6 +26,9 @@ a deck.
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
+- For local pictures, keep the input digests captured during conversion with the build and
+  undo state. Check the target state's inputs before publishing an edit or restoring it.
+  See `engine/picture_inputs.py` and `tests/test_deck_picture_revisions.py` (#1406).
 - Office files are compiled from whole-page sources
   (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`); every design
   decision is numbered in `office-agent/PPTX_DESIGN.md`, read it before changing a tool.

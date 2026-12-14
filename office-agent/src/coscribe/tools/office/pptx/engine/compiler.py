@@ -108,6 +108,7 @@ class PageReport:
     unsafe_to_publish: bool = False
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    image_inputs: list[tuple[str, str]] = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -520,6 +521,7 @@ def attach_relationships(
 
     The emitter numbers relationships itself (`rId2`, ...); python-pptx owns the slide's
     relationships, so each upstream id is mapped to the id python-pptx assigns."""
+    report.image_inputs.extend(ctx.image_inputs)
     mapping: dict[str, str] = {}
     for entry in ctx.rel_entries:
         target = entry["target"]
