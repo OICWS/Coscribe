@@ -16,6 +16,7 @@ The standalone engine and adapter were missing from the map.
   and eight package Python sources. All now find a guide. 155 frontend paths list specific
   tests. The other 367 get a gap and a broader fallback. Type imports are leads for review.
   The original feature import counts and all 2,369 local import resolutions were unchanged.
+- The review pack can load the same map by file path without a configured PYTHONPATH.
 
 ## Not verified
 - The Windows Electron smoke command in a real desktop session. The desktop typecheck passed.

@@ -30,9 +30,10 @@ class Check(TypedDict):
 
 
 def components() -> list[dict[str, object]]:
-    # The direct script and python -m need the same map as the documentation generator.
-    if __name__ == "__main__" and not __package__:
-        sys.path.insert(0, str(ROOT / "office-agent"))
+    # Direct execution and review_pack's file loader both lack a package context.
+    app = str(ROOT / "office-agent")
+    if not __package__ and app not in sys.path:
+        sys.path.insert(0, app)
     from scripts.gen_components import load
 
     return load()

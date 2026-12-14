@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -10,6 +11,25 @@ from types import ModuleType
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "review_pack.py"
+
+
+def test_review_pack_loads_the_component_map_without_pythonpath() -> None:
+    # Direct script execution puts scripts/, not office-agent/, on the import path.
+    name = subprocess.check_output(
+        [
+            sys.executable,
+            "-E",
+            "-S",
+            "-c",
+            "from review_pack import _slice; "
+            "slicer = _slice(); "
+            "print(slicer.owning_component('office-agent-desktop/src/main/mainWindow.ts', "
+            "slicer.components())['name'])",
+        ],
+        cwd=SCRIPT.parent,
+        text=True,
+    )
+    assert name.strip() == "desktop"
 
 
 @pytest.fixture(scope="module")
