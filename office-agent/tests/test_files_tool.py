@@ -540,6 +540,20 @@ def test_an_office_lock_file_is_never_deleted_or_moved(
     assert (tmp_path / "temp.txt").exists()
 
 
+def test_a_folder_holding_an_office_lock_file_is_not_moved(
+    tmp_path: Path, recycled: list[Path]
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    lock = tmp_path / "reports" / "q4" / "~$report.docx"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("owner")
+
+    with pytest.raises(PermissionError, match="q4/~\\$report.docx is a lock file"):
+        tools["MoveFile"](source="reports", destination="archived")
+
+    assert lock.read_text() == "owner" and not (tmp_path / "archived").exists()
+
+
 def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
 

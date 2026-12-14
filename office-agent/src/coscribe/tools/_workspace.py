@@ -12,6 +12,7 @@ identical to before this existed: everything is confined to `root`.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -32,6 +33,15 @@ def _is_office_lock_file(path: str) -> bool:
     # A trailing separator or `.` still names the same file.
     parts = [part for part in re.split(r"[\\/]", path) if part not in ("", ".")]
     return bool(parts) and parts[-1].startswith("~$")
+
+
+def _office_lock_file_inside(folder: Path) -> Path | None:
+    # Moving or deleting a folder takes every lock file in it along.
+    for current, _dirs, files in os.walk(folder):
+        for name in files:
+            if name.startswith("~$"):
+                return Path(current) / name
+    return None
 
 
 class WorkspaceScope:
@@ -77,6 +87,10 @@ class WorkspaceScope:
         )
         if resolved.name.startswith("~$") and (delete or write and resolved.exists()):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
+        if delete and resolved.is_dir() and (lock := _office_lock_file_inside(resolved)):
+            raise PermissionError(
+                _OFFICE_LOCK_REFUSAL.format(path=lock.relative_to(resolved.parent).as_posix())
+            )
         write = write or delete
         if write and any(self._under(resolved, p) for p in self._protected):
             # The model writes files in Accept Edits without asking, so a settings file it could

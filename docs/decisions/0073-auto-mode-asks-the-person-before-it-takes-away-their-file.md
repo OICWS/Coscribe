@@ -14,7 +14,8 @@ can't tell the person's file from a leftover. Nobody was asked.
 ## Decision
 - **No tool removes an Office lock file.** `DeleteFile`, `MoveFile`'s source, and a write that
   would replace an existing one (`Write`, a `MoveFile` or `CopyFile` destination with overwrite)
-  refuse a file whose name starts with `~$` (`WorkspaceScope.resolve`), whatever the mode. The
+  refuse a file whose name starts with `~$` (`WorkspaceScope.resolve`), whatever the mode, and
+  `MoveFile` refuses a folder that holds one. The
   refusal tells the model the file goes away when Word, Excel or PowerPoint closes it, and to ask
   the person to close it.
 - **In the conversation's Auto mode, the person decides on taking away their file**

@@ -8,6 +8,7 @@ Decision record: [0073](../decisions/0073-auto-mode-asks-the-person-before-it-ta
 - `DeleteFile`, `MoveFile`'s source and a write over an existing `~$` file (`Write`, or a
   `MoveFile` or `CopyFile` destination with overwrite) refuse it in every mode, and the refusal tells
   the model to ask the person to close the document (`tools/_workspace.py`).
+- `MoveFile` also refuses a folder that holds a `~$` file anywhere inside it.
 - In the conversation's Auto mode a delete or move of an existing file this conversation didn't
   create goes to the person's card with the reason, not to the reviewer
   (`conversation/static_gate.py` verdict `person`, `conversation/approvals.py`). A file it
