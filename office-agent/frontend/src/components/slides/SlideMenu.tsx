@@ -33,6 +33,7 @@ export function SlideMenu({
   label,
   width = 200,
   align = "right",
+  above = false,
   onClose,
 }: {
   anchor: DOMRect;
@@ -40,6 +41,8 @@ export function SlideMenu({
   label: string;
   width?: number;
   align?: "left" | "right";
+  /** Open over the anchor instead of under it: for a control at the bottom of a panel. */
+  above?: boolean;
   onClose: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -50,8 +53,9 @@ export function SlideMenu({
   const [top, setTop] = useState(anchor.bottom + 6);
   useLayoutEffect(() => {
     const height = menuRef.current?.offsetHeight ?? 0;
-    setTop(Math.max(8, Math.min(anchor.bottom + 6, window.innerHeight - height - 8)));
-  }, [anchor, entries.length]);
+    const wanted = above ? anchor.top - 6 - height : anchor.bottom + 6;
+    setTop(Math.max(8, Math.min(wanted, window.innerHeight - height - 8)));
+  }, [anchor, above, entries.length]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
