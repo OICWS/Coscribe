@@ -289,6 +289,9 @@ Verify that a live model declares the required write tool when it delegates a fi
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
     `EditSlideText`/`EditShape` have no echo or batch form yet.
+  - PowerPoint pictures (#1359). After the [input checks](log/2026-12-14-slides-picture-inputs.md)
+    in #1406, retain original bytes for undo without overwriting a user's replacement. Cover
+    interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
   - PowerPoint performance (#1359). Compare real Office layout and end-to-end timing for template edits,
     style references and redraws after removing duplicate work (`docs/log/2026-12-11-pptx-render-reuse.md`).
   - PPT quality round (`docs/log/2026-12-07-pptx-quality-round.md`): 15 PPT dev tasks on main

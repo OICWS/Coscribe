@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree as ET
@@ -42,6 +43,14 @@ def resolve_text_flow(
             f'unsupported text_flow {resolved!r}; expected one of: {choices}'
         )
     return resolved
+
+
+@dataclass(frozen=True)
+class ProjectImageSource:
+    """Validated bytes and package extension for one SVG image reference."""
+
+    img_format: str
+    img_data: bytes
 
 
 @dataclass
@@ -136,6 +145,14 @@ class ConvertContext:
     primary_language: str | None = None
     # Reuse media relationships when the same image fills multiple text runs.
     text_image_fill_cache: dict[tuple[str, str], str] = field(default_factory=dict)
+    # Share the input observations across nested groups just like the media.
+    image_inputs: list[tuple[str, str]] = field(default_factory=list)
+
+    def record_image(self, href: str, data: bytes) -> None:
+        # Capture the actual input before resizing or transcoding. A second
+        # read from disk could describe a different picture.
+        if not href.startswith('data:'):
+            self.image_inputs.append((href, hashlib.sha256(data).hexdigest()))
 
     def next_id(self) -> int:
         """Allocate the next shape ID."""
@@ -290,6 +307,7 @@ class ConvertContext:
             theme_color_spec=self.theme_color_spec,
             primary_language=self.primary_language,
             text_image_fill_cache=self.text_image_fill_cache,
+            image_inputs=self.image_inputs,
         )
 
     def sync_from_child(self, child_ctx: ConvertContext) -> None:
