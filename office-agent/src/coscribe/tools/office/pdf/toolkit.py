@@ -10,6 +10,7 @@ from ..._thumbnail import render_thumbnail
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
+from .approved import _active
 from .edit import apply_edits
 from .fonts import _pdf_cjk_font
 
@@ -39,6 +40,9 @@ class PdfToolkit(WorkspaceToolkit):
         target = self._check_writable(save_as, overwrite=True) if save_as else source
         if not isinstance(ops, list) or not all(isinstance(op, dict) for op in ops):
             raise ValueError("ops must be a list of objects, each with an op")
+        if approved := _active.get():
+            report = approved.apply(source, target, self._check_readable(ops[0]["from"]))
+            return {"path": self._scope.relative(target), **report}
         handle, name = tempfile.mkstemp(suffix=".pdf", dir=target.parent)
         os.close(handle)
         try:

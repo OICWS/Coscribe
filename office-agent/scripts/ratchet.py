@@ -37,9 +37,6 @@ import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
-import grimp
-import vulture
-
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "coscribe"
 TESTS = ROOT / "tests"
@@ -263,6 +260,14 @@ def _resolve_ts(source: Path, spec: str) -> Path | None:
     return None
 
 
+def typescript_imports(path: Path) -> Iterator[Path]:
+    """Local imports and re-exports, including repeats counted by the feature ratchet."""
+    for match in _TS_IMPORT.finditer(path.read_text(encoding="utf-8")):
+        target = _resolve_ts(path, next(g for g in match.groups() if g))
+        if target is not None:
+            yield target
+
+
 def frontend_feature_imports(src: Path | None = None) -> dict[str, int]:
     """Imports from outside a frontend feature (`components/<feature>/`) into one of its files
     other than its `index.ts`, per pair: a feature entered through its index can change inside
@@ -273,9 +278,8 @@ def frontend_feature_imports(src: Path | None = None) -> dict[str, int]:
         if ".test." in path.name or path.suffix not in (".ts", ".tsx"):
             continue
         source = _frontend_part(path, src)
-        for match in _TS_IMPORT.finditer(path.read_text(encoding="utf-8")):
-            target = _resolve_ts(path, next(g for g in match.groups() if g))
-            if target is None or src not in target.parents:
+        for target in typescript_imports(path):
+            if src not in target.parents:
                 continue
             feature = _frontend_part(target, src)
             if feature == source or not feature.startswith("components/"):
@@ -417,6 +421,9 @@ def fan_out(src: Path = SRC, listed: int = FAN_OUT_LISTED) -> dict[str, int]:
     """Distinct other modules of the package each module imports directly. A package's
     `__init__` counts as the package; external packages are not counted. Too many
     imports in one module is where a read-in-one-session limit and bad splits start."""
+    # Reading TypeScript imports from a fresh checkout needs no app dependencies.
+    import grimp
+
     sys.path.insert(0, str(src.parent))
     try:
         importlib.invalidate_caches()
@@ -441,6 +448,8 @@ def dead_code(src: Path = SRC, confidence: int = DEAD_CODE_CONFIDENCE) -> dict[s
     tool the model calls, a route, a Protocol member or a pydantic field is only ever reached
     by name at run time. Those are the baseline (the whitelist), so what the ratchet catches
     is a new unreferenced name. Removing one, or using it, makes the number better."""
+    import vulture
+
     checker = vulture.Vulture()
     files = [str(p) for p in _python_files(src, skip_vendored=True)]
     checker.scavenge(files)

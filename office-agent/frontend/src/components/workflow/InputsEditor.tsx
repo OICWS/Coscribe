@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { controlClass, primaryButton, secondaryButton } from "../../lib/formStyles";
-import { INPUT_TYPE_LABEL, plainDefault } from "../../lib/inputKinds";
+import { INPUT_TYPE_LABEL, plainDefault } from "./inputKinds";
 import { IDENTIFIER } from "../../lib/workflowEdit";
 import type { WorkflowInput } from "../../types/workflow";
 import { AddRowButton, AutoTextarea, RemoveButton } from "./fields";

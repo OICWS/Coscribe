@@ -40,7 +40,11 @@ async function printPage(title: string): Promise<void> {
     const copy = page.cloneNode(true) as HTMLElement;
     copy.querySelectorAll(".doc-comment-row").forEach((node) => node.remove());
     copy.querySelectorAll(".doc-commented, .doc-has-comments").forEach((node) => node.classList.remove("doc-commented", "doc-has-comments"));
-    target.body.append(copy);
+    // The id gives the paper the print type that index.css sets for the desktop app's PDF.
+    const root = target.createElement("div");
+    root.id = "doc-print-root";
+    root.append(copy);
+    target.body.append(root);
     await Promise.all([target.fonts.ready, ...[...target.images].map((image) => image.decode().catch(() => undefined))]);
     await new Promise<void>((done) => {
       frame.contentWindow?.addEventListener("afterprint", () => done(), { once: true });

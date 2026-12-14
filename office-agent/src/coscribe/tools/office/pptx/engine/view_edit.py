@@ -23,7 +23,6 @@ from pptx import Presentation
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
 from .build import (
-    _refuse_if_changed,
     _source_hash,
     build_deck,
     page_files,
@@ -31,7 +30,8 @@ from .build import (
 from .compiler import SVG_NS
 from .history import record_state
 from .icons import expand_icons
-from .section_format import SectionError, parse_section
+from .panel_revision import revision
+from .section_format import SectionError, TemplateEdit, parse_section
 from .section_view import Part, section_drawing
 from .svg_to_section import convert_page
 from .text_box import EMU_PER_PX
@@ -53,7 +53,9 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     """Slide `index` (from 0) for the editor: its section source, the version a save must name,
     and per element of the section, in document order with a container before what it holds, its
     box (canvas px, where the layout put it) and, for all but text, a picture of it alone (an SVG
-    data URI covering the box plus `MARGIN`). Text is drawn by the editor itself."""
+    data URI covering the box plus `MARGIN`). Text is drawn by the editor itself, which lines its
+    first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
+    px from the top of the slide), or null for text with no line."""
     folder, page = _page(deck, index)
     text = page.read_text(encoding="utf-8")
     source = text
@@ -78,8 +80,12 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
         picture = None
         if part is not None and part.kind == "drawing" and box is not None:
             picture = _picture(box, root.get("font-family", ""), defs, part.drawn)
+        kind = part.kind if part else "stack"
+        entry: dict[str, Any] = {"kind": kind, "box": box, "picture": picture}
+        if part is not None and part.kind == "text":
+            entry["baseline"] = _first_baseline(part.drawn)
         # A container with no card of its own draws nothing.
-        parts.append({"kind": part.kind if part else "stack", "box": box, "picture": picture})
+        parts.append(entry)
     return {
         "name": page.name,
         "kind": "section" if page.suffix.lower() == ".html" else "page",
@@ -103,19 +109,23 @@ def save_slide(
         folder, page = _page(deck, index)
         if _source_hash(page.read_text(encoding="utf-8")) != version:
             raise SlideChanged(page.name)
-        _refuse_if_changed(deck, read_manifest(folder / MANIFEST))
-        # The pages as they are before the change, so it can be undone even when no build was
-        # recorded since they were written.
-        record_state(folder, page_files(folder, (".svg", ".html")), "coscribe")
-        target = page.with_suffix(".html")
-        write_atomically(target, lambda tmp: tmp.write_text(source, encoding="utf-8"))
-        if page != target:
-            page.unlink()
-        report = build_deck(folder, deck, resource_root=resource_root, recorded_as="you")
+        with revision(deck, folder) as (work, candidate):
+            # The pages as they are before the change, so it can be undone even when no build was
+            # recorded since they were written.
+            record_state(work, page_files(work, (".svg", ".html")), "coscribe")
+            page = work / page.name
+            target = page.with_suffix(".html")
+            write_atomically(target, lambda tmp: tmp.write_text(source, encoding="utf-8"))
+            if page != target:
+                page.unlink()
+            saved_version = _source_hash(target.read_text(encoding="utf-8"))
+            report = build_deck(
+                work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
+            )
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
         "name": target.name,
-        "version": _source_hash(target.read_text(encoding="utf-8")),
+        "version": saved_version,
         "problems": built.errors if built else [],
     }
 
@@ -152,10 +162,21 @@ def _page(deck: Path, index: int) -> tuple[Path, Path]:
     folder = pages_folder(deck)
     if folder is None:
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
-    entries = read_manifest(folder / MANIFEST)["pages"]
+    record = read_manifest(folder / MANIFEST)
+    if record.get("template"):
+        raise TemplateEdit("template")
+    entries = record["pages"]
     if not 0 <= index < len(entries):
         raise IndexError(f"no slide {index + 1}")
     return folder, folder / entries[index]["page"]
+
+
+def _first_baseline(drawn: list[ET.Element]) -> float | None:
+    for elem in drawn:
+        line = next(elem.iter(f"{{{SVG_NS}}}text"), None)
+        if line is not None and line.get("y"):
+            return float(line.get("y", "0"))
+    return None
 
 
 def _picture(box: list[float], font: str, defs: list[ET.Element], drawn: list[ET.Element]) -> str:

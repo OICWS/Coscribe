@@ -20,8 +20,11 @@
 # through its `index.ts`; imports into its other files from outside are counted by
 # `frontend_feature_imports` in `scripts/ratchet.py` and may only shrink.
 #
-# Every package here gets an import-linter "protected" contract, generated into the last block
-# of `office-agent/pyproject.toml`.
+# App packages get generated import-linter contracts. The engine and adapter contracts in
+# office-agent/pyproject.toml cross package roots and are maintained separately (0069).
+# A guide is a fallback for readers. It does not enroll a README in the card freshness gate.
+# Interface and consumer examples are repo-relative. A check appends its test paths relative
+# to cwd to the displayed command. The discovery tool never runs the command.
 
 [[component]]
 name = "cli"
@@ -255,6 +258,13 @@ layer = "ui"
 owner = ["@OICWS"]
 card = "office-agent/frontend/AGENTS.md"
 
+[[component.checks]]
+path = "office-agent/frontend/src/types/wire.gen.ts"
+cwd = "office-agent"
+run = "python -m pytest -q"
+tests = ["tests/test_wire_ts.py"]
+requires = "Install the app's development dependencies."
+
 [[component]]
 name = "frontend.artifacts"
 path = "office-agent/frontend/src/components/artifacts"
@@ -320,6 +330,16 @@ name = "frontend.slides"
 path = "office-agent/frontend/src/components/slides"
 layer = "ui"
 owner = ["@OICWS"]
+consumers = [
+  "office-agent/frontend/src/components/slides/SlidesPanel.tsx",
+  "office-agent/frontend/src/components/ViewerPanel.tsx",
+]
+
+[[component.checks]]
+cwd = "office-agent/frontend"
+run = "npm run test:e2e --"
+tests = ["tests/e2e/slides*.spec.ts"]
+requires = "Start the stub, server and Vite with COSCRIBE_E2E_WORKSPACE as in .github/workflows/e2e.yml. Set COSCRIBE_E2E_NATIVE=1 with LibreOffice for native edits."
 
 [[component]]
 name = "frontend.workflow"
@@ -332,3 +352,58 @@ name = "desktop"
 path = "office-agent-desktop"
 layer = "ui"
 owner = ["@OICWS"]
+guide = "office-agent-desktop/README.md"
+interface = "office-agent-desktop/src/preload/index.ts"
+consumers = [
+  "office-agent-desktop/src/main/index.ts",
+  "office-agent-desktop/src/main/sessionActivity.ts",
+  "office-agent/frontend/src/lib/desktop.ts",
+]
+
+[[component.checks]]
+cwd = "office-agent-desktop"
+run = "npm run typecheck"
+requires = "npm ci in office-agent-desktop"
+
+[[component.checks]]
+cwd = "office-agent-desktop"
+run = "npm run build && node"
+tests = ["scripts/smoke.mjs"]
+requires = "Windows, built frontend, Electron and COSCRIBE_SERVER_BIN as in .github/workflows/desktop-smoke.yml"
+
+[[component]]
+name = "coscribe-pdf"
+path = "office-agent/packages/coscribe-pdf"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-pdf/README.md"
+interface = "office-agent/packages/coscribe-pdf/src/coscribe_pdf/__init__.py"
+consumers = [
+  "office-agent/src/coscribe/tools/office/pdf/toolkit.py",
+  "office-agent/src/coscribe/tools/office/pptx/engine/checker.py",
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/pdf.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-pdf --with pytest --with reportlab python -m pytest -q -c packages/coscribe-pdf/pyproject.toml"
+tests = ["packages/coscribe-pdf/tests/test_*.py"]
+requires = "uv. Also check the adapter and the wheels with .github/workflows/mcp-wheel.yml."
+
+[[component]]
+name = "coscribe-mcp"
+path = "office-agent/packages/coscribe-mcp"
+layer = "adapter"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-mcp/README.md"
+interface = "office-agent/packages/coscribe-mcp/src/coscribe_mcp/server.py"
+consumers = [
+  "office-agent/packages/coscribe-mcp/pyproject.toml",
+  "office-agent/packages/coscribe-mcp/tests/check_wheel.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
+tests = ["packages/coscribe-mcp/tests/test_*.py"]
+requires = "uv. The stdio test launches a separate Python process. Verify built wheels with .github/workflows/mcp-wheel.yml."

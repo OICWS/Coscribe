@@ -9,6 +9,11 @@ lines.
 
 Last reviewed: 2026-12-10.
 
+Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
+
+Track gaps in path discovery under #1378. Verify each new consumer or test mapping against
+a real change. Keep the full relevant suites when only a component guide is known.
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 
@@ -27,6 +32,8 @@ Desktop verification for messages added while working (#1101) covers copying one
 
 Check the slide card's preview-to-edit transition and double-clicking text near the top of
 a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stable-slide-card.md).
+Check there too that typing in a slide built from SVG pages moves no other text and the typed text
+does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
@@ -36,9 +43,8 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
-Delegation recovery (#1196) still needs foreground steering, short Office task routing, and
-ordinary subagent retry coverage. The Code command failure limit shipped
-(`docs/log/2026-12-02-code-command-failure-recovery.md`).
+Delegation recovery (#1196) still needs short Office task routing and retry coverage for
+ordinary sub-agents.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -65,6 +71,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    tokens (`docs/log/2026-11-15-llm-step-tokens.md`). A high or full step's agent hands parts of
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
+   Use the approved PDF insertion (#1385) to test interrupted writes on packaged Windows builds
+   and decide which guarantees extend to nested tasks (#1384) and shared documents (#1381).
 
 3. **How turns go, measured in real use** (#867, decision 0045). Done: one line per turn in
    `turns.jsonl`, without the conversation's words (`docs/log/2026-11-10-turn-trace.md`), and
@@ -128,16 +136,33 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
-- **Node's permission-flag warnings fail a script test on CI.** Newer Node prints PERM0001/0002/0006
-  SecurityWarnings to stderr for `--allow-addons`, `--allow-child-process` and `--allow-worker`, so
-  `test_run_node_script_returns_stdout_and_exit_code` (empty stderr) fails in the mutation jobs
-  that reach it. The node script tool should drop those lines from stderr (or not pass the flags it
-  does not need); found on #1285.
-- **Revision checks for Word and MCP write tools** (#1264). Extend stale-write protection
-  to the Word (.docx) tools and future MCP write tools (#1261).
-- **The mutation run never picks `tests/test_doc_files.py`**: it is in `scripts/ci_scope.py`'s
-  ALWAYS list (it reads no tree), so a change to `tools/office/doc/history.py` finds only tests
-  that never call it and the run stops with "could not find any test case" (#1267).
+- **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
+  A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
+  user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
+  should read such a name as a file. For the maintainer: Accept Edits still runs `DeleteFile`
+  unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
+  the reviewer.
+- **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
+  a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
+  block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
+  definitions (blocks of kind `other`) are dropped; a heading underlined with `===` or `---`, or
+  one of level 4 or more, comes out as a paragraph, and a nested list item or quote is written at
+  the first level. Until the export keeps them, CheckDocument gives no page count for a Doc that
+  has any of them (for nesting, past two levels).
+- **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
+  two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
+  Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,
+  `ScheduleFields`, `ConnectorTriggerFields`, `WebhookTriggerFields`, `ItemInputs`, about 1,900
+  lines) and `lib/workflowLabels.ts` with `lib/workflowEdit.ts` (550). Three of those pages and
+  `workflowEdit.ts` have entries in `quality/baseline.json` keyed by their path, and
+  `scripts/loosened.py` reads a moved key as a new one, so such a move needs the maintainer's
+  `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
+  number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
+  frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
+- **Revision checks beyond the first Office writers** (#1264, #1381). Extend protection
+  to Word, deck builds, compound outputs and future MCP writes (#1261). Keep pending
+  drafts independent across delegated work. An unrelated change seen by a workspace
+  scan never establishes who saved it.
 
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
@@ -257,6 +282,8 @@ Verify that a live model declares the required write tool when it delegates a fi
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
     `EditSlideText`/`EditShape` have no echo or batch form yet.
+  - PowerPoint performance (#1359). Compare real Office layout and end-to-end timing for template edits,
+    style references and redraws after removing duplicate work (`docs/log/2026-12-11-pptx-render-reuse.md`).
   - PPT quality round (`docs/log/2026-12-07-pptx-quality-round.md`): 15 PPT dev tasks on main
     have a mean of 0.52; 069 went from 0.11 to 0.55 (red band) and 045 from 0.63 to 0.87 (`AddVideo` phone frame).
     Own tasks have an `unchanged` check (pptx 11, docx 03/07/11) for `--check-only` re-scoring.
@@ -291,11 +318,12 @@ Verify that a live model declares the required write tool when it delegates a fi
   - Videos on a slide: `AddVideo` embeds the file as given and chains playback; on dev task
     045 `frame="phone"` now draws the phone frames (0.63 to 0.87), and the task's byte check expects
     files 36 bytes longer than the dataset ships (`docs/log/2026-11-28-pptx-video.md`).
-  - Eval runs use DeepSeek's own API only: the OpenCode Go path is removed, since that subscription
-    needs the product's own `x-opencode-session` header, which we don't imitate
-    (`docs/log/2026-12-11-evals-no-opencode-go.md`).
+  - Eval runs can go through OpenCode Go (`--model opencode:deepseek-v4.1-flash`), which scored the
+    same as direct DeepSeek on three dev tasks (`docs/log/2026-11-29-evals-opencode-go.md`).
   - A `UseTool` call whose arguments the provider left inside DeepSeek's DSML markup is read back
     before it runs (`docs/log/2026-11-30-dsml-tool-calls.md`); a call cut off mid-markup still fails.
+    A call whose outer name arrives as `name_2` beside nested arguments is also recovered
+    (`docs/log/2026-12-11-use-tool-nested-name.md`).
   - SpreadsheetBench, all 100 dev tasks: about 90 of 100 with the silent-stop note and the
     cells-are-checked brief (`docs/log/2026-11-28-spreadsheetbench-all-dev.md`).
   - "Make these boxes match that one": `CopyShapeFormat` copies size, outline, fill,
@@ -336,7 +364,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   the detailed view labels `browser_*` calls, `BuildPresentation`, `PreviewSlides`,
   `replace_docx_text`, `insert_docx_text`, `edit_docx_review`, `CopyFile` and `MoveFile` by
   their raw names (`frontend/src/lib/transcriptGrouping.ts` has no entry for them); the task
-  page's words in `lib/plainSteps.ts` could be reused. The homepage demo words them itself
+  page's words in `components/workflow/plainSteps.ts` could be reused. The homepage demo words them itself
   (`site/demo/demo.js`, `WORDS`) until then.
 - **Seen in the real runs behind the promo demo** (`docs/log/2026-11-24-promo-page-refresh.md`,
   desktop app on Windows): two dollar amounts in a reply are drawn as maths (`$13,375,000 revenue,
@@ -435,6 +463,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   office formats' layers contract still ignores 3 imports (the pptx engine); golden files next for
   pptx templates and SmartArt edits, audio and CJK text, then `pdf` and `RecalculateSpreadsheet`; the layout
   of the Word open tasks 09 and 10.
+- **Slides panel** ([edit fidelity](log/2026-12-11-slide-edit-fidelity.md))
+  #1359 covers faithful template and mixed canvas editing, retention of versioned assets and
+  recovery after a process interruption. Verify these paths in Windows PowerPoint.
 - **PowerPoint, only when a real case asks:** checking names (people, companies) against the
   sources, not only numbers; lifting a slide back to SVG; a group's own rotate and scale.
 - **Python lock** (`docs/log/2026-11-09-python-lock.md`): check the first weekly Dependabot
@@ -484,6 +515,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   design and a dashboard, and a refused write still reads "Wrote" in the conversation.
 
 ## For the maintainer (settings and decisions)
+
+- Review the advisory PR checks after at least two weeks of live evidence (#1378,
+  [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 
 - Required checks for #1051: `PR text / loosened`, `PR text / independent-review` and
   `PR tests / fails-before`. Create the `loosening-approved` label; only the maintainer adds it
@@ -547,9 +581,6 @@ Verify that a live model declares the required write tool when it delegates a fi
   reopening the Browser panel in the conversation the user switches to (#1068).
 - A Hugging Face connector call once hung a turn; a 120 s limit and an automatic
   reconnect were added, the cause is unknown.
-- Connector Retry and automatic reconnect can overlap. Each path disconnects before awaiting
-  a new connection, and both can then register tools for the same name. Serialize connector
-  changes and test Retry or Remove while a reconnect is in flight (#1058).
 - Validate direct connector exports with a signed-in Canva account and check deployments that
   require an HTTP proxy. Chat delivery currently accepts public HTTPS file links and downloads
   directly. MCP resources without direct links and fixed workflow steps need their own delivery
@@ -558,6 +589,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   apps (third-party source, not checked against Slack's docs).
 - A sent message does not keep its attached files as cards; the file picker takes
   one file at a time.
+- **LibreOffice installation status.** If installation finishes during a status read, Settings
+  can stop polling with both `working` and `found` false. Test that interleaving on the settings
+  route. [A removal test passed only on rerun](https://github.com/OICWS/Coscribe/actions/runs/49062814885/job/150918152935).
 - `slash-menu.spec.ts` "/clear archives the conversation" failed twice on the maintainer's
   Windows machine: after Enter the page stayed on the old conversation
   (`docs/log/2026-11-22-windows-real-machine-check.md`).

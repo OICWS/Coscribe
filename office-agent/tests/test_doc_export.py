@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 
+import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
@@ -97,6 +98,43 @@ def test_a_task_item_has_its_box_and_no_bullet() -> None:
     task = paragraphs["☐ book the room"]
     assert 'w:numId w:val="0"' in task._p.xml
     assert 'w:numId w:val="0"' not in paragraphs["one"]._p.xml
+
+
+def test_plus_bullets_and_paren_numbers_stay_lists() -> None:
+    source = "---\ncoscribe: doc\n---\n\n+ one\n+ two\n\nThen\n\n1) first\n2) second\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    paragraphs = {p.text: p for p in document.paragraphs}
+    assert set(paragraphs) == {"one", "two", "Then", "first", "second"}
+    styles = {text: p.style.name for text, p in paragraphs.items()}
+    assert styles["one"] == styles["two"] == "List Bullet"
+    assert styles["first"] == styles["second"] == "List Number"
+
+
+def test_a_table_without_outer_pipes_stays_a_table() -> None:
+    source = "---\ncoscribe: doc\n---\n\nName | Value\n--- | ---\nA | B\nC | D\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    (table,) = document.tables
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["Name", "Value"],
+        ["A", "B"],
+        ["C", "D"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    ["q | n\n--- | ---\nQ1 | 3\nQ2 | 5", "q | n\nQ1 | 3\nQ2 | 5"],
+    ids=["with a separator", "without one"],
+)
+def test_a_chart_without_outer_pipes_is_still_a_chart(rows: str) -> None:
+    source = f"---\ncoscribe: doc\n---\n\n```chart\nbar Sales\n{rows}\n```\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    parts = {str(part.partname) for part in document.part.package.iter_parts()}
+    assert "/word/charts/chart1.xml" in parts
+    assert not document.tables
 
 
 def test_a_chart_without_data_keeps_its_title_over_the_table() -> None:

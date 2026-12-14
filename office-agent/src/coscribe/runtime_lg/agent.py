@@ -79,10 +79,14 @@ def _locked_file_message(exc: Exception) -> str | None:
     if not locked or not target:
         return None
     name = Path(str(target)).name
+    # Only the person can close the other program, so anything the model tries instead (timers,
+    # processes, attributes, the lock file) either loops or damages their file.
     return (
         f"{name} can't be changed right now: it is probably open in another program "
-        "(Excel, Word, a PDF viewer) or read-only. Ask the user to close it, then try "
-        "again -- don't save a copy under another name unless they say so. "
+        "(Excel, Word, a PDF viewer) or read-only. End your turn here: tell the user in plain "
+        f"words to close {name} and to tell you when to continue. Don't retry it, wait on a "
+        "timer, name a program's process, change the file's attributes or touch its ~$ lock "
+        "file, and don't save a copy under another name unless they say so. "
         f"({exc})"
     )
 
@@ -459,9 +463,10 @@ def _edit_guard(
     resolve_file: Callable[[str], Path],
     tools: Sequence[Callable[..., Any] | BaseTool],
     on_write: Callable[[Path, bool], None] | None = None,
+    on_move: Callable[[Path, Path], None] | None = None,
 ) -> EditGuardMiddleware:
     writes, scripts = _writer_names(tools), _writer_names(tools, "EXEC")
-    return EditGuardMiddleware(resolve_file, writes, scripts, on_write)
+    return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move)
 
 
 def build_langgraph_agent(
@@ -482,6 +487,7 @@ def build_langgraph_agent(
     resolve_file: Callable[[str], Path] | None = None,
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
+    on_move: Callable[[Path, Path], None] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -584,7 +590,7 @@ def build_langgraph_agent(
     middleware: list[Any] = [_CatchToolErrorsMiddleware(after=repeat_note(tools))]
     middleware.append(CallOrderMiddleware())
     if resolve_file is not None:
-        middleware.append(_edit_guard(resolve_file, tools, on_write))
+        middleware.append(_edit_guard(resolve_file, tools, on_write, on_move))
     if redact is not None:
         middleware.insert(0, _RedactToolResultsMiddleware(redact))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the

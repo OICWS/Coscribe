@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { type PlainGroup, type PlainRow, plainOutline } from "../../lib/plainOutline";
-import { plainKind } from "../../lib/plainSteps";
+import { type PlainGroup, type PlainRow, plainOutline } from "./plainOutline";
+import { plainKind } from "./plainSteps";
 import { useTaskNames } from "../../lib/taskCalls";
 import type { Workflow, WorkflowInput } from "../../types/workflow";
 import { PencilIcon } from "../icons";

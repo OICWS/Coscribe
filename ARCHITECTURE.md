@@ -63,6 +63,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   of SVG pages and HTML sections), a Design (a canvas of HTML artboards) and a Dashboard (a page
   and its datasets). A Word, Excel or PowerPoint file the person brings is shown, not owned
   (decisions 0015, 0025, 0027).
+  An imported presentation keeps its OOXML as the source. The Slides panel can patch supported
+  native objects under a package revision check (decision 0072).
 - **Package layers**, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
   `workflows | code_runtime`, `tools`, `runtime | config`. A package
   imports only from below; the rule is checked in CI (`lint-imports`).
@@ -185,6 +187,9 @@ or a file, holding only its checkpoint until the poller wakes it (0033). A task
 remembers what its last finished run kept, and starts on the clock, every few minutes or when a
 file arrives in a folder; a run with nothing to do ends quietly (0034). A step can run another
 task as a run of its own, and every save keeps a version a person can compare and restore (0035).
+For a task with one approval followed by a single fixed PDF insertion, the run binds the decision
+to the action and file revisions. After an interruption the PDF tool checks the saved candidate
+against the file on disk before the run can report success (0074).
 A step can run lanes of steps at the same time, each a run of its own, and go on once all have
 ended (0036). Decision 0028 (built in phases from #719) replaces
 the two kinds below with one: each step chooses its autonomy, and a run follows

@@ -17,9 +17,9 @@ import {
   stoppedInside,
   type LoopProgress,
 } from "../../lib/workflowProgress";
-import { passShowing } from "../../lib/workflowRunMap";
-import { runArms } from "../../lib/runArms";
-import { calledWorkflow, runStepTitle, waitingInside } from "../../lib/calledRun";
+import { passShowing } from "./workflowRunMap";
+import { runArms } from "./runArms";
+import { calledWorkflow, runStepTitle, waitingInside } from "./calledRun";
 import { everyStep, placeSteps } from "../../lib/workflowTree";
 import type { LoopStep, StepRecord, Workflow, WorkflowStep } from "../../types/workflow";
 import { CheckIcon, ChevronDownIcon, ClockIcon, SparkIcon } from "../icons";
@@ -30,8 +30,8 @@ import { AgentToolsUsed } from "./AgentActivity";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { WaitingCard } from "./WaitingCard";
 import type { AnswerValues } from "./PauseCards";
-import { answeredWords, untilWords, waitedWords } from "../../lib/pauseWords";
-import { memoryPreview } from "../../lib/memoryWords";
+import { answeredWords, untilWords, waitedWords } from "./pauseWords";
+import { memoryPreview } from "./memoryWords";
 import { FailedCard, type FailedContext } from "./FailedCard";
 import { RunReportCard } from "./RunReportCard";
 import { StatusDot } from "./StatusDot";
@@ -43,7 +43,7 @@ import { SelectMenu } from "../SelectMenu";
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { RunInputs, Sites } from "./RunInputs";
 import { RunDetails, RunSummary } from "./RunSummary";
-import { loadTaskView, saveTaskView, type TaskView } from "../../lib/taskView";
+import { loadTaskView, saveTaskView, type TaskView } from "./taskView";
 import { getProviders, providerModelIds } from "../../lib/rest";
 
 type RowStatus = StepRecord["status"] | "not_reached" | "stopped" | "recovered";

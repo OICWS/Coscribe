@@ -49,7 +49,6 @@ ALWAYS = (
     *DOCS_TESTS,
     "tests/test_ci_scope.py",
     "tests/test_components_map.py",
-    "tests/test_doc_files.py",
     "tests/test_doc_freshness.py",
     "tests/test_ratchet.py",
 )

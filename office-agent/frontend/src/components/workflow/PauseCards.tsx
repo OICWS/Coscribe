@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
-import { untilWords } from "../../lib/pauseWords";
+import { untilWords } from "./pauseWords";
 import type { WorkflowAskField, WorkflowPause } from "../../types/wire.gen";
 import type { StepRecord } from "../../types/workflow";
 import { InputValueControl } from "./InputValueControl";

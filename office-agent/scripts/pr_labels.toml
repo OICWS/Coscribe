@@ -1,0 +1,9 @@
+# Register an agent with its existing GitHub label. Labels convey no permissions.
+owners = ["codex", "duet"]
+kinds = ["bug", "enhancement", "documentation", "task", "dependencies"]
+
+# One matching topic suffices for a mixed change.
+[topics]
+python = ["*.py", "*.pyi", "*/uv.lock", "*/pyproject.toml"]
+javascript = ["*.js", "*.cjs", "*.mjs", "*.ts", "*.tsx", "*/package*.json"]
+github_actions = [".github/workflows/*"]

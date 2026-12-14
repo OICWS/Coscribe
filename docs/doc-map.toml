@@ -60,8 +60,19 @@ path = "AGENTS.md"
 covers = [
   "docs/decisions/",
   "components.toml",
+  "office-agent/scripts/gen_components.py",
+  "office-agent/scripts/slice.py",
   "office-agent/pyproject.toml",
   "office-agent/scripts/check.sh",
+]
+
+[[doc]]
+path = "docs/workflow.md"
+covers = [
+  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/workflows/pr-text.yml",
+  "office-agent/scripts/pr_governance.py",
+  "office-agent/scripts/pr_labels.toml",
 ]
 
 [[doc]]
