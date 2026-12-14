@@ -58,7 +58,10 @@ def package_digest(deck: Path) -> str:
                 continue
             digest.update(member.filename.encode("utf-8") + b"\0")
             with archive.open(member) as stream:
-                digest.update(hashlib.file_digest(stream, "sha256").digest())
+                content = hashlib.sha256()
+                while block := stream.read(256 * 1024):
+                    content.update(block)
+                digest.update(content.digest())
     return digest.hexdigest()
 
 
