@@ -9,7 +9,8 @@ from __future__ import annotations
 from coscribe_pdf import PDFIUM_LOCK
 from coscribe_pdf import page_texts as pdf_page_texts
 
+from .approved import ApprovedInsert
 from .toolkit import PdfToolkit
 from .tools import build_pdf_tools
 
-__all__ = ["PDFIUM_LOCK", "PdfToolkit", "build_pdf_tools", "pdf_page_texts"]
+__all__ = ["PDFIUM_LOCK", "ApprovedInsert", "PdfToolkit", "build_pdf_tools", "pdf_page_texts"]

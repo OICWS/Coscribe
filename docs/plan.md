@@ -66,6 +66,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    tokens (`docs/log/2026-11-15-llm-step-tokens.md`). A high or full step's agent hands parts of
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
+   Use the approved PDF insertion (#1385) to test interrupted writes on packaged Windows builds
+   and decide which guarantees extend to nested tasks (#1384) and shared documents (#1381).
 
 3. **How turns go, measured in real use** (#867, decision 0045). Done: one line per turn in
    `turns.jsonl`, without the conversation's words (`docs/log/2026-11-10-turn-trace.md`), and
@@ -568,6 +570,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   apps (third-party source, not checked against Slack's docs).
 - A sent message does not keep its attached files as cards; the file picker takes
   one file at a time.
+- **LibreOffice installation status.** If installation finishes during a status read, Settings
+  can stop polling with both `working` and `found` false. Test that interleaving on the settings
+  route. [A removal test passed only on rerun](https://github.com/OICWS/Coscribe/actions/runs/49062814885/job/150918152935).
 - `slash-menu.spec.ts` "/clear archives the conversation" failed twice on the maintainer's
   Windows machine: after Enter the page stayed on the old conversation
   (`docs/log/2026-11-22-windows-real-machine-check.md`).
