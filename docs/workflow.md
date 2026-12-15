@@ -194,6 +194,10 @@ session must act on also changes a field they will see: a status, a label, a blo
    the reason in a PR comment from the planner; the executor makes the fix. Codex also writes code,
    so for a Codex-written PR the planner's acceptance reads the diff, not only the checks. A diff
    that goes beyond the issue's done-when is sent back to be split, whatever its quality.
+   For PRs matching the [E2E paths](../.github/workflows/e2e.yml), including changes only in
+   `office-agent/frontend/src/`, the merger checks that **E2E / playwright** passed on the
+   current head before merging. A missing run needs investigation. Branch protection does
+   not require this path-filtered check.
 4. **Check the candidate before merging.** The authorized merger dispatches
    [Merge candidate](../.github/workflows/merge-candidate.yml) on `main` for one accepted PR
    or a space-separated batch in squash-merge order. For example, from a current checkout run
