@@ -381,6 +381,8 @@ test("replying from the active editor refreshes its revision before the next sav
   await page.getByRole("button", { name: "Post comment" }).click();
   const pin = page.getByLabel(/^Comment by .*Check this heading/);
   await expect(pin).toBeVisible();
+  // The pin can arrive before the first post has refreshed the deck.
+  await settled(page);
   await toggle.click();
   await clickSlide(page, 610, 200);
   const title = page.getByText("Panel text", { exact: true });
