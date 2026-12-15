@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import getpass
+import sqlite3
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -45,11 +46,13 @@ from ...tools import (
     slide_svg,
     step_history,
 )
+from ..doc_drafts import read_drafts, store_draft
 from ..schemas import (
     SlideArrange,
     SlideCommentNew,
     SlideCommentReply,
     SlideCommentState,
+    SlideDraftSave,
     SlideHistoryStep,
     SlideSave,
 )
@@ -132,6 +135,7 @@ def router(state: AppState) -> APIRouter:
             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
         )
 
+    _draft_routes(router, state)
     _comment_routes(router, state)
     _edit_routes(router, state)
     router.add_api_route("/api/threads/{thread_id}/slides", get_slides, methods=["GET"])
@@ -140,6 +144,35 @@ def router(state: AppState) -> APIRouter:
         "/api/threads/{thread_id}/slides/{index}/svg", get_slide_svg, methods=["GET"]
     )
     return router
+
+
+def _draft_routes(router: APIRouter, state: AppState) -> None:
+    base = "/api/threads/{thread_id}/slides/drafts"
+
+    async def get_slide_drafts(thread_id: str, path: str) -> JSONResponse:
+        found = _deck_file(state, thread_id, path)
+        if not found:
+            return _no_deck(path)
+        try:
+            db = state.thread_files.doc_drafts_path(thread_id)
+            drafts = await asyncio.to_thread(read_drafts, db, found[0])
+            return JSONResponse(drafts, headers={"Cache-Control": "no-store"})
+        except (OSError, sqlite3.Error, ValueError):
+            return JSONResponse({"error": "Could not read private drafts"}, status_code=503)
+
+    async def put_slide_draft(thread_id: str, body: SlideDraftSave) -> JSONResponse:
+        found = _deck_file(state, thread_id, body.path, write=True)
+        if not found:
+            return _no_deck(body.path)
+        try:
+            db = state.thread_files.doc_drafts_path(thread_id)
+            accepted = await asyncio.to_thread(store_draft, db, found[0], body)
+            return JSONResponse({"accepted": accepted})
+        except (OSError, sqlite3.Error, ValueError):
+            return JSONResponse({"error": "Could not keep a private draft"}, status_code=503)
+
+    router.add_api_route(base, get_slide_drafts, methods=["GET"])
+    router.add_api_route(base, put_slide_draft, methods=["PUT"])
 
 
 def _comment_routes(router: APIRouter, state: AppState) -> None:
