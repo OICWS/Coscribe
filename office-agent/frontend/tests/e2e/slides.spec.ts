@@ -222,9 +222,12 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
 
   await test.step("Undo and Redo from the zoom menu", async () => {
     const deleted = await slideNames();
+    await expect(thumbnail(4)).toHaveCount(0);
     const zoomMenu = page.getByRole("button", { name: /^Zoom \d+%/ });
     await zoomMenu.click();
     await menuItem("Undo").click();
+    // The disk changes before the panel installs its new revision and closes the old menu.
+    await expect(thumbnail(4)).toBeVisible();
     await expect.poll(async () => (await slideNames()).length).toBe(4);
     expect(sources(name)).toEqual(await slideNames());
     await zoomMenu.click();
