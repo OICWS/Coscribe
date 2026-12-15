@@ -8,7 +8,8 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-from ..tools import copy_deck, deck_files, doc_side_folder, document_files
+from .. import tools
+from ..tools import copy_deck, deck_files, doc_side_folder
 from .dashboard import dashboard_folder, is_dashboard
 from .design_canvas import CANVAS_SUFFIX, canvas_folder, is_canvas
 
@@ -85,7 +86,7 @@ def rename_file(
     target = renamed_path(path, name)
     folder, moved = _side_folder(path), _side_folder_of(target)
     sides = (folder, moved) if folder and moved else None
-    document_files.move_document(path, target, sides=sides, on_move=on_move)
+    tools.document_files.move_document(path, target, sides=sides, on_move=on_move)
     return target
 
 

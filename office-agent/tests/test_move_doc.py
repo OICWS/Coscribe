@@ -45,3 +45,23 @@ def test_move_retargets_doc_pictures_and_history_without_rewriting_prose(tmp_pat
     restored = restore_doc_version(path, current["version"], old["version"])
     assert restored["version"] == old["version"]
     assert path.read_bytes() == source.replace(picture, updated, 1).encode()
+
+
+def test_rename_keeps_comment_on_reference_image_definition(tmp_path: Path) -> None:
+    path = tmp_path / "Sales plan.md"
+    side = path.with_suffix(".doc")
+    (side / "assets").mkdir(parents=True)
+    (side / "assets" / "plot.png").write_bytes(b"plot")
+    definition = "[plot]: plan.doc/assets/plot.png"
+    source = f"---\ncoscribe: doc\n---\n\n![Plot][plot]\n\n{definition}\n"
+    path.write_text(source, encoding="utf-8")
+    original = add_doc_comment(path, block=1, text="Check the chart", author="Reader", sent=False)
+
+    rewrite_doc(path, side, "plan.doc", side.name)
+
+    updated = "[plot]: <Sales plan.doc/assets/plot.png>"
+    assert path.read_text(encoding="utf-8") == source.replace(definition, updated)
+    [comment] = read_doc_comments(path)
+    assert comment["id"] == original["id"]
+    assert comment["block"] == 1 and not comment["detached"]
+    assert comment["anchor"]["text"] == updated

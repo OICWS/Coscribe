@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..tools import document_files
+from .. import tools
 
 _LIBRARY_TAG = re.compile(
     rb"<script\b[^>]*\bdata-coscribe-lib\s*=\s*[\"']d3[\"'][^>]*>\s*</script>", re.I
@@ -34,8 +34,8 @@ class DashboardDataError(ValueError):
     """The datasets beside a dashboard cannot be read; the text is safe to show."""
 
 
-is_dashboard = document_files.is_dashboard
-dashboard_folder = document_files.dashboard_folder
+is_dashboard = tools.document_files.is_dashboard
+dashboard_folder = tools.document_files.dashboard_folder
 
 
 def _rows(raw: Any, dataset: str) -> list[dict[str, Any]]:

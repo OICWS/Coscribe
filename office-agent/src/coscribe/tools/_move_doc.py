@@ -82,6 +82,32 @@ def _history(folder: Path, old: str, new: str) -> None:
         index.write_text(json.dumps(entries), encoding="utf-8")
 
 
+def _rebind_comments(path: Path, original: bytes, updated: bytes) -> None:
+    # Replacing an image URL changes no line boundaries. A definition on its own has
+    # no image token, so transfer the edit from the corresponding lines of the full Doc.
+    before, after = original.decode("utf-8").splitlines(), updated.decode("utf-8").splitlines()
+    record = json.loads(path.read_bytes())
+    moved = False
+    for comment in record["comments"]:
+        anchor = comment.get("anchor") if isinstance(comment, dict) else None
+        if not isinstance(anchor, dict) or not isinstance(anchor.get("text"), str):
+            continue
+        lines = anchor["text"].splitlines()
+        size = len(lines)
+        matches = [i for i in range(len(before)) if before[i : i + size] == lines]
+        if not matches:
+            continue
+        nth = anchor.get("nth", 0)
+        start = matches[min(nth if isinstance(nth, int) else 0, len(matches) - 1)]
+        replacement = after[start : start + size]
+        if replacement != lines:
+            anchor["text"] = "\n".join(replacement)
+            anchor["nth"] = sum(after[i : i + size] == replacement for i in range(start))
+            moved = True
+    if moved:
+        path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def rewrite_doc(body: Path, folder: Path, old_name: str, new_name: str) -> None:
     """Only for a private copy. The receipt of an earlier block save remains historical."""
     if old_name == new_name or not (folder / "assets").is_dir():
@@ -95,18 +121,7 @@ def rewrite_doc(body: Path, folder: Path, old_name: str, new_name: str) -> None:
         body.write_bytes(updated)
         comments = folder / "comments.json"
         if comments.is_file():
-            record = json.loads(comments.read_bytes())
-            moved = False
-            for comment in record["comments"]:
-                anchor = comment.get("anchor") if isinstance(comment, dict) else None
-                if isinstance(anchor, dict) and isinstance(anchor.get("text"), str):
-                    previous = anchor["text"]
-                    anchor["text"] = _pictures(previous, old_name, new_name)
-                    moved |= previous != anchor["text"]
-            if moved:
-                comments.write_text(
-                    json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
-                )
+            _rebind_comments(comments, data, updated)
     except (ValueError, KeyError, TypeError) as exc:
         raise OSError(
             "Cannot rebind the Doc's pictures without losing history or comments"
