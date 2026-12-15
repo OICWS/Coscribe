@@ -668,8 +668,8 @@ class ChatSessionLG(PermissionModes):
             new_lg_agent = self._build_lg_agent(new_model, model, lg_tools)
             self.model, self.lg_agent, self._model_string = new_model, new_lg_agent, model
             self._effort, self._effort_fit = effort, fit
-            ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
             await self.send_state(websocket)
+            ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
         except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
             (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit) = (
                 previous

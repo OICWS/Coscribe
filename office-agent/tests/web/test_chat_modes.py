@@ -147,6 +147,25 @@ def test_a_saved_model_no_longer_turned_on_opens_on_the_default_and_deleting_for
     assert store.get("t_gone") is None
 
 
+def test_a_switch_rolled_back_by_a_failed_state_send_saves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
+
+    async def send_state_fails(*_: object, **__: object) -> None:
+        raise RuntimeError("tab went away")
+
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_rollback") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            monkeypatch.setattr(conversation_session.ChatSessionLG, "send_state", send_state_fails)
+            ws.send_json({"type": "switch_model", "model": "fake:model-b"})
+            assert ws.receive_json()["type"] == "error"
+
+    assert ThreadModelStore(tmp_path / "state").get("t_rollback") is None
+
+
 def test_a_saved_model_that_no_longer_resolves_opens_on_the_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
