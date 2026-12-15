@@ -326,3 +326,32 @@ def test_agent_insert_uses_panel_asset_and_undo_restores_deleted_picture(tmp_pat
     image.unlink()
     step_history(deck, -1, resource_root=tmp_path)
     assert _colours(deck) == [_RED, _BLUE]
+
+
+@pytest.mark.parametrize("kind", ["BMP", "TIFF"])
+@pytest.mark.parametrize("generated", [False, True])
+def test_agent_can_still_insert_legacy_rasters(tmp_path: Path, kind: str, generated: bool) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    if generated:
+        deck = _photo_deck(tmp_path)
+    else:
+        deck = tmp_path / "imported.pptx"
+        prs = Presentation()
+        prs.slides.add_slide(prs.slide_layouts[6])
+        prs.save(deck)
+    image = tmp_path / f"photo.{kind.lower()}"
+    Image.new("RGB", (96, 44), _RED).save(image)
+    result = _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path=image.name
+    )
+    [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
+    assert _colours(deck)[0] == _RED
+    if generated:
+        src = result["asset"]["src"]
+        assert src.endswith(".png") and src in slide_parts(deck, 0, tmp_path)["source"]
+        stored = (tmp_path / "pages" / src).read_bytes()
+        assert result["asset"]["sha256"] == hashlib.sha256(stored).hexdigest()
+    else:
+        assert picture.image.blob == image.read_bytes()
+        assert result["asset"]["format"] == kind

@@ -42,6 +42,7 @@ from .view import (
 )
 
 _ASSET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "WEBP": ".webp"}
+_LEGACY_RASTERS = {"BMP", "TIFF"}
 MAX_ASSET_BYTES = 15 * 1024 * 1024
 # Room around an element's own box in its picture: strokes, a chart's labels and an icon's
 # lines are drawn a little past the box and would be cut off at it.
@@ -149,7 +150,9 @@ def validated_picture(data: bytes, *, native: bool = False) -> dict[str, Any]:
     try:
         with Image.open(io.BytesIO(data)) as image:
             kind, (width, height) = image.format, image.size
-            if kind not in _ASSET_FORMATS or (native and kind == "WEBP"):
+            if (kind not in _ASSET_FORMATS and kind not in _LEGACY_RASTERS) or (
+                native and kind == "WEBP"
+            ):
                 raise ValueError("unsupported picture")
             if width * height > 40_000_000:
                 raise ValueError("picture too large")
@@ -171,6 +174,13 @@ def add_slide_asset(
 ) -> dict[str, Any]:
     """Reserve a new name only for the slide revision that requested the upload."""
     picture = validated_picture(data)
+    if picture["format"] in _LEGACY_RASTERS:
+        # Keep native PPTX bytes intact. Page assets must also render in the browser.
+        png = io.BytesIO()
+        with Image.open(io.BytesIO(data)) as image:
+            image.convert("RGBA").save(png, format="PNG")
+        data = png.getvalue()
+        picture = validated_picture(data)
     with file_lock(deck):
         folder, page = _page(deck, index)
         if page_version(page, page.read_text(encoding="utf-8"), read_log(folder)) != version:
