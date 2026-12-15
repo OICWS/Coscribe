@@ -446,3 +446,28 @@ def test_query_scope_reads_skills_and_only_its_own_script_output(tmp_path: Path)
     assert other is not None
     with pytest.raises(PermissionError):
         other.resolve(str(output))
+
+
+def test_replay_checks_skill_references_inside_the_plugin(tmp_path: Path) -> None:
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from coscribe.runtime_lg import CheckpointConversations
+    from tests.test_skills_tool import _skill_md, _write_skill
+
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir(exist_ok=True, parents=True)
+    plugin = settings.skills_dir / "reports"
+    _write_skill(plugin / "skills", "summary", _skill_md("summary"))
+    (plugin / "plugin.json").write_text("{}", encoding="utf-8")
+    (plugin / "scripts").mkdir()
+    (plugin / "scripts" / "run.py").write_text("print(1)", encoding="utf-8")
+    scope = ThreadFiles(settings).query_scope("one")
+
+    def visible(path: str) -> bool:
+        call = {"id": "1", "name": "ReadSkillFile", "args": {"name": "summary", "path": path}}
+        messages = [HumanMessage("Read"), AIMessage("", tool_calls=[call]),
+                    ToolMessage("script text", tool_call_id="1"), AIMessage("summary")]
+        return "script text" in str(CheckpointConversations.visible_messages(messages, scope))
+
+    assert visible("../../scripts/run.py")
+    assert not visible("../../../other.txt")

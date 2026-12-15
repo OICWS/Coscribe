@@ -44,6 +44,21 @@ def _paths(value: Any) -> Iterator[str]:
                 yield from _paths(item)
 
 
+def _allowed_call(scope: WorkspaceScope, call: dict[str, Any], root: str | None) -> bool:
+    # ReadSkillFile paths belong to the plugin, independently of the active workspace.
+    args = call.get("args")
+    if call.get("name") == "ReadSkillFile" and isinstance(args, dict):
+        name, path = args.get("name"), args.get("path")
+        if not scope.skill_reference or not isinstance(name, str) or not isinstance(path, str):
+            return False
+        try:
+            scope.skill_reference(name, path)
+            return True
+        except (OSError, ValueError, RuntimeError):
+            return False
+    return all(_allowed(scope, path, root) for path in _paths(call))
+
+
 def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     first = turn[0]
     human = isinstance(first, HumanMessage)
@@ -55,8 +70,8 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
         for path in split_attached_files(extract_text(message.content))[1]
     ]
     kept = [p for p in files if _allowed(scope, p, root)]
-    paths = (p for m in turn for p in _paths(getattr(m, "tool_calls", [])))
-    if kept == files and all(_allowed(scope, p, root) for p in paths):
+    calls = (call for m in turn for call in getattr(m, "tool_calls", []))
+    if kept == files and all(_allowed_call(scope, call, root) for call in calls):
         return turn
     if not human:
         return []

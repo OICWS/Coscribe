@@ -111,6 +111,16 @@ class SkillInfo:
     plugin: str | None = None
     plugin_dir: Path | None = None
 
+    def reference(self, path: str) -> Path:
+        resolved = (self.dir / path).resolve()
+        # A plugin's skill may point to files elsewhere in its plugin (shared scripts).
+        allowed = self.plugin_dir if self.plugin_dir is not None else self.dir
+        try:
+            resolved.relative_to(allowed.resolve())
+        except ValueError as exc:
+            raise PermissionError(f"Path escapes skill directory: {path}") from exc
+        return resolved
+
     def plugin_info(self) -> dict[str, Any] | None:
         """What Settings shows of the plugin this skill came from, None for a lone skill."""
         if self.plugin_dir is None:
@@ -552,13 +562,7 @@ def build_skill_tools(skills: list[SkillInfo]) -> list[Callable[..., Any]]:
         skill = by_name.get(name)
         if skill is None:
             raise ValueError(f"Unknown skill: {name!r}")
-        resolved = (skill.dir / path).resolve()
-        # A plugin's skill may point to files elsewhere in its plugin (shared scripts).
-        allowed = skill.plugin_dir if skill.plugin_dir is not None else skill.dir
-        try:
-            resolved.relative_to(allowed.resolve())
-        except ValueError as exc:
-            raise PermissionError(f"Path escapes skill directory: {path}") from exc
+        resolved = skill.reference(path)
         if not resolved.is_file():
             raise ValueError(f"File does not exist in skill {name!r}: {path}")
         return resolved.read_text(encoding="utf-8")
