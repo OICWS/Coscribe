@@ -10,6 +10,8 @@ Keep the original SHA-256 and WriteCells arguments privately by chat and resolve
 
 Review fixes cover a chat-only folder, a downgrade to read access and a scheduled run’s writable folder. The latter was refused before the fix. Removing the folder still prevents recovery. All 22 targeted draft, thread and schema checks passed.
 
+A successful apply keeps its receipt in the same private database. After a lost reply and restart, the same authorized request retrieves the original result, including a guarded copy path, without rewriting later changes. Both cases returned 404 before the fix. Another chat or a revoked grant cannot read the result.
+
 ## Not verified
 
 Browser UI (API only), source CSV replay and interruptions inside the workbook writer.

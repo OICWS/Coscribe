@@ -82,11 +82,34 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
             )
             assert path.read_bytes() == current
             env.allow_for_thread("chat", str(folder), "read-write")
+            # Force the guard's real save-to-copy path.
+            monkeypatch.setattr("coscribe.tools.office.xlsx.build.losses", lambda *_: ["chart"])
         accepted = client.post(apply, params={**query, "version": fresh["version"]})
         assert accepted.status_code == 200, accepted.text
         assert client.post(url + "/review", params=query).status_code == 404
-        sheet = load_workbook(path).active
+        report = accepted.json()
+        assert report["saved_as_copy"] is guarded
+        saved = folder / report["path"]
+        if guarded:
+            assert path.read_bytes() == current
+        sheet = load_workbook(saved).active
         assert (sheet["A1"].value, sheet["B1"].value) == (90, "later")
+
+    # The response was lost. An identical request after restart retrieves
+    # the receipt even if the original has changed since then.
+    book.active["A1"] = 200
+    book.save(path)
+    newer = path.read_bytes()
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        params = {**query, "version": fresh["version"]}
+        assert client.post(apply, params=params).json() == report
+        assert path.read_bytes() == newer
+        assert not list(folder.glob("* (coscribe 2).xlsx"))
+        assert client.post(apply, params={**query, "version": review["version"]}).status_code == 409
+        assert client.post(apply.replace("chat", "other"), params=params).status_code == 404
+        if guarded:
+            env.allow_for_thread("chat", str(folder), "read")
+            assert client.post(apply, params=params).status_code == 404
 
 
 def test_scheduled_cell_recovery_keeps_only_currently_writable_run_folders(

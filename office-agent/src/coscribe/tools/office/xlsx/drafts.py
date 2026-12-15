@@ -79,6 +79,18 @@ class CellDrafts:
                 return {"version": current.hex(), "workbook": workbook, "drafts": drafts}
 
             key, version = apply
+            # Keep the receipt in the same transaction that consumes the draft.
+            # A retry names the reviewed version, even after the file has changed.
+            db.execute("""CREATE TABLE IF NOT EXISTS applied (
+                id TEXT PRIMARY KEY, binding TEXT, reviewed TEXT, result TEXT
+            )""")
+            receipt = db.execute(
+                "SELECT reviewed,result FROM applied WHERE id = ? AND binding = ?", (key, binding)
+            ).fetchone()
+            if receipt is not None:
+                if receipt[0] != version:
+                    raise CellDraftChanged
+                return dict(json.loads(receipt[1]))
             row = db.execute(
                 "SELECT payload,reviewed FROM drafts WHERE id = ? AND binding = ?", (key, binding)
             ).fetchone()
@@ -91,5 +103,8 @@ class CellDrafts:
             if any("from_csv" in block for block in args["blocks"]):
                 raise ValueError("Review the source table separately.")
             result = toolkit.write_xlsx_cells(str(path), **args)
+            db.execute(
+                "INSERT INTO applied VALUES (?,?,?,?)", (key, binding, version, json.dumps(result))
+            )
             db.execute("DELETE FROM drafts WHERE id = ?", (key,))
             return result
