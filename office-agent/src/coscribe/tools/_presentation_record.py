@@ -76,19 +76,9 @@ def _point_record_at(folder: Path, deck: Path) -> None:
 def move_deck(deck: Path, target: Path) -> None:
     """Moves the deck, over `target` when it exists. Its pages folder follows it to another
     folder (only a folder beside the deck is looked at), and stays put for a rename."""
-    folder = pages_folder(deck)
-    replaced = pages_folder(target) if target.exists() else None
-    deck.replace(target)
-    # Two records naming one deck would let whichever folder is listed first answer for it.
-    if replaced is not None and replaced != folder:
-        (replaced / MANIFEST).unlink(missing_ok=True)
-    if folder is None:
-        return
-    if folder.parent.resolve() != target.parent.resolve():
-        moved = _free_name(target.parent / folder.name, target.stem)
-        shutil.move(str(folder), str(moved))
-        folder = moved
-    _point_record_at(folder, target)
+    from .document_files import move_document
+
+    move_document(deck, target, overwrite=True)
 
 
 def _free_name(folder: Path, stem: str) -> Path:

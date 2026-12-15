@@ -8,27 +8,11 @@ caller read it is refused, as a Word file saved since the model last read it is 
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..._doc_marker import MARKER_KEY, MARKER_VALUE, doc_front_matter
-
-CALLOUTS = ("NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION")
-
-_CALLOUT = re.compile(rf"^>\s*\[!({'|'.join(CALLOUTS)})\]\s*$", re.IGNORECASE)
-_KINDS = {
-    "heading_open": "heading",
-    "paragraph_open": "paragraph",
-    "bullet_list_open": "list",
-    "ordered_list_open": "list",
-    "table_open": "table",
-    "blockquote_open": "quote",
-    "hr": "rule",
-    "html_block": "html",
-    "code_block": "code",
-    "fence": "code",
-}
+from ..._doc_marker import CALLOUTS as CALLOUTS
+from ..._doc_marker import MARKER_KEY, MARKER_VALUE, doc_blocks, doc_front_matter
 
 
 class NotADoc(ValueError):
@@ -78,57 +62,13 @@ class Delete:
 Edit = Replace | Insert | Delete
 
 
-def _block_text(lines: list[str], start: int, end: int) -> str:
-    return "".join(lines[start:end]).rstrip("\r\n")
-
-
-def _kind(token: Any, lines: list[str], start: int, end: int) -> str:
-    kind = _KINDS[token.type]
-    if kind == "quote" and _CALLOUT.match(lines[start].strip()):
-        return "callout"
-    if token.type == "fence" and token.info.strip().split(" ")[0].lower() == "chart":
-        return "chart"
-    if kind == "code" and end <= start:
-        return "other"
-    return kind
-
-
-def _parse_blocks(lines: list[str], body_start: int) -> list[Block]:
-    from markdown_it import MarkdownIt
-
-    tokens = MarkdownIt("commonmark").enable("table").parse("".join(lines[body_start:]))
-    found: list[tuple[int, int, str]] = []
-    for token in tokens:
-        if token.level != 0 or not token.map or token.nesting < 0 or token.type not in _KINDS:
-            continue
-        start, end = body_start + token.map[0], body_start + token.map[1]
-        # A list's range runs on over the blank lines after it; they separate blocks, not belong.
-        while end > start + 1 and not lines[end - 1].strip():
-            end -= 1
-        found.append((start, end, _kind(token, lines, start, end)))
-    covered = {n for start, end, _ in found for n in range(start, end)}
-    # Lines markdown-it consumes without a token (a link reference definition) are still the
-    # person's text: they become a block of their own, so no non-blank line is ever outside one.
-    run: list[int] = []
-    for n in range(body_start, len(lines)):
-        if n not in covered and lines[n].strip():
-            run.append(n)
-            continue
-        if run:
-            found.append((run[0], run[-1] + 1, "other"))
-            run = []
-    if run:
-        found.append((run[0], run[-1] + 1, "other"))
-    found.sort()
-    return [Block(i, kind, s, e, _block_text(lines, s, e)) for i, (s, e, kind) in enumerate(found)]
-
-
 def read_doc(source: str, *, require_marker: bool = True) -> Doc:
     lines = source.splitlines(keepends=True)
     meta, body_start = doc_front_matter(lines)
     if require_marker and str(meta.get(MARKER_KEY, "")).lower() != MARKER_VALUE:
         raise NotADoc("This file is not a Doc")
-    return Doc(meta, _parse_blocks(lines, body_start), body_start, source)
+    blocks = [Block(i, *parts) for i, parts in enumerate(doc_blocks(lines, body_start))]
+    return Doc(meta, blocks, body_start, source)
 
 
 def _eol(source: str) -> str:

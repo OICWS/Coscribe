@@ -721,6 +721,7 @@ class ChatSessionLG(PermissionModes):
             extra_folders=self.extra_folders,
             conversation_source=CheckpointConversations(self._checkpointer),
             script_env=self._assembly.script_env,
+            on_move=self._assembly.on_move,
         )
         return self._assembly.held_to_capabilities(agent)
 

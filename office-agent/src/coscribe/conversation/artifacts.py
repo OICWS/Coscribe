@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import secrets
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -83,17 +84,28 @@ class ArtifactRegistry:
     location, the folders its conversation worked in (to open it again in a new one) and the
     conversation that made it."""
 
+    # The menu and agent each have their own instance. A move now updates the registry
+    # from a worker thread while the event loop may be adopting a new artifact.
+    _lock = threading.Lock()
+
     def __init__(self, state_dir: str | Path) -> None:
         self._path = Path(state_dir) / "artifacts.json"
 
-    def entries(self) -> list[dict[str, Any]]:
+    def entries(self, *, strict: bool = False) -> list[dict[str, Any]]:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return []
-        return (
+        except (OSError, ValueError) as error:
+            if strict:
+                raise OSError("Cannot verify the artifact registry") from error
+            return []
+        rows = (
             [e for e in data if isinstance(e, dict) and "id" in e] if isinstance(data, list) else []
         )
+        if strict and (rows != data or any(not isinstance(e.get("location"), str) for e in rows)):
+            raise OSError("Cannot verify the artifact registry")
+        return rows
 
     def get(self, artifact: str) -> dict[str, Any] | None:
         return _unique_entry(self.entries(), artifact)
@@ -101,12 +113,18 @@ class ArtifactRegistry:
     def _save(self, entries: list[dict[str, Any]]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._path)
+        try:
+            tmp.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self._path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
-        # Called on the event loop with no await between the read and the write, so two
-        # adoptions cannot interleave.
+        with self._lock:
+            self._adopt(locations, folders, thread_id)
+
+    def _adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
         known = self.entries()
         have = {os.path.normcase(e["location"]) for e in known}
         used = {e["id"] for e in known}
@@ -134,18 +152,37 @@ class ArtifactRegistry:
 
     def update(self, artifact: str, **fields: Any) -> None:
         """Changes an entry's fields, the id being the one thing that stays."""
-        entries = self.entries()
-        entry = _unique_entry(entries, artifact)
-        if entry is not None:
-            entry.update(fields)
+        with self._lock:
+            entries = self.entries()
+            entry = _unique_entry(entries, artifact)
+            if entry is not None:
+                entry.update(fields)
+                self._save(entries)
+
+    def moved(self, source: Path, target: Path, *, artifact: str | None = None) -> None:
+        """Commit the binding last, while the file move can still roll back."""
+        with self._lock:
+            entries = self.entries(strict=True)
+            at_source = [e for e in entries if Path(e["location"]) == source]
+            if source != target and any(Path(e["location"]) == target for e in entries):
+                raise OSError("Another artifact is registered at this destination")
+            if not at_source and artifact is None:
+                return
+            if (
+                len(at_source) != 1
+                or _unique_entry(entries, artifact or at_source[0]["id"]) is not at_source[0]
+            ):
+                raise OSError("The artifact binding changed")
+            at_source[0]["location"] = str(target)
             self._save(entries)
 
     def remove(self, artifact: str) -> None:
-        entries = self.entries()
-        entry = _unique_entry(entries, artifact)
-        if entry is not None:
-            entries.remove(entry)
-            self._save(entries)
+        with self._lock:
+            entries = self.entries()
+            entry = _unique_entry(entries, artifact)
+            if entry is not None:
+                entries.remove(entry)
+                self._save(entries)
 
 
 async def adopt_thread(
