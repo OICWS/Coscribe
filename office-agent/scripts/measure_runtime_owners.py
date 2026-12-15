@@ -17,11 +17,10 @@ import sqlite3
 import sys
 import tempfile
 import time
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
 from contextlib import closing
 from multiprocessing.connection import Connection
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import psutil
@@ -40,24 +39,58 @@ def read(path: Path, die: bool) -> tuple[int, int, list[tuple[int, str]]]:
     return started, os.getpid(), report
 
 
-def owner(channel: Connection, separate: bool) -> None:
+def worker(channel: Connection) -> None:
     with channel:
-        while True:
-            pool = ProcessPoolExecutor(2, mp_context=SPAWN) if separate else ThreadPoolExecutor(2)
-            with pool:
-                while request := channel.recv():
-                    path, count, die = request
-                    # Admission is bounded even though the executor queue is not.
-                    jobs = [pool.submit(read, path, die) for _ in range(min(count, CAPACITY))]
-                    try:
-                        channel.send([job.result(timeout=30) for job in jobs])
-                    except BrokenProcessPool:
-                        if not die:
-                            raise
-                        channel.send(None)
-                        break  # Replace the lost pool, not the owner.
-                else:
-                    return
+        while request := channel.recv():
+            path, count, die = request
+            channel.send([read(path, die) for _ in range(count)])
+
+
+def owner(channel: Connection, separate: bool) -> None:
+    # Two identical FIFO lanes. Direct pipes let us join the actual failed worker
+    # before retry, without a pool feeder writing to a closed handle on Windows.
+    def start_lane() -> tuple[Connection, Any]:
+        parent, child = SPAWN.Pipe()
+        lane = SPAWN.Process if separate else Thread
+        task = lane(target=worker, args=(child,), daemon=True)
+        task.start()
+        if separate:
+            child.close()
+        return parent, task
+
+    lanes = [start_lane(), start_lane()]
+    try:
+        while request := channel.recv():
+            path, count, die = request
+            admitted = min(count, CAPACITY)
+            for i, (pipe, _) in enumerate(lanes):
+                if n := (admitted + 1 - i) // 2:
+                    pipe.send((path, n, die))
+            results = []
+            for i, (pipe, task) in enumerate(lanes[:admitted]):
+                if not pipe.poll(30):
+                    raise TimeoutError("worker stalled")
+                try:
+                    results.extend(pipe.recv())
+                except (EOFError, BrokenPipeError):
+                    task.join(5)
+                    if not separate or not die or admitted != 1 or task.exitcode != 73:
+                        raise
+                    pipe.close()
+                    lanes[i] = start_lane()
+                    channel.send(None)
+                    break
+            else:
+                channel.send(results)
+    finally:
+        for pipe, task in lanes:
+            if task.is_alive():
+                pipe.send(None)
+            pipe.close()
+            task.join(5)
+            if task.is_alive() or (separate and task.exitcode):
+                raise RuntimeError("worker did not exit cleanly")
+        channel.close()
 
 
 def private_bytes() -> int:

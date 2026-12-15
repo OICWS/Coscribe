@@ -149,7 +149,7 @@ batch reply and text verification. Peak private memory is the largest simultaneo
 sampled across the driver and descendants at request boundaries and approximately every
 5 ms while waiting. A short peak can be missed. Linux smoke runs use USS instead.
 Recovery runs from dispatch of a job that exits after reading through one verified retry.
-The driver restarts the in-process application. The supervisor replaces its broken pool.
+The driver restarts the in-process application. The supervisor replaces the lost worker.
 Both must reject the ninth job, withhold cancelled and revoked results and permit only
 one delivery in the SQLite test store. These checks exercise the comparison harness,
 not production authorization or packaged recovery. Do not use these two pairs to pick a host.
