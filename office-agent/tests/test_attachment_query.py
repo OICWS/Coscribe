@@ -197,3 +197,21 @@ def test_default_cli_query_scope_includes_skills_and_thread_grants(tmp_path: Pat
     output = script_output_dir(settings.state_dir, session.thread_id)
     for path in (skill / "SKILL.md", output / "log.txt", extra / "data.txt"):
         assert scope.resolve(str(path)) == path
+
+
+@pytest.mark.parametrize("revoked", ["before", "after"])
+def test_compare_requires_current_access_to_both_documents(tmp_path: Path, revoked: str):
+    root, extra = tmp_path / "home", tmp_path / "outside"
+    extra.mkdir()
+    args = {"before": "old.docx", "after": "new.docx"}
+    args[revoked] = str(extra / args[revoked])
+    messages = [
+        HumanMessage("Compare"),
+        AIMessage("", tool_calls=[{"id": "1", "name": "CompareDocuments", "args": args}]),
+        ToolMessage("classified change", tool_call_id="1"),
+        AIMessage("private response"),
+    ]
+    view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
+    assert view.visible(WorkspaceScope(root, extra_readable=[extra])).messages == messages
+    restricted = view.visible(WorkspaceScope(root)).messages
+    assert [m.content for m in restricted] == ["[Folder access changed]"]
