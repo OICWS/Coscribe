@@ -64,7 +64,6 @@ import { ThreadHeader } from "./components/ThreadHeader";
 import {
   answerWorkflowStep,
   getScheduledTasks,
-  getThreads,
   investigateWorkflowRun,
   retryWorkflowRun,
   stopWorkflowRun,
@@ -74,6 +73,7 @@ import {
 } from "./lib/rest";
 import { useRunningBackgroundTasks } from "./lib/useRunningBackgroundTasks";
 import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
+import { useThreadList } from "./lib/useThreadList";
 import { shortLabel } from "./lib/threadStatus";
 import {
   goToThread,
@@ -93,7 +93,7 @@ import { recordKey, workflowProgress, workflowRunLabel } from "./lib/workflowPro
 import { connect, resolveThreadId, type AgentSocket, type ConnectionStatus } from "./lib/ws";
 import { cardAnswers } from "./components/folderActions";
 import { chatReducer, initialChatState, TASK_DRAFT_SAVED_PREFIX, type LogItem } from "./state/reducer";
-import type { ApprovalScope, ThreadSummary } from "./types/session";
+import type { ApprovalScope } from "./types/session";
 import type { ScheduledRun, ScheduledTask } from "./types/settings";
 import type { StepRecord, Workflow } from "./types/workflow";
 
@@ -205,21 +205,7 @@ function App() {
   }, []);
   const [commands, refreshCommands] = useSlashCommands(state.turnTick);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
-  const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
-  const [threadsUnavailable, setThreadsUnavailable] = useState(false);
-  const threadRequest = useRef(0);
-  const refreshThreads = useCallback(() => {
-    const request = ++threadRequest.current;
-    getThreads()
-      .then((list) => {
-        if (threadRequest.current !== request) return;
-        setThreads(list);
-        setThreadsUnavailable(false);
-      })
-      .catch(() => {
-        if (threadRequest.current === request) setThreadsUnavailable(true);
-      });
-  }, []);
+  const { threads, setThreads, unavailable: threadsUnavailable, refresh: refreshThreads } = useThreadList();
   const renameThreadLocally = useCallback((id: string, title: string) => {
     setThreads((prev) => prev?.map((t) => (t.thread_id === id ? { ...t, preview: title } : t)) ?? prev);
   }, []);
