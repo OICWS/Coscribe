@@ -58,6 +58,9 @@ def _paths(value: Any) -> Iterator[str]:
 def _allowed_call(scope: WorkspaceScope, call: dict[str, Any], root: str | None) -> bool:
     args = call.get("args")
     tool = current_tool_name(call.get("name", ""))
+    if tool in {"Grep", "Glob"} and isinstance(args, dict) and "path" not in args:
+        # Both tools search "." when the caller omits the path.
+        return _allowed(scope, ".", root) is not None
     if tool == "CompareDocuments" and isinstance(args, dict):
         for key in ("before", "after"):
             document = args.get(key)

@@ -215,3 +215,19 @@ def test_compare_requires_current_access_to_both_documents(tmp_path: Path, revok
     assert view.visible(WorkspaceScope(root, extra_readable=[extra])).messages == messages
     restricted = view.visible(WorkspaceScope(root)).messages
     assert [m.content for m in restricted] == ["[Folder access changed]"]
+
+
+@pytest.mark.parametrize("tool", ["Grep", "Glob"])
+def test_implicit_search_root_does_not_follow_workspace_switch(tmp_path: Path, tool: str):
+    original = WorkspaceScope(tmp_path / "first")
+    args = {"query": "report"} if tool == "Grep" else {}
+    messages = [
+        HumanMessage("Find", response_metadata={"coscribe_root": str(original.root)}),
+        AIMessage("", tool_calls=[{"id": "1", "name": tool, "args": args}]),
+        ToolMessage("Original result", tool_call_id="1"),
+        AIMessage("Original summary"),
+    ]
+    view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
+    assert view.visible(original).messages == messages
+    restricted = view.visible(WorkspaceScope(tmp_path / "second"))
+    assert [m.content for m in restricted.messages] == ["[Folder access changed]"]
