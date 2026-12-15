@@ -97,7 +97,7 @@ export function useBoardInspector(
     if (!board) return;
     setProblem(null);
     const keep = element?.key === key ? (element.element?.path ?? null) : null;
-    stepBoardElement(saving.threadId, board.path, action).then(
+    stepBoardElement(saving.threadId, board.path, action, shown.revision).then(
       () => {
         repick.current = keep;
         saving.onSaved();

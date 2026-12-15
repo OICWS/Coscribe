@@ -5,6 +5,7 @@ variables, a dashboard's data and the light or dark scheme are all in."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from collections.abc import Callable
 from io import BytesIO
@@ -47,11 +48,14 @@ def served_page(page: Path, body: bytes, scheme: str | None = None) -> bytes:
         body = render_dashboard(page, body)
     canvas = canvas_of_page(page)
     if canvas is not None:
-        body = with_pictures(page, with_parts(page, body))
+        expanded = with_parts(page, body)
+        revision = hashlib.sha256(expanded).hexdigest().encode("ascii")
+        inspector = BOARD_INSPECTOR.replace(b"__BOARD_REVISION__", revision)
+        body = with_pictures(page, expanded)
         try:
-            style = variables_style(read_canvas(canvas)) + BOARD_LINKS + BOARD_INSPECTOR
+            style = variables_style(read_canvas(canvas)) + BOARD_LINKS + inspector
         except CanvasError:
-            style = BOARD_LINKS + BOARD_INSPECTOR
+            style = BOARD_LINKS + inspector
         end = body.lower().find(b"</head>")
         body = body[:end] + style + body[end:] if end >= 0 else style + body
     return in_scheme(body, scheme) if scheme else body

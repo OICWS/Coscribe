@@ -4,6 +4,7 @@ gets its datasets and chart library put into it, since the frame has no network.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -11,6 +12,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
+from ... import tools
 from ...conversation import (
     BoardEditError,
     BoardElementChanged,
@@ -91,6 +93,7 @@ def design_response(file: Path, *, for_print: bool = False, scheme: str | None =
 
 
 class CanvasPlacement(BaseModel):
+    revision: str
     # Board id -> any of x, y, width, height.
     boards: dict[str, dict[str, float]] = {}
     notes: list[dict[str, Any]] | None = None
@@ -106,6 +109,7 @@ _WRITTEN_SINCE = "The page was written since the panel's last edit, so it was le
 
 
 class ElementEdit(BaseModel):
+    revision: str
     # The artboard's page as the canvas serves it, and the element as the inspector names it.
     page: str
     element: str
@@ -116,6 +120,7 @@ class ElementEdit(BaseModel):
 
 
 class ElementUndo(BaseModel):
+    revision: str
     page: str
 
 
@@ -167,7 +172,12 @@ def _element_routes(state: AppState) -> tuple[Any, Any, Any, Any]:
         file = _artboard_page(state, thread_id, page)
         if file is None:
             return JSONResponse({"error": "No page at that path"}, status_code=404)
-        return JSONResponse(steps_left(file, state.settings.state_dir))
+        directory = state.settings.state_dir
+        try:
+            with tools.document_files.reserve_files(file.parent):
+                return JSONResponse(steps_left(file, directory, include_revision=True))
+        except OSError:
+            return JSONResponse({"error": _WRITTEN_SINCE}, status_code=409)
 
     return put_element, undo_element, redo_element, element_steps
 
@@ -186,25 +196,34 @@ async def _put_element(state: AppState, thread_id: str, body: ElementEdit) -> JS
     page = _artboard_page(state, thread_id, body.page)
     if page is None:
         return JSONResponse({"error": "No page at that path"}, status_code=404)
-    try:
-        # The page, or the part it places when the element is inside one.
+
+    def commit() -> None:
         written, _ = board_edit_file(page, body.element)
-        before = written.read_text(encoding="utf-8")
-        said = await asyncio.to_thread(
-            edit_board_element,
-            page,
-            body.element,
-            body.tag,
-            style=body.style,
-            text=body.text,
-            text_before=body.text_before,
-        )
+        scope = state.get_session(thread_id).workspace_scope()
+        if scope.resolve(str(written), write=True) != written:
+            raise BoardElementChanged("The selected file changed")
+        with tools.document_files.reserve_files(page.parent, page, written):
+            if board_edit_file(page, body.element)[0] != written:
+                raise BoardElementChanged("The selected part changed")
+            before = written.read_text(encoding="utf-8")
+            said = edit_board_element(
+                page,
+                body.element,
+                body.tag,
+                style=body.style,
+                text=body.text,
+                text_before=body.text_before,
+                revision=body.revision,
+            )
+            remember_board_edit(written, said, state.settings.state_dir)
+            keep_for_undo(written, before, said, state.settings.state_dir)
+
+    try:
+        await asyncio.to_thread(commit)
     except (BoardElementChanged, OSError):
         return JSONResponse({"error": _ELEMENT_CHANGED}, status_code=409)
     except BoardEditError:
         return JSONResponse({"error": _EDIT_REFUSED}, status_code=422)
-    remember_board_edit(written, said, state.settings.state_dir)
-    keep_for_undo(written, before, said, state.settings.state_dir)
     return JSONResponse({"ok": True})
 
 
@@ -217,11 +236,22 @@ async def _step_element(
     if page is None:
         return JSONResponse({"error": "No page at that path"}, status_code=404)
     step = redo_board_edit if redo else undo_board_edit
+
+    def commit() -> dict[str, int]:
+        with tools.document_files.reserve_files(page.parent):
+            state.get_session(thread_id).workspace_scope().resolve(str(page), write=True)
+            if (
+                steps_left(page, state.settings.state_dir, include_revision=True)["revision"]
+                != body.revision
+            ):
+                raise PageWrittenSince("The history changed")
+            return step(page, state.settings.state_dir)
+
     try:
-        left = await asyncio.to_thread(step, page, state.settings.state_dir)
+        left = await asyncio.to_thread(commit)
     except NothingToUndo:
         return JSONResponse({"error": _NOTHING_TO_UNDO, "undo": 0, "redo": 0}, status_code=409)
-    except PageWrittenSince:
+    except (PageWrittenSince, OSError):
         return JSONResponse({"error": _WRITTEN_SINCE, "undo": 0, "redo": 0}, status_code=409)
     return JSONResponse({"ok": True, **left})
 
@@ -301,11 +331,8 @@ def router(state: AppState) -> APIRouter:
         file = canvas_file(thread_id, path)
         if file is None:
             return JSONResponse({"error": "No canvas at that path"}, status_code=404)
-        try:
-            canvas = place_on_canvas(file, body.boards, body.notes, body.variables)
-        except CanvasError:
-            return JSONResponse({"error": "The canvas file could not be read"}, status_code=422)
-        return JSONResponse(_with_board_paths(path, file, canvas))
+        scope = state.get_session(thread_id).workspace_scope()
+        return await asyncio.to_thread(_save_canvas, file, path, body, scope)
 
     router.add_api_route("/api/threads/{thread_id}/design", get_design, methods=["GET"])
     put_element, undo_element, redo_element, element_steps = _element_routes(state)
@@ -321,3 +348,22 @@ def router(state: AppState) -> APIRouter:
     router.add_api_route("/api/threads/{thread_id}/canvas", put_canvas, methods=["PUT"])
     router.add_api_route("/api/threads/{thread_id}/dashboard", get_dashboard, methods=["GET"])
     return router
+
+
+def _save_canvas(
+    file: Path, path: str, body: CanvasPlacement, scope: tools.WorkspaceScope
+) -> JSONResponse:
+    try:
+        scope.resolve(str(file), write=True)
+        with tools.document_files.reserve_files(file):
+            if hashlib.sha256(file.read_bytes()).hexdigest() != body.revision:
+                raise OSError("Stale canvas")
+            canvas = place_on_canvas(file, body.boards, body.notes, body.variables)
+    except OSError:
+        return JSONResponse(
+            {"error": "The canvas changed or could not be saved. Reload it and retry."},
+            status_code=409,
+        )
+    except CanvasError:
+        return JSONResponse({"error": "The canvas file could not be read"}, status_code=422)
+    return JSONResponse(_with_board_paths(path, file, canvas))

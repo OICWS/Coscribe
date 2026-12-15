@@ -28,7 +28,7 @@ from ._read_every_format import fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
-from .document_files import OnMove, move_document
+from .document_files import OnMove, move_document, publish_text
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
 
@@ -41,7 +41,11 @@ _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 
 def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
-    if path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
+    if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
+        parent.name.lower().endswith(".dashboard") for parent in path.parents
+    ):
+        publish_text(path, text, encoding)
+    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
         path.write_text(text, encoding=encoding)

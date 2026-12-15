@@ -19,6 +19,7 @@ from ..runtime import tool_metadata
 from . import _office_com
 from ._check_document import build_check_document_tools
 from ._compare_documents import build_compare_documents_tools
+from ._document_commit import CommitFiles, reserve_files
 from ._workspace import WorkspaceScope
 from .libreoffice import convert_with_libreoffice
 
@@ -86,6 +87,8 @@ class ConvertToolkit:
                 "output_path rather than replacing it."
             )
         destination.parent.mkdir(parents=True, exist_ok=True)
+        files = CommitFiles({"source": source}, destination)
+        before = files.snapshot()
         work = Path(tempfile.mkdtemp(prefix="coscribe_convert_", dir=destination.parent))
         try:
             produced = work / f"{source.stem}.{target_format}"
@@ -114,10 +117,15 @@ class ConvertToolkit:
             size = produced.stat().st_size
             # A second conversion may finish first. Publish the complete file in one operation
             # that fails on collision. Windows rename already has those semantics.
-            if os.name == "nt":
-                produced.rename(destination)
-            else:
-                destination.hardlink_to(produced)
+            with reserve_files(source, destination):
+                if destination.exists():
+                    raise FileExistsError("The conversion output already exists.")
+                if files.snapshot() != before:
+                    raise ValueError("Document revision conflict. The conversion source changed.")
+                if os.name == "nt":
+                    produced.rename(destination)
+                else:
+                    destination.hardlink_to(produced)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         return {
