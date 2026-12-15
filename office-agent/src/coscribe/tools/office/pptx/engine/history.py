@@ -14,6 +14,8 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.section_format import TemplateEdit
+
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 
 HISTORY = ".history"
@@ -33,7 +35,7 @@ def actions(log: dict[str, Any]) -> dict[str, Any]:
 def record_state(folder: Path, pages: list[Path], by: str) -> None:
     root = folder / HISTORY
     log = read_log(folder)
-    inputs = _picture_record(folder)
+    inputs = _build_inputs(folder)
     digest = _digest(folder, pages, inputs)
     states = log["states"][: log["at"] + 1]
     if states and states[-1]["digest"] == digest:
@@ -80,6 +82,9 @@ def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
     if saved_state is None:
         raise ValueError("unrecorded history entry")
     manifest = read_manifest(folder / MANIFEST)
+    # Undo must never rebuild older pages with a different template.
+    if saved_state.get("template") != manifest.get("template"):
+        raise TemplateEdit("different template in history")
     manifest.pop("pictures", None)
     if "pictures" in saved_state:
         manifest["pictures"] = saved_state["pictures"]
@@ -111,13 +116,13 @@ def _write_log(folder: Path, log: dict[str, Any]) -> None:
     path.write_text(json.dumps(log, indent=1), encoding="utf-8")
 
 
-def _picture_record(folder: Path) -> dict[str, Any]:
+def _build_inputs(folder: Path) -> dict[str, Any]:
     manifest = read_manifest(folder / MANIFEST)
-    return {"pictures": manifest["pictures"]} if "pictures" in manifest else {}
+    return {key: manifest[key] for key in ("pictures", "template") if key in manifest}
 
 
 def state_digest(folder: Path, pages: list[Path]) -> str:
-    return _digest(folder, pages, _picture_record(folder))
+    return _digest(folder, pages, _build_inputs(folder))
 
 
 def _digest(folder: Path, pages: list[Path], inputs: dict[str, Any]) -> str:
@@ -126,6 +131,6 @@ def _digest(folder: Path, pages: list[Path], inputs: dict[str, Any]) -> str:
         if page.is_file():
             digest.update(page.name.encode() + b"\0" + page.read_bytes() + b"\0")
     # Preserve the digest of historical snapshots without picture records.
-    if inputs.get("pictures"):
+    if inputs.get("pictures") or inputs.get("template"):
         digest.update(json.dumps(inputs, sort_keys=True).encode("utf-8"))
     return digest.hexdigest()

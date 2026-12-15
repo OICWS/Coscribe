@@ -234,3 +234,36 @@ def test_full_hd_text_stays_on_the_canvas_when_edited(tmp_path: Path) -> None:
     prs = Presentation(deck)
     shape = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text == "After")
     assert shape.left / prs.slide_width == pytest.approx(1500 / 1920, abs=0.005)
+
+
+def test_full_hd_text_keeps_its_geometry_when_a_different_slide_is_saved(tmp_path: Path) -> None:
+    page = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <text x="1500" y="950" font-size="40">Before</text>
+    </svg>"""
+    deck = _deck(tmp_path, ("01.svg", page), ("02.svg", page))
+
+    def geometry() -> tuple[float, ...]:
+        prs = Presentation(deck)
+        shape = next(s for s in prs.slides[1].shapes if s.has_text_frame and s.text == "Before")
+        return (
+            shape.left / prs.slide_width,
+            shape.top / prs.slide_height,
+            shape.width / prs.slide_width,
+            shape.height / prs.slide_height,
+        )
+
+    before = geometry()
+    read = slide_parts(deck, 0, tmp_path)
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("Before", "After"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    assert "After" in slide_parts(deck, 0, tmp_path)["source"]
+    # The converter rounds the baseline in output pixels. Compare every edge
+    # in the original 1920 x 1080 coordinates to within a single source pixel.
+    for now, original, pixels in zip(geometry(), before, (1920, 1080, 1920, 1080), strict=True):
+        assert abs(now - original) * pixels <= 1
+    assert (tmp_path / "pages/02.svg").read_text(encoding="utf-8") == page

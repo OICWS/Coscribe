@@ -165,6 +165,8 @@ def add_page(
     resource_root: Path | None,
     svg_dir: Path | None,
     examples: Sequence[Example] = (),
+    *,
+    section_canvas: tuple[int, int] | None = None,
 ) -> tuple[PageReport, tuple[int, int]]:
     """Add the page as the next slide of `prs`. `size` is the canvas every page must have, in
     page px; None makes this page's canvas the deck's. Returns the report and the canvas."""
@@ -176,12 +178,17 @@ def add_page(
         prs.slides.add_slide(layout(prs, None))
         return report, size or (1280, 720)
     width, height = _canvas(root, report)
+    scale = 1.0
     if size is None:
         size = (width, height)
         prs.slide_width, prs.slide_height = Emu(width * EMU_PER_PX), Emu(height * EMU_PER_PX)
+    elif (width, height) == section_canvas:
+        # In a mixed deck a full-HD page uses the section's coordinate system.
+        # Apply its scale at conversion, leaving the unedited SVG intact.
+        scale = size[0] / width
     elif (width, height) != size:
         report.errors.append(f"canvas {width}x{height} differs from the deck's {size[0]}x{size[1]}")
-    _compile_page(prs, root, report, resource_root, svg_dir, list(examples))
+    _compile_page(prs, root, report, resource_root, svg_dir, list(examples), scale)
     return report, size
 
 
@@ -204,6 +211,7 @@ def _compile_page(
     resource_root: Path | None,
     svg_dir: Path | None,
     examples: list[Example],
+    scale: float,
 ) -> None:
     example = _example(root, examples, report)
     try:
@@ -245,8 +253,10 @@ def _compile_page(
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(root),
-        viewport_width=float(prs.slide_width) / EMU_PER_PX,
-        viewport_height=float(prs.slide_height) / EMU_PER_PX,
+        scale_x=scale,
+        scale_y=scale,
+        viewport_width=float(prs.slide_width) / EMU_PER_PX / scale,
+        viewport_height=float(prs.slide_height) / EMU_PER_PX / scale,
         # Far above python-pptx's own numbering, so a relationship left unmapped by
         # `attach_relationships` points nowhere and fails instead of hitting another part.
         rel_id_counter=1000,

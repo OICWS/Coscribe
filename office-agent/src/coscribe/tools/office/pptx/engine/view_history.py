@@ -40,7 +40,7 @@ def step_history(
     the user made since coscribe's last (a redo brings them back). Raises ValueError when there
     is none."""
     folder = _folder(deck)
-    with file_lock(deck), revision(deck, folder, version) as (work, candidate):
+    with file_lock(deck), revision(deck, folder, version, template_pages=True) as (work, candidate):
         log = read_log(work)
         states = log["states"]
         if discard:

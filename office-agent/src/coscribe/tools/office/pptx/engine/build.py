@@ -11,17 +11,18 @@ unless the caller says to replace it.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
 from coscribe_pptx.checker import check_deck
 from coscribe_pptx.compiler import PageReport, compile_pages
-from coscribe_pptx.section_format import SectionError, UnsafeRebuild
+from coscribe_pptx.section_format import SectionError, TemplateEdit, UnsafeRebuild
 from coscribe_pptx.sections import check_sections, compile_sections
 
 from ...._file_locks import replace_with_retry
@@ -220,6 +221,37 @@ def build_deck(
         )
 
 
+def _template_copy(
+    template: Path, folder: Path, candidate: Path
+) -> tuple[Path, dict[str, str] | bool]:
+    # Hash exactly what the compiler reads. Keep no private copy of a user's
+    # example slides after this build, and never store an absolute location.
+    data = template.read_bytes()
+    copy = candidate.with_name("template.pptx")
+    copy.write_bytes(data)
+    try:
+        relative = os.path.relpath(template.resolve(), folder.resolve())
+    except ValueError:  # Another drive. The panel cannot rebuild it.
+        return copy, True
+    return copy, {"source": Path(relative).as_posix(), "sha256": _sha(data)}
+
+
+def _panel_template(record: Any, folder: Path, root: Path | None, candidate: Path) -> Path:
+    source = record.get("source") if isinstance(record, dict) else None
+    if not isinstance(source, str) or not source or PureWindowsPath(source).anchor or root is None:
+        raise TemplateEdit("no verified template")
+    try:
+        path = (folder / source).resolve()
+        if not path.is_relative_to(root.resolve()) or path.suffix.lower() not in {".pptx", ".potx"}:
+            raise TemplateEdit("template outside workspace")
+        copy, observed = _template_copy(path, folder, candidate)
+    except (OSError, ValueError) as error:
+        raise TemplateEdit("template unavailable") from error
+    if observed != record:
+        raise TemplateEdit("template changed")
+    return copy
+
+
 def _build_and_publish(
     pages_dir: Path,
     out: Path,
@@ -233,11 +265,17 @@ def _build_and_publish(
     panel_assets: Path | None,
 ) -> BuildReport:
     expected = _output_digest(out)
-    files, sections = _sources(pages_dir, template)
     manifest_path = pages_dir / MANIFEST
     if expected is not None:
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
     previous = read_manifest(manifest_path)
+    template_record = previous.get("template") if panel_assets is not None else None
+    if template_record:
+        assert panel_assets is not None
+        template = _panel_template(template_record, panel_assets, resource_root, candidate)
+    elif template is not None:
+        template, template_record = _template_copy(template, pages_dir, candidate)
+    files, sections = _sources(pages_dir, template)
     if expected is not None and not replace_changes:
         try:
             _refuse_if_changed(out, previous, pages_dir)
@@ -294,7 +332,7 @@ def _build_and_publish(
         "deck": str(out.resolve()),
         "failing_builds": failing,
         "pictures": pictures,
-        **({"template": True} if template is not None else {}),
+        **({"template": template_record} if template_record else {}),
         "pages": [
             {"page": name, "source": source, "slide": slide}
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})
