@@ -1,3 +1,4 @@
+import type { DeliveryEvidence } from "./taskDeliverables";
 /** A panel opened in a window of its own (office-agent-desktop's
  * main/panelWindows.ts). The main window owns the conversation and its
  * socket, so it sends each panel's data across, and the panel's window
@@ -22,6 +23,7 @@ import type { LiveDoc } from "./docDrafts";
 export type PanelWindowState =
   | {
       panel: "task";
+      delivery: DeliveryEvidence;
       threadId: string;
       title: string;
       task: ScheduledTask | null;

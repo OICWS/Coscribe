@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,38 @@ from pptx import Presentation
 from .compiler import PageReport
 
 MANIFEST = "build.json"
+
+
+@contextmanager
+def claim_pages(folder: Path, conflict: type[Exception] = ValueError) -> Iterator[None]:
+    """One local publisher per build.json, even when the deck and manifest are replaced.
+
+    Do not queue an edit behind a competing build and silently adopt its new base.
+    The OS releases the claim on process exit, including an interrupted panel save.
+    """
+    message = "Deck conflict. Another writer is building these pages. Reopen the deck."
+    if sys.platform == "win32":
+        # Exclusive creation never opens an existing file or follows an existing link.
+        # Windows deletes the marker on the last close, including process termination.
+        flags = os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_TEMPORARY
+        try:
+            handle = os.open(folder / ".coscribe-publish.lock", flags)
+        except (FileExistsError, PermissionError) as exc:
+            raise conflict(message) from exc
+    else:
+        import fcntl
+
+        # The directory is stable across atomic replacements. No lockfile to unlink.
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        if sys.platform != "win32":
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise conflict(message) from exc
+        yield
+    finally:
+        os.close(handle)
 
 
 def read_manifest(path: Path) -> dict[str, Any]:

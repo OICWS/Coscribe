@@ -163,6 +163,19 @@ describe("background tasks on the card", () => {
     return cards[cards.length - 1];
   };
 
+  it("keeps later background links out of earlier snapshots", () => {
+    const items = [
+      create("1", "Research"), update("1", "Research", "in_progress"),
+      tool("RunScriptInBackground", {}, { task_id: "first" }),
+      { id: id(), kind: "user", text: "continue" } as LogItem,
+      tool("TaskList", {}, [{ id: "1", content: "Research", status: "in_progress" }]),
+      tool("Agent", { run_in_background: true }, { task_id: "second", status: "running" }),
+    ];
+    expect(cardsOf(fold(items)).map((entry) => entry.bound)).toEqual([
+      { "1": ["first"] }, { "1": ["first", "second"] },
+    ]);
+  });
+
   it("binds a background task to the item in progress when it started", () => {
     const items = [
       create("1", "Research"),

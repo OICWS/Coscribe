@@ -558,8 +558,9 @@ class DocxToolkit(WorkspaceToolkit):
         self, path: str, operations: list[dict[str, Any]], author: str = "Coscribe"
     ) -> dict[str, object]:
         file_path = self._check_editable(path)
-        data, done = edit_review(file_path.read_bytes(), operations, author)
-        write_atomically(file_path, data)
+        original = file_path.read_bytes()
+        data, done = edit_review(original, operations, author)
+        write_atomically(file_path, data, expected=original)
         review = read_review(data)
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)

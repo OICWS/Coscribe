@@ -231,7 +231,7 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    format. If the evidence is inadequate, retain history read-only, inspect any possible
    effects and start a reviewed replacement only on explicit instruction. Never treat an
    old yes, empty checkpoint or missing task as proof of new authority.
-2. **Move queries first.** Introduce application queries for transcripts, pauses, attachment
+2. **Move queries first (complete).** Introduce application queries for transcripts, pauses, attachment
    references, tool outcomes and run status. Implement the existing checkpoint reader behind
    them. Compare old and new results on the same snapshots without invoking a tool. Retain
    the old read path until equivalent, including deletion and access changes.
@@ -241,11 +241,17 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    (decision 0077). The [transcript query](log/2026-12-15-transcript-query.md) reads
    stored and live snapshots through `CheckpointConversations`. Completed tool outcomes
    appear in replay order. The text-only view across conversations still excludes them.
+   [Attachment references](log/2026-12-15-attachment-query.md) resolve against current
+   grants. Replay withholds turns with inaccessible inputs, including their tool results.
+   Run review requires its current owner and folders. Execution still owns the original snapshot.
 3. **Move decisions next.** Extend the [agent runner boundary](../office-agent/src/coscribe/workflows/agent_step.py).
    Pass a versioned plan, step input, limits and attempt reference. Return proposals, pause
    requests, usage and typed outputs. Only the host accepts an answer or an effect. Keep
    model integrations, planning, Office logic and graph execution in Python. Move direct
    graph, message and checkpoint dependencies behind adapters one consumer at a time.
+   [Scheduled agent steps](log/2026-12-15-scheduled-agent-contract.md) now use a v1 request.
+   The host checks the attempt, call and output fields. The adapter resumes existing graph
+   checkpoints under the original key and converts host decisions to graph commands.
 4. **Prove one independent path.** In a clean environment with LangGraph absent, admit a
    fixed read, check and report job through the same owner. Reopen an existing PDF, check
    the requested pages and return a report. Match complete and interrupted results with

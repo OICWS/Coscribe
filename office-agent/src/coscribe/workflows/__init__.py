@@ -11,7 +11,15 @@ from ..workflow_spec import (
     workflow_error,
 )
 from .added_steps import added_fix
-from .agent_step import SUB_AGENT_TOOL, AgentCall, AgentReply, AgentRequest, AgentRunner
+from .agent_step import (
+    SUB_AGENT_TOOL,
+    AgentCall,
+    AgentDecision,
+    AgentOutput,
+    AgentReply,
+    AgentRequest,
+    AgentRunner,
+)
 from .budget import run_budget
 from .catalog import describe_params, tool_description
 from .connector_value import ask_connector
@@ -42,6 +50,8 @@ from .testing import output_files, run_test, uses_browser
 
 __all__ = [
     "AgentCall",
+    "AgentDecision",
+    "AgentOutput",
     "AgentReply",
     "AgentRequest",
     "AgentRunner",

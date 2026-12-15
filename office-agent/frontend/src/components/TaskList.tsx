@@ -33,7 +33,7 @@ export function TaskStatusIcon({
   }
   if (status === "in_progress" && !waiting) {
     return (
-      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)] ${live ? "motion-safe:animate-spin" : ""}`} aria-label="Running" role="img">
+      <svg viewBox="0 0 18 18" className={`${RING} text-[var(--fg)] ${live ? "motion-safe:animate-spin" : ""}`} aria-label={live ? "Running" : "In progress at last update"} role="img">
         <circle cx="9" cy="9" r="7.4" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="1.6" />
         <path d="M9 1.6a7.4 7.4 0 0 1 7.4 7.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>

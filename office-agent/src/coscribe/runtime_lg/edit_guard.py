@@ -83,28 +83,19 @@ class EditGuardMiddleware(AgentMiddleware):
     def _stale(self, name: str, path: Path | None) -> bool:
         if path is None or name not in self._writes:
             return False
-        if self._observed and path.suffix.lower() in {".xlsx", ".pptx"}:
+        if self._observed and (path.suffix.lower() != ".docx" or path not in self._seen):
             known = self._observed(path)
             if known is not None:
                 return _digest(path) != known.hex()
         return path in self._seen and _digest(path) not in (None, self._seen[path])
 
-    def _after_script(self, name: str) -> None:
-        # Word still uses the legacy guard. An unrelated script cannot vouch for a
-        # workbook or deck. Their writer checks the bytes independently.
-        if name not in self._scripts:
+    def _remember(self, name: str, path: Path | None, result: Any) -> None:
+        if path is None or name in self._scripts or getattr(result, "status", None) == "error":
             return
-        for path in list(self._seen):
-            if path.suffix.lower() != ".docx":
-                continue
-            now = _digest(path)
-            if now is not None:
-                self._seen[path] = now
-
-    def _remember(self, path: Path | None, result: Any) -> None:
-        if path is None or getattr(result, "status", None) == "error":
-            return
-        if self._observed and path.suffix.lower() in {".xlsx", ".pptx"} and self._observed(path):
+        # The shared reader tracks confirmed script outputs. A workspace scan is
+        # never a reason to copy the current disk digest into the guard.
+        if self._observed and self._observed(path) is not None:
+            self._seen.pop(path, None)
             return
         now = _digest(path)
         if now is not None:
@@ -116,8 +107,7 @@ class EditGuardMiddleware(AgentMiddleware):
             return self._refusal(request, given)
         before = self._made.before(request) if self._made is not None else None
         result = handler(request)
-        self._remember(path, result)
-        self._after_script(name)
+        self._remember(name, path, result)
         if self._made is not None:
             self._made.after(before, result)
         return result
@@ -128,8 +118,7 @@ class EditGuardMiddleware(AgentMiddleware):
             return self._refusal(request, given)
         before = self._made.before(request) if self._made is not None else None
         result = await handler(request)
-        self._remember(path, result)
-        self._after_script(name)
+        self._remember(name, path, result)
         if self._made is not None:
             self._made.after(before, result)
         return result

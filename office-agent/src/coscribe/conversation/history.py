@@ -27,7 +27,7 @@ from ..runtime_lg import (
 from ..runtime_lg import extract_text as _extract_text
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
-from ..tools import TaskToolkit
+from ..tools import TaskToolkit, WorkspaceScope
 from .activity import FORKED_ACTIVITY
 from .events import EventSink
 from .export_text import conversation_markdown
@@ -100,6 +100,8 @@ class HistoryHost(Protocol):
     _turn_lock: TurnLock
     _current_turn_task: asyncio.Task[None] | None
 
+    def history_scope(self) -> WorkspaceScope | None: ...
+
     @property
     def _approvals(self) -> ApprovalDecider: ...
 
@@ -142,8 +144,16 @@ class ConversationHistory:
         A brand-new thread has no checkpointed messages yet, so this is a
         harmless no-op "history" event with an empty list -- no special
         casing needed for the new-thread path."""
-        view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        raw = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        scope = self._host.history_scope()
+        view = raw.visible(scope)
         messages = view.messages
+        # A visible turn keeps its original messages. A withheld turn is removed or
+        # replaced by a notice. Cached questions and document previews belong to the
+        # active turn, even when the main folder is still readable.
+        show_pending = scope is not None and (
+            not raw.messages or bool(messages and messages[-1] is raw.messages[-1])
+        )
         self._history_boundary_config = None
         self._history_known_message_ids = None
         # O(1) proxy for "does load_older_messages have anything to find"
@@ -157,7 +167,7 @@ class ConversationHistory:
         older_entries = (
             serialize_history_for_ws_lg(await self._take_older_messages()) if has_older else None
         )
-        prompt = self._host.active_run_prompt
+        prompt = self._host.active_run_prompt if show_pending else None
         if prompt is not None and not any(
             e["kind"] == "user" and e["text"] == prompt for e in entries
         ):
@@ -168,6 +178,8 @@ class ConversationHistory:
         await websocket.send_json(replay)
         # The replay replaces what the tab shows; a turn still waiting on a
         # question or approval (a run's, an investigation's) asks this tab too.
+        if not show_pending:
+            return
         for event in list(self._host._approvals.open_prompts.values()):
             await websocket.send_json(event)
 
@@ -243,7 +255,7 @@ class ConversationHistory:
         # An empty result is the one unambiguous "nothing left" signal;
         # the frontend is expected to stop offering it only then, not on
         # has_more alone.
-        return older
+        return CheckpointConversations.visible_messages(older, self._host.history_scope())
 
     async def _handle_compact(self, websocket: EventSink) -> None:
         """Replace model context with a summary, retaining checkpoints for display.
@@ -301,6 +313,7 @@ class ConversationHistory:
                     RemoveMessage(id=REMOVE_ALL_MESSAGES),
                     HumanMessage(
                         content=note,
+                        response_metadata=CheckpointConversations.summary_metadata(messages),
                         additional_kwargs={
                             "lc_source": "summarization",
                             "coscribe_compaction": {"tokens_saved": tokens_saved},
@@ -368,7 +381,9 @@ class ConversationHistory:
 
     async def export_markdown(self) -> str:
         view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
-        return conversation_markdown(self._host.thread_id, view.entries)
+        return conversation_markdown(
+            self._host.thread_id, view.visible(self._host.history_scope()).entries
+        )
 
     async def answer_side_question(self, messages: Sequence[Mapping[str, str]]) -> str:
         """Side chat: answered from the conversation as it is now, adding nothing to it."""
@@ -509,7 +524,10 @@ class ConversationHistory:
         if not messages:
             return "There is nothing to fork yet."
         # A call stopped mid-run has no answer; the copy must not start with a broken history.
-        copied, _ = answer_every_tool_call(messages)
+        inherited = CheckpointConversations.fork_outputs(
+            messages, self._host.settings.state_dir, self._host.thread_id
+        )
+        copied, _ = answer_every_tool_call(inherited)
         copied = [
             message.model_copy(
                 update={"response_metadata": {**message.response_metadata, FORKED_ACTIVITY: True}}

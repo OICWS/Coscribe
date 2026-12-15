@@ -95,7 +95,7 @@ from ..tools import (
 )
 from ..workflows import StepContext, WorkflowDraft
 from . import tool_hooks
-from .activity import recorded_run_files, summarize_activity, summarize_workflow_run
+from .activity import query_activity
 from .agent_assembly import AgentAssembly, ConnectorDirectory, RebuiltOnUse, risks_of_gated_tools
 from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
@@ -125,10 +125,13 @@ from .workflow_drafting import WorkflowDrafting
 logger = logging.getLogger(__name__)
 
 
-def _marks(notice: bool) -> dict[str, Any]:
+def _message(content: Any, notice: bool, root: Path) -> HumanMessage:
     """A user message's marks: whether it is a notice, and when it was sent, for the chat to show
     (providers are sent only the content)."""
-    return {"notice": notice, "sent_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    marks = {"notice": notice, "sent_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    return HumanMessage(
+        content, additional_kwargs=marks, response_metadata={"coscribe_root": str(root.resolve())}
+    )
 
 
 # Tests construct the channel by this name.
@@ -184,8 +187,14 @@ class ChatSessionLG(PermissionModes):
         configured_models: Callable[[], list[str]] | None = None,
         connector_directory: ConnectorDirectory | None = None,
         notify: Callable[[str, str], bool] | None = None,
+        query_scope: Callable[[str], WorkspaceScope | None] | None = None,
     ) -> None:
         self.thread_id = thread_id
+        self._query_scope = query_scope or (
+            lambda tid: CheckpointConversations.transcript_scope(
+                self.settings, tid, self.workspace_root, self.extra_folders
+            )
+        )
         # The server's connector catalog and where PushNotification goes; None (the CLI) leaves
         # out their tools.
         self.connector_directory = connector_directory
@@ -711,7 +720,7 @@ class ChatSessionLG(PermissionModes):
             skill_names=self.enabled_skill_names,
             workspace_root=self.workspace_root,
             extra_folders=self.extra_folders,
-            conversation_source=CheckpointConversations(self._checkpointer),
+            conversation_source=CheckpointConversations(self._checkpointer, self._query_scope),
             script_env=self._assembly.script_env,
             on_move=self._assembly.on_move,
         )
@@ -796,6 +805,9 @@ class ChatSessionLG(PermissionModes):
                 state["turn_started_at"] = self._turn_lock.turn_started_at
         await websocket.send_json(state)
 
+    def history_scope(self) -> WorkspaceScope | None:
+        return self._query_scope(self.thread_id)
+
     def workspace_scope(self) -> WorkspaceScope:
         readable, writable, _ = self.settings.reach_of(list(self.extra_folders))
         return WorkspaceScope(self.workspace_root, extra_readable=readable, extra_writable=writable)
@@ -829,21 +841,7 @@ class ChatSessionLG(PermissionModes):
     async def get_activity(
         self, review_scope: Callable[[WorkspaceScope], WorkspaceScope | None] | None = None
     ) -> dict[str, Any]:
-        catalog = self.tool_catalog()
-        parsed = parse_run_thread_id(self.thread_id)
-        if parsed is not None:
-            trigger = ScheduledTriggerStore(self.settings.state_dir).load(parsed[0])
-            run = trigger.find_run(parsed[1]) if trigger is not None else None
-            if trigger is not None and trigger.workflow is not None and run is not None:
-                scope = self.workspace_scope()
-                activity = summarize_workflow_run(trigger.workflow, run, catalog, scope)
-                if review_scope is not None:
-                    activity["run_files"] = recorded_run_files(run, review_scope(scope))
-                return activity
-        view = await CheckpointConversations.current(self.lg_agent, self.config)
-        messages = view.messages
-        folders = self._assembly.shown_folders()
-        return {**summarize_activity(messages, catalog, self.workspace_scope()), "folders": folders}
+        return await query_activity(self, review_scope)
 
     async def get_context_breakdown(self) -> dict[str, Any]:
         """Where this thread's context-window budget goes, for the context panel."""
@@ -1178,7 +1176,7 @@ class ChatSessionLG(PermissionModes):
         if images:
             content = [{"type": "text", "text": model_input}]
             content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
-        turn_input = {"messages": [HumanMessage(content, additional_kwargs=_marks(notice))]}
+        turn_input = {"messages": [_message(content, notice, self.workspace_root)]}
 
         # Reset for this turn (see _stream_turn's docstring): a stale entry from a previous
         # turn would pop for the wrong call.

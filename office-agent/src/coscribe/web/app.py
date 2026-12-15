@@ -513,6 +513,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
                 enabled_skill_names=_enabled_skills(),
                 workspace_root=root,
                 workspace_explicit=bool(folders),
+                query_scope=thread_files.query_scope,
                 extra_folders=folders[1:],
                 configured_models=lambda: _configured_models(settings),
                 connector_directory=connector_directory,

@@ -12,6 +12,7 @@ from pathlib import Path
 from ..config import Settings
 from ..conversation import ChatFiles, OfferLog
 from ..runtime import Environments
+from ..runtime_lg import CheckpointConversations
 from ..thread_paths import thread_file
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
@@ -21,7 +22,7 @@ from ..tools import (
     WorkspaceScope,
     parse_run_thread_id,
 )
-from ..workflows import allowed_to_run
+from ..workflows import RunState, allowed_to_run
 
 
 class ThreadFiles:
@@ -178,6 +179,25 @@ class ThreadFiles:
         if not folders:
             return None
         return WorkspaceScope(folders[0], extra_readable=folders[1:])
+
+    def query_scope(self, thread_id: str) -> WorkspaceScope | None:
+        """Re-read grants after fetching the checkpoint. A pause can quote any run input."""
+        try:
+            root, *extra = self.workspace_folders(thread_id)
+            if not root.is_dir():
+                return None
+            parsed = parse_run_thread_id(thread_id)
+            if parsed:
+                trigger = ScheduledTriggerStore(self._settings.state_dir).load(parsed[0])
+                run = trigger.find_run(parsed[1]) if trigger else None
+                allowed = self.run_review_folders(thread_id, root, extra)
+                if RunState.review(run, granted=[root, *extra] == allowed) is None:
+                    return None
+            return CheckpointConversations.transcript_scope(
+                self._settings, thread_id, root, extra
+            )
+        except (OSError, RuntimeError, ValueError):
+            return None
 
     def resolve_folders(self, thread_id: str) -> list[Path]:
         """The folders a session opens in. A scheduled run's come from its task the first time

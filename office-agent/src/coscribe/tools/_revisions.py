@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 Revisions = dict[str, dict[Path, bytes]]
 _SCOPE_ATTR = "_office_revision_scope"
-OFFICE_SUFFIXES = {".pptx", ".xlsx"}
+OFFICE_SUFFIXES = {".pptx", ".xlsx", ".docx"}
 
 
 def observations(by_agent: Revisions) -> dict[Path, bytes]:
@@ -36,7 +36,7 @@ def _digest(path: Path) -> bytes:
 def mark_office_tools(
     tools: list[Callable[..., Any]], scope: WorkspaceScope
 ) -> list[Callable[..., Any]]:
-    # Only the deck and workbook tool tables opt in. Keep their narrower folder
+    # Deck, workbook and Word tools opt in. Keep their narrower folder
     # permissions even when the file tools also have access to internal folders.
     for tool in tools:
         if "path" in inspect.signature(tool).parameters:
