@@ -62,7 +62,7 @@ from ..workflow_spec import (
     walk,
 )
 from .added_steps import ADDED, AddedSteps
-from .agent_step import AgentCall, CallGuard, answer_of, run_agent_step
+from .agent_step import AgentCall, CallGuard, answer_of, ask_reason, run_agent_step
 from .budget import ask_for_tokens, check_run
 from .healing import carried, heal_guard, healed, stand_in
 from .loop_labels import item_labels as _item_labels
@@ -392,7 +392,10 @@ class _GraphBuilder:
                 note = "No one is there to answer: this step runs after the run failed."
                 return {"approved": False, "note": note, "call_id": call.call_id}
             message = f"{step.title}: the agent wants to use {call.tool}."
-            pending = {"pending": {"tool": call.tool, "args": preview(call.args)}}
+            reason = ask_reason(step, guard, call)
+            pending = {
+                "pending": {"tool": call.tool, "args": preview(call.args), "asked_because": reason}
+            }
             try:
                 answer = interrupt({"step_id": step.id, "title": step.title, "message": message,
                                     "call_id": call.call_id, **pending})  # fmt: skip
@@ -402,7 +405,7 @@ class _GraphBuilder:
                 await self.emit(replace(waiting, agent=pending))
                 raise
             await self.emit(StepRecord(step.id, "running", started_at=started, iteration=it))
-            return answer_of(answer)
+            return {**answer_of(answer), "asked_because": reason}
 
         assert self.ctx.run_agent is not None  # preflight refuses a run without one
         info = get_runtime().execution_info

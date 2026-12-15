@@ -661,6 +661,14 @@ def test_thread_activity_counts_the_approvals_of_that_conversation_only_lg(
 
     assert activity["approvals"] == {
         "asked": 2,
+        "trail": [
+            {
+                "tool": "RunCommandInBackground",
+                "reason": "command_unsandboxed",
+                "outcome": "approve",
+            }
+        ]
+        * 2,
         "asked_because": [{"reason": "command_unsandboxed", "count": 2}],
         "approved_without_asking": 1,
     }

@@ -249,6 +249,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   mode (decision 0062, `docs/log/2026-11-27-approval-ask-reasons.md`); a task's "Automatically
   approve" hands code and connectors to the same reviewer, weighed against the task, and "Never
   ask" is Bypass's equal behind the same setting (`docs/log/2026-11-28-workflow-approvals.md`).
+  Use the [per-action trail and prompt counts](log/2026-12-15-approval-trail.md) to compare
+  future changes to repeated Office approvals (#1106).
   Open: a prompt run can't yet park a call its reviewer gave no answer on (it is refused and
   recorded), and the six-task measurement has not been run again on scheduled tasks.
   Next (agreed 2026-12-02): a layered pre-execution gate after the design Collins shared, with

@@ -318,6 +318,8 @@ export interface WorkflowPermission {
 export interface WorkflowAgentCall {
   tool: string;
   args: unknown;
+  /** Older saved runs predate this field. */
+  asked_because?: "workflow_tool" | "workflow_scope" | "workflow_confirm" | "approval_mode";
 }
 
 /** The steps a run added for a failed step (decision 0042), each as a workflow step's JSON. */

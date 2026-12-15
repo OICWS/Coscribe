@@ -269,14 +269,24 @@ class AuditLog:
         went ahead without one."""
         entries = self.for_thread(thread_id)
         asked: dict[str, int] = {}
+        trail = []
         for entry in entries:
             if entry.asked_because is not None:
                 asked[entry.asked_because] = asked.get(entry.asked_because, 0) + 1
+                # A thread can be shared on screen. Keep arguments and reviewer notes private.
+                trail.append(
+                    {
+                        "tool": entry.tool_name,
+                        "reason": entry.asked_because,
+                        "outcome": "unattended" if entry.reason == "unattended" else entry.decision,
+                    }
+                )
         approved_alone = sum(
             1 for e in entries if e.decision == "approve" and e.reason in _DECIDED_WITHOUT_A_PERSON
         )
         return {
             "asked": sum(asked.values()),
+            "trail": trail,
             "asked_because": [{"reason": r, "count": c} for r, c in asked.items()],
             "approved_without_asking": approved_alone,
         }
