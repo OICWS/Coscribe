@@ -292,6 +292,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
     contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
     on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
+  - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
+    reopen. Template rebuild, undo and native editing remain separate checks.
   - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
     from #1408 with a theme edit, resizing and chart data changes in Windows PowerPoint.
     Exercise recovery when a legacy build cannot be reproduced from its remaining sources.

@@ -42,6 +42,9 @@ def pages_folder(deck: Path) -> Path | None:
         if not manifest:
             continue
         if Path(manifest["deck"]) == target:
+            from ._panel_commit import recover_panel
+
+            recover_panel(deck, folder)
             return folder
         if not Path(manifest["deck"]).exists():
             orphans.append((folder, manifest))
