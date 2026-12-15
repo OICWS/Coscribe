@@ -488,3 +488,24 @@ def test_text_set_much_smaller_than_the_picture_it_redraws_is_called_out(tmp_pat
     warnings = result["pages"][0].get("warnings", [])
     assert any("'Receive and log' is set at 16 px" in w for w in warnings), warnings
     assert not any("Check the cause" in w for w in warnings)
+
+
+def test_external_width_is_refused_before_rebuild_preparation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx.engine import build
+
+    _write(tmp_path / "pages", "1.svg", _title_page("Report"))
+    tool = _tool(tmp_path)
+    tool("pages", "deck.pptx")
+    path = tmp_path / "deck.pptx"
+    deck = Presentation(path)
+    deck.slide_width = 7315200
+    deck.save(path)
+    external = path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "page_sources", lambda *_: pytest.fail("prepared a stale build"))
+        with pytest.raises(ValueError, match="ask the user before using replace_changes"):
+            tool("pages", path.name)
+    assert path.read_bytes() == external
+    assert Presentation(path).slide_width == 7315200

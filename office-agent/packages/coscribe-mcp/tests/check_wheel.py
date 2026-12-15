@@ -6,7 +6,7 @@ import asyncio
 import importlib.util
 import json
 import shutil
-from importlib.metadata import metadata
+from importlib.metadata import metadata, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,6 +24,9 @@ async def check() -> None:
     installed = metadata(package["identifier"])
     assert installed["Version"] == package["version"] == manifest["version"]
     assert f"mcp-name: {manifest['name']}" in str(installed.get_payload())
+    for engine in ("coscribe-pdf", "coscribe-pptx"):
+        assert version(engine) == package["version"]
+        assert f"{engine}=={package['version']}" in installed.get_all("Requires-Dist")
     command = shutil.which("coscribe-mcp")
     assert command is not None, "The standalone package did not install its command"
 
@@ -35,8 +38,15 @@ async def check() -> None:
             ClientSession(reader, writer) as session,
         ):
             await session.initialize()
-            tools = {tool.name for tool in (await session.list_tools()).tools}
-            assert tools == {"list_files", "read_pdf", "build_deck", "check_deck"}, tools
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            assert set(tools) == {"list_files", "read_pdf", "build_deck", "check_deck"}, tools
+            for document in ("README.md", "CHANGELOG.md"):
+                text = (PACKAGE / document).read_text(encoding="utf-8")
+                for name, tool in tools.items():
+                    summary = (tool.description or "").splitlines()[0].strip()
+                    assert any(
+                        f"`{name}`" in line and summary in line for line in text.splitlines()
+                    ), (document, name, summary)
             listed = await session.call_tool("list_files", {})
             assert not listed.isError and listed.structuredContent == {
                 "entries": [{"name": "review notes.pdf", "directory": False}],
