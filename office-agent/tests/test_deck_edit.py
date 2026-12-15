@@ -171,15 +171,20 @@ def test_an_inserted_picture_is_kept_in_the_decks_assets(tmp_path: Path) -> None
     deck = _deck(tmp_path, ("01.html", SECTION))
     png = io.BytesIO()
     Image.new("RGB", (40, 20)).save(png, "PNG")
-    first = add_slide_asset(deck, "My photo!.png", png.getvalue())
-    second = add_slide_asset(deck, "My photo!.png", png.getvalue())
-    assert first == {"src": "assets/My-photo.png", "width": 40, "height": 20}
+    version = slide_parts(deck, 0, tmp_path)["version"]
+
+    def upload(name: str, data: bytes) -> dict:
+        return add_slide_asset(deck, name, data, index=0, version=version)
+
+    first = upload("My photo!.png", png.getvalue())
+    second = upload("My photo!.png", png.getvalue())
+    assert (first["src"], first["width"], first["height"]) == ("assets/My-photo.png", 40, 20)
     assert second["src"] == "assets/My-photo-2.png"
     assert (tmp_path / "pages" / "assets" / "My-photo-2.png").is_file()
     with pytest.raises(ValueError):
-        add_slide_asset(deck, "x.png", b"<svg/>")
+        upload("x.png", b"<svg/>")
     with pytest.raises(ValueError):
-        add_slide_asset(deck, "../../x.png", b"\x89PNG" + b"0" * 100)
+        upload("../../x.png", b"\x89PNG" + b"0" * 100)
 
 
 def test_icons_and_inherited_shapes_survive_editing(tmp_path: Path) -> None:

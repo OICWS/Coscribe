@@ -311,6 +311,7 @@ test("pasting an image while typing preserves text, and a drop uses the same ima
   await expect(editor).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("Keep this");
+  const pasted = page.waitForResponse("**/slides/assets");
   await editor.evaluate(async (node) => {
     const canvas = document.createElement("canvas");
     const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
@@ -323,6 +324,7 @@ test("pasting an image while typing preserves text, and a drop uses the same ima
   expect(pageSource(name, PANELS)).toContain("Keep this");
   expect(pageSource(name, PANELS)).not.toContain("do not paste this");
   await settled(page);
+  const dropped = page.waitForResponse("**/slides/assets");
   await page.getByLabel("Slide editor", { exact: true }).evaluate(async (node) => {
     const canvas = document.createElement("canvas");
     const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
@@ -332,6 +334,17 @@ test("pasting an image while typing preserves text, and a drop uses the same ima
   });
   await expect.poll(() => pageSource(name, PANELS)).toContain("assets/drop.png");
   expect(pageSource(name, PANELS).match(/<img/g)).toHaveLength(2);
+  await settled(page);
+  const chooser = page.waitForEvent("filechooser");
+  const picked = page.waitForResponse("**/slides/assets");
+  await page.getByRole("button", { name: "Insert a picture" }).click();
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await (await chooser).setFiles({ buffer: Buffer.from(png, "base64"), name: "picked.png", mimeType: "image/png" });
+  await expect.poll(() => pageSource(name, PANELS)).toContain("assets/picked.png");
+  const first = await (await pasted).json();
+  expect(first).toMatchObject({ format: "PNG", width: 300, height: 150, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(await (await dropped).json()).toEqual({ ...first, src: "assets/drop.png" });
+  expect(await (await picked).json()).toEqual({ ...first, src: "assets/picked.png" });
 });
 
 test("switching pages while a picture uploads cannot paste it onto either page", async ({ page }) => {
@@ -351,6 +364,7 @@ test("switching pages while a picture uploads cannot paste it onto either page",
   await request;
   await goToSlide(page, 2);
   release();
+  await expect(page.getByText(/Picture not inserted/)).toBeVisible();
   await settled(page);
   await goToSlide(page, 1);
   await settled(page);

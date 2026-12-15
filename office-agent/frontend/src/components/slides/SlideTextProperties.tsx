@@ -30,7 +30,7 @@ export interface EditorSelection {
   /** `redraw` for what the server draws as a picture: the slide is read again after the save. */
   edit: (change: (element: Element) => void, redraw?: boolean) => void;
   /** Saves a picture into the deck, for an image to take. */
-  upload?: (file: File) => Promise<{ src: string; width: number; height: number }>;
+  upload?: (file: File) => Promise<{ src: string; width: number; height: number } | null>;
   /** Its place in the stack, a copy of it, removing it: the panel's Arrange section. */
   arrange: MenuEntry[];
 }
