@@ -37,7 +37,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
-- `_document_commit.py` owns intent, replacement and recovery for the approved PDF insert under the [commit contract](../../../../docs/document-lifecycle.md).
+- `_document_commit.py` owns publication for Doc block saves and the approved PDF insert, including PDF recovery under the [commit contract](../../../../docs/document-lifecycle.md).
 - Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
   (`docs/decisions/0001-fixed-cached-tool-list.md`, `tests/test_tool_schema_snapshot.py`).
 - Every tool carries a risk tier (`READ`, `WRITE_LOCAL`, `EXEC`, `EXTERNAL`) through

@@ -101,9 +101,7 @@ def _save_route(router: APIRouter, state: AppState) -> None:
         try:
             # The file as it is before the first save since coscribe was told, to tell it later.
             await asyncio.to_thread(remember_doc_before_edit, file, state.settings.state_dir)
-            await asyncio.to_thread(remember_doc_version, file, "seen")
             saved = await asyncio.to_thread(save_doc_edits, file, body.version, body.edits)
-            await asyncio.to_thread(remember_doc_version, file, "you")
         except NotADoc:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         except DocFileChanged:

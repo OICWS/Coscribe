@@ -9,12 +9,13 @@ import tempfile
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from ._file_locks import file_lock
+from ._file_locks import file_lock, write_atomically
 
 
 def _digest(path: Path) -> str:
@@ -26,10 +27,11 @@ def _digest(path: Path) -> str:
 class CommitFiles:
     inputs: dict[str, Path]
     target: Path
+    dependencies: tuple[Path, ...] = ()
 
     def binding(self) -> str:
         # Keep the ordered path encoding and named input hashes from decision 0074.
-        paths = [*self.inputs.values(), self.target]
+        paths = [*self.inputs.values(), self.target, *self.dependencies]
         return hashlib.sha256(json.dumps([str(p) for p in paths]).encode()).hexdigest()
 
     def snapshot(self) -> dict[str, str | None]:
@@ -40,7 +42,25 @@ class CommitFiles:
             "binding": self.binding(),
             **{name: hashes[path] for name, path in self.inputs.items()},
             "target": hashes.get(self.target),
+            **{f"dependency:{i}": _digest(path) for i, path in enumerate(self.dependencies)},
         }
+
+
+def _restore(path: Path, previous: bytes | None) -> None:
+    if previous is None:
+        path.unlink(missing_ok=True)
+    else:
+        write_atomically(path, lambda tmp: tmp.write_bytes(previous))
+
+
+def _install(path: Path, data: bytes, rollback: ExitStack) -> None:
+    previous = path.read_bytes() if path.exists() else None
+    if previous == data:
+        return
+    write_atomically(path, lambda tmp: tmp.write_bytes(data))
+    rollback.callback(_restore, path, previous)
+    if _digest(path) != hashlib.sha256(data).hexdigest():
+        raise OSError("Could not verify a document companion")
 
 
 class SingleFileCommit(ABC):
@@ -61,6 +81,8 @@ class SingleFileCommit(ABC):
         self._gate = threading.Lock()
         self._stopped = False
         self._claimed = "expected" in evidence
+        # Required outputs, in publication order. The primary file is always last.
+        self.companions: dict[Path, bytes] = {}
         self.verified_files: list[dict[str, str]] = []
 
     @abstractmethod
@@ -182,9 +204,14 @@ class SingleFileCommit(ABC):
                 self._claim(
                     {**self.evidence, "request": request, "expected": expected, "report": report}
                 )
-                if self._snapshot() != base or _digest(stage) != expected:
-                    raise ValueError(self.changed)
-                stage.replace(files.target)
+                with ExitStack() as rollback:
+                    for path, data in self.companions.items():
+                        _install(path, data, rollback)
+                    if self._snapshot() != base or _digest(stage) != expected:
+                        raise ValueError(self.changed)
+                    stage.replace(files.target)
+                    rollback.pop_all()
                 return self._confirm(files)
             finally:
-                stage.unlink(missing_ok=True)
+                with suppress(OSError):
+                    stage.unlink(missing_ok=True)

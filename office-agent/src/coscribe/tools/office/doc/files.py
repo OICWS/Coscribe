@@ -5,9 +5,14 @@ as for a Word file (decision 0019); the per-block text each edit carries is the 
 from __future__ import annotations
 
 import hashlib
+import json
+from contextlib import suppress
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._file_locks import file_lock, write_atomically
 from .blocks import BlocksRefused, Delete, Edit, Insert, Replace, apply_edits, read_doc
 
@@ -72,19 +77,76 @@ def _write_atomically(path: Path, data: bytes) -> None:
     write_atomically(path, lambda tmp: tmp.write_bytes(data))
 
 
-def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]:
-    """Applies the editor's edits to the file it read at `version` and returns the file read
-    again. `DocFileChanged` over a newer file; `BlocksRefused`, with nothing written, for an edit
-    that cannot apply."""
-    parsed = [_edit_of(raw) for raw in edits]
-    with file_lock(path):
-        data, source = _read_text(path)
-        if version_of(data) != version:
+class _BlockSave(SingleFileCommit):
+    def __init__(self, path: Path, version: str, edits: list[Any]) -> None:
+        self.path = path
+        self.folder = side_folder(path) / "versions"
+        self.edits = [_edit_of(raw) for raw in edits]
+        self.kept: set[str] = set()
+        super().__init__(
+            {"version": version, "edits": edits},
+            {"actor": "editor", "action": "doc.blocks", "operation_id": uuid4().hex},
+            self._receipt,
+        )
+
+    def _receipt(self, evidence: dict[str, Any]) -> None:
+        if "expected" not in evidence:
+            return
+        # The latest intent travels with the snapshots. Keep paths and block text out.
+        record = {key: evidence[key] for key in ("operation_id", "request", "base", "expected")}
+        record["history"] = {
+            p.name: hashlib.sha256(b).hexdigest() for p, b in self.companions.items()
+        }
+        file = self.folder / ".block-save.json"
+        if evidence.get("verified"):
+            # The history and body are already verified. Losing this acknowledgement must
+            # never cause the editor to reapply an edit.
+            with suppress(OSError):
+                _write_atomically(file, json.dumps({**record, "verified": True}).encode())
+        else:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            _write_atomically(file, json.dumps(record).encode())
+
+    def resolve(self) -> CommitFiles:
+        # Pictures are uploaded separately. Bind their bytes without loading them into the editor.
+        assets = side_folder(self.path) / "assets"
+        pictures = tuple(sorted(p for p in assets.glob("*") if not p.is_symlink() and p.is_file()))
+        return CommitFiles({"source": self.path}, self.path, pictures)
+
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        from .history import plan_versions
+
+        before = inputs["source"].getvalue()
+        if len(before) > _MAX_BYTES:
+            raise ValueError("This Doc is too large to edit here")
+        if version_of(before) != self.args["version"]:
             raise DocFileChanged
-        updated = apply_edits(source, parsed)
+        updated = apply_edits(before.decode("utf-8"), self.edits)
         data = updated.encode("utf-8")
         if len(data) > _MAX_BYTES:
             raise ValueError("This Doc is too large to edit here")
-        saved = _describe_doc(path, data, updated)
-        _write_atomically(path, data)
+        saved = _describe_doc(self.path, data, updated)
+        self.companions, self.kept = plan_versions(self.folder, before, data)
+        stage.write_bytes(data)
+        return saved
+
+    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
+        return version_of(data.getvalue()) == str(report["version"])
+
+
+def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]:
+    """Publish the named blocks with both history snapshots, or leave the draft unsaved."""
+    from .history import prune
+
+    save = _BlockSave(path, version, edits)
+    with file_lock(path), file_lock(save.folder):
+        try:
+            save.capture()
+            saved = save.commit(save.resolve())
+        except ValueError as exc:
+            if str(exc) == save.changed:
+                raise DocFileChanged from exc
+            raise
+        with suppress(OSError):
+            prune(save.folder, save.kept)
         return saved
