@@ -34,8 +34,11 @@ from .messages import (
 def _allowed(scope: WorkspaceScope, path: str, root: str | None) -> Path | None:
     try:
         # A relative name must not silently refer to a different file after a workspace switch.
-        if root and not Path(path).is_absolute() and Path(root) != scope.root:
-            return None
+        if root and not Path(path).is_absolute():
+            original = Path(root) / path
+            if not original.is_absolute():
+                return None
+            return scope.resolve(str(original))
         return scope.resolve(path)
     except (OSError, ValueError):
         return None

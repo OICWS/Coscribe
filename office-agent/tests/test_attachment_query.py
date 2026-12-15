@@ -231,3 +231,26 @@ def test_implicit_search_root_does_not_follow_workspace_switch(tmp_path: Path, t
     assert view.visible(original).messages == messages
     restricted = view.visible(WorkspaceScope(tmp_path / "second"))
     assert [m.content for m in restricted.messages] == ["[Folder access changed]"]
+
+
+def test_relative_read_keeps_original_location_when_folders_reorder(tmp_path: Path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    for folder in (first, second):
+        (folder / "report.txt").touch()
+    messages = [
+        HumanMessage(
+            "Read\n(Attached files, now in the workspace: report.txt)",
+            response_metadata={"coscribe_root": str(first)},
+        ),
+        AIMessage("", tool_calls=[{"id": "1", "name": "Read", "args": {"path": "report.txt"}}]),
+        ToolMessage("Original result", tool_call_id="1"),
+    ]
+    view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
+    reordered = WorkspaceScope(second, extra_readable=[first])
+    assert view.visible(reordered).messages == messages
+    assert CheckpointConversations.attachments(messages, reordered) == {
+        str(first.resolve() / "report.txt"): False
+    }
+    assert len(view.visible(WorkspaceScope(second)).messages) == 1
