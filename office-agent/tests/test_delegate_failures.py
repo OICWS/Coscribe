@@ -3,8 +3,10 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage
 
+from coscribe.code_runtime import DelegateFailures
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.subagents import build_delegation_tools
 from coscribe.tools import SubAgentTaskStore
@@ -67,3 +69,14 @@ async def test_a_rejected_delete_is_separate_from_an_allowed_check(tmp_path: Pat
 
     assert "denied" in report and "Remove-Item" in report
     assert "Test-Path" in report and "True" in report
+
+
+@pytest.mark.parametrize("separator", [" | ", "; "])
+def test_distinct_compound_writes_do_not_count_as_repeated_reads(separator: str) -> None:
+    failures = DelegateFailures()
+    for target in ("a.txt", "b.txt", "c.txt", "c.txt", "c.txt"):
+        assert failures.reason is None
+        script = f"Get-Content template.txt{separator}Set-Content {target}"
+        failures.observe("PowerShell", {"command": script}, f"cannot write {target}")
+
+    assert failures.reason and "cannot write c.txt" in failures.reason

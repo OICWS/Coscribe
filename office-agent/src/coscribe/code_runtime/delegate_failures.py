@@ -35,14 +35,16 @@ _OPERATIONS = {
 
 
 def _operation(name: str, args: dict[str, Any]) -> tuple[tuple[str, str], str]:
-    from .thread import _words, shell_script
+    from .thread import _POWERSHELL_SYNTAX, _words, shell_script
 
     for key in ("path", "file_path", "target", "file", "source", "url"):
         if target := args.get(key):
             return (name, str(target)), f"{name} {target}"
     script = args.get("script") or args.get("command")
     if isinstance(script, str):
-        words = _words(shell_script(script) or script) or []
+        # A later pipeline stage or statement can fail on a different target.
+        command = shell_script(script) or script
+        words = _words(command) if _POWERSHELL_SYNTAX.isdisjoint(command) else None
         if words and (verb := words[0].lower()) in _OPERATIONS:
             rest = iter(words[1:])
             for word in rest:
