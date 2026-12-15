@@ -12,6 +12,8 @@ Review fixes cover a chat-only folder, a downgrade to read access and a schedule
 
 A successful apply keeps its receipt in the same private database. After a lost reply and restart, the same authorized request retrieves the original result, including a guarded copy path, without rewriting later changes. Both cases returned 404 before the fix. Another chat or a revoked grant cannot read the result.
 
+A cached date formula used to return 422 after writing. The first response and retries now use the same JSON with an ISO timestamp.
+
 ## Not verified
 
 Browser UI (API only), source CSV replay and interruptions inside the workbook writer.

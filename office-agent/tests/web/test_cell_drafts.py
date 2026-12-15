@@ -2,6 +2,7 @@
 """A rejected cell proposal survives restart but is never retried automatically."""
 
 import hashlib
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ pytest.importorskip("langgraph")
 from coscribe.coordinator import build_coordinator_agent
 from coscribe.runtime import Environments
 from coscribe.runtime_lg.agent import _edit_guard
+from coscribe.tools.office.xlsx import build
 
 from .helpers import FakeToolCallingChatModel, _client_lg, _settings
 
@@ -83,7 +85,13 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
             assert path.read_bytes() == current
             env.allow_for_thread("chat", str(folder), "read-write")
             # Force the guard's real save-to-copy path.
-            monkeypatch.setattr("coscribe.tools.office.xlsx.build.losses", lambda *_: ["chart"])
+            monkeypatch.setattr(build, "losses", lambda *_: ["chart"])
+            # Cached date formulas are datetime objects when openpyxl reopens them.
+            monkeypatch.setattr(
+                build,
+                "_results",
+                lambda *_: {"formula_results": {"Sheet!C1": datetime(2026, 1, 1)}},
+            )
         accepted = client.post(apply, params={**query, "version": fresh["version"]})
         assert accepted.status_code == 200, accepted.text
         assert client.post(url + "/review", params=query).status_code == 404
@@ -91,6 +99,7 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
         assert report["saved_as_copy"] is guarded
         saved = folder / report["path"]
         if guarded:
+            assert report["formula_results"]["Sheet!C1"] == "2026-01-01T00:00:00"
             assert path.read_bytes() == current
         sheet = load_workbook(saved).active
         assert (sheet["A1"].value, sheet["B1"].value) == (90, "later")

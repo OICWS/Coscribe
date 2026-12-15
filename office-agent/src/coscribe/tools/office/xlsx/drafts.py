@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
+from datetime import date, time
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -103,8 +104,13 @@ class CellDrafts:
             if any("from_csv" in block for block in args["blocks"]):
                 raise ValueError("Review the source table separately.")
             result = toolkit.write_xlsx_cells(str(path), **args)
+            # openpyxl returns date-formatted formula results as Python values.
+            # Serve exactly the JSON stored for a later retry.
+            receipt_json = json.dumps(
+                result, default=lambda v: v.isoformat() if isinstance(v, (date, time)) else str(v)
+            )
             db.execute(
-                "INSERT INTO applied VALUES (?,?,?,?)", (key, binding, version, json.dumps(result))
+                "INSERT INTO applied VALUES (?,?,?,?)", (key, binding, version, receipt_json)
             )
             db.execute("DELETE FROM drafts WHERE id = ?", (key,))
-            return result
+            return dict(json.loads(receipt_json))
