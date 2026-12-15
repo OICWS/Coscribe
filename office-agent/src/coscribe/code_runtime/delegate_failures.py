@@ -34,9 +34,12 @@ _OPERATIONS = {
 }
 
 
-def _operation(name: str, args: dict[str, Any]) -> tuple[tuple[str, str], str]:
+def _operation(name: str, args: dict[str, Any]) -> tuple[tuple[str, ...], str]:
     from .thread import _POWERSHELL_SYNTAX, _words, shell_script
 
+    if name in ("CopyFile", "MoveFile"):
+        source, destination = str(args.get("source")), str(args.get("destination"))
+        return (name, source, destination), f"{name} {source} -> {destination}"
     for key in ("path", "file_path", "target", "file", "source", "url"):
         if target := args.get(key):
             return (name, str(target)), f"{name} {target}"
@@ -71,7 +74,7 @@ class DelegateFailures:
     """A success clears only that operation's streak. Keep the first error and recent progress."""
 
     def __init__(self) -> None:
-        self._failed: dict[tuple[str, str], tuple[int, str]] = {}
+        self._failed: dict[tuple[str, ...], tuple[int, str]] = {}
         self._denial = ""
         self._progress: deque[str] = deque(maxlen=3)
         self.reason: str | None = None

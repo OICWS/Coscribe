@@ -71,12 +71,27 @@ async def test_a_rejected_delete_is_separate_from_an_allowed_check(tmp_path: Pat
     assert "Test-Path" in report and "True" in report
 
 
-@pytest.mark.parametrize("separator", [" | ", "; "])
-def test_distinct_compound_writes_do_not_count_as_repeated_reads(separator: str) -> None:
+@pytest.mark.parametrize(
+    "script",
+    [
+        "Get-Content template.txt | Set-Content {}",
+        "Get-Content template.txt; Set-Content {}",
+        'pwsh -NoProfile -Command "Get-Content template.txt | Set-Content {}"',
+    ],
+)
+def test_distinct_compound_writes_do_not_count_as_repeated_reads(script: str) -> None:
     failures = DelegateFailures()
     for target in ("a.txt", "b.txt", "c.txt", "c.txt", "c.txt"):
         assert failures.reason is None
-        script = f"Get-Content template.txt{separator}Set-Content {target}"
-        failures.observe("PowerShell", {"command": script}, f"cannot write {target}")
-
+        failures.observe("PowerShell", {"command": script.format(target)}, f"cannot write {target}")
     assert failures.reason and "cannot write c.txt" in failures.reason
+
+
+@pytest.mark.parametrize("tool", ["CopyFile", "MoveFile"])
+def test_failed_transfers_count_per_source_and_destination(tool: str) -> None:
+    failures = DelegateFailures()
+    for target in ("a.docx", "b.docx", "c.docx", "c.docx", "c.docx"):
+        assert failures.reason is None
+        args = {"source": "template.docx", "destination": target}
+        failures.observe(tool, args, f"{target} exists")
+    assert failures.reason and "c.docx exists" in failures.reason

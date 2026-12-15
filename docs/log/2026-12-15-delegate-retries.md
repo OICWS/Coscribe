@@ -8,7 +8,7 @@ reset the failed read. A successful read of that target does. The parent gets th
 ID, first error, failure kind and recent progress. A denied removal and a successful
 existence check stay distinct. A compound script or pipeline counts by its exact
 text so writes to different files do not count as repeated reads of the same input.
-Permission checks still decide each request.
+Copies and moves count by both source and destination. Permission checks still decide each request.
 
 ## Not verified
 
