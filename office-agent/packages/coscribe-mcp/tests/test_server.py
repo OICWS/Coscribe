@@ -47,8 +47,10 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
     ):
         await session.initialize()
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"read_pdf", "list_files"}
-        assert all(tool.annotations and tool.annotations.readOnlyHint for tool in tools.values())
+        assert set(tools) == {"list_files", "read_pdf", "build_deck", "check_deck"}
+        assert {name for name, tool in tools.items() if not tool.annotations.readOnlyHint} == {
+            "build_deck"
+        }
         result = await session.call_tool(
             "read_pdf", {"path": "minutes.pdf", "start_page": 2, "page_count": 1}
         )
@@ -66,6 +68,9 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
         for path in ("../outside.pdf", str(outside), *link):
             denied = await session.call_tool("read_pdf", {"path": path})
             assert denied.isError
+        for output in ("../escaped.pptx", str(tmp_path / "absolute.pptx")):
+            assert (await session.call_tool("build_deck", {"pages": ".", "output": output})).isError
+        assert (await session.call_tool("check_deck", {"path": "../escaped.pptx"})).isError
         broken = await session.call_tool("read_pdf", {"path": "broken.pdf"})
         assert broken.isError
         too_many = await session.call_tool("read_pdf", {"path": "minutes.pdf", "page_count": 21})
@@ -105,6 +110,9 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
             content: dict[str, object] = result["structuredContent"]
             return content
 
+        assert rpc(
+            "tools/call", {"name": "build_deck", "arguments": {"pages": ".", "output": "out.pptx"}}
+        ).json()["result"]["isError"]
         first = call("list_files", limit=2)
         assert first["entries"] == [
             {"name": "sub", "directory": True},

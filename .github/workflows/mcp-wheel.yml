@@ -42,13 +42,13 @@ jobs:
           pptx=(dist/coscribe_pptx-*.whl)
           uv run --python 3.11 --no-project --isolated --with "${pptx[0]}" \
             python -I packages/coscribe-pptx/tests/check_wheel.py
-      - name: Install the PDF and MCP wheels, call the command over stdio and run their tests
+      - name: Install only the MCP adapter and resolve engines from local wheels
         run: |
-          engine=(dist/coscribe_pdf-*.whl)
           adapter=(dist/coscribe_mcp-*.whl)
           run=(uv run --python 3.11 --no-project --isolated
-            --with "${engine[0]}" --with "${adapter[0]}" --with pytest --with reportlab)
+            --find-links dist --with "${adapter[0]}")
           "${run[@]}" python packages/coscribe-mcp/tests/check_wheel.py
+          run+=(--with pytest --with reportlab)
           # Each package's own tests, against the installed wheels rather than the source tree.
           for package in packages/coscribe-pdf packages/coscribe-mcp; do
             "${run[@]}" pytest -q -p no:cacheprovider -c "$package/pyproject.toml" "$package/tests"
