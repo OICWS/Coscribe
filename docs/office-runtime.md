@@ -238,7 +238,9 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    The first [scheduled run query](log/2026-12-15-run-state-query.md), `RunState`, reads
    the executor's checkpoint after a successful turn. Run controls read the owner's
    recorded status and pending question because the checkpoint can lag an accepted answer
-   (decision 0077).
+   (decision 0077). The [transcript query](log/2026-12-15-transcript-query.md) reads
+   stored and live snapshots through `CheckpointConversations`. Completed tool outcomes
+   appear in replay order. The text-only view across conversations still excludes them.
 3. **Move decisions next.** Extend the [agent runner boundary](../office-agent/src/coscribe/workflows/agent_step.py).
    Pass a versioned plan, step input, limits and attempt reference. Return proposals, pause
    requests, usage and typed outputs. Only the host accepts an answer or an effect. Keep

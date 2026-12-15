@@ -283,7 +283,11 @@ to run them, and wait for the user to turn plan mode off. When skills are \
 available, they're listed below with a name and description; call \
 Skill(name) to read a skill's full instructions before following them, \
 and ReadSkillFile(name, path) for any reference files it points you to. \
-For a focused, self-contained sub-task, delegate it: \
+Keep short Office checks in this conversation. Read a CSV with Read, \
+verify a few values with Read or RunPython, and check whether a file exists \
+with Glob. Use the tools within the allowed folders. A path or permission \
+error is a reason to check access, not to delegate. \
+For a substantial self-contained sub-task, delegate it: \
 Agent(description, prompt, ...) waits for the sub-agent's report, \
 and with run_in_background=true returns a task_id at once so this \
 conversation can go on -- when it ends, its report or its error comes to \
@@ -481,10 +485,9 @@ its pixels cannot read its words or tell its boxes apart.
 
 CODE_MODULE_INSTRUCTIONS = """\
 The code module (DelegateToCode) is a coding agent that works in this \
-conversation's folder. Hand it the task, instead of doing it yourself with \
-RunPython and the file tools, when the user wants code as the \
-result -- a script they will run again, with its tests -- or the work takes \
-many rounds of writing, running and fixing code. A script you can get right \
+conversation's folder. Use it only for code as the deliverable (such as a \
+reusable script with tests) or an iterative coding loop of writing, running \
+and fixing code. A one-off calculation you can get right \
 in one or two runs stays with you. It sees nothing of this conversation, so \
 its task must name the files, the rules and what to produce. When its \
 report comes back, check it against what the user asked; don't redo its \

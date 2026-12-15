@@ -51,10 +51,11 @@ function useDocRevisions(threadId: string, path: string, refreshKey: string, com
   const load = useCallback(
     (force: boolean, committed: string | null = null) => {
       const reading = ++request.current;
+      const base = version.current;
       setError(null);
       getDoc(threadId, path).then(
         (doc) => {
-          if (reading !== request.current) return;
+          if (reading !== request.current || base !== version.current) return;
           setNotADoc(false);
           if (committed) setReadDraft(committed);
           if (!force && (doc.version === version.current || unsaved.current)) return;

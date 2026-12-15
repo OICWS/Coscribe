@@ -18,7 +18,12 @@ from langgraph.graph import END
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from ..runtime import COMPACT_INSTRUCTIONS
-from ..runtime_lg import answer_every_tool_call, is_steer, serialize_history_for_ws_lg
+from ..runtime_lg import (
+    CheckpointConversations,
+    answer_every_tool_call,
+    is_steer,
+    serialize_history_for_ws_lg,
+)
 from ..runtime_lg import extract_text as _extract_text
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
@@ -72,7 +77,7 @@ async def close_orphaned_tool_calls(agent: Any, config: dict[str, Any]) -> bool:
     state = await agent.aget_state(config)
     if not state.values or any(task.interrupts for task in state.tasks):
         return False
-    messages = list(state.values.get("messages", []))
+    messages = CheckpointConversations.from_snapshot(state).messages
     rebuilt, patched = answer_every_tool_call(messages)
     if not patched and not state.tasks:
         return False
@@ -137,8 +142,8 @@ class ConversationHistory:
         A brand-new thread has no checkpointed messages yet, so this is a
         harmless no-op "history" event with an empty list -- no special
         casing needed for the new-thread path."""
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = list(state.values.get("messages", [])) if state.values else []
+        view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        messages = view.messages
         self._history_boundary_config = None
         self._history_known_message_ids = None
         # O(1) proxy for "does load_older_messages have anything to find"
@@ -148,7 +153,7 @@ class ConversationHistory:
         # check is safe and accurate in practice.
         first_message = messages[0] if messages else None
         has_older = _is_compaction_summary(first_message)
-        entries = serialize_history_for_ws_lg(messages)
+        entries = view.entries
         older_entries = (
             serialize_history_for_ws_lg(await self._take_older_messages()) if has_older else None
         )
@@ -191,16 +196,12 @@ class ConversationHistory:
         current_state = await self._host.lg_agent.aget_state(
             self._history_boundary_config or self._host.config
         )
-        epoch = list(current_state.values.get("messages", [])) if current_state.values else []
+        epoch = CheckpointConversations.from_snapshot(current_state).messages
         if not epoch or not _is_compaction_summary(epoch[0]):
             return []
         if self._history_boundary_config is None or self._history_known_message_ids is None:
             self._history_boundary_config = current_state.config
-            self._history_known_message_ids = (
-                {m.id for m in current_state.values.get("messages", [])}
-                if current_state.values
-                else set()
-            )
+            self._history_known_message_ids = {m.id for m in epoch}
 
         older: list[Any] = []
         found_config: dict[str, Any] | None = None
@@ -218,7 +219,7 @@ class ConversationHistory:
                 break
             snapshot = snapshots[0]
             boundary = snapshot.config
-            snapshot_messages = list(snapshot.values.get("messages", [])) if snapshot.values else []
+            snapshot_messages = CheckpointConversations.from_snapshot(snapshot).messages
             snapshot_ids = {m.id for m in snapshot_messages}
             # Edits and rewinds remove IDs too; only crossing the summary's own
             # checkpoint boundary may reveal archived conversation messages.
@@ -251,7 +252,7 @@ class ConversationHistory:
         Check pending approvals in case a fresh process has not resumed its interrupt.
         """
         state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = list(state.values.get("messages", [])) if state.values else []
+        messages = CheckpointConversations.from_snapshot(state).messages
         if len(messages) < 4:
             await websocket.send_json({"type": "error", "message": "Nothing much to compact yet."})
             return
@@ -309,7 +310,7 @@ class ConversationHistory:
             },
         )
         after_state = await self._host.lg_agent.aget_state(self._host.config)
-        after = len(after_state.values.get("messages", [])) if after_state.values else 0
+        after = len(CheckpointConversations.from_snapshot(after_state).messages)
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         await self._host._run_observational_hooks(
             "PostCompact",
@@ -366,19 +367,16 @@ class ConversationHistory:
         await websocket.send_json({"type": "cleared"})
 
     async def export_markdown(self) -> str:
-        entries = serialize_history_for_ws_lg(await self._current_messages())
-        return conversation_markdown(self._host.thread_id, entries)
+        view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        return conversation_markdown(self._host.thread_id, view.entries)
 
     async def answer_side_question(self, messages: Sequence[Mapping[str, str]]) -> str:
         """Side chat: answered from the conversation as it is now, adding nothing to it."""
         return await answer_side_question(self._host.model, await self.export_markdown(), messages)
 
     async def _current_messages(self) -> list[Any]:
-        """This thread's checkpointed message history right now -- the
-        runtime_lg counterpart to reading state.messages off a
-        FileStateStore-persisted RunState."""
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        return list(state.values.get("messages", [])) if state.values else []
+        view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        return view.messages
 
     async def handle_edit_message(
         self,
@@ -421,7 +419,7 @@ class ConversationHistory:
         starts from a rewound history."""
         await close_orphaned_tool_calls(self._host.lg_agent, self._host.config)
         state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = list(state.values.get("messages", [])) if state.values else []
+        messages = CheckpointConversations.from_snapshot(state).messages
         if state.next:
             await websocket.send_json(
                 {"type": "error", "message": "Resolve the pending approval before editing."}
@@ -470,7 +468,7 @@ class ConversationHistory:
         at the end."""
         await close_orphaned_tool_calls(self._host.lg_agent, self._host.config)
         state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = list(state.values.get("messages", [])) if state.values else []
+        messages = CheckpointConversations.from_snapshot(state).messages
         if state.next:
             await websocket.send_json(
                 {"type": "error", "message": "Resolve the pending approval before rewinding."}
@@ -507,7 +505,7 @@ class ConversationHistory:
         state = await self._host.lg_agent.aget_state(self._host.config)
         if state.next:
             return "Resolve the pending approval before forking."
-        messages = list(state.values.get("messages", [])) if state.values else []
+        messages = CheckpointConversations.from_snapshot(state).messages
         if not messages:
             return "There is nothing to fork yet."
         # A call stopped mid-run has no answer; the copy must not start with a broken history.

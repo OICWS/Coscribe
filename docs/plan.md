@@ -43,6 +43,7 @@ Use the [document lifecycle](document-lifecycle.md) for controlled changes (#138
 failed file moves and stale PDF page positions on the existing paths.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
 [Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+[Doc recovery drafts](log/2026-12-15-doc-recovery-drafts.md) survive panel closure and restart.
 Extend recovery to interrupted grouped saves and migrate the remaining adapters separately.
 
 Shared workspace sessions and conversation files (#1188) shipped
@@ -55,7 +56,7 @@ the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
 A [follow-up during delegation](log/2026-12-15-delegate-follow-up.md) can get an answer while the child keeps working.
-Short Office task routing remains under #1196.
+The planner will verify [short Office checks](log/2026-12-15-short-office-checks.md) on a live model (#1196).
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -86,8 +87,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    across checkpoint orders. Scheduled runs now share a [status and pause query](log/2026-12-15-run-state-query.md).
    Next for [Office job recovery](office-runtime.md) (#1384),
    retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
-   (#1106, #843). Compare history readers
-   and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
+   (#1106, #843). [Transcript and tool outcome reads](log/2026-12-15-transcript-query.md)
+   now agree. Next cover attachment references, deletion and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
    [Validate on Windows](office-runtime-validation.md) before choosing a host or enabling
    delegated mutations. No host migration or release is scheduled by the design.
 
@@ -146,9 +147,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
-   as the smallest engine (#1261, #1273). Only PDF reading has an adapter so far.
+   as the smallest engine (#1261, #1273). The PPTX Pages plugin and local build and check tools followed (#1280).
    Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
-   authorization before any writable tool.
+   authorization before any writable HTTP tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
@@ -255,6 +256,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   mode (decision 0062, `docs/log/2026-11-27-approval-ask-reasons.md`); a task's "Automatically
   approve" hands code and connectors to the same reviewer, weighed against the task, and "Never
   ask" is Bypass's equal behind the same setting (`docs/log/2026-11-28-workflow-approvals.md`).
+  Use the [per-action trail and prompt counts](log/2026-12-15-approval-trail.md) to compare
+  future changes to repeated Office approvals (#1106).
   Open: a prompt run can't yet park a call its reviewer gave no answer on (it is refused and
   recorded), and the six-task measurement has not been run again on scheduled tasks.
   Next (agreed 2026-12-02): a layered pre-execution gate after the design Collins shared, with
@@ -293,6 +296,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
     contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
     on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
+  - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
+    reopen. Template rebuild, undo and native editing remain separate checks.
   - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
     from #1408 with a theme edit, resizing and chart data changes in Windows PowerPoint.
     Exercise recovery when a legacy build cannot be reproduced from its remaining sources.

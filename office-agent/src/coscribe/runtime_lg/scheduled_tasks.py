@@ -54,6 +54,7 @@ from ..workflows import (
 )
 from .approved_pdf import approved_insert, drive_insert
 from .connector_checks import check_connectors, forget_paused
+from .conversation_source import CheckpointConversations
 from .messages import extract_text, strip_mode_note
 
 logger = logging.getLogger(__name__)
@@ -365,11 +366,11 @@ async def _first_request(get_session: Callable[[str], Awaitable[Any]], thread_id
     assistant what the task was for, and in which language to answer."""
     try:
         session = await get_session(thread_id)
-        state = await session.lg_agent.aget_state(session.config)
+        view = await CheckpointConversations.current(session.lg_agent, session.config)
     except Exception:  # noqa: BLE001 -- the context is a help, not a need
         logger.info("scheduled_tasks: couldn't read conversation %s", thread_id, exc_info=True)
         return ""
-    for message in (state.values or {}).get("messages", []):
+    for message in view.messages:
         if getattr(message, "type", "") == "human":
             return strip_mode_note(extract_text(message.content))[:500]
     return ""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import threading
 from abc import ABC, abstractmethod
@@ -227,3 +228,154 @@ class SingleFileCommit(ABC):
             finally:
                 with suppress(OSError):
                     stage.unlink(missing_ok=True)
+
+
+def _member(path: Path) -> str | None:
+    """A missing file, a file or a directory installed by a single replacement."""
+    if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+        raise ValueError("linked group member")
+    if not path.exists():
+        return None
+    if not path.is_dir():
+        return _digest(path)
+    children = sorted((p.name, _member(p)) for p in path.iterdir())
+    return "dir:" + hashlib.sha256(json.dumps(children).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class GroupCommit:
+    """Install companions before a final output. The output selects the revision on reopen."""
+
+    target: Path
+    root: Path
+    backup: Path
+    allowed: Callable[[Path], bool]
+
+    def _binding(self) -> str:
+        return CommitFiles(
+            {"root": self.root.resolve(), "backup": self.backup.resolve()}, self.target.resolve()
+        ).binding()
+
+    def _path(self, relative: str) -> Path:
+        name = Path(relative)
+        path = self.root / name
+        if not self.allowed(name) or path.resolve() != self.root.resolve() / name:
+            raise ValueError("invalid group member")
+        return path
+
+    def publish(
+        self,
+        candidate: Path,
+        work: Path,
+        paths: list[Path],
+        originals: dict[Path, bytes],
+        replace: Callable[[Path, Path], None],
+        *,
+        inputs: tuple[Path, ...] = (),
+    ) -> None:
+        """Write every backup and the complete intent before the first live replacement."""
+        changes = {}
+        guards = {str(p.relative_to(self.root)): _member(p) for p in inputs}
+        for path in paths:
+            relative = path.relative_to(self.root)
+            self._path(str(relative))
+            old = originals.get(path)
+            before = hashlib.sha256(old).hexdigest() if old is not None else None
+            after = _member(work / relative)
+            if before == after:
+                guards[str(relative)] = before
+            else:
+                changes[str(relative)] = [before, after]
+                if old is not None:
+                    saved = self.backup / relative
+                    saved.parent.mkdir(exist_ok=True)
+                    saved.write_bytes(old)
+        evidence = {
+            "binding": self._binding(),
+            "target": [_digest(self.target), _digest(candidate)],
+            "changes": changes,
+            "inputs": guards,
+        }
+        marker = self.backup / "intent.json"
+        write_atomically(marker, lambda p: p.write_bytes(json.dumps(evidence).encode()))
+        try:
+            for name, (prior, proposed) in changes.items():
+                live = self._path(name)
+                if _member(live) != prior:
+                    raise ValueError("group member changed before publication")
+                if proposed is None:
+                    live.unlink()
+                else:
+                    live.parent.mkdir(exist_ok=True)
+                    replace(work / name, live)
+            replace(candidate, self.target)
+        except BaseException:
+            self.reconcile(inputs=inputs)
+            self.retire()
+            raise
+        self.retire()
+
+    def retire(self) -> None:
+        """A reader must never see a live intent with only some of its backups."""
+        marker = self.backup / "intent.json"
+        if marker.exists():
+            replace_with_retry(marker, self.backup / "retired.json")
+        shutil.rmtree(self.backup, ignore_errors=True)
+
+    def reconcile(self, *, inputs: tuple[Path, ...] = ()) -> None:
+        """Verify the entire group before restoring anything. Retain evidence on uncertainty."""
+        if self.backup.is_symlink() or self.backup.resolve().parent != self.root.resolve():
+            raise ValueError("invalid group backup")
+        marker = self.backup / "intent.json"
+        retired = not marker.exists()
+        if retired:
+            marker = self.backup / "retired.json"
+        evidence = json.loads(marker.read_bytes())
+        if evidence["binding"] != self._binding():
+            raise ValueError("different group owner")
+        if retired:
+            return
+        old, new = evidence["target"]
+        output = _digest(self.target)
+        if output not in (old, new):
+            raise ValueError("output changed")
+        guards = {str(p.relative_to(self.root)): p for p in inputs}
+        for key, expected in evidence["inputs"].items():
+            if _member(guards.get(key) or self._path(key)) != expected:
+                raise ValueError("group input changed")
+        complete, restore = self._restore_plan(evidence)
+        if output == new and complete:
+            return
+        if output != old:
+            raise ValueError("incomplete group")
+        for live, previous in reversed(restore):
+            if previous is not None:
+                _restore(live, previous.read_bytes())
+            elif live.is_dir():
+                # Detach a new snapshot in one rename. A second exit during recursive
+                # cleanup can then leave only private files, never a partial live member.
+                replace_with_retry(live, self.backup / f".rollback-{live.name}")
+            else:
+                live.unlink()
+
+    def _restore_plan(
+        self, evidence: dict[str, Any]
+    ) -> tuple[bool, list[tuple[Path, Path | None]]]:
+        restore = []
+        complete = True
+        for key, (before, after) in evidence["changes"].items():
+            if key in evidence["inputs"]:
+                raise ValueError("read-only group input")
+            live = self._path(key)
+            saved = self.backup / key
+            current = _member(live)
+            if current not in (before, after):
+                raise ValueError("group member changed")
+            if before is not None and (
+                saved.resolve() != self.backup.resolve() / key or _member(saved) != before
+            ):
+                raise ValueError("backup changed")
+            complete &= current == after
+            if current != before:
+                restore.append((live, saved if before is not None else None))
+        return complete, restore

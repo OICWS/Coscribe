@@ -1,8 +1,32 @@
+import { useEffect, useState } from "react";
+import { askedBecauseLabel } from "../../lib/askedBecause";
+import { getThreadActivity } from "../../lib/rest";
+import type { ApprovalSummary } from "../../types/session";
+import type { ScheduledRun } from "../../types/settings";
+import { ApprovalCounts } from "../contextParts";
 import { toolLabel } from "../../lib/toolLabels";
 import { formatValue } from "../../lib/workflowLabels";
 import { tokenLine } from "./RunReportCard";
 import type { WorkflowAgentActivity, WorkflowAgentCall } from "../../types/wire.gen";
 import type { WorkflowStep } from "../../types/workflow";
+
+/** The same thread-scoped evidence as Task details. Each scheduled run has its own thread. */
+export function RunApprovals({ run }: { run: ScheduledRun }) {
+  const [approvals, setApprovals] = useState<ApprovalSummary>();
+  const { thread_id: threadId, status } = run;
+  useEffect(() => {
+    let current = true;
+    getThreadActivity(threadId)
+      .then(({ approvals }) => {
+        if (current) setApprovals(approvals);
+      })
+      .catch(() => {
+        // Keep the last snapshot for this run. A status change retries the read.
+      });
+    return () => { current = false; };
+  }, [threadId, status]);
+  return approvals?.asked ? <ApprovalCounts approvals={approvals} /> : null;
+}
 
 /** The tools a finished agent step called, under its output -- declined
  * calls included. */
@@ -34,7 +58,9 @@ export function AgentCallRequest({ call, step }: { call: WorkflowAgentCall; step
   return (
     <div className="flex flex-col gap-1.5" data-testid="agent-call-request">
       <p className="text-sm font-medium">The agent wants to use {toolLabel(call.tool)}</p>
-      {beyond && <p className="text-[13px] text-[var(--muted)]">{beyond}</p>}
+      {call.asked_because ? (
+        <p className="text-[13px] text-[var(--muted)]">{askedBecauseLabel(call.asked_because)}</p>
+      ) : beyond && <p className="text-[13px] text-[var(--muted)]">{beyond}</p>}
       {args.length > 0 && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13px]">
           {args.map(([key, value]) => (

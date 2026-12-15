@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { toolLabel } from "../lib/toolLabels";
 import { askedBecauseLabel } from "../lib/askedBecause";
 import type { ApprovalSummary, ThreadActivity } from "../types/session";
 
@@ -25,14 +26,28 @@ export function hasApprovals(activity: ThreadActivity): boolean {
   return approvals !== undefined && approvals.asked + approvals.approved_without_asking > 0;
 }
 
+const OUTCOMES = { approve: "Approved", reject: "Declined", unattended: "No one available" };
+
 /** How often the conversation's gated calls asked the person, and which rules made them ask. */
 export function ApprovalCounts({ approvals }: { approvals: ApprovalSummary }) {
   return (
     <ContextGroup label="Approvals">
       <p className="mb-1.5 text-[13px] text-[var(--muted)]">
-        {approvals.asked} asked you · {approvals.approved_without_asking} went ahead without asking
+        {approvals.asked} needed approval · {approvals.approved_without_asking} went ahead without asking
       </p>
-      {approvals.asked_because.length > 0 && (
+      {approvals.trail?.length ? (
+        <ol className="max-h-60 divide-y divide-[var(--border)] overflow-y-auto" aria-label="Approval history">
+          {approvals.trail.map(({ tool, reason, outcome }, index) => (
+            <li key={index} className="py-2 text-[13px]">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 break-words font-medium">{toolLabel(tool)}</span>
+                <span className="shrink-0 text-xs text-[var(--muted)]">{OUTCOMES[outcome]}</span>
+              </div>
+              <div className="text-[var(--muted)]">{askedBecauseLabel(reason)}</div>
+            </li>
+          ))}
+        </ol>
+      ) : approvals.asked_because.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {[...approvals.asked_because]
             .sort((a, b) => b.count - a.count)

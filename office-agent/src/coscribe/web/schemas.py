@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -51,6 +52,34 @@ class DocFileSave(BaseModel):
     # The file version the editor read: a save over a newer file is refused.
     version: str = Field(min_length=1, max_length=128)
     edits: list[Any] = Field(max_length=2_000)
+
+
+class DraftReplace(BaseModel):
+    op: Literal["replace"]
+    index: int = Field(ge=0)
+    expected: str
+    text: str
+
+
+class DraftInsert(BaseModel):
+    op: Literal["insert"]
+    after: int = Field(ge=-1)
+    anchor: str | None = Field(default=None, alias="afterText")
+    text: str
+
+
+class DraftDelete(BaseModel):
+    op: Literal["delete"]
+    index: int = Field(ge=0)
+    expected: str
+
+
+class DocDraftSave(BaseModel):
+    path: str
+    id: UUID
+    sequence: int = Field(ge=0, le=2**53 - 1)
+    version: str = Field(min_length=1, max_length=128)
+    edits: list[DraftReplace | DraftInsert | DraftDelete] = Field(max_length=2_000)
 
 
 class DocCommentNew(BaseModel):

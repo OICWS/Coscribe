@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import getpass
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -38,11 +39,13 @@ from ...tools import (
     restore_doc_version,
     save_doc_edits,
 )
+from ..doc_drafts import read_drafts, store_draft
 from ..schemas import (
     DocCommentNew,
     DocCommentReply,
     DocCommentState,
     DocCommentText,
+    DocDraftSave,
     DocExport,
     DocFileSave,
     DocRestore,
@@ -113,6 +116,35 @@ def _save_route(router: APIRouter, state: AppState) -> None:
         return JSONResponse(saved)
 
     router.add_api_route("/api/threads/{thread_id}/doc/blocks", put_blocks, methods=["PUT"])
+
+
+def _draft_routes(router: APIRouter, state: AppState) -> None:
+    base = "/api/threads/{thread_id}/doc/drafts"
+
+    async def get_doc_drafts(thread_id: str, path: str) -> JSONResponse:
+        file = _doc_file(state, thread_id, path, write=False)
+        if file is None:
+            return JSONResponse({"error": _NO_DOC}, status_code=404)
+        try:
+            db = state.thread_files.doc_drafts_path(thread_id)
+            drafts = await asyncio.to_thread(read_drafts, db, file)
+            return JSONResponse(drafts, headers={"Cache-Control": "no-store"})
+        except (OSError, sqlite3.Error, ValueError):
+            return JSONResponse({"error": "Could not read private drafts"}, status_code=503)
+
+    async def put_doc_draft(thread_id: str, body: DocDraftSave) -> JSONResponse:
+        file = _doc_file(state, thread_id, body.path, write=True)
+        if file is None:
+            return JSONResponse({"error": _NO_DOC}, status_code=404)
+        try:
+            db = state.thread_files.doc_drafts_path(thread_id)
+            accepted = await asyncio.to_thread(store_draft, db, file, body)
+            return JSONResponse({"accepted": accepted})
+        except (OSError, sqlite3.Error, ValueError):
+            return JSONResponse({"error": "Could not keep a private draft"}, status_code=503)
+
+    router.add_api_route(base, get_doc_drafts, methods=["GET"])
+    router.add_api_route(base, put_doc_draft, methods=["PUT"])
 
 
 def _restore_route(router: APIRouter, state: AppState) -> None:
@@ -292,6 +324,7 @@ def router(state: AppState) -> APIRouter:
     router = APIRouter()
     _read_route(router, state)
     _save_route(router, state)
+    _draft_routes(router, state)
     _restore_route(router, state)
     _export_route(router, state)
     _asset_routes(router, state)
