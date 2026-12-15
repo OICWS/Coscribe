@@ -19,6 +19,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe_pdf` (the engine), `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
+`coscribe.tools._file_locks`, `coscribe.tools._revisions`,
 `coscribe.tools.office.markdown_blocks`, `coscribe.tools.office.table_layout`,
 `coscribe.tools.office.toolkit`, `coscribe.tools._document_commit`, `coscribe.tools._workspace`.
 
