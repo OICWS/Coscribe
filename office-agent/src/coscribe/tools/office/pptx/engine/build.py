@@ -123,7 +123,7 @@ def _placed_pictures(files: Sequence[Path]) -> set[str]:
     return named
 
 
-def _sources(pages_dir: Path, template: Path | None) -> tuple[list[Path], bool]:
+def _sources(pages_dir: Path, *, on_template: bool) -> tuple[list[Path], bool]:
     """The folder's slide files in order and whether any is a section. SVG pages and sections
     share a deck (decision 0016), each slide one file, so a name held by both is refused."""
     found = page_files(pages_dir, (".svg", ".html"))
@@ -136,7 +136,7 @@ def _sources(pages_dir: Path, template: Path | None) -> tuple[list[Path], bool]:
             f"{', '.join(twice)}: a slide is one file, either the .svg page or the .html section"
         )
     sections = any(p.suffix.lower() == ".html" for p in found)
-    if sections and template is not None:
+    if sections and on_template:
         raise ValueError("a deck with sections is not built on a template")
     return found, sections
 
@@ -284,10 +284,14 @@ def _build_and_publish(
     if expected is not None:
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
     previous = read_manifest(manifest_path)
+    # Reject incompatible sources before opening a template that may be absent.
+    files, sections = _sources(
+        pages_dir,
+        on_template=template is not None or bool(panel_assets and previous.get("template")),
+    )
     template, template_record = _build_template(
         pages_dir, candidate, template, panel_assets, resource_root, previous
     )
-    files, sections = _sources(pages_dir, template)
     if expected is not None and not replace_changes:
         try:
             _refuse_if_changed(out, previous, pages_dir)
