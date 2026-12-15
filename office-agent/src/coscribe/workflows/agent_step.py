@@ -329,6 +329,9 @@ def answer_of(raw: Any) -> dict[str, Any]:
     }
 
 
+SavedWrite = Callable[[AgentStep, AgentCall], bool]
+
+
 async def run_agent_step(
     step: AgentStep,
     values: dict[str, Any],
@@ -344,6 +347,7 @@ async def run_agent_step(
     max_tokens: int | None = None,
     more_tokens: MoreTokens | None = None,
     allow_bypass: Callable[[], bool] = lambda: False,
+    saved_write: SavedWrite | None = None,
 ) -> tuple[dict[str, Any], AgentReply]:
     """The step's result and the agent's last reply. `ask` puts a call to
     a person and returns their answer ({"approved", "note", "call_id"}); it pauses
@@ -355,6 +359,8 @@ async def run_agent_step(
     def decide_call(call: AgentCall) -> Decision:
         if guard.confirm and not is_read_only(call.risk):
             return "ask"
+        if saved_write and saved_write(step, call):
+            return "approve"
         # The Bypass setting is read for each call, so turning it off holds a running step.
         return decide(step, ScheduledTrigger.tier(approval_mode, allow_bypass()), workspace, call)
 

@@ -1748,6 +1748,41 @@
         "title": "SlideSave",
         "type": "object"
       },
+      "StepWriteEdit": {
+        "properties": {
+          "overwrite": {
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "version",
+          "path",
+          "overwrite"
+        ],
+        "title": "StepWriteEdit",
+        "type": "object"
+      },
       "TaskMemoryUpdate": {
         "properties": {
           "value": {
@@ -5930,6 +5965,53 @@
           }
         },
         "summary": "Stop Workflow Run"
+      }
+    },
+    "/api/scheduled-tasks/{trigger_id}/step-write": {
+      "put": {
+        "operationId": "set_write_api_scheduled_tasks__trigger_id__step_write_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepWriteEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Write"
       }
     },
     "/api/scheduled-tasks/{trigger_id}/versions": {

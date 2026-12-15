@@ -38,6 +38,7 @@ from .solidify import (
     draft_workflow,
     revise_workflow,
 )
+from .step_write import edit_write, write_check
 from .testing import output_files, run_test, uses_browser
 
 __all__ = [
@@ -86,5 +87,7 @@ __all__ = [
     "wake_due",
     "walk",
     "workflow_error",
+    "write_check",
+    "edit_write",
     "write_overview",
 ]

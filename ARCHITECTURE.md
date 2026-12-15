@@ -233,9 +233,10 @@ repair comes back as a fixed branch and a test case for the user to save, so
 a workflow hardens as it runs. The code module never runs inside a workflow
 (0005). `workflows` imports no agent runtime: an agent step runs through a
 runner `conversation` injects, a sub-agent whose every call stops at the
-approval layer. There a bounded step's allowlist, folders and sites hold (a
-call beyond them waits for the person), and a high or full one runs under the
-task's approval mode. The step editor edits workflows; a read-only canvas
+approval layer. A bounded step waits for calls beyond its declared tools,
+folders and sites. One exception is an exact workspace text report explicitly
+allowed in the saved task's settings (#1106). The runner rechecks that grant on
+each write. A high or full step runs under the task's approval mode. The step editor edits workflows; a read-only canvas
 shows them; there is no general editable graph canvas.
 
 The [Office job design](docs/office-runtime.md) (0077) extends the PDF example to a

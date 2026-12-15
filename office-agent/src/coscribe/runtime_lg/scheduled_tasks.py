@@ -51,6 +51,7 @@ from ..workflows import (
     uses_browser,
     wake_due,
     walk,
+    write_check,
 )
 from .approved_pdf import approved_insert, drive_insert
 from .connector_checks import check_connectors, forget_paused
@@ -223,6 +224,8 @@ async def _run_workflow(
     # A run may stop for an answer; a test in a conversation just fails.
     ctx.ask_permission = True
     ctx.file_scope = session.workspace_scope
+    if trigger.step_write:
+        ctx.saved_write = write_check(store, session.settings, trigger, run, ctx.workspace_root)
     insert = await approved_insert(store, trigger, run, workflow, ctx)
     if insert:
         _INSERTS[run.run_id] = insert

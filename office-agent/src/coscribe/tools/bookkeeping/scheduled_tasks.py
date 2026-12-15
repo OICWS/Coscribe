@@ -11,7 +11,6 @@ import json
 import os
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -19,8 +18,8 @@ from typing import Any, Literal, Optional
 from pydantic import ValidationError
 
 from ...runtime import DEFAULT_ENVIRONMENT, Environments, tool_metadata
-from ...workflow_spec import current_shape, parse_workflow, workflow_error
-from .._file_locks import file_lock
+from ...workflow_spec import parse_workflow, workflow_error
+from .._file_locks import file_lock, write_atomically
 from ._trigger_files import is_trigger_id, trigger_file
 from .connector_items import ConnectorItems
 from .event_rules import event_rule
@@ -36,6 +35,8 @@ from .scheduled_run import (
 )
 from .scheduled_run import ScheduledRun, keep_pdf_runs, retain_runs, run_thread_id
 from .scheduled_run import parse_run_thread_id as parse_run_thread_id
+from .scheduled_trigger import DEFAULT_MAX_STEPS
+from .scheduled_trigger import ScheduledTrigger as ScheduledTrigger
 from .task_calls import TaskCalls, check_calls
 from .task_memory import TaskMemory
 from .task_versions import TaskVersions
@@ -43,7 +44,7 @@ from .webhook_events import WebhookEvents
 
 VALID_APPROVAL_MODES = ("manual", "auto", "skip")
 
-DEFAULT_MAX_STEPS, _MOST_STEPS = 150, 1000
+_MOST_STEPS = 1000
 RUN_STATUSES = ("running", "completed", "failed", "needs_approval", "waiting", "stopped")
 
 # Respond-only interrupt tools (like AskUserQuestion): the call becomes a draft the user reviews
@@ -85,117 +86,6 @@ def _checked_steps(asked: Any, kept: int) -> int:
     return asked
 
 
-@dataclass
-class ScheduledTrigger:
-    trigger_id: str
-    name: str
-    schedule: ScheduleRule
-    enabled: bool
-    created_at: str
-    next_run_at: str | None  # None once a "once" trigger fired, and always for "manual"
-    prompt: str = ""
-    last_run_at: str | None = None
-    last_run_status: str | None = None  # "completed" | "failed" | "stopped"
-    # "provider:model"; None is the app's configured default model.
-    model: str | None = None
-    # One of VALID_APPROVAL_MODES; "manual", how triggers saved before it ran, keeps theirs.
-    approval_mode: str = "manual"
-    # The most model calls one run of `prompt` makes: nobody is watching to stop it.
-    max_steps: int = DEFAULT_MAX_STEPS
-    notes_enabled: bool = True
-    runs: list[ScheduledRun] = field(default_factory=list)  # oldest first
-    # A workflow_spec Workflow as JSON: a run executes it instead of handing over `prompt`.
-    workflow: dict[str, Any] | None = None
-    # The environment a run works in: its folders, network, secrets and what may run.
-    environment: str = DEFAULT_ENVIRONMENT
-    # A task's folder from before environments, until the startup migration moves it into one.
-    legacy_workspace: str | None = None
-    # The conversation drafts saved into this task, so a conversation can show one as saved.
-    drafts: list[str] = field(default_factory=list)
-    # The conversation the task was saved from, if any.
-    source_thread: str | None = None
-    # After a failed run, open a conversation that looks into it.
-    auto_investigate: bool = False
-    # What a run was allowed while it waited, beyond what its steps name: {"folders", "sites"}.
-    permissions: dict[str, list[str]] = field(default_factory=dict)
-
-    @staticmethod
-    def tier(approval_mode: str, allow_bypass: bool) -> str:
-        """ "skip" holds only while Settings allows Bypass mode, else "auto" (decision 0062)."""
-        return "auto" if approval_mode == "skip" and not allow_bypass else approval_mode
-
-    def to_dict(self, *, private: bool = False) -> dict[str, Any]:
-        return {
-            "trigger_id": self.trigger_id,
-            "name": self.name,
-            "schedule": self.schedule.to_dict(),
-            "enabled": self.enabled,
-            "created_at": self.created_at,
-            "next_run_at": self.next_run_at,
-            "prompt": self.prompt,
-            "last_run_at": self.last_run_at,
-            "last_run_status": self.last_run_status,
-            "model": self.model,
-            "approval_mode": self.approval_mode,
-            "max_steps": self.max_steps,
-            "notes_enabled": self.notes_enabled,
-            "runs": [run.to_dict(private=private) for run in self.runs],
-            "workflow": self.workflow,
-            "environment": self.environment,
-            **({"workspace": self.legacy_workspace} if self.legacy_workspace else {}),
-            "drafts": self.drafts,
-            "source_thread": self.source_thread,
-            "auto_investigate": self.auto_investigate,
-            "permissions": self.permissions,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ScheduledTrigger:
-        runs = [ScheduledRun.from_dict(r) for r in data.get("runs", [])]
-        if "runs" not in data and data.get("last_run_at") and data.get("thread_id"):
-            # A trigger from before per-run conversations ran in one shared thread: one run
-            # keeps its history reachable.
-            runs = [
-                ScheduledRun(
-                    run_id="earlier",
-                    thread_id=data["thread_id"],
-                    started_at=data["last_run_at"],
-                    source="scheduled",
-                    status=data.get("last_run_status") or "completed",
-                    finished_at=data["last_run_at"],
-                )
-            ]
-        return cls(
-            trigger_id=data["trigger_id"],
-            name=data["name"],
-            schedule=ScheduleRule.from_dict(data["schedule"]),
-            enabled=data["enabled"],
-            created_at=data["created_at"],
-            next_run_at=data.get("next_run_at"),
-            prompt=data.get("prompt") or "",
-            last_run_at=data.get("last_run_at"),
-            last_run_status=data.get("last_run_status"),
-            model=data.get("model"),
-            approval_mode=data.get("approval_mode", "manual"),
-            max_steps=data.get("max_steps") or DEFAULT_MAX_STEPS,
-            notes_enabled=data.get("notes_enabled", True),
-            runs=runs,
-            workflow=current_shape(data.get("workflow")),
-            environment=data.get("environment") or DEFAULT_ENVIRONMENT,
-            legacy_workspace=data.get("workspace"),
-            drafts=list(data.get("drafts") or []),
-            source_thread=data.get("source_thread"),
-            auto_investigate=bool(data.get("auto_investigate", False)),
-            permissions={
-                str(kind): [str(item) for item in items]
-                for kind, items in (data.get("permissions") or {}).items()
-            },
-        )
-
-    def find_run(self, run_id: str) -> ScheduledRun | None:
-        return next((run for run in self.runs if run.run_id == run_id), None)
-
-
 class ScheduledTriggerStore:
     """One JSON file per trigger id, global by id (not scoped to any one
     thread) -- same atomic tmp+os.replace() write every other *Store in
@@ -216,7 +106,32 @@ class ScheduledTriggerStore:
 
     def save(self, trigger: ScheduledTrigger) -> None:
         with self._run_lock:
-            keep_pdf_runs(trigger, self.load(trigger.trigger_id))
+            current = self.load(trigger.trigger_id)
+            keep_pdf_runs(trigger, current)
+            # Ordinary saves cannot install or resurrect a permission.
+            trigger.step_write = (
+                current.step_write if current and current.workflow == trigger.workflow
+                and current.environment == trigger.environment
+                and current.permissions == trigger.permissions else None
+            )
+            self._save(trigger)
+
+    def keep_report(self, trigger_id: str, report: Path) -> None:
+        """One private undo copy before allowing an existing text report to be overwritten."""
+        path = trigger_file(self.root, trigger_id, ".previous.txt")
+        data = report.read_bytes()
+        data.decode("utf-8")
+        write_atomically(path, lambda tmp: tmp.write_bytes(data))
+
+    def edit_step_write(
+        self, trigger_id: str, edit: Callable[[ScheduledTrigger], dict[str, Any] | None]
+    ) -> None:
+        """Save the person's edit against the current workflow under the run lock."""
+        with self._run_lock:
+            trigger = self.load(trigger_id)
+            if trigger is None:
+                raise KeyError(trigger_id)
+            trigger.step_write = edit(trigger)
             self._save(trigger)
 
     def _save(self, trigger: ScheduledTrigger) -> None:
@@ -276,6 +191,7 @@ class ScheduledTriggerStore:
             path = trigger_file(self.root, trigger_id, ".json")
             path.unlink(missing_ok=True)
             trigger_file(self.root, trigger_id, ".notes.md").unlink(missing_ok=True)
+            trigger_file(self.root, trigger_id, ".previous.txt").unlink(missing_ok=True)
             self.memory.delete(trigger_id)
             self.folders.forget(trigger_id)
             self.connector_items.forget(trigger_id)
