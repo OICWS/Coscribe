@@ -357,3 +357,19 @@ def test_full_hd_effects_keep_their_size_when_another_slide_is_saved(tmp_path: P
         resource_root=tmp_path,
     )
     assert effects() == pytest.approx(before, abs=1)
+
+
+def test_full_hd_chartex_style_scales_title_and_axis_fonts() -> None:
+    from xml.etree import ElementTree
+
+    from coscribe_pptx._native_svg.svg_to_pptx.native_objects.chartex import _chart_ex_style_xml
+    from coscribe_pptx._page_scale import scale_charts
+
+    name = "ppt/charts/style1.xml"
+    parts = {name: _chart_ex_style_xml()}
+    scale_charts(parts, 2 / 3)
+    style = ElementTree.fromstring(parts[name])
+    ns = {"cs": "http://schemas.microsoft.com/office/drawing/2012/chartStyle"}
+    for role, size in (("title", "1241"), ("categoryAxis", "798")):
+        font = style.find(f"cs:{role}/cs:defRPr", ns)
+        assert font is not None and font.get("sz") == size

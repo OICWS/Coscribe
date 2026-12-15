@@ -28,6 +28,9 @@ _LENGTHS = {
 _DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _CHART = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _ATTRIBUTES = {_DRAWING + key: names.split() for key, names in _LENGTHS.items()}
+_STYLE = "{http://schemas.microsoft.com/office/drawing/2012/chartStyle}"
+for _name in ("defRPr", "bodyPr"):
+    _ATTRIBUTES[_STYLE + _name] = _ATTRIBUTES[_DRAWING + _name]
 
 
 def scale_drawing(root: Any, factor: float) -> None:
