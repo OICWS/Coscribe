@@ -23,7 +23,7 @@ Skills and messages: `CheckpointConversations` (stored and live transcripts, sco
 Callers import these from `coscribe.runtime_lg`, not a submodule.
 
 ## Depends on
-`coscribe.code_runtime`, `coscribe.runtime`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
+`coscribe.code_runtime`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
 - `tool_deferral.py` and `mcp_oauth.py` are invariant paths (`office-agent/CLAUDE.md`): a change
