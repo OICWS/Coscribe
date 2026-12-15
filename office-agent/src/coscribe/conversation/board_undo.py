@@ -59,9 +59,8 @@ def _write(record: Path, undo: list[Step], redo: list[Step], now: dict[str, str]
     if not undo and not redo:
         record.unlink(missing_ok=True)
         return
-    record.parent.mkdir(parents=True, exist_ok=True)
     kept = {"undo": undo[-_KEPT:], "redo": redo[-_KEPT:], "now": now}
-    record.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+    tools.document_files.write_state_json(record, kept)
 
 
 def _untouched(folder: Path, now: dict[str, str]) -> bool:

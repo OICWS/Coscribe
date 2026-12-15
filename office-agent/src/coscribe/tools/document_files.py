@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import tempfile
@@ -233,3 +234,10 @@ def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
     """Replace a reserved document as a whole, including on a failed staged write."""
     with reserve_files(path):
         write_atomically(path, lambda stage: stage.write_text(text, encoding=encoding))
+
+
+def write_state_json(path: Path, data: object, *, indent: int | None = None) -> None:
+    """Replace one private app record without reserving a user document."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(data, ensure_ascii=False, indent=indent)
+    write_atomically(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))

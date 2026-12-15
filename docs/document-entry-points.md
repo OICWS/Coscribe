@@ -101,5 +101,8 @@ and workbook edits.
 The reservation covers the user files above. Private inspector notes, undo records and
 conversation metadata still have separate persistence because they are app state. The OS
 Recycle Bin offers no grouped rollback. Library design systems use their own settings store.
+Each of these private stores writes a temporary file beside the record and uses the shared
+Windows replace retry. Replacement is atomic per file. An edit and its undo history can
+still be interrupted between files.
 Dashboard datasets outside the owned folder follow their source writer. External Office saves
 and scripts do not take the process lock. These routes do not implement recovery receipts for those writers.

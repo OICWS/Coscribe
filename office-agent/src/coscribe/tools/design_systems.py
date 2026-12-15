@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import uuid
@@ -22,8 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from ..runtime import tool_metadata
-from ._file_locks import file_lock, replace_with_retry
+from ._file_locks import file_lock, write_atomically
 from ._workspace import WorkspaceScope
+from .document_files import write_state_json
 
 SYSTEM_FILE = "system.json"
 # An id comes from a URL, so it must never name a path outside the library.
@@ -232,6 +232,10 @@ def _palette_of(data: dict[str, Any]) -> list[str]:
     return [v for v in values if isinstance(v, str) and _COLOUR.fullmatch(v)][:_SWATCHES]
 
 
+def _copy_asset(source: str, destination: str) -> None:
+    write_atomically(Path(destination), lambda tmp: shutil.copy2(source, tmp))
+
+
 class DesignSystemStore:
     def __init__(self, state_dir: str | Path) -> None:
         self.root = Path(state_dir) / "design_systems"
@@ -247,10 +251,7 @@ class DesignSystemStore:
         return data if isinstance(data, dict) else None
 
     def _write(self, path: Path, data: dict[str, Any]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        replace_with_retry(tmp, path)
+        write_state_json(path, data, indent=2)
 
     def list_systems(self) -> list[dict[str, Any]]:
         """Id, name, first colors and last change of each system, newest change first."""
@@ -346,7 +347,9 @@ class DesignSystemStore:
         made = self.create(name)
         target = self.root / made["id"]
         if (path.parent / ASSETS_FOLDER).is_dir():
-            shutil.copytree(path.parent / ASSETS_FOLDER, target / ASSETS_FOLDER)
+            shutil.copytree(
+                path.parent / ASSETS_FOLDER, target / ASSETS_FOLDER, copy_function=_copy_asset
+            )
         system = {
             **current,
             "name": _text(name, "the name", _MAX_NAME),
@@ -388,7 +391,7 @@ class DesignSystemStore:
             }
             folder = path.parent / ASSETS_FOLDER
             folder.mkdir(exist_ok=True)
-            (folder / f"{asset_id}.{kind}").write_bytes(data)
+            write_atomically(folder / f"{asset_id}.{kind}", lambda tmp: tmp.write_bytes(data))
             self._write(path, {**current, "assets": [*assets, asset], "updated_at": _now()})
         return asset
 
