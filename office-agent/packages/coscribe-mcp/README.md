@@ -19,14 +19,19 @@ beside the conversation.
 
 ## Install and configure
 
-From a checkout, build the engine and the server, then install them into an isolated tool
-environment:
+Use Python 3.11.5 or later. One installation includes the PDF and PowerPoint
+engines. After 0.1.0 is published on PyPI, install the pinned release with
+`uv tool install coscribe-mcp==0.1.0`. To run it once, use
+`uvx coscribe-mcp@0.1.0 --root /path/to/shared-documents`.
+
+Before publication, run these commands from the repository root to build
+and install the three matching packages locally.
 
 ```sh
 uv build office-agent/packages/coscribe-pdf --out-dir dist
 uv build office-agent/packages/coscribe-pptx --out-dir dist
 uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --find-links dist
+uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl --with dist/coscribe_pptx-0.1.0-py3-none-any.whl
 ```
 
 The MCP client launches the installed `coscribe-mcp` command. Use its absolute path if the
@@ -104,12 +109,12 @@ The names are snake_case on purpose and differ from the Coscribe app's own `Read
 `Glob`: the agent you connect this to has tools of those names for its own files, and these
 take paths inside the shared folder (decision 0069).
 
-| Tool | Result |
+| Tool | Purpose |
 | --- | --- |
-| `list_files` | Folders and the files Coscribe can read, one directory at a time |
-| `read_pdf` | Selectable text with physical page numbers, and the CJK radical flag |
-| `build_deck` (local stdio only) | An editable PowerPoint file, build record and slide diagnostics |
-| `check_deck` | Read-only checks on an existing presentation |
+| `list_files` | List folders and the files Coscribe can read, one directory at a time. |
+| `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
+| `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
+| `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
 
 ### PPTX Pages plugin
 
@@ -128,6 +133,12 @@ transport uses an administrator token and a fixed server-side root. OAuth, per-u
 workspaces, file upload, and writing over HTTP are separate capabilities.
 
 ## Try it
+
+For PowerPoint, use local stdio and put numbered slide sources such as
+`slides/01.svg` and `slides/02.svg` in the shared folder. Ask the client
+to build `review.pptx` from `slides`, then check the resulting file and
+report any slide warnings. To check a presentation alone, share the PPTX
+without the source folder.
 
 Put a PDF with selectable text in the configured folder and ask your agent to use Coscribe
 to summarize the opening pages with page references. The `read_pdf` result contains text
