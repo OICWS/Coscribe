@@ -34,7 +34,10 @@ client's PATH differs from your terminal's.
 
 Set `--root` to a folder containing the documents you intend to share with the agent. The
 client and the server process need access to the same local files. The server accepts
-relative paths and rejects paths that resolve outside the configured folder.
+ordinary relative paths and checks the resolved directory against the configured folder.
+Use regular files with one hard link and ordinary Windows filenames. The listing omits
+symbolic links and junctions. Keep the shared tree under the operator's control during use.
+Path checks cannot isolate a directory that another process can replace during an operation.
 
 For Claude Code CLI, register it as a local stdio server:
 
