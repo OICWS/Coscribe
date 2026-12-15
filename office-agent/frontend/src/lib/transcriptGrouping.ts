@@ -3,6 +3,7 @@ import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
 import { runsInBackground, taskCardPlaces, type TaskCardEntry } from "./taskCard";
 import { originalToolId } from "./toolLabels";
+import { baseForm, presentTense } from "./toolVerbs";
 
 type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
 type UserItem = Extract<LogItem, { kind: "user" }>;
@@ -458,6 +459,8 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   ShowSpreadsheetChart: (a) => ({ verb: "Charted", object: fileArg(a) ?? "a spreadsheet" }),
   ReadPresentation: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
   Read: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
+  ViewImage: (a) => ({ verb: "Viewed", object: fileArg(a) ?? "an image" }),
+  ViewPage: (a) => ({ verb: "Viewed", object: fileArg(a) ?? "a page" }),
   Glob: (a) => {
     const path = str(a, "path");
     const pattern = str(a, "pattern");
@@ -550,66 +553,6 @@ function summarizeToolNameParts(toolName: string, args: ArgRecord): SummaryParts
   return { verb: toolName, object: null };
 }
 
-const PRESENT_TENSE: Record<string, string> = {
-  Wrote: "Writing",
-  Read: "Reading",
-  Edited: "Editing",
-  Listed: "Listing",
-  Searched: "Searching",
-  Downloaded: "Downloading",
-  Added: "Adding",
-  Updated: "Updating",
-  Deleted: "Deleting",
-  Removed: "Removing",
-  Installed: "Installing",
-  Uninstalled: "Uninstalling",
-  Created: "Creating",
-  Ran: "Running",
-  Started: "Starting",
-  Checked: "Checking",
-  Killed: "Stopping",
-  Formatted: "Formatting",
-  Recalculated: "Recalculating",
-  Saved: "Saving",
-  Asked: "Asking",
-  Delegated: "Delegating",
-  Loaded: "Loading",
-  Set: "Setting",
-  Tested: "Testing",
-  Opened: "Opening",
-  Fetched: "Fetching",
-  Drafted: "Drafting",
-  Revised: "Revising",
-  Proposed: "Proposing",
-};
-
-/** "Wrote" -> "Writing"; a verb with no known present form stays as is. */
-export function presentTense(verb: string): string {
-  const space = verb.indexOf(" ");
-  const first = space === -1 ? verb : verb.slice(0, space);
-  const present = PRESENT_TENSE[first];
-  return present ? present + verb.slice(first.length) : verb;
-}
-
-const BASE_FORM: Record<string, string> = {
-  Wrote: "Write", Read: "Read", Edited: "Edit", Listed: "List", Searched: "Search", Downloaded: "Download",
-  Added: "Add", Updated: "Update", Deleted: "Delete", Removed: "Remove", Installed: "Install",
-  Uninstalled: "Uninstall", Created: "Create", Ran: "Run", Started: "Start", Checked: "Check", Killed: "Stop",
-  Formatted: "Format", Recalculated: "Recalculate", Saved: "Save", Asked: "Ask", Delegated: "Delegate",
-  Loaded: "Load", Set: "Set", Tested: "Test", Opened: "Open", Fetched: "Fetch", Drafted: "Draft",
-  Revised: "Revise", Proposed: "Propose", Used: "Use", Handed: "Hand", Moved: "Move", Copied: "Copy",
-  Renamed: "Rename", Sent: "Send", Applied: "Apply", Converted: "Convert", Replaced: "Replace",
-};
-
-/** "Ran a command" -> "Run a command", for a call still waiting to be approved; a verb with no
- * known base form stays as is. */
-function baseForm(verb: string): string {
-  const space = verb.indexOf(" ");
-  const first = space === -1 ? verb : verb.slice(0, space);
-  const base = BASE_FORM[first];
-  return base ? base + verb.slice(first.length) : verb;
-}
-
 /** A call counts as running while a live turn hasn't returned its result;
  * a denied or still-pending approval never ran. */
 export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
@@ -658,7 +601,7 @@ export function summarizeItem(item: ToolOrApprovalItem): string {
 
 const SUMMARY_CAP = 3;
 
-type Category = "command" | "write" | "edit" | "read" | "search" | "fetch" | "subagent" | "connector" | "other";
+type Category = "command" | "write" | "edit" | "read" | "view" | "search" | "fetch" | "subagent" | "connector" | "other";
 
 const SUBAGENT_TOOL_NAMES = new Set(["Agent", "ReviewWork", "DelegateToCode"]);
 const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_navigate"]);
@@ -666,6 +609,8 @@ const FETCH_TOOL_NAMES = new Set(["read_web_page", "download_image", "browser_na
 // siblings share the _docx/_pptx/_xlsx infix.
 const OFFICE_FILE = /_(docx|pptx|xlsx)(_|$)/;
 const NOT_AN_EDIT = /^(read|write|list|check|render|extract)_/;
+// ViewImage and ViewPage show the model a picture; a run of them reads as one line.
+const VIEW_TOOL_IDS = new Set(["look_at_image", "look_at_page"]);
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
@@ -674,6 +619,7 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   const id = originalToolId(toolName);
   if (FETCH_TOOL_NAMES.has(id)) return "fetch";
+  if (VIEW_TOOL_IDS.has(id)) return "view";
   if (id === "web_search" || (id.startsWith("search_") && id !== "search_tools")) return "search";
   if (id.startsWith("write_") || id === "convert_office_file") return "write";
   if (id === "edit_file" || id === "edit_file_batch" || id === "apply_code_change") return "edit";
@@ -689,12 +635,30 @@ const CATEGORY_WORDS: Record<Exclude<Category, "other">, [past: string, present:
   write: ["Wrote", "Writing", "file"],
   edit: ["Edited", "Editing", "file"],
   read: ["Read", "Reading", "file"],
+  view: ["Viewed", "Viewing", "image"],
   search: ["Searched", "Searching", "time"],
   fetch: ["Fetched", "Fetching", "page"],
   subagent: ["Finished", "Running", "sub-agent task"],
   connector: ["Used", "Using", "tool"],
 };
-const FILE_CATEGORIES = new Set<Category>(["write", "edit", "read"]);
+const FILE_CATEGORIES = new Set<Category>(["write", "edit", "read", "view"]);
+// How many pictures a "Viewed N images" line names before it counts the rest.
+const VIEW_NAMES_SHOWN = 3;
+
+/** "a.png, b.png, c.png, +2 more": the pictures a run of views showed, so the line still says
+ * which ones (a bare count hides what the model looked at). */
+function viewedNames(paths: string[]): string {
+  const names = paths.slice(0, VIEW_NAMES_SHOWN).map(basename);
+  const rest = paths.length - names.length;
+  return rest > 0 ? `${names.join(", ")}, +${rest} more` : names.join(", ");
+}
+
+/** What a run of views counts: images, pages, or files when it mixes both. */
+function viewNoun(items: ToolOrApprovalItem[]): string {
+  const ids = new Set(items.map((item) => originalToolId(item.toolName)));
+  if (ids.size > 1) return "file";
+  return ids.has("look_at_page") ? "page" : "image";
+}
 
 type ToolActivity = "Running commands" | "Writing" | "Editing" | "Reading" | "Searching" | "Browsing" | "Working";
 export type ConversationActivity = ToolActivity | "Thinking";
@@ -726,13 +690,15 @@ function filePathsArg(args: ArgRecord): string[] {
 
 function categoryClause(category: Exclude<Category, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
-  const [past, present, noun] = CATEGORY_WORDS[category];
+  const [past, present, categoryNoun] = CATEGORY_WORDS[category];
+  const noun = category === "view" ? viewNoun(items) : categoryNoun;
   const running = items.some((item) => isRunning(item, live));
   const failedCount = items.filter(isFailure).length;
   // A file category counts files, not calls: five edits to one deck are
   // one edited file. A call without a path counts on its own.
   let count = items.length;
   let onlyFile: string | undefined;
+  let named: string | null = null;
   if (FILE_CATEGORIES.has(category)) {
     const keys = items.flatMap((item, index) => {
       const paths = filePathsArg(item.arguments);
@@ -741,12 +707,15 @@ function categoryClause(category: Exclude<Category, "other">, items: ToolOrAppro
     const paths = new Set(keys);
     count = paths.size;
     if (count === 1 && !keys[0].startsWith("#")) onlyFile = basename(keys[0]);
+    const withPaths = [...paths].filter((key) => !key.startsWith("#"));
+    if (category === "view" && !onlyFile && withPaths.length > 0) named = viewedNames(withPaths);
   }
   const verb = running ? present : past;
   const counted = `${verb} ${count} ${count === 1 ? noun : `${noun}s`}`;
   return {
     verb: onlyFile ? verb : counted,
-    object: onlyFile ?? null,
+    object: onlyFile ?? named,
+    ...(named && { glue: ": " }),
     ...(failedCount > 0 && { failedCount }),
     ...(running && { running: true, shimmer: true }),
   };

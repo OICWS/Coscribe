@@ -11,6 +11,7 @@ import {
   isRunning,
   currentWorkflowDrafts,
   draftsInTheWorks,
+  summarizeGroupParts,
   summarizeItem,
   workflowTests,
   type ToolRunGroup,
@@ -469,6 +470,39 @@ describe("summarizeItem for the file tools", () => {
   it("lists the workspace itself without a name", () => {
     expect(summarizeItem(tool("Glob", { arguments: { path: "." } }))).toBe("Listed files");
     expect(summarizeItem(tool("Glob"))).toBe("Listed files");
+  });
+});
+
+describe("looking at pictures", () => {
+  const view = (path: string) => tool("ViewImage", { arguments: { path }, result: { path } });
+
+  it("names the picture or page one call showed", () => {
+    expect(summarizeItem(view("scans/page1.png"))).toBe("Viewed page1.png");
+    expect(summarizeItem(tool("ViewPage", { arguments: { path: "site/index.html" } }))).toBe("Viewed index.html");
+    expect(summarizeItem(tool("ViewImage"))).toBe("Viewed an image");
+  });
+
+  it("folds a run of views into one line that still names the pictures", () => {
+    const run = ["a.png", "b.png", "c.png", "d.png", "e.png"].map(view);
+    expect(summarizeGroupParts(run.slice(0, 2)).shown).toEqual([{ verb: "Viewed 2 images", object: "a.png, b.png", glue: ": " }]);
+    expect(summarizeGroupParts(run)).toEqual({
+      shown: [{ verb: "Viewed 5 images", object: "a.png, b.png, c.png, +2 more", glue: ": " }],
+      more: 0,
+      active: null,
+    });
+  });
+
+  it("counts one picture viewed twice once, and pages apart from images", () => {
+    expect(summarizeGroupParts([view("a.png"), view("shots/a.png")]).shown[0].verb).toBe("Viewed 2 images");
+    expect(summarizeGroupParts([view("a.png"), view("a.png")]).shown).toEqual([{ verb: "Viewed", object: "a.png" }]);
+    const pages = ["one.html", "two.html"].map((path) => tool("ViewPage", { arguments: { path }, result: {} }));
+    expect(summarizeGroupParts(pages).shown[0].verb).toBe("Viewed 2 pages");
+    expect(summarizeGroupParts([view("a.png"), pages[0]]).shown[0].verb).toBe("Viewed 2 files");
+  });
+
+  it("shows the views beside the other work of the same run", () => {
+    const run = [tool("Read", { arguments: { path: "notes.md" }, result: "x" }), view("a.png"), view("b.png")];
+    expect(summarizeGroupParts(run).shown.map((p) => p.verb)).toEqual(["Read", "Viewed 2 images"]);
   });
 });
 
