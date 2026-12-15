@@ -564,11 +564,13 @@ def edit_review(
     return review.finish(), done
 
 
-def write_atomically(path: Path, data: bytes) -> None:
+def write_atomically(path: Path, data: bytes, *, expected: bytes | None = None) -> None:
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".coscribe-", suffix=path.suffix)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+        if expected is not None and (not path.is_file() or path.read_bytes() != expected):
+            raise ValueError("The Word file changed during review. Read it again.")
         os.replace(temp, path)
     except BaseException:
         Path(temp).unlink(missing_ok=True)
