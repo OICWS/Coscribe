@@ -234,3 +234,142 @@ def test_full_hd_text_stays_on_the_canvas_when_edited(tmp_path: Path) -> None:
     prs = Presentation(deck)
     shape = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text == "After")
     assert shape.left / prs.slide_width == pytest.approx(1500 / 1920, abs=0.005)
+
+
+def test_full_hd_text_keeps_its_geometry_when_a_different_slide_is_saved(tmp_path: Path) -> None:
+    page = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <text x="1500" y="950" font-size="40">Before</text>
+    </svg>"""
+    deck = _deck(tmp_path, ("01.svg", page), ("02.svg", page))
+
+    def geometry() -> tuple[float, ...]:
+        prs = Presentation(deck)
+        shape = next(s for s in prs.slides[1].shapes if s.has_text_frame and s.text == "Before")
+        return (
+            shape.left / prs.slide_width,
+            shape.top / prs.slide_height,
+            shape.width / prs.slide_width,
+            shape.height / prs.slide_height,
+        )
+
+    before = geometry()
+    read = slide_parts(deck, 0, tmp_path)
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("Before", "After"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    assert "After" in slide_parts(deck, 0, tmp_path)["source"]
+    assert geometry() == pytest.approx(before)
+    assert (tmp_path / "pages/02.svg").read_text(encoding="utf-8") == page
+
+
+def test_saving_another_slide_preserves_full_hd_chart_and_table_bounds(tmp_path: Path) -> None:
+    from .test_deck_engine_native import _CHART, _TABLE, _page
+
+    first = _page().replace("1280 720", "1920 1080")
+    chart = _CHART.replace(
+        '"type": "column"',
+        '"type": "line", "line_style": "lineMarker", "marker_size": 24, "font_size": 24',
+    )
+    table = _TABLE.replace('"columns":', '"style": {"font_size": 24}, "columns":')
+    second = _page(chart, table).replace("1280 720", "1920 1080")
+    deck = _deck(tmp_path, ("01.svg", first), ("02.svg", second))
+
+    def bounds() -> dict[str, tuple[float, ...]]:
+        prs = Presentation(deck)
+        return {
+            s.name: (
+                s.left / prs.slide_width,
+                s.top / prs.slide_height,
+                s.width / prs.slide_width,
+                s.height / prs.slide_height,
+            )
+            for s in prs.slides[1].shapes
+            if s.has_chart or s.has_table
+        }
+
+    def styling() -> tuple[float, ...]:
+        prs = Presentation(deck)
+        chart, table = [s for s in prs.slides[1].shapes if s.has_chart or s.has_table]
+        fonts = [
+            int(node.get("sz"))
+            for root in (chart.chart._element, table._element)
+            for node in root.xpath(".//a:defRPr[@sz] | .//a:rPr[@sz]")
+        ]
+        assert fonts
+        [marker] = chart.chart._element.xpath(".//c:marker/c:size")
+        diameter = int(marker.get("val"))
+        assert diameter == (18 if prs.slide_width == 1920 * 9525 else 12)
+        return tuple(v * 1920 / prs.slide_width for v in fonts)
+
+    before, sizes = bounds(), styling()
+    assert set(before) == {"revenue", "regions"}
+    read = slide_parts(deck, 0, tmp_path)
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("华东增长最快", "Edited"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    after = bounds()
+    for name in before:
+        assert after[name] == pytest.approx(before[name])
+    assert styling() == pytest.approx(sizes, abs=1)
+
+
+def test_full_hd_effects_keep_their_size_when_another_slide_is_saved(tmp_path: Path) -> None:
+    first = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <text x="100" y="100" font-size="40">Before</text>
+    </svg>"""
+    second = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <defs>
+        <filter id="shade">
+          <feDropShadow flood-opacity="0.5" dx="0" dy="12" stdDeviation="9"/>
+        </filter>
+        <filter id="halo">
+          <feDropShadow flood-opacity="0.5" dx="0" dy="0" stdDeviation="12"/>
+        </filter>
+      </defs>
+      <rect x="200" y="200" width="360" height="180" fill="#1269AC" filter="url(#shade)"/>
+      <rect x="800" y="200" width="360" height="180" fill="#1269AC" filter="url(#halo)"/>
+    </svg>"""
+    deck = _deck(tmp_path, ("01.svg", first), ("02.svg", second))
+
+    def effects() -> tuple[float, ...]:
+        prs = Presentation(deck)
+        slide = prs.slides[1]._element
+        [shadow] = slide.xpath(".//a:outerShdw")
+        [glow] = slide.xpath(".//a:glow")
+        lengths = shadow.get("blurRad"), shadow.get("dist"), glow.get("rad")
+        return tuple(int(size) * 1920 / prs.slide_width for size in lengths)
+
+    before = effects()
+    read = slide_parts(deck, 0, tmp_path)
+    save_slide(
+        deck,
+        0,
+        source=read["source"].replace("Before", "After"),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+    assert effects() == pytest.approx(before, abs=1)
+
+
+def test_full_hd_chartex_style_scales_title_and_axis_fonts() -> None:
+    from xml.etree import ElementTree
+
+    from coscribe_pptx._native_svg.svg_to_pptx.native_objects.chartex import _chart_ex_style_xml
+    from coscribe_pptx._page_scale import scale_charts
+
+    name = "ppt/charts/style1.xml"
+    parts = {name: _chart_ex_style_xml()}
+    scale_charts(parts, 2 / 3)
+    style = ElementTree.fromstring(parts[name])
+    ns = {"cs": "http://schemas.microsoft.com/office/drawing/2012/chartStyle"}
+    for role, size in (("title", "1241"), ("categoryAxis", "798")):
+        font = style.find(f"cs:{role}/cs:defRPr", ns)
+        assert font is not None and font.get("sz") == size

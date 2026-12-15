@@ -30,14 +30,21 @@ def deck_version(deck: Path, folder: Path, pages: list[Path], log: dict[str, Any
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
 
 
+def _check_template(manifest: dict[str, Any], template_pages: bool) -> None:
+    if manifest.get("template") or any(p.get("template_shapes") for p in manifest["pages"]):
+        if not template_pages or not isinstance(manifest.get("template"), dict):
+            raise TemplateEdit("template")
+
+
 @contextmanager
-def revision(deck: Path, folder: Path, version: str | None = None) -> Iterator[tuple[Path, Path]]:
+def revision(
+    deck: Path, folder: Path, version: str | None = None, *, template_pages: bool = False
+) -> Iterator[tuple[Path, Path]]:
     """The caller holds the deck lock. Only page sources and edit metadata are mutable.
     Assets stay in their original location so even references outside the folder still work."""
     manifest = read_manifest(folder / MANIFEST)
     _refuse_if_changed(deck, manifest, folder)
-    if manifest.get("template") or any(p.get("template_shapes") for p in manifest["pages"]):
-        raise TemplateEdit("template")
+    _check_template(manifest, template_pages)
     with (
         file_lock(folder / COMMENTS),
         tempfile.TemporaryDirectory(
