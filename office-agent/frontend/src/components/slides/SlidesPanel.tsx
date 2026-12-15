@@ -73,7 +73,7 @@ export function SlidesPanel({
   const [nativeBar, setNativeBar] = useState<HTMLDivElement | null>(null);
   const edits = useEdits(threadId, path);
   const { deck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
-  const comments = useSlideComments(threadId, path, editorKey, edits.saved);
+  const comments = useSlideComments(threadId, path, editorKey, () => edits.changed(() => undefined));
   const design = useDesignSystem(threadId, path);
   const { menu, openMenu, closeMenu } = useDeckMenu(deck?.version);
   const { stage, panelWidth, rootRef, stageRef } = useSizes(deck !== null);

@@ -213,13 +213,15 @@ def _page(deck: Path, index: int, expected: str | None = None) -> tuple[Path, st
     if record.get("template"):
         raise TemplateEdit("template")
     pages = [folder / entry["page"] for entry in record["pages"]]
+    base = deck_version(deck, folder, pages, read_log(folder))
     if not 0 <= index < len(pages):
-        if expected is not None:
+        # A fresh request for a nonexistent index is still a 404. A stale selection
+        # can disappear after a deletion, which is an edit conflict instead.
+        if expected is not None and expected.partition(".")[0] != base:
             raise SlideChanged(deck.name)
         raise IndexError(f"no slide {index + 1}")
     page = pages[index]
     identity = slide_id(record, page.stem)
-    base = deck_version(deck, folder, pages, read_log(folder))
     if expected is not None and page_version(base, identity) != expected:
         # Keep the more specific warning for changes made in PowerPoint.
         _refuse_if_changed(deck, record, folder)

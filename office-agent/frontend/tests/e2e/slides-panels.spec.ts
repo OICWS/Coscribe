@@ -370,3 +370,34 @@ test("switching pages while a picture uploads cannot paste it onto either page",
   await settled(page);
   for (const i of [0, 1]) expect((await partsOf(page, name, i))?.source).not.toContain("late.png");
 });
+
+test("replying from the active editor refreshes its revision before the next save", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name);
+  const toggle = page.getByRole("button", { name: "Comment", exact: true });
+  await toggle.click();
+  await page.getByLabel("Click to comment").click({ position: { x: 300, y: 200 } });
+  await page.getByRole("textbox", { name: "Comment" }).fill("Check this heading");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  const pin = page.getByLabel(/^Comment by .*Check this heading/);
+  await expect(pin).toBeVisible();
+  await toggle.click();
+  await clickSlide(page, 610, 200);
+  const title = page.getByText("Panel text", { exact: true });
+  await expect(title).toBeVisible();
+  await pin.click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.fill("Updating the heading now");
+  const refreshed = page.waitForResponse((response) =>
+    response.url().includes("/slides/0/parts?") && response.ok());
+  await reply.press("Enter");
+  await refreshed;
+  await expect(title).toBeVisible();
+  await page.keyboard.press("Escape");
+  await clickSlide(page, 610, 200);
+  const panel = await showProperties(page);
+  const save = page.waitForResponse("**/slides/0/source");
+  await setNumber(panel, "Size", 44);
+  expect((await save).status()).toBe(200);
+  await expect.poll(() => pageSource(name, PANELS)).toContain("font-size:44px");
+});
