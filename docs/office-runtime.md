@@ -252,6 +252,9 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    [Scheduled agent steps](log/2026-12-15-scheduled-agent-contract.md) now use a v1 request.
    The host checks the attempt, call and output fields. The adapter resumes existing graph
    checkpoints under the original key and converts host decisions to graph commands.
+   [Agent and Code](log/2026-12-15-delegate-attempts.md) identify a live attempt by its
+   task ID. A shared host checks proposals and final reports, owns the task record and
+   attributes stops. Only the graph adapter reads child checkpoints or resumes interruptions.
 4. **Prove one independent path.** In a clean environment with LangGraph absent, admit a
    fixed read, check and report job through the same owner. Reopen an existing PDF, check
    the requested pages and return a report. Match complete and interrupted results with
