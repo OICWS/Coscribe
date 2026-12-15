@@ -18,6 +18,9 @@ const LABELS: Record<string, string> = {
   auto_review_blocked: "Auto mode kept blocking",
   auto_review_no_answer: "Reviewer gave no answer",
   approval_mode: "Approval mode",
+  workflow_tool: "Tool outside the step’s list",
+  workflow_scope: "Folder or site outside the step’s scope",
+  workflow_confirm: "Step requires confirmation",
 };
 
 /** The card's line; null when the reviewer's own note already says why, or the reason is unknown. */
