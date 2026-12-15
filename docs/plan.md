@@ -85,8 +85,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    across checkpoint orders. Scheduled runs now share a [status and pause query](log/2026-12-15-run-state-query.md).
    Next for [Office job recovery](office-runtime.md) (#1384),
    retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
-   (#1106, #843). Compare history readers
-   and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
+   (#1106, #843). [Transcript and tool outcome reads](log/2026-12-15-transcript-query.md)
+   now agree. Next cover attachment references, deletion and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
    [Validate on Windows](office-runtime-validation.md) before choosing a host or enabling
    delegated mutations. No host migration or release is scheduled by the design.
 
