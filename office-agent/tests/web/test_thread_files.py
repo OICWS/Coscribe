@@ -372,3 +372,19 @@ async def test_a_file_changed_while_the_delete_runs_is_kept(
         assert first.read_bytes() == second.read_bytes() == b"x"
     assert await files.trash("t1", revision) == [str(first)]
     assert trashed == [str(first)]
+
+
+def test_cleanup_scope_keeps_only_configured_delete_grants(tmp_path: Path) -> None:
+    writable = tmp_path / "edit"
+    deletable = tmp_path / "recycle"
+    for folder in (writable, deletable):
+        folder.mkdir()
+    settings = _settings(tmp_path)
+    settings.extra_writable_dirs = [writable]
+    settings.extra_deletable_dirs = [deletable]
+    files = ThreadFiles(settings)
+    scope = files.scope_of_folders(tmp_path / "root", [writable, deletable])
+    target = deletable / "draft.md"
+    assert scope.resolve(str(target), delete=True) == target
+    with pytest.raises(PermissionError):
+        scope.resolve(str(writable / "draft.md"), delete=True)

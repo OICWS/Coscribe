@@ -94,8 +94,10 @@ class ThreadFiles:
         return self.scope_of_folders(root, extra)
 
     def scope_of_folders(self, root: Path, extra: list[Path]) -> WorkspaceScope:
-        readable, writable, _ = self._settings.reach_of(extra)
-        return WorkspaceScope(root, extra_readable=readable, extra_writable=writable)
+        readable, writable, deletable = self._settings.reach_of(extra)
+        return WorkspaceScope(
+            root, extra_readable=readable, extra_writable=writable, extra_deletable=deletable
+        )
 
     def delete(self, thread_id: str) -> None:
         """Every file that belongs to a thread -- otherwise a new thread later
