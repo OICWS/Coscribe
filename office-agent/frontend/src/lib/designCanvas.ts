@@ -60,6 +60,13 @@ export async function readCanvas(threadId: string, path: string): Promise<Canvas
   return answer(await fetch(canvasUrl(threadId, path)));
 }
 
+export type SaveCanvas = (
+  boards: Parameters<typeof placeOnCanvas>[2],
+  notes?: CanvasNote[],
+  variables?: Record<string, string>,
+  onSaved?: () => void,
+) => void;
+
 /** Saves what the person did: boards moved or resized (by id), the notes as they now are, and
  * variables set (by name). */
 export async function placeOnCanvas(
