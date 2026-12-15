@@ -30,6 +30,7 @@ from ._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties,
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from ._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_element_opacity
 from ._output import write_atomically
+from ._page_scale import scale_charts, scale_drawing
 from .dashes import preset_dashes
 from .icons import expand_icons
 from .lines import native_lines
@@ -253,8 +254,6 @@ def _compile_page(
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(root),
-        scale_x=scale,
-        scale_y=scale,
         viewport_width=float(prs.slide_width) / EMU_PER_PX / scale,
         viewport_height=float(prs.slide_height) / EMU_PER_PX / scale,
         # Far above python-pptx's own numbering, so a relationship left unmapped by
@@ -267,6 +266,10 @@ def _compile_page(
         result = convert_element(child, ctx, report)
         if result is not None:
             shapes.append(result.xml)
+    # Native frames and filters bypass the converter's geometry transform.
+    # Lay out in source pixels and resize the complete drawing exactly once.
+    if scale != 1:
+        scale_charts(ctx.package_files, scale)
     shapes = attach_relationships(slide, ctx, shapes, report)
 
     sp_tree = slide.shapes._spTree
@@ -275,6 +278,8 @@ def _compile_page(
             _drop_layout_whitespace(element)
             native_lines(element)
             preset_dashes(element)
+            if scale != 1:
+                scale_drawing(element, scale)
             sp_tree.append(element)
             report.shapes += 1
     if background is not None:
