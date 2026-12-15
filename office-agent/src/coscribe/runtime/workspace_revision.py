@@ -42,10 +42,15 @@ def _network(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     if mode == "limited":
         # A permitted child may inherit a rule from outside the narrowed domain list.
         sites.update(domains)
-    for site in sites:
+    # Resolve parents first. An explicit ask below a blocked parent is an
+    # exception, even though a top-level ask is just the default.
+    result: dict[str, str] = {}
+    for site in sorted(sites, key=len):
         level = min(_site_level(previous, site), _site_level(current, site), key=levels.index)
-        if level != "ask" and reaches(network, site):
-            network.setdefault("browser", {})[site] = level
+        if reaches(network, site) and (level != "ask" or _site_level(result, site) != "ask"):
+            result[site] = level
+    if result:
+        network["browser"] = result
     return network
 
 

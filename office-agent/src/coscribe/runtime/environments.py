@@ -431,7 +431,10 @@ class Environments:
             for target in targets:
                 network = target["network"]
                 levels = {**network.get("browser", {}), site: level}
-                network["browser"] = {k: v for k, v in levels.items() if v != "ask"}
+                # A pending revision can carry ask exceptions for unrelated sites.
+                if level == "ask":
+                    levels.pop(site)
+                network["browser"] = levels
                 if not network["browser"]:
                     del network["browser"]
             self._write(data)

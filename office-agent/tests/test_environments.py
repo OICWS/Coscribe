@@ -408,3 +408,20 @@ def test_narrowed_domain_keeps_inherited_browser_restriction(tmp_path: Path):
     limited = {"mode": "limited", "domains": ["docs.example.com"], "browser": rules}
     envs.update(env, {"network": limited}, set(), chats={"chat"})
     assert envs.for_thread("chat")["network"]["browser"] == {"docs.example.com": "off"}
+
+
+def test_pending_workspace_keeps_ask_under_blocked_parent(tmp_path: Path):
+    from coscribe.runtime import NetworkGuard
+
+    envs = Environments(tmp_path)
+    env = envs.create({"name": "Shared", "network": {"mode": "full"}}, set())["id"]
+    envs.assign("chat", env)
+    rules = {"example.com": "off", "docs.example.com": "allow"}
+    saved = {"mode": "full", "browser": rules}
+    envs.update(env, {"network": saved}, set(), chats={"chat"})
+    expected = {"example.com": "off", "docs.example.com": "ask"}
+    assert NetworkGuard(tmp_path, "chat").browser_levels() == expected
+    envs.set_browser_level("chat", "other.org", "allow")
+    assert NetworkGuard(tmp_path, "chat").browser_levels() == {**expected, "other.org": "allow"}
+    envs.assign("chat", env)
+    assert NetworkGuard(tmp_path, "chat").browser_levels()["docs.example.com"] == "allow"
