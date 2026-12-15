@@ -448,7 +448,8 @@ def test_query_scope_reads_skills_and_only_its_own_script_output(tmp_path: Path)
         other.resolve(str(output))
 
 
-def test_replay_checks_skill_references_inside_the_plugin(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tool", ["ReadSkillFile", "read_skill_file"])
+def test_replay_checks_skill_references_inside_the_plugin(tmp_path: Path, tool: str) -> None:
     from langchain_core.messages import HumanMessage, ToolMessage
 
     from coscribe.runtime_lg import CheckpointConversations
@@ -464,7 +465,7 @@ def test_replay_checks_skill_references_inside_the_plugin(tmp_path: Path) -> Non
     scope = ThreadFiles(settings).query_scope("one")
 
     def visible(path: str) -> bool:
-        call = {"id": "1", "name": "ReadSkillFile", "args": {"name": "summary", "path": path}}
+        call = {"id": "1", "name": tool, "args": {"name": "summary", "path": path}}
         messages = [HumanMessage("Read"), AIMessage("", tool_calls=[call]),
                     ToolMessage("script text", tool_call_id="1"), AIMessage("summary")]
         return "script text" in str(CheckpointConversations.visible_messages(messages, scope))

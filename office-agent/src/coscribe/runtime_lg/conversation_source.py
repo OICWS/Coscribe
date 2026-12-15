@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from ..config import Settings
 from ..runtime import Environments
 from ..thread_paths import script_output_dir
+from ..tool_titles import current_tool_name
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     ConversationTranscript,
@@ -56,13 +57,14 @@ def _paths(value: Any) -> Iterator[str]:
 
 def _allowed_call(scope: WorkspaceScope, call: dict[str, Any], root: str | None) -> bool:
     args = call.get("args")
-    if call.get("name") == "CompareDocuments" and isinstance(args, dict):
+    tool = current_tool_name(call.get("name", ""))
+    if tool == "CompareDocuments" and isinstance(args, dict):
         for key in ("before", "after"):
             document = args.get(key)
             if not isinstance(document, str) or not _allowed(scope, document, root):
                 return False
     # ReadSkillFile paths belong to the plugin, independently of the active workspace.
-    if call.get("name") == "ReadSkillFile" and isinstance(args, dict):
+    if tool == "ReadSkillFile" and isinstance(args, dict):
         name, path = args.get("name"), args.get("path")
         if not scope.skill_reference or not isinstance(name, str) or not isinstance(path, str):
             return False
