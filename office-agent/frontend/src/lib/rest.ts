@@ -189,6 +189,13 @@ async function putJson<T>(url: string, body: unknown): Promise<T> {
 
 // -- Config (General + Workspace) -------------------------------------
 
+export function getActivity(thread: string, before: number | null, signal: AbortSignal) {
+  const params = new URLSearchParams();
+  if (thread) params.set("thread_id", thread);
+  if (before !== null) params.set("before", String(before));
+  return getJson<import("../types/activity").ActivityPage>(`/api/settings/activity?${params}`, signal);
+}
+
 export const getConfig = () => getJson<ConfigResponse>("/api/config");
 
 // -- The code module ----------------------------------------------------
@@ -478,7 +485,8 @@ export const answerWorkflowStep = (
   approved: boolean,
   note = "",
   values?: Record<string, unknown>,
-) => errorOf(runUrl(triggerId, runId, "answer"), { approved, note, ...(values ? { values } : {}) });
+  pauseId?: string,
+) => errorOf(runUrl(triggerId, runId, "answer"), { approved, note, ...(values ? { values } : {}), pause_id: pauseId });
 
 /** No stepId: retry the step the run failed at. */
 export const retryWorkflowRun = (triggerId: string, runId: string, stepId?: string) =>

@@ -290,6 +290,7 @@ class PermissionsRequest(BaseModel):
 
 class WorkflowAnswer(BaseModel):
     approved: bool
+    pause_id: str | None = None
     note: str = ""
     # An ask step's answers, a pick's as the places of the items picked (decision 0033).
     values: dict[str, Any] | None = None

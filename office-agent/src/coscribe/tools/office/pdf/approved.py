@@ -17,9 +17,9 @@ _active: ContextVar[ApprovedInsert | None] = ContextVar("approved_pdf", default=
 
 
 class ApprovedInsert(SingleFileCommit):
-    changed = "The approved PDF or its inputs changed. Review the files and start a new run."
+    changed = "PDF conflict: the approved files changed. Review them and start a new run."
     unknown = (
-        "Could not verify the previous PDF insertion. Check the file before starting a new run."
+        "Recovery required: could not verify the PDF insertion. Inspect the file before a new run."
     )
 
     def __init__(
