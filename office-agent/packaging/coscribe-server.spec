@@ -69,6 +69,7 @@ binaries = []
 # generation).
 for pkg in (
     "coscribe",
+    "coscribe_pptx",
     "mcp",
     "ddgs",
     "docstring_parser",
@@ -129,6 +130,7 @@ for pkg in (
 # RuntimeError from Starlette's StaticFiles mount ("Directory ... does
 # not exist") without this.
 datas += collect_data_files("coscribe")
+datas += collect_data_files("coscribe_pptx")
 
 a = Analysis(
     [os.path.join(PACKAGING, "server_entry.py")],

@@ -17,7 +17,7 @@ from xml.etree import ElementTree as ET
 from pptx.opc.package import Part
 from pptx.opc.packuri import PackURI
 
-from ...._native_svg.svg_to_pptx.drawingml.context import ShapeResult
+from ._native_svg.svg_to_pptx.drawingml.context import ShapeResult
 
 _RELS_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -28,7 +28,7 @@ def native_kind(elem: ET.Element) -> str | None:
     """`chart` or `table` when the element asks to be one, else None."""
     # The converter's package pulls in openpyxl and xlsxwriter; the server should not load them
     # until a page actually carries a chart or table.
-    from ...._native_svg.svg_to_pptx.native_objects.marker_attributes import (
+    from ._native_svg.svg_to_pptx.native_objects.marker_attributes import (
         native_replacement_kind,
     )
 
@@ -42,8 +42,8 @@ def native_kind(elem: ET.Element) -> str | None:
 def convert(elem: ET.Element, ctx: Any) -> ShapeResult | None:
     """The chart or table as a graphic frame. A page writes the data only, never a drawn copy
     of the chart beside it, so the JSON is the authority."""
-    from ...._native_svg.svg_to_pptx.native_objects import convert_native_object
-    from ...._native_svg.svg_to_pptx.native_objects.marker_attributes import (
+    from ._native_svg.svg_to_pptx.native_objects import convert_native_object
+    from ._native_svg.svg_to_pptx.native_objects.marker_attributes import (
         NATIVE_AUTHORITY_ATTR,
     )
 

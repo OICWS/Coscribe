@@ -6,7 +6,7 @@ import re
 import unicodedata
 from typing import Any
 
-from coscribe.tools.office.pptx.engine.checker import claims, is_known, known_numbers
+from coscribe_pptx.checker import claims, is_known, known_numbers
 
 
 def _fold(text: str) -> str:

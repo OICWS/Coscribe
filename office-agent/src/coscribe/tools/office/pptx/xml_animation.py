@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
-from ..._pptx_shapes import in_group
-from . import toolkit_helpers as th
-from .animation import (
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.animation import (
     ANIMATIONS,
     AUDIO_CONTENT_TYPES,
     AUDIO_MARKER_SIZE_EMU,
@@ -24,15 +21,19 @@ from .animation import (
     timing_root_child_list,
     verify_animation_readback,
 )
-from .smartart import is_smartart, smartart_data_part
-from .toolkit_base import ToolkitBase
-from .transitions import (
+from coscribe_pptx.transitions import (
     TRANSITIONS,
     set_slide_transition,
 )
-from .xmlns import (
+from coscribe_pptx.xmlns import (
     P_NS,
 )
+
+from ..._file_locks import locked_by_path
+from ..._pptx_shapes import in_group
+from . import toolkit_helpers as th
+from .smartart import is_smartart, smartart_data_part
+from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
     pass

@@ -18,14 +18,12 @@ from lxml import etree
 from pptx import Presentation
 from pptx.util import Emu
 
-from ...._file_locks import write_atomically
-from ...._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
-from ...._native_svg.svg_to_pptx.drawingml import elements, utils
-from ...._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
-from ..animation import add_animation_step
-from ..theme import apply_cjk_font_fix
-from ..transitions import set_slide_transition
 from . import section_objects
+from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
+from ._native_svg.svg_to_pptx.drawingml import elements, utils
+from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
+from ._output import write_atomically
+from .animation import add_animation_step
 from .checker import check_deck
 from .compiler import (
     EMU_PER_PX as SVG_EMU_PER_PX,
@@ -65,6 +63,8 @@ from .section_format import (
 from .template import layout
 from .text_box import EMU_PER_PX, TextBox, text_box_xml
 from .text_layout import text_height
+from .theme import apply_cjk_font_fix
+from .transitions import set_slide_transition
 
 _SCALE = EMU_PER_PX / SVG_EMU_PER_PX
 # The page canvas of the same slide size, for the SVG pages of a deck that has sections too.

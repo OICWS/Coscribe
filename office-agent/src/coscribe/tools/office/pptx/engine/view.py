@@ -15,19 +15,19 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx.compiler import EMU_PER_PX, SVG_NS
+from coscribe_pptx.icons import expand_icons
+from coscribe_pptx.native import native_kind
+from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from pptx import Presentation
 
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
 from .build import _source_hash, matches_build
-from .compiler import EMU_PER_PX, SVG_NS
 from .history import COMMENTS, actions, read_log
-from .icons import expand_icons
-from .native import native_kind
 from .panel_revision import deck_version
 from .section_view import section_drawing
-from .text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from .view_native import native_drawings
 from .view_template import template_shapes, underlay
 

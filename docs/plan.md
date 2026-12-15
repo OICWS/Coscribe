@@ -39,9 +39,11 @@ Check there too that typing in a slide built from SVG pages moves no other text 
 does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
 Use the [document lifecycle](document-lifecycle.md) for controlled changes (#1381).
-Start with conflicting edits, fresh IDs on path reuse, failed moves and stale selections.
+[Stage 1](log/2026-12-14-document-positions.md) covers conflicting edits, path reuse,
+failed file moves and stale PDF page positions on the existing paths.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
-Keep existing protections when extending this to grouped files, registry and history.
+[Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+Extend recovery to interrupted grouped saves and migrate the remaining adapters separately.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
@@ -131,10 +133,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    and name what Coscribe adds (live preview, slide-by-slide editing, render checks). A
    capability qualifies when those agents have nothing as good, its output is a plain file, and
    its engine can be split out. Order, one at a time, judging the response before the next:
-   1. **PPTX Pages**: the deck engine (`tools/office/pptx/engine/`, with `_native_svg` and
-      `_native_formula` from ppt-master, MIT) as a package of its own with a command line,
-      needing only python-pptx and lxml, which Coscribe itself then uses so the two never
-      drift; its build imports most of `coscribe.tools` today.
+   1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
+      for SVG pages and HTML sections. Next under #1280 come the folder builder and
+      command line, then the MCP adapter and plugin.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
@@ -143,7 +144,7 @@ Verify that a live model declares the required write tool when it delegates a fi
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
-   as the smallest engine (#1261, #1273); PPTX Pages is the first of the order above to follow.
+   as the smallest engine (#1261, #1273). Only PDF reading has an adapter so far.
    Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
    authorization before any writable tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
 from coscribe_pdf import read_pages
 
+from ..._file_locks import file_lock, locked_by_path
+from ..._revisions import Revisions, _digest, observations
 from ..._thumbnail import render_thumbnail
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
@@ -16,8 +19,14 @@ from .fonts import _pdf_cjk_font
 
 
 class PdfToolkit(WorkspaceToolkit):
+    @cached_property
+    def _pdf_revisions(self) -> Revisions:
+        return {}
+
+    @locked_by_path
     def read_pdf(self, path: str, start_page: int = 1, end_page: int = 0) -> str:
         file_path = self._check_readable(path)
+        revision = _digest(file_path)
         pages = []
         radicals = []
         for page in read_pages(file_path, start_page, end_page):
@@ -29,6 +38,7 @@ class PdfToolkit(WorkspaceToolkit):
                 f"(Pages {radicals}: Chinese text here comes out as radicals such as ⽬ for 目, "
                 "so copying or searching it fails. EditPdf repairs that when it saves.)"
             )
+        observations(self._pdf_revisions)[file_path] = revision
         return "\n\n".join(pages)
 
     def modify_pdf(self, path: str, ops: list[dict[str, Any]], save_as: str = "") -> dict[str, Any]:
@@ -43,13 +53,26 @@ class PdfToolkit(WorkspaceToolkit):
         if approved := _active.get():
             report = approved.apply(source, target, self._check_readable(ops[0]["from"]))
             return {"path": self._scope.relative(target), **report}
-        handle, name = tempfile.mkstemp(suffix=".pdf", dir=target.parent)
-        os.close(handle)
-        try:
-            report = apply_edits(source, Path(name), ops, self._check_readable)
-            Path(name).replace(target)
-        finally:
-            Path(name).unlink(missing_ok=True)
+        with file_lock(source):
+            revisions = observations(self._pdf_revisions)
+            positioned = any(
+                op.get("op") == "delete" or (op.get("op") == "insert" and "at" in op) for op in ops
+            )
+            stale = source in revisions and _digest(source) != revisions[source]
+            if positioned and stale:
+                raise ValueError(f"{path} changed since it was read. Read it again to check pages.")
+            handle, name = tempfile.mkstemp(suffix=".pdf", dir=target.parent)
+            os.close(handle)
+            stage = Path(name)
+            try:
+                report = apply_edits(source, stage, ops, self._check_readable)
+                revision = _digest(stage)
+                stage.replace(target)
+                # Changing metadata or appending pages does not revalidate a stale selection.
+                if target != source or not stale:
+                    revisions[target] = revision
+            finally:
+                stage.unlink(missing_ok=True)
         return {"path": self._scope.relative(target), **report}
 
     def write_pdf(self, path: str, content: str, overwrite: bool = True) -> dict[str, object]:

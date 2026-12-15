@@ -10,11 +10,10 @@ import sys
 from pathlib import Path
 
 import pytest
-
-from coscribe.tools._native_svg.svg_to_pptx.drawingml import utils
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml import utils
 
 _ROOT = Path(__file__).resolve().parents[1]
-_TABLE = _ROOT / "src/coscribe/tools/_native_svg/svg_to_pptx/drawingml/font_advances_windows.json"
+_TABLE = Path(utils.__file__).with_name("font_advances_windows.json")
 _FONTS = Path("C:/Windows/Fonts")
 
 

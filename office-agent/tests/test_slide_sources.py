@@ -17,10 +17,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.section_format import parse_section
 from PIL import Image
 
 from coscribe.tools.office.pptx.engine import compile_sections
-from coscribe.tools.office.pptx.engine.section_format import parse_section
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 _NPX = shutil.which("npx.cmd" if sys.platform == "win32" else "npx")

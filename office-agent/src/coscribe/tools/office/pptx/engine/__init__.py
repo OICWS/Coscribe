@@ -5,11 +5,14 @@ and rebuilt only while the .pptx is still what they built (decision 0010).
 instructions say so, and the built-in skill "PPTX Pages" (`builtin_skills/pptx-pages/`) is the
 guide the agent loads first.
 
-`sections.py` compiles the other source language, positioned HTML sections (decision 0015): a
-slide becomes one when it is first edited (decision 0016), converted with its content unchanged
-by `svg_to_section.py` (`convert_slide`), and a deck's folder may hold both kinds. Nothing
-converts a slide yet.
+`coscribe_pptx` compiles SVG pages and positioned HTML sections (decision 0015).
+The app can convert an SVG slide into a section for editing (decision 0016) and
+a deck's folder may hold both kinds.
 """
+
+from coscribe_pptx.checker import check_deck
+from coscribe_pptx.compiler import TITLE_ID, CompileReport, PageReport, compile_pages
+from coscribe_pptx.sections import check_sections, compile_sections
 
 from .build import (
     MANIFEST,
@@ -21,9 +24,7 @@ from .build import (
     page_files,
     slide_hashes,
 )
-from .checker import check_deck, source_text
-from .compiler import TITLE_ID, CompileReport, PageReport, compile_pages
-from .sections import check_sections, compile_sections
+from .source_text import source_text
 from .svg_to_section import convert_page
 
 __all__ = [

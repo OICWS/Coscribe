@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import shutil
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -490,13 +491,10 @@ class FileToolkit:
                 for folder in deck_files(source_path)[1:]:
                     self._resolve(str(folder), delete=True)
                     self._resolve(str(dest_path.parent / folder.name), write=True)
-        if dest_path.exists():
+        replacing = dest_path.exists()
+        if replacing:
             if dest_path.is_dir():
-                # shutil.move's own behavior for an existing directory
-                # destination is to move source *inside* it (like `mv` into
-                # a dir), not replace it -- surprising either way overwrite
-                # is set, so this is always rejected rather than guessing
-                # which behavior was meant.
+                # shutil.move would put the source inside this directory.
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
                     "-- MoveFile won't merge into or replace an existing "
@@ -504,19 +502,23 @@ class FileToolkit:
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
-            if not deck_move:
-                dest_path.unlink()
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         if deck_move:
             move_deck(source_path, dest_path)
+        elif replacing:
+            # A cross-volume move can leave a partial copy on failure.
+            backup = dest_path.replace(dest_path.with_name(f".{uuid.uuid4().hex}.bak"))
+            try:
+                shutil.move(str(source_path), str(dest_path))
+            except Exception:
+                backup.replace(dest_path)
+                raise
+            backup.unlink()
         else:
             shutil.move(str(source_path), str(dest_path))
         self._carry_revision(source_path, dest_path)
         self._revisions.pop(source_path, None)
-        return {
-            "source": self._relative(source_path),
-            "destination": self._relative(dest_path),
-        }
+        return {"source": self._relative(source_path), "destination": self._relative(dest_path)}
 
     def copy_file(
         self, source: str, destination: str, overwrite: bool = False

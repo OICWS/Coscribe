@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .xmlns import R_NS
+from coscribe_pptx.xmlns import R_NS
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType

@@ -10,11 +10,11 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
+from coscribe_pptx._native_svg.svg_to_pptx.native_objects import table as native_table
 from openpyxl import load_workbook
 from pptx import Presentation
 
-from coscribe.tools._native_svg.svg_to_pptx.drawingml.context import ConvertContext
-from coscribe.tools._native_svg.svg_to_pptx.native_objects import table as native_table
 from coscribe.tools.office.pptx.engine import check_deck, compile_pages
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"

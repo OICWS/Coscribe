@@ -16,6 +16,7 @@ members = [
     "coscribe",
     "coscribe-mcp",
     "coscribe-pdf",
+    "coscribe-pptx",
 ]
 
 [[package]]
@@ -469,6 +470,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "coscribe-pdf" },
+    { name = "coscribe-pptx" },
     { name = "ddgs" },
     { name = "google-genai" },
     { name = "httpx" },
@@ -539,6 +541,7 @@ sidecar = [
 requires-dist = [
     { name = "anthropic", specifier = ">=0.68.0,<3.0.0" },
     { name = "coscribe-pdf", editable = "packages/coscribe-pdf" },
+    { name = "coscribe-pptx", editable = "packages/coscribe-pptx" },
     { name = "ddgs", specifier = ">=9.0.0" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.132.0" },
     { name = "google-genai", specifier = ">=2.13.0,<2.14.0" },
@@ -633,6 +636,29 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pypdfium2", specifier = ">=4.18.0" }]
+
+[[package]]
+name = "coscribe-pptx"
+version = "0.1.0"
+source = { editable = "packages/coscribe-pptx" }
+dependencies = [
+    { name = "lxml" },
+    { name = "openpyxl" },
+    { name = "pillow" },
+    { name = "python-pptx" },
+    { name = "resvg-py" },
+    { name = "xlsxwriter" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lxml" },
+    { name = "openpyxl", specifier = ">=3.1.0" },
+    { name = "pillow" },
+    { name = "python-pptx", specifier = ">=1.0.0" },
+    { name = "resvg-py", specifier = "==0.5.0" },
+    { name = "xlsxwriter" },
+]
 
 [[package]]
 name = "coverage"

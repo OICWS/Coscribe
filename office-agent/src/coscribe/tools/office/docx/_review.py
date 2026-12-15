@@ -18,9 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx._ooxml_validate import assert_wml_valid
 from lxml import etree
-
-from ..._ooxml_validate import assert_wml_valid
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"

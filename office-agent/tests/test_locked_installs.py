@@ -77,7 +77,10 @@ def test_the_export_is_checked_against_pyproject_and_leaves_out_this_checkouts_c
 
 
 def test_the_engines_the_app_depends_on_are_installed_and_the_mcp_adapter_is_not() -> None:
-    assert _install_locked().engines() == [OFFICE_AGENT / "packages" / "coscribe-pdf"]
+    assert _install_locked().engines() == [
+        OFFICE_AGENT / "packages" / "coscribe-pdf",
+        OFFICE_AGENT / "packages" / "coscribe-pptx",
+    ]
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv on PATH")

@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from coscribe_pptx._ooxml_validate import ooxml_errors
 from docx import Document
 from docx.shared import Twips
 from lxml import etree
 
-from coscribe.tools._ooxml_validate import ooxml_errors
 from coscribe.tools.office.document_tools import build_document_tools
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -135,7 +135,7 @@ def test_a_shape_wrapped_in_alternate_content_is_judged_by_its_fallback():
 
 
 def _wml() -> Path:
-    from coscribe.tools import _ooxml_validate
+    from coscribe_pptx import _ooxml_validate
 
     return Path(_ooxml_validate._WML_XSD)
 

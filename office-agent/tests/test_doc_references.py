@@ -36,10 +36,10 @@ HISTORY = (
     "office-agent/src/coscribe/runtime_lg/README.md",
 )
 VENDORED = (
-    "office-agent/src/coscribe/tools/_native_formula/",
+    "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_formula/",
     "office-agent/src/coscribe/tools/_native_docx_tracks/",
-    "office-agent/src/coscribe/tools/_native_animation_presets/",
-    "office-agent/src/coscribe/tools/_native_svg/",
+    "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_presets/",
+    "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_svg/",
 )
 
 _EXTENSIONS = "py|ts|tsx|md|json|toml|yml|yaml|sh|txt|css|html|js|mjs|ps1"

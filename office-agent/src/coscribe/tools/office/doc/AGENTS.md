@@ -22,7 +22,7 @@ the note to coscribe (`conversation/docs_edits.py`), the editor, the card or the
 the server and the conversation reach them through `coscribe.tools`.
 
 ## Depends on
-`coscribe.tools._chart_data`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
+`coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
 
 ## Invariants
 - An edit changes only the lines of the blocks it names; every other line stays byte for byte, and a
@@ -31,6 +31,8 @@ the server and the conversation reach them through `coscribe.tools`.
 - A replace or delete carries the text the caller read; if the block's text differs, nothing is
   written (`BlocksRefused`). A save also carries the version of the file the editor read, and a
   newer file refuses it (`DocFileChanged`).
+- Block saves bind the pictures, install both snapshots and the history index under the
+  document and version locks, then publish the body. The route has no further history write.
 - A Doc's versions and comments, and later its pictures, live in `name.doc/` beside it, so they
   travel with it; a comment is anchored to its block's text (and which copy of it), so it follows
   the block when blocks are added or removed, and is `detached` when the text is gone; the record of what the person changed lives in the state folder.
@@ -40,7 +42,7 @@ the server and the conversation reach them through `coscribe.tools`.
 `tests/test_doc_blocks.py` (kinds, line ranges, every edit, CRLF, property tests that a replace
 touches only its own lines and a replace by the same text changes nothing, the chart block),
 `tests/test_doc_files.py` (read and save, versions, what the person changed),
-`tests/test_doc_comments.py` (the comments and their anchors), `tests/web/test_doc.py`
+`tests/test_doc_comments.py` (the comments and their anchors), `tests/web/test_doc.py`, `tests/web/test_doc_commit.py`
 and `tests/web/test_chat_doc_edits.py` (the routes and the note to coscribe).
 
 ## Verify by hand

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from ...._native_svg.svg_to_pptx.drawingml.utils import (
+from ._native_svg.svg_to_pptx.drawingml.utils import (
     estimate_text_cluster_widths,
     is_cjk_char,
     split_project_text_clusters,

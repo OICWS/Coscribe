@@ -7,11 +7,11 @@ import json
 import re
 from pathlib import Path
 
+from coscribe_pptx.text_layout import Font, Paragraph, Run, line_count, lines
 from PIL import Image
 
 from coscribe.tools.office.pptx import deck_html, deck_pdf, read_deck, slide_svg
 from coscribe.tools.office.pptx.engine import build_deck
-from coscribe.tools.office.pptx.engine.text_layout import Font, Paragraph, Run, line_count, lines
 
 from .test_deck_engine import COVER
 from .test_deck_sections import SECTION

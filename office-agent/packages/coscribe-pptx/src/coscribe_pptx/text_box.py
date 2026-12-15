@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
-from ...._native_svg.svg_to_pptx.drawingml.utils import is_cjk_char, parse_font_family
+from ._native_svg.svg_to_pptx.drawingml.utils import is_cjk_char, parse_font_family
 from .section_format import Shadow
 from .text_layout import Paragraph, Run
 

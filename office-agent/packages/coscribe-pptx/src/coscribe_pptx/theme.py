@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from ..._ooxml_validate import assert_ooxml_valid
+from ._ooxml_validate import assert_ooxml_valid
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType

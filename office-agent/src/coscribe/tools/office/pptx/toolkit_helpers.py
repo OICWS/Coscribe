@@ -7,9 +7,10 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from coscribe_pptx.xmlns import A14_NS, A_NS, P14_NS, P15_NS, P159_NS, P_NS, R_NS
+
 from ..._pptx_shapes import find_shape
 from .smartart import SMARTART_NS
-from .xmlns import A14_NS, A_NS, P14_NS, P15_NS, P159_NS, P_NS, R_NS
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
