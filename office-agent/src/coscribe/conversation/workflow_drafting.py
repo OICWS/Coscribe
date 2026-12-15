@@ -34,6 +34,7 @@ from ..tools import (
     BROWSER_HOST,
     ScheduledTrigger,
     ScheduledTriggerStore,
+    WorkspaceScope,
     page_screenshot,
 )
 from ..workflows import (
@@ -93,6 +94,8 @@ async def _page_now(ctx: StepContext) -> str | None:
 
 class WorkflowDraftingHost(Protocol):
     """What drafting reads and calls on the session it drafts for."""
+
+    def history_scope(self) -> WorkspaceScope | None: ...
 
     thread_id: str
     settings: Settings
@@ -447,7 +450,9 @@ class WorkflowDrafting:
         state = await self._host.lg_agent.aget_state(self._host.config)
         if state.next:
             raise DraftFailed("Resolve the pending approval first.")
-        history = CheckpointConversations.from_snapshot(state).entries
+        history = (
+            CheckpointConversations.from_snapshot(state).visible(self._host.history_scope()).entries
+        )
         return await draft_workflow(
             self._host.model,
             history,

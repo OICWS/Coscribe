@@ -16,6 +16,13 @@ class RunState:
     waiting: dict[str, Any] | None = None
 
     @classmethod
+    def review(cls, run: ScheduledRun | None, *, granted: bool) -> RunState | None:
+        """Review uses the current owner. Never recover a missing question from a checkpoint."""
+        if run is None or not granted or (run.pdf_insert and run.pdf_insert.get("revoked")):
+            return None
+        return cls.recorded(run)
+
+    @classmethod
     def recorded(cls, run: ScheduledRun) -> RunState:
         """Read the owner's public snapshot. A checkpoint may lag an accepted answer."""
         if run.status not in ("needs_approval", "waiting"):

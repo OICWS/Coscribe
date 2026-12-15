@@ -2,12 +2,179 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
+from pathlib import Path
 from typing import Any
 
-from ..tools import SCHEDULED_THREAD_PREFIX, ConversationTranscript
-from .messages import extract_text, serialize_history_for_ws_lg, strip_mode_note
+from langchain_core.messages import HumanMessage, ToolMessage
+
+from ..config import Settings
+from ..runtime import Environments
+from ..thread_paths import script_output_dir
+from ..tool_titles import current_tool_name
+from ..tools import (
+    SCHEDULED_THREAD_PREFIX,
+    ConversationTranscript,
+    WorkspaceScope,
+    disabled_skill_names,
+    load_builtin_skills,
+    load_skills,
+)
+from .messages import (
+    extract_text,
+    serialize_history_for_ws_lg,
+    split_attached_files,
+    starts_a_turn,
+    strip_mode_note,
+)
+
+
+def _allowed(scope: WorkspaceScope, path: str, root: str | None) -> Path | None:
+    try:
+        # A relative name must not silently refer to a different file after a workspace switch.
+        expanded = Path(path).expanduser()
+        if root and not expanded.is_absolute():
+            original = Path(root) / expanded
+            if not original.is_absolute():
+                return None
+            return scope.resolve(str(original))
+        return scope.resolve(path)
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _paths(value: Any) -> Iterator[str]:
+    if isinstance(value, list):
+        for item in value:
+            yield from _paths(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key == "paths" and isinstance(item, list):
+                yield from (path for path in item if isinstance(path, str))
+            elif isinstance(item, str) and (key == "path" or key.endswith("_path")):
+                yield item
+            else:
+                yield from _paths(item)
+
+
+_INHERITED = "coscribe_inherited_output"
+
+
+# (original workspace, path, plugin). None marks unknown legacy provenance.
+_Input = tuple[str | None, str, str | None] | None
+_INPUTS = "coscribe_summary_inputs"
+
+
+def _call_inputs(
+    call: dict[str, Any], root: str | None, inherited: dict[str, Any]
+) -> Iterator[_Input]:
+    args = call.get("args")
+    tool = current_tool_name(call.get("name", ""))
+    if isinstance(args, dict):
+        if tool == "ReadSkillFile":
+            name, path = args.get("name"), args.get("path")
+            yield (None, path, name) if isinstance(name, str) and isinstance(path, str) else None
+            return
+        if tool in {"Grep", "Glob"} and "path" not in args:
+            yield root, ".", None
+        if tool == "BuildPresentation":
+            inputs = [args.get("template"), args.get("pages_dir")]
+            if isinstance(args.get("sources"), list):
+                inputs.extend(args["sources"])
+            for path in inputs:
+                if path:
+                    yield (root, path, None) if isinstance(path, str) else None
+        if tool == "CompareDocuments":
+            for key in ("before", "after"):
+                path = args.get(key)
+                yield (root, path, None) if isinstance(path, str) else None
+    recorded = inherited.get(call.get("id", ""))
+    for path in _paths(call):
+        if path != recorded:
+            yield root, path, None
+
+
+def _permitted(scope: WorkspaceScope, ref: _Input) -> bool:
+    if ref is None:
+        return False
+    root, path, skill = ref
+    if skill is None:
+        return _allowed(scope, path, root) is not None
+    if not scope.skill_reference:
+        return False
+    try:
+        scope.skill_reference(skill, path)
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _turns(messages: list[Any]) -> Iterator[list[Any]]:
+    start = 0
+    for i, message in enumerate(messages):
+        if i and starts_a_turn(message):
+            yield messages[start:i]
+            start = i
+    if messages:
+        yield messages[start:]
+
+
+def _inputs(turn: list[Any]) -> Iterator[_Input]:
+    first = turn[0]
+    root = first.response_metadata.get("coscribe_root") if isinstance(first, HumanMessage) else None
+    for message in turn:
+        if not isinstance(message, HumanMessage):
+            continue
+        text = extract_text(message.content)
+        if message.additional_kwargs.get("lc_source") == "summarization" or text.startswith(
+            "[Earlier conversation compacted to save context.]"
+        ):
+            for ref in message.response_metadata.get(_INPUTS, [None]):
+                yield (ref[0], ref[1], ref[2]) if ref else None
+        else:
+            for path in split_attached_files(text)[1]:
+                yield root, path, None
+    # A refused read contributed no file contents. Keep checking pending calls.
+    failed = {m.tool_call_id for m in turn if isinstance(m, ToolMessage) and m.status == "error"}
+    calls = (
+        call for m in turn for call in getattr(m, "tool_calls", []) if call.get("id") not in failed
+    )
+    inherited = {
+        m.tool_call_id: m.response_metadata[_INHERITED]
+        for m in turn
+        if isinstance(m, ToolMessage) and _INHERITED in m.response_metadata
+    }
+    for call in calls:
+        yield from _call_inputs(call, root, inherited)
+
+
+def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
+    if all(_permitted(scope, ref) for ref in _inputs(turn)):
+        return turn
+    first = turn[0]
+    if not isinstance(first, HumanMessage):
+        return []
+    if not starts_a_turn(first):
+        # Keep the paging marker without disclosing any summary or open-task text.
+        return [
+            HumanMessage(
+                "[Earlier conversation compacted to save context.]",
+                id=first.id,
+                additional_kwargs=first.additional_kwargs,
+            )
+        ]
+    root = first.response_metadata.get("coscribe_root")
+    kept = [
+        p for p in split_attached_files(extract_text(first.content))[1] if _allowed(scope, p, root)
+    ]
+    # Tool results, image blocks and the answer may all quote the revoked input. Keep
+    # one user position so that an edit in a later visible turn still targets its own turn.
+    notice = "[Folder access changed]"
+    if kept:
+        notice += f"\n(Attached files, now in the workspace: {', '.join(kept)})"
+    return [HumanMessage(notice, id=first.id, response_metadata=first.response_metadata)]
 
 
 @dataclass(frozen=True)
@@ -16,6 +183,12 @@ class Transcript:
 
     messages: list[Any]
     updated_at: str | None = None
+
+    def visible(self, scope: WorkspaceScope | None) -> Transcript:
+        if scope is None:
+            return Transcript([], self.updated_at)
+        visible = [m for turn in _turns(self.messages) for m in _visible_turn(turn, scope)]
+        return Transcript(visible, self.updated_at)
 
     @cached_property
     def entries(self) -> list[dict[str, Any]]:
@@ -39,7 +212,10 @@ class Transcript:
 
 
 class CheckpointConversations:
-    def __init__(self, checkpointer: Any) -> None:
+    def __init__(
+        self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None
+    ) -> None:
+        self._scope_for = scope_for
         self._checkpointer = checkpointer
 
     async def thread_ids(self) -> list[str]:
@@ -50,6 +226,71 @@ class CheckpointConversations:
         )
         ids = [row[0] for row in await cursor.fetchall()]
         return [i for i in ids if isinstance(i, str) and not i.startswith(SCHEDULED_THREAD_PREFIX)]
+
+    @staticmethod
+    def transcript_scope(
+        settings: Settings, thread_id: str, root: Path, extra: list[Path]
+    ) -> WorkspaceScope | None:
+        def skill_reference(name: str, path: str) -> Path:
+            if name not in disabled_skill_names(settings.state_dir):
+                local = load_skills(settings.skills_dir, create_if_missing=False)
+                skills = {s.name: s for s in load_builtin_skills() + local}
+                if name in skills:
+                    return skills[name].reference(path)
+            raise PermissionError("Skill unavailable")
+
+        try:
+            if not root.is_dir():
+                return None
+            grants = Environments(settings.state_dir).thread_folders(thread_id)
+            output = script_output_dir(settings.state_dir, thread_id)
+            return WorkspaceScope(
+                root,
+                extra_readable=[*extra, *grants, settings.skills_dir, output],
+                create_root=False,
+                skill_reference=skill_reference,
+            )
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    @staticmethod
+    def fork_outputs(messages: list[Any], state_dir: Path, source: str) -> list[Any]:
+        """Keep provenance on the copied result only. A fork never gains filesystem
+        access to the source thread or any of its future output."""
+        folder = script_output_dir(state_dir, source).resolve()
+        outputs: dict[str, str] = {}
+        copied = []
+        for message in messages:
+            for call in getattr(message, "tool_calls", []):
+                if current_tool_name(call["name"]) not in {"Read", "Grep", "Glob"}:
+                    continue
+                path = call["args"].get("path")
+                if not isinstance(path, str) or not Path(path).is_absolute():
+                    continue
+                try:
+                    location = Path(path).resolve()
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                if location == folder or location.parent == folder:
+                    outputs[call["id"]] = path
+            if isinstance(message, ToolMessage) and message.status == "success":
+                original = outputs.pop(message.tool_call_id, None)
+                if original:
+                    metadata = {**message.response_metadata, _INHERITED: original}
+                    message = message.model_copy(update={"response_metadata": metadata})
+            copied.append(message)
+        return copied
+
+    @staticmethod
+    def summary_metadata(messages: list[Any]) -> dict[str, Any]:
+        """Retain references across repeated compactions, never tool payloads."""
+        return {
+            _INPUTS: list(dict.fromkeys(ref for turn in _turns(messages) for ref in _inputs(turn)))
+        }
+
+    @staticmethod
+    def visible_messages(messages: list[Any], scope: WorkspaceScope | None) -> list[Any]:
+        return Transcript(messages).visible(scope).messages
 
     @staticmethod
     def from_snapshot(snapshot: Any) -> Transcript:
@@ -66,7 +307,24 @@ class CheckpointConversations:
         if checkpoint is None:
             return None
         data = checkpoint.checkpoint
-        return Transcript(list(data["channel_values"].get("messages", [])), data.get("ts"))
+        view = Transcript(list(data["channel_values"].get("messages", [])), data.get("ts"))
+        return view.visible(self._scope_for(thread_id)) if self._scope_for else view
+
+    @staticmethod
+    def attachments(messages: list[Any], scope: WorkspaceScope) -> dict[str, bool]:
+        """Resolve current files in display order, retaining the last message's fork marker."""
+        found: dict[str, bool] = {}
+        for message in messages:
+            if not isinstance(message, HumanMessage):
+                continue
+            _, files = split_attached_files(extract_text(message.content))
+            for path in files:
+                resolved = _allowed(scope, path, message.response_metadata.get("coscribe_root"))
+                if resolved is not None and resolved.is_file():
+                    found[str(resolved)] = bool(
+                        message.response_metadata.get("coscribe_forked_activity")
+                    )
+        return found
 
     async def transcript(self, thread_id: str) -> ConversationTranscript | None:
         """Keep the text-only view used when a different conversation reads this thread."""
