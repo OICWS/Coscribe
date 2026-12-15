@@ -437,7 +437,7 @@ def _approval_routes(router: APIRouter, state: AppState) -> None:
         if permission.get("kind") == "folder":
             session = await _get_session_async(thread_id)
             if not await session.add_folder(target, cast(Any, _NoSocket())):
-                return f"Couldn't add {target} -- is it still there?"
+                return "Could not add the folder. Check that it is still available."
             _write_workspace_sidecar(thread_id, [str(f) for f in session.folders])
             store.grant(trigger_id, "folders", target)
         elif permission.get("kind") == "site":
@@ -460,7 +460,12 @@ def _approval_routes(router: APIRouter, state: AppState) -> None:
             else None
         )
         if problem:
-            return JSONResponse({"error": problem}, status_code=422)
+            message = (
+                "Fill in all required answers."
+                if problem.endswith(" needs a value")
+                else "Check the answer format and try again."
+            )
+            return JSONResponse({"error": message}, status_code=422)
         permission = current.permission if current else None
         if payload.approved and permission is not None and before is not None:
             # Granted to the task whose step asked, a called one's own (decision 0035).

@@ -100,15 +100,17 @@ def _source_routes(router: APIRouter, state: AppState) -> None:
     async def add_source(payload: PluginSourceAdd) -> JSONResponse:
         try:
             source = await asyncio.to_thread(sources().add, payload.address)
-        except SkillCatalogError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "Check the repository address and its marketplace file."}, status_code=400
+            )
         return JSONResponse(_source_row(source))
 
     async def remove_source(repo: str) -> JSONResponse:
         try:
             sources().remove(repo)
         except SkillCatalogError:
-            return JSONResponse({"error": f"{repo!r} isn't a source"}, status_code=404)
+            return JSONResponse({"error": "Source not found. Refresh Discover."}, status_code=404)
         return JSONResponse({"removed": repo})
 
     router.add_api_route("/api/skills/sources", list_sources, methods=["GET"])
@@ -140,8 +142,8 @@ def _export_routes(router: APIRouter, state: AppState) -> None:
         match = next((s for s in skills if (s.plugin if plugin else s.name) == name), None)
         folder = None if match is None else (match.plugin_dir if plugin else match.dir)
         if folder is None:
-            kind = "plugin" if plugin else "skill"
-            return JSONResponse({"error": f"No {kind} named {name!r}."}, status_code=404)
+            message = "Plugin not found." if plugin else "Skill not found."
+            return JSONResponse({"error": message}, status_code=404)
         data = await asyncio.to_thread(_archive, folder)
         name = f"{folder.name}.zip"
         return Response(
@@ -182,7 +184,9 @@ def router(state: AppState) -> APIRouter:
     @router.post("/api/skills/{name}/enabled")
     async def update_skill_enabled(name: str, payload: SkillEnabledUpdate) -> JSONResponse:
         if name not in _skills_by_name():
-            return JSONResponse({"error": f"No skill named {name!r}."}, status_code=404)
+            return JSONResponse(
+                {"error": "Skill not found. Refresh your installed skills."}, status_code=404
+            )
         set_skill_enabled(settings.state_dir, name, payload.enabled)
         return JSONResponse({"name": name, "enabled": payload.enabled})
 
@@ -192,8 +196,11 @@ def router(state: AppState) -> APIRouter:
             removed = await asyncio.to_thread(
                 remove_skill, settings.skills_dir, settings.state_dir, name, plugin=plugin
             )
-        except SkillCatalogError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "Check that the skill is installed. Turn off built-in skills instead."},
+                status_code=400,
+            )
         return JSONResponse({"removed": name, "skills": removed})
 
     _SKILL_FILE_PREVIEW_MAX_BYTES = 500_000
@@ -224,8 +231,10 @@ def router(state: AppState) -> APIRouter:
     async def get_skill_plugin(plugin_id: str) -> JSONResponse:
         try:
             plugin = _find_plugin(settings.state_dir, plugin_id)
-        except SkillCatalogError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=404)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
+            )
         descriptions = {s["name"]: s["description"] for s in load_catalog()["skills"]}
         return JSONResponse(
             {
@@ -241,11 +250,15 @@ def router(state: AppState) -> APIRouter:
     async def get_skill_plugin_file(plugin_id: str, path: str) -> JSONResponse:
         try:
             plugin = _find_plugin(settings.state_dir, plugin_id)
-        except SkillCatalogError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=404)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "Plugin not found. Refresh Discover and try again."}, status_code=404
+            )
         entry = next((f for f in plugin["files"] if f["path"] == path), None)
         if entry is None:
-            return JSONResponse({"error": f"No such file: {path!r}."}, status_code=404)
+            return JSONResponse(
+                {"error": "File not found. Refresh the file list."}, status_code=404
+            )
         if entry["size"] > _SKILL_FILE_PREVIEW_MAX_BYTES:
             return JSONResponse(
                 {"error": f"File is {entry['size']:,} bytes -- too large to preview here."},
@@ -258,8 +271,11 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse(
                 {"error": "This file isn't UTF-8 text -- can't preview it here."}, status_code=415
             )
-        except SkillCatalogError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=502)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "Could not load the plugin file. Refresh Discover and try again."},
+                status_code=502,
+            )
 
     @router.post("/api/skills/plugins/{plugin_id}")
     async def add_skill_plugin(plugin_id: str) -> JSONResponse:
@@ -267,8 +283,11 @@ def router(state: AppState) -> APIRouter:
             added = await asyncio.to_thread(
                 _install_plugin, settings.state_dir, settings.skills_dir, plugin_id
             )
-        except SkillCatalogError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+        except SkillCatalogError:
+            return JSONResponse(
+                {"error": "Could not add the plugin. Check its source and installed skills."},
+                status_code=400,
+            )
         for name in added:
             set_skill_enabled(settings.state_dir, name, True)
         return JSONResponse({"added": added})
@@ -284,7 +303,9 @@ def router(state: AppState) -> APIRouter:
         # client-side rather than this endpoint building nested JSON.
         skill = _skills_by_name().get(name)
         if skill is None:
-            return JSONResponse({"error": f"No skill named {name!r}."}, status_code=404)
+            return JSONResponse(
+                {"error": "Skill not found. Refresh your installed skills."}, status_code=404
+            )
         files = sorted(
             path.relative_to(skill.dir).as_posix()
             for path in skill.dir.rglob("*")
@@ -302,7 +323,9 @@ def router(state: AppState) -> APIRouter:
     async def get_skill_file_content(name: str, path: str) -> JSONResponse:
         skill = _skills_by_name().get(name)
         if skill is None:
-            return JSONResponse({"error": f"No skill named {name!r}."}, status_code=404)
+            return JSONResponse(
+                {"error": "Skill not found. Refresh your installed skills."}, status_code=404
+            )
         scope = WorkspaceScope(skill.dir)
         try:
             file_path = scope.resolve(path)
@@ -311,7 +334,9 @@ def router(state: AppState) -> APIRouter:
                 {"error": "Path is outside this skill's own directory."}, status_code=400
             )
         if not file_path.is_file():
-            return JSONResponse({"error": f"No such file: {path!r}."}, status_code=404)
+            return JSONResponse(
+                {"error": "File not found. Refresh the file list."}, status_code=404
+            )
         size = file_path.stat().st_size
         if size > _SKILL_FILE_PREVIEW_MAX_BYTES:
             return JSONResponse(
@@ -338,7 +363,15 @@ def router(state: AppState) -> APIRouter:
         try:
             skill = save_uploaded_skill(settings.skills_dir, file.filename or "", content)
         except SkillUploadError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            if str(exc).startswith("Unsupported file type"):
+                message = "Unsupported file type. Use .md, .zip, .skill or .plugin."
+            elif "already exists" in str(exc):
+                message = "A skill or plugin with that name is already installed."
+            elif (file.filename or "").lower().endswith(".md"):
+                message = "Check the SKILL.md frontmatter and upload a valid skill."
+            else:
+                message = "Upload a valid skill archive with a SKILL.md file."
+            return JSONResponse({"error": message}, status_code=400)
         return JSONResponse(_skill_row(skill, "custom", True))
 
     _export_routes(router, state)

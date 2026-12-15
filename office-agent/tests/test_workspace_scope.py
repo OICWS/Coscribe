@@ -120,3 +120,24 @@ def test_an_outside_name_requests_only_the_needed_access(
     assert f"cannot be {verb}" in caught.value.message
     assert "RequestFolderAccess" in str(caught.value)
     assert f'"access": "{access}"' in str(caught.value)
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_workspace_operation_preserves_unrelated_files(tmp_path: Path, operation: str) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    scope = WorkspaceScope(root)
+    note = root / "report.txt"
+    note.write_text("before")
+    other = tmp_path / "unrelated.txt"
+    other.write_text("keep")
+    target = scope.resolve(note.name, write=operation == "write")
+    assert target == note
+    if operation == "write":
+        target.write_text("after")
+    else:
+        assert target.read_text() == "before"
+    with pytest.raises(PermissionError):
+        scope.resolve(str(other), write=operation == "write")
+    assert other.read_text() == "keep"
+    assert note.read_text() == ("after" if operation == "write" else "before")
