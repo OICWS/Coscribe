@@ -244,6 +244,7 @@ AUDITED_READ_ONLY_GETS = {
     "/api/threads/{thread_id}/workspace/{root}/search",
     "/api/threads/{thread_id}/slides",
     "/api/threads/{thread_id}/slides/comments",
+    "/api/threads/{thread_id}/slides/drafts",
     "/api/threads/{thread_id}/slides/design-system",
     "/api/threads/{thread_id}/slides/export",
     "/api/threads/{thread_id}/slides/history",
