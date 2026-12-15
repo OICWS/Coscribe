@@ -48,3 +48,12 @@ it("explains the empty state and where to find working files", () => {
   expect(EMPTY_OUTPUTS).toContain("Finished files");
   expect(EMPTY_OUTPUTS).toContain("Workspace");
 });
+
+it("preserves completed workflow step outputs when there is no chat history", () => {
+  const outputs = [file("out.md"), file("table.csv"), file("chart.png")];
+  const activity = { outputs, references: [file("input.md")] };
+  for (const run_files of [null, []]) {
+    expect(deliverables({ ...activity, run_files }, deliveryEvidence([]))).toEqual(outputs);
+  }
+  expect(deliverables(activity, deliveryEvidence([]))).toEqual([]);
+});

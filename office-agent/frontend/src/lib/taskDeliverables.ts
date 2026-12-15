@@ -22,7 +22,10 @@ export function deliveryEvidence(items: LogItem[]) {
 
 export type DeliveryEvidence = ReturnType<typeof deliveryEvidence>;
 
-export function deliverables(activity: Pick<ThreadActivity, "outputs" | "references">, evidence: DeliveryEvidence): ActivityFile[] {
+export function deliverables(activity: Pick<ThreadActivity, "outputs" | "references" | "run_files">, evidence: DeliveryEvidence): ActivityFile[] {
+  // Only workflow activity carries run_files (null for older runs). Its outputs
+  // are completed step records, with no chat transcript to infer delivery from.
+  const workflow = activity.run_files !== undefined;
   const sent = new Set(evidence.sent);
   const requested = new Set(evidence.requested);
   const counts = new Map<string, number>();
@@ -39,7 +42,7 @@ export function deliverables(activity: Pick<ThreadActivity, "outputs" | "referen
     if (!file.exists || seen.has(id)) return false;
     const named = matches(file, requested) || (counts.get(key(file.name)) === 1 && requested.has(key(file.name)));
     const finished = !sent.size && !file.presentation_source && /\.(docx|pptx|xlsx|pdf|html)$/i.test(file.path);
-    if (!handedOver(file) && !named && !finished) return false;
+    if (!workflow && !handedOver(file) && !named && !finished) return false;
     seen.add(id);
     return true;
   });
