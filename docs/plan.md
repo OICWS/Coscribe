@@ -147,9 +147,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
-   as the smallest engine (#1261, #1273). Only PDF reading has an adapter so far.
+   as the smallest engine (#1261, #1273). The PPTX Pages plugin and local build and check tools followed (#1280).
    Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
-   authorization before any writable tool.
+   authorization before any writable HTTP tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
