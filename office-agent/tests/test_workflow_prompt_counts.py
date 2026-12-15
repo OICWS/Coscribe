@@ -35,3 +35,26 @@ async def test_each_run_asks_once_for_the_write_outside_the_step_tools(tmp_path:
     assert reasons == ["workflow_tool"] * 2
     human = [entry for entry in env.audit() if entry["reason"] == "human"]
     assert [entry["asked_because"] for entry in human] == ["workflow_tool"] * 2
+
+
+async def test_replay_preserves_each_prompt_reason_in_a_mixed_batch(tmp_path: Path) -> None:
+    env = Env(
+        tmp_path,
+        [
+            _calls(
+                ("Write", {"path": "out.txt", "content": "summary"}),
+                ("Read", {"path": "../other/in.txt"}),
+            ),
+            _says("Done."),
+        ],
+    )
+    run = env.run([_agent(tools=["Read"])])
+    expected = ["workflow_tool", "workflow_scope"]
+    outcome = await run.start({})
+    for reason in expected:
+        assert outcome.status == "waiting" and outcome.request is not None
+        assert outcome.request["pending"]["asked_because"] == reason
+        outcome = await run.answer(True)
+    assert outcome.status == "completed"
+    human = [entry for entry in env.audit() if entry["reason"] == "human"]
+    assert [entry["asked_because"] for entry in human] == expected

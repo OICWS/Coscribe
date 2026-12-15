@@ -275,7 +275,13 @@ class WorkflowAgentRunner:
                 for i, action in enumerate(pending.value.get("action_requests", [])):
                     name, args = action["name"], dict(action.get("args") or {})
                     call = AgentCall(f"{pending.id}:{i}", name, args, self._risks.get(name, "EXEC"))
-                    if answer is not None and answer.get("call_id") == call.call_id:
+                    # Resuming a later prompt replays earlier answers with the later
+                    # prompt's reason. Keep the original answer and reason together.
+                    if (
+                        answer is not None
+                        and answer.get("call_id") == call.call_id
+                        and call.call_id not in given
+                    ):
                         given[call.call_id] = answer
                         answers.save(given)
                     starts = call.tool == SUB_AGENT_TOOL
