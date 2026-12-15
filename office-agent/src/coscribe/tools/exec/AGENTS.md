@@ -48,7 +48,7 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
   `isolation.start` refuses it. It runs in Codex's sandbox where Settings set it up
   (`sandboxed_command`); otherwise `require_capability` refuses it until the person also allowed
   commands without the sandbox, and approvals then ask the person for each one (decision 0022).
-- A workspace scan is a hint. Only a successful foreground writer can confirm new bytes for a previously read workbook or deck. Keep the existing observation on failure, handoff or a mismatch.
+- A workspace scan is a hint. Only a successful foreground writer can confirm new bytes for a previously read workbook, deck or Word document. Keep the existing observation on failure, handoff or a mismatch.
 - Both script tools carry the `EXEC` risk tier; approvals read it.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
 - `RunningCommand` keeps one interface whether or not it runs in the container: the
