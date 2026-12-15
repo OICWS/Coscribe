@@ -87,3 +87,40 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
         assert client.post(url + "/review", params=query).status_code == 404
         sheet = load_workbook(path).active
         assert (sheet["A1"].value, sheet["B1"].value) == (90, "later")
+
+
+def test_scheduled_cell_recovery_keeps_only_currently_writable_run_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import SpreadsheetToolkit
+    from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore, create_trigger
+
+    settings = _settings(tmp_path)
+    extra = tmp_path / "reports"
+    extra.mkdir()
+    root = settings.workspace_root
+    root.mkdir(exist_ok=True)
+    envs = Environments(settings.state_dir)
+    workspace = envs.create({"name": "Report", "folders": [str(root), str(extra)]}, {str(extra)})
+    store = ScheduledTriggerStore(settings.state_dir)
+    task = create_trigger(
+        store, name="t", kind="manual", at="", prompt="p", environment=workspace["id"]
+    )
+    _, run, _ = store.start_run(task.trigger_id, "manual")
+    file = extra / "plan.xlsx"
+    Workbook().save(file)
+    proposals = SpreadsheetToolkit.drafts(settings.state_dir, run.thread_id)
+    proposals.keep(file, b"original", {"blocks": [{"sheet": "Sheet", "at": "A1", "rows": [[90]]}]})
+    url = f"/api/threads/{run.thread_id}/cell-drafts"
+    query = {"path": str(file)}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        response = client.post(url + "/review", params=query)
+        assert response.status_code == 200, response.text
+        review = response.json()
+        key = review["drafts"][0]["id"]
+        applied = client.post(f"{url}/{key}/apply", params={**query, "version": review["version"]})
+        assert applied.status_code == 200, applied.text
+        assert load_workbook(file).active["A1"].value == 90
+        proposals.keep(file, b"next", {"blocks": []})
+        envs.drop_folders({str(extra)})
+        assert client.post(url + "/review", params=query).status_code == 404

@@ -140,6 +140,14 @@ def _file_scope(state: AppState, thread_id: str, *, include_grants: bool = False
     scope = state.thread_files.review_scope(thread_id, current)
     if scope is None:
         raise HTTPException(403, "This run's workspace is unavailable.")
+    if include_grants and scope is not current:
+        # Run review filters the original folders against today's task. Restore
+        # write access only where both the live session and that filter agree.
+        return WorkspaceScope(
+            scope.root,
+            extra_readable=scope.extra_readable,
+            extra_writable=[p for p in current.extra_writable if p in scope.extra_readable],
+        )
     return scope
 
 

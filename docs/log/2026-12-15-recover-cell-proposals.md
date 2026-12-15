@@ -8,6 +8,8 @@ Keep the original SHA-256 and WriteCells arguments privately by chat and resolve
 
 16 targeted tests passed, including both refusal paths, the edit guard and the updated OpenAPI snapshot. After restart a second chat saw no draft. A further peer save caused 409 and left the bytes intact. Review and explicit apply changed 120 to 90 while preserving the peer’s other cell. Backend fast checks passed.
 
+Review fixes cover a chat-only folder, a downgrade to read access and a scheduled run’s writable folder. The latter was refused before the fix. Removing the folder still prevents recovery. All 22 targeted draft, thread and schema checks passed.
+
 ## Not verified
 
 Browser UI (API only), source CSV replay and interruptions inside the workbook writer.
