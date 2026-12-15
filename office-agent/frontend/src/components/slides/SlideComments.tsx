@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   addComment,
@@ -7,6 +7,7 @@ import {
   deleteComment,
   elementAt,
   getComments,
+  replyChannel,
   replyToComment,
   resolveComment,
   type CommentLink,
@@ -42,6 +43,12 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
+  const answerSaved = useEffectEvent(onSaved);
+  useEffect(() => {
+    const channel = replyChannel(threadId, path);
+    channel.onmessage = () => answerSaved();
+    return () => channel.close();
+  }, [threadId, path]);
   const waiting = comments.some((c) => c.sent && !c.resolved && !c.replies.some((r) => r.author === "coscribe"));
   useEffect(() => {
     if (!waiting) return;

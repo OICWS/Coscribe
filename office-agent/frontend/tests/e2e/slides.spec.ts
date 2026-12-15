@@ -117,7 +117,9 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await page.getByLabel("Click to comment").click({ position: { x: 300, y: 200 } });
     await page.getByRole("textbox", { name: "Comment" }).fill("Check the title");
+    const assistant = page.waitForResponse("**/comments/*/replies");
     await page.getByRole("button", { name: "Post comment" }).click();
+    expect((await assistant).ok()).toBe(true);
     await expect.poll(async () => (await api(page, `/slides/comments?path=${name}.pptx`)).length).toBe(1);
     const [comment] = await api(page, `/slides/comments?path=${name}.pptx`);
     expect(comment).toMatchObject({ text: "Check the title", slide: "01-cover", resolved: false });

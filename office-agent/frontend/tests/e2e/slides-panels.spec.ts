@@ -378,12 +378,24 @@ test("replying from the active editor refreshes its revision before the next sav
   await toggle.click();
   await page.getByLabel("Click to comment").click({ position: { x: 300, y: 200 } });
   await page.getByRole("textbox", { name: "Comment" }).fill("Check this heading");
+  // Hold the assistant's reply until the turn and the first refresh are over.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const replyRequest = page.waitForRequest("**/comments/*/replies");
+  await page.route("**/comments/*/replies", async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
   await page.getByRole("button", { name: "Post comment" }).click();
   const pin = page.getByLabel(/^Comment by .*Check this heading/);
   await expect(pin).toBeVisible();
-  // The pin can arrive before the first post has refreshed the deck.
-  await settled(page);
+  await replyRequest;
   await toggle.click();
+  await expect.poll(() => page.getByLabel("Edit the slide").count()).toBe(1);
+  const updated = page.waitForResponse(r => r.url().includes("/slides?path=") && r.ok());
+  release();
+  await updated;
+  await settled(page);
   await clickSlide(page, 610, 200);
   const title = page.getByText("Panel text", { exact: true });
   await expect(title).toBeVisible();
