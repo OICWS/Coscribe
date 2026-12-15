@@ -62,51 +62,80 @@ def _paths(value: Any) -> Iterator[str]:
 _INHERITED = "coscribe_inherited_output"
 
 
-def _allowed_call(
-    scope: WorkspaceScope, call: dict[str, Any], root: str | None, inherited: dict[str, Any]
-) -> bool:
+# (original workspace, path, plugin). None marks unknown legacy provenance.
+_Input = tuple[str | None, str, str | None] | None
+_INPUTS = "coscribe_summary_inputs"
+
+
+def _call_inputs(
+    call: dict[str, Any], root: str | None, inherited: dict[str, Any]
+) -> Iterator[_Input]:
     args = call.get("args")
     tool = current_tool_name(call.get("name", ""))
-    if tool in {"Grep", "Glob"} and isinstance(args, dict) and "path" not in args:
-        # Both tools search "." when the caller omits the path.
-        return _allowed(scope, ".", root) is not None
-    if tool == "BuildPresentation" and isinstance(args, dict):
-        # Inspecting a template may return slide text before the output even exists.
-        inputs = [args.get("template"), args.get("pages_dir")]
-        if isinstance(args.get("sources"), list):
-            inputs.extend(args["sources"])
-        if any(p and (not isinstance(p, str) or not _allowed(scope, p, root)) for p in inputs):
-            return False
-    if tool == "CompareDocuments" and isinstance(args, dict):
-        for key in ("before", "after"):
-            document = args.get(key)
-            if not isinstance(document, str) or not _allowed(scope, document, root):
-                return False
-    # ReadSkillFile paths belong to the plugin, independently of the active workspace.
-    if tool == "ReadSkillFile" and isinstance(args, dict):
-        name, path = args.get("name"), args.get("path")
-        if not scope.skill_reference or not isinstance(name, str) or not isinstance(path, str):
-            return False
-        try:
-            scope.skill_reference(name, path)
-            return True
-        except (OSError, ValueError, RuntimeError):
-            return False
+    if isinstance(args, dict):
+        if tool == "ReadSkillFile":
+            name, path = args.get("name"), args.get("path")
+            yield (None, path, name) if isinstance(name, str) and isinstance(path, str) else None
+            return
+        if tool in {"Grep", "Glob"} and "path" not in args:
+            yield root, ".", None
+        if tool == "BuildPresentation":
+            inputs = [args.get("template"), args.get("pages_dir")]
+            if isinstance(args.get("sources"), list):
+                inputs.extend(args["sources"])
+            for path in inputs:
+                if path:
+                    yield (root, path, None) if isinstance(path, str) else None
+        if tool == "CompareDocuments":
+            for key in ("before", "after"):
+                path = args.get(key)
+                yield (root, path, None) if isinstance(path, str) else None
     recorded = inherited.get(call.get("id", ""))
-    return all(path == recorded or _allowed(scope, path, root) for path in _paths(call))
+    for path in _paths(call):
+        if path != recorded:
+            yield root, path, None
 
 
-def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
+def _permitted(scope: WorkspaceScope, ref: _Input) -> bool:
+    if ref is None:
+        return False
+    root, path, skill = ref
+    if skill is None:
+        return _allowed(scope, path, root) is not None
+    if not scope.skill_reference:
+        return False
+    try:
+        scope.skill_reference(skill, path)
+        return True
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _turns(messages: list[Any]) -> Iterator[list[Any]]:
+    start = 0
+    for i, message in enumerate(messages):
+        if i and starts_a_turn(message):
+            yield messages[start:i]
+            start = i
+    if messages:
+        yield messages[start:]
+
+
+def _inputs(turn: list[Any]) -> Iterator[_Input]:
     first = turn[0]
-    human = isinstance(first, HumanMessage)
-    root = first.response_metadata.get("coscribe_root") if human else None
-    files = [
-        path
-        for message in turn
-        if isinstance(message, HumanMessage)
-        for path in split_attached_files(extract_text(message.content))[1]
-    ]
-    kept = [p for p in files if _allowed(scope, p, root)]
+    root = first.response_metadata.get("coscribe_root") if isinstance(first, HumanMessage) else None
+    for message in turn:
+        if not isinstance(message, HumanMessage):
+            continue
+        text = extract_text(message.content)
+        if message.additional_kwargs.get("lc_source") == "summarization" or text.startswith(
+            "[Earlier conversation compacted to save context.]"
+        ):
+            for ref in message.response_metadata.get(_INPUTS, [None]):
+                yield (ref[0], ref[1], ref[2]) if ref else None
+        else:
+            for path in split_attached_files(text)[1]:
+                yield root, path, None
     # A refused read contributed no file contents. Keep checking pending calls.
     failed = {m.tool_call_id for m in turn if isinstance(m, ToolMessage) and m.status == "error"}
     calls = (
@@ -117,10 +146,29 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
         for m in turn
         if isinstance(m, ToolMessage) and _INHERITED in m.response_metadata
     }
-    if kept == files and all(_allowed_call(scope, call, root, inherited) for call in calls):
+    for call in calls:
+        yield from _call_inputs(call, root, inherited)
+
+
+def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
+    if all(_permitted(scope, ref) for ref in _inputs(turn)):
         return turn
-    if not human:
+    first = turn[0]
+    if not isinstance(first, HumanMessage):
         return []
+    if not starts_a_turn(first):
+        # Keep the paging marker without disclosing any summary or open-task text.
+        return [
+            HumanMessage(
+                "[Earlier conversation compacted to save context.]",
+                id=first.id,
+                additional_kwargs=first.additional_kwargs,
+            )
+        ]
+    root = first.response_metadata.get("coscribe_root")
+    kept = [
+        p for p in split_attached_files(extract_text(first.content))[1] if _allowed(scope, p, root)
+    ]
     # Tool results, image blocks and the answer may all quote the revoked input. Keep
     # one user position so that an edit in a later visible turn still targets its own turn.
     notice = "[Folder access changed]"
@@ -139,14 +187,7 @@ class Transcript:
     def visible(self, scope: WorkspaceScope | None) -> Transcript:
         if scope is None:
             return Transcript([], self.updated_at)
-        visible: list[Any] = []
-        start = 0
-        for i, message in enumerate(self.messages):
-            if i and starts_a_turn(message):
-                visible.extend(_visible_turn(self.messages[start:i], scope))
-                start = i
-        if self.messages:
-            visible.extend(_visible_turn(self.messages[start:], scope))
+        visible = [m for turn in _turns(self.messages) for m in _visible_turn(turn, scope)]
         return Transcript(visible, self.updated_at)
 
     @cached_property
@@ -239,6 +280,13 @@ class CheckpointConversations:
                     message = message.model_copy(update={"response_metadata": metadata})
             copied.append(message)
         return copied
+
+    @staticmethod
+    def summary_metadata(messages: list[Any]) -> dict[str, Any]:
+        """Retain references across repeated compactions, never tool payloads."""
+        return {
+            _INPUTS: list(dict.fromkeys(ref for turn in _turns(messages) for ref in _inputs(turn)))
+        }
 
     @staticmethod
     def visible_messages(messages: list[Any], scope: WorkspaceScope | None) -> list[Any]:

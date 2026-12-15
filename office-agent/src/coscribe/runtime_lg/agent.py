@@ -31,6 +31,7 @@ from langgraph.errors import GraphBubbleUp
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
+from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
 from .messages import pictures_as_user_message, starts_a_turn, steer_message
@@ -410,9 +411,17 @@ class _CompactMiddleware(SummarizationMiddleware):
         ]
         note = "\n\n".join(part for part in (note, *lost) if part)
         # [RemoveMessage(all), summary, *kept]: the note goes right after the summary.
+        # Notes may also quote tool results. Apply the same gate to the whole prefix.
+        provenance = CheckpointConversations.summary_metadata(state["messages"])
+        messages[1].response_metadata.update(provenance)
         if note:
             messages.insert(
-                2, HumanMessage(content=note, additional_kwargs={"lc_source": "summarization"})
+                2,
+                HumanMessage(
+                    content=note,
+                    response_metadata=provenance,
+                    additional_kwargs={"lc_source": "summarization"},
+                ),
             )
         messages[1].additional_kwargs["coscribe_compaction"] = {
             "before": len(state["messages"]),

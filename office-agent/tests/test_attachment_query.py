@@ -358,3 +358,46 @@ async def test_cached_prompts_follow_current_turn_visibility(tmp_path: Path):
     sink.send_json.assert_awaited_once()
     assert "private" not in str(sink.send_json.await_args)
     assert "Folder access changed" in str(sink.send_json.await_args)
+
+
+@pytest.mark.parametrize("source", ["read", "attachment", "legacy"])
+async def test_compacted_inputs_rechecked_after_a_second_summary(tmp_path: Path, source: str):
+    home, private = tmp_path / "home", tmp_path / "private"
+    private.mkdir()
+    scope = WorkspaceScope(home, extra_readable=[private])
+    original = HumanMessage("Read", response_metadata={"coscribe_root": str(private)})
+    if source == "attachment":
+        original.content += "\n(Attached files, now in the workspace: account.txt)"
+    messages = [
+        original,
+        AIMessage(
+            "",
+            tool_calls=[{"id": "1", "name": "Read", "args": {"path": "account.txt"}}]
+            if source == "read"
+            else [],
+        ),
+        AIMessage("private response"),
+    ]
+    for i in range(2):
+        metadata = (
+            {}
+            if i == 0 and source == "legacy"
+            else CheckpointConversations.summary_metadata(messages)
+        )
+        assert "private response" not in str(metadata)
+        messages = [
+            HumanMessage(
+                "private summary",
+                additional_kwargs={"lc_source": "summarization"},
+                response_metadata=metadata,
+            )
+        ]
+    messages.append(HumanMessage("later turn"))
+    saved = AsyncMock(
+        return_value=SimpleNamespace(checkpoint={"channel_values": {"messages": messages}})
+    )
+    reader = CheckpointConversations(SimpleNamespace(aget_tuple=saved), lambda _: scope)
+    assert ("private summary" in str(await reader.transcript("t"))) == (source != "legacy")
+    scope = WorkspaceScope(home)
+    text = str(await reader.transcript("t"))
+    assert "private summary" not in text and "later turn" in text

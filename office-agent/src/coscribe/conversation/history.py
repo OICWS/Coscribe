@@ -313,6 +313,7 @@ class ConversationHistory:
                     RemoveMessage(id=REMOVE_ALL_MESSAGES),
                     HumanMessage(
                         content=note,
+                        response_metadata=CheckpointConversations.summary_metadata(messages),
                         additional_kwargs={
                             "lc_source": "summarization",
                             "coscribe_compaction": {"tokens_saved": tokens_saved},
