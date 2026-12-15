@@ -37,3 +37,29 @@ def test_private_slide_survives_restart_and_a_late_ack(
         assert client.put(url, json={**path, **draft}).json() == {"accepted": False}
         assert client.get(url, params=path).json() == []
         assert deck.read_bytes() == b"new revision"
+
+
+def test_acknowledging_one_object_keeps_the_other_private_draft(tmp_path: Path) -> None:
+    from uuid import uuid4
+
+    from coscribe.web.doc_drafts import read_drafts, store_draft
+    from coscribe.web.schemas import SlideDraftEdit, SlideDraftSave
+
+    db, deck = tmp_path / "drafts.db", tmp_path / "plan.pptx"
+
+    def draft(target: int) -> SlideDraftSave:
+        return SlideDraftSave(
+            path=deck.name,
+            id=uuid4(),
+            sequence=1,
+            version="v1",
+            edits=[SlideDraftEdit(index=0, target=target, text=f"Object {target}")],
+        )
+
+    first, second = draft(7), draft(8)
+    assert store_draft(db, deck, first)
+    assert store_draft(db, deck, second)
+    assert store_draft(db, deck, second.model_copy(update={"edits": []}))
+    assert not store_draft(db, deck, second)
+    assert read_drafts(db, deck) == [first.model_dump(mode="json", exclude={"path"})]
+    assert read_drafts(db, tmp_path / "other.pptx") == []
