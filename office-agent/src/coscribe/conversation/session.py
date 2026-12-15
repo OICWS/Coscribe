@@ -955,7 +955,7 @@ class ChatSessionLG(PermissionModes):
 
     @cached_property
     def _approvals(self) -> ApprovalDecider:
-        return ApprovalDecider(self)
+        return ApprovalDecider(self, self._subagents.detached_writers)
 
     def _load_exec_policy(self) -> ExecPolicy:
         return load_exec_policy(self.settings.exec_policy_path)

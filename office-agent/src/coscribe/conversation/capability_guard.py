@@ -14,14 +14,17 @@ import dataclasses
 import functools
 import inspect
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..runtime import Agent, ToolMetadata, get_tool_metadata
 from ..tools import Capabilities, WorkspaceScope, load_builtin_skills
 from .dashboard import is_dashboard
 from .design_canvas import is_canvas
+
+if TYPE_CHECKING:
+    from .approvals import ApprovalHost
 
 _FILE_CATEGORIES = frozenset({"filesystem", "documents"})
 
@@ -49,6 +52,30 @@ class TurnedOff(ValueError):
 
 def writes_files(metadata: ToolMetadata) -> bool:
     return metadata.risk_category == "WRITE_LOCAL" and metadata.category in _FILE_CATEGORIES
+
+
+def tool_refusal(
+    host: ApprovalHost, name: str, args: dict[str, Any], writers: Collection[str]
+) -> tuple[Literal["capability_off", "delegate_active"], str] | None:
+    """Check before asking for approval. A handoff keeps the child's own approvals intact."""
+    held = plugin_refusal(name, host.enabled_skill_names)
+    if held:
+        return "capability_off", held
+    metadata = host.tool_catalog().get(name)
+    if metadata is None:
+        return None
+    held = capability_refusal(host.settings.state_dir, name, metadata, args, host.workspace_scope)
+    if held:
+        return "capability_off", held
+    # Commands and delegates don't declare a complete list of future file targets.
+    if writers and (
+        writes_files(metadata) or metadata.risk_category == "EXEC" or name == "DownloadImage"
+    ):
+        return "delegate_active", (
+            f"Task {next(iter(writers))} is still working in the background. Nothing was changed. "
+            "Answer the follow-up now and wait for its report before making changes."
+        )
+    return None
 
 
 def _front_matter(content: str) -> str:

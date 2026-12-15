@@ -50,6 +50,7 @@ AutoApproveReason = Literal[
 ]
 Reason = Literal[
     "hook_veto",
+    "delegate_active",
     "plan_mode",
     # The tool's switch is off in Settings › Capabilities.
     "capability_off",
