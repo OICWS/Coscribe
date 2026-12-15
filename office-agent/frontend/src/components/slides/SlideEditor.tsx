@@ -1,17 +1,18 @@
 import { pictureInput, usePictureInsert } from "./slidePictures";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
 import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
 import type { CommentStart } from "./SlideComments";
 import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, newElement, parseSection, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
-import { drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
+import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
 import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
-import { useTableEditing } from "./useTableEditing";
+import { slideWriter } from "./SlideRecovery";
+import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
 import { useTypingWindow } from "./useTypingWindow";
 
@@ -107,6 +108,7 @@ export function SlideEditor({
       onKeyDown={(e) => (text.onKey(e), table.onKey(e))}
       {...pictureInput(addPicture)}
       onPaste={(e) => (text.onPaste(e), table.onPaste(e))}
+      onInput={() => recordTyping(slide, nodes, text.typing, table.editing)}
     >
       <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
         <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ width: 1920, height: 1080, transform: `scale(${zoom})` }} />
@@ -132,6 +134,28 @@ export function SlideEditor({
       )}
     </div>
   );
+}
+
+function recordTyping(
+  slide: ReturnType<typeof useEditedSlide>,
+  nodes: { current: (HTMLElement | null)[] },
+  typing: number | null,
+  table: number | null,
+) {
+  const at = typing ?? table;
+  if (!slide.doc || at === null) return;
+  const node = nodes.current[at];
+  if (!node) return;
+  // Keep typing private until the ordinary end-of-edit gesture.
+  const doc = slide.doc.cloneNode(true) as Document;
+  const element = elementsOf(doc)[at];
+  if (table !== null) writeCells(node, element);
+  else {
+    const edited = textNode(node);
+    if (!edited) return;
+    writeTextBack(edited, element);
+  }
+  slide.record(writeSection(doc));
 }
 
 function useFirstGesture(
@@ -602,6 +626,8 @@ function useEditedSlide(
   const [reads, setReads] = useState(0);
   // A later preview can include a different author’s save. Advance only on our own reply.
   const version = useRef(pageVersion);
+  const writer = useMemo(() => slideWriter(threadId, path, onProblem), [threadId, path, onProblem]);
+  const record = (text: string) => writer(version.current, { index, text });
   const queue = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
   const dirty = useRef(false);
@@ -634,6 +660,7 @@ function useEditedSlide(
     const hadStack = hasStack(loaded.doc);
     edit(elementsOf(loaded.doc));
     const source = writeSection(loaded.doc);
+    const acknowledge = record(source);
     // Where a container puts what it holds is the server's layout: the slide is read again.
     const laidOut = hadStack || hasStack(loaded.doc);
     dirty.current ||= redraw || laidOut;
@@ -642,6 +669,7 @@ function useEditedSlide(
       if (invalid.current) return;
       await saveSlideSource(threadId, path, index, source, version.current).then(
         (saved) => {
+          acknowledge();
           version.current = saved.version;
           onProblem(saved.problems[0] ?? null);
           onSaved(saved);
@@ -660,7 +688,7 @@ function useEditedSlide(
     });
   };
   const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
-  return { upload, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
+  return { record, upload, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
 }
 
 function useBoundUpload(

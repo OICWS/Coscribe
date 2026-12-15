@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.manifest import claim_pages
 from coscribe_pptx.section_format import SectionError, TemplateEdit
 
 from ...._file_locks import file_lock, replace_with_retry
@@ -46,6 +47,17 @@ def revision(
 ) -> Iterator[tuple[Path, Path]]:
     """The caller holds the deck lock. Only page sources and edit metadata are mutable.
     Assets stay in their original location so even references outside the folder still work."""
+    with (
+        claim_pages(folder, DeckChangedError),
+        _candidate(deck, folder, version, template_pages) as candidate,
+    ):
+        yield candidate
+
+
+@contextmanager
+def _candidate(
+    deck: Path, folder: Path, version: str | None, template_pages: bool
+) -> Iterator[tuple[Path, Path]]:
     manifest = read_manifest(folder / MANIFEST)
     _refuse_if_changed(deck, manifest, folder)
     _check_template(manifest, template_pages)

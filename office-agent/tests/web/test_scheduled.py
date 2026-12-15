@@ -728,12 +728,16 @@ def test_a_failed_workflow_run_is_looked_into_in_a_new_conversation_lg(
         not_going = client.post(f"{base}/stop")
         started = client.post(f"{base}/investigate", json={})
         thread_id = started.json()["thread_id"]
-        deadline = time.time() + 5
-        while time.time() < deadline:
-            threads = {t["thread_id"]: t for t in client.get("/api/threads").json()}
-            if threads.get(thread_id, {}).get("message_count", 0) >= 2:
+        # The investigation runs in the background. Opening its socket earlier can
+        # replay just the prompt. An unwatched turn becomes ready after its final write.
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            statuses = client.get("/api/threads/status").json()["statuses"]
+            if statuses.get(thread_id) == "ready":
                 break
             time.sleep(0.05)
+        else:
+            pytest.fail(f"Investigation {thread_id} did not finish before replay")
         with client.websocket_connect(f"/ws/{thread_id}") as ws:
             # Another event can arrive before the history on a slower machine.
             history = _receive_until(ws, "history")[-1]["entries"]

@@ -109,7 +109,7 @@ export function TaskCard({ entry, live, waiting = false }: { entry: TaskCardEntr
   return (
     <div className="w-full">
       <div className="mb-1.5 px-1 text-sm text-[var(--muted)]">
-        Steps · {done} of {entry.tasks.length} done
+        Steps · {done} of {entry.tasks.length} done{!live && " · Snapshot"}
       </div>
       <Steps tasks={entry.tasks} bound={entry.bound} live={live} waiting={waiting} collapse />
     </div>

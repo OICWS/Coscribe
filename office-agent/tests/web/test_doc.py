@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from httpx import Response
 
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
@@ -46,35 +45,60 @@ def test_the_blocks_are_read_and_the_changed_one_is_saved_lg(
 def test_two_sessions_cannot_both_save_the_same_doc_revision_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _workspace(tmp_path)
-    other_url = URL.replace("t_one", "t_two")
-    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
-        first = client.get(URL, params={"path": "plan.md"}).json()
-        second = client.get(other_url, params={"path": "plan.md"}).json()
+    file = _workspace(tmp_path) / "plan.md"
+    path = {"path": file.name}
+    model = FakeToolCallingChatModel(responses=[])
+    urls = [URL, URL.replace("t_one", "t_two")]
+    drafts = {}
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        first, second = [client.get(url, params=path).json() for url in urls]
         assert first == second
-
-        def save(url: str, text: str) -> Response:
-            return client.put(
-                url,
-                json={
-                    "path": "plan.md",
-                    "version": first["version"],
-                    "edits": [
-                        {"op": "replace", "index": 1, "expected": "First paragraph.", "text": text}
-                    ],
-                },
-            )
+        for url, text in zip(urls, ("From A.", "From B."), strict=True):
+            draft = {
+                "id": "217b0b33-37aa-46d8-9d8b-78418a4d11c6",
+                "sequence": 1,
+                "version": first["version"],
+                "edits": [
+                    {"op": "replace", "index": 1, "expected": "First paragraph.", "text": text}
+                ],
+            }
+            drafts[url] = draft
+            kept = client.put(url.replace("blocks", "drafts"), json={**path, **draft})
+            assert kept.json() == {"accepted": True}
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            writes = [pool.submit(save, URL, "From A."), pool.submit(save, other_url, "From B.")]
-            winner, conflict = sorted(
-                (write.result() for write in writes), key=lambda r: r.status_code
-            )
-        assert winner.status_code == 200
-        assert conflict.status_code == 409
+            writes = {
+                url: pool.submit(
+                    client.put,
+                    url,
+                    json={**path, "version": first["version"], "edits": draft["edits"]},
+                )
+                for url, draft in drafts.items()
+            }
+            responses = {
+                write.result().status_code: (url, write.result()) for url, write in writes.items()
+            }
+        assert responses.keys() == {200, 409}
+        winner, saved = responses[200]
+        loser, conflict = responses[409]
         assert conflict.json()["changed"] is True
-        for url in (URL, other_url):
-            assert client.get(url, params={"path": "plan.md"}).json() == winner.json()
+        assert saved.json()["blocks"][1]["text"] == drafts[winner]["edits"][0]["text"]
+        published = file.read_bytes()
+        for url in urls:
+            assert client.get(url, params=path).json() == saved.json()
+
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        fresh = client.get(loser, params=path).json()
+        assert fresh == saved.json()
+        (recovered,) = client.get(loser.replace("blocks", "drafts"), params=path).json()
+        assert recovered == drafts[loser]
+        assert file.read_bytes() == published
+
+        # Only an explicit reapply against the freshly read paragraph may replace it.
+        edit = {**recovered["edits"][0], "expected": fresh["blocks"][1]["text"]}
+        applied = client.put(loser, json={**path, "version": fresh["version"], "edits": [edit]})
+        assert applied.status_code == 200
+        assert file.read_text(encoding="utf-8") == CONTENT.replace("First paragraph.", edit["text"])
 
 
 def test_what_is_not_a_doc_or_cannot_be_saved_is_refused_lg(

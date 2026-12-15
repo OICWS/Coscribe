@@ -111,7 +111,9 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
 
     @router.get("/api/threads")
     async def list_threads() -> list[dict[str, Any]]:
-        reader = CheckpointConversations(checkpointer_holder["checkpointer"])
+        reader = CheckpointConversations(
+            checkpointer_holder["checkpointer"], state.thread_files.query_scope
+        )
         thread_ids = [tid for tid in await reader.thread_ids() if is_thread_id(tid)]
         waiting = await _threads_waiting_for_input(state)
         environment_of = Environments(settings.state_dir).assignments()

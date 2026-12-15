@@ -16,7 +16,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 
 from coscribe.workflow_spec import parse_workflow
-from coscribe.workflows.agent_step import AgentCall, AgentReply, AgentRequest
+from coscribe.workflows.agent_step import AgentCall, AgentOutput, AgentReply, AgentRequest
 from coscribe.workflows.engine import StepContext, StepRecord, WorkflowNotRunnable, WorkflowRun
 
 
@@ -72,12 +72,17 @@ class ScriptedRunner:
             if entry[0] == "done":
                 used = sorted({e.split()[-1] for e in agent["log"]})
                 return AgentReply(
-                    "done", text=entry[1], tool_calls=len(agent["log"]), tokens=42, tools_used=used
+                    "done",
+                    attempt=request.key,
+                    output=AgentOutput.parse(entry[1]),
+                    tool_calls=len(agent["log"]),
+                    tokens=42,
+                    tools_used=used,
                 )
             if entry[0] == "fail":
-                return AgentReply("failed", error=entry[1])
+                return AgentReply("failed", attempt=request.key, error=entry[1])
             if agent["pending"] is not None:
-                return AgentReply("waiting", call=self._call(agent["at"]))
+                return AgentReply("waiting", attempt=request.key, call=self._call(agent["at"]))
             call = self._call(agent["at"])
             if not request.allows(call):
                 agent["log"].append(f"refused {call.tool}")
@@ -85,7 +90,7 @@ class ScriptedRunner:
                 decision = request.decide(call)
                 if decision == "ask":
                     agent["pending"] = call.call_id
-                    return AgentReply("waiting", call=call)
+                    return AgentReply("waiting", attempt=request.key, call=call)
                 agent["log"].append(f"{'ran' if decision == 'approve' else 'rejected'} {call.tool}")
             agent["at"] += 1
 
@@ -153,6 +158,7 @@ async def test_a_bounded_agent_step_runs_its_allowed_tools_and_returns_its_field
     done = next(r for r in h.records if r.status == "done" and r.step_id == "sort")
     assert done.agent == {"tool_calls": 2, "tokens": 42, "tools_used": ["Read", "Write"]}
     request = runner.requests[0]
+    assert (request.version, request.step_id, request.fields[0].name) == (1, "sort", "urgent")
     assert request.tools == ("Read", "Write")
     assert "Tools you may use: Read, Write." in request.task
     assert '"urgent" (number)' in request.task
@@ -397,3 +403,14 @@ async def test_retrying_an_agent_step_starts_a_new_agent(tmp_path: Path) -> None
 
     assert again.status == "waiting"
     assert len(runner.agents) == 2
+
+
+async def test_an_old_attempt_cannot_complete_the_current_step(tmp_path: Path) -> None:
+    class Stale(ScriptedRunner):
+        async def __call__(self, request: AgentRequest) -> AgentReply:
+            return AgentReply("done", attempt="old", output=AgentOutput.parse("old report"))
+
+    outcome = await Harness(tmp_path, Stale([])).run([_agent(autonomy="high")]).start({})
+    assert outcome.status == "failed"
+    assert outcome.error == "The agent replied for a different step attempt."
+    assert not outcome.values

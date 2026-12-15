@@ -376,7 +376,8 @@ def sweep_folder_grants(state_dir: Path, folders: Sequence[Path] | None) -> list
 def scratch_root(state_dir: Path) -> Path:
     """Where a run's own files go (the script text, TEMP): one folder granted once, instead of
     the system temp folder, which a container cannot reach."""
-    root = state_dir / "script-scratch"
+    # Child processes start in the workspace, which can differ from the CLI launch folder.
+    root = state_dir.absolute() / "script-scratch"
     root.mkdir(parents=True, exist_ok=True)
     return root
 

@@ -1,4 +1,4 @@
-"""Private Doc edits. Reading or keeping a draft never publishes it to the shared file."""
+"""Private Doc and Slides edits. Keeping a draft never publishes it to the shared file."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from .schemas import DocDraftSave
+from .schemas import DocDraftSave, SlideDraftSave
 
 
 def _binding(file: Path) -> str:
@@ -29,7 +29,7 @@ def read_drafts(db: Path, file: Path) -> list[dict[str, Any]]:
         return [json.loads(payload) for (payload,) in rows]
 
 
-def store_draft(db: Path, file: Path, body: DocDraftSave) -> bool:
+def store_draft(db: Path, file: Path, body: DocDraftSave | SlideDraftSave) -> bool:
     # A discard or save acknowledgement keeps only a sequence fence. An older queued
     # PUT cannot revive it, nor can a late acknowledgement erase the next keystroke.
     payload = (

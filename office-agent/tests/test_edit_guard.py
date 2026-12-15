@@ -88,7 +88,7 @@ def test_the_async_path_refuses_too(tmp_path):
     assert refused.status == "error"
 
 
-def test_a_file_the_models_own_script_changed_is_not_taken_for_the_persons(tmp_path):
+def test_an_unconfirmed_script_change_requires_a_fresh_read(tmp_path):
     (tmp_path / "a.docx").write_bytes(b"one")
     ran: list[str] = []
     guard = EditGuardMiddleware(lambda p: root / p, {"EditDocumentReview"}, {"RunPython"})
@@ -107,5 +107,7 @@ def test_a_file_the_models_own_script_changed_is_not_taken_for_the_persons(tmp_p
     guard.wrap_tool_call(script, handler)
     done = guard.wrap_tool_call(_call("EditDocumentReview", "a.docx"), handler)
 
-    assert done.content == "ok"
-    assert ran == ["ReadDocumentReview", "RunPython", "EditDocumentReview"]
+    assert done.status == "error"
+    assert ran == ["ReadDocumentReview", "RunPython"]
+    guard.wrap_tool_call(_call("ReadDocumentReview", "a.docx"), handler)
+    assert guard.wrap_tool_call(_call("EditDocumentReview", "a.docx"), handler).status == "success"

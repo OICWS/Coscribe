@@ -4,7 +4,7 @@ These run inside the script's existing permissions. They cannot establish author
 ownership for cleanup. Only the matching digest of a previously observed file is useful.
 """
 
-# openpyxl and python-pptx finish their ZIP on close. A duplicate handle stays on that
+# openpyxl, python-docx and python-pptx finish their ZIP on close. A duplicate handle stays on that
 # archive even if a different writer has already replaced the directory entry.
 PYTHON = r"""
 import base64, hashlib, os, zipfile
@@ -16,7 +16,7 @@ close = zipfile.ZipFile.close
 def observed_close(archive):
     stream = archive.fp
     name = getattr(stream, 'name', None)
-    office = isinstance(name, str) and name.lower().endswith(('.xlsx', '.pptx'))
+    office = isinstance(name, str) and name.lower().endswith(('.xlsx', '.pptx', '.docx'))
     if not office or archive.mode != 'w' or getattr(archive, '_filePassed', True):
         return close(archive)
     try:
@@ -47,7 +47,7 @@ zipfile.ZipFile.close = observed_close
 NODE = r"""
 const fs = require('fs'), path = require('path'), crypto = require('crypto')
 const sha = data => crypto.createHash('sha256').update(data).digest('base64url')
-const office = target => typeof target === 'string' && /\.(xlsx|pptx)$/i.test(target)
+const office = target => typeof target === 'string' && /\.(xlsx|pptx|docx)$/i.test(target)
 function mark(target, digest) {
     if (!digest) return
     try {

@@ -425,3 +425,41 @@ test("replying from the active editor refreshes its revision before the next sav
   expect((await save).status()).toBe(200);
   await expect.poll(() => pageSource(name, PANELS)).toContain("font-size:44px");
 });
+for (const scenario of ["panel closes", "save reply is lost"]) {
+  test(`private slide draft survives when the ${scenario}`, async ({ page }) => {
+    const name = freshDeckName();
+    await openSectionDeck(page, name);
+    const lost = scenario === "save reply is lost";
+    await page.route("**/slides/0/source", async (route) => {
+      if (lost) expect((await route.fetch()).ok()).toBeTruthy();
+      await route.abort("failed");
+    }, { times: 1 });
+    await clickSlide(page, 610, 200);
+    await expect(page.getByLabel("Slide editor", { exact: true })).toBeVisible();
+    await clickSlide(page, 610, 200, { dbl: true });
+    const text = page.locator('[contenteditable="true"]');
+    await expect(text).toBeFocused();
+    const recorded = page.waitForResponse((response) =>
+      response.url().endsWith("/slides/drafts") && response.request().method() === "PUT");
+    await text.fill("Sales forecast");
+    expect((await recorded).ok()).toBeTruthy();
+    if (lost) {
+      await page.keyboard.press("Escape");
+      await settled(page);
+    }
+    await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+    await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+    const offer = page.getByRole("region", { name: "Slide recovery" });
+    await expect(offer).toContainText("Unsaved draft · Slide 1");
+    if (lost) {
+      await expect(offer.getByText("Apply draft")).toHaveCount(0);
+      await expect(offer.getByText("Download copy")).toBeVisible();
+      await offer.getByText("Discard draft").click();
+    } else {
+      expect(pageSource(name, PANELS)).toContain("Panel text");
+      await offer.getByText("Apply draft").click();
+    }
+    await expect(offer).toHaveCount(0);
+    expect(pageSource(name, PANELS)).toContain("Sales forecast");
+  });
+}

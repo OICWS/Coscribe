@@ -33,3 +33,8 @@ def thread_file(root: str | Path, thread_id: str, suffix: str, *, quoted: bool =
     if path.resolve().parent != Path(root).resolve():
         raise InvalidThreadId("Conversation file is outside its state directory")
     return path
+
+
+def script_output_dir(state_dir: Path, thread_id: str) -> Path:
+    """The conversation's private folder for truncated script output."""
+    return thread_file(state_dir / "script-output", thread_id, "", quoted=True)

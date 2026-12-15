@@ -74,11 +74,24 @@ class DraftDelete(BaseModel):
     expected: str
 
 
-class DocDraftSave(BaseModel):
+class DraftIdentity(BaseModel):
     path: str
     id: UUID
     sequence: int = Field(ge=0, le=2**53 - 1)
     version: str = Field(min_length=1, max_length=128)
+
+
+class SlideDraftEdit(BaseModel):
+    index: int = Field(ge=0)
+    text: str = Field(max_length=400_000)
+    target: int | None = Field(default=None, ge=0)
+
+
+class SlideDraftSave(DraftIdentity):
+    edits: list[SlideDraftEdit] = Field(max_length=1)
+
+
+class DocDraftSave(DraftIdentity):
     edits: list[DraftReplace | DraftInsert | DraftDelete] = Field(max_length=2_000)
 
 

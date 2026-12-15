@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
 import { useDockPanel } from "./dock";
 import {
   acceptWorkspaceNotes,
@@ -51,6 +52,7 @@ interface TaskPanelProps {
   workflowSteps: ProgressItem[] | null;
   /** Changes whenever the conversation may have done something new. */
   refreshSignal: string;
+  delivery: DeliveryEvidence;
   onOpenTask: (task: ScheduledTask) => void;
   /** Offered once the conversation has used tools; absent on a run. */
   onSaveAsWorkflow?: () => void;
@@ -127,6 +129,7 @@ export function TaskPanel({
   run,
   workflowSteps,
   refreshSignal,
+  delivery,
   onOpenTask,
   onSaveAsWorkflow,
   busy = false,
@@ -165,6 +168,7 @@ export function TaskPanel({
   const dock = useDockPanel();
   const progressItems: ProgressItem[] | null = workflowSteps ?? (activity?.tasks.length ? activity.tasks : null);
 
+  const outputs = activity && deliverables(activity, delivery);
   const contextEmpty = activity !== null && isContextEmpty(activity);
 
   return (
@@ -204,15 +208,15 @@ export function TaskPanel({
           <ProgressSection tasks={progressItems} steps={workflowSteps} onOpenPlan={onOpenPlan} />
         </Section>
 
-        <Section id="outputs" title="Outputs" count={activity?.outputs.length} collapsed={collapsed} onToggle={toggle}>
-          {activity && activity.outputs.length > 0 ? (
+        <Section id="outputs" title="Outputs" count={outputs?.length} collapsed={collapsed} onToggle={toggle}>
+          {outputs && outputs.length > 0 ? (
             <ul className="-mx-2 flex flex-col">
-              {activity.outputs.map((file) => (
+              {outputs.map((file) => (
                 <FileRow key={file.path} file={file} threadId={threadId} onOpen={openFile} />
               ))}
             </ul>
           ) : (
-            <EmptyState art={<OutputsArt />} text="View and open files created or edited during this task." />
+            <EmptyState art={<OutputsArt />} text={EMPTY_OUTPUTS} />
           )}
           {fileError && (
             <p role="alert" className="mt-2 text-xs text-[var(--danger)]">

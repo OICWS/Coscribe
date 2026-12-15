@@ -334,3 +334,137 @@ def test_external_cell_is_preserved_until_a_fresh_read(tmp_path: Path) -> None:
     tools["WriteCells"](path.name, [{"sheet": "Sheet", "at": "B1", "rows": [[2]]}])
     saved = load_workbook(path)
     assert (saved.active["A1"].value, saved.active["B1"].value) == ("Outside change", 2)
+
+
+@pytest.mark.parametrize("runner", _LANGUAGES)
+@pytest.mark.parametrize("when", ["before", "during", "after", "own"])
+def test_word_review_accepts_only_the_script_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str, when: str
+) -> None:
+    from docx import Document
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "a")
+    guard = _edit_guard(lambda name: root / name, list(tools.values()))
+    path = root / "report.docx"
+    doc = Document()
+    doc.add_paragraph("Original")
+    doc.save(path)
+    doc.add_paragraph("Script")
+    doc.save(root / "updated.docx")
+
+    def call(name: str, **args: Any) -> ToolMessage:
+        request = SimpleNamespace(tool_call={"id": "c", "name": name, "args": args})
+
+        def handle(_: Any) -> ToolMessage:
+            result = tools[name](**args)
+            if name == runner:
+                assert result["exit_code"] == 0, result
+            return ToolMessage(content="ok", tool_call_id="c")
+
+        return guard.wrap_tool_call(request, handle)
+
+    call("Read", path=path.name)
+
+    def peer_save() -> None:
+        peer = Document(path)
+        peer.add_paragraph("Peer")
+        peer.save(path)
+
+    module = scripts if runner == "RunPython" else node_scripts
+    scan = module.with_files_written
+
+    def during(*args: Any) -> Any:
+        if when == "during":
+            peer_save()
+        return scan(*args)
+
+    monkeypatch.setattr(module, "with_files_written", during)
+    if when == "before":
+        peer_save()
+    code = "print(7)" if runner == "RunPython" else "console.log(7)"
+    if when == "own":
+        code = (
+            "from docx import Document\nDocument('updated.docx').save('report.docx')"
+            if runner == "RunPython"
+            else "require('fs').copyFileSync('updated.docx', 'report.docx')"
+        )
+    call(runner, script=code, description="Check report")
+    if when == "after":
+        peer_save()
+    before = path.read_bytes()
+    change = [{"op": "comment", "on": "Original", "text": "Reviewed"}]
+    result = call("EditDocumentReview", path=path.name, operations=change)
+    if when != "own":
+        assert result.status == "error"
+        assert path.read_bytes() == before
+        call("Read", path=path.name)
+        result = call("EditDocumentReview", path=path.name, operations=change)
+    assert result.status == "success"
+    assert Document(path).paragraphs[-1].text == ("Script" if when == "own" else "Peer")
+
+
+@pytest.mark.parametrize("when", ["after_guard", "during_edit"])
+def test_word_review_conflicts_with_a_peer_save_after_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from docx import Document
+
+    from coscribe.tools.office.docx import toolkit
+
+    root = tmp_path / "workspace"
+    a, b = _conversation(root, "a"), _conversation(root, "b")
+    path = root / "report.docx"
+    doc = Document()
+    doc.add_paragraph("Original")
+    doc.save(path)
+    a["ReadDocumentReview"](path.name)
+    b["Read"](path.name)
+    args = {"path": path.name, "operations": [{"op": "comment", "on": "Original", "text": "A"}]}
+    guard = _edit_guard(lambda name: root / name, list(a.values()))
+    request = SimpleNamespace(tool_call={"id": "c", "name": "EditDocumentReview", "args": args})
+    saved = []
+
+    def peer_save() -> None:
+        b["EditDocumentReview"](path.name, [{"op": "comment", "on": "Original", "text": "B"}])
+        saved.append(path.read_bytes())
+
+    edit = toolkit.edit_review
+
+    def concurrent(*params: Any) -> Any:
+        result = edit(*params)
+        # The peer replaces the package while the candidate is being prepared.
+        monkeypatch.setattr(toolkit, "edit_review", edit)
+        peer_save()
+        return result
+
+    def after_check(_: Any) -> None:
+        if when == "after_guard":
+            peer_save()
+        else:
+            monkeypatch.setattr(toolkit, "edit_review", concurrent)
+        a["EditDocumentReview"](**args)
+
+    with pytest.raises(ValueError, match="changed"):
+        guard.wrap_tool_call(request, after_check)
+    assert saved == [path.read_bytes()]
+    assert Document(path).paragraphs[0].text == "Original"
+    comments = a["ReadDocumentReview"](path.name)["comments"]
+    assert [c["text"] for c in comments] == ["B"]
+
+
+def test_review_follows_the_same_conversations_word_save(tmp_path: Path) -> None:
+    from docx import Document
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "a")
+    path = root / "report.docx"
+    doc = Document()
+    doc.add_paragraph("Original")
+    doc.save(path)
+    tools["ReadDocumentReview"](path.name)
+    tools["ReplaceDocumentText"](path.name, "Original", "Updated", track_changes=False)
+    change = [{"op": "comment", "on": "Updated", "text": "Reviewed"}]
+    tools["EditDocumentReview"](path.name, change)
+    assert Document(path).paragraphs[0].text == "Updated"
+    assert tools["ReadDocumentReview"](path.name)["comments"][0]["text"] == "Reviewed"
