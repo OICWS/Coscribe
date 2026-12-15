@@ -348,8 +348,10 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
         runs its code and tests in the sandbox, held to this folder. Elsewhere its
         commands are off, except plain listings and reads of the folder, so
         it can't run scripts, tests or builds, nor read an xlsx, docx or pdf;
-        then run a script yourself with your own tools. Use it to write or fix
-        code and text files across the folder. It sees nothing of this conversation,
+        then run a script yourself with your own tools. Delegate code as the
+        deliverable or an iterative coding loop. Keep short Office checks
+        such as CSV reads, value checks and file lookups in the parent.
+        It sees nothing of this conversation,
         so `task` must be complete: the files, the rules, what to produce
         and where. Outside the sandbox the user approves its file changes as
         they come; the user watches it, and can stop it, in the Sub Agents
@@ -363,8 +365,8 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
         Don't continue for unrelated work; start a new task.
 
         Args:
-            description: a few plain words for the panel, e.g. "Clean the
-                order export and total by region".
+            description: a few plain words for the panel, e.g. "Build and
+                test a reusable order importer".
             task: the complete task -- files, rules, outputs; for a
                 continuation, what to change.
             continue_task: the id of an earlier, finished code task of this

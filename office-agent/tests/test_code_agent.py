@@ -695,3 +695,33 @@ async def test_an_approval_given_before_the_network_changed_does_not_hold(
 
     assert "permissions" not in _started(tmp_path)
     assert not (tmp_path / "workspace" / "made.txt").exists()
+
+
+async def test_short_office_check_reads_seven_csv_rows_in_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: CodexHost
+) -> None:
+    from coscribe.runtime_lg.agent import tool_name
+
+    name = "明细.csv"
+    call = {"name": "Read", "args": {"path": name}, "id": "verify"}
+    model = _Model(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="合计 28")]
+    )
+    session = _session(tmp_path, monkeypatch, codex, model)
+    instructions = session._instructions
+    assert "Keep short Office checks in this conversation" in instructions
+    assert "Read a CSV" in instructions and "check whether a file exists" in instructions
+    assert "code as the deliverable" in instructions and "iterative coding loop" in instructions
+    tools = {tool_name(t): t for t in session._build_lg_tools(model)}
+    for tool in ("Agent", CODE_TASK_TOOL):
+        description = tools[tool].__doc__ or ""
+        assert "short Office checks" in description and name not in description
+    assert name not in instructions
+    data = "项目,金额\n" + "".join(f"第{i}项,{i}\n" for i in range(1, 8))
+    (tmp_path / "workspace" / name).write_text(data, encoding="utf-8")
+    socket = _Socket()
+    await _run(session, socket, "核对明细.csv 中的七笔金额，合计是不是 28？")
+    [result] = socket.of("tool_result")
+    assert result["tool_name"] == "Read" and data.strip() in result["result"]
+    assert not SubAgentTaskStore(tmp_path / "state").list_for_thread("t1")
+    assert not (tmp_path / "requests.jsonl").exists()

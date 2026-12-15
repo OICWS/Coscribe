@@ -56,7 +56,7 @@ the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
 A [follow-up during delegation](log/2026-12-15-delegate-follow-up.md) can get an answer while the child keeps working.
-Short Office task routing remains under #1196.
+The planner will verify [short Office checks](log/2026-12-15-short-office-checks.md) on a live model (#1196).
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
