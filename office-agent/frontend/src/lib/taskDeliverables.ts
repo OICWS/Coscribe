@@ -11,7 +11,7 @@ export function deliveryEvidence(items: LogItem[]) {
   const requested: string[] = [];
   for (const item of items) {
     if (item.kind !== "user" && !(item.kind === "steer" && item.status === "delivered")) continue;
-    const tokens = item.text.matchAll(/["`“]([^"`”\n]+)["`”]|[^\s,，、。!?！？;；:：()[\]{}<>"'`“”]+/gu);
+    const tokens = item.text.matchAll(/["`“]([^"`”\n]+)["`”]|(?:[A-Za-z]:(?=[\\/]))?[^\s,，、。!?！？;；:：()[\]{}<>"'`“”]+/gu);
     for (const token of tokens) {
       const name = (token[1] ?? token[0]).replace(/\.$/, "");
       if (/\.[a-z0-9]+$/i.test(name)) requested.push(key(name));

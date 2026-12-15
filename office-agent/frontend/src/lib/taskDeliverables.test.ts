@@ -57,3 +57,11 @@ it("preserves completed workflow step outputs when there is no chat history", ()
   }
   expect(deliverables(activity, deliveryEvidence([]))).toEqual([]);
 });
+
+it("matches an unquoted absolute Windows request only on the named drive", () => {
+  const outputs = ["C", "D"].map((drive) => ({
+    ...file("summary.md"), absolute_path: drive + ":\\Work\\summary.md",
+  }));
+  const items = [user("Create C:\\Work\\summary.md")];
+  expect(deliverables({ outputs, references: [] }, deliveryEvidence(items))).toEqual([outputs[0]]);
+});
