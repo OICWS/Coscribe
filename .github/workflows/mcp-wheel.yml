@@ -37,16 +37,11 @@ jobs:
           uv build --python 3.11 packages/coscribe-pdf --out-dir dist
           uv build --python 3.11 packages/coscribe-pptx --out-dir dist
           uv build --python 3.11 packages/coscribe-mcp --out-dir dist
-      - name: Import the PowerPoint compiler from its wheel alone
+      - name: Build and check a presentation using the PowerPoint wheel alone
         run: |
           pptx=(dist/coscribe_pptx-*.whl)
-          uv run --python 3.11 --no-project --isolated --with "${pptx[0]}" python -I - <<'PYTHON'
-          from importlib.util import find_spec
-          from coscribe_pptx import compile_pages, compile_sections
-
-          assert find_spec("coscribe") is None and find_spec("coscribe_mcp") is None
-          assert callable(compile_pages) and callable(compile_sections)
-          PYTHON
+          uv run --python 3.11 --no-project --isolated --with "${pptx[0]}" \
+            python -I packages/coscribe-pptx/tests/check_wheel.py
       - name: Install the PDF and MCP wheels, call the command over stdio and run their tests
         run: |
           engine=(dist/coscribe_pdf-*.whl)

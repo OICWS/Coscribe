@@ -134,8 +134,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    capability qualifies when those agents have nothing as good, its output is a plain file, and
    its engine can be split out. Order, one at a time, judging the response before the next:
    1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
-      for SVG pages and HTML sections. Next under #1280 come the folder builder and
-      command line, then the MCP adapter and plugin.
+      for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
+      work without the app. Next under #1280 come the MCP adapter and plugin.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
