@@ -32,7 +32,12 @@ def is_doc(source: str) -> bool:
 
 
 def version_of(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:32]
+    return version_from_digest(hashlib.sha256(data).hexdigest())
+
+
+def version_from_digest(sha256: str) -> str:
+    """The editor version derived from the full digest captured at reservation."""
+    return sha256[:32]
 
 
 CALLOUTS = ("NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION")

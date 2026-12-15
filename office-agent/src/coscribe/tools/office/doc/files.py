@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ..._doc_marker import version_from_digest
 from ..._doc_marker import version_of as version_of
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._file_locks import file_lock, write_atomically
@@ -116,8 +117,6 @@ class _BlockSave(SingleFileCommit):
         before = inputs["source"].getvalue()
         if len(before) > _MAX_BYTES:
             raise ValueError("This Doc is too large to edit here")
-        if version_of(before) != self.args["version"]:
-            raise DocFileChanged
         updated = apply_edits(before.decode("utf-8"), self.edits)
         data = updated.encode("utf-8")
         if len(data) > _MAX_BYTES:
@@ -139,6 +138,9 @@ def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]
     with file_lock(path), file_lock(save.folder):
         try:
             save.capture()
+            # The commit checks the complete captured hash again before publishing.
+            if version_from_digest(save.evidence["base"]["source"]) != version:
+                raise DocFileChanged
             saved = save.commit(save.resolve())
         except ValueError as exc:
             if str(exc) == save.changed:
