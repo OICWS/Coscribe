@@ -10,7 +10,7 @@ coscribe-pptx check out.pptx
 
 Name one slide per file. The builder sorts by number in the file name, so
 `2.svg` precedes `10.html`. Keep linked pictures under the pages folder.
-The builder writes `pages/build.json` with the relative deck path, source and
+The builder writes `build.json` in the pages folder with the relative deck path, source and
 slide hashes, package digest and picture fingerprints. It refuses to overwrite a
 deck changed since the last build. Use a new output name to keep those changes.
 
