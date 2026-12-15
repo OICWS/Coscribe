@@ -16,6 +16,11 @@ _KINDS = ("docs", "slides", "design", "dashboard")
 _MAX_LISTED = 50
 
 
+def artifact_mover(state_dir: str | Path) -> Callable[[Path, Path], None]:
+    """The file tool commits registered moves against the same registry as ListArtifacts."""
+    return ArtifactRegistry(state_dir).moved
+
+
 def build_artifact_tools(
     state_dir: str | Path, scope: Callable[[], WorkspaceScope]
 ) -> list[Callable[..., Any]]:

@@ -1,0 +1,47 @@
+"""The Doc's own picture URLs still resolve after moving its staged file and history."""
+
+import json
+from pathlib import Path
+
+from coscribe.tools._move_doc import rewrite_doc
+from coscribe.tools.office.doc import (
+    add_doc_comment,
+    read_doc_asset,
+    read_doc_comments,
+    read_doc_file,
+    restore_doc_version,
+    save_doc_edits,
+)
+
+
+def test_move_retargets_doc_pictures_and_history_without_rewriting_prose(tmp_path: Path) -> None:
+    path = tmp_path / "Sales plan.md"
+    side = path.with_suffix(".doc")
+    (side / "assets").mkdir(parents=True)
+    (side / "assets" / "plot.png").write_bytes(b"plot")
+    picture = "![Plot](plan.doc/assets/plot.png)"
+    prose = f"plan.doc/assets/plot.png and `{picture}` and ![Other](other.doc/assets/plot.png)"
+    source = f"---\r\ncoscribe: doc\r\n---\r\n\r\n{picture}\r\n\r\n{prose}\r\n"
+    path.write_bytes(source.encode())
+    add_doc_comment(path, block=0, text=picture, author="Reader", sent=False)
+    save_doc_edits(
+        path,
+        read_doc_file(path)["version"],
+        [{"op": "replace", "index": 1, "expected": prose, "text": "Updated"}],
+    )
+    versions = side / "versions"
+    receipt = (versions / ".block-save.json").read_bytes()
+    rewrite_doc(path, side, "plan.doc", side.name)
+    updated = "![Plot](<Sales plan.doc/assets/plot.png>)"
+    assert (
+        path.read_bytes() == source.replace(picture, updated, 1).replace(prose, "Updated").encode()
+    )
+    assert read_doc_asset(path, "Sales plan.doc/assets/plot.png") == (b"plot", "image/png")
+    [comment] = read_doc_comments(path)
+    assert comment["block"] == 0 and comment["text"] == picture
+    assert (versions / ".block-save.json").read_bytes() == receipt
+    old, current = json.loads((versions / "index.json").read_bytes())
+    assert current["version"] == read_doc_file(path)["version"]
+    restored = restore_doc_version(path, current["version"], old["version"])
+    assert restored["version"] == old["version"]
+    assert path.read_bytes() == source.replace(picture, updated, 1).encode()

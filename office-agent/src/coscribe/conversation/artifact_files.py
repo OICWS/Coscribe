@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
-from ..tools import copy_deck, deck_files, doc_side_folder, move_deck
+from ..tools import copy_deck, deck_files, doc_side_folder, document_files
 from .dashboard import dashboard_folder, is_dashboard
 from .design_canvas import CANVAS_SUFFIX, canvas_folder, is_canvas
 
@@ -78,16 +79,13 @@ def _same_file(a: Path, b: Path) -> bool:
         return False
 
 
-def rename_file(path: Path, name: str) -> Path:
+def rename_file(
+    path: Path, name: str, on_move: Callable[[Path, Path], None] | None = None
+) -> Path:
     target = renamed_path(path, name)
-    folder = _side_folder(path)
-    if _is_deck(path):
-        move_deck(path, target)
-    else:
-        path.rename(target)
-    moved = _side_folder_of(target)
-    if folder and moved is not None:
-        folder.rename(moved)
+    folder, moved = _side_folder(path), _side_folder_of(target)
+    sides = (folder, moved) if folder and moved else None
+    document_files.move_document(path, target, sides=sides, on_move=on_move)
     return target
 
 

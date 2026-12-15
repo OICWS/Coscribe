@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 MARKER_KEY = "coscribe"
@@ -27,3 +28,7 @@ def doc_front_matter(lines: list[str]) -> tuple[dict[str, Any], int]:
 def is_doc(source: str) -> bool:
     meta, _ = doc_front_matter(source.splitlines(keepends=True))
     return str(meta.get(MARKER_KEY, "")).lower() == MARKER_VALUE
+
+
+def version_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:32]
