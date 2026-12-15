@@ -450,20 +450,23 @@ def _insert_page_picture(
     width: float | None,
     height: float | None,
 ) -> dict[str, object]:
+    from coscribe_pptx.text_box import EMU_PER_PX
+    from pptx.parts.image import Image
+    from pptx.util import Inches
+
     from .engine.view_edit import add_slide_asset, save_slide, slide_parts
 
     index = slide - 1
     read = slide_parts(deck, index, root)
     version = read["version"]
     asset = add_slide_asset(deck, name, data, index=index, version=version)
-    ratio = asset["width"] / asset["height"]
-    w = (
-        width
-        if width is not None
-        else (height * ratio if height is not None else asset["width"] / 96)
-    )
+    dpi_x, dpi_y = Image.from_blob(data).dpi
+    native_w, native_h = asset["width"] / dpi_x, asset["height"] / dpi_y
+    ratio = native_w / native_h
+    w = width if width is not None else (height * ratio if height is not None else native_w)
     h = height if height is not None else w / ratio
-    style = f"left:{left * 96:g}px;top:{top * 96:g}px;width:{w * 96:g}px;height:{h * 96:g}px"
+    px = Inches(1) / EMU_PER_PX
+    style = f"left:{left * px:g}px;top:{top * px:g}px;width:{w * px:g}px;height:{h * px:g}px"
     tag = f'<img src="{asset["src"]}" style="{style}"/>'
     prefix, end, rest = read["source"].rpartition("</section>")
     if not end:

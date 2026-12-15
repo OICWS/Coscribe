@@ -313,9 +313,12 @@ def test_agent_insert_uses_panel_asset_and_undo_restores_deleted_picture(tmp_pat
     read = slide_parts(deck, 0, tmp_path)
     panel = add_slide_asset(deck, "card.png", image.read_bytes(), index=0, version=read["version"])
     result = _tools_by_name(tmp_path)["AddSlideImage"](
-        path=deck.name, slide=1, image_path=image.name
+        path=deck.name, slide=1, image_path=image.name, left=1, top=2, width=3
     )
     assert result["asset"] == {**panel, "src": "assets/red.png"}
+    [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
+    assert (picture.left.inches, picture.top.inches, picture.width.inches) == (1, 2, 3)
+    assert picture.height.inches == pytest.approx(3 * 44 / 96, abs=0.01)
     inserted = slide_parts(deck, 0, tmp_path)
     assert "assets/red.png" in inserted["source"] and _colours(deck) == [_RED, _BLUE]
     save_slide(deck, 0, source=read["source"], version=inserted["version"], resource_root=tmp_path)
