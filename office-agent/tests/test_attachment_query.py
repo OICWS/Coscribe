@@ -325,3 +325,36 @@ def test_fork_retains_only_the_copied_script_output_result(tmp_path: Path):
         assert [m.content for m in CheckpointConversations.visible_messages(restricted, scope)] == [
             "[Folder access changed]"
         ]
+
+
+async def test_cached_prompts_follow_current_turn_visibility(tmp_path: Path):
+    from coscribe.conversation.history import ConversationHistory
+
+    root, extra = tmp_path / "home", tmp_path / "external"
+    extra.mkdir()
+    args = {"path": str(extra / "file.docx"), "old_text": "private", "new_text": "replacement"}
+    messages = [
+        HumanMessage("Inspect"),
+        AIMessage("", tool_calls=[{"id": "1", "name": "EditDocument", "args": args}]),
+    ]
+    event = {"type": "approval_required", "id": "1", "arguments": args, "before_preview": "private"}
+    scope = WorkspaceScope(root, extra_readable=[extra])
+    host = SimpleNamespace(
+        lg_agent=SimpleNamespace(
+            aget_state=AsyncMock(return_value=SimpleNamespace(values={"messages": messages}))
+        ),
+        history_scope=lambda: scope,
+        config={},
+        active_run_prompt=None,
+        _approvals=SimpleNamespace(open_prompts={"1": event}),
+    )
+    sink = SimpleNamespace(send_json=AsyncMock())
+    history = ConversationHistory(host)
+    await history.send_history(sink)
+    assert sink.send_json.await_args.args[0] == event
+    scope = WorkspaceScope(root)
+    sink.send_json.reset_mock()
+    await history.send_history(sink)
+    sink.send_json.assert_awaited_once()
+    assert "private" not in str(sink.send_json.await_args)
+    assert "Folder access changed" in str(sink.send_json.await_args)

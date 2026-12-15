@@ -144,10 +144,16 @@ class ConversationHistory:
         A brand-new thread has no checkpointed messages yet, so this is a
         harmless no-op "history" event with an empty list -- no special
         casing needed for the new-thread path."""
-        view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        raw = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
         scope = self._host.history_scope()
-        view = view.visible(scope)
+        view = raw.visible(scope)
         messages = view.messages
+        # A visible turn keeps its original messages. A withheld turn is removed or
+        # replaced by a notice. Cached questions and document previews belong to the
+        # active turn, even when the main folder is still readable.
+        show_pending = scope is not None and (
+            not raw.messages or bool(messages and messages[-1] is raw.messages[-1])
+        )
         self._history_boundary_config = None
         self._history_known_message_ids = None
         # O(1) proxy for "does load_older_messages have anything to find"
@@ -161,7 +167,7 @@ class ConversationHistory:
         older_entries = (
             serialize_history_for_ws_lg(await self._take_older_messages()) if has_older else None
         )
-        prompt = self._host.active_run_prompt if scope else None
+        prompt = self._host.active_run_prompt if show_pending else None
         if prompt is not None and not any(
             e["kind"] == "user" and e["text"] == prompt for e in entries
         ):
@@ -172,7 +178,7 @@ class ConversationHistory:
         await websocket.send_json(replay)
         # The replay replaces what the tab shows; a turn still waiting on a
         # question or approval (a run's, an investigation's) asks this tab too.
-        if scope is None:
+        if not show_pending:
             return
         for event in list(self._host._approvals.open_prompts.values()):
             await websocket.send_json(event)
