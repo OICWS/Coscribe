@@ -16,9 +16,11 @@ from langchain_core.messages import (
 
 from coscribe.conversation import session as conversation_session
 from coscribe.conversation.chat_files import MadeFiles
+from coscribe.conversation.thread_meta import ThreadMetaStore, ThreadModelStore
 from coscribe.runtime_lg import resolve_chat_model
 from coscribe.runtime_lg.audit import AuditLog
 from coscribe.runtime_lg.effort import runs_as
+from coscribe.web import app as web_app
 from coscribe.web import session_start
 from coscribe.web.routes.ws import NO_MODEL_MESSAGE
 
@@ -94,6 +96,92 @@ def test_switch_model_rebuilds_the_graph_and_reports_the_new_model(
 
     agent_message = next(m for m in messages if m["type"] == "agent_message")
     assert agent_message["text"] == "hi from B"
+
+
+def test_a_reopened_conversation_keeps_its_model_after_a_restart_and_a_new_one_takes_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
+    monkeypatch.setattr(
+        web_app, "_configured_models", lambda settings: ["fake:model", "fake:model-b"]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_keep") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "switch_model", "model": "fake:model-b", "effort": "high"})
+            assert ws.receive_json()["model"] == "fake:model-b"
+
+    # A second app on the same state dir is the server started again.
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_keep") as ws:
+            reopened = ws.receive_json()
+        with client.websocket_connect("/ws/t_new") as ws:
+            new = ws.receive_json()
+
+    assert (reopened["model"], reopened["effort"]) == ("fake:model-b", "high")
+    assert (new["model"], new["effort"]) == ("fake:model", "medium")
+
+
+def test_a_saved_model_no_longer_turned_on_opens_on_the_default_and_deleting_forgets_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
+    turned_on = ["fake:model", "fake:model-b"]
+    monkeypatch.setattr(web_app, "_configured_models", lambda settings: list(turned_on))
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_gone") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "switch_model", "model": "fake:model-b"})
+            ws.receive_json()
+
+    turned_on.remove("fake:model-b")
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_gone") as ws:
+            assert ws.receive_json()["model"] == "fake:model"
+
+    store = ThreadModelStore(tmp_path / "state")
+    assert store.get("t_gone") == ("fake:model-b", "medium")
+    ThreadMetaStore(tmp_path / "state").delete("t_gone")
+    assert store.get("t_gone") is None
+
+
+def test_a_switch_rolled_back_by_a_failed_state_send_saves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
+
+    async def send_state_fails(*_: object, **__: object) -> None:
+        raise RuntimeError("tab went away")
+
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_rollback") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            monkeypatch.setattr(conversation_session.ChatSessionLG, "send_state", send_state_fails)
+            ws.send_json({"type": "switch_model", "model": "fake:model-b"})
+            assert ws.receive_json()["type"] == "error"
+
+    assert ThreadModelStore(tmp_path / "state").get("t_rollback") is None
+
+
+def test_a_saved_model_that_no_longer_resolves_opens_on_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="unused")])
+    monkeypatch.setattr(web_app, "_configured_models", lambda settings: ["fake:model", "fake:old"])
+    ThreadModelStore(tmp_path / "state").set("t_old", "fake:old", "medium")
+
+    def resolve(model: str, custom_providers: object = None) -> FakeToolCallingChatModel:
+        if model == "fake:old":
+            raise ValueError("no such model")
+        return fake_model
+
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        monkeypatch.setattr(conversation_session, "resolve_chat_model", resolve)
+        with client.websocket_connect("/ws/t_old") as ws:
+            assert ws.receive_json()["model"] == "fake:model"
 
 
 def test_switch_model_with_an_effort_rebuilds_the_model_at_that_level_and_refuses_an_unknown_one(

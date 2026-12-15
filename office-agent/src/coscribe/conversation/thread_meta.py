@@ -1,16 +1,25 @@
-"""What the sidebar keeps about a conversation beyond its messages: which
-group it sits in, whether it's archived, and whether it finished while
-nobody was looking. A small JSON file per conversation, and one file for
-the group names (so an empty group survives and groups keep their order)."""
+"""What coscribe keeps about a conversation beyond its messages. For the sidebar: which group
+it sits in, whether it's archived, and whether it finished while nobody was looking, in a small
+JSON file per conversation and one file for the group names (so an empty group survives and
+groups keep their order). And the model and effort level it last ran on, so that reopening it
+after the server restarts keeps them: sessions live only as long as the server process, and the
+desktop app starts a new one each launch."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
+from openai import OpenAIError
+
+from ..config import Settings
 from ..thread_paths import thread_file
+
+logger = logging.getLogger(__name__)
 
 MAX_GROUP_NAME = 60
 
@@ -64,6 +73,7 @@ class ThreadMetaStore:
 
     def delete(self, thread_id: str) -> None:
         self._path(thread_id).unlink(missing_ok=True)
+        ThreadModelStore(self.root).forget(thread_id)
 
     def mark_finished(self, thread_id: str, watched: bool) -> None:
         """A turn ended: worth reviewing unless someone was looking."""
@@ -123,3 +133,65 @@ class ThreadMetaStore:
         self._write(self._groups_path, [g for g in groups if g != name])
         for thread_id in self._members(name):
             self.update(thread_id, group=None)
+
+
+class ThreadModelStore:
+    def __init__(self, state_dir: str | Path) -> None:
+        self.root = Path(state_dir)
+
+    def _path(self, thread_id: str) -> Path:
+        return thread_file(self.root, thread_id, ".model.json")
+
+    def get(self, thread_id: str) -> tuple[str, str] | None:
+        """("provider:model", effort), or None when the conversation never chose one."""
+        try:
+            data = json.loads(self._path(thread_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        model, effort = data.get("model"), data.get("effort")
+        if not isinstance(model, str) or ":" not in model or not isinstance(effort, str):
+            return None
+        return model, effort
+
+    def set(self, thread_id: str, model: str, effort: str) -> None:
+        try:
+            ThreadMetaStore._write(self._path(thread_id), {"model": model, "effort": effort})
+        except OSError:
+            # The switch itself worked; only a restart would lose it.
+            logger.warning("Could not save the model of thread %r", thread_id)
+
+    def forget(self, thread_id: str) -> None:
+        self._path(thread_id).unlink(missing_ok=True)
+
+
+class _Opening(Protocol):
+    settings: Settings
+    thread_id: str
+    _model_string: str
+    _effort: str
+    _configured_models: Callable[[], list[str]]
+
+    def _conversation_model(self, model_string: str, effort: str) -> tuple[Any, Any]: ...
+
+
+def opening_model(session: _Opening) -> tuple[Any, Any]:
+    """The conversation's model at its effort, and the effort's fit: its saved choice while that
+    model is still turned on and builds, else the default it was given, else none. Sets the
+    session's model string and effort to the one it opens on."""
+    saved = ThreadModelStore(session.settings.state_dir).get(session.thread_id)
+    if saved and saved[0] in session._configured_models():
+        try:
+            fitted = session._conversation_model(*saved)
+        except (ValueError, OpenAIError) as exc:
+            logger.warning("Opening without the saved model (%s)", type(exc).__name__)
+        else:
+            session._model_string, session._effort = saved
+            return fitted
+    try:
+        return session._conversation_model(session._model_string, session._effort)
+    except (ValueError, OpenAIError) as exc:
+        logger.warning("Opening without the default model (%s)", type(exc).__name__)
+        session._model_string = ""
+        return session._conversation_model("", session._effort)

@@ -156,6 +156,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **A conversation's saved model, after #1416** (`docs/log/2026-12-15-conversation-keeps-its-model.md`).
+  A /fork starts on the default model, not its source's (`ThreadFiles.copy_for_fork` could copy
+  `<thread>.model.json`).
 - **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
   user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
