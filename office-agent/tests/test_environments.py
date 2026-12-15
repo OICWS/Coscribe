@@ -384,3 +384,27 @@ def test_explicit_browser_grant_survives_restart_without_applying_other_changes(
         envs.set_browser_level("a", "unrelated.org", "allow")
     envs.set_browser_level("a", "docs.example.com", "ask")
     assert NetworkGuard(tmp_path, "a").browser_levels() == {}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_workspace_intersects_inherited_browser_rules(tmp_path: Path, reverse: bool):
+    envs = Environments(tmp_path)
+    parent = {"example.com": "allow"}
+    exception = {"example.com": "off", "docs.example.com": "allow"}
+    old, new = (parent, exception) if reverse else (exception, parent)
+    env = envs.create({"name": "Shared", "network": {"mode": "full", "browser": old}}, set())["id"]
+    envs.assign("chat", env)
+    envs.update(env, {"network": {"mode": "full", "browser": new}}, set(), chats={"chat"})
+    assert Environments(tmp_path).for_thread("chat")["network"]["browser"] == exception
+
+
+def test_narrowed_domain_keeps_inherited_browser_restriction(tmp_path: Path):
+    envs = Environments(tmp_path)
+    rules = {"example.com": "off"}
+    env = envs.create({"name": "Shared", "network": {"mode": "full", "browser": rules}}, set())[
+        "id"
+    ]
+    envs.assign("chat", env)
+    limited = {"mode": "limited", "domains": ["docs.example.com"], "browser": rules}
+    envs.update(env, {"network": limited}, set(), chats={"chat"})
+    assert envs.for_thread("chat")["network"]["browser"] == {"docs.example.com": "off"}

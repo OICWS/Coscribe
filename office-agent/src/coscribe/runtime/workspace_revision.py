@@ -15,6 +15,15 @@ def revision(env: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
+def _site_level(rules: dict[str, str], site: str) -> str:
+    """Match the desktop browser's most specific domain before intersecting."""
+    while site:
+        if site in rules:
+            return rules[site]
+        site = site.partition(".")[2]
+    return "ask"
+
+
 def _network(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     if old == new:
         return old
@@ -29,8 +38,12 @@ def _network(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     network: dict[str, Any] = {"mode": mode, "domains": domains}
     previous, current = old.get("browser", {}), new.get("browser", {})
     levels = ("off", "ask", "allow")
-    for site in previous.keys() | current.keys():
-        level = min(previous.get(site, "ask"), current.get(site, "ask"), key=levels.index)
+    sites = previous.keys() | current.keys()
+    if mode == "limited":
+        # A permitted child may inherit a rule from outside the narrowed domain list.
+        sites.update(domains)
+    for site in sites:
+        level = min(_site_level(previous, site), _site_level(current, site), key=levels.index)
         if level != "ask" and reaches(network, site):
             network.setdefault("browser", {})[site] = level
     return network
