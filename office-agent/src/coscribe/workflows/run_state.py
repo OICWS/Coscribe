@@ -14,20 +14,16 @@ class RunState:
 
     status: str
     waiting: dict[str, Any] | None = None
-    pdf_approval: dict[str, Any] | None = None
 
     @classmethod
     def recorded(cls, run: ScheduledRun) -> RunState:
         """Read the owner's public snapshot. A checkpoint may lag an accepted answer."""
-        public = run.to_dict()
-        status = public["status"]
-        waiting = None
-        if status in ("needs_approval", "waiting"):
-            waiting = next(
-                (s for s in reversed(public["steps"]) if s.get("status") == "waiting"), None
-            )
-        # Only the run owner can supply a pause ID. Older approvals have none.
-        return cls(status, waiting, public.get("pdf_approval"))
+        if run.status not in ("needs_approval", "waiting"):
+            return cls(run.status)
+        # The owner redacts revoked steps and keeps approval IDs on the public run.
+        steps = run.to_dict()["steps"]
+        waiting = next((s for s in reversed(steps) if s.get("status") == "waiting"), None)
+        return cls(run.status, waiting)
 
     @classmethod
     def from_checkpoint(cls, snapshot: Any) -> RunState:

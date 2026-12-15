@@ -48,7 +48,6 @@ def test_query_matches_the_parked_run_without_executing_a_tool(
         state = RunState.recorded(run)
         assert state.status == old["status"] == "needs_approval"
         assert state.waiting == waiting
-        assert state.pdf_approval == old.get("pdf_approval")
         assert ("pdf_approval" in old) != legacy
         [listed] = client.get("/api/scheduled-tasks").json()
         assert listed["runs"] == [old]
