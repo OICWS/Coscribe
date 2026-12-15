@@ -234,8 +234,12 @@ def run_turn(thread_id: str, turn_id: str, prompt: str, cwd: str) -> None:
         _interrupted[turn_id].wait()
         complete(thread_id, turn_id, "interrupted")
         return
-    elif scenario == "failedreads":
+    elif scenario in ("failedreads", "retrycsv"):
+        if scenario == "retrycsv":
+            Path(cwd, "partial.txt").write_text("started", encoding="utf-8")
         for i in range(4):
+            if scenario == "retrycsv" and i == 3 and _interrupted[turn_id].wait(timeout=2):
+                break
             item = {
                 "type": "commandExecution",
                 "id": f"read-{i}",

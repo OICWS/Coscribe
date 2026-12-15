@@ -29,10 +29,13 @@ import shlex
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from .client import AppServer, AppServerClosed, RequestFailed
 from .launch import CodexHost, CodexModel
+
+if TYPE_CHECKING:
+    from .delegate_failures import DelegateFailures
 
 logger = logging.getLogger(__name__)
 
@@ -351,8 +354,15 @@ class _Turn:
     """Listener for one turn's notifications and server requests."""
 
     def __init__(
-        self, decide: Decide, on_event: OnEvent | None, folder: Path, sandboxed: bool = False
+        self,
+        decide: Decide,
+        on_event: OnEvent | None,
+        folder: Path,
+        sandboxed: bool = False,
+        delegate: DelegateFailures | None = None,
     ) -> None:
+        self.delegate = delegate
+        self.limit: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self.folder = folder
         self.sandboxed = sandboxed
         self.decide = decide
@@ -382,7 +392,20 @@ class _Turn:
         quiet = self._loop.time() - self._last_heard
         return not self._running and not self._asking and quiet > seconds
 
-    def record_command_result(self, error: str | None) -> None:
+    def record_command_result(
+        self, command: str, error: str | None, *, denied: bool = False, output: str = ""
+    ) -> None:
+        if self.delegate is not None:
+            self.delegate.observe(
+                "run_code_command",
+                {"script": shell_script(command) or command},
+                error,
+                denied=denied,
+                output=output,
+            )
+            if self.delegate.reason and not self.limit.done():
+                self.limit.set_result(None)
+            return
         if self.command_failures >= _CONSECUTIVE_COMMAND_FAILURE_LIMIT:
             return
         if error is None:
@@ -394,6 +417,8 @@ class _Turn:
         self.command_failures += 1
 
     def command_failure_reason(self) -> str | None:
+        if self.delegate is not None:
+            return self.delegate.reason
         if self.command_failures < _CONSECUTIVE_COMMAND_FAILURE_LIMIT:
             return None
         return (
@@ -459,12 +484,13 @@ class _Turn:
             else:
                 self._running.discard(str(item.get("id")))
                 status, exit_code = item.get("status"), item.get("exitCode")
+                command = str(item.get("command") or "")
+                output = str(item.get("aggregatedOutput") or "").strip()
                 if status == "completed" and exit_code in (0, None):
-                    self.record_command_result(None)
-                elif status != "declined":
-                    output = str(item.get("aggregatedOutput") or "").strip()
+                    self.record_command_result(command, None, output=output)
+                elif status != "declined":  # Already counted on the approval request.
                     self.record_command_result(
-                        output or f"Command {status} (exit code {exit_code})."
+                        command, output or f"Command {status} (exit code {exit_code})."
                     )
                 await self._emit(
                     "command_finished",
@@ -482,6 +508,16 @@ class _Turn:
             )
         elif kind == "fileChange" and method == "item/completed":
             paths = [str(c.get("path")) for c in item.get("changes") or []]
+            if self.delegate is not None:
+                status = item.get("status")
+                self.delegate.observe(
+                    "apply_code_change",
+                    {"paths": paths},
+                    None if status == "completed" else f"File change {status}.",
+                    denied=status == "declined",
+                )
+                if self.delegate.reason and not self.limit.done():
+                    self.limit.set_result(None)
             await self._emit(
                 "file_change", {"id": item.get("id"), "paths": paths, "status": item.get("status")}
             )
@@ -492,7 +528,11 @@ class _Turn:
             # Codex never asks in the sandbox; what it would ask for is the one thing that could
             # take a command out of it (an approved escalation makes the whole disk writable).
             if method == approvals[0]:
-                self.record_command_result("The command required sandbox escalation.")
+                self.record_command_result(
+                    str(params.get("command") or ""),
+                    "The command required sandbox escalation.",
+                    denied=True,
+                )
             await self._emit("command_refused", {"command": str(params.get("command") or "")})
             return {"decision": "decline"}
         if method == "item/commandExecution/requestApproval":
@@ -500,7 +540,11 @@ class _Turn:
             if reads_only(command, str(params.get("cwd") or ""), self.folder):
                 await self._emit("auto_approved", {"command": command})
                 return {"decision": "accept"}
-            self.record_command_result("The command was outside the allowed read-only forms.")
+            self.record_command_result(
+                command,
+                "The command was outside the allowed read-only forms.",
+                denied=True,
+            )
             await self._emit("command_refused", {"command": command})
             return {"decision": "decline"}
         if method == "item/fileChange/requestApproval":
@@ -620,6 +664,8 @@ class CodexThread:
         decide: Decide,
         on_event: OnEvent | None = None,
         images: Sequence[str] = (),
+        *,
+        delegate: DelegateFailures | None = None,
     ) -> TurnResult:
         """`images` are URLs, data: URLs included."""
         before = await asyncio.to_thread(_snapshot, self._cwd)
@@ -629,7 +675,9 @@ class CodexThread:
                 await self._on_open(thread_id)
             if self._fallback_context and not self.resumed:
                 prompt = f"{self._fallback_context}\n\n{prompt}"
-            turn = _Turn(decide, on_event, self._cwd, sandboxed=bool(self._permissions))
+            turn = _Turn(
+                decide, on_event, self._cwd, sandboxed=bool(self._permissions), delegate=delegate
+            )
             server.listen(thread_id, turn)
             try:
                 start = asyncio.ensure_future(
@@ -683,22 +731,21 @@ class CodexThread:
         check = min(self._stall_seconds, 5.0)
         while True:
             reason = turn.command_failure_reason()
-            if reason is None and turn.stalled(self._stall_seconds):
+            if reason is None and not turn.done.done() and turn.stalled(self._stall_seconds):
                 reason = (
                     f"Codex sent nothing for {self._stall_seconds:.0f} seconds, so the "
                     "turn was stopped. The model's connection may be stuck."
                 )
             if reason is not None:
-                await self._interrupt(server, turn)
+                if not turn.done.done():
+                    await self._interrupt(server, turn)
                 return {"status": "failed", "error": {"message": reason}}
-            try:
-                final = await asyncio.wait_for(asyncio.shield(turn.done), check)
-            except TimeoutError:
-                continue
-            reason = turn.command_failure_reason()
-            if reason is not None:
-                return {"status": "failed", "error": {"message": reason}}
-            return final
+            if turn.done.done():
+                return turn.done.result()
+            # Interrupt a failing delegate immediately, before the next idle check.
+            await asyncio.wait(
+                (turn.done, turn.limit), timeout=check, return_when=asyncio.FIRST_COMPLETED
+            )
 
     async def _interrupt(self, server: AppServer, turn: _Turn) -> None:
         if turn.known_id is None or self.thread_id is None:
