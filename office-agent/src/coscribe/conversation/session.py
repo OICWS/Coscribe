@@ -49,7 +49,6 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.messages.ai import UsageMetadata
 from langchain_core.tools import BaseTool
 from langgraph.constants import TAG_NOSTREAM
-from openai import OpenAIError
 
 from ..config import Settings
 from ..coordinator import build_coordinator_agent, conversation_context
@@ -109,7 +108,7 @@ from .skill_save import SkillSave
 from .subagents import _MAX_REPORT_TURNS_IN_ROW as _MAX_REPORT_TURNS_IN_ROW
 from .subagents import SubAgentApprovalChannel, SubAgentReporter
 from .suggestions import offer_next_prompt
-from .thread_meta import ThreadMetaStore
+from .thread_meta import ThreadMetaStore, ThreadModelStore, opening_model
 from .turn_lock import TurnLock
 from .turn_stream import TurnStreamer, recorded_turn
 from .turn_text import (
@@ -299,7 +298,7 @@ class ChatSessionLG(PermissionModes):
         self._instructions = agent.instructions or ""
         self._model_string = settings.default_model
         self._effort: str = settings.default_effort
-        self.model, self._effort_fit = self._initial_conversation_model()
+        self.model, self._effort_fit = opening_model(self)
         lg_tools = self._build_lg_tools(self.model)
         # The *original* requires_approval set, computed independently of
         # what actually ends up in HumanInTheLoopMiddleware's interrupt_on
@@ -338,14 +337,6 @@ class ChatSessionLG(PermissionModes):
     def model_string(self) -> str:
         """The "provider:model" this conversation uses; empty while no provider is added."""
         return self._model_string
-
-    def _initial_conversation_model(self) -> tuple[Any, _EffortFit]:
-        try:
-            return self._conversation_model(self._model_string, self._effort)
-        except (ValueError, OpenAIError) as exc:
-            logger.warning("Opening without the default model (%s)", type(exc).__name__)
-            self._model_string = ""
-            return self._conversation_model("", self._effort)
 
     def _conversation_model(self, model_string: str, effort: str) -> tuple[Any, _EffortFit]:
         """The model at `effort`, and (the level it runs as, the levels it offers)."""
@@ -677,6 +668,7 @@ class ChatSessionLG(PermissionModes):
             new_lg_agent = self._build_lg_agent(new_model, model, lg_tools)
             self.model, self.lg_agent, self._model_string = new_model, new_lg_agent, model
             self._effort, self._effort_fit = effort, fit
+            ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
             await self.send_state(websocket)
         except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
             (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit) = (
