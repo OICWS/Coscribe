@@ -137,3 +137,20 @@ def test_a_later_edit_stops_recovery_before_it_replaces_anything(tmp_path: Path)
     [backup] = page.parent.glob(".slide-backup-*")
     assert str(backup) in str(stopped.value)
     assert _snapshot(tmp_path) == before
+
+
+def test_interrupted_snapshot_rollback_can_reopen_again(tmp_path: Path) -> None:
+    deck = _interrupt(tmp_path, "pages/.history/2")
+    snapshot = tmp_path / "pages/.history/2"
+    rmtree = shutil.rmtree
+
+    def stop_after_one_file(path, *args, **kwargs):
+        folder = Path(path)
+        if folder == snapshot or folder.name.startswith(".slide-backup-"):
+            next(folder.rglob("01-title.html")).unlink()
+            raise SystemExit
+        rmtree(path, *args, **kwargs)
+
+    with patch.object(shutil, "rmtree", stop_after_one_file), pytest.raises(SystemExit):
+        read_deck(deck)
+    assert _assert_consistent(deck) == "第三季度汇报"

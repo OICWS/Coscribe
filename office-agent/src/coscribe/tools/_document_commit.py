@@ -340,7 +340,9 @@ class GroupCommit:
             if previous is not None:
                 _restore(live, previous.read_bytes())
             elif live.is_dir():
-                shutil.rmtree(live)
+                # Detach a new snapshot in one rename. A second exit during recursive
+                # cleanup can then leave only private files, never a partial live member.
+                replace_with_retry(live, self.backup / f".rollback-{live.name}")
             else:
                 live.unlink()
 
