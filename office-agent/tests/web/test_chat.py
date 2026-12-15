@@ -2,6 +2,7 @@
 """Web tests: the chat turn: streaming, usage, notes and the first approval."""
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -533,3 +534,44 @@ def test_edit_file_batch_tool_works_end_to_end_through_the_agent_lg(
     tool_result = next(m for m in messages if m["type"] == "tool_result")
     assert "2" in json.dumps(tool_result)  # edits_applied
     assert (tmp_path / "workspace" / "a.txt").read_text() == "hello there\nSECOND LINE\n"
+
+
+def test_only_the_approved_chat_publishes_a_same_named_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = tmp_path / "workspace" / "report.md"
+    proposals = [
+        {"path": report.name, "content": f"# Weekly report\n\n{body}\n"}
+        for body in ("A — shared", "B — private")
+    ]
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[_tool_call("write", "Write", args)])
+            for args in proposals
+        ]
+        + [AIMessage(content="Saved A")]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with (
+            client.websocket_connect("/ws/report_a") as a,
+            client.websocket_connect("/ws/report_b") as b,
+        ):
+            pending = []
+            for ws, args in zip((a, b), proposals, strict=True):
+                _receive_until(ws, "history")
+                ws.send_json({"type": "user_message", "text": "Generate report.md"})
+                request = _receive_until(ws, "approval_required")[-1]
+                assert request["arguments"] == args
+                pending.append(request["id"])
+            assert not report.exists()
+            a.send_json({"type": "approval_response", "id": pending[0], "approved": True})
+            _receive_until(a, "tasks_changed")
+            assert report.read_bytes() == proposals[0]["content"].replace("\n", os.linesep).encode()
+
+    # Reopen the SQLite checkpoint in a new app without asking a model to recreate B.
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        with client.websocket_connect("/ws/report_b") as b:
+            restored = _receive_until(b, "approval_required")[-1]
+            assert restored["tool_name"] == "Write"
+            assert restored["arguments"] == proposals[1]
+            assert report.read_bytes() == proposals[0]["content"].replace("\n", os.linesep).encode()
