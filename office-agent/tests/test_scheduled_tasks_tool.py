@@ -527,3 +527,34 @@ def test_update_task_notes_tool_exists_only_in_a_run_thread_and_targets_its_task
 
     assert store.read_notes(created.trigger_id) == "remember the new login URL"
     assert get_tool_metadata(tools["UpdateTaskNotes"]).requires_approval is False  # type: ignore[arg-type]
+
+
+def test_scheduled_task_poll_cannot_overlap_trigger_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    writer = ScheduledTriggerStore(tmp_path)
+    reader = ScheduledTriggerStore(tmp_path)
+    task = create_trigger(writer, name="poll", kind="manual", at="", prompt="read")
+    original = Path.read_text
+    seen = []
+
+    def can_replace() -> bool:
+        if not writer._run_lock.acquire(blocking=False):
+            return False
+        writer._run_lock.release()
+        return True
+
+    def read(path, *args, **kwargs):
+        if path.parent == writer.root:
+            seen.append(path.name)
+            # Windows cannot replace the JSON while a reader has it open.
+            assert not pool.submit(can_replace).result()
+        return original(path, *args, **kwargs)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monkeypatch.setattr(Path, "read_text", read)
+        assert reader.load(task.trigger_id) == task
+        assert reader.list_all() == [task]
+    assert seen == [f"{task.trigger_id}.json"] * 2
