@@ -402,3 +402,52 @@ def test_word_review_accepts_only_the_script_output(
         result = call("EditDocumentReview", path=path.name, operations=change)
     assert result.status == "success"
     assert Document(path).paragraphs[-1].text == ("Script" if when == "own" else "Peer")
+
+
+@pytest.mark.parametrize("when", ["after_guard", "during_edit"])
+def test_word_review_conflicts_with_a_peer_save_after_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from docx import Document
+
+    from coscribe.tools.office.docx import toolkit
+
+    root = tmp_path / "workspace"
+    a, b = _conversation(root, "a"), _conversation(root, "b")
+    path = root / "report.docx"
+    doc = Document()
+    doc.add_paragraph("Original")
+    doc.save(path)
+    a["ReadDocumentReview"](path.name)
+    b["Read"](path.name)
+    args = {"path": path.name, "operations": [{"op": "comment", "on": "Original", "text": "A"}]}
+    guard = _edit_guard(lambda name: root / name, list(a.values()))
+    request = SimpleNamespace(tool_call={"id": "c", "name": "EditDocumentReview", "args": args})
+    saved = []
+
+    def peer_save() -> None:
+        b["EditDocumentReview"](path.name, [{"op": "comment", "on": "Original", "text": "B"}])
+        saved.append(path.read_bytes())
+
+    edit = toolkit.edit_review
+
+    def concurrent(*params: Any) -> Any:
+        result = edit(*params)
+        # The peer replaces the package while the candidate is being prepared.
+        monkeypatch.setattr(toolkit, "edit_review", edit)
+        peer_save()
+        return result
+
+    def after_check(_: Any) -> None:
+        if when == "after_guard":
+            peer_save()
+        else:
+            monkeypatch.setattr(toolkit, "edit_review", concurrent)
+        a["EditDocumentReview"](**args)
+
+    with pytest.raises(ValueError, match="changed"):
+        guard.wrap_tool_call(request, after_check)
+    assert saved == [path.read_bytes()]
+    assert Document(path).paragraphs[0].text == "Original"
+    comments = a["ReadDocumentReview"](path.name)["comments"]
+    assert [c["text"] for c in comments] == ["B"]

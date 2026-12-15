@@ -5,6 +5,7 @@ from typing import Any
 
 from ....runtime import tool_metadata
 from ..._edit_every_format import TEXT_EDITS
+from ..._revisions import mark_office_tools
 from .toolkit import DocxToolkit
 
 # Asked to fix one thing in a document (a table split across pages), the model fixed it and then
@@ -415,7 +416,7 @@ def build_docx_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
     """The Word tools, bound to `toolkit`."""
 
     return [
-        _read_docx_tool(toolkit),
+        *mark_office_tools([_read_docx_tool(toolkit)], toolkit._scope),
         *_docx_tools_1(toolkit),
         *_docx_tools_2(toolkit),
         *_docx_tools_3(toolkit),
@@ -423,7 +424,7 @@ def build_docx_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         *_docx_tools_5(toolkit),
         _edit_docx_structure_tool(toolkit),
         _embed_docx_file_tool(toolkit),
-        *_docx_review_tools(toolkit),
+        *mark_office_tools(_docx_review_tools(toolkit), toolkit._scope),
         _word_design_tool(toolkit),
     ]
 

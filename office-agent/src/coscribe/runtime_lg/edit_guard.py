@@ -94,8 +94,13 @@ class EditGuardMiddleware(AgentMiddleware):
             return
         # The shared reader tracks confirmed script outputs. A workspace scan is
         # never a reason to copy the current disk digest into the guard.
-        # Dedicated Word review tools still have a local snapshot until a fresh Read.
-        shared = path.suffix.lower() != ".docx" or name in {"Read", "Edit", "MultiEdit"}
+        shared = path.suffix.lower() != ".docx" or name in {
+            "Read",
+            "Edit",
+            "MultiEdit",
+            "ReadDocumentReview",
+            "EditDocumentReview",
+        }
         if shared and self._observed and self._observed(path) is not None:
             self._seen.pop(path, None)
             return
