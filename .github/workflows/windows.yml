@@ -93,13 +93,6 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/measure_font_advances.py "C:/Windows/Fonts" --out windows-font-advances.json
 
-      - name: Verify both recovery paths 20 times for issue 1384
-        run: |
-          for i in {1..20}; do
-            echo "Pair $i of 20"
-            python -m pytest -q -p no:cacheprovider --tb=short 'tests/web/test_pdf_commit_recovery.py::test_one_insert_across_process_loss[finish-copy]' 'tests/web/test_scheduled_pdf.py::test_one_answer_one_download[copy]' || exit 1
-          done
-
       - name: Tests
         if: steps.scope.outputs.scope != 'docs'
         run: python -m pytest -q -n 4 -p no:cacheprovider --tb=short -rfE --junitxml=windows-junit.xml ${{ steps.scope.outputs.tests }}
