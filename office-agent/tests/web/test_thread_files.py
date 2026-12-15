@@ -388,3 +388,21 @@ def test_cleanup_scope_keeps_only_configured_delete_grants(tmp_path: Path) -> No
     assert scope.resolve(str(target), delete=True) == target
     with pytest.raises(PermissionError):
         scope.resolve(str(writable / "draft.md"), delete=True)
+
+
+def test_query_scope_never_recreates_an_unavailable_workspace(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    files = ThreadFiles(settings)
+    project = tmp_path / "project"
+    project.mkdir()
+    in_environment(settings.state_dir, "t1", folders=[str(project)])
+    project.rmdir()
+    assert files.query_scope("t1") is None
+    assert not project.exists()
+    project.write_text("not a folder", encoding="utf-8")
+    assert files.query_scope("t1") is None
+    assert project.read_text(encoding="utf-8") == "not a folder"
+    other = tmp_path / "other"
+    other.mkdir()
+    in_environment(settings.state_dir, "t2", folders=[str(other)])
+    assert files.query_scope("t2").root == other
