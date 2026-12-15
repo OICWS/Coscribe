@@ -43,6 +43,7 @@ from ..tools import (
 from .agent import build_langgraph_agent
 from .agent import tool_name as _tool_name
 from .agent_stream import MODEL_STALL_SECONDS, RunRecord, no_record, stream_turn
+from .delegate_progress import DelegateProgress
 from .messages import (
     extract_text,
     render_transcript_lg,
@@ -148,35 +149,6 @@ class SubAgentHost:
     record_run: Callable[[dict[str, Any]], RunRecord] = no_record
 
 
-def _record_progress(task: SubAgentTask, update: Any, seen: set[str]) -> bool:
-    """Folds one stream_mode="updates" chunk into the run's counters. The
-    approval middleware re-emits the model's message in its own update, so
-    each message is counted once, by `seen`."""
-    if not isinstance(update, dict):
-        return False
-    changed = False
-    for node_update in update.values():
-        if not isinstance(node_update, dict):
-            continue
-        for message in node_update.get("messages", []) or []:
-            if not isinstance(message, AIMessage):
-                continue
-            key = message.id or "|".join(
-                [str(call.get("id")) for call in message.tool_calls] + [str(message.content)]
-            )
-            if key in seen:
-                continue
-            seen.add(key)
-            usage: dict[str, Any] = dict(message.usage_metadata or {})
-            task.tokens += int(usage.get("total_tokens", 0) or 0)
-            if message.tool_calls:
-                task.tool_uses += len(message.tool_calls)
-                last = message.tool_calls[-1]
-                task.last_tool = {"tool_name": last["name"], "arguments": last["args"]}
-            changed = True
-    return changed
-
-
 async def wrap_up(chat_model: Any, instructions: str, messages: list[Any]) -> str:
     """The report a run cut off by its step cap still owes its parent."""
     transcript = render_transcript_lg(messages[:-1])[-_WRAP_UP_TRANSCRIPT_CHARS:]
@@ -203,10 +175,10 @@ async def _drive(
         await host.changed(task)
 
     turn_input: Any = {"messages": [{"role": "user", "content": task.prompt}]}
-    seen: set[str] = set()
+    progress = DelegateProgress(task, redactor(host.state_dir))
 
     async def on_update(update: Any) -> None:
-        if _record_progress(task, update, seen):
+        if progress.update(update):
             await save()
 
     running_tools: set[str] = set()
@@ -268,7 +240,7 @@ async def _drive(
         except Exception:  # noqa: BLE001 -- the cap's own message is still a report
             logger.warning("sub-agent %s couldn't write its report", task.task_id, exc_info=True)
             reply = f"(it used all {host.max_turns} of its steps before finishing)"
-    task.result = reply or "(the sub-agent gave no reply)"
+    task.result = progress.report(reply or "(the sub-agent gave no reply)")
     task.status = "succeeded"
     task.finished_at = datetime.now(UTC).isoformat()
     await save()

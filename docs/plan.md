@@ -53,8 +53,8 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
-Delegation recovery (#1196) still needs short Office task routing and retry coverage for
-ordinary sub-agents.
+Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
+Short Office task routing and foreground handoff remain under #1196.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -82,7 +82,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
    The approved PDF insertion keeps a [durable answer](log/2026-12-14-pdf-answer.md)
-   across checkpoint orders. Next for [Office job recovery](office-runtime.md) (#1384),
+   across checkpoint orders. Scheduled runs now share a [status and pause query](log/2026-12-15-run-state-query.md).
+   Next for [Office job recovery](office-runtime.md) (#1384),
    retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
    (#1106, #843). Compare history readers
    and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
@@ -548,6 +549,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## For the maintainer (settings and decisions)
 
+- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
+  Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 
