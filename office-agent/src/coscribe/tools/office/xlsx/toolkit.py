@@ -3,7 +3,7 @@ from __future__ import annotations
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
@@ -13,6 +13,9 @@ from .chat_chart import ChartKind, read_chat_chart
 from .csv_blocks import expand_blocks
 from .helpers import _render_sheet_table
 from .overview import sheet_layout
+
+if TYPE_CHECKING:
+    from .drafts import CellDrafts
 
 
 def _formulas_or_none(path: Path) -> Any:
@@ -46,6 +49,12 @@ class SpreadsheetToolkit:
         self._scope = WorkspaceScope(
             root, extra_readable=extra_readable, extra_writable=extra_writable
         )
+
+    @staticmethod
+    def drafts(state_dir: Path, thread_id: str) -> CellDrafts:
+        from .drafts import CellDrafts
+
+        return CellDrafts(state_dir, thread_id)
 
     def _check_readable(self, path: str) -> Path:
         file_path = self._scope.resolve(path)

@@ -63,7 +63,8 @@ def _checked(
 
     @wraps(tool)
     def checked(*args: Any, **kwargs: Any) -> Any:
-        name = signature.bind(*args, **kwargs).arguments["path"]
+        arguments = signature.bind(*args, **kwargs).arguments
+        name = arguments["path"]
         path = scope.resolve(name, write=write)
         if path.suffix.lower() not in OFFICE_SUFFIXES:
             return tool(*args, **kwargs)
@@ -76,6 +77,9 @@ def _checked(
                 and path in revisions
                 and (not path.is_file() or _digest(path) != revisions[path])
             ):
+                keep = get_tool_metadata(tool).keep_conflict
+                if keep is not None:
+                    keep(path, revisions[path], arguments)
                 raise ValueError(f"{name} changed since this conversation read it. Read it again.")
             result = tool(*args, **kwargs)
             # With no pages the engine only describes the input template.

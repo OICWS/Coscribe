@@ -203,6 +203,15 @@ loss, disk corruption or an untested network filesystem.
 
 ## Drafts, access and storage
 
+For an inline `WriteCells` revision conflict the local API retains a private draft with the
+original SHA-256. After restart, POST `/api/threads/{thread_id}/cell-drafts/review` with
+query parameter `path` to see the current workbook, its `version` and the proposed blocks.
+To accept a specific draft, POST `/api/threads/{thread_id}/cell-drafts/{id}/apply` with
+`path` and that `version`. Both operations require current write access. A 409 requires
+a fresh review. Reading alone never writes the workbook. A CSV reference requires separate
+review of its source and cannot be replayed here.
+
+
 The [Doc editor](log/2026-12-15-doc-recovery-drafts.md) retains pending block edits in
 private application state, keyed by thread, scoped path and editor. The original
 version gates explicit application. A newer file leaves the changes available for copying.
