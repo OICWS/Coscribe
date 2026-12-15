@@ -259,6 +259,9 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    fixed read, check and report job through the same owner. Reopen an existing PDF, check
    the requested pages and return a report. Match complete and interrupted results with
    the graph path on separate copies. Run old paused jobs with a compatible executor.
+   [The PDF proof](log/2026-12-15-independent-pdf.md) admits only new manual runs of the
+   exact saved page checks. The scheduled store, step functions, outcome handling and
+   report are shared. Scheduled dispatch and existing paused jobs keep their graph executor.
 5. **Choose a host last.** Compare an in-process Python owner, a separate Python owner and
    a Rust owner with identical Python workers. Only after the [Windows gates](office-runtime-validation.md)
    consider moving admission, scheduling, leases, process control and recovery to Rust.

@@ -30,11 +30,11 @@ from ..workflow_spec import (
     resolve,
     resolve_date,
 )
+from .report import NO_ANSWER
 from .step_work import StepContext, StepFailed, StepRecord, checks_of, now_text, preview
 
 # The route an ask or wait step takes back into itself once it has settled its deadline.
 # The note on an ask step that went on without an answer, which the run's report lists.
-NO_ANSWER = "No one answered: went on with the defaults"
 PAUSED = "pause"
 # A file counts as there once it has stopped changing for this long: one still being written,
 # or copied in, would be read half-done.
