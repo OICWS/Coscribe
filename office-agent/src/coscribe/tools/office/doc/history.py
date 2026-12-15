@@ -32,13 +32,34 @@ def _entries(folder: Path) -> list[dict[str, Any]]:
     return found if isinstance(found, list) else []
 
 
-def _store(folder: Path, entries: list[dict[str, Any]]) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    kept = {e["version"] for e in entries}
+def prune(folder: Path, kept: set[str]) -> None:
     for old in folder.glob("*.md"):
         if old.stem not in kept:
             old.unlink(missing_ok=True)
-    (folder / "index.json").write_text(json.dumps(entries), encoding="utf-8")
+
+
+def _append(entries: list[dict[str, Any]], version: str, source: str) -> bool:
+    if entries and entries[-1]["version"] == version:
+        return False
+    # The person's saves while they type are one step. An external edit ends it.
+    if source == "you" and entries and entries[-1]["source"] == "you":
+        entries.pop()
+    entries.append({"version": version, "source": source, "at": time.time()})
+    return True
+
+
+def plan_versions(folder: Path, before: bytes, after: bytes) -> tuple[dict[Path, bytes], set[str]]:
+    """Plan both versions under the history lock. Discard old snapshots only after success."""
+    index = folder / "index.json"
+    entries = json.loads(index.read_bytes()) if index.exists() else []
+    outputs = {}
+    for data, source in ((before, "seen"), (after, "you")):
+        version = version_of(data)
+        _append(entries, version, source)
+        outputs[folder / f"{version}.md"] = data
+    entries = entries[-_KEEP:]
+    outputs[index] = json.dumps(entries).encode()
+    return outputs, {entry["version"] for entry in entries}
 
 
 def _keep(path: Path, data: bytes, source: str) -> str:
@@ -46,15 +67,13 @@ def _keep(path: Path, data: bytes, source: str) -> str:
     folder = _folder(path)
     with file_lock(folder):
         entries = _entries(folder)
-        if entries and entries[-1]["version"] == version:
+        if not _append(entries, version, source):
             return version
-        # The person's saves while they type are one step; something else changing the file ends it.
-        if source == "you" and entries and entries[-1]["source"] == "you":
-            entries.pop()
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{version}.md").write_bytes(data)
-        entries.append({"version": version, "source": source, "at": time.time()})
-        _store(folder, entries[-_KEEP:])
+        entries = entries[-_KEEP:]
+        prune(folder, {e["version"] for e in entries})
+        (folder / "index.json").write_text(json.dumps(entries), encoding="utf-8")
     return version
 
 

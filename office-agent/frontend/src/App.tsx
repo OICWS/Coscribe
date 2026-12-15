@@ -523,7 +523,7 @@ function App() {
   };
 
   const answerWorkflow = async (task: ScheduledTask, run: ScheduledRun, ...answer: WorkflowAnswer) => {
-    const error = await answerWorkflowStep(task.trigger_id, run.run_id, ...answer);
+    const error = await answerWorkflowStep(task.trigger_id, run.run_id, answer[0], answer[1], answer[2], run.pdf_approval?.pause_id);
     refreshScheduledTasks();
     return error;
   };

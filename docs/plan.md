@@ -14,6 +14,9 @@ Prune this file to direction and uncommitted ideas: it is about 600 lines agains
 Track gaps in path discovery under #1378. Verify each new consumer or test mapping against
 a real change. Keep the full relevant suites when only a component guide is known.
 
+Check the [Activity page](log/2026-12-15-settings-activity.md) in the Windows desktop
+app, including opening the original log from the download.
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 
@@ -36,9 +39,11 @@ Check there too that typing in a slide built from SVG pages moves no other text 
 does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
 Use the [document lifecycle](document-lifecycle.md) for controlled changes (#1381).
-Start with conflicting edits, fresh IDs on path reuse, failed moves and stale selections.
+[Stage 1](log/2026-12-14-document-positions.md) covers conflicting edits, path reuse,
+failed file moves and stale PDF page positions on the existing paths.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
-Keep existing protections when extending this to grouped files, registry and history.
+[Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+Extend recovery to interrupted grouped saves and migrate the remaining adapters separately.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
@@ -48,8 +53,9 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
-Delegation recovery (#1196) still needs short Office task routing and retry coverage for
-ordinary sub-agents.
+Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
+A [follow-up during delegation](log/2026-12-15-delegate-follow-up.md) can get an answer while the child keeps working.
+Short Office task routing remains under #1196.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -76,10 +82,11 @@ Verify that a live model declares the required write tool when it delegates a fi
    tokens (`docs/log/2026-11-15-llm-step-tokens.md`). A high or full step's agent hands parts of
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
-   Next for [Office job recovery](office-runtime.md) (#1384), make the pause and
-   single-use answer durable across both checkpoint orders for the approved PDF insertion
-   (#1385). Retain old receipts. Exercise Stop and recovery at the shared publication claim
-   (#1381) before extending to called tasks and lanes (#1106, #843). Compare history readers
+   The approved PDF insertion keeps a [durable answer](log/2026-12-14-pdf-answer.md)
+   across checkpoint orders. Scheduled runs now share a [status and pause query](log/2026-12-15-run-state-query.md).
+   Next for [Office job recovery](office-runtime.md) (#1384),
+   retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
+   (#1106, #843). Compare history readers
    and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
    [Validate on Windows](office-runtime-validation.md) before choosing a host or enabling
    delegated mutations. No host migration or release is scheduled by the design.
@@ -128,10 +135,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    and name what Coscribe adds (live preview, slide-by-slide editing, render checks). A
    capability qualifies when those agents have nothing as good, its output is a plain file, and
    its engine can be split out. Order, one at a time, judging the response before the next:
-   1. **PPTX Pages**: the deck engine (`tools/office/pptx/engine/`, with `_native_svg` and
-      `_native_formula` from ppt-master, MIT) as a package of its own with a command line,
-      needing only python-pptx and lxml, which Coscribe itself then uses so the two never
-      drift; its build imports most of `coscribe.tools` today.
+   1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
+      for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
+      work without the app. Next under #1280 come the MCP adapter and plugin.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
@@ -140,7 +146,7 @@ Verify that a live model declares the required write tool when it delegates a fi
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
-   as the smallest engine (#1261, #1273); PPTX Pages is the first of the order above to follow.
+   as the smallest engine (#1261, #1273). Only PDF reading has an adapter so far.
    Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
    authorization before any writable tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
@@ -175,8 +181,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
-- **Revision checks beyond the first Office writers** (#1264, #1381). Extend protection
-  to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
+- **Revision checks beyond the first Office writers** (#1264, #1381). File moves
+  [carry the document group](log/2026-12-15-document-moves.md). Extend protection to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
   drafts independent across delegated work. An unrelated change seen by a workspace
   scan never establishes who saved it.
 
@@ -546,6 +552,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## For the maintainer (settings and decisions)
 
+- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
+  Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 

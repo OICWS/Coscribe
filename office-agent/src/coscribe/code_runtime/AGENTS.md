@@ -5,7 +5,7 @@ Owns getting Codex onto the machine (`install.py`: a pinned build fetched on fir
 bundled; `_pins.py`: the versions and hashes), starting it (`launch.py`: its config and
 environment, one shared `codex app-server` per state folder that stops when idle), talking to it
 (`client.py`: JSON-RPC over stdio), one conversation's Codex thread (`thread.py`: a turn at a
-time, every file change coming back as an approval and commands refused), the app's handle on all of it
+time), per-task failure accounting (`delegate_failures.py`), the app's handle on all of it
 (`service.py`) and the Settings > Code policy (`permissions.py`). Does not own the approval cards
 or the decision of what to allow (`conversation/approvals.py`, `runtime_lg/code_agent.py`) or the
 settings routes (`web/routes/settings/code.py`).
@@ -13,7 +13,7 @@ settings routes (`web/routes/settings/code.py`).
 ## Public interface
 `CodeService`, `code_service`, `remove_stale_code_sidecars`, `shutdown_code_services` (the app's
 handle); `CodexUnavailable`, `codex_model` (installing and picking a model); `CodexThread`,
-`CodexEvent`, `ApprovalRequest`, `shell_script` (driving a thread); `CodePermissions` (the
+`CodexEvent`, `ApprovalRequest`, `DelegateFailures`, `shell_script` (driving a thread); `CodePermissions` (the
 policy). Callers import these from `coscribe.code_runtime`, not a submodule. Tests still reach into
 `client`, `launch` and `install` for fakes and private names (`CodexHost`, `LaunchSpec`,
 `config_toml`, `codex_executable`); do not copy that into `src`.

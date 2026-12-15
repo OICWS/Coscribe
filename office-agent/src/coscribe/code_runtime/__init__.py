@@ -2,6 +2,7 @@
 runtime, downloaded on demand and driven through `codex app-server`. See
 docs/decisions/0005-code-is-a-second-runtime.md for why it is shaped this way."""
 
+from .delegate_failures import DelegateFailures
 from .install import CodexUnavailable
 from .launch import codex_model
 from .permissions import CodePermissions
@@ -15,6 +16,7 @@ __all__ = [
     "CodexEvent",
     "CodexThread",
     "CodexUnavailable",
+    "DelegateFailures",
     "code_service",
     "codex_model",
     "remove_stale_code_sidecars",

@@ -9,9 +9,10 @@ from .helpers import _tools_by_name
 
 
 def test_each_kind_lists_what_its_tool_accepts(tmp_path: Path) -> None:
+    from coscribe_pptx.animation import ANIMATIONS
+    from coscribe_pptx.transitions import TRANSITIONS
+
     from coscribe.tools.office.pptx import toolkit_helpers as th
-    from coscribe.tools.office.pptx.animation import ANIMATIONS
-    from coscribe.tools.office.pptx.transitions import TRANSITIONS
 
     options = _tools_by_name(tmp_path)["ListSlideOptions"]
     assert options("shapes") == sorted(th.SHAPE_TYPES)

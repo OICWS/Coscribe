@@ -19,23 +19,22 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
-from lxml import etree
-
-from ...._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
-from ...._native_svg.svg_to_pptx.drawingml import utils
-from ...._native_svg.svg_to_pptx.drawingml.context import ConvertContext
-from . import native
-from .compiler import (
+from coscribe_pptx import native
+from coscribe_pptx._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml import utils
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
+from coscribe_pptx.compiler import (
     EMU_PER_PX as PAGE_EMU_PER_PX,
 )
-from .compiler import (
+from coscribe_pptx.compiler import (
     NSDECL,
     SVG_NS,
     PageReport,
     convert_element,
 )
-from .icons import expand_icons
-from .section_format import CANVAS, SectionError, TemplateEdit
+from coscribe_pptx.icons import expand_icons
+from coscribe_pptx.section_format import CANVAS, SectionError, TemplateEdit
+from lxml import etree
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _ALIGN = {"l": "left", "ctr": "center", "r": "right", "just": "justify"}
@@ -659,7 +658,7 @@ def _bounds(elem: ET.Element, ctx: ConvertContext) -> tuple[float, float, float,
 
 def _group_context(group: ET.Element, ctx: ConvertContext) -> ConvertContext:
     """The context the compiler gives a group's children: its translate and scale."""
-    from .compiler import _TRANSLATE_SCALE
+    from coscribe_pptx.compiler import _TRANSLATE_SCALE
 
     match = _TRANSLATE_SCALE.fullmatch(group.get("transform", ""))
     if match is None:

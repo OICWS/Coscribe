@@ -8,15 +8,15 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
+from coscribe_pptx import section_objects
+from coscribe_pptx.section_format import Style
 from pptx import Presentation
 
 from coscribe.tools.office.pptx.engine import (
     DeckChangedError,
     build_deck,
     compile_sections,
-    section_objects,
 )
-from coscribe.tools.office.pptx.engine.section_format import Style
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"

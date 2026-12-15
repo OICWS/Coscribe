@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from coscribe.runtime_lg import reconcile_interrupted_runs
-from coscribe.tools import ScheduledTriggerStore
+from coscribe.tools import ScheduledTriggerStore, _document_commit
 from coscribe.tools.office.pdf import PdfToolkit
 
 from ..test_approved_pdf import _plan
@@ -30,6 +30,10 @@ def _advance(
     client: Any, ids: tuple[str, str], action: str = "answer", **payload: Any
 ) -> dict[str, Any]:
     tid, rid = ids
+    if action == "answer" and "pause_id" not in payload:
+        current = _wait_for_run_status(client, tid, rid)
+        if "pdf_approval" in current:
+            payload["pause_id"] = current["pdf_approval"]["pause_id"]
     result = client.post(f"/api/scheduled-tasks/{tid}/runs/{rid}/{action}", json=payload)
     assert result.status_code == 200, result.text
     return _wait_for_run_status(client, tid, rid)
@@ -59,6 +63,10 @@ def test_a_pause_does_not_authorize_different_work(
         before = {f.name: f.read_bytes() for f in root.glob("*.pdf")}
         run = _advance(client, ids, approved=True)
         assert run["status"] == "failed" and "new run" in run["error"].lower()
+        if change == "permission":
+            assert "revoked" in run["error"] and not run["steps"] and not run["files"]
+        else:
+            assert "conflict" in run["error"].lower()
         assert {f.name: f.read_bytes() for f in root.glob("*.pdf")} == before
 
 
@@ -68,20 +76,19 @@ def test_retry_after_replacement_does_not_insert_again(
 ) -> None:
     root = tmp_path / "workspace"
     dst = root / "book.pdf"
-    replace = Path.replace
+    replace = _document_commit.replace_with_retry
 
-    def lose_acknowledgement(self: Path, target: Any) -> Path:
+    def lose_acknowledgement(stage: Path, target: Path) -> None:
         if target == dst and cut == "before":
             raise OSError("interrupted before replacement")
-        out = replace(self, target)
-        if out == dst:
+        replace(stage, target)
+        if target == dst:
             raise OSError("lost the acknowledgement after replacement")
-        return out
 
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         ids = _start(client, root)
         with monkeypatch.context() as failure:
-            failure.setattr(Path, "replace", lose_acknowledgement)
+            failure.setattr(_document_commit, "replace_with_retry", lose_acknowledgement)
             assert _advance(client, ids, approved=True)["status"] == "failed"
         assert _texts(dst) == (["cover", "end"] if cut == "before" else ["cover", "signed", "end"])
     if cut == "external":
@@ -134,8 +141,14 @@ def test_approval_can_be_declined_then_requested_again_for_a_copy(
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         ids = _start(client, root, "out.pdf")
         original = (root / "book.pdf").read_bytes()
+        previous = _wait_for_run_status(client, *ids)["pdf_approval"]["pause_id"]
         assert "Not approved" in _advance(client, ids, approved=False)["error"]
-        assert _advance(client, ids, "retry")["status"] == "needs_approval"
+        waiting = _advance(client, ids, "retry")
+        assert waiting["status"] == "needs_approval"
+        assert waiting["pdf_approval"]["pause_id"] != previous
+        url = f"/api/scheduled-tasks/{ids[0]}/runs/{ids[1]}/answer"
+        stale = client.post(url, json={"approved": True, "pause_id": previous})
+        assert stale.status_code == 409 and "expired" in stale.json()["error"]
         assert not (root / "out.pdf").exists()
         run = _advance(client, ids, approved=True)
         assert run["status"] == "completed"
@@ -185,7 +198,7 @@ def test_stop_cannot_report_success_then_write_later(
 ) -> None:
     root = tmp_path / "workspace"
     reached, release, finished = Event(), Event(), Event()
-    edit, replace = PdfToolkit.modify_pdf, Path.replace
+    edit, replace = PdfToolkit.modify_pdf, _document_commit.replace_with_retry
 
     def pause() -> None:
         reached.set()
@@ -199,15 +212,15 @@ def test_stop_cannot_report_success_then_write_later(
         finally:
             finished.set()
 
-    def publish(self: Path, target: Any) -> Path:
+    def publish(stage: Path, target: Path) -> None:
         if target == root / "book.pdf":
             pause()
-        return replace(self, target)
+        replace(stage, target)
 
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         tid, rid = _start(client, root)
         monkeypatch.setattr(PdfToolkit, "modify_pdf", worker)
-        monkeypatch.setattr(Path, "replace", publish)
+        monkeypatch.setattr(_document_commit, "replace_with_retry", publish)
         url = f"/api/scheduled-tasks/{tid}/runs/{rid}"
         try:
             assert client.post(url + "/answer", json={"approved": True}).status_code == 200
@@ -222,3 +235,115 @@ def test_stop_cannot_report_success_then_write_later(
         expected = ["cover", "signed", "end"] if publishing else ["cover", "end"]
         assert _texts(root / "book.pdf") == expected
         assert not list(root.glob(".coscribe-*.tmp"))
+
+
+def _receipt(root: Path, ids: tuple[str, str]) -> dict[str, Any]:
+    task = ScheduledTriggerStore(root / "state").load(ids[0])
+    assert task is not None
+    run = task.find_run(ids[1])
+    assert run and run.pdf_insert
+    return run.pdf_insert
+
+
+@pytest.mark.parametrize("save_as", ["", "out.pdf"], ids=["in_place", "copy"])
+def test_one_answer_one_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save_as: str
+) -> None:
+    root = tmp_path / "workspace"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        ids = _start(client, root, save_as)
+        pause = _receipt(tmp_path, ids)["pause"]["id"]
+        run = _advance(client, ids, approved=True)
+        assert run["status"] == "completed"
+        proof = _receipt(tmp_path, ids)
+        assert proof["decision"]["approved"] and proof["decision"]["pause_id"] == pause
+        assert proof["verified"]
+        (revision,) = run["files"]
+        target = root / (save_as or "book.pdf")
+        assert revision["path"] == target.name
+        response = client.get(
+            f"/api/threads/{run['thread_id']}/files/download", params={"path": revision["path"]}
+        )
+        assert response.status_code == 200 and response.content == target.read_bytes()
+        assert _texts(target) == ["cover", "signed", "end"]
+
+
+@pytest.mark.parametrize("save_as", ["", "out.pdf"], ids=["in_place", "copy"])
+@pytest.mark.parametrize("cut", ["before_answer", "after_answer", "pending", "staging"])
+def test_the_answer_survives_both_checkpoint_orders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str, save_as: str
+) -> None:
+    from .test_pdf_commit_recovery import _inputs, _interrupt
+
+    ids = _interrupt(tmp_path, cut, save_as)
+    root = tmp_path / "workspace"
+    original = _inputs(tmp_path)
+    assert " ".join(original) == (tmp_path / "inputs").read_text(encoding="utf-8")
+    assert _texts(root / "book.pdf") == ["cover", "end"]
+    assert not (root / "out.pdf").exists()
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        run = _wait_for_run_status(client, *ids)
+        proof = _receipt(tmp_path, ids)
+        assert "expected" not in proof
+        if cut == "before_answer":
+            assert run["status"] == "needs_approval" and not proof.get("decision")
+            retry = f"/api/scheduled-tasks/{ids[0]}/runs/{ids[1]}/retry"
+            assert client.post(retry, json={}).status_code == 409
+            assert _inputs(tmp_path) == original and not (root / "out.pdf").exists()
+            return
+        assert run["status"] == "failed"
+        assert run["pdf_approval"] == {"pause_id": proof["pause"]["id"], "approved": True}
+        retry = _advance(client, ids, "retry")
+        assert retry["status"] == "completed", retry
+        assert proof["decision"]["approved"]
+        assert _receipt(tmp_path, ids)["decision"] == proof["decision"]
+        assert _texts(root / (save_as or "book.pdf")) == ["cover", "signed", "end"]
+        if save_as:
+            assert _inputs(tmp_path) == original
+
+
+def test_two_retries_after_a_lost_reply_cannot_add_another_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "workspace"
+    reached, release = Event(), Event()
+    original = PdfToolkit.modify_pdf
+
+    def held(*args: Any, **kwargs: Any) -> Any:
+        reached.set()
+        assert release.wait(15)
+        return original(*args, **kwargs)
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        ids = _start(client, root)
+        run = f"/api/scheduled-tasks/{ids[0]}/runs/{ids[1]}"
+        client.post(run + "/answer", json={"approved": True})
+        assert _wait_for_run_status(client, *ids)["status"] == "completed"
+        saved = (root / "book.pdf").read_bytes()
+        monkeypatch.setattr(PdfToolkit, "modify_pdf", held)
+        try:
+            assert client.post(run + "/retry", json={"step_id": "edit"}).status_code == 200
+            assert reached.wait(15)
+            assert client.post(run + "/retry", json={}).status_code == 409
+        finally:
+            release.set()
+        assert _wait_for_run_status(client, *ids)["status"] == "completed"
+        assert (root / "book.pdf").read_bytes() == saved
+        assert _texts(root / "book.pdf") == ["cover", "signed", "end"]
+
+
+def test_an_older_pause_without_an_id_requires_a_new_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "workspace"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        ids = _start(client, root)
+        proof = _receipt(tmp_path, ids)
+        proof.pop("pause")
+        ScheduledTriggerStore(tmp_path / "state").record_evidence(*ids, pdf_insert=proof)
+        before = (root / "book.pdf").read_bytes()
+        answer = f"/api/scheduled-tasks/{ids[0]}/runs/{ids[1]}/answer"
+        response = client.post(answer, json={"approved": True})
+        assert response.status_code == 409 and "new run" in response.json()["error"]
+        assert _wait_for_run_status(client, *ids)["status"] == "needs_approval"
+        assert (root / "book.pdf").read_bytes() == before

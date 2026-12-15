@@ -1,15 +1,14 @@
 # tools.office.pptx: PowerPoint tools and the deck engine
 
 ## Purpose
-Owns the PowerPoint tools: the deck engine that compiles whole-page sources into a deck
-(`engine/`), the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
+Owns the PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx`
+folder builder, slide checks and manifest. The app owns source reading, history, editing, the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
 transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
 and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its reusable report and text geometry in `picture_reference.py`, its dashed boxes in
 `picture_dashes.py`, the width of its drawn lines in `picture_strokes.py`, one style for repeated shapes in
 `picture_alike.py`, text centred in its box in `picture_align.py`; the build compares a page's text sizes with the picture it redraws in
-`engine/picture_sizes.py`). The engine builds a
-dashed line as PowerPoint's nearest dash type where one is near (`engine/dashes.py`).
-`presentations.py` and `pptx_templates.py` in `tools/`, and `_pptx_*`, `_svg_*`, `_native_*`
+`engine/picture_sizes.py`).
+`presentations.py` and `pptx_templates.py` in `tools/`, and `_pptx_*` and `_svg_*`
 there, belong here too until they move. Does not own Word, Excel or PDF, or how the viewer draws
 a deck.
 
@@ -19,8 +18,7 @@ a deck.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._file_locks`,
-`coscribe.tools._native_formula`, `coscribe.tools._native_svg`, `coscribe.tools._office_com`,
-`coscribe.tools._ooxml_validate`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
+`coscribe_pptx` (compiler, checker, OOXML validation and converters), `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
 `coscribe.tools._pptx_text`, `coscribe.tools._presentation_record`, `coscribe.tools._svg_slide`, `coscribe.tools._thumbnail`,
 `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text),
 `coscribe.tools.pptx_templates`.
@@ -54,4 +52,4 @@ A generated and an edited deck opened in the real PowerPoint on Windows: fonts, 
 animation and transitions.
 
 ## Reviewed
-2026-12-14 (generated slide selection and history, #1403).
+2026-12-14 (generated slide selection and history, #1403, and standalone compiler, #1280).

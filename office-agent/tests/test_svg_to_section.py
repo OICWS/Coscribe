@@ -14,6 +14,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.section_format import SectionError, parse_section
 from lxml import etree
 from PIL import Image
 
@@ -25,7 +26,6 @@ from coscribe.tools.office.pptx.engine import (
     convert_slide,
 )
 from coscribe.tools.office.pptx.engine.build import built_pages
-from coscribe.tools.office.pptx.engine.section_format import SectionError, parse_section
 
 from .test_deck_engine import CARDS, COVER
 

@@ -87,6 +87,7 @@ owner = ["@OICWS"]
 card = "office-agent/src/coscribe/tools/AGENTS.md"
 protected_modules = [
     "coscribe.tools.files",
+    "coscribe.tools.document_files",
     "coscribe.tools.convert",
     "coscribe.tools.pdf_pages",
     "coscribe.tools.libreoffice",
@@ -108,13 +109,11 @@ protected_modules = [
     "coscribe.tools._edit_every_format",
     "coscribe.tools._file_locks",
     "coscribe.tools._files_written",
+    "coscribe.tools._move_doc",
     "coscribe.tools._native_docx_tracks",
-    "coscribe.tools._native_formula",
-    "coscribe.tools._native_svg",
     "coscribe.tools._office_bins",
     "coscribe.tools._office_com",
     "coscribe.tools._office_search",
-    "coscribe.tools._ooxml_validate",
     "coscribe.tools._output_truncation",
     "coscribe.tools._page_check",
     "coscribe.tools._pdfium",
@@ -382,7 +381,7 @@ guide = "office-agent/packages/coscribe-pdf/README.md"
 interface = "office-agent/packages/coscribe-pdf/src/coscribe_pdf/__init__.py"
 consumers = [
   "office-agent/src/coscribe/tools/office/pdf/toolkit.py",
-  "office-agent/src/coscribe/tools/office/pptx/engine/checker.py",
+  "office-agent/src/coscribe/tools/office/pptx/engine/source_text.py",
   "office-agent/packages/coscribe-mcp/src/coscribe_mcp/pdf.py",
 ]
 
@@ -391,6 +390,24 @@ cwd = "office-agent"
 run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-pdf --with pytest --with reportlab python -m pytest -q -c packages/coscribe-pdf/pyproject.toml"
 tests = ["packages/coscribe-pdf/tests/test_*.py"]
 requires = "uv. Also check the adapter and the wheels with .github/workflows/mcp-wheel.yml."
+
+[[component]]
+name = "coscribe-pptx"
+path = "office-agent/packages/coscribe-pptx"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-pptx/README.md"
+interface = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/__init__.py"
+consumers = [
+  "office-agent/src/coscribe/tools/office/pptx/engine/build.py",
+  "office-agent/src/coscribe/tools/office/docx/toolkit.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "python -m pytest -q"
+tests = ["tests/test_deck_engine*.py", "tests/test_deck_sections.py", "tests/test_ooxml_validate.py"]
+requires = "Check the standalone wheel on Linux and Windows with .github/workflows/mcp-wheel.yml."
 
 [[component]]
 name = "coscribe-mcp"

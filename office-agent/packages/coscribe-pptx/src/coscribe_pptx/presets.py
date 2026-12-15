@@ -19,9 +19,9 @@ from dataclasses import dataclass, replace
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from ...._native_svg.svg_to_pptx.drawingml import elements, paths
-from ...._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
-from ...._native_svg.svg_to_pptx.drawingml.utils import px_to_emu
+from ._native_svg.svg_to_pptx.drawingml import elements, paths
+from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
+from ._native_svg.svg_to_pptx.drawingml.utils import px_to_emu
 
 _TOLERANCE = 1.0
 

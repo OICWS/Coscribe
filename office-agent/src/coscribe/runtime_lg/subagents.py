@@ -18,7 +18,7 @@ import logging
 import posixpath
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -43,6 +43,7 @@ from ..tools import (
 from .agent import build_langgraph_agent
 from .agent import tool_name as _tool_name
 from .agent_stream import MODEL_STALL_SECONDS, RunRecord, no_record, stream_turn
+from .delegate_progress import DelegateProgress
 from .messages import (
     extract_text,
     render_transcript_lg,
@@ -146,35 +147,24 @@ class SubAgentHost:
     model_stall_seconds: float = MODEL_STALL_SECONDS
     # A record of how a run went, from what the run is (its kind, task and model).
     record_run: Callable[[dict[str, Any]], RunRecord] = no_record
+    # Shared by the Code and Agent tools and their parent, scoped to this session.
+    detached_writers: set[str] = field(default_factory=set)
 
+    def check_tools(self, selected: Sequence[Callable[..., Any] | BaseTool]) -> bool:
+        can_write = any(
+            get_tool_metadata(cast(Callable[..., Any], tool)).requires_approval for tool in selected
+        )
+        if can_write:
+            self.check_writer()
+        return can_write
 
-def _record_progress(task: SubAgentTask, update: Any, seen: set[str]) -> bool:
-    """Folds one stream_mode="updates" chunk into the run's counters. The
-    approval middleware re-emits the model's message in its own update, so
-    each message is counted once, by `seen`."""
-    if not isinstance(update, dict):
-        return False
-    changed = False
-    for node_update in update.values():
-        if not isinstance(node_update, dict):
-            continue
-        for message in node_update.get("messages", []) or []:
-            if not isinstance(message, AIMessage):
-                continue
-            key = message.id or "|".join(
-                [str(call.get("id")) for call in message.tool_calls] + [str(message.content)]
+    def check_writer(self) -> None:
+        if self.detached_writers:
+            task_id = next(iter(self.detached_writers))
+            raise ValueError(
+                f"Task {task_id} is still working in the background. "
+                "Answer the follow-up now and wait for its report before starting another writer."
             )
-            if key in seen:
-                continue
-            seen.add(key)
-            usage: dict[str, Any] = dict(message.usage_metadata or {})
-            task.tokens += int(usage.get("total_tokens", 0) or 0)
-            if message.tool_calls:
-                task.tool_uses += len(message.tool_calls)
-                last = message.tool_calls[-1]
-                task.last_tool = {"tool_name": last["name"], "arguments": last["args"]}
-            changed = True
-    return changed
 
 
 async def wrap_up(chat_model: Any, instructions: str, messages: list[Any]) -> str:
@@ -203,10 +193,10 @@ async def _drive(
         await host.changed(task)
 
     turn_input: Any = {"messages": [{"role": "user", "content": task.prompt}]}
-    seen: set[str] = set()
+    progress = DelegateProgress(task, redactor(host.state_dir))
 
     async def on_update(update: Any) -> None:
-        if _record_progress(task, update, seen):
+        if progress.update(update):
             await save()
 
     running_tools: set[str] = set()
@@ -268,7 +258,7 @@ async def _drive(
         except Exception:  # noqa: BLE001 -- the cap's own message is still a report
             logger.warning("sub-agent %s couldn't write its report", task.task_id, exc_info=True)
             reply = f"(it used all {host.max_turns} of its steps before finishing)"
-    task.result = reply or "(the sub-agent gave no reply)"
+    task.result = progress.report(reply or "(the sub-agent gave no reply)")
     task.status = "succeeded"
     task.finished_at = datetime.now(UTC).isoformat()
     await save()
@@ -302,6 +292,8 @@ async def wait_for_delegate(
     store: SubAgentTaskStore,
     task: SubAgentTask,
     runner: asyncio.Task[None],
+    *,
+    can_write: bool = True,
 ) -> dict[str, Any] | None:
     """A steer releases the parent. Stop still belongs to the session."""
     try:
@@ -313,6 +305,9 @@ async def wait_for_delegate(
             if runner.done() or runner.cancelling() or task.finished_at:
                 await asyncio.shield(runner)
                 return None
+            if can_write:
+                host.detached_writers.add(task.task_id)
+                runner.add_done_callback(lambda _: host.detached_writers.discard(task.task_id))
             task.background = True
             store.save(task)
             await host.changed(task)
@@ -439,6 +434,7 @@ def build_delegation_tools(
         role = subagent_role(kind, instructions)
         selected = requested or role.tools(tools_by_name.values())
         _check_write_tool(required_write_tool, kind, selected)
+        can_write = host.check_tools(selected)
         model_string, chat_model = host.resolve_model(model.strip())
         system_prompt = role.instructions
         if host.max_turns is not None:
@@ -489,7 +485,7 @@ def build_delegation_tools(
         if run_in_background:
             await host.changed(task)
             return {"task_id": task.task_id, "status": task.status, "description": task.description}
-        detached = await wait_for_delegate(host, store, task, runner)
+        detached = await wait_for_delegate(host, store, task, runner, can_write=can_write)
         return detached or subagent_outcome(task)
 
     models_note = ", ".join(host.configured_models()) or "only this conversation's"

@@ -2,7 +2,11 @@
 
 [Decision 0077](decisions/0077-office-job-recovery.md) sets the target. Today only the
 [single approved PDF insertion](decisions/0074-recovering-an-approved-pdf-insertion.md)
-has the specific file recovery path below. The general job owner, new records and
+uses a durable answer and the single-file receipt. The scheduler stores the live question
+and its checkpoint with the action. It records the answer in the same write that reopens
+the run. Retry can repeat the continuation only at that checkpoint. A new question expires
+the old answer. The client echoes `pdf_approval.pause_id` on the answer request. A refreshed
+question requires that ID. An older pause without a binding needs a new run. The general job owner, new records and
 delegated MCP operations described here are design work. See the [failure cases,
 controls and rollout gates](office-runtime-validation.md) for what has been tested.
 
@@ -231,6 +235,10 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    references, tool outcomes and run status. Implement the existing checkpoint reader behind
    them. Compare old and new results on the same snapshots without invoking a tool. Retain
    the old read path until equivalent, including deletion and access changes.
+   The first [scheduled run query](log/2026-12-15-run-state-query.md), `RunState`, reads
+   the executor's checkpoint after a successful turn. Run controls read the owner's
+   recorded status and pending question because the checkpoint can lag an accepted answer
+   (decision 0077).
 3. **Move decisions next.** Extend the [agent runner boundary](../office-agent/src/coscribe/workflows/agent_step.py).
    Pass a versioned plan, step input, limits and attempt reference. Return proposals, pause
    requests, usage and typed outputs. Only the host accepts an answer or an effect. Keep

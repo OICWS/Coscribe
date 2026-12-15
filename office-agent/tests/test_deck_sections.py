@@ -10,12 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.text_layout import Font, Paragraph, Run, line_count
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Emu
 
 from coscribe.tools.office.pptx.engine import check_sections, compile_sections
-from coscribe.tools.office.pptx.engine.text_layout import Font, Paragraph, Run, line_count
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _PX = 6350  # EMU per px on the 1920-wide canvas

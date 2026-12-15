@@ -17,20 +17,20 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx.compiler import SVG_NS
+from coscribe_pptx.icons import expand_icons
+from coscribe_pptx.section_format import SectionError, TemplateEdit, parse_section
+from coscribe_pptx.text_box import EMU_PER_PX
 from PIL import Image
 from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
 from .build import build_deck, page_files
-from .compiler import SVG_NS
 from .history import read_log, record_state
-from .icons import expand_icons
 from .panel_revision import revision
-from .section_format import SectionError, TemplateEdit, parse_section
 from .section_view import Part, section_drawing
 from .svg_to_section import convert_page
-from .text_box import EMU_PER_PX
 from .view import (
     NotBuiltFromPages,
     _draw_natives,

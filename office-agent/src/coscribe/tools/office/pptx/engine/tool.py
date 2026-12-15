@@ -11,6 +11,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.template import describe
+
 from .....runtime import tool_metadata
 from ...._file_locks import file_lock
 from ...._revisions import mark_office_tools
@@ -18,7 +20,6 @@ from ...._workspace import WorkspaceScope
 from ....design_systems import DesignSystemStore
 from .build import DeckChangedError, build_deck, page_files
 from .design_system import seed_design_system
-from .template import describe
 
 # A reviewer round sends every slide image to a vision model: on a deck the build has checked, it
 # cost about as much time as all the rest of the checking together.

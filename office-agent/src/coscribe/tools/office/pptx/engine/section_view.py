@@ -14,13 +14,15 @@ from dataclasses import dataclass
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from ...._native_svg.svg_to_pptx.drawingml.text_baseline import drawingml_text_baseline_offset
-from ...._native_svg.svg_to_pptx.drawingml.utils import parse_font_family
-from .compiler import SVG_NS, PageReport
-from .section_format import CANVAS, SectionError, parse_section
-from .sections import _plan
-from .text_box import TextBox
-from .text_layout import NORMAL_LINE_HEIGHT, Paragraph, Run, lines, text_height
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.text_baseline import (
+    drawingml_text_baseline_offset,
+)
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import parse_font_family
+from coscribe_pptx.compiler import SVG_NS, PageReport
+from coscribe_pptx.section_format import CANVAS, SectionError, parse_section
+from coscribe_pptx.sections import _plan
+from coscribe_pptx.text_box import TextBox
+from coscribe_pptx.text_layout import NORMAL_LINE_HEIGHT, Paragraph, Run, lines, text_height
 
 _S = f"{{{SVG_NS}}}"
 # Where the baseline sits in a line after the first, as a share of the font size below the line's

@@ -27,10 +27,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal, overload
 
 Decision = Literal["approve", "reject"]
 AutoApproveReason = Literal[
@@ -49,6 +50,7 @@ AutoApproveReason = Literal[
 ]
 Reason = Literal[
     "hook_veto",
+    "delegate_active",
     "plan_mode",
     # The tool's switch is off in Settings › Capabilities.
     "capability_off",
@@ -171,6 +173,28 @@ _DECIDED_WITHOUT_A_PERSON = frozenset(
 )
 
 
+def _from_end(handle: BinaryIO, before: int | None) -> Iterator[tuple[int, bytes]]:
+    """Yield byte offsets and whole lines. A UTF-8 character can cross a block boundary."""
+    end = handle.seek(0, 2)
+    if before is not None:
+        end = min(end, before)
+    fragments: list[bytes] = []
+    while end > 0:
+        start = max(0, end - 65536)
+        handle.seek(start)
+        block = handle.read(end - start)
+        right = len(block)
+        while (cut := block.rfind(b"\n", 0, right)) >= 0:
+            fragments.append(block[cut + 1 : right])
+            yield start + cut + 1, b"".join(reversed(fragments))
+            fragments.clear()
+            right = cut
+        fragments.append(block[:right])
+        end = start
+    if fragments:
+        yield 0, b"".join(reversed(fragments))
+
+
 class AuditLog:
     """One append-only JSONL file, global across every thread (not
     per-thread) under state_dir -- mirrors this codebase's other global
@@ -188,23 +212,39 @@ class AuditLog:
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(asdict(entry), ensure_ascii=False) + "\n")
 
-    def read_all(self) -> list[AuditEntry]:
-        """Every entry, oldest first. A line that fails to parse (a hand-edited or
-        truncated file) is skipped rather than raising: reading history shouldn't break
-        because of one bad line."""
+    @overload
+    def read_all(self) -> list[AuditEntry]: ...
+
+    @overload
+    def read_all(
+        self, *, limit: int, before: int | None = None, thread_id: str | None = None
+    ) -> tuple[list[AuditEntry], int | None]: ...
+
+    def read_all(
+        self, *, limit: int | None = None, before: int | None = None, thread_id: str | None = None
+    ) -> list[AuditEntry] | tuple[list[AuditEntry], int | None]:
+        """All entries oldest first, or one page newest first with a byte cursor.
+        Appending a decision cannot shift the next page. Skip truncated or invalid lines."""
         if not self.path.is_file():
-            return []
-        entries = []
-        with self.path.open(encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
+            return [] if limit is None else ([], None)
+        entries: list[AuditEntry] = []
+        cursor = None
+        with self.path.open("rb") as handle:
+            lines = enumerate(handle) if limit is None else _from_end(handle, before)
+            for offset, line in lines:
                 if not line:
                     continue
                 try:
-                    entries.append(AuditEntry(**json.loads(line)))
-                except (json.JSONDecodeError, TypeError):
+                    entry = AuditEntry(**json.loads(line))
+                except (ValueError, TypeError):
                     continue
-        return entries
+                if thread_id is not None and thread_id != entry.thread_id:
+                    continue
+                if len(entries) == limit:
+                    return entries, cursor
+                entries.append(entry)
+                cursor = offset
+        return entries if limit is None else (entries, None)
 
     def for_thread(self, thread_id: str) -> list[AuditEntry]:
         """The entries of one conversation, oldest first; a line naming another thread is

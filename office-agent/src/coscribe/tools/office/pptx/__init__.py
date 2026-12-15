@@ -9,12 +9,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.section_format import SectionError
+
 from ..._presentation_record import copy_deck, deck_files, move_deck
 from .check import deck_findings
 from .engine.build import DeckChangedError
 from .engine.design_system import design_system
 from .engine.instructions import NEW_DECK_INSTRUCTIONS
-from .engine.section_format import SectionError
 from .engine.tool import build_engine_tools
 from .engine.view import NotBuiltFromPages, read_deck, slide_svg
 from .engine.view_arrange import delete_slide, duplicate_slide, insert_slide, move_slide

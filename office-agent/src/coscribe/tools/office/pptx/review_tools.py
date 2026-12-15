@@ -5,18 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
-from .qa import (
-    preview_deck,
-)
-from .reading import render_slide
-from .theme import (
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.theme import (
     THEME_SCHEME_SLOTS,
     parse_theme_color_slots,
     read_scheme_color,
     set_scheme_color,
 )
+
+from ..._file_locks import locked_by_path
+from .qa import (
+    preview_deck,
+)
+from .reading import render_slide
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:

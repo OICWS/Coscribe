@@ -68,9 +68,10 @@ tools, and repeat work on a schedule. It needs only a model API key.
 - **Package layers**, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
   `workflows | code_runtime`, `tools`, `runtime | config`. A package
   imports only from below; the rule is checked in CI (`lint-imports`).
-- **Office engines below the app**: an engine Coscribe also ships on its own lives in
-  `office-agent/packages/` (today `coscribe-pdf`), imports nothing of the app, and is used by
-  both the app and `coscribe-mcp`, the adapter that offers it to other agents
+- **Office engines** in `office-agent/packages/` import neither the app nor a transport.
+  The app and `coscribe-mcp` share `coscribe-pdf`. The app and the standalone
+  `coscribe-pptx` command share page discovery, compilation, slide checks and the build
+  manifest. The app reads source documents, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
 
 ## Key decisions

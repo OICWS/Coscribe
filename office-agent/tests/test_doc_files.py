@@ -208,3 +208,33 @@ def test_what_the_person_changed_is_told_once_and_an_undone_edit_is_not_told(
         [{"op": "delete", "index": 1, "expected": "Temporary."}],
     )
     assert doc_edits_since_told(path, state) is None
+
+
+def test_block_save_retries_a_transient_windows_lock_on_the_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    from types import SimpleNamespace
+
+    from coscribe.tools import _file_locks
+
+    path = _doc(tmp_path)
+    replace = os.replace
+    attempts = 0
+
+    def locked_once(src: Path, dst: Path) -> None:
+        nonlocal attempts
+        if dst == path:
+            attempts += 1
+            if attempts == 1:
+                raise PermissionError("scanner has the document open")
+        replace(src, dst)
+
+    monkeypatch.setattr(_file_locks, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(os, "replace", locked_once)
+    edit = {"op": "replace", "index": 0, "expected": "# Plan", "text": "# Final"}
+    saved = save_doc_edits(path, read_doc_file(path)["version"], [edit])
+
+    assert attempts == 2
+    assert saved == read_doc_file(path)
+    assert saved["blocks"][0]["text"] == "# Final"

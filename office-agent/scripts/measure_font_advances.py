@@ -25,7 +25,8 @@ from typing import Any
 from PIL import ImageFont
 
 _DRAWINGML = (
-    Path(__file__).resolve().parents[1] / "src/coscribe/tools/_native_svg/svg_to_pptx/drawingml"
+    Path(__file__).resolve().parents[1]
+    / "packages/coscribe-pptx/src/coscribe_pptx/_native_svg/svg_to_pptx/drawingml"
 )
 SIZE = 1000
 TOLERANCE = 0.001

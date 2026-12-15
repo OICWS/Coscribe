@@ -12,11 +12,12 @@ import re
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.section_format import parse_section
+
 from ...._file_locks import file_lock
 from .build import build_deck, page_files
 from .history import record_state
 from .panel_revision import revision
-from .section_format import parse_section
 from .view import NotBuiltFromPages, pages_folder
 from .view_comments import move_comments
 

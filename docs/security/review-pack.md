@@ -31,7 +31,11 @@ runs, is refused or waits for a person. The precedence is one table, `ROWS` in
 4. Plan mode refuses every gated call; standing approvals and Accept Edits do not lift it.
    Before it, a file-writing tool whose switch is off in Settings › Capabilities ("Create and edit
    files", "Artifacts") is refused without asking anyone, logged as `capability_off`
-   (`conversation/capability_guard.py`; its own test beside the table).
+   (`conversation/capability_guard.py`, tested beside the table).
+   While a write-capable foreground delegate continues after a follow-up, that guard
+   also refuses competing parent file changes and commands before any standing approval
+   (`delegate_active`, `tests/test_foreground_delegate_detach.py`). The original task
+   still goes through its own approval checks.
 5. An exec policy rule `forbidden` refuses a script before plan mode is read; `allow` approves a
    script (not in plan mode) and works unattended; `prompt` and rules for other tools change nothing.
    After it, the `permissions` of the workspace's accepted `.coscribe/settings.json` (decision
