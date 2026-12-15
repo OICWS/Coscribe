@@ -1,3 +1,5 @@
+import { mkdirSync, rmdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { defaultWorkspaceName, editEnvironment, environmentNamed, freshThreadPath, newEnvironment, waitForConnected } from "./helpers";
 
@@ -118,7 +120,7 @@ test("a workspace's Sites limit its conversations to the sites listed", async ({
     await expect(dialog.getByRole("cell", { name: "example.com", exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "example.com in the browser" }).click();
     await page.getByRole("menuitemradio", { name: "Use without asking" }).click();
-    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByRole("button", { name: "Update workspace" }).click();
     await expect(dialog).toHaveCount(0);
     expect((await environmentNamed(request, name))?.network).toEqual({
       mode: "limited",
@@ -136,12 +138,54 @@ test("a workspace's Sites limit its conversations to the sites listed", async ({
     await dialog.getByRole("button", { name: "Remove docs.python.org" }).click();
     await dialog.getByRole("button", { name: "None", exact: true }).click();
     await expect(dialog.getByLabel("Add a site")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByRole("button", { name: "Update workspace" }).click();
     await expect(dialog).toHaveCount(0);
     expect((await environmentNamed(request, name))?.network).toEqual({ mode: "none", domains: [] });
   } finally {
     const env = await environmentNamed(request, name);
     if (env) await request.delete(`/api/environments/${env.id}`);
     await request.delete(`/api/threads/${threadId}`);
+  }
+});
+
+test("updating the workspace and applying to this chat are separate, retryable actions", async ({ page, request }) => {
+  const root = process.env.COSCRIBE_E2E_WORKSPACE;
+  test.skip(!root, "needs a local test workspace");
+  const path = freshThreadPath("env-apply");
+  const name = "Review " + Math.random().toString(36).slice(2, 8);
+  const target = join(root!, name);
+  await page.goto(path);
+  await waitForConnected(page);
+  await newEnvironment(page, name);
+  const env = await environmentNamed(request, name);
+  const url = "/api/environments/" + env!.id;
+  try {
+    await editEnvironment(page, name);
+    const dialog = page.getByRole("dialog", { name: "Edit workspace" });
+    await dialog.getByLabel("Workspace name").fill(name + " team");
+    const put = page.waitForRequest(r => r.method() === "PUT" && r.url().endsWith(url));
+    await dialog.getByRole("button", { name: "Update workspace" }).click();
+    expect((await put).postDataJSON()).not.toHaveProperty("folders");
+    await expect(dialog).toHaveCount(0);
+
+    mkdirSync(target);
+    expect((await request.put(url, { data: { folders: [target] } })).ok()).toBe(true);
+    await page.getByRole("button", { name: "Update available" }).click();
+    const preview = page.getByRole("region", { name: "Workspace update" });
+    await expect(preview.getByText(root!, { exact: true })).toBeVisible();
+    await expect(preview.getByText(target, { exact: true })).toBeVisible();
+    const apply = preview.getByRole("button", { name: "Apply to current chat" });
+    rmdirSync(target);
+    await apply.click();
+    await expect(page.getByText(/isn't an existing folder/).first()).toBeVisible();
+    await expect(preview.getByText(/Saved, not applied/)).toBeVisible();
+    await expect(preview.getByText(root!, { exact: true })).toBeVisible();
+    mkdirSync(target);
+    await apply.click();
+    await expect(preview).toHaveCount(0);
+    await expect(page.getByText("Working folder changed to " + target)).toBeVisible();
+  } finally {
+    await request.delete(url);
+    await request.delete("/api/threads/" + path.split("=")[1]);
   }
 });

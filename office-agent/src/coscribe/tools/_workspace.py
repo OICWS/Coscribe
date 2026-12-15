@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
@@ -79,7 +81,32 @@ def _without_office_lock_file(resolved: Path, delete: bool) -> Path:
     return resolved
 
 
+_TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path]] | None] = ContextVar(
+    "turn_folders", default=None
+)
+
+
+def _still_allowed(folder: Path) -> bool:
+    tracked = _TURN_FOLDERS.get()
+    return (
+        not tracked
+        or folder not in tracked[0]
+        or any(_scope_folder(path) == folder for path in tracked[1])
+    )
+
+
 class WorkspaceScope:
+    @staticmethod
+    @contextmanager
+    def track_extra_folders(folders: list[Path]) -> Iterator[None]:
+        """Already-built tools can lose grants during a turn. A later switch replaces
+        the list, so it cannot redirect a task which is still running in this context."""
+        token = _TURN_FOLDERS.set(({_scope_folder(f) for f in folders}, folders))
+        try:
+            yield
+        finally:
+            _TURN_FOLDERS.reset(token)
+
     def __init__(
         self,
         root: str | Path,
@@ -142,8 +169,10 @@ class WorkspaceScope:
             return _without_office_lock_file(resolved, delete)
         allowed = self._extra_writable if write else self._extra_readable
         for extra_root in allowed:
-            if self._under(resolved, extra_root):
-                if delete and not any(self._under(resolved, p) for p in self._extra_deletable):
+            if self._under(resolved, extra_root) and _still_allowed(extra_root):
+                if delete and not any(
+                    self._under(resolved, p) and _still_allowed(p) for p in self._extra_deletable
+                ):
                     raise PermissionError(
                         f"{path} is in a folder that allows reading and writing but no deleting, "
                         "moving or renaming. The user can allow those by adding the folder in "

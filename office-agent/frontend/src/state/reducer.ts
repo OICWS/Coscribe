@@ -1,3 +1,4 @@
+import { receiveState } from "./receiveState";
 import { type LiveDocs, updateDocDraft } from "../lib/docDrafts";
 import { testProgress } from "./workflowTest";
 import type { DraftTestProgress } from "../types/workflow";
@@ -133,6 +134,7 @@ export interface ChatState {
   folders: string[];
   /** See wire.ts's StateEvent.environment. */
   environment: string;
+  workspaceUpdate?: StateEvent["workspace_update"];
   items: LogItem[];
   /** The workflow test running in this turn, if any. */
   workflowTest: DraftTestProgress | null;
@@ -516,26 +518,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
 
     case "state":
-      return {
-        ...state,
-        turnInFlight: action.turn_in_flight ?? state.turnInFlight, turnStartedAt: action.turn_started_at ?? null,
-        planMode: action.plan_mode,
-        acceptEdits: action.accept_edits,
-        autoMode: action.auto_mode ?? false,
-        bypassMode: action.bypass_mode ?? false,
-        bypassAllowed: action.allow_bypass_mode ?? false,
-        model: action.model,
-        effort: action.effort,
-        effortRunsAs: action.effort_runs_as,
-        effortLevels: action.effort_levels ?? null,
-        contextWindow: action.context_window,
-        enabledSkills: action.enabled_skills,
-        connectorTools: new Set(action.connector_tools ?? []),
-        workspaceRoot: action.workspace_root,
-        workspaceExplicit: action.workspace_explicit,
-        folders: action.folders,
-        environment: action.environment,
-      };
+      return receiveState(state, action, genId);
 
     case "history": {
       return {

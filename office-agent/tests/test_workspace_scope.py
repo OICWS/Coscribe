@@ -120,3 +120,16 @@ def test_an_outside_name_requests_only_the_needed_access(
     assert f"cannot be {verb}" in caught.value.message
     assert "RequestFolderAccess" in str(caught.value)
     assert f'"access": "{access}"' in str(caught.value)
+
+
+def test_running_tools_lose_removed_extra_folder_without_changing_root(tmp_path: Path):
+    extra = tmp_path / "extra"
+    folders = [extra]
+    scope = WorkspaceScope(tmp_path / "first", extra_writable=folders)
+    path = str(extra / "file.txt")
+    with WorkspaceScope.track_extra_folders(folders):
+        assert scope.resolve(path, write=True) == Path(path).resolve()
+        folders.clear()
+        with pytest.raises((PermissionError, NeedsPermission)):
+            scope.resolve(path, write=True)
+        assert scope.resolve("file.txt", write=True) == scope.root / "file.txt"

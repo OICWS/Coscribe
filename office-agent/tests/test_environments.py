@@ -302,3 +302,48 @@ def test_using_a_folder_from_default_gives_the_conversation_its_own_workspace(
         environments.for_thread("t2")["folders"] == environments.get(DEFAULT_ENVIRONMENT)["folders"]
     )
     assert str(tmp_path / "shared") not in environments.for_thread("t2")["folders"]
+
+
+def test_revoking_then_expanding_does_not_restore_access_until_apply(tmp_path: Path):
+    first, second, extra = tmp_path / "first", tmp_path / "second", tmp_path / "extra"
+    for folder in (first, second, extra):
+        folder.mkdir()
+    envs = Environments(tmp_path)
+    chats = {"a", "b"}
+    initial = {"folders": [str(first), str(extra)], "secrets": ["KEY"], "unisolated": True}
+    env = envs.create({"name": "Shared", **initial}, {"KEY"})["id"]
+    for chat in chats:
+        envs.assign(chat, env)
+    envs.update(
+        env,
+        {
+            "folders": [str(second)],
+            "scripts": False,
+            "commands": False,
+            "unisolated": False,
+            "secrets": [],
+            "network": {"mode": "none"},
+        },
+        set(),
+        chats=chats,
+    )
+    envs.update(
+        env,
+        {
+            **initial,
+            "folders": [str(second), str(extra)],
+            "scripts": True,
+            "commands": True,
+            "network": {"mode": "full"},
+        },
+        {"KEY"},
+        chats=chats,
+    )
+    for chat in chats:
+        old = Environments(tmp_path).for_thread(chat)
+        assert old["folders"] == [str(first)]
+        assert not old["scripts"] and not old["commands"] and not old["unisolated"]
+        assert not old["secrets"] and old["network"]["mode"] == "none"
+    envs.assign("a", env)
+    assert envs.for_thread("a")["scripts"]
+    assert not envs.for_thread("b")["scripts"]

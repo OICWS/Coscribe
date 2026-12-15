@@ -740,8 +740,13 @@ class ChatSessionLG(PermissionModes):
     async def add_folder(self, path: str, websocket: EventSink) -> bool:
         return await self._reconfigurer.add_folder(path, websocket)
 
-    async def set_environment(self, env_id: str, websocket: EventSink) -> bool:
-        return await self._reconfigurer.set_environment(env_id, websocket)
+    async def set_environment(
+        self, env_id: str, websocket: EventSink, revision: str | None = None
+    ) -> bool:
+        return await self._reconfigurer.set_environment(env_id, websocket, revision)
+
+    async def workspace_saved(self, websocket: EventSink) -> None:
+        await self._reconfigurer.workspace_saved(websocket)
 
     @property
     def environment(self) -> str:
@@ -774,6 +779,9 @@ class ChatSessionLG(PermissionModes):
             "workspace_explicit": self._workspace_explicit,
             "folders": [str(folder) for folder in self.folders],
             "environment": self.environment,
+            "workspace_update": Environments(self.settings.state_dir).workspace_update(
+                self.thread_id, self.settings.workspace_root
+            ),
             "connector_tools": sorted(
                 tool_name(t)
                 for t in self._extra_tools

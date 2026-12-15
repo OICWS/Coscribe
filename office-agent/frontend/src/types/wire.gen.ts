@@ -47,6 +47,7 @@ export interface StateEvent {
   folders: string[];
   /** The id of the environment this conversation uses ("default" for Default). */
   environment: string;
+  workspace_update?: Record<string, string> | null;
   /** The connected connectors' tool names. */
   connector_tools: string[];
   /**
@@ -731,6 +732,7 @@ export interface SwitchModelOut {
 export interface SetEnvironmentOut {
   type: "set_environment";
   environment: string;
+  revision?: string;
 }
 
 /**

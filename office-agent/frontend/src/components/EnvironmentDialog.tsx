@@ -253,7 +253,7 @@ function EditorFooter({
         Cancel
       </button>
       <button type="button" className={primaryButtonClass} disabled={saving} onClick={onSave}>
-        {saving ? "Saving…" : creating ? "Create" : "Save changes"}
+        {saving ? "Saving…" : creating ? "Create" : "Update workspace"}
       </button>
     </div>
   );
@@ -294,6 +294,14 @@ function EditorPage({
   );
 }
 
+async function saveWorkspace(environment: Environment | null, fields: EnvironmentFields) {
+  if (!environment) return createEnvironment(fields);
+  const changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+    JSON.stringify(environment[key as keyof EnvironmentFields]) !== JSON.stringify(value)));
+  const result = await updateEnvironment(environment.id, changed);
+  return "warning" in result && result.warning ? { error: result.warning } : result;
+}
+
 function EnvironmentEditor({
   environment,
   secrets,
@@ -326,7 +334,7 @@ function EnvironmentEditor({
     setSaving(true);
     setError(null);
     const fields = draft.fields(variables);
-    const result = environment ? await updateEnvironment(environment.id, fields) : await createEnvironment(fields);
+    const result = await saveWorkspace(environment, fields);
     setSaving(false);
     if ("error" in result) {
       setError(result.error);
@@ -369,6 +377,7 @@ function EnvironmentEditor({
             </p>
           )}
         </div>
+        {environment && <p className="px-6 pb-3 text-xs text-[var(--muted)]">New chats use your changes. Apply updates separately in existing chats. Removed permissions take effect immediately.</p>}
         <EditorFooter
           deletable={deletable}
           saving={saving}

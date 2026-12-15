@@ -704,7 +704,7 @@ function App() {
     socketRef.current?.send({ type: "load_older_messages" });
   };
 
-  const onSetEnvironment = (environment: string) => socketRef.current?.send({ type: "set_environment", environment });
+  const onSetEnvironment = (environment: string, revision?: string) => socketRef.current?.send({ type: "set_environment", environment, revision });
   const onBrowserPanelCapture = (capture: BrowserCapture) => setPendingBrowserCapture(capture);
   const onPptxShapePicked = (capture: PptxShapeCapture) => setPendingPptxCapture(capture);
 
@@ -800,7 +800,7 @@ function App() {
         )
       }
       environmentPicker={
-        <EnvironmentPicker current={state.environment} disabled={state.turnInFlight} onPick={onSetEnvironment} />
+        <EnvironmentPicker current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />
       }
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}
