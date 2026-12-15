@@ -192,6 +192,8 @@ class ThreadFiles:
                 allowed = self.run_review_folders(thread_id, root, extra)
                 if RunState.review(run, granted=[root, *extra] == allowed) is None:
                     return None
+            grants = Environments(self._settings.state_dir).thread_folders(thread_id)
+            extra.extend(Path(folder) for folder in grants)
             return WorkspaceScope(root, extra_readable=extra, create_root=False)
         except (OSError, RuntimeError, ValueError):
             return None

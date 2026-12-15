@@ -406,3 +406,24 @@ def test_query_scope_never_recreates_an_unavailable_workspace(tmp_path: Path) ->
     other.mkdir()
     in_environment(settings.state_dir, "t2", folders=[str(other)])
     assert files.query_scope("t2").root == other
+
+
+def test_query_scope_honours_only_current_conversation_grants(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir(exist_ok=True, parents=True)
+    files = ThreadFiles(settings)
+    environments = Environments(settings.state_dir)
+    project = tmp_path / "project"
+    project.mkdir()
+    report = project / "report.txt"
+    report.write_text("answer")
+    environments.allow_for_thread("one", str(project), "read")
+    scope = files.query_scope("one")
+    assert scope is not None and scope.resolve(str(report)) == report
+    for thread in ("two", "one"):
+        if thread == "one":
+            environments.forget_thread("one")
+        scope = files.query_scope(thread)
+        assert scope is not None
+        with pytest.raises(PermissionError):
+            scope.resolve(str(report))
