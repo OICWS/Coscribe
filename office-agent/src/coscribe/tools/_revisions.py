@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 Revisions = dict[str, dict[Path, bytes]]
 _SCOPE_ATTR = "_office_revision_scope"
 OFFICE_SUFFIXES = {".pptx", ".xlsx"}
+_SCRIPT_OUTPUTS = OFFICE_SUFFIXES | {".docx"}
 
 
 def observations(by_agent: Revisions) -> dict[Path, bytes]:
@@ -102,7 +103,7 @@ class ScriptOutputs:
         self.watched = {
             _label(hashlib.sha256(os.path.normcase(str(p)).encode()).digest()): (p, digest)
             for p, digest in self.revisions.copy().items()
-            if p.suffix.lower() in OFFICE_SUFFIXES
+            if p.suffix.lower() in _SCRIPT_OUTPUTS
         }
 
     def confirm(self, scratch: Path, root: Path, writable: Sequence[Path]) -> None:

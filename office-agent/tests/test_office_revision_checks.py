@@ -334,3 +334,71 @@ def test_external_cell_is_preserved_until_a_fresh_read(tmp_path: Path) -> None:
     tools["WriteCells"](path.name, [{"sheet": "Sheet", "at": "B1", "rows": [[2]]}])
     saved = load_workbook(path)
     assert (saved.active["A1"].value, saved.active["B1"].value) == ("Outside change", 2)
+
+
+@pytest.mark.parametrize("runner", _LANGUAGES)
+@pytest.mark.parametrize("when", ["before", "during", "after", "own"])
+def test_word_review_accepts_only_the_script_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str, when: str
+) -> None:
+    from docx import Document
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "a")
+    guard = _edit_guard(lambda name: root / name, list(tools.values()))
+    path = root / "report.docx"
+    doc = Document()
+    doc.add_paragraph("Original")
+    doc.save(path)
+    doc.add_paragraph("Script")
+    doc.save(root / "updated.docx")
+
+    def call(name: str, **args: Any) -> ToolMessage:
+        request = SimpleNamespace(tool_call={"id": "c", "name": name, "args": args})
+
+        def handle(_: Any) -> ToolMessage:
+            result = tools[name](**args)
+            if name == runner:
+                assert result["exit_code"] == 0, result
+            return ToolMessage(content="ok", tool_call_id="c")
+
+        return guard.wrap_tool_call(request, handle)
+
+    call("Read", path=path.name)
+
+    def peer_save() -> None:
+        peer = Document(path)
+        peer.add_paragraph("Peer")
+        peer.save(path)
+
+    module = scripts if runner == "RunPython" else node_scripts
+    scan = module.with_files_written
+
+    def during(*args: Any) -> Any:
+        if when == "during":
+            peer_save()
+        return scan(*args)
+
+    monkeypatch.setattr(module, "with_files_written", during)
+    if when == "before":
+        peer_save()
+    code = "print(7)" if runner == "RunPython" else "console.log(7)"
+    if when == "own":
+        code = (
+            "from docx import Document\nDocument('updated.docx').save('report.docx')"
+            if runner == "RunPython"
+            else "require('fs').copyFileSync('updated.docx', 'report.docx')"
+        )
+    call(runner, script=code, description="Check report")
+    if when == "after":
+        peer_save()
+    before = path.read_bytes()
+    change = [{"op": "comment", "on": "Original", "text": "Reviewed"}]
+    result = call("EditDocumentReview", path=path.name, operations=change)
+    if when != "own":
+        assert result.status == "error"
+        assert path.read_bytes() == before
+        call("Read", path=path.name)
+        result = call("EditDocumentReview", path=path.name, operations=change)
+    assert result.status == "success"
+    assert Document(path).paragraphs[-1].text == ("Script" if when == "own" else "Peer")
