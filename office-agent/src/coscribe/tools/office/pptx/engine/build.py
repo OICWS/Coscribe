@@ -252,6 +252,21 @@ def _panel_template(record: Any, folder: Path, root: Path | None, candidate: Pat
     return copy
 
 
+def _build_template(
+    folder: Path,
+    candidate: Path,
+    template: Path | None,
+    panel_assets: Path | None,
+    root: Path | None,
+    previous: dict[str, Any],
+) -> tuple[Path | None, Any]:
+    if panel_assets is not None and (record := previous.get("template")):
+        return _panel_template(record, panel_assets, root, candidate), record
+    if template is not None:
+        return _template_copy(template, folder, candidate)
+    return None, None
+
+
 def _build_and_publish(
     pages_dir: Path,
     out: Path,
@@ -269,12 +284,9 @@ def _build_and_publish(
     if expected is not None:
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
     previous = read_manifest(manifest_path)
-    template_record = previous.get("template") if panel_assets is not None else None
-    if template_record:
-        assert panel_assets is not None
-        template = _panel_template(template_record, panel_assets, resource_root, candidate)
-    elif template is not None:
-        template, template_record = _template_copy(template, pages_dir, candidate)
+    template, template_record = _build_template(
+        pages_dir, candidate, template, panel_assets, resource_root, previous
+    )
     files, sections = _sources(pages_dir, template)
     if expected is not None and not replace_changes:
         try:
