@@ -113,3 +113,12 @@ def test_install_package_times_out_gracefully(real_state_dir: Path) -> None:
 
     assert result["success"] is False
     assert "timed out" in str(result["error"])
+
+
+def test_node_modules_are_anchored_before_the_workspace_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    modules = tmp_path / "state/node-env/node_modules"
+    (modules / "pptxgenjs").mkdir(parents=True)
+    assert ensure_node_env(Path("state")) / "node_modules" == modules

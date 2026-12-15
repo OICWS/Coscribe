@@ -90,7 +90,8 @@ def _ensure_node_env(state_dir: Path) -> Path:
     failure otherwise -- same "don't swallow a seeding failure" philosophy
     script_env.py's ensure_script_env documents, for the same reason:
     RunNode's own docstring promises pptxgenjs is there."""
-    node_env_dir = state_dir / "node-env"
+    # NODE_PATH is interpreted from the script workspace, not the CLI launch folder.
+    node_env_dir = state_dir.absolute() / "node-env"
     if (node_env_dir / "node_modules" / "pptxgenjs").is_dir():
         return node_env_dir
     _require_node_and_npm()
