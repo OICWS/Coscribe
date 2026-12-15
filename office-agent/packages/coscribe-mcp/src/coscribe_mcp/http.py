@@ -10,6 +10,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 def authenticated_app(server: FastMCP, token: str) -> ASGIApp:
+    if not token or not token.isascii() or not token.isprintable() or any(map(str.isspace, token)):
+        raise ValueError(
+            "HTTP requires COSCRIBE_MCP_TOKEN to contain a nonempty ASCII bearer token"
+        )
     app = server.streamable_http_app()
     expected = token.encode("ascii")
 

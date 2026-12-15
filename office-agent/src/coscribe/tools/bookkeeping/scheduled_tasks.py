@@ -87,13 +87,12 @@ def _checked_steps(asked: Any, kept: int) -> int:
 
 
 class ScheduledTriggerStore:
-    """One JSON file per trigger id, global by id (not scoped to any one
-    thread) -- same atomic tmp+os.replace() write every other *Store in
-    this codebase uses."""
+    """One atomically replaced JSON file per trigger, shared across threads."""
 
     def __init__(self, state_dir: str | Path) -> None:
         self.state_dir = Path(state_dir)
         self.root = self.state_dir / "scheduled_tasks"
+        # Windows can refuse either open or replace when a poll overlaps JSON publication.
         self._run_lock = file_lock(self.root.resolve())
         # What each task keeps between runs and the files its folder watch has seen
         # (decision 0034), kept beside the tasks and deleted with them.
@@ -146,9 +145,10 @@ class ScheduledTriggerStore:
         if not is_trigger_id(trigger_id):
             return None
         path = trigger_file(self.root, trigger_id, ".json")
-        if not path.exists():
-            return None
-        return ScheduledTrigger.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        with self._run_lock:
+            if not path.exists():
+                return None
+            return ScheduledTrigger.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
     def grant(self, trigger_id: str, kind: str, target: str) -> ScheduledTrigger | None:
         """Allow a task's runs one more folder or site ("folders"/"sites")."""
@@ -162,12 +162,11 @@ class ScheduledTriggerStore:
         return trigger
 
     def list_all(self) -> list[ScheduledTrigger]:
-        if not self.root.is_dir():
-            return []
-        return [
-            ScheduledTrigger.from_dict(json.loads(p.read_text(encoding="utf-8")))
-            for p in sorted(self.root.glob("*.json"))
-        ]
+        with self._run_lock:
+            return [
+                ScheduledTrigger.from_dict(json.loads(p.read_text(encoding="utf-8")))
+                for p in sorted(self.root.glob("*.json"))
+            ]
 
     def list_due(self, now: datetime) -> list[ScheduledTrigger]:
         now_iso = _to_local_naive(now).isoformat()
