@@ -80,7 +80,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
    The approved PDF insertion keeps a [durable answer](log/2026-12-14-pdf-answer.md)
-   across checkpoint orders. Next for [Office job recovery](office-runtime.md) (#1384),
+   across checkpoint orders. Scheduled runs now share a [status and pause query](log/2026-12-15-run-state-query.md).
+   Next for [Office job recovery](office-runtime.md) (#1384),
    retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
    (#1106, #843). Compare history readers
    and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
