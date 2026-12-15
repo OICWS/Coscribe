@@ -347,3 +347,19 @@ def test_revoking_then_expanding_does_not_restore_access_until_apply(tmp_path: P
     envs.assign("a", env)
     assert envs.for_thread("a")["scripts"]
     assert not envs.for_thread("b")["scripts"]
+
+
+def test_explicit_login_grant_leaves_unrelated_folder_change_pending(tmp_path: Path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    envs = Environments(tmp_path)
+    env = envs.create({"name": "Shared", "folders": [str(first)]}, set())["id"]
+    for chat in ("a", "b"):
+        envs.assign(chat, env)
+    envs.update(env, {"folders": [str(second)]}, set(), chats={"a", "b"})
+    envs.give_secret("a", "LOGIN")
+    assert SessionEnvironments(tmp_path).get("a")["secrets"] == ["LOGIN"]
+    assert SessionEnvironments(tmp_path).get("b")["secrets"] == []
+    assert envs.for_thread("a")["folders"] == [str(first)]
+    assert envs.get(env)["folders"] == [str(second)]

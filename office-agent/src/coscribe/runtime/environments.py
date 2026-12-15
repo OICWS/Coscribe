@@ -437,11 +437,15 @@ class Environments:
             data = self._read()
             env_id = str(data["threads"].get(thread_id, DEFAULT_ID))
             env = data["environments"][env_id]
-            if name in env["variables"]:
+            # This login was explicitly granted to this chat. Keep any unrelated
+            # revisions (in particular its original main folder) pending.
+            applied = data["applied"].get(thread_id, env)
+            if name in env["variables"] or name in applied["variables"]:
                 raise EnvironmentRefused(f"{name} is a variable of {env['name']}; rename one.")
-            if name not in env["secrets"]:
-                env["secrets"].append(name)
-                self._write(data)
+            for settings in (env, applied):
+                if name not in settings["secrets"]:
+                    settings["secrets"].append(name)
+            self._write(data)
         return env_id
 
     def import_browser_sites(self, hosts: list[str]) -> int:

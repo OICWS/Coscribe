@@ -20,7 +20,7 @@ from dotenv import dotenv_values, set_key
 from ..config import Settings
 from ..runtime import Environments
 from ..runtime_lg import AuditLog, record_decision
-from ..tools import SCHEDULED_THREAD_PREFIX
+from ..tools import SCHEDULED_THREAD_PREFIX, WorkspaceScope
 from .events import EventSink
 
 # Where the server and the Folder access page read Settings from (`config.Settings`).
@@ -203,7 +203,7 @@ async def decide_folder_request(
         main = str(host.workspace_root)
         await to_thread(environments.use_folder, host.thread_id, str(folder), main, folder.name)
         if folder not in [Path(f) for f in host.extra_folders]:
-            host.extra_folders = [*host.extra_folders, folder]
+            WorkspaceScope.grant_extra_folder(host.extra_folders, folder)
         host._workspace_explicit = True
         await host.send_state(websocket)
     elif choice in (ALLOW, THIS_CHAT):

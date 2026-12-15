@@ -97,6 +97,14 @@ def _still_allowed(folder: Path) -> bool:
 
 class WorkspaceScope:
     @staticmethod
+    def grant_extra_folder(folders: list[Path], folder: Path) -> None:
+        """Extend the live list and its revocation history together."""
+        tracked = _TURN_FOLDERS.get()
+        if tracked and tracked[1] is folders:
+            tracked[0].add(_scope_folder(folder))
+        folders.append(folder)
+
+    @staticmethod
     @contextmanager
     def track_extra_folders(folders: list[Path]) -> Iterator[None]:
         """Already-built tools can lose grants during a turn. A later switch replaces

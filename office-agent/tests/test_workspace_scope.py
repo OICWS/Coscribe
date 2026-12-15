@@ -133,3 +133,17 @@ def test_running_tools_lose_removed_extra_folder_without_changing_root(tmp_path:
         with pytest.raises((PermissionError, NeedsPermission)):
             scope.resolve(path, write=True)
         assert scope.resolve("file.txt", write=True) == scope.root / "file.txt"
+
+
+def test_mid_turn_grant_and_revocation_cover_both_generations_of_tools(tmp_path: Path):
+    first, second = tmp_path / "original", tmp_path / "added"
+    folders = [first]
+    original = WorkspaceScope(tmp_path / "main", extra_writable=folders)
+    with WorkspaceScope.track_extra_folders(folders):
+        WorkspaceScope.grant_extra_folder(folders, second)
+        refreshed = WorkspaceScope(original.root, extra_writable=folders)
+        assert refreshed.resolve(str(second), write=True) == second.resolve()
+        folders.clear()
+        for scope, folder in [(original, first), (refreshed, first), (refreshed, second)]:
+            with pytest.raises((PermissionError, NeedsPermission)):
+                scope.resolve(str(folder), write=True)
