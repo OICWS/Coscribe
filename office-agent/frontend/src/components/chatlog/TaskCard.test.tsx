@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { foldTaskCard } from "../../lib/taskCard";
+import { groupToolRuns, groupTurns } from "../../lib/transcriptGrouping";
+import type { LogItem } from "../../state/reducer";
 import type { ProgressItem, ProgressStatus } from "../../lib/workflowProgress";
 import { stepsInView, TaskCard } from "./TaskCard";
 
@@ -40,4 +43,29 @@ describe("stepsInView", () => {
   it("ends at the bottom once only the last steps are open", () => {
     expect(ids(list("completed", "completed", "completed", "completed", "completed", "in_progress"))).toEqual(["2", "3", "4", "5", "6"]);
   });
+});
+
+it("keeps a snapshot on reopen and shows live progress only for a reconfirmed step", () => {
+  const tasks = list("completed", "in_progress", "pending");
+  const read = (id: string): LogItem => ({ id, kind: "tool", toolName: "TaskList", arguments: {}, result: tasks });
+  const first: LogItem[] = [{ id: "a", kind: "user", text: "Prepare the report", turnIndex: 0 }, read("t1")];
+  const cards = (items: LogItem[], running: boolean) => {
+    const turns = groupTurns(items);
+    return turns.flatMap((turn, i) => foldTaskCard(groupToolRuns(turn.items), turn.taskPlaces)
+      .flatMap((entry) => entry.kind === "task_card"
+        ? [renderToStaticMarkup(<TaskCard entry={entry} live={running && i === turns.length - 1} />)] : []));
+  };
+  const stopped = cards(first, false)[0];
+  expect(stopped).toContain("Snapshot");
+  expect(stopped).not.toContain('aria-label="Running"');
+  expect(stopped).not.toContain("animate-spin");
+  const next: LogItem = { id: "b", kind: "user", text: "请继续", turnIndex: 1 };
+  const stream: LogItem = { id: "c", kind: "agent", text: "Working", streaming: true };
+  const [snapshot, live] = cards([...first, next, read("t2"), read("t3"), stream], true);
+  expect(snapshot).toBe(stopped);
+  expect(live).toContain("1 of 3 done");
+  expect(live).toContain('aria-label="Running"');
+  expect(live).toContain("motion-safe:animate-spin");
+  const other: LogItem = { id: "d", kind: "tool", toolName: "Read", arguments: {} };
+  expect(cards([...first, { ...next, text: "What is in my notes?" }, other, stream], true)).toEqual([stopped]);
 });

@@ -1,6 +1,6 @@
 /** The task list the model keeps (TaskCreate / TaskUpdate / TaskList), and
- * where the conversation shows it: one card, under the latest call that changed
- * the list, so it moves to the bottom each time the list changes. Once every
+ * where the conversation shows it: one card per active turn, under the latest
+ * change or the first confirmation of work resumed from an earlier turn. Once every
  * item is done it folds into one line. Render time only: the calls stay in the
  * history.
  *
@@ -112,11 +112,11 @@ export function planPanelData(items: LogItem[]): { tasks: ProgressItem[]; plan: 
   return { tasks: taskListOf(items), plan: last ? last.plan : null, pendingPlanId: last?.status === "pending" ? last.id : null };
 }
 
-/** Where the list is shown, by the id of the task call it is shown under. Only a
- * call that changed the list counts. The card goes under the last such call; a
- * finished list keeps its done line where it finished, and the next list gets a card of its own. */
+/** Keep the last active snapshot in each turn. Repeating a list in the same
+ * turn does not move the card. A new turn must confirm work before it gets one. */
 export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> {
-  const changes: { id: string; tasks: ProgressItem[] }[] = [];
+  const changes: { id: string; tasks: ProgressItem[]; turn: number }[] = [];
+  let turn = 0;
   let tasks: ProgressItem[] = [];
   const bound: Record<string, string[]> = {};
   // Several items can be in progress at once; a task started now belongs to the one that
@@ -124,9 +124,10 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
   const startedOrder: string[] = [];
   let active = "";
   for (const item of items) {
+    if (item.kind === "user") turn++;
     // An approved plan whose list the person edited replaces the list.
     if (item.kind === "plan" && item.tasks) {
-      if (JSON.stringify(item.tasks) !== JSON.stringify(tasks)) changes.push({ id: item.id, tasks: item.tasks });
+      if (JSON.stringify(item.tasks) !== JSON.stringify(tasks)) changes.push({ id: item.id, tasks: item.tasks, turn });
       tasks = item.tasks;
       continue;
     }
@@ -138,7 +139,12 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
     }
     const before = new Set(tasks.filter((task) => task.status === "in_progress").map((task) => task.id));
     const next = applyTaskCall(tasks, item);
-    if (JSON.stringify(next) !== JSON.stringify(tasks)) changes.push({ id: item.id, tasks: next });
+    const resumed = changes.at(-1)?.turn !== turn && !item.isError && next.some((task) =>
+      task.status === "in_progress" && (
+        (item.toolName === "TaskList" && Array.isArray(item.result) && item.result.length > 0) ||
+        (item.toolName === "TaskUpdate" && String(item.arguments.task_id) === task.id)
+      ));
+    if (resumed || JSON.stringify(next) !== JSON.stringify(tasks)) changes.push({ id: item.id, tasks: next, turn });
     tasks = next;
     const running = tasks.filter((task) => task.status === "in_progress").map((task) => task.id);
     for (const taskId of running) if (!before.has(taskId)) startedOrder.push(taskId);
@@ -148,7 +154,8 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
   changes.forEach((change, i) => {
     const last = i === changes.length - 1;
     const done = allDone(change.tasks);
-    if (last ? change.tasks.length > 0 : done && !allDone(changes[i + 1].tasks)) {
+    const snapshot = !last && change.turn !== changes[i + 1].turn && change.tasks.some((task) => task.status === "in_progress");
+    if (snapshot || (last ? change.tasks.length > 0 : done && !allDone(changes[i + 1].tasks))) {
       const own = Object.fromEntries(change.tasks.filter((task) => bound[task.id]).map((task) => [task.id, bound[task.id]]));
       places[change.id] = { kind: "task_card", id: `taskcard-${change.id}`, tasks: change.tasks, done, bound: own };
     }
