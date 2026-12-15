@@ -90,3 +90,41 @@ def test_design_library(tmp_path: Path) -> None:
     assert DesignSystemStore(tmp_path).get(key) == old
     assert DesignSystemStore(tmp_path).chosen_for_thread("chat") == old
     assert not list(store.root.rglob("*.png"))
+
+
+def test_private_writes_reject_traversal_before_creating_anything(tmp_path: Path) -> None:
+    from coscribe.tools.document_files import write_state_json
+
+    root = tmp_path / "state"
+    old = tmp_path / "original.json"
+    old.write_bytes(b"old")
+    store = DesignSystemStore(root)
+    for path in (root / ".." / old.name, tmp_path / "new" / "record.json"):
+        with pytest.raises(ValueError):
+            write_state_json(path, {}, root=root)
+    assert store.add_asset("../original", _png(4, 4), "logo") is None
+    assert store.duplicate("../original", "copy") is None
+    assert list(tmp_path.iterdir()) == [old]
+    assert old.read_bytes() == b"old"
+
+
+def test_redirected_asset_folder_is_rejected_before_any_write(tmp_path: Path) -> None:
+    store = DesignSystemStore(tmp_path / "state")
+    key = store.create("Original")["id"]
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "old").write_bytes(b"original")
+    try:
+        (store.root / key / "assets").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks unavailable")
+
+    def snapshot() -> dict[Path, bytes | None]:
+        return {p: p.read_bytes() if p.is_file() else None for p in tmp_path.rglob("*")}
+
+    before = snapshot()
+    with pytest.raises(ValueError):
+        store.add_asset(key, _png(4, 4), "logo")
+    with pytest.raises(ValueError):
+        store.duplicate(key, "copy")
+    assert snapshot() == before

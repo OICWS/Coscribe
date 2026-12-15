@@ -278,7 +278,7 @@ def remember_board_edit(page: Path, said: str, state_dir: Path) -> None:
     except (OSError, ValueError):
         edits = []
     edits.append({"page": page.name, "edit": said})
-    tools.document_files.write_state_json(record, edits)
+    tools.document_files.write_state_json(record, edits, root=state_dir)
 
 
 def note_board_undo(page: Path, said: str, state_dir: Path, *, redone: bool = False) -> None:
@@ -299,7 +299,7 @@ def note_board_undo(page: Path, said: str, state_dir: Path, *, redone: bool = Fa
     else:
         edits.append(adds)
     if edits:
-        tools.document_files.write_state_json(record, edits)
+        tools.document_files.write_state_json(record, edits, root=state_dir)
     else:
         record.unlink(missing_ok=True)
 

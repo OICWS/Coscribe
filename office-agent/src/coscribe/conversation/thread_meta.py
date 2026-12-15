@@ -61,7 +61,7 @@ class ThreadMetaStore:
         }:
             self._path(thread_id).unlink(missing_ok=True)
         else:
-            tools.document_files.write_state_json(self._path(thread_id), meta)
+            tools.document_files.write_state_json(self._path(thread_id), meta, root=self.root)
         return meta
 
     def delete(self, thread_id: str) -> None:
@@ -92,7 +92,7 @@ class ThreadMetaStore:
         existing = next((g for g in groups if g.casefold() == name.casefold()), None)
         if existing is not None:
             return existing
-        tools.document_files.write_state_json(self._groups_path, [*groups, name])
+        tools.document_files.write_state_json(self._groups_path, [*groups, name], root=self.root)
         return name
 
     def _members(self, group: str) -> list[str]:
@@ -114,7 +114,7 @@ class ThreadMetaStore:
         if clash is not None:
             raise ValueError(f"There's already a group called {clash!r}.")
         tools.document_files.write_state_json(
-            self._groups_path, [new if g == old else g for g in groups]
+            self._groups_path, [new if g == old else g for g in groups], root=self.root
         )
         for thread_id in self._members(old):
             self.update(thread_id, group=new)
@@ -125,7 +125,9 @@ class ThreadMetaStore:
         groups = self.groups()
         if name not in groups:
             raise KeyError(name)
-        tools.document_files.write_state_json(self._groups_path, [g for g in groups if g != name])
+        tools.document_files.write_state_json(
+            self._groups_path, [g for g in groups if g != name], root=self.root
+        )
         for thread_id in self._members(name):
             self.update(thread_id, group=None)
 
@@ -153,7 +155,7 @@ class ThreadModelStore:
     def set(self, thread_id: str, model: str, effort: str) -> None:
         try:
             tools.document_files.write_state_json(
-                self._path(thread_id), {"model": model, "effort": effort}
+                self._path(thread_id), {"model": model, "effort": effort}, root=self.root
             )
         except OSError:
             # The switch itself worked; only a restart would lose it.

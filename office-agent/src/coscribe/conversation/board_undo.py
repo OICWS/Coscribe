@@ -55,12 +55,14 @@ def _read(record: Path) -> tuple[list[Step], list[Step], dict[str, str]]:
     return list(kept.get("undo") or []), list(kept.get("redo") or []), dict(kept["now"])
 
 
-def _write(record: Path, undo: list[Step], redo: list[Step], now: dict[str, str]) -> None:
+def _write(
+    state_dir: Path, record: Path, undo: list[Step], redo: list[Step], now: dict[str, str]
+) -> None:
     if not undo and not redo:
         record.unlink(missing_ok=True)
         return
     kept = {"undo": undo[-_KEPT:], "redo": redo[-_KEPT:], "now": now}
-    tools.document_files.write_state_json(record, kept)
+    tools.document_files.write_state_json(record, kept, root=state_dir)
 
 
 def _untouched(folder: Path, now: dict[str, str]) -> bool:
@@ -83,7 +85,9 @@ def keep_for_undo(written: Path, before: str, said: str, state_dir: Path) -> Non
     if not unchanged or (others and not _untouched(written.parent, others)):
         undo, now = [], {}
     now[written.name] = _digest(written.read_text(encoding="utf-8"))
-    _write(record, [*undo, {"file": written.name, "source": before, "said": said}], [], now)
+    _write(
+        state_dir, record, [*undo, {"file": written.name, "source": before, "said": said}], [], now
+    )
 
 
 def steps_left(
@@ -112,7 +116,7 @@ def _step(page: Path, state_dir: Path, *, redo: bool) -> dict[str, int]:
     if not taking:
         raise NothingToUndo("There is no step from the panel to take on this canvas")
     if not _untouched(page.parent, now):
-        _write(record, [], [], {})
+        _write(state_dir, record, [], [], {})
         raise PageWrittenSince("A page was written since the panel's last step")
     step = taking.pop()
     target = page.parent / step.get("file", page.name)
@@ -125,7 +129,7 @@ def _step(page: Path, state_dir: Path, *, redo: bool) -> dict[str, int]:
         tools.document_files.publish_text(target, step["source"])
     giving.append({"file": target.name, "source": current, "said": step["said"]})
     now[target.name] = _digest(step["source"])
-    _write(record, undo_steps, redo_steps, now)
+    _write(state_dir, record, undo_steps, redo_steps, now)
     note_board_undo(target, step["said"], state_dir, redone=redo)
     return {"undo": len(undo_steps), "redo": len(redo_steps)}
 

@@ -236,8 +236,19 @@ def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
         write_atomically(path, lambda stage: stage.write_text(text, encoding=encoding))
 
 
-def write_state_json(path: Path, data: object, *, indent: int | None = None) -> None:
+def state_path(root: Path, path: Path) -> Path:
+    """Keep private records under the configured directory, without redirected children."""
+    relative = path.relative_to(root)
+    base = root.resolve()
+    target = path.resolve()
+    if not relative.parts or ".." in relative.parts or target != base / relative:
+        raise ValueError("Invalid app state path")
+    return target
+
+
+def write_state_json(path: Path, data: object, *, root: Path, indent: int | None = None) -> None:
     """Replace one private app record without reserving a user document."""
+    path = state_path(root, path)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, ensure_ascii=False, indent=indent)
     write_atomically(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
