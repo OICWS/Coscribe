@@ -547,6 +547,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## For the maintainer (settings and decisions)
 
+- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
+  Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 

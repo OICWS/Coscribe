@@ -194,10 +194,25 @@ session must act on also changes a field they will see: a status, a label, a blo
    the reason in a PR comment from the planner; the executor makes the fix. Codex also writes code,
    so for a Codex-written PR the planner's acceptance reads the diff, not only the checks. A diff
    that goes beyond the issue's done-when is sent back to be split, whatever its quality.
-4. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
+4. **Check the candidate before merging.** The authorized merger dispatches
+   [Merge candidate](../.github/workflows/merge-candidate.yml) on `main` for one accepted PR
+   or a space-separated batch in squash-merge order. For example, from a current checkout run
+   `gh workflow run merge-candidate.yml --ref main -f pulls="123 124 125"` with the actual
+   numbers. Open the run under Actions. Each job tests through the named PR, including
+   every earlier change, using the candidate's `scripts/ci_scope.py` selection. Jobs can
+   run in parallel. Stop at the first conflict or failed check in order.
+
+   Before the first merge compare `gh api repos/{owner}/{repo}/commits/main --jq .sha`
+   with the recorded base. Before **each** merge compare the expected main tree with
+   `gh api repos/{owner}/{repo}/commits/main --jq .commit.tree.sha` and the listed head
+   with `gh pr view 123 --json headRefOid --jq .headRefOid`. Merge only the reviewed head
+   (use `--match-head-commit` with the CLI). A different head, tree, order or intervening
+   merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
+   Keep the required checks and independent review. This advisory run never merges.
+5. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
    A PR that touches `office-agent/frontend/src/` is merged by the maintainer and shows screenshots
    in its description (CI enforces it, #1343). Nobody pushes to `main` or enables auto-merge.
-5. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
+6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
    the plan" allows. Closing an issue as done says in one line where it shipped and where any
    leftover is recorded.
 
