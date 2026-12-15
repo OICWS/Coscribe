@@ -14,8 +14,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
-import logging
-import posixpath
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -23,14 +21,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain.tools import InjectedState
 from langchain_core.tools import BaseTool
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.prebuilt import InjectedState
-from langgraph.types import Command
 
 from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
-from ..tool_titles import current_tool_name, original_tool_id
+from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
@@ -38,22 +33,23 @@ from ..tools import (
     SubAgentTask,
     SubAgentTaskStore,
     register_subagent_run,
-    take_stop_requester,
 )
 from .agent import build_langgraph_agent
 from .agent import tool_name as _tool_name
-from .agent_stream import MODEL_STALL_SECONDS, RunRecord, no_record, stream_turn
-from .delegate_progress import DelegateProgress
+from .agent_stream import MODEL_STALL_SECONDS, RunRecord, no_record
+from .delegate_graph import LIMIT_MESSAGE_PREFIX as LIMIT_MESSAGE_PREFIX
+from .delegate_graph import GraphDelegate
+from .delegate_graph import wrap_up as wrap_up
+from .delegate_runner import DelegatePlan, DelegateRun
 from .messages import (
     extract_text,
-    render_transcript_lg,
-    serialize_history_for_ws_lg,
-    starts_a_turn,
 )
-from .review_report import REVIEW_ANSWER, review_report
+from .review_report import _EVIDENCE_CHARS as _EVIDENCE_CHARS
+from .review_report import REVIEW_ANSWER, _review_key, review_report
+from .review_report import _is_evidence as _is_evidence
+from .review_report import evidence_log as evidence_log
+from .review_report import reviews_this_turn as reviews_this_turn
 from .subagent_kinds import describe_delegation_tools, subagent_role
-
-logger = logging.getLogger(__name__)
 
 # Appended to every sub-agent's instructions, custom ones included: a
 # delegated task has no one watching its cost, and a model left to itself
@@ -66,21 +62,10 @@ _BUDGET_NOTE = (
     "what you have."
 )
 
-# The model-call cap ends a run with langchain's own "Model call limits
-# exceeded" message, which reports nothing of the work.
-LIMIT_MESSAGE_PREFIX = "Model call limits exceeded"
-
 # Its own number, not Settings.max_turns: that one is sized for a whole
 # multi-file turn of the main conversation, and a delegated task left that
 # much room keeps searching long after it has enough.
 SUBAGENT_MAX_STEPS = 20
-_WRAP_UP_REQUEST = (
-    "You've used all your steps, and nothing more will run: a file you didn't "
-    "write below is not written. Report only what the record below shows you "
-    "actually did and found, and say plainly what you didn't get to (for example "
-    "\"I didn't write the file\"). Don't ask for more steps.\n\n{transcript}"
-)
-_WRAP_UP_TRANSCRIPT_CHARS = 60000
 _BACKGROUND_OFF = (
     "Background sub-agents are turned off in Settings > General; call Agent without "
     "run_in_background, which waits for the report, or do the work in this conversation."
@@ -167,103 +152,6 @@ class SubAgentHost:
             )
 
 
-async def wrap_up(chat_model: Any, instructions: str, messages: list[Any]) -> str:
-    """The report a run cut off by its step cap still owes its parent."""
-    transcript = render_transcript_lg(messages[:-1])[-_WRAP_UP_TRANSCRIPT_CHARS:]
-    reply = await chat_model.ainvoke(
-        [
-            SystemMessage(instructions),
-            HumanMessage(_WRAP_UP_REQUEST.format(transcript=transcript)),
-        ]
-    )
-    return extract_text(reply.content)
-
-
-async def _drive(
-    host: SubAgentHost,
-    store: SubAgentTaskStore,
-    task: SubAgentTask,
-    sub_agent: Any,
-    child_config: dict[str, Any],
-    chat_model: Any,
-    instructions: str,
-) -> None:
-    async def save() -> None:
-        store.save(task)
-        await host.changed(task)
-
-    turn_input: Any = {"messages": [{"role": "user", "content": task.prompt}]}
-    progress = DelegateProgress(task, redactor(host.state_dir))
-
-    async def on_update(update: Any) -> None:
-        if progress.update(update):
-            await save()
-
-    running_tools: set[str] = set()
-    recorder = host.record_run({"kind": "subagent", "task_id": task.task_id, "model": task.model})
-    try:
-        while True:
-            await stream_turn(
-                sub_agent,
-                turn_input,
-                child_config,
-                on_update,
-                host.model_stall_seconds,
-                running_tools,
-                recorder,
-            )
-            state = await sub_agent.aget_state(child_config)
-            if not state.next:
-                break
-            resume: dict[str, Any] = {}
-            for pending in state.tasks:
-                for interrupt in pending.interrupts:
-                    decisions = []
-                    for request in interrupt.value.get("action_requests", []):
-                        decisions.append(await host.decide(request, task))
-                        if task.pending_approval is not None or task.status != "running":
-                            task.pending_approval = None
-                            task.status = "running"
-                            await save()
-                    resume[interrupt.id] = {"decisions": decisions}
-            if not resume:
-                raise RuntimeError("the sub-agent stopped partway with nothing to resume")
-            turn_input = Command(resume=resume)
-    except asyncio.CancelledError:
-        recorder.finish(stopped=True)
-        task.status = "stopped"
-        task.stopped_by = take_stop_requester(task.task_id)
-        task.pending_approval = None
-        task.finished_at = datetime.now(UTC).isoformat()
-        await save()
-        raise
-    except Exception as exc:  # noqa: BLE001 -- a failed child is reported, not raised into the parent
-        logger.warning("sub-agent %s failed", task.task_id, exc_info=True)
-        recorder.failed(exc)
-        recorder.finish(stopped=False)
-        task.status = "failed"
-        task.error = (str(exc) or type(exc).__name__)[:2000]
-        task.pending_approval = None
-        task.finished_at = datetime.now(UTC).isoformat()
-        await save()
-        return
-
-    recorder.finish(stopped=False)
-    state = await sub_agent.aget_state(child_config)
-    messages = state.values.get("messages", []) if state.values else []
-    reply = extract_text(getattr(messages[-1], "content", None)) if messages else ""
-    if reply.startswith(LIMIT_MESSAGE_PREFIX):
-        try:
-            reply = await wrap_up(chat_model, instructions, messages)
-        except Exception:  # noqa: BLE001 -- the cap's own message is still a report
-            logger.warning("sub-agent %s couldn't write its report", task.task_id, exc_info=True)
-            reply = f"(it used all {host.max_turns} of its steps before finishing)"
-    task.result = progress.report(reply or "(the sub-agent gave no reply)")
-    task.status = "succeeded"
-    task.finished_at = datetime.now(UTC).isoformat()
-    await save()
-
-
 # Starts the message a finished background run sends its conversation;
 # the chat draws such a message as a notice rather than the user's words.
 SUBAGENT_REPORT_PREFIX = "[Sub-agent finished]"
@@ -337,12 +225,6 @@ def subagent_outcome(task: SubAgentTask) -> str:
             return "(the user stopped this sub-agent before it finished)"
         return "(this sub-agent was stopped before it finished)"
     return f"(the sub-agent failed: {task.error or 'unknown error'})"
-
-
-def _graph_transcript(sub_agent: Any, child_config: dict[str, Any]) -> list[dict[str, Any]]:
-    state = sub_agent.get_state(child_config)
-    messages = list(state.values.get("messages", [])) if state.values else []
-    return serialize_history_for_ws_lg(messages)
 
 
 def _requested_tools(
@@ -444,23 +326,6 @@ def build_delegation_tools(
         core_names = host.core_tool_names
         if host.keeps_tool_list_fixed(model_string):
             core_names = core_names | host.fixed_tool_names
-        sub_agent = build_langgraph_agent(
-            chat_model,
-            selected,
-            system_prompt,
-            checkpointer=InMemorySaver(),
-            extra_interrupt_tool_names=[_tool_name(t) for t in selected]
-            if host.interrupt_all
-            else (),
-            max_turns=host.max_turns,
-            # Only a child given the full set searches for tools; a hand-picked
-            # set is small enough to bind as is.
-            defer_tools=host.defer_tools
-            and not requested
-            and any(_tool_name(t) not in core_names for t in selected),
-            core_tool_names=core_names,
-            redact=redactor(host.state_dir),
-        )
         task = SubAgentTask(
             task_id=uuid.uuid4().hex[:12],
             thread_id=host.thread_id,
@@ -473,14 +338,17 @@ def build_delegation_tools(
             model=model_string,
             background=run_in_background,
         )
-        child_config = {"configurable": {"thread_id": f"subagent-{task.task_id}"}}
+        plan = DelegatePlan(
+            task.task_id, prompt, system_prompt, host.max_turns, host.model_stall_seconds
+        )
+        run = DelegateRun(host, store, task)
+        adapter = GraphDelegate(
+            run, plan, chat_model, selected, host.defer_tools and not requested, core_names
+        )
         runner = asyncio.create_task(
-            _drive(host, store, task, sub_agent, child_config, chat_model, system_prompt),
-            context=_child_context(task.task_id),
+            run.drive(plan, adapter.execute), context=_child_context(task.task_id)
         )
-        register_subagent_run(
-            task.task_id, runner, lambda: _graph_transcript(sub_agent, child_config)
-        )
+        register_subagent_run(task.task_id, runner, adapter.transcript)
         # Saved only once registered: a record with no live runner reads as
         # cut off by a restart.
         store.save(task)
@@ -566,81 +434,6 @@ _REVIEW_LIMIT_REPLY = (
     "all). Don't call ReviewWork again in this turn. Finish now, and tell the user "
     "plainly which problems from the last review are still not fixed."
 )
-
-
-def _review_key(file_path: str) -> str:
-    path = file_path.strip().replace("\\", "/")
-    return posixpath.normpath(path) if path else ""
-
-
-def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
-    """The file each finished ReviewWork call since the user's last
-    request checked ("" for none), oldest first."""
-    start = next(
-        (i + 1 for i in range(len(messages) - 1, -1, -1) if starts_a_turn(messages[i])),
-        0,
-    )
-    turn = messages[start:]
-    calls = {
-        call["id"]: call["args"]
-        for message in turn
-        if isinstance(message, AIMessage)
-        for call in message.tool_calls
-    }
-    return [
-        _review_key(str(calls.get(message.tool_call_id, {}).get("file_path", "")))
-        for message in turn
-        if isinstance(message, ToolMessage)
-        and current_tool_name(message.name or "") == "ReviewWork"
-    ]
-
-
-# What the work observed: script output and what was read or searched.
-# Bookkeeping tools (tasks, tool search, skills) show nothing about the data.
-_EVIDENCE_EXCLUDED = frozenset({"search_tools", "use_tool", "read_skill_file"})
-_EVIDENCE_EXTRA = frozenset({"list_files", "get_file_info", "web_search", "read_web_page"})
-_EVIDENCE_CHARS = 24_000
-_EVIDENCE_MIN_ENTRY_CHARS = 300
-
-
-def _is_evidence(name: str) -> bool:
-    name = original_tool_id(name)
-    if name in _EVIDENCE_EXCLUDED:
-        return False
-    return name in _EVIDENCE_EXTRA or name.startswith(("read_", "search_", "run_"))
-
-
-def evidence_log(messages: Sequence[Any]) -> str:
-    """The conversation's tool results that observed something, oldest
-    first, each labelled with what was run or read and clipped so the
-    whole log fits in `_EVIDENCE_CHARS`. Empty when nothing was observed.
-
-    An invented finding in a deliverable reads as plausibly as a real one;
-    only a record of what the work actually saw tells them apart."""
-    calls: dict[str | None, Any] = {
-        call["id"]: call
-        for message in messages
-        if isinstance(message, AIMessage)
-        for call in message.tool_calls
-    }
-    entries: list[tuple[str, str]] = []
-    for message in messages:
-        if not isinstance(message, ToolMessage) or not _is_evidence(message.name or ""):
-            continue
-        args = calls.get(message.tool_call_id, {}).get("args", {})
-        label = next(
-            (str(args[key]) for key in ("description", "path", "query", "url") if args.get(key)),
-            "",
-        )
-        body = extract_text(message.content) or str(message.content)
-        entries.append((f"{message.name}({label[:120]})", body))
-    if not entries:
-        return ""
-    per_entry = max(_EVIDENCE_CHARS // len(entries), _EVIDENCE_MIN_ENTRY_CHARS)
-    return "\n\n".join(
-        f"[{index}] {head}\n{body if len(body) <= per_entry else body[:per_entry] + ' [...]'}"
-        for index, (head, body) in enumerate(entries, 1)
-    )
 
 
 # A page preview (tools/_thumbnail.py) is drawn at a fixed resolution, not a

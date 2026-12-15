@@ -859,3 +859,23 @@ def test_background_agent_is_now_agent_and_its_schema_says_so(tmp_path: Path) ->
     assert current_tool_name("BackgroundAgent") == "Agent"
     assert current_tool_name("spawn_agent_background") == "Agent"
     assert "run_in_background: true returns at once with a task_id" in (spawn.__doc__ or "")
+
+
+async def test_delegate_rejects_another_attempt_before_approval_or_report(tmp_path: Path) -> None:
+    from coscribe.runtime_lg.delegate_runner import DelegatePlan, DelegateRun
+    from coscribe.workflows import AgentCall, AgentOutput, AgentReply
+
+    task = SubAgentTask("abc123", "thread-1", "", "read", "", "report", "running", "now")
+    run = DelegateRun(_host(tmp_path, None), SubAgentTaskStore(tmp_path), task)
+
+    async def execute(plan: DelegatePlan) -> AgentReply:
+        assert plan.max_steps == 3
+        call = AgentCall("call", "Write", {}, "WRITE_LOCAL")
+        with pytest.raises(ValueError, match="Wrong delegate attempt"):
+            await run.decide(AgentReply("waiting", "older", call=call))
+        return AgentReply("done", "older", output=AgentOutput("stale", None), tokens=44)
+
+    await run.drive(DelegatePlan(task.task_id, task.prompt, "", max_steps=3), execute)
+    saved = run.store.load(task.task_id)
+    assert saved and saved.status == "failed" and saved.error == "Wrong delegate attempt"
+    assert saved.result is None and saved.tokens == 0

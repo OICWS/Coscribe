@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -40,11 +39,10 @@ from ..tools import (
     code_command_profile,
     code_commands_allowed,
     register_subagent_run,
-    take_stop_requester,
 )
+from ..workflows import AgentCall, AgentOutput, AgentReply
+from .delegate_runner import DelegatePlan, DelegateRun, DelegateUsage
 from .subagents import SubAgentHost, subagent_outcome, wait_for_delegate
-
-logger = logging.getLogger(__name__)
 
 CODE_TASK_TOOL = "DelegateToCode"
 CODE_COMMAND_TOOL = "run_code_command"
@@ -129,9 +127,9 @@ class _Run:
         context: CodeTaskContext,
         previous: SubAgentTask | None = None,
     ) -> None:
-        self.host = host
-        self.store = store
-        self.record = record
+        self.run = DelegateRun(host, store, record)
+        self.usage = DelegateUsage()
+        self.key = record.task_id
         self.context = context
         self.previous = previous
         # Codex is never given a secret, but what it prints is the model's
@@ -139,16 +137,19 @@ class _Run:
         self.redact = redactor(host.state_dir)
         self.entries: list[dict[str, Any]] = [{"kind": "user", "text": record.prompt}]
 
-    async def save(self) -> None:
-        self.store.save(self.record)
-        await self.host.changed(self.record)
-
     async def decide(self, request: ApprovalRequest) -> bool:
-        decision = await self.host.decide(approval_call(request), self.record)
-        if self.record.pending_approval is not None or self.record.status != "running":
-            self.record.pending_approval = None
-            self.record.status = "running"
-            await self.save()
+        action = approval_call(request)
+        name = action["name"]
+        call = AgentCall(request.item_id, name, action["args"], CODE_APPROVAL_RISKS[name])
+        decision = await self.run.decide(
+            AgentReply(
+                "waiting",
+                self.key,
+                call=call,
+                tokens=self.usage.tokens,
+                tool_calls=self.usage.tool_uses,
+            )
+        )
         return isinstance(decision, dict) and decision.get("type") == "approve"
 
     async def on_event(self, event: CodexEvent) -> None:
@@ -156,12 +157,12 @@ class _Run:
         if event.kind == "message" and data.get("text"):
             self.entries.append({"kind": "agent", "text": self.redact(data["text"])})
         elif event.kind == "command_started":
-            self.record.tool_uses += 1
-            self.record.last_tool = {
+            self.usage.tool_uses += 1
+            self.usage.last_tool = {
                 "tool_name": CODE_COMMAND_TOOL,
                 "arguments": command_args(str(data.get("command", ""))),
             }
-            await self.save()
+            await self.run.progress(self.key, self.usage)
         elif event.kind == "command_finished":
             exit_code = data.get("exit_code")
             self.entries.append(
@@ -187,12 +188,12 @@ class _Run:
                 }
             )
         elif event.kind == "usage":
-            self.record.tokens += int(data.get("totalTokens") or 0)
-            await self.save()
+            self.usage.tokens += int(data.get("totalTokens") or 0)
+            await self.run.progress(self.key, self.usage)
 
     async def opened(self, thread_id: str) -> None:
-        self.record.codex_thread = thread_id
-        await self.save()
+        self.run.record.codex_thread = thread_id
+        await self.run.save()
 
     async def sandbox(
         self, folder: Path, programs: list[Path]
@@ -200,7 +201,7 @@ class _Run:
         """The profile Codex's commands run in, or None when they stay off (issue #616). Codex
         asks nothing in the sandbox, so its commands are approved once, here, as a
         conversation's command is: by the person whenever the environment is online."""
-        state, thread_id = self.host.state_dir, self.record.thread_id
+        state, thread_id = self.run.host.state_dir, self.run.record.thread_id
         if not await asyncio.to_thread(code_commands_allowed, state, thread_id):
             return None
         online = NetworkGuard(state, thread_id).scripts_online()
@@ -208,7 +209,7 @@ class _Run:
             kind="command",
             item_id="sandbox",
             command=SANDBOX_REQUEST.format(folder=folder),
-            reason=f"Code task: {self.record.description}",
+            reason=f"Code task: {self.run.record.description}",
         )
         if not await self.decide(request):
             return None
@@ -218,47 +219,29 @@ class _Run:
             return None
         return sandbox
 
-    async def drive(self) -> None:
-        record = self.record
-        try:
-            service = self.context.service()
-            model = codex_model(self.context.model(), service.custom_providers())
-            codex = await service.prepare()
-            folder = self.context.folder()
-            sandbox = await self.sandbox(folder, service.command_path())
-            permissions, sandbox_env = sandbox if sandbox is not None else (None, {})
-            commands = COMMANDS_SANDBOXED if permissions else COMMANDS_OFF
-            previous = self.previous
-            thread = CodexThread(
-                codex,
-                model,
-                folder,
-                thread_id=previous.codex_thread or None if previous else None,
-                developer_instructions=INSTRUCTIONS.format(commands=commands),
-                context_window=await asyncio.to_thread(self.context.context_window),
-                fallback_context=_earlier_work(previous) if previous else "",
-                env={**self.context.env(), **sandbox_env},
-                on_open=self.opened,
-                permissions=permissions,
-            )
-            failures = DelegateFailures()
-            result = await thread.run_turn(
-                record.prompt, self.decide, self.on_event, delegate=failures
-            )
-        except asyncio.CancelledError:
-            record.status = "stopped"
-            record.stopped_by = take_stop_requester(record.task_id)
-            record.pending_approval = None
-            record.finished_at = datetime.now(UTC).isoformat()
-            await self.save()
-            raise
-        except Exception as exc:  # noqa: BLE001 -- a failed run is reported, not raised into the parent
-            logger.warning("code run %s failed", record.task_id, exc_info=True)
-            record.status = "failed"
-            record.error = (str(exc) or type(exc).__name__)[:2000]
-            record.finished_at = datetime.now(UTC).isoformat()
-            await self.save()
-            return
+    async def execute(self, plan: DelegatePlan) -> AgentReply:
+        service = self.context.service()
+        model = codex_model(self.context.model(), service.custom_providers())
+        codex = await service.prepare()
+        folder = self.context.folder()
+        sandbox = await self.sandbox(folder, service.command_path())
+        permissions, sandbox_env = sandbox if sandbox is not None else (None, {})
+        commands = COMMANDS_SANDBOXED if permissions else COMMANDS_OFF
+        previous = self.previous
+        thread = CodexThread(
+            codex,
+            model,
+            folder,
+            thread_id=previous.codex_thread or None if previous else None,
+            developer_instructions=plan.instructions.format(commands=commands),
+            context_window=plan.context_window,
+            fallback_context=_earlier_work(previous) if previous else "",
+            env={**self.context.env(), **sandbox_env},
+            on_open=self.opened,
+            permissions=permissions,
+        )
+        failures = DelegateFailures()
+        result = await thread.run_turn(plan.task, self.decide, self.on_event, delegate=failures)
         changed = ""
         if result.files_changed:
             listed = ", ".join(result.files_changed)
@@ -267,14 +250,23 @@ class _Run:
             changed = f"{outcomes}\n{changed}".rstrip()
         if result.status == "completed":
             report = result.text or "(the code module gave no reply)"
-            record.result = self.redact(f"{report}\n\n{changed}" if changed else report)
-            record.status = "succeeded"
-        else:
-            record.status = "failed"
-            error = result.error or f"the run ended {result.status}"
-            record.error = self.redact(f"{error}\n\n{changed}" if changed else error)
-        record.finished_at = datetime.now(UTC).isoformat()
-        await self.save()
+            text = self.redact(f"{report}\n\n{changed}" if changed else report)
+            return AgentReply(
+                "done",
+                plan.key,
+                output=AgentOutput(text, None),
+                tokens=self.usage.tokens,
+                tool_calls=self.usage.tool_uses,
+            )
+        error = result.error or f"the run ended {result.status}"
+        error = self.redact(f"{error}\n\n{changed}" if changed else error)
+        return AgentReply(
+            "failed",
+            plan.key,
+            error=error,
+            tokens=self.usage.tokens,
+            tool_calls=self.usage.tool_uses,
+        )
 
 
 def _earlier_work(previous: SubAgentTask) -> str:
@@ -398,11 +390,15 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
             continues=previous.task_id if previous else "",
             codex_thread=previous.codex_thread if previous else "",
         )
-        run = _Run(host, store, record, context, previous)
+        adapter = _Run(host, store, record, context, previous)
         # A fresh context, as Agent's runner gets: LangChain keeps the
         # running call's config in contextvars.
-        runner = asyncio.create_task(run.drive(), context=contextvars.Context())
-        register_subagent_run(record.task_id, runner, lambda: list(run.entries))
+        plan = DelegatePlan(record.task_id, task, INSTRUCTIONS)
+        runner = asyncio.create_task(
+            adapter.run.drive(plan, adapter.execute, context.context_window),
+            context=contextvars.Context(),
+        )
+        register_subagent_run(record.task_id, runner, lambda: list(adapter.entries))
         store.save(record)
         detached = await wait_for_delegate(host, store, record, runner)
         return detached or _report(record)
