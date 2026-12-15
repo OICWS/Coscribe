@@ -253,7 +253,7 @@ def test_only_a_build_without_findings_says_no_reviewer_is_needed(tmp_path: Path
 
 
 def test_a_polygon_that_is_a_diamond_triangle_or_box_becomes_that_shape(tmp_path: Path) -> None:
-    from coscribe.tools.office.pptx.engine.presets import preset_of
+    from coscribe_pptx.presets import preset_of
 
     _write(
         tmp_path / "deck-pages",
@@ -297,7 +297,7 @@ def _star(cx: float, cy: float, outer: float, inner: float) -> str:
 def test_a_drawn_star_or_flat_hexagon_becomes_that_shape_with_its_proportions(
     tmp_path: Path,
 ) -> None:
-    from coscribe.tools.office.pptx.engine.presets import adjusted_preset_of
+    from coscribe_pptx.presets import adjusted_preset_of
 
     _write(
         tmp_path / "deck-pages",

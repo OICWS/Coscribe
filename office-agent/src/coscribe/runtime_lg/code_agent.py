@@ -29,6 +29,7 @@ from ..code_runtime import (
     CodexEvent,
     CodexThread,
     CodexUnavailable,
+    DelegateFailures,
     codex_model,
     shell_script,
 )
@@ -240,7 +241,10 @@ class _Run:
                 on_open=self.opened,
                 permissions=permissions,
             )
-            result = await thread.run_turn(record.prompt, self.decide, self.on_event)
+            failures = DelegateFailures()
+            result = await thread.run_turn(
+                record.prompt, self.decide, self.on_event, delegate=failures
+            )
         except asyncio.CancelledError:
             record.status = "stopped"
             record.stopped_by = take_stop_requester(record.task_id)
@@ -259,6 +263,8 @@ class _Run:
         if result.files_changed:
             listed = ", ".join(result.files_changed)
             changed = f"Files created or changed in {folder}: {listed}"
+        if not failures.reason and (outcomes := failures.outcomes()):
+            changed = f"{outcomes}\n{changed}".rstrip()
         if result.status == "completed":
             report = result.text or "(the code module gave no reply)"
             record.result = self.redact(f"{report}\n\n{changed}" if changed else report)
@@ -342,8 +348,10 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
         runs its code and tests in the sandbox, held to this folder. Elsewhere its
         commands are off, except plain listings and reads of the folder, so
         it can't run scripts, tests or builds, nor read an xlsx, docx or pdf;
-        then run a script yourself with your own tools. Use it to write or fix
-        code and text files across the folder. It sees nothing of this conversation,
+        then run a script yourself with your own tools. Delegate code as the
+        deliverable or an iterative coding loop. Keep short Office checks
+        such as CSV reads, value checks and file lookups in the parent.
+        It sees nothing of this conversation,
         so `task` must be complete: the files, the rules, what to produce
         and where. Outside the sandbox the user approves its file changes as
         they come; the user watches it, and can stop it, in the Sub Agents
@@ -357,13 +365,14 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
         Don't continue for unrelated work; start a new task.
 
         Args:
-            description: a few plain words for the panel, e.g. "Clean the
-                order export and total by region".
+            description: a few plain words for the panel, e.g. "Build and
+                test a reusable order importer".
             task: the complete task -- files, rules, outputs; for a
                 continuation, what to change.
             continue_task: the id of an earlier, finished code task of this
                 conversation to carry on from, as its report gave it.
         """
+        host.check_writer()
         previous: SubAgentTask | None = None
         if continue_task.strip():
             previous, problem = _continuation(store, continue_task.strip(), host.thread_id)

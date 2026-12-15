@@ -425,8 +425,8 @@ class ChatSessionLG(PermissionModes):
             first_user = first_message or ""
             last_reply = ""
             if first_message is None:
-                state = await self.lg_agent.aget_state(self.config)
-                messages = list(state.values.get("messages", [])) if state.values else []
+                view = await CheckpointConversations.current(self.lg_agent, self.config)
+                messages = view.messages
                 first_user = next(
                     (
                         strip_mode_note(_extract_text(m.content))
@@ -721,6 +721,7 @@ class ChatSessionLG(PermissionModes):
             extra_folders=self.extra_folders,
             conversation_source=CheckpointConversations(self._checkpointer),
             script_env=self._assembly.script_env,
+            on_move=self._assembly.on_move,
         )
         return self._assembly.held_to_capabilities(agent)
 
@@ -839,8 +840,8 @@ class ChatSessionLG(PermissionModes):
                 if review_scope is not None:
                     activity["run_files"] = recorded_run_files(run, review_scope(scope))
                 return activity
-        state = await self.lg_agent.aget_state(self.config)
-        messages = list(state.values.get("messages", [])) if state.values else []
+        view = await CheckpointConversations.current(self.lg_agent, self.config)
+        messages = view.messages
         folders = self._assembly.shown_folders()
         return {**summarize_activity(messages, catalog, self.workspace_scope()), "folders": folders}
 
@@ -954,7 +955,7 @@ class ChatSessionLG(PermissionModes):
 
     @cached_property
     def _approvals(self) -> ApprovalDecider:
-        return ApprovalDecider(self)
+        return ApprovalDecider(self, self._subagents.detached_writers)
 
     def _load_exec_policy(self) -> ExecPolicy:
         return load_exec_policy(self.settings.exec_policy_path)
@@ -1157,8 +1158,8 @@ class ChatSessionLG(PermissionModes):
         # Notes here, not in the system prompt: see current_date_note()'s docstring (caching).
         described = conversation_context(self.settings, self.workspace_root, self.extra_folders)
         context = self._assembly.context(described)
-        state = await self.lg_agent.aget_state(self.config)
-        history = list(state.values.get("messages", [])) if state.values else []
+        view = await CheckpointConversations.current(self.lg_agent, self.config)
+        history = view.messages
         told = last_conversation_context(history) == context
         # What the user changed in a deck or a document in the app, told once, with the other notes.
         deck_note = await asyncio.to_thread(user_edits_note, self, history)

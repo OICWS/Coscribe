@@ -226,3 +226,24 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     expect(sources(name)).toEqual(deleted);
   });
 });
+test("a delayed thumbnail delete cannot follow a different slide to index zero", async ({ page }) => {
+  const name = `deck-${Math.random().toString(36).slice(2, 8)}`;
+  await openDeck(page, name);
+  const old = await api(page, `/slides?path=${name}.pptx`);
+  const url = `/api/threads/${threadOf(page)}/slides/arrange`;
+  await page.route("**/slides/arrange", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ path: `${name}.pptx`, action: "delete", index: 0, version: old.version });
+    // The second reader commits while the card's original request is in flight.
+    const move = await page.request.post(url, {
+      data: { path: `${name}.pptx`, action: "move", index: 1, to: 0, version: old.version },
+    });
+    expect(move.status()).toBe(200);
+    await route.continue();
+  });
+  const reply = page.waitForResponse((response) => response.url().endsWith(url));
+  await page.getByRole("button", { name: "Slide 1", exact: true }).last().click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Delete/ }).click();
+  expect((await reply).status()).toBe(409);
+  await expect(page.getByRole("alert").filter({ hasText: "Reopen the presentation" })).toBeVisible();
+  expect(sources(name)).toEqual(["01-cards.svg", "02-cover.svg"]);
+});

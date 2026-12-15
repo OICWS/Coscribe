@@ -8,6 +8,13 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from coscribe_pptx.theme import (
+    apply_cjk_font_fix,
+    apply_theme,
+    parse_theme_tokens,
+    read_scheme_color,
+)
+
 from ..._file_locks import locked_by_path
 from ..._pptx_text import replace_text
 from ..._svg_slide import add_svg_slide
@@ -21,12 +28,6 @@ from .qa import (
     leftover_placeholder_warnings,
 )
 from .template_slides import adjust_template_content_slides
-from .theme import (
-    apply_cjk_font_fix,
-    apply_theme,
-    parse_theme_tokens,
-    read_scheme_color,
-)
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:

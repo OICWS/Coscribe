@@ -32,17 +32,23 @@ jobs:
         with:
           version: "0.13.7"
           python-version: "3.11"
-      - name: Build the engine and adapter sdists and wheels
+      - name: Build the engines and adapter sdists and wheels
         run: |
           uv build --python 3.11 packages/coscribe-pdf --out-dir dist
+          uv build --python 3.11 packages/coscribe-pptx --out-dir dist
           uv build --python 3.11 packages/coscribe-mcp --out-dir dist
-      - name: Install the wheels, call the command over stdio and run the packages' tests
+      - name: Build and check a presentation using the PowerPoint wheel alone
         run: |
-          engine=(dist/coscribe_pdf-*.whl)
+          pptx=(dist/coscribe_pptx-*.whl)
+          uv run --python 3.11 --no-project --isolated --with "${pptx[0]}" \
+            python -I packages/coscribe-pptx/tests/check_wheel.py
+      - name: Install only the MCP adapter and resolve engines from local wheels
+        run: |
           adapter=(dist/coscribe_mcp-*.whl)
           run=(uv run --python 3.11 --no-project --isolated
-            --with "${engine[0]}" --with "${adapter[0]}" --with pytest --with reportlab)
+            --find-links dist --with "${adapter[0]}")
           "${run[@]}" python packages/coscribe-mcp/tests/check_wheel.py
+          run+=(--with pytest --with reportlab)
           # Each package's own tests, against the installed wheels rather than the source tree.
           for package in packages/coscribe-pdf packages/coscribe-mcp; do
             "${run[@]}" pytest -q -p no:cacheprovider -c "$package/pyproject.toml" "$package/tests"

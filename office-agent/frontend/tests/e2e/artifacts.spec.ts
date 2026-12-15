@@ -115,7 +115,8 @@ test("a card opens its conversation, and a kind starts a new one with a chip and
   await expect(page).toHaveURL(/thread=listed-a/);
   await expect(page).not.toHaveURL(/view=artifacts/);
   // A conversation with no messages yet (its own was deleted) still shows the file beside it.
-  await expect(page.getByRole("button", { name: /q3\.pptx/ })).toBeVisible();
+  // The panel's title is the name without its extension; the button's tooltip is the file's path.
+  await expect(page.locator('button[aria-haspopup="menu"][title$="q3.pptx"]')).toHaveText("q3");
 
   await page.getByTitle(/navigation/).first().click();
   await page.getByRole("button", { name: "Artifacts" }).click();

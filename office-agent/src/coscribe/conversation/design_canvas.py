@@ -16,10 +16,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
+
+from .. import tools
 
 CANVAS_SUFFIX = ".design.json"
 _ID = re.compile(r"[\w-]{1,64}")
@@ -138,10 +139,11 @@ def read_canvas(path: Path) -> dict[str, Any]:
     """The canvas with every board's place and size filled in: a board without `x` goes to the right
     of the one before it, so a model may list boards and leave the layout to the app."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        data = path.read_bytes()
+        raw = json.loads(data.decode("utf-8"))
     except (OSError, ValueError) as exc:
         raise CanvasError(f"{path.name} is not valid JSON") from exc
-    return _parse(raw)
+    return {**_parse(raw), "revision": hashlib.sha256(data).hexdigest()}
 
 
 PART_SUFFIX = ".part.html"
@@ -314,7 +316,5 @@ def place_on_canvas(
             item["value"] = value.strip()
     if notes is not None:
         raw["notes"] = [n for i, item in enumerate(notes) if (n := _note(item, i))]
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
-    return _parse(raw)
+    tools.document_files.publish_text(path, json.dumps(raw, ensure_ascii=False, indent=2))
+    return read_canvas(path)

@@ -30,6 +30,7 @@ export interface CanvasVariable {
 }
 
 export interface Canvas {
+  revision?: string;
   boards: CanvasBoard[];
   variables: CanvasVariable[];
   notes: CanvasNote[];
@@ -59,6 +60,13 @@ export async function readCanvas(threadId: string, path: string): Promise<Canvas
   return answer(await fetch(canvasUrl(threadId, path)));
 }
 
+export type SaveCanvas = (
+  boards: Parameters<typeof placeOnCanvas>[2],
+  notes?: CanvasNote[],
+  variables?: Record<string, string>,
+  onSaved?: () => void,
+) => void;
+
 /** Saves what the person did: boards moved or resized (by id), the notes as they now are, and
  * variables set (by name). */
 export async function placeOnCanvas(
@@ -67,12 +75,13 @@ export async function placeOnCanvas(
   boards: Record<string, Partial<Pick<CanvasBoard, "x" | "y" | "width" | "height">>>,
   notes?: CanvasNote[],
   variables?: Record<string, string>,
+  revision?: string,
 ): Promise<Canvas> {
   return answer(
     await fetch(canvasUrl(threadId, path), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ boards, notes, variables }),
+      body: JSON.stringify({ boards, notes, variables, revision }),
     }),
   );
 }

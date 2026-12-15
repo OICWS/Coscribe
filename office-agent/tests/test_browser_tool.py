@@ -687,3 +687,12 @@ def test_fill_form_schema_exposes_real_batch_and_sequential_modes() -> None:
     mode = schema["function"]["parameters"]["properties"]["mode"]
     assert mode["default"] == "batch"
     assert mode["enum"] == ["batch", "type"]
+
+
+def test_open_page_passes_the_desktop_layout_only_when_asked() -> None:
+    host = _FakeHost({"navigate": {"tab": {"id": 1}}})
+    open_page = _tools(host)["OpenPage"]
+    open_page("sap.example.com", desktop_layout=True)
+    open_page("news.example.com", desktop_layout=False)
+    open_page("news.example.com")
+    assert [call[1].get("desktop_layout", "unset") for call in host.calls] == [True, False, "unset"]

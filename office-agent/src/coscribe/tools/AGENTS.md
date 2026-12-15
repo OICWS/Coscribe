@@ -25,7 +25,7 @@ permissions: `validate_mcp_config`, `load_mcp_server_configs`, `prepare_for_conn
 Discover (a GitHub repository's `marketplace.json`): `PluginSources`. A folder of the skills directory is a skill or a plugin in the Claude and Codex
 format (decision 0058); a plugin's skills carry its name in `SkillInfo.plugin`. Design
 systems (decision 0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
-`build_design_system_tools`. Folders, files and conversions: `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
+`build_design_system_tools`. Folders, files and conversions: `document_files` (`move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
 readers into `Read`, in `_read_every_format.py`, and hands a Word file's Edit and MultiEdit to the Word toolkit, in `_edit_every_format.py`),
 `build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The
 Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. For imported PowerPoint files, `ImportedSlides` reads the deck and applies revision-checked edits. The optional
@@ -37,16 +37,17 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
-- `tools` never imports LangChain or LangGraph (import contract); only `runtime` and above know
-  the agent loop. Tool schemas come from function signatures and are fixed
+- `_document_commit.py` reserves file moves, dashboard and design writes, conversation cleanup and conversion publication through `document_files` and owns publication for Doc block saves and the approved PDF insert, including PDF recovery under the [commit contract](../../../../docs/document-lifecycle.md).
+- Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
   (`docs/decisions/0001-fixed-cached-tool-list.md`, `tests/test_tool_schema_snapshot.py`).
 - Every tool carries a risk tier (`READ`, `WRITE_LOCAL`, `EXEC`, `EXTERNAL`) through
   `tool_metadata`; approvals read it.
+- Recover interrupted panel saves via `_panel_commit.py` and `_document_commit.py` (see `tests/test_slide_recovery.py`).
+- Share XLSX and PPTX digests across reads, guarded writes (including page rebuilds) and confirmed script outputs for one reader. Delegates and reviewers have separate observations. Compare under the same file lock as the save. See `tests/test_office_revision_checks.py`.
 - File tools are scoped to the workspace root; the folder guard in `exec/script_guard.py` is not a
   security boundary (`docs/decisions/0002-approvals-not-a-sandbox.md`).
 - A secret's value never reaches the model: `web/http_request.py` substitutes it after the call.
-- Office files are compiled from whole-page sources
-  (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
+- Office files are compiled from whole-page sources (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
 
 ## Tests
 `tests/test_*_tool.py` and `tests/test_*_tools.py` per tool, the `tests/test_*_golden.py` files and

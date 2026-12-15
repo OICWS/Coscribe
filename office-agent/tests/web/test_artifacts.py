@@ -1,6 +1,7 @@
 # ruff: noqa: E402
 """Web tests: the Artifacts page's list."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -241,12 +242,46 @@ def test_a_canvas_is_a_design_its_artboards_are_not_and_its_routes_place_them_lg
         route = "/api/threads/t_canvas/canvas"
         got = client.get(route, params={"path": "ui.design.json"}).json()
         assert [b["path"] for b in got["boards"]] == ["ui.design/home.html", "ui.design/phone.html"]
+
+        def fail_publish(*args: object) -> None:
+            raise OSError("injected replace failure")
+
+        def failed(url: str, payload: dict, target: Path) -> None:
+            before = target.read_bytes()
+            with monkeypatch.context() as patch:
+                patch.setattr("coscribe.tools._file_locks.replace_with_retry", fail_publish)
+                assert (
+                    client.request(
+                        "PUT" if url in {element, route} else "POST",
+                        url,
+                        json=payload,
+                        params={"path": "ui.design.json"} if url == route else {},
+                    ).status_code
+                    == 409
+                )
+            assert target.read_bytes() == before
+
+        element = route + "/element"
+        second = client.get(route, params={"path": "ui.design.json"}).json()
+        failed(route, {"revision": got["revision"], "notes": []}, workspace / "ui.design.json")
         moved = client.put(
             route,
             params={"path": "ui.design.json"},
-            json={"boards": {"phone": {"x": 0, "y": 900}}, "notes": [{"text": "bigger title"}]},
+            json={
+                "revision": got["revision"],
+                "boards": {"phone": {"x": 0, "y": 900}},
+                "notes": [{"text": "bigger title"}],
+            },
         ).json()
         assert (moved["boards"][1]["x"], moved["boards"][1]["y"]) == (0, 900)
+        assert (
+            client.put(
+                route,
+                params={"path": "ui.design.json"},
+                json={"revision": second["revision"], "notes": []},
+            ).status_code
+            == 409
+        )
         assert moved["notes"][0]["text"] == "bigger title"
         assert client.get(route, params={"path": "home.html"}).status_code == 404
 
@@ -257,7 +292,9 @@ def test_a_canvas_is_a_design_its_artboards_are_not_and_its_routes_place_them_lg
             page.index("--brand:red") < page.index(":root{--brand:#2557d6}") < page.index("</head>")
         )
         client.put(
-            route, params={"path": "ui.design.json"}, json={"variables": {"--brand": "#111"}}
+            route,
+            params={"path": "ui.design.json"},
+            json={"revision": moved["revision"], "variables": {"--brand": "#111"}},
         )
         page = client.get(design, params={"path": "ui.design/phone.html"}).text
         assert page.startswith("<style data-coscribe-variables>:root{--brand:#111}")
@@ -268,32 +305,43 @@ def test_a_canvas_is_a_design_its_artboards_are_not_and_its_routes_place_them_lg
 
         # The properties panel writes one element's change into the page; a stale pick is refused.
         element = "/api/threads/t_canvas/canvas/element"
+        target = workspace / "ui.design/phone.html"
         edit = {
+            "revision": hashlib.sha256(target.read_bytes()).hexdigest(),
             "page": "ui.design/phone.html",
             "element": "0",
             "tag": "p",
             "style": {"color": "red"},
         }
+        failed(element, edit, target)
         assert client.put(element, json=edit).json() == {"ok": True}
         assert (
             workspace / "ui.design" / "phone.html"
         ).read_text() == '<p style="color: red">phone</p>'
-        stale = client.put(element, json={**edit, "tag": "h1"})
+        stale = client.put(element, json={**edit, "style": {"color": "blue"}})
         assert stale.status_code == 409 and "pick it again" in stale.json()["error"]
         assert client.put(element, json={**edit, "page": "nope.html"}).status_code == 404
         # Undo puts the page back once; a second undo has nothing left.
         undo = "/api/threads/t_canvas/canvas/element/undo"
         phone = {"page": "ui.design/phone.html"}
         steps = "/api/threads/t_canvas/canvas/element/steps"
-        assert client.get(steps, params=phone).json() == {"undo": 1, "redo": 0}
-        assert client.post(undo, json=phone).json() == {"ok": True, "undo": 0, "redo": 1}
+
+        def step_version() -> dict:
+            return {**phone, "revision": client.get(steps, params=phone).json()["revision"]}
+
+        request = step_version()
+        failed(undo, request, target)
+        assert client.post(undo, json=request).json() == {"ok": True, "undo": 0, "redo": 1}
         assert (workspace / "ui.design" / "phone.html").read_text() == "<p>phone</p>"
-        assert client.post(undo, json=phone).status_code == 409
+        assert client.post(undo, json=request).status_code == 409
         redo = "/api/threads/t_canvas/canvas/element/redo"
-        assert client.post(redo, json=phone).json() == {"ok": True, "undo": 1, "redo": 0}
+        assert client.post(redo, json=request).status_code == 409
+        failed(redo, step_version(), target)
+        assert client.post(redo, json=step_version()).json() == {"ok": True, "undo": 1, "redo": 0}
         assert "color: red" in (workspace / "ui.design" / "phone.html").read_text()
 
         # Any other refusal says so in a fixed text, not the exception's.
+        edit["revision"] = hashlib.sha256(target.read_bytes()).hexdigest()
         refused = client.put(element, json={**edit, "style": {"color": "red; display: none"}})
         assert refused.status_code == 422
         assert refused.json() == {"error": "The panel cannot write that change into this page"}

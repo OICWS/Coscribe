@@ -20,7 +20,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | `office-agent/src/coscribe/code_runtime/` | The code module: Codex, driven as a second agent runtime |
 | `office-agent/src/coscribe/workflows/` | Scheduled workflows |
 | `office-agent/src/coscribe/runtime/` | Shared pieces: secrets, types, hooks, provider config, the bundled model catalog (`runtime/models/`) |
-| `office-agent/packages/` | Office engines the app shares with its standalone packages (`coscribe-pdf`), and `coscribe-mcp`, the MCP adapter over them (decision 0069) |
+| `office-agent/packages/` | Standalone engines (`coscribe-pdf`, `coscribe-pptx`) and the MCP adapter `coscribe-mcp` (decision 0069) |
 | `office-agent/frontend/` | React + TypeScript UI, built into `web/static/` |
 | `office-agent-desktop/` | Electron shell: starts the server as a sidecar, the built-in browser panel |
 | `office-agent/evals/` | Evaluations that call a real model and cost money: read its `AGENTS.md` before running one |
@@ -148,6 +148,9 @@ labels and what merging the PR would close. Verify again against the latest base
   merges: `docs/workflow.md`.
 - Keep a change in one area. If you notice something outside it, note it in the
   PR or in `docs/plan.md` instead of fixing it in passing.
+- **Stop when the issue's done-when holds.** Verify at the issue's tier, inside its budget; record
+  new findings instead of fixing them; at the budget, post a checkpoint and stop
+  (`docs/workflow.md`, "Scope, verification and stopping").
 - **Keep GitHub activity at a person's pace.** A burst of AI-made issues and PRs got
   a maintainer's account suspended (2026-11), so across all sessions:
   - One PR per goal. Fixes, review answers and follow-ups to it are new commits on

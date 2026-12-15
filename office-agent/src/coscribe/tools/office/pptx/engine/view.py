@@ -15,16 +15,19 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx.compiler import EMU_PER_PX, SVG_NS
+from coscribe_pptx.icons import expand_icons
+from coscribe_pptx.native import native_kind
+from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from pptx import Presentation
 
+from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
-from .build import _source_hash, slide_hashes
-from .compiler import EMU_PER_PX, SVG_NS
-from .icons import expand_icons
-from .native import native_kind
+from .build import _source_hash, matches_build
+from .history import COMMENTS, actions, read_log
+from .panel_revision import deck_version
 from .section_view import section_drawing
-from .text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from .view_native import native_drawings
 from .view_template import template_shapes, underlay
 
@@ -44,23 +47,41 @@ class NotBuiltFromPages(ValueError):
     """The .pptx was not written by a build of a pages folder next to it."""
 
 
+def page_version(page: Path, text: str, log: dict[str, Any]) -> str:
+    # Inserting another copy can reuse both the previous copy's name and its text.
+    at = log["at"]
+    built = log["states"][at].get("digest") if at >= 0 else None
+    return _source_hash(f"{page.resolve()}\0{built}\0{text}")
+
+
 def read_deck(deck: Path) -> dict[str, Any]:
     """The deck's slides for the panel. `changed` says the .pptx or a page differs from what the
     last build saw, so what the panel shows may not be what the file holds."""
-    folder = pages_folder(deck)
-    if folder is None:
-        raise NotBuiltFromPages(f"{deck.name} was not built from pages")
+    with file_lock(deck):
+        folder = pages_folder(deck)
+        if folder is None:
+            raise NotBuiltFromPages(f"{deck.name} was not built from pages")
+        with file_lock(folder / COMMENTS):
+            return _read_deck(deck, folder)
+
+
+def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     entries = read_manifest(folder / MANIFEST)["pages"]
+    log = read_log(folder)
+    pages = [folder / entry["page"] for entry in entries]
+    version = deck_version(deck, folder, pages, log)
     prs = Presentation(str(deck))
-    changed = [e["slide"] for e in entries] != slide_hashes(deck)
+    changed = not matches_build(deck, folder, displayed=entries)
     slides = []
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
-        if not page.is_file() or _source_hash(page.read_text(encoding="utf-8")) != entry["source"]:
+        text = page.read_text(encoding="utf-8") if page.is_file() else None
+        if text is None or _source_hash(text) != entry["source"]:
             changed = True
         slides.append(
             {
                 "name": entry["page"],
+                "version": page_version(page, text, log) if text is not None else None,
                 "kind": "page" if page.suffix.lower() == ".svg" else "section",
                 "notes": _notes(slide),
                 "transition": _transition(slide),
@@ -68,7 +89,14 @@ def read_deck(deck: Path) -> dict[str, Any]:
                 "elements": slide_elements(slide, prs.slide_width or 1, prs.slide_height or 1),
             }
         )
-    return {"title": deck.stem, "folder": folder.name, "changed": changed, "slides": slides}
+    return {
+        "title": deck.stem,
+        "folder": folder.name,
+        "changed": changed,
+        "slides": slides,
+        "history": actions(log),
+        "version": None if changed else version,
+    }
 
 
 def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:

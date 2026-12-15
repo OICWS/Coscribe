@@ -9,6 +9,7 @@ and no other conversation touched it or mentions it."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 from collections.abc import Callable, Mapping
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from .. import tools
 from ..runtime import ToolMetadata
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import WorkspaceScope
@@ -226,19 +228,42 @@ class ChatFiles:
             touched |= cached[1]
         return touched
 
-    async def trash(self, thread_id: str) -> list[str]:
+    @staticmethod
+    def revision(files: list[dict[str, Any]]) -> str:
+        items = []
+        for file in files:
+            path = Path(file["absolute_path"])
+            with path.open("rb") as stream:
+                items.append((str(path), hashlib.file_digest(stream, "sha256").hexdigest()))
+        return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
+
+    async def trash(self, thread_id: str, revision: str) -> list[str]:
         """Moves the conversation's own files to the Recycle Bin; returns the paths that went. A
         file that can't be moved stays, and the conversation is deleted all the same."""
+        listed = await self.of(thread_id)
+        return await asyncio.to_thread(self._trash_list, thread_id, listed, revision)
+
+    def _trash_list(self, thread_id: str, listed: list[dict[str, Any]], revision: str) -> list[str]:
+        paths = [Path(file["absolute_path"]) for file in listed]
+        scope = self._scope_of(thread_id)
+        with tools.document_files.reserve_files(*paths):
+            if any(scope.resolve(str(path), delete=True) != path for path in paths):
+                raise OSError("A cleanup path changed")
+            if self.revision(listed) != revision:
+                raise OSError("The files offered for cleanup changed")
+            return self._move_list(thread_id, listed)
+
+    def _move_list(self, thread_id: str, listed: list[dict[str, Any]]) -> list[str]:
         moved: list[str] = []
         record = self.record(self._state_dir, thread_id)
-        for file in await self.of(thread_id):
+        for file in listed:
             location = file["absolute_path"]
             # Checked again just before it goes: the person may have saved it while the other
             # conversations were being read.
             if record is None or location not in {e["location"] for e in record.unchanged()}:
                 continue
             try:
-                await asyncio.to_thread(_trash_one, location)
+                _trash_one(location)
             except OSError:
                 continue
             moved.append(location)

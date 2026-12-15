@@ -61,8 +61,14 @@ it.each(["xlsx", "docx"])("gives the %s viewer the same expand and close control
     // What can be done to the file is in the menu under its name, as in Slides; no separate link.
     expect(header.textContent).not.toContain("Open in");
     const name = header.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-    expect(name.textContent).toBe(path);
+    // The panel shows what kind of file it is, so its title has no extension.
+    expect(name.textContent).toBe("office");
+    vi.spyOn(name, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 10, 80, 24));
     await act(async () => name.click());
+    // The menu starts under the name's left edge, wide enough for its entries under a short name.
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(menu.style.left).toBe("300px");
+    expect(parseFloat(menu.style.width)).toBeGreaterThan(80);
     const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent);
     expect(items).toEqual([`Open in ${extension === "xlsx" ? "Excel" : "Word"}`, "Show in folder"]);
     const expandButton = button(expand!, header);

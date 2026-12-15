@@ -30,6 +30,14 @@ test("a canvas shows its artboards; a board moves and a note is left, and both a
   await expect(page.locator('iframe[title="Home"]')).toBeVisible();
   await expect(page.locator('iframe[title="Phone"]')).toBeVisible();
 
+  // The server commits the drag but its reply arrives after the note edits.
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/canvas?*", async (route) => {
+    const response = await route.fetch();
+    await delayed;
+    await route.fulfill({ response });
+  }, { times: 1 });
   const board = page.getByTestId("board-phone");
   const at = (await board.boundingBox())!;
   await page.mouse.move(at.x + 20, at.y + 20);
@@ -44,6 +52,7 @@ test("a canvas shows its artboards; a board moves and a note is left, and both a
   await page.mouse.click(stage.x + 200, stage.y + stage.height - 120);
   await page.getByLabel("Note text").fill("Bigger title");
   await page.getByRole("button", { name: "Select", exact: true }).click();
+  release();
   await expect.poll(async () => (await read()).notes.map((n: { text: string }) => n.text)).toEqual(["Bigger title"]);
 
   // Played on the canvas, the artboard's own page takes the pointer; the others stay editable.

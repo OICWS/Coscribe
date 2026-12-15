@@ -1,0 +1,381 @@
+"""Path reservations, publication and recovery (0076). The host owns the durable record."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import threading
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from ._file_locks import file_lock, replace_with_retry, write_atomically
+
+
+@contextmanager
+def reserve_files(*paths: Path) -> Iterator[None]:
+    """Claim the same locks as the editors without waiting behind a stale multi-path request."""
+    with ExitStack() as held:
+        for path in sorted({p.resolve() for p in paths}):
+            lock = file_lock(path)
+            if not lock.acquire(blocking=False):
+                raise OSError("Document revision conflict. Refresh the file and try again.")
+            held.callback(lock.release)
+        yield
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+@dataclass(frozen=True)
+class CommitFiles:
+    inputs: dict[str, Path]
+    target: Path
+    dependencies: tuple[Path, ...] = ()
+
+    def binding(self) -> str:
+        # Keep the ordered path encoding and named input hashes from decision 0074.
+        paths = [*self.inputs.values(), self.target, *self.dependencies]
+        return hashlib.sha256(json.dumps([str(p) for p in paths]).encode()).hexdigest()
+
+    def snapshot(self) -> dict[str, str | None]:
+        hashes = {p: _digest(p) for p in dict.fromkeys(self.inputs.values())}
+        if self.target not in hashes and self.target.exists():
+            hashes[self.target] = _digest(self.target)
+        return {
+            "binding": self.binding(),
+            **{name: hashes[path] for name, path in self.inputs.items()},
+            "target": hashes.get(self.target),
+            **{f"dependency:{i}": _digest(path) for i, path in enumerate(self.dependencies)},
+        }
+
+
+def _restore(path: Path, previous: bytes | None) -> None:
+    if previous is None:
+        path.unlink(missing_ok=True)
+    else:
+        write_atomically(path, lambda tmp: tmp.write_bytes(previous))
+
+
+def _install(path: Path, data: bytes, rollback: ExitStack) -> None:
+    previous = path.read_bytes() if path.exists() else None
+    if previous == data:
+        return
+    write_atomically(path, lambda tmp: tmp.write_bytes(data))
+    rollback.callback(_restore, path, previous)
+    if _digest(path) != hashlib.sha256(data).hexdigest():
+        raise OSError("Could not verify a document companion")
+
+
+class SingleFileCommit(ABC):
+    """One authorized edit. The host checks the live grant and attempt on every persist."""
+
+    changed = "The document or its inputs changed. Review the files and start a new run."
+    unknown = "Could not verify the previous save. Check the file before starting a new run."
+
+    def __init__(
+        self,
+        args: dict[str, Any],
+        evidence: dict[str, Any],
+        persist: Callable[[dict[str, Any]], None],
+    ) -> None:
+        self.args = args
+        self.evidence = evidence
+        self._persist = persist
+        self._gate = threading.Lock()
+        self._stopped = False
+        self._claimed = "expected" in evidence
+        # Required outputs, in publication order. The primary file is always last.
+        self.companions: dict[Path, bytes] = {}
+        self.verified_files: list[dict[str, str]] = []
+
+    @abstractmethod
+    def resolve(self) -> CommitFiles:
+        """Resolve current read and write access, including on recovery."""
+
+    @abstractmethod
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        """Render the checked inputs into the private file and return a validation report."""
+
+    @abstractmethod
+    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
+        """Check format-specific invariants on the exact bytes being verified."""
+
+    def _request(self, base: dict[str, Any]) -> str:
+        # Attempts may change across retries. Identity, consent, inputs and selection may not.
+        identity = [self.evidence[key] for key in ("operation_id", "actor", "action")]
+        payload = json.dumps([identity, self.args, base], sort_keys=True, allow_nan=False)
+        return "v1:" + hashlib.sha256(payload.encode()).hexdigest()
+
+    def capture(self) -> None:
+        if "base" in self.evidence:
+            raise ValueError(self.changed)
+        base = self._snapshot()
+        self._record({**self.evidence, "base": base, "request": self._request(base)})
+
+    def _snapshot(self) -> dict[str, str | None]:
+        try:
+            return self.resolve().snapshot()
+        except FileNotFoundError as exc:
+            raise ValueError(self.changed) from exc
+
+    def stop(self) -> bool:
+        with self._gate:
+            if self._claimed:
+                return False
+            self._stopped = True
+            return True
+
+    def _record(self, evidence: dict[str, Any]) -> None:
+        self._persist(evidence)
+        self.evidence = evidence
+
+    def _claim(self, evidence: dict[str, Any]) -> None:
+        with self._gate:
+            if self._stopped:
+                raise ValueError("The run was stopped before the file was saved.")
+            # A lost acknowledgement is uncertain. Only a fresh read may resolve it.
+            self._claimed = True
+            self._record(evidence)
+
+    def _verify(self, path: Path, expected: str, report: dict[str, Any]) -> None:
+        if not path.is_file():
+            raise ValueError(self.unknown)
+        data = BytesIO(path.read_bytes())
+        if hashlib.sha256(data.getbuffer()).hexdigest() != expected or not self.valid(data, report):
+            raise ValueError(self.unknown)
+
+    def _check_request(self) -> str:
+        request = self._request(self.evidence["base"])
+        # The runtime authenticates legacy operations using their original action digest.
+        if self.evidence.get("request", request) != request:
+            raise ValueError(self.changed)
+        return request
+
+    def reconcile(self) -> dict[str, Any]:
+        files = self.resolve()
+        with file_lock(files.target):
+            return self._confirm(files)
+
+    def _confirm(self, files: CommitFiles) -> dict[str, Any]:
+        request = self._check_request()
+        base = self.evidence["base"]
+        if (
+            "expected" not in self.evidence
+            or self.resolve() != files
+            or files.binding() != base["binding"]
+        ):
+            raise ValueError(self.unknown)
+        report = self.evidence["report"]
+        self._verify(files.target, self.evidence["expected"], report)
+        self._record({**self.evidence, "request": request, "verified": True})
+        action = "created" if base["target"] is None else "edited"
+        self.verified_files = [
+            {"path": str(p), "action": "read"}
+            for p in dict.fromkeys(files.inputs.values())
+            if p != files.target
+        ]
+        self.verified_files.append({"path": str(files.target), "action": action})
+        return dict(report)
+
+    def commit(self, files: CommitFiles) -> dict[str, Any]:
+        with file_lock(files.target):
+            if self.resolve() != files:
+                raise ValueError(self.changed)
+            if "expected" in self.evidence:
+                return self._confirm(files)
+            request = self._check_request()
+            base = self.evidence["base"]
+            if files.binding() != base["binding"]:
+                raise ValueError(self.changed)
+            inputs = {name: BytesIO(path.read_bytes()) for name, path in files.inputs.items()}
+            if any(
+                hashlib.sha256(buf.getbuffer()).hexdigest() != base[key]
+                for key, buf in inputs.items()
+            ):
+                raise ValueError(self.changed)
+            handle, name = tempfile.mkstemp(
+                prefix=".coscribe-", suffix=".tmp", dir=files.target.parent
+            )
+            os.close(handle)
+            stage = Path(name)
+            try:
+                report = self.prepare(inputs, stage)
+                expected = _digest(stage)
+                self._verify(stage, expected, report)
+                if self._snapshot() != base or self._request(base) != request:
+                    raise ValueError(self.changed)
+                self._claim(
+                    {**self.evidence, "request": request, "expected": expected, "report": report}
+                )
+                with ExitStack() as rollback:
+                    for path, data in self.companions.items():
+                        _install(path, data, rollback)
+                    if self._snapshot() != base or _digest(stage) != expected:
+                        raise ValueError(self.changed)
+                    replace_with_retry(stage, files.target)
+                    rollback.pop_all()
+                return self._confirm(files)
+            finally:
+                with suppress(OSError):
+                    stage.unlink(missing_ok=True)
+
+
+def _member(path: Path) -> str | None:
+    """A missing file, a file or a directory installed by a single replacement."""
+    if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+        raise ValueError("linked group member")
+    if not path.exists():
+        return None
+    if not path.is_dir():
+        return _digest(path)
+    children = sorted((p.name, _member(p)) for p in path.iterdir())
+    return "dir:" + hashlib.sha256(json.dumps(children).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class GroupCommit:
+    """Install companions before a final output. The output selects the revision on reopen."""
+
+    target: Path
+    root: Path
+    backup: Path
+    allowed: Callable[[Path], bool]
+
+    def _binding(self) -> str:
+        return CommitFiles(
+            {"root": self.root.resolve(), "backup": self.backup.resolve()}, self.target.resolve()
+        ).binding()
+
+    def _path(self, relative: str) -> Path:
+        name = Path(relative)
+        path = self.root / name
+        if not self.allowed(name) or path.resolve() != self.root.resolve() / name:
+            raise ValueError("invalid group member")
+        return path
+
+    def publish(
+        self,
+        candidate: Path,
+        work: Path,
+        paths: list[Path],
+        originals: dict[Path, bytes],
+        replace: Callable[[Path, Path], None],
+        *,
+        inputs: tuple[Path, ...] = (),
+    ) -> None:
+        """Write every backup and the complete intent before the first live replacement."""
+        changes = {}
+        guards = {str(p.relative_to(self.root)): _member(p) for p in inputs}
+        for path in paths:
+            relative = path.relative_to(self.root)
+            self._path(str(relative))
+            old = originals.get(path)
+            before = hashlib.sha256(old).hexdigest() if old is not None else None
+            after = _member(work / relative)
+            if before == after:
+                guards[str(relative)] = before
+            else:
+                changes[str(relative)] = [before, after]
+                if old is not None:
+                    saved = self.backup / relative
+                    saved.parent.mkdir(exist_ok=True)
+                    saved.write_bytes(old)
+        evidence = {
+            "binding": self._binding(),
+            "target": [_digest(self.target), _digest(candidate)],
+            "changes": changes,
+            "inputs": guards,
+        }
+        marker = self.backup / "intent.json"
+        write_atomically(marker, lambda p: p.write_bytes(json.dumps(evidence).encode()))
+        try:
+            for name, (prior, proposed) in changes.items():
+                live = self._path(name)
+                if _member(live) != prior:
+                    raise ValueError("group member changed before publication")
+                if proposed is None:
+                    live.unlink()
+                else:
+                    live.parent.mkdir(exist_ok=True)
+                    replace(work / name, live)
+            replace(candidate, self.target)
+        except BaseException:
+            self.reconcile(inputs=inputs)
+            self.retire()
+            raise
+        self.retire()
+
+    def retire(self) -> None:
+        """A reader must never see a live intent with only some of its backups."""
+        marker = self.backup / "intent.json"
+        if marker.exists():
+            replace_with_retry(marker, self.backup / "retired.json")
+        shutil.rmtree(self.backup, ignore_errors=True)
+
+    def reconcile(self, *, inputs: tuple[Path, ...] = ()) -> None:
+        """Verify the entire group before restoring anything. Retain evidence on uncertainty."""
+        if self.backup.is_symlink() or self.backup.resolve().parent != self.root.resolve():
+            raise ValueError("invalid group backup")
+        marker = self.backup / "intent.json"
+        retired = not marker.exists()
+        if retired:
+            marker = self.backup / "retired.json"
+        evidence = json.loads(marker.read_bytes())
+        if evidence["binding"] != self._binding():
+            raise ValueError("different group owner")
+        if retired:
+            return
+        old, new = evidence["target"]
+        output = _digest(self.target)
+        if output not in (old, new):
+            raise ValueError("output changed")
+        guards = {str(p.relative_to(self.root)): p for p in inputs}
+        for key, expected in evidence["inputs"].items():
+            if _member(guards.get(key) or self._path(key)) != expected:
+                raise ValueError("group input changed")
+        complete, restore = self._restore_plan(evidence)
+        if output == new and complete:
+            return
+        if output != old:
+            raise ValueError("incomplete group")
+        for live, previous in reversed(restore):
+            if previous is not None:
+                _restore(live, previous.read_bytes())
+            elif live.is_dir():
+                # Detach a new snapshot in one rename. A second exit during recursive
+                # cleanup can then leave only private files, never a partial live member.
+                replace_with_retry(live, self.backup / f".rollback-{live.name}")
+            else:
+                live.unlink()
+
+    def _restore_plan(
+        self, evidence: dict[str, Any]
+    ) -> tuple[bool, list[tuple[Path, Path | None]]]:
+        restore = []
+        complete = True
+        for key, (before, after) in evidence["changes"].items():
+            if key in evidence["inputs"]:
+                raise ValueError("read-only group input")
+            live = self._path(key)
+            saved = self.backup / key
+            current = _member(live)
+            if current not in (before, after):
+                raise ValueError("group member changed")
+            if before is not None and (
+                saved.resolve() != self.backup.resolve() / key or _member(saved) != before
+            ):
+                raise ValueError("backup changed")
+            complete &= current == after
+            if current != before:
+                restore.append((live, saved if before is not None else None))
+        return complete, restore

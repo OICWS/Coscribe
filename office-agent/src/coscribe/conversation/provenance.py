@@ -9,7 +9,7 @@ import re
 from typing import Any
 from urllib.parse import unquote_plus
 
-from ..runtime_lg import SEARCH_TOOLS_NAME, unwrap_use_tool_call
+from ..runtime_lg import SEARCH_TOOLS_NAME, CheckpointConversations, unwrap_use_tool_call
 from ..tool_titles import current_tool_name
 
 # The tools that only read, and the argument the outside world receives. Keyed by the id each
@@ -65,8 +65,8 @@ def carried_note(name: str, args: dict[str, Any], reads: str, said: str) -> str 
 
 async def _conversation(host: Any) -> tuple[str, str]:
     """What the conversation read outside the web, and what the user said."""
-    state = await host.lg_agent.aget_state(host.config)
-    messages = list(state.values.get("messages", [])) if state.values else []
+    view = await CheckpointConversations.current(host.lg_agent, host.config)
+    messages = view.messages
     catalog = host.tool_catalog()
     # A result is named by the call it answers, which `UseTool` wraps around the real tool.
     called = {

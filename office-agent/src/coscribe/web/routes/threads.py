@@ -24,11 +24,7 @@ from ...conversation import (
     open_in_os,
 )
 from ...runtime import DEFAULT_ENVIRONMENT, Environments
-from ...runtime_lg import (
-    AuditLog,
-    extract_text,
-    strip_mode_note,
-)
+from ...runtime_lg import AuditLog, CheckpointConversations
 from ...thread_paths import is_thread_id
 from ...tools import (
     SCHEDULED_THREAD_PREFIX,
@@ -115,52 +111,14 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
 
     @router.get("/api/threads")
     async def list_threads() -> list[dict[str, Any]]:
-        # Checkpoints share one database; no per-thread JSON history exists. setup() also
-        # creates its tables for a new installation before this direct listing query.
-        checkpointer = checkpointer_holder["checkpointer"]
-        await checkpointer.setup()
-        cursor = await checkpointer.conn.execute(
-            "SELECT DISTINCT thread_id FROM checkpoints ORDER BY thread_id"
-        )
-        rows = await cursor.fetchall()
-        # A fired Scheduled Task's own dedicated conversation has its own
-        # surface (the frontend's Scheduled portal/detail/chat view) --
-        # excluded here so it doesn't also show up in the ordinary chat
-        # sidebar's session list, which would otherwise happen the moment
-        # a trigger's first turn writes a checkpoint under its thread_id.
-        rows = [
-            row
-            for row in rows
-            if is_thread_id(row[0]) and not row[0].startswith(SCHEDULED_THREAD_PREFIX)
-        ]
+        reader = CheckpointConversations(checkpointer_holder["checkpointer"])
+        thread_ids = [tid for tid in await reader.thread_ids() if is_thread_id(tid)]
         waiting = await _threads_waiting_for_input(state)
         environment_of = Environments(settings.state_dir).assignments()
-        # Real per-thread metadata (Phase 2 of ROADMAP.md), not just bare
-        # ids -- aget_tuple(thread_id) fetches each thread's *latest*
-        # checkpoint directly off the checkpointer, without needing a
-        # compiled Agent graph the way send_history's aget_state does
-        # (that needs self.lg_agent; this needs nothing but a thread_id).
-        # checkpoint["channel_values"]["messages"] is the exact same
-        # channel send_history reads via state.values -- confirmed live,
-        # not just by type signature, against a real checkpoint written
-        # through AsyncSqliteSaver.aput.
         summaries: list[dict[str, Any]] = []
-        for (thread_id,) in rows:
-            tuple_ = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
-            messages = (
-                list(tuple_.checkpoint["channel_values"].get("messages", [])) if tuple_ else []
-            )
-            preview = ""
-            for message in messages:
-                if getattr(message, "type", None) == "human":
-                    if message.additional_kwargs.get(
-                        "lc_source"
-                    ) == "summarization" or extract_text(message.content).startswith(
-                        "[Earlier conversation compacted to save context.]"
-                    ):
-                        continue
-                    preview = strip_mode_note(extract_text(message.content))
-                    break
+        for thread_id in thread_ids:
+            view = await reader.read(thread_id)
+            preview = view.preview if view else ""
             workspace_root = next(iter(_folders_of(thread_id)), str(settings.workspace_root))
             title_sidecar = _title_sidecar_path(thread_id)
             if title_sidecar.is_file():
@@ -169,8 +127,8 @@ def _listing_routes(router: APIRouter, state: AppState) -> None:
             summaries.append(
                 {
                     "thread_id": thread_id,
-                    "updated_at": tuple_.checkpoint["ts"] if tuple_ else None,
-                    "message_count": len(messages),
+                    "updated_at": view.updated_at if view else None,
+                    "message_count": len(view.messages) if view else 0,
                     "preview": preview[:200],
                     "workspace_root": workspace_root,
                     "environment": environment_of.get(thread_id, DEFAULT_ENVIRONMENT),
@@ -285,13 +243,18 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
 
     async def own_files(thread_id: str) -> JSONResponse:
         """What deleting the conversation with `files=trash` would move to the Recycle Bin."""
-        return JSONResponse({"files": await chat_files.of(thread_id)})
+        listed = await chat_files.of(thread_id)
+        try:
+            revision = await asyncio.to_thread(chat_files.revision, listed)
+        except OSError:
+            return JSONResponse({"error": "The file list changed. Refresh it."}, status_code=409)
+        return JSONResponse({"files": listed, "revision": revision})
 
     router.add_api_route("/api/threads/{thread_id}/own-files", own_files, methods=["GET"])
 
     @router.delete("/api/threads/{thread_id}")
     async def delete_thread(
-        thread_id: str, files: Literal["keep", "trash"] = "keep"
+        thread_id: str, files: Literal["keep", "trash"] = "keep", revision: str = ""
     ) -> JSONResponse:
         # A poll already preparing the session must see the cancellation before starting a turn.
         WakeStore(settings.state_dir).cancel_for_thread(thread_id)
@@ -301,7 +264,12 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
         await adoption.adopt([thread_id])  # what it made stays, unless it goes below
         # Read again here rather than taken from the page: what the dialog listed may have
         # changed since, and a path from the page is never trusted with a delete.
-        trashed = await chat_files.trash(thread_id) if files == "trash" else []
+        try:
+            trashed = await chat_files.trash(thread_id, revision) if files == "trash" else []
+        except OSError:
+            return JSONResponse(
+                {"error": "The files changed. Review the list again."}, status_code=409
+            )
         existed = await _delete_thread_data(thread_id)
         if not existed:
             return JSONResponse({"error": f"No thread {thread_id!r}"}, status_code=404)

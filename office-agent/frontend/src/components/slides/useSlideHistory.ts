@@ -1,38 +1,27 @@
-import { useEffect, useState } from "react";
-import { getSlideHistory, stepSlideHistory, type SlideHistory } from "../../lib/slideEditing";
+import { stepSlideHistory, type SlideHistory } from "../../lib/slideEditing";
+import type { SlideDeck } from "../../lib/slides";
 
 const NONE: SlideHistory = { undo: null, redo: null };
 
-/** Undo and redo for the deck: what each would do, read again whenever the deck changes
- * (`version`), and the step itself, after which the deck is read again (`onStepped`). */
+/** A separate history request could describe a newer change than the preview shows. */
 export function useSlideHistory(
   threadId: string,
   path: string,
-  version: string,
+  deck: SlideDeck | null,
   onStepped: () => void,
   onProblem: (message: string | null) => void,
 ) {
-  const [history, setHistory] = useState<SlideHistory>(NONE);
-  useEffect(() => {
-    let live = true;
-    getSlideHistory(threadId, path).then(
-      (read) => live && setHistory(read),
-      () => live && setHistory(NONE),
-    );
-    return () => {
-      live = false;
-    };
-  }, [threadId, path, version]);
+  const version = deck?.version;
+  const history = (version && deck?.history) || NONE;
   const step = (action: "undo" | "redo" | "discard") => {
-    if (!history[action === "redo" ? "redo" : "undo"]) return;
-    stepSlideHistory(threadId, path, action).then(
-      (read) => {
-        setHistory(read);
+    if (!version || !history[action === "redo" ? "redo" : "undo"]) return;
+    stepSlideHistory(threadId, path, version, action).then(
+      () => {
         onProblem(null);
         onStepped();
       },
       (e: unknown) => onProblem(e instanceof Error ? e.message : String(e)),
     );
   };
-  return { history, step };
+  return { history, step, version };
 }

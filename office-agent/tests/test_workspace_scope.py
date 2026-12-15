@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from coscribe.needs_permission import NeedsPermission
 from coscribe.tools._workspace import WorkspaceScope
 
 
@@ -74,3 +75,48 @@ def test_unrelated_directory_is_rejected_even_with_extra_dirs_configured(tmp_pat
 
     with pytest.raises(PermissionError):
         scope.resolve(str(elsewhere / "file.txt"))
+
+
+def test_nested_root_preserves_folder_access_tiers(tmp_path: Path) -> None:
+    writable, deletable = tmp_path / "outputs", tmp_path / "scratch"
+    scope = WorkspaceScope(
+        tmp_path / "new" / "workspace", extra_writable=[writable], extra_deletable=[deletable]
+    )
+    assert scope.root.is_dir()
+    target = str(writable / "a")
+    assert scope.resolve(target, write=True) == (writable / "a").resolve()
+    with pytest.raises(PermissionError, match="Read, write and delete"):
+        scope.resolve(target, delete=True)
+    assert scope.resolve(str(deletable / "a"), delete=True) == (deletable / "a").resolve()
+
+
+def test_windows_separators_in_a_lock_name_do_not_hide_an_existing_lock(tmp_path: Path) -> None:
+    scope = WorkspaceScope(tmp_path)
+    folder = tmp_path / "reports"
+    folder.mkdir()
+    lock = folder / "~$draft.xlsx"
+    lock.touch()
+    name = r"reports\~$draft.xlsx"
+    with pytest.raises(PermissionError, match="Office|Excel") as exc:
+        scope.resolve(name, write=True)
+    assert name in str(exc.value)
+    assert scope.resolve("reports/~$draft.xlsx") == lock.resolve()
+    with pytest.raises(PermissionError, match="lock file"):
+        scope.resolve("reports/~$missing.xlsx", delete=True)
+
+
+@pytest.mark.parametrize(
+    "write, verb, access", [(False, "read", "read"), (True, "written to", "write")]
+)
+def test_an_outside_name_requests_only_the_needed_access(
+    tmp_path: Path, write: bool, verb: str, access: str
+) -> None:
+    scope = WorkspaceScope(tmp_path / "workspace")
+    outside = tmp_path / "selected"
+    outside.mkdir()
+    with pytest.raises(NeedsPermission) as caught:
+        scope.resolve(str(outside / "new.xlsx"), write=write)
+    assert caught.value.target == str(outside.resolve())
+    assert f"cannot be {verb}" in caught.value.message
+    assert "RequestFolderAccess" in str(caught.value)
+    assert f'"access": "{access}"' in str(caught.value)

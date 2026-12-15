@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { dashboardInfo, designFileUrl, type DashboardInfo } from "../lib/artifacts";
 import { exportDesign, type DesignExport } from "../lib/designExport";
+import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu } from "./artifacts";
 import { PanelTitleButton } from "./artifacts";
 import { useDockPanel } from "./dock";
@@ -74,7 +75,7 @@ export function DesignPanel({
     <div className="flex h-full min-h-0 flex-col">
       {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} extra={exports} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
       <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
-        <PanelTitleButton title={name} path={path} onMenu={setMenu} />
+        <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
         <div className="flex-1" />
         {info && (
           <span className="truncate text-xs text-[var(--muted)]" title={info.datasets.map((d) => `${d.title}: ${d.source ?? "source not named"}`).join("\n")}>

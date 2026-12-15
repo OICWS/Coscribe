@@ -38,6 +38,7 @@ from ..tools import (
 from ..tools.office.pdf import ApprovedInsert
 from ..workflows import (
     RunOutcome,
+    RunState,
     StepRecord,
     TaskSource,
     WorkflowNotRunnable,
@@ -45,15 +46,15 @@ from ..workflows import (
     heals_to_revise,
     output_files,
     parse_workflow,
-    paused_at,
     run_budget,
     sites_in,
     uses_browser,
     wake_due,
     walk,
 )
-from .approved_pdf import approved_insert
+from .approved_pdf import approved_insert, drive_insert
 from .connector_checks import check_connectors, forget_paused
+from .conversation_source import CheckpointConversations
 from .messages import extract_text, strip_mode_note
 
 logger = logging.getLogger(__name__)
@@ -155,11 +156,6 @@ def build_run_prompt(trigger: ScheduledTrigger, run: ScheduledRun, notes: str) -
     return "\n\n".join(parts)
 
 
-async def _has_pending_interrupt(session: Any) -> bool:
-    state = await session.lg_agent.aget_state(session.config)
-    return any(task.interrupts for task in state.tasks)
-
-
 async def _run_in_session(
     trigger: ScheduledTrigger, run: ScheduledRun, notes: str, session: Any
 ) -> tuple[str, str | None]:
@@ -192,9 +188,8 @@ async def _run_in_session(
         return "failed", socket.error
     if getattr(session, "_stop_requested", False):
         return "stopped", None
-    if await _has_pending_interrupt(session):
-        return "needs_approval", None
-    return "completed", None
+    state = await RunState.after_turn(session.lg_agent, session.config)
+    return state.status, None
 
 
 WorkflowAction = Callable[[WorkflowRun], Awaitable[RunOutcome]]
@@ -257,7 +252,12 @@ async def _run_workflow(
         # Downloads from the run's tab, however late, are the run's.
         BROWSER_HOST.set_active(run.thread_id, True)
         try:
-            outcome = await action(workflow_run)
+            if insert:
+                outcome = await drive_insert(
+                    store, trigger, run, workflow_run, action, workflow.steps[0].id
+                )
+            else:
+                outcome = await action(workflow_run)
             # A recovered graph can already have passed the step when the app died.
             if insert and outcome.status == "completed" and not insert.verified_files:
                 await asyncio.to_thread(insert.reconcile)
@@ -284,9 +284,7 @@ async def _run_workflow(
             store.memory.keep(trigger.trigger_id, outcome.remembered, run.run_id)
             return "completed", None
     if outcome.status == "waiting":
-        # A wait step's run goes on by itself (decision 0033); anything else waits for a person.
-        pause = (outcome.request or {}).get("pause") or {}
-        return ("waiting" if pause.get("kind") == "wait" else "needs_approval"), None
+        return RunState.interrupted(outcome.request).status, None
     titles = {placed.step.id: placed.step.title for placed in walk(workflow.every_step())}
     # A called task's step fails inside the step that runs it, whose error names the task.
     title = titles.get((outcome.step_id or "").split("/", 1)[0], "A step")
@@ -368,11 +366,11 @@ async def _first_request(get_session: Callable[[str], Awaitable[Any]], thread_id
     assistant what the task was for, and in which language to answer."""
     try:
         session = await get_session(thread_id)
-        state = await session.lg_agent.aget_state(session.config)
+        view = await CheckpointConversations.current(session.lg_agent, session.config)
     except Exception:  # noqa: BLE001 -- the context is a help, not a need
         logger.info("scheduled_tasks: couldn't read conversation %s", thread_id, exc_info=True)
         return ""
-    for message in (state.values or {}).get("messages", []):
+    for message in view.messages:
         if getattr(message, "type", "") == "human":
             return strip_mode_note(extract_text(message.content))[:500]
     return ""
@@ -676,7 +674,7 @@ def _reopen_due_pauses(store: ScheduledTriggerStore, now: datetime) -> list[tupl
     due: list[tuple[str, str]] = []
     for trigger in store.list_all():
         for run in trigger.runs:
-            pause = paused_at(run.steps) if run.status in ("waiting", "needs_approval") else None
+            pause = RunState.recorded(run).pause
             if trigger.workflow is None or pause is None or not wake_due(pause, now):
                 continue
             try:
@@ -714,11 +712,15 @@ def reconcile_interrupted_runs(state_dir: str | Path) -> int:
     for trigger in store.list_all():
         for run in trigger.runs:
             if run.status == "running":
-                store.finish_run(
-                    trigger.trigger_id,
-                    run.run_id,
-                    "failed",
-                    "Interrupted -- Coscribe closed while this run was in progress.",
-                )
+                proof = run.pdf_insert or {}
+                if "pause" in proof and "decision" not in proof:
+                    store.finish_run(trigger.trigger_id, run.run_id, "needs_approval")
+                else:
+                    store.finish_run(
+                        trigger.trigger_id,
+                        run.run_id,
+                        "failed",
+                        "Interrupted -- Coscribe closed while this run was in progress.",
+                    )
                 fixed += 1
     return fixed

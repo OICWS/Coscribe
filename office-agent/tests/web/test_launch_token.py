@@ -170,6 +170,7 @@ AUDITED_READ_ONLY_GETS = {
     # Keeps a copy of the Doc it reads in `name.doc/versions`, so a change made behind the editor
     # can be undone; nothing else is written.
     "/api/threads/{thread_id}/doc/blocks",
+    "/api/threads/{thread_id}/doc/drafts",
     "/api/threads/{thread_id}/doc/comments",
     # Reads one picture of the Doc from its side folder; an <img> cannot carry the token header.
     "/api/threads/{thread_id}/doc/asset",
@@ -214,6 +215,8 @@ AUDITED_READ_ONLY_GETS = {
     "/api/scheduled-tasks/{trigger_id}/runs/{run_id}/report",
     "/api/scheduled-tasks/{trigger_id}/reach",
     "/api/secrets",
+    "/api/settings/activity",
+    "/api/settings/activity/file",
     "/api/settings/proxy",
     "/api/skills",
     "/api/skills/sources",

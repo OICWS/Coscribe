@@ -24,7 +24,7 @@ import { pageAgent } from "./browserAgentPage";
 import { locate, scrollArea, splitRef } from "./browserAgentLocate";
 import { type Step, browserOperation, handleBrowserControl, cancelFrameOff, enqueue, running, runningSteps, scheduleFrameOff, stepContext } from "./browserAgentSteps";
 import { type AgentFrame, type Download, type PageDialog, type TabCdp, cdpFor, existingCdp } from "./browserCdp";
-import { checkNetworkLanding, checkSite, inSites, isAllowed, normalizeSite, requestPermission } from "./browserPermissions";
+import { checkNetworkLanding, checkSite, inSites, isAllowed, normalizeSite, requestPermission, stepDesktopLayout } from "./browserPermissions";
 import {
   sendAgentEvent,
   setTabActivity,
@@ -564,7 +564,7 @@ async function run(command: Command): Promise<Record<string, unknown>> {
     throw new Error("The current tab is empty -- open a page with OpenPage first.");
   }
   const cdp = cdpFor(wc);
-  await cdp.drive(command.thread_id, args.download_dir, !tabShown(tab), hiddenTabSize());
+  await cdp.drive(command.thread_id, args.download_dir, !tabShown(tab), hiddenTabSize(), args.saved_workflow === true, await stepDesktopLayout(command.action, args, wc.getURL()));
   if (cdp.dialog && command.action !== "handle_dialog") throw new Error(describeDialog(cdp.dialog));
 
   let result: Record<string, unknown>;

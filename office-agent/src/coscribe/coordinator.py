@@ -283,7 +283,11 @@ to run them, and wait for the user to turn plan mode off. When skills are \
 available, they're listed below with a name and description; call \
 Skill(name) to read a skill's full instructions before following them, \
 and ReadSkillFile(name, path) for any reference files it points you to. \
-For a focused, self-contained sub-task, delegate it: \
+Keep short Office checks in this conversation. Read a CSV with Read, \
+verify a few values with Read or RunPython, and check whether a file exists \
+with Glob. Use the tools within the allowed folders. A path or permission \
+error is a reason to check access, not to delegate. \
+For a substantial self-contained sub-task, delegate it: \
 Agent(description, prompt, ...) waits for the sub-agent's report, \
 and with run_in_background=true returns a task_id at once so this \
 conversation can go on -- when it ends, its report or its error comes to \
@@ -481,10 +485,9 @@ its pixels cannot read its words or tell its boxes apart.
 
 CODE_MODULE_INSTRUCTIONS = """\
 The code module (DelegateToCode) is a coding agent that works in this \
-conversation's folder. Hand it the task, instead of doing it yourself with \
-RunPython and the file tools, when the user wants code as the \
-result -- a script they will run again, with its tests -- or the work takes \
-many rounds of writing, running and fixing code. A script you can get right \
+conversation's folder. Use it only for code as the deliverable (such as a \
+reusable script with tests) or an iterative coding loop of writing, running \
+and fixing code. A one-off calculation you can get right \
 in one or two runs stays with you. It sees nothing of this conversation, so \
 its task must name the files, the rules and what to produce. When its \
 report comes back, check it against what the user asked; don't redo its \
@@ -613,6 +616,7 @@ def build_coordinator_agent(
     extra_folders: Sequence[Path] = (),
     conversation_source: ConversationSource | None = None,
     script_env: Callable[[], Mapping[str, str]] | None = None,
+    on_move: Callable[[Path, Path], None] | None = None,
 ) -> Agent:
     """skill_names=None (the default) splices every skill found -- built-in
     plus the user-local settings.skills_dir -- exactly like before this
@@ -622,10 +626,8 @@ def build_coordinator_agent(
     caller that passes an explicit set, once it knows the current thread's
     enabled skills.
 
-    workspace_root=None (the default) uses settings.workspace_root, same as
-    before this parameter existed -- every tool factory below already takes
-    a plain root path per call (nothing baked in below Settings), so a
-    per-thread override just means passing a different Path here. Only
+    workspace_root=None uses settings.workspace_root. Every tool factory below takes
+    a root path per call, so a per-thread override just passes a different Path here. Only
     web/app.py's _get_session passes one (the thread's resolved folders);
     the /api/tools probe agent and any CLI caller keep the global default."""
     root = workspace_root if workspace_root is not None else settings.workspace_root
@@ -651,6 +653,7 @@ def build_coordinator_agent(
 
     network = NetworkGuard(settings.state_dir, thread_id)
 
+    revisions: dict[str, dict[Path, bytes]] = {}
     office_tools = (
         build_document_tools(
             root, state_dir=settings.state_dir,
@@ -677,7 +680,7 @@ def build_coordinator_agent(
     tools = (
         build_file_tools(
             root, file_tool_readable, file_tool_writable, settings.protected_paths(),
-            file_tool_deletable, office_tools,
+            file_tool_deletable, office_tools, revisions=revisions, on_move=on_move,
         )
         + build_image_tools(
             root, extra_readable=extra_readable, extra_writable=extra_writable, network=network
@@ -691,11 +694,11 @@ def build_coordinator_agent(
         + build_websearch_tools(network, partial(_custom_providers, settings))
         + build_script_tools(
             root, settings.state_dir, extra_writable=extra_writable, extra_readable=extra_readable,
-            session_env=session_env, detachable=detachable,
+            session_env=session_env, detachable=detachable, revisions=revisions,
         )
         + build_node_script_tools(
             root, settings.state_dir, extra_writable=extra_writable, extra_readable=extra_readable,
-            session_env=session_env, detachable=detachable,
+            session_env=session_env, detachable=detachable, revisions=revisions,
         )
         + build_background_task_tools(
             thread_id, root, settings.state_dir, extra_writable=extra_writable,

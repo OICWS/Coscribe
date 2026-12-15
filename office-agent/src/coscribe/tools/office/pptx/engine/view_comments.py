@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from ...._file_locks import file_lock, write_atomically
+from .history import COMMENTS as COMMENTS
 from .view import NotBuiltFromPages, pages_folder
 
-COMMENTS = "comments.json"
 _MAX_TEXT = 4000
 
 

@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -657,6 +658,26 @@ def test_move_file_with_overwrite_replaces_existing_file(tmp_path: Path) -> None
     tools["Write"](path="a.txt", content="recreated")
 
 
+def test_failed_overwrite_move_preserves_both_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    source, destination = tmp_path / "a.bin", tmp_path / "b.bin"
+    source.write_bytes(b"new contents")
+    destination.write_bytes(b"old contents")
+
+    def interrupted(src: str, dst: str) -> None:
+        Path(dst).write_bytes(Path(src).read_bytes()[:3])
+        raise OSError("copy interrupted")
+
+    monkeypatch.setattr(shutil, "move", interrupted)
+    with pytest.raises(OSError, match="copy interrupted"):
+        tools["MoveFile"](source="a.bin", destination="b.bin", overwrite=True)
+
+    assert source.read_bytes() == b"new contents"
+    assert destination.read_bytes() == b"old contents"
+
+
 def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite(
     tmp_path: Path,
 ) -> None:
@@ -959,3 +980,25 @@ def test_a_moved_or_copied_file_stays_read_at_its_new_place(tmp_path: Path) -> N
     tools["MoveFile"](source="unread.txt", destination="moved.txt", overwrite=True)
     with pytest.raises(ValueError, match="before changing it"):
         tools["Edit"](path="moved.txt", old_text="other", new_text="x")
+
+
+@pytest.mark.parametrize("path", ["sales.html", "sales.dashboard/data/q1.json"])
+def test_dashboard_writers_share_revisions_and_publish_whole_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    first, second = _tools_by_name(tmp_path), _tools_by_name(tmp_path)
+    first["Write"](path=path, content="old")
+    second["Read"](path=path)
+    first["Write"](path=path, content="current")
+    with pytest.raises(ValueError, match="changed since"):
+        second["Write"](path=path, content="stale")
+
+    def fail(*args: object) -> None:
+        raise OSError("publish failed")
+
+    from coscribe.tools import _file_locks
+
+    monkeypatch.setattr(_file_locks, "replace_with_retry", fail)
+    with pytest.raises(OSError, match="publish failed"):
+        first["Write"](path=path, content="interrupted")
+    assert (tmp_path / path).read_bytes() == b"current"

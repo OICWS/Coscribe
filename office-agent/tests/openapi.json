@@ -292,6 +292,10 @@
             ],
             "title": "Notes"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
           "variables": {
             "additionalProperties": {
               "type": "string"
@@ -301,6 +305,9 @@
             "type": "object"
           }
         },
+        "required": [
+          "revision"
+        ],
         "title": "CanvasPlacement",
         "type": "object"
       },
@@ -494,6 +501,58 @@
         "title": "DocCommentText",
         "type": "object"
       },
+      "DocDraftSave": {
+        "properties": {
+          "edits": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DraftReplace"
+                },
+                {
+                  "$ref": "#/components/schemas/DraftInsert"
+                },
+                {
+                  "$ref": "#/components/schemas/DraftDelete"
+                }
+              ]
+            },
+            "maxItems": 2000,
+            "title": "Edits",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "id",
+          "sequence",
+          "version",
+          "edits"
+        ],
+        "title": "DocDraftSave",
+        "type": "object"
+      },
       "DocExport": {
         "properties": {
           "path": {
@@ -561,6 +620,97 @@
         "title": "DocRestore",
         "type": "object"
       },
+      "DraftDelete": {
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "expected"
+        ],
+        "title": "DraftDelete",
+        "type": "object"
+      },
+      "DraftInsert": {
+        "properties": {
+          "after": {
+            "minimum": -1.0,
+            "title": "After",
+            "type": "integer"
+          },
+          "afterText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aftertext"
+          },
+          "op": {
+            "const": "insert",
+            "title": "Op",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "after",
+          "text"
+        ],
+        "title": "DraftInsert",
+        "type": "object"
+      },
+      "DraftReplace": {
+        "properties": {
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "op": {
+            "const": "replace",
+            "title": "Op",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "index",
+          "expected",
+          "text"
+        ],
+        "title": "DraftReplace",
+        "type": "object"
+      },
       "ElementEdit": {
         "properties": {
           "element": {
@@ -569,6 +719,10 @@
           },
           "page": {
             "title": "Page",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
             "type": "string"
           },
           "style": {
@@ -607,6 +761,7 @@
           }
         },
         "required": [
+          "revision",
           "page",
           "element",
           "tag"
@@ -619,9 +774,14 @@
           "page": {
             "title": "Page",
             "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
           }
         },
         "required": [
+          "revision",
           "page"
         ],
         "title": "ElementUndo",
@@ -1428,6 +1588,12 @@
             "minimum": 0.0,
             "title": "To",
             "type": "integer"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Version",
+            "type": "string"
           }
         },
         "required": [
@@ -1539,6 +1705,12 @@
           },
           "path": {
             "title": "Path",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Version",
             "type": "string"
           }
         },
@@ -1742,6 +1914,17 @@
             "default": "",
             "title": "Note",
             "type": "string"
+          },
+          "pause_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Id"
           },
           "values": {
             "anyOf": [
@@ -6336,6 +6519,94 @@
         "summary": "Put Secret"
       }
     },
+    "/api/settings/activity": {
+      "get": {
+        "operationId": "activity_api_settings_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thread_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Activity Api Settings Activity Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity"
+      }
+    },
+    "/api/settings/activity/file": {
+      "get": {
+        "operationId": "activity_file_api_settings_activity_file_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Activity File"
+      }
+    },
     "/api/settings/proxy": {
       "get": {
         "operationId": "get_proxy_api_settings_proxy_get",
@@ -7194,6 +7465,16 @@
                 "trash"
               ],
               "title": "Files",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Revision",
               "type": "string"
             }
           }
@@ -8465,6 +8746,97 @@
           }
         },
         "summary": "Post Reply"
+      }
+    },
+    "/api/threads/{thread_id}/doc/drafts": {
+      "get": {
+        "operationId": "get_doc_drafts_api_threads__thread_id__doc_drafts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Doc Drafts"
+      },
+      "put": {
+        "operationId": "put_doc_draft_api_threads__thread_id__doc_drafts_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocDraftSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Doc Draft"
       }
     },
     "/api/threads/{thread_id}/doc/export": {

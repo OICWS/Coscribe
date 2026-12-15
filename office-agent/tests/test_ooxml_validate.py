@@ -1,8 +1,7 @@
 from pathlib import Path
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid, assert_wml_valid, ooxml_errors
 from lxml import etree
-
-from coscribe.tools._ooxml_validate import assert_ooxml_valid, assert_wml_valid, ooxml_errors
 
 _P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -226,6 +225,6 @@ def test_assert_wml_valid_raises_with_context_and_leaves_no_side_effect() -> Non
 
 
 def _wml_xsd() -> Path:
-    from coscribe.tools._ooxml_validate import _WML_XSD
+    from coscribe_pptx._ooxml_validate import _WML_XSD
 
     return _WML_XSD

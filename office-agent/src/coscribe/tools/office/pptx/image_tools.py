@@ -6,14 +6,15 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.theme import (
+    THEME_HEX_RE,
+)
+
 from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
 from ..._thumbnail import render_thumbnail
 from . import toolkit_helpers as th
 from .effects import SHAPE_EFFECT_TYPES, apply_shape_effect
-from .theme import (
-    THEME_HEX_RE,
-)
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:

@@ -151,6 +151,7 @@
     });
     if (el.getAttribute("style")) rules.push({ selector: "style attribute", declarations: declarations(el.style) });
     return {
+      revision: "__BOARD_REVISION__",
       path: pathOf(el),
       tag: el.tagName.toLowerCase(),
       label: labelOf(el),

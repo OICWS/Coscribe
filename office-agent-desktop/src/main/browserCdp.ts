@@ -25,7 +25,7 @@ const IDLE_MAX_MS = 8000;
 const LONG_LIVED = new Set(["EventSource", "WebSocket", "Ping"]);
 // The width a laptop's browser window gives a page: a desktop layout, and
 // wide enough for the toolbars of SAP's WebGUI and sites like it.
-const AGENT_LAYOUT_WIDTH = 1280;
+const DESKTOP_LAYOUT_WIDTH = 1280;
 // Past this a page that still clips is beyond any screen it was made for.
 const MAX_LAYOUT_WIDTH = 2560;
 
@@ -126,25 +126,32 @@ export class TabCdp {
   /** Whether an AI turn or run is using the tab, until it ends
    * (browserPanel's releaseTabs). */
   driving = false;
-  /** Wider than AGENT_LAYOUT_WIDTH for this turn or run (widenTo). */
-  private minWidth = AGENT_LAYOUT_WIDTH;
+  /** Whether a saved workflow's run is using the tab (drive). */
+  private run = false;
+  /** Whether this step's page gets the desktop layout: a run's always does. */
+  private desktop = false;
+  /** How wide widenTo made the page for this turn or run. */
+  private widened = 0;
   private layoutKey = "";
   private lastFit: { hidden: boolean; panel: { width: number; height: number } } | null = null;
 
   /** Lays the page out for the panel. Off the panel a page has no
    * viewport of its own (see browserPanel's layout), so it gets the
-   * panel's size. While the AI uses it, the page is at least
-   * AGENT_LAYOUT_WIDTH wide whatever the panel's width: sites change their
-   * layout with the width -- a menu folds away, SAP's WebGUI clips a
+   * panel's size. While the AI uses a page that has the desktop layout (a
+   * saved workflow's run, or a site switched to it), the page is at least
+   * DESKTOP_LAYOUT_WIDTH wide whatever the panel's width: sites change
+   * their layout with the width -- a menu folds away, SAP's WebGUI clips a
    * toolbar -- and a workflow's steps must find what they found when they
-   * were made. Unscaled: the panel shows the left part at the usual size,
-   * and the page takes clicks beyond the panel's edge all the same. The
-   * height stays the panel's, which rarely changes a page's layout. */
+   * were made. Any other page keeps the panel's width, so the person sees
+   * all of it, until a click target lies beyond its edge (widenTo).
+   * Unscaled: the panel shows the left part at the usual size, and the
+   * page takes clicks beyond the panel's edge all the same. The height
+   * stays the panel's, which rarely changes a page's layout. */
   async fit(hidden: boolean, panel: { width: number; height: number }): Promise<void> {
     if (!this.wc.debugger.isAttached() || panel.width <= 0 || panel.height <= 0) return;
     this.lastFit = { hidden, panel };
-    if (!this.driving) this.minWidth = AGENT_LAYOUT_WIDTH;
-    const width = this.driving ? Math.max(panel.width, this.minWidth) : panel.width;
+    if (!this.driving) this.widened = 0;
+    const width = Math.max(panel.width, this.floor());
     const natural = !hidden && width === panel.width;
     const key = natural ? "natural" : `${width}x${panel.height}`;
     if (key === this.layoutKey) return;
@@ -161,18 +168,33 @@ export class TabCdp {
     }
   }
 
+  /** The least width the AI's work needs now; 0 when nobody drives the tab. */
+  private floor(): number {
+    if (!this.driving) return 0;
+    return Math.max(this.widened, this.desktop ? DESKTOP_LAYOUT_WIDTH : 0);
+  }
+
   /** Lays the page out wide enough to show what ends `right` px from its
    * left edge, up to MAX_LAYOUT_WIDTH; false if it can't grow. */
   async widenTo(right: number): Promise<boolean> {
     const width = Math.min(Math.ceil(right) + 40, MAX_LAYOUT_WIDTH);
-    if (!this.driving || !this.lastFit || width <= Math.max(this.minWidth, this.lastFit.panel.width)) return false;
-    this.minWidth = width;
+    if (!this.driving || !this.lastFit || width <= Math.max(this.floor(), this.lastFit.panel.width)) return false;
+    this.widened = width;
     await this.fit(this.lastFit.hidden, this.lastFit.panel);
     return true;
   }
 
-  /** An AI step of conversation or run `threadId` is about to act on the tab. */
-  async drive(threadId: string, downloadDir: unknown, hidden: boolean, panel: { width: number; height: number }): Promise<void> {
+  /** The person switched the page's site to or from the desktop layout,
+   * maybe while the AI uses it. */
+  async setSiteDesktop(on: boolean): Promise<void> {
+    this.desktop = this.run || on;
+    if (this.lastFit) await this.fit(this.lastFit.hidden, this.lastFit.panel);
+  }
+
+  /** An AI step of conversation or run `threadId` is about to act on the
+   * tab: `run` when it is a saved workflow's, `siteDesktop` when the page's
+   * site is switched to the desktop layout (fit). */
+  async drive(threadId: string, downloadDir: unknown, hidden: boolean, panel: { width: number; height: number }, run = false, siteDesktop = false): Promise<void> {
     this.stepStarted = Date.now();
     this.threadId = threadId;
     if (typeof downloadDir === "string") this.downloadDir = downloadDir;
@@ -181,6 +203,8 @@ export class TabCdp {
     this.wc.setBackgroundThrottling(false);
     await this.ensure();
     this.driving = true;
+    this.run = run;
+    this.desktop = run || siteDesktop;
     await this.fit(hidden, panel);
   }
 

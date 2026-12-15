@@ -4,8 +4,7 @@ Coscribe's office engines as tools for any MCP client (Claude Code, Codex, OpenC
 It runs without the Coscribe desktop app, its web server or an AI provider account.
 
 The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
-return the same result. Today that is the PDF engine, [`coscribe-pdf`](../coscribe-pdf/). More
-engines come one at a time; the PPTX Pages deck engine is next.
+return the same result. The engines are [PDF](../coscribe-pdf/) and [PPTX Pages](../coscribe-pptx/).
 
 ## What you get, and what the Coscribe app adds
 
@@ -25,8 +24,9 @@ environment:
 
 ```sh
 uv build office-agent/packages/coscribe-pdf --out-dir dist
+uv build office-agent/packages/coscribe-pptx --out-dir dist
 uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl
+uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --find-links dist
 ```
 
 The MCP client launches the installed `coscribe-mcp` command. Use its absolute path if the
@@ -105,10 +105,24 @@ take paths inside the shared folder (decision 0069).
 | --- | --- |
 | `list_files` | Folders and the files Coscribe can read, one directory at a time |
 | `read_pdf` | Selectable text with physical page numbers, and the CJK radical flag |
+| `build_deck` (local stdio only) | An editable PowerPoint file, build record and slide diagnostics |
+| `check_deck` | Read-only checks on an existing presentation |
 
-Files and results are bounded in size, and image-only pages have empty text. The HTTP
+### PPTX Pages plugin
+
+Install the tools above and configure a local stdio server with a dedicated writable project
+folder. Building updates the deck and the pages folder's build.json. Share only folders the
+client should be able to change. A shared HTTP token grants no build access.
+
+In Claude Code run `/plugin marketplace add OICWS/Coscribe` and
+`/plugin install pptx-pages@coscribe`. In Codex add this repository's marketplace
+(`.agents/plugins/marketplace.json`) and install PPTX Pages. The plugin supplies the guide.
+The client controls the server and its folder grant. The Coscribe app adds the Slides panel,
+slide-by-slide editing and history.
+
+PDF reads are bounded in size, and image-only pages have empty text. The HTTP
 transport uses an administrator token and a fixed server-side root. OAuth, per-user
-workspaces, file upload, and writing documents are separate capabilities.
+workspaces, file upload, and writing over HTTP are separate capabilities.
 
 ## Try it
 

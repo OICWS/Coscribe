@@ -8,7 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from coscribe import tool_titles
-from coscribe.conversation import describe_artifact
+from coscribe.conversation import ArtifactRegistry, describe_artifact
 from coscribe.conversation.artifacts import artifact_paths
 from coscribe.runtime import ToolMetadata
 from coscribe.tools import WorkspaceScope
@@ -156,3 +156,39 @@ def test_a_markdown_file_is_an_artifact_only_when_it_is_a_doc(tmp_path: Path) ->
 
     assert doc is not None and (doc["kind"], doc["name"]) == ("docs", "plan")
     assert doc["excerpt"] == {"heading": "Launch plan", "text": "We ship in May. After review."}
+
+
+def test_reusing_a_renamed_documents_path_keeps_both_identities(tmp_path: Path) -> None:
+    registry = ArtifactRegistry(tmp_path)
+    plan = tmp_path / "plan.md"
+    plan.write_bytes(b"original")
+    registry.adopt([str(plan)], [str(tmp_path)], "first")
+    (original,) = registry.entries()
+    archive = plan.rename(tmp_path / "archive.md")
+    registry.update(original["id"], location=str(archive))
+    plan.write_bytes(b"replacement")
+    registry.adopt([str(plan)], [str(tmp_path)], "second")
+
+    archived, current = registry.entries()
+    assert archived["id"] == original["id"] != current["id"]
+    assert registry.get(current["id"]) == current
+    registry.remove(current["id"])
+    assert registry.entries() == [archived]
+    assert archive.read_bytes() == b"original"
+    assert plan.read_bytes() == b"replacement"
+
+
+def test_ambiguous_artifact_id_is_logged_and_left_alone(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    registry = ArtifactRegistry(tmp_path)
+    path = tmp_path / "artifacts.json"
+    records = [{"id": "shared", "location": name} for name in ("archive.md", "plan.md")]
+    path.write_text(json.dumps(records), encoding="utf-8")
+    before = path.read_bytes()
+
+    assert registry.get("shared") is None
+    registry.update("shared", location="new.md")
+    registry.remove("shared")
+    assert path.read_bytes() == before
+    assert "shared" in caplog.text

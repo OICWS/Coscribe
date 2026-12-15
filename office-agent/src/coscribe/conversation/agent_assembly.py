@@ -48,7 +48,7 @@ from ..tools import (
     parse_run_thread_id,
 )
 from ..tools.web import build_http_tools
-from .artifact_tools import build_artifact_tools
+from .artifact_tools import artifact_mover, build_artifact_tools
 from .capability_guard import held_plugin_tools, hold_to_capabilities, hold_to_plugins
 from .chat_files import MadeFiles
 from .connector_files import ConnectorFiles
@@ -146,6 +146,10 @@ class AgentAssembly:
     def __init__(self, host: AssemblyHost) -> None:
         self._host = host
         self._side: tuple[str, Any] | None = None
+
+    @cached_property
+    def on_move(self) -> Callable[[Path, Path], None]:
+        return artifact_mover(self._host.settings.state_dir)
 
     @cached_property
     def connector_files(self) -> ConnectorFiles:

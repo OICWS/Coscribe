@@ -75,6 +75,7 @@ Module._load = function(name, ...rest) {
   if (name === './browserPermissions') return {
     checkNetworkLanding() {}, checkSite() {}, isAllowed: () => true,
     browserSettings: () => ({}), normalizeSite: x => x,
+    async stepDesktopLayout() { return false; },
   };
   return load.call(this, name, ...rest);
 };

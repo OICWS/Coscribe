@@ -17,7 +17,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langgraph.constants import TAG_NOSTREAM
 
 from ..config import Settings
-from ..runtime_lg import extract_text
+from ..runtime_lg import CheckpointConversations, extract_text
 from ..thread_paths import thread_file
 from ..tools import parse_run_thread_id
 from .activity import (
@@ -114,8 +114,8 @@ class SaveOffer:
     async def _offer(self, websocket: EventSink, user_text: str) -> None:
         # A failure, or a tab that went away, only means no offer.
         with contextlib.suppress(Exception):
-            state = await self._host.lg_agent.aget_state(self._host.config)
-            messages = list(state.values.get("messages", [])) if state.values else []
+            view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+            messages = view.messages
             turn = this_turn(messages)
             steps = changing_steps(turn, self._host.tool_catalog())
             if len(steps) < MIN_STEPS:

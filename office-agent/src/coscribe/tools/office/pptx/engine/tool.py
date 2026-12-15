@@ -11,13 +11,15 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.template import describe
+
 from .....runtime import tool_metadata
 from ...._file_locks import file_lock
+from ...._revisions import mark_office_tools
 from ...._workspace import WorkspaceScope
 from ....design_systems import DesignSystemStore
 from .build import DeckChangedError, build_deck, page_files
 from .design_system import seed_design_system
-from .template import describe
 
 # A reviewer round sends every slide image to a vision model: on a deck the build has checked, it
 # cost about as much time as all the rest of the checking together.
@@ -137,7 +139,7 @@ def build_engine_tools(
         clean = report.ok and not report.warning_count()
         return {**result, "next": _AFTER_A_CLEAN_BUILD} if clean else result
 
-    return [_as_tool(build_pptx_from_pages)]
+    return mark_office_tools([_as_tool(build_pptx_from_pages)], scope)
 
 
 def _refuse_pages_away_from(out: Path, folder: Path, scope: WorkspaceScope, pages_dir: str) -> None:

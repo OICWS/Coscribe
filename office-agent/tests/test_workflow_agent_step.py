@@ -198,7 +198,11 @@ async def test_a_call_waiting_for_a_person_pauses_the_run_and_goes_on_without_re
     first = await run.start({})
     assert first.status == "waiting"
     assert first.request is not None
-    assert first.request["pending"] == {"tool": "Write", "args": {"n": 1}}
+    assert first.request["pending"] == {
+        "tool": "Write",
+        "args": {"n": 1},
+        "asked_because": "approval_mode",
+    }
     waiting = h.records[-1]
     assert (waiting.status, waiting.agent) == ("waiting", {"pending": first.request["pending"]})
 

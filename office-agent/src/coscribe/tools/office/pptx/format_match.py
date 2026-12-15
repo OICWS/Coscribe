@@ -8,8 +8,9 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+
 from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
 from . import toolkit_helpers as th
 from .shape_description import describe_shape
 from .toolkit_base import ToolkitBase

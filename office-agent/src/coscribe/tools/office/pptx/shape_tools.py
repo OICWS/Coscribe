@@ -5,9 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.theme import (
+    THEME_HEX_RE,
+    read_scheme_color,
+)
+from coscribe_pptx.transitions import (
+    mark_mce_ignorable,
+)
+from coscribe_pptx.xmlns import (
+    A14_NS,
+)
+
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
 from ..._pptx_shapes import describe_members, set_slide_box
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
@@ -19,17 +30,7 @@ from .shape_description import describe_shape as _describe_shape
 from .shape_description import emu_to_inches
 from .table_tools import replace_cell_text, table_cell
 from .template_slides import duplicate_slide_part
-from .theme import (
-    THEME_HEX_RE,
-    read_scheme_color,
-)
 from .toolkit_base import ToolkitBase
-from .transitions import (
-    mark_mce_ignorable,
-)
-from .xmlns import (
-    A14_NS,
-)
 
 if TYPE_CHECKING:
     pass
@@ -350,14 +351,13 @@ class ShapeToolsMixin(ToolkitBase):
             display: True (default) for a centered, standalone block
                 equation; False for a smaller inline-sized expression.
         """
-        from lxml import etree
-        from pptx.util import Inches
-
-        from ..._native_formula import (
+        from coscribe_pptx._native_formula import (
             FormulaCompileError,
             compile_latex_to_inline_omml,
             compile_latex_to_omml,
         )
+        from lxml import etree
+        from pptx.util import Inches
 
         try:
             omml_xml = (

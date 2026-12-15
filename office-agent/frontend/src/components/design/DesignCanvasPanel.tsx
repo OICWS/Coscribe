@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { readCanvas, type Canvas } from "../../lib/designCanvas";
+import { placeOnCanvas, readCanvas, type Canvas, type SaveCanvas } from "../../lib/designCanvas";
 import { PanelFileMenu } from "../artifacts";
 import { PanelTitleButton } from "../artifacts";
 import { useDockPanel } from "../dock";
@@ -39,22 +39,47 @@ function useKeys(onEscape: () => void) {
 
 /** The canvas file, read again whenever a turn writes a file, and what went wrong with it. */
 function useCanvasFile(threadId: string, path: string, version: string) {
-  const [canvas, setCanvas] = useState<Canvas | null>(null);
+  const [canvas, showCanvas] = useState<Canvas | null>(null);
+  const writer = useRef<SaveCanvas | null>(null);
+  const intent = useRef(0);
+  const setCanvas = (next: Canvas) => {
+    ++intent.current;
+    showCanvas(next);
+  };
+  const save: SaveCanvas = (...args) => writer.current?.(...args);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    showCanvas(null);
     readCanvas(threadId, path)
       .then((found) => {
         if (!live) return;
-        setCanvas(found);
+        showCanvas(found);
+        // Keep one chain per loaded document. A stale base stops dependent edits.
+        let tail = Promise.resolve(found);
+        writer.current = (boards, notes, variables, onSaved) => {
+          const submitted = ++intent.current;
+          tail = tail.then((previous) => placeOnCanvas(threadId, path, boards, notes, variables, previous.revision));
+          void tail.then(
+            (saved) => {
+              if (!live) return;
+              if (submitted === intent.current) showCanvas(saved);
+              onSaved?.();
+            },
+            (error: unknown) => {
+              if (live) setProblem(error instanceof Error ? error.message : String(error));
+            },
+          );
+        };
         setProblem(null);
       })
       .catch((e: unknown) => live && setProblem(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
+      writer.current = null;
     };
   }, [threadId, path, version]);
-  return { canvas, setCanvas, problem, setProblem };
+  return { canvas, setCanvas, save, problem, setProblem };
 }
 
 /** The panel's title (with the file menu), what went wrong with the canvas, and the dock's controls. */
@@ -207,7 +232,7 @@ interface PanelProps {
  * the moves are saved to the canvas file; a board played hands the pointer to its own page. */
 export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }: PanelProps) {
   const stage = useRef<HTMLDivElement>(null);
-  const { canvas, setCanvas, problem, setProblem } = useCanvasFile(threadId, path, refreshKey);
+  const { canvas, setCanvas, save, problem, setProblem } = useCanvasFile(threadId, path, refreshKey);
   const [tool, setTool] = useState<Tool>("select");
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -216,8 +241,8 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
   const stageSize = () => (stage.current ? { width: stage.current.clientWidth, height: stage.current.clientHeight } : null);
   const play = useBoardPlay(canvas, stageSize, setView);
   const spaceHeld = useKeys(play.stop);
-  const edit = useCanvasEditing({ threadId, path, canvas, setCanvas, view, setView, toCanvas, onProblem: setProblem });
-  const look = useCanvasLook(threadId, path, setCanvas, setProblem);
+  const edit = useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, save });
+  const look = useCanvasLook(save);
   useBoardLinks(area, canvas, play.go);
   const version = `${refreshKey}.${look.served}`;
   const inspected = canvas?.boards.find((b) => b.id === selected) ?? null;

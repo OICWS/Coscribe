@@ -10,6 +10,7 @@ from typing import Any
 
 from PIL import Image
 
+from ..._file_locks import file_lock
 from .files import side_folder
 
 MAX_ASSET_BYTES = 8 * 1024 * 1024
@@ -42,15 +43,17 @@ def add_doc_asset(path: Path, name: str, data: bytes) -> dict[str, Any]:
         raise DocAssetRefused("format")
     folder = side_folder(path)
     assets = folder / "assets"
-    assets.mkdir(parents=True, exist_ok=True)
-    stem = re.sub(r"[^\w-]+", "-", Path(name).stem).strip("-")[:60] or "picture"
-    ext = _FORMATS[kind]
-    target = assets / f"{stem}{ext}"
-    n = 1
-    while target.exists():
-        n += 1
-        target = assets / f"{stem}-{n}{ext}"
-    target.write_bytes(data)
+    # Block saves bind the picture set until the published body has been confirmed.
+    with file_lock(path):
+        assets.mkdir(parents=True, exist_ok=True)
+        stem = re.sub(r"[^\w-]+", "-", Path(name).stem).strip("-")[:60] or "picture"
+        ext = _FORMATS[kind]
+        target = assets / f"{stem}{ext}"
+        n = 1
+        while target.exists():
+            n += 1
+            target = assets / f"{stem}-{n}{ext}"
+        target.write_bytes(data)
     return {"src": f"{folder.name}/assets/{target.name}", "width": width, "height": height}
 
 

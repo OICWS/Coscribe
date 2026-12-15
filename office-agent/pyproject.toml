@@ -62,6 +62,7 @@ dependencies = [
     # Coscribe's PDF engine (packages/coscribe-pdf): page text for ReadPdf, Grep and the
     # deck checker, shared with the standalone MCP server so the two read PDFs the same way.
     "coscribe-pdf",
+    "coscribe-pptx",
     # Page images and thumbnails (tools/pdf_pages.py, _thumbnail.py) import it directly.
     "pypdfium2>=4.18.0",
     # EditPdf: pages in, out and moved, properties, ToUnicode maps; pure Python, BSD.
@@ -187,10 +188,11 @@ packages = ["src/coscribe"]
 # 0069). The app uses them from this checkout, so it and the packages cannot drift; the MCP
 # adapter is a member for `uv build` and its own CI, never a dependency of the app.
 [tool.uv.workspace]
-members = ["packages/coscribe-pdf", "packages/coscribe-mcp"]
+members = ["packages/coscribe-pdf", "packages/coscribe-pptx", "packages/coscribe-mcp"]
 
 [tool.uv.sources]
 coscribe-pdf = { workspace = true }
+coscribe-pptx = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -198,9 +200,9 @@ target-version = "py311"
 # Vendored, unmodified-from-upstream code (see the header comment in each file):
 # left alone so a future diff against ppt-master's source stays meaningful.
 extend-exclude = [
-    "src/coscribe/tools/_native_formula",
+    "packages/coscribe-pptx/src/coscribe_pptx/_native_formula",
     "src/coscribe/tools/_native_docx_tracks",
-    "src/coscribe/tools/_native_svg",
+    "packages/coscribe-pptx/src/coscribe_pptx/_native_svg",
 ]
 
 [tool.ruff.lint]
@@ -215,9 +217,9 @@ python_version = "3.11"
 strict = true
 warn_unused_ignores = true
 exclude = [
-    "src/coscribe/tools/_native_formula",
+    "packages/coscribe-pptx/src/coscribe_pptx/_native_formula",
     "src/coscribe/tools/_native_docx_tracks",
-    "src/coscribe/tools/_native_svg",
+    "packages/coscribe-pptx/src/coscribe_pptx/_native_svg",
 ]
 
 [[tool.mypy.overrides]]
@@ -275,14 +277,14 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_pdf"]
+root_packages = ["coscribe", "coscribe_pdf", "coscribe_pptx"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
 [[tool.importlinter.contracts]]
 name = "Office engines import neither the app nor a transport"
 type = "forbidden"
-source_modules = ["coscribe_pdf"]
+source_modules = ["coscribe_pdf", "coscribe_pptx"]
 forbidden_modules = [
     "coscribe", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
     "langchain", "langchain_core", "langgraph",
@@ -404,7 +406,7 @@ broken_contract_guidance = "Import from coscribe.code_runtime (the names in its 
 [[tool.importlinter.contracts]]
 name = "coscribe.tools is entered through its package"
 type = "protected"
-protected_modules = ["coscribe.tools.files", "coscribe.tools.convert", "coscribe.tools.pdf_pages", "coscribe.tools.libreoffice", "coscribe.tools.libreoffice_install", "coscribe.tools.mcp", "coscribe.tools.connector_permissions", "coscribe.tools.design_systems", "coscribe.tools.skills", "coscribe.tools.skill_catalog", "coscribe.tools.plugin_sources", "coscribe.tools.pptx_templates", "coscribe.tools.presentations", "coscribe.tools._chart_data", "coscribe.tools._check_document", "coscribe.tools._compare_documents", "coscribe.tools._doc_marker", "coscribe.tools._docx_chart", "coscribe.tools._edit_every_format", "coscribe.tools._file_locks", "coscribe.tools._files_written", "coscribe.tools._native_docx_tracks", "coscribe.tools._native_formula", "coscribe.tools._native_svg", "coscribe.tools._office_bins", "coscribe.tools._office_com", "coscribe.tools._office_search", "coscribe.tools._ooxml_validate", "coscribe.tools._output_truncation", "coscribe.tools._page_check", "coscribe.tools._pdfium", "coscribe.tools._pptx_shapes", "coscribe.tools._pptx_text", "coscribe.tools._presentation_record", "coscribe.tools._read_every_format", "coscribe.tools._send_user_file", "coscribe.tools._svg_preview", "coscribe.tools._svg_slide", "coscribe.tools._thumbnail", "coscribe.tools._workspace"]
+protected_modules = ["coscribe.tools.files", "coscribe.tools.document_files", "coscribe.tools.convert", "coscribe.tools.pdf_pages", "coscribe.tools.libreoffice", "coscribe.tools.libreoffice_install", "coscribe.tools.mcp", "coscribe.tools.connector_permissions", "coscribe.tools.design_systems", "coscribe.tools.skills", "coscribe.tools.skill_catalog", "coscribe.tools.plugin_sources", "coscribe.tools.pptx_templates", "coscribe.tools.presentations", "coscribe.tools._chart_data", "coscribe.tools._check_document", "coscribe.tools._compare_documents", "coscribe.tools._doc_marker", "coscribe.tools._document_commit", "coscribe.tools._docx_chart", "coscribe.tools._edit_every_format", "coscribe.tools._file_locks", "coscribe.tools._files_written", "coscribe.tools._move_doc", "coscribe.tools._native_docx_tracks", "coscribe.tools._office_bins", "coscribe.tools._office_com", "coscribe.tools._office_search", "coscribe.tools._output_truncation", "coscribe.tools._page_check", "coscribe.tools._panel_commit", "coscribe.tools._pdfium", "coscribe.tools._pptx_shapes", "coscribe.tools._pptx_text", "coscribe.tools._presentation_record", "coscribe.tools._read_every_format", "coscribe.tools._revisions", "coscribe.tools._send_user_file", "coscribe.tools._svg_preview", "coscribe.tools._svg_slide", "coscribe.tools._thumbnail", "coscribe.tools._workspace"]
 allowed_importers = ["coscribe.tools"]
 broken_contract_guidance = "Import from coscribe.tools (the names in its __all__, listed on its card), not from a submodule. If the name is missing, export it from coscribe.tools/__init__.py and put it on the card. Do not add an ignore line."
 

@@ -68,9 +68,10 @@ tools, and repeat work on a schedule. It needs only a model API key.
 - **Package layers**, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
   `workflows | code_runtime`, `tools`, `runtime | config`. A package
   imports only from below; the rule is checked in CI (`lint-imports`).
-- **Office engines below the app**: an engine Coscribe also ships on its own lives in
-  `office-agent/packages/` (today `coscribe-pdf`), imports nothing of the app, and is used by
-  both the app and `coscribe-mcp`, the adapter that offers it to other agents
+- **Office engines** in `office-agent/packages/` import neither the app nor a transport.
+  The app and `coscribe-mcp` share `coscribe-pdf`. The app and the standalone
+  `coscribe-pptx` command share page discovery, compilation, slide checks and the build
+  manifest. The app reads source documents, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
 
 ## Key decisions
@@ -177,6 +178,20 @@ installed Word: a gallery design the person names (a cover page, header, footer,
 page number, text box or watermark) is Word's own building block, so Word inserts
 it into a copy of the file (decision 0068); without Word nothing is inserted.
 
+### Editing a shared document
+
+Two conversations can read the same workbook and prepare different edits. Checking the
+version before either writer takes the file lock leaves room for a stale overwrite.
+[Decision 0076](docs/decisions/0076-document-commits.md) requires each controlled writer
+to compare the revision its own edit used under the final reservation. The format engine
+validates a candidate. The host supplies current authority. The document layer coordinates
+files, companions and recovery. The user's unacknowledged edits stay with their draft.
+
+This is the migration target. The Doc editor checks blocks and a file version, Slides has
+separate paths for managed pages and imported packages, and one approved PDF insertion
+can already reconcile an interrupted save. Their existing limits and the order for
+bringing them together are in the [document lifecycle](docs/document-lifecycle.md).
+
 ### Repeated work becomes fixed steps; autonomy is chosen per step
 
 Day to day, the user just asks and the coordinator plans and acts. Work that
@@ -188,8 +203,9 @@ remembers what its last finished run kept, and starts on the clock, every few mi
 file arrives in a folder; a run with nothing to do ends quietly (0034). A step can run another
 task as a run of its own, and every save keeps a version a person can compare and restore (0035).
 For a task with one approval followed by a single fixed PDF insertion, the run binds the decision
-to the action and file revisions. After an interruption the PDF tool checks the saved candidate
-against the file on disk before the run can report success (0074).
+to the action and file revisions. After an interruption the [single-file commit](office-agent/src/coscribe/tools/_document_commit.py)
+checks the saved digest on disk and asks the PDF adapter to verify the page count before the
+run can report success (0074, 0076).
 A step can run lanes of steps at the same time, each a run of its own, and go on once all have
 ended (0036). Decision 0028 (built in phases from #719) replaces
 the two kinds below with one: each step chooses its autonomy, and a run follows
@@ -221,6 +237,11 @@ approval layer. There a bounded step's allowlist, folders and sites hold (a
 call beyond them waits for the person), and a high or full one runs under the
 task's approval mode. The step editor edits workflows; a read-only canvas
 shows them; there is no general editable graph canvas.
+
+The [Office job design](docs/office-runtime.md) (0077) extends the PDF example to a
+versioned approval, one owner across attempts and a verified result per operation.
+A [validation plan](docs/office-runtime-validation.md) separates current behavior from
+acceptance tests for each migration. The existing graph still drives scheduled work.
 
 The person sets one switch per task instead of watching each step's level
 (decision 0030): fixed, self-healing, proactive or autonomous, a

@@ -14,6 +14,9 @@ Prune this file to direction and uncommitted ideas: it is about 600 lines agains
 Track gaps in path discovery under #1378. Verify each new consumer or test mapping against
 a real change. Keep the full relevant suites when only a component guide is known.
 
+Check the [Activity page](log/2026-12-15-settings-activity.md) in the Windows desktop
+app, including opening the original log from the download.
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 
@@ -35,6 +38,15 @@ a slide in the Windows desktop app. See [the slide card log](log/2026-12-01-stab
 Check there too that typing in a slide built from SVG pages moves no other text and the typed text
 does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382).
 
+Use the [document lifecycle](document-lifecycle.md) for controlled changes (#1381).
+[Stage 1](log/2026-12-14-document-positions.md) covers conflicting edits, path reuse,
+failed file moves and stale PDF page positions on the existing paths.
+The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
+[Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+[Doc recovery drafts](log/2026-12-15-doc-recovery-drafts.md) survive panel closure and restart.
+The [remaining route adapters](log/2026-12-15-route-reservations.md) reserve user files.
+Extend recovery to interrupted grouped saves separately.
+
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
 change, and offer an independent copy of selected files with their sources and origins.
@@ -43,8 +55,9 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
-Delegation recovery (#1196) still needs short Office task routing and retry coverage for
-ordinary sub-agents.
+Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
+A [follow-up during delegation](log/2026-12-15-delegate-follow-up.md) can get an answer while the child keeps working.
+The planner will verify [short Office checks](log/2026-12-15-short-office-checks.md) on a live model (#1196).
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -71,8 +84,14 @@ Verify that a live model declares the required write tool when it delegates a fi
    tokens (`docs/log/2026-11-15-llm-step-tokens.md`). A high or full step's agent hands parts of
    its task to sub-agents held to the step's rules (decision 0051,
    `docs/log/2026-11-18-workflow-step-sub-agents.md`). Open: adding steps when nothing failed.
-   Use the approved PDF insertion (#1385) to test interrupted writes on packaged Windows builds
-   and decide which guarantees extend to nested tasks (#1384) and shared documents (#1381).
+   The approved PDF insertion keeps a [durable answer](log/2026-12-14-pdf-answer.md)
+   across checkpoint orders. Scheduled runs now share a [status and pause query](log/2026-12-15-run-state-query.md).
+   Next for [Office job recovery](office-runtime.md) (#1384),
+   retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
+   (#1106, #843). [Transcript and tool outcome reads](log/2026-12-15-transcript-query.md)
+   now agree. Next cover attachment references, deletion and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
+   [Validate on Windows](office-runtime-validation.md) before choosing a host or enabling
+   delegated mutations. No host migration or release is scheduled by the design.
 
 3. **How turns go, measured in real use** (#867, decision 0045). Done: one line per turn in
    `turns.jsonl`, without the conversation's words (`docs/log/2026-11-10-turn-trace.md`), and
@@ -101,6 +120,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    `docs/log/2026-11-19-workspace-settings-trust.md`. D part 2 (an accepted `mcp.json` connects
    for that workspace's conversations) is in `docs/log/2026-11-19-workspace-connectors.md`, part 3
    (`settings.json`'s permissions decide gated calls) in `docs/log/2026-11-19-workspace-permissions.md`.
+   Recheck the Python dependency update (#1390) on Windows after the workspace path fix
+   (#1396) reaches main. Keep the existing containment property and its generated cases.
    A workspace reaches only the Allowed folders it picks (decision 0053); the server is in
    `docs/log/2026-11-19-allowed-folders-per-workspace.md`, the dialog's picker in
    `docs/log/2026-11-19-workspace-folder-picker.md`. `settings.json`'s env reaches scripts and commands in `docs/log/2026-11-21-workspace-settings-env.md`.
@@ -116,10 +137,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    and name what Coscribe adds (live preview, slide-by-slide editing, render checks). A
    capability qualifies when those agents have nothing as good, its output is a plain file, and
    its engine can be split out. Order, one at a time, judging the response before the next:
-   1. **PPTX Pages**: the deck engine (`tools/office/pptx/engine/`, with `_native_svg` and
-      `_native_formula` from ppt-master, MIT) as a package of its own with a command line,
-      needing only python-pptx and lxml, which Coscribe itself then uses so the two never
-      drift; its build imports most of `coscribe.tools` today.
+   1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
+      for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
+      work without the app. Next under #1280 come the MCP adapter and plugin.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
@@ -128,9 +148,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
-   as the smallest engine (#1261, #1273); PPTX Pages is the first of the order above to follow.
+   as the smallest engine (#1261, #1273). The PPTX Pages plugin and local build and check tools followed (#1280).
    Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
-   authorization before any writable tool.
+   authorization before any writable HTTP tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
@@ -159,14 +179,10 @@ Verify that a live model declares the required write tool when it delegates a fi
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
-- **Revision checks beyond the Doc editor and text tools** (#1264). The pptx, xlsx and docx
-  write tools still save over a file another conversation changed. Their toolkit methods all run
-  under `locked_by_path`, but that decorator cannot tell a reader from a writer; the tool tables
-  that give each tool its risk tier (`tool_wrappers.py`, `xlsx/tools.py`) can: hash on a READ
-  tool, check before a WRITE_LOCAL one, under the same file lock. Open before building it: the
-  conversation's own scripts (RunPython with openpyxl or python-pptx) change these files all the
-  time, and each would then cost a refused edit and a re-read, so a script's own writes have to
-  refresh the hashes first. Also the future MCP write tools (#1261).
+- **Revision checks beyond the first Office writers** (#1264, #1381). File moves
+  [carry the document group](log/2026-12-15-document-moves.md). Extend protection to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
+  drafts independent across delegated work. An unrelated change seen by a workspace
+  scan never establishes who saved it.
 
 - **Clearing what chats made without deleting them** (follow-up of #1247). The delete dialog can
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
@@ -237,6 +253,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   mode (decision 0062, `docs/log/2026-11-27-approval-ask-reasons.md`); a task's "Automatically
   approve" hands code and connectors to the same reviewer, weighed against the task, and "Never
   ask" is Bypass's equal behind the same setting (`docs/log/2026-11-28-workflow-approvals.md`).
+  Use the [per-action trail and prompt counts](log/2026-12-15-approval-trail.md) to compare
+  future changes to repeated Office approvals (#1106).
   Open: a prompt run can't yet park a call its reviewer gave no answer on (it is refused and
   recorded), and the six-task measurement has not been run again on scheduled tasks.
   Next (agreed 2026-12-02): a layered pre-execution gate after the design Collins shared, with
@@ -275,6 +293,11 @@ Verify that a live model declares the required write tool when it delegates a fi
   - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
     contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
     on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
+  - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
+    reopen. Template rebuild, undo and native editing remain separate checks.
+  - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
+    from #1408 with a theme edit, resizing and chart data changes in Windows PowerPoint.
+    Exercise recovery when a legacy build cannot be reproduced from its remaining sources.
   - Edits outside the ask in a deck: `ReadPresentation` now says to change only what was asked (060 0 to
     0.45, 069 0.11 to 0.36); 073 still moves shapes its picture leaves alone
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
@@ -286,6 +309,9 @@ Verify that a live model declares the required write tool when it delegates a fi
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
     `EditSlideText`/`EditShape` have no echo or batch form yet.
+  - PowerPoint pictures (#1359). After the [input checks](log/2026-12-14-slides-picture-inputs.md)
+    in #1406, retain original bytes for undo without overwriting a user's replacement. Cover
+    interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
   - PowerPoint performance (#1359). Compare real Office layout and end-to-end timing for template edits,
     style references and redraws after removing duplicate work (`docs/log/2026-12-11-pptx-render-reuse.md`).
   - PPT quality round (`docs/log/2026-12-07-pptx-quality-round.md`): 15 PPT dev tasks on main
@@ -418,6 +444,13 @@ Verify that a live model declares the required write tool when it delegates a fi
   single-execution form batches are covered; authenticated SAP verification remains with
   the maintainer (`docs/log/2026-11-17-page-batch-input.md`).
 
+- **Desktop width in the AI's browser** (#1401): chats keep the panel's width; saved runs and
+  sites switched by the person or `OpenPage` get 1280 px (`docs/log/2026-12-14-browser-layout-switch.md`).
+  Open: while a page is wider than the panel the person sees only its left part. A display-only
+  scale (`Emulation.setDeviceMetricsOverride` `scale`) shows all of it, but CDP input then takes
+  screen coordinates and `capturePage` returns the unscaled frame, so every input and capture
+  path would need converting. Verify on Windows with a real SAP WebGUI page.
+
 - **Plan review** (#901): done (the model asks for review outside Plan mode; the person edits
   the task list in the Plan panel before accepting). Later: drag to reorder; `TaskUpdate`
   rewording or dropping a step, `TaskCreate` taking several steps
@@ -469,7 +502,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   of the Word open tasks 09 and 10.
 - **Slides panel** ([edit fidelity](log/2026-12-11-slide-edit-fidelity.md))
   #1359 covers faithful template and mixed canvas editing, retention of versioned assets and
-  recovery after a process interruption. Verify these paths in Windows PowerPoint.
+  recovery after a process interruption. After the [selection checks](log/2026-12-14-slides-selection.md)
+  in #1403, test draft recovery across a conflict and verify these paths in Windows PowerPoint.
 - **PowerPoint, only when a real case asks:** checking names (people, companies) against the
   sources, not only numbers; lifting a slide back to SVG; a group's own rotate and scale.
 - **Python lock** (`docs/log/2026-11-09-python-lock.md`): check the first weekly Dependabot
@@ -520,6 +554,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## For the maintainer (settings and decisions)
 
+- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
+  Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 

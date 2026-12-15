@@ -4,6 +4,7 @@ from FastAPI, so it runs without building the app."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -37,6 +38,11 @@ class ThreadFiles:
         # it only affects how a thread is displayed in the nav rail's
         # session list.
         return thread_file(self._settings.state_dir, thread_id, ".title")
+
+    def doc_drafts_path(self, thread_id: str) -> Path:
+        # Windows filenames ignore case, but two distinct owners must never share drafts.
+        owner = hashlib.sha256(thread_id.encode()).hexdigest()
+        return thread_file(self._settings.state_dir, owner, ".doc-drafts.sqlite3")
 
     def workspace_sidecar_path(self, thread_id: str) -> Path:
         return thread_file(self._settings.state_dir, thread_id, ".workspace")
@@ -88,8 +94,10 @@ class ThreadFiles:
         return self.scope_of_folders(root, extra)
 
     def scope_of_folders(self, root: Path, extra: list[Path]) -> WorkspaceScope:
-        readable, writable, _ = self._settings.reach_of(extra)
-        return WorkspaceScope(root, extra_readable=readable, extra_writable=writable)
+        readable, writable, deletable = self._settings.reach_of(extra)
+        return WorkspaceScope(
+            root, extra_readable=readable, extra_writable=writable, extra_deletable=deletable
+        )
 
     def delete(self, thread_id: str) -> None:
         """Every file that belongs to a thread -- otherwise a new thread later
@@ -100,6 +108,7 @@ class ThreadFiles:
         )
         self.workspace_sidecar_path(thread_id).unlink(missing_ok=True)
         self.title_sidecar_path(thread_id).unlink(missing_ok=True)
+        self.doc_drafts_path(thread_id).unlink(missing_ok=True)
         Environments(self._settings.state_dir).forget_thread(thread_id)
         WakeStore(self._settings.state_dir).cancel_for_thread(thread_id)
         MessagingStore(self._settings.state_dir).delete(thread_id)

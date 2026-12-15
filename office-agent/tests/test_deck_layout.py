@@ -6,9 +6,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.section_format import SectionError, parse_section
 
 from coscribe.tools.office.pptx.engine import build_deck
-from coscribe.tools.office.pptx.engine.section_format import SectionError, parse_section
 
 
 def _boxes(source: str) -> list[tuple[str, dict[str, float]]]:

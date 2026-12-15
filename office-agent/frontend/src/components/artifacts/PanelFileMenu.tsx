@@ -8,8 +8,13 @@ import { usePins } from "./usePins";
 
 const PROGRAMS: Record<string, string> = { pptx: "PowerPoint", docx: "Word", xlsx: "Excel" };
 
+// Under a short name the menu still fits its longest entry, "Open in the default app".
+const MIN_WIDTH = 224;
+
 /** The menu under the file's name in a viewing panel: the artifact menu when coscribe made the
- * file, else just what any file has (open it, show it). `extra` is what this kind of panel adds. */
+ * file, else just what any file has (open it, show it). `extra` is what this kind of panel adds.
+ * It starts at the name's left edge and is as wide as the name, but never narrower than its
+ * entries need, so it sits the same under every kind of file. */
 export function PanelFileMenu({
   anchor,
   threadId,
@@ -32,6 +37,7 @@ export function PanelFileMenu({
     lookupArtifact(threadId, path).then(setArtifact, () => setArtifact(null));
   }, [threadId, path]);
   const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal);
+  const width = Math.max(MIN_WIDTH, Math.ceil(anchor.width));
   if (artifact === undefined) return null;
   if (artifact === null) {
     const program = PROGRAMS[path.split(".").pop()?.toLowerCase() ?? ""] ?? "the default app";
@@ -40,11 +46,13 @@ export function PanelFileMenu({
       { label: "Show in folder", icon: <FolderIcon className="h-4 w-4" />, onSelect: () => open(true) },
       ...(extra?.length ? (["divider", ...extra] as MenuEntry[]) : []),
     ];
-    return <SlideMenu anchor={anchor} label="File" width={240} entries={entries} onClose={onClose} />;
+    return <SlideMenu anchor={anchor} label="File" width={width} align="left" entries={entries} onClose={onClose} />;
   }
   return (
     <ArtifactMenu
       anchor={anchor}
+      width={width}
+      align="left"
       item={artifact}
       pinned={pins.has(artifact.id)}
       onPin={() => toggle(artifact.id)}

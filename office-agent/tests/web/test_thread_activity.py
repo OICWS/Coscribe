@@ -475,9 +475,15 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         )
         not_one = client.post(assets, data={"path": "q3.pptx"}, files={"file": ("a.png", b"hi")})
         arrange = "/api/threads/t_edit/slides/arrange"
-        copied = client.post(arrange, json={"path": "q3.pptx", "action": "duplicate", "index": 0})
-        last = client.post(arrange, json={"path": "q3.pptx", "action": "delete", "index": 1})
-        only = client.post(arrange, json={"path": "q3.pptx", "action": "delete", "index": 0})
+
+        def selection() -> dict[str, str]:
+            path = {"path": "q3.pptx"}
+            read = client.get("/api/threads/t_edit/slides", params=path)
+            return {**path, "version": read.json()["version"]}
+
+        copied = client.post(arrange, json={**selection(), "action": "duplicate", "index": 0})
+        last = client.post(arrange, json={**selection(), "action": "delete", "index": 1})
+        only = client.post(arrange, json={**selection(), "action": "delete", "index": 0})
 
     assert parts["kind"] == "page" and parts["parts"]
     assert saved.status_code == 200 and saved.json()["name"] == "01.html"
@@ -655,6 +661,14 @@ def test_thread_activity_counts_the_approvals_of_that_conversation_only_lg(
 
     assert activity["approvals"] == {
         "asked": 2,
+        "trail": [
+            {
+                "tool": "RunCommandInBackground",
+                "reason": "command_unsandboxed",
+                "outcome": "approve",
+            }
+        ]
+        * 2,
         "asked_because": [{"reason": "command_unsandboxed", "count": 2}],
         "approved_without_asking": 1,
     }

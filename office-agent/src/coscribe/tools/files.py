@@ -18,16 +18,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from ..runtime import SAVED_STEP, current_agent, tool_metadata
+from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
 from ._doc_marker import is_doc
 from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
-from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._read_every_format import fold_office_readers
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
+from .document_files import OnMove, move_document, publish_text
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
 
@@ -40,7 +41,11 @@ _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 
 def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
-    if path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
+    if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
+        parent.name.lower().endswith(".dashboard") for parent in path.parents
+    ):
+        publish_text(path, text, encoding)
+    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
         path.write_text(text, encoding=encoding)
@@ -136,6 +141,8 @@ class FileToolkit:
         extra_writable: Sequence[str | Path] = (),
         extra_deletable: Sequence[str | Path] = (),
         protected: Sequence[str | Path] = (),
+        revisions: Revisions | None = None,
+        on_move: OnMove | None = None,
     ) -> None:
         self._scope = WorkspaceScope(
             root,
@@ -145,7 +152,12 @@ class FileToolkit:
             protected=protected,
         )
 
-        self._revisions: dict[Path, bytes] = {}
+        self._on_move = on_move
+        self._by_agent = revisions if revisions is not None else {}
+
+    @property
+    def _revisions(self) -> dict[Path, bytes]:
+        return observations(self._by_agent)
 
     def _check_revision(self, path: Path, data: bytes | None) -> None:
         expected = self._revisions.get(path)
@@ -175,6 +187,10 @@ class FileToolkit:
     def reading(self, path: str) -> Callable[[], None]:
         """Call the result once another format's reader has read `path`: from then on Edit and
         Write may change the file as it was before that read."""
+        # These readers record the bytes under their own lock. A pre-read snapshot
+        # could replace a newer revision after that lock has been released.
+        if Path(path).suffix.lower() in OFFICE_SUFFIXES:
+            return lambda: None
         file_path = self._resolve(path)
         data = file_path.read_bytes() if file_path.is_file() else None
 
@@ -353,7 +369,11 @@ class FileToolkit:
         """The text and the encoding to write it back in, so editing a GBK
         file doesn't silently turn it into UTF-8 the program that made it
         can't read."""
-        data = file_path.read_bytes()
+        try:
+            data = file_path.read_bytes()
+        except FileNotFoundError:
+            self._check_revision(file_path, None)
+            raise
         self._check_revision(file_path, data)
         decoded = _decode_text(data)
         if decoded is None:
@@ -467,26 +487,10 @@ class FileToolkit:
         dest_path = self._resolve(destination, write=True)
         if not source_path.exists():
             raise ValueError(f"Source does not exist: {source}")
-        deck_move = (
-            source_path != dest_path
-            and source_path.suffix.lower() == dest_path.suffix.lower() == ".pptx"
-            and source_path.is_file()
-        )
-        if deck_move:
-            replaced = deck_files(dest_path)[1:] if dest_path.is_file() else []
-            for folder in deck_files(source_path)[1:] + replaced:
-                self._resolve(str(folder / MANIFEST), write=True)
-            if source_path.parent != dest_path.parent:
-                for folder in deck_files(source_path)[1:]:
-                    self._resolve(str(folder), delete=True)
-                    self._resolve(str(dest_path.parent / folder.name), write=True)
-        if dest_path.exists():
+        replacing = dest_path.exists()
+        if replacing:
             if dest_path.is_dir():
-                # shutil.move's own behavior for an existing directory
-                # destination is to move source *inside* it (like `mv` into
-                # a dir), not replace it -- surprising either way overwrite
-                # is set, so this is always rejected rather than guessing
-                # which behavior was meant.
+                # shutil.move would put the source inside this directory.
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
                     "-- MoveFile won't merge into or replace an existing "
@@ -494,19 +498,17 @@ class FileToolkit:
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
-            if not deck_move:
-                dest_path.unlink()
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        if deck_move:
-            move_deck(source_path, dest_path)
-        else:
+        if source_path.is_dir():
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(source_path), str(dest_path))
+        else:
+            move_document(
+                source_path, dest_path, overwrite=overwrite, scope=self._scope,
+                on_move=self._on_move, known=self._revisions,
+            )
         self._carry_revision(source_path, dest_path)
         self._revisions.pop(source_path, None)
-        return {
-            "source": self._relative(source_path),
-            "destination": self._relative(dest_path),
-        }
+        return {"source": self._relative(source_path), "destination": self._relative(dest_path)}
 
     def copy_file(
         self, source: str, destination: str, overwrite: bool = False
@@ -545,11 +547,17 @@ def build_file_tools(
     protected: Sequence[str | Path] = (),
     extra_deletable: Sequence[str | Path] = (),
     office_tools: Sequence[Callable[..., Any]] = (),
+    *,
+    revisions: Revisions | None = None,
+    on_move: OnMove | None = None,
 ) -> list[Callable[..., Any]]:
-    """The Coordinator's file tools, then `office_tools` with their format readers folded into
-    Read; `protected` paths are never written."""
-    kept = {"extra_readable": extra_readable, "extra_writable": extra_writable}
-    toolkit = FileToolkit(root, protected=protected, extra_deletable=extra_deletable, **kept)
+    """File tools and Office readers folded into Read. Protected paths are never written."""
+    revisions = revisions if revisions is not None else {}
+    office_tools = bind_revisions(office_tools, revisions)
+    toolkit = FileToolkit(
+        root, protected=protected, extra_deletable=extra_deletable, revisions=revisions,
+        extra_readable=extra_readable, extra_writable=extra_writable, on_move=on_move,
+    )
 
     def list_files(
         path: str = ".", pattern: str = "*", recursive: bool = True, folders: bool = False
@@ -767,7 +775,7 @@ def build_file_tools(
     reads += [(get_file_info, "FileInfo"), (search_files, "Grep")]
     writes: _Named = [(write_file, "Write"), (edit, "Edit"), (edit_batch, "MultiEdit")]
     writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
-    return [
+    tools = [
         *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),
         *(
             tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
@@ -776,3 +784,5 @@ def build_file_tools(
         *build_send_user_file_tools(root, extra_readable=extra_readable),
         *office,
     ]
+    get_tool_metadata(read).observed_revision = lambda path: observations(revisions).get(path)
+    return tools

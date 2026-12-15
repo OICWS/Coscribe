@@ -295,9 +295,9 @@ export function NavRail({
   }, [expanded, onThreadsChanged]);
 
   const deletion = useThreadDeletion(threads, onThreadsChanged);
-  const confirmDelete = (trashFiles: boolean) => {
+  const confirmDelete = (revisions: Record<string, string>) => {
     setDeleteTargets([]);
-    deletion.remove(deleteTargets.map((t) => t.thread_id), threadId, trashFiles);
+    deletion.remove(deleteTargets.map((t) => t.thread_id), threadId, revisions);
   };
 
   return (

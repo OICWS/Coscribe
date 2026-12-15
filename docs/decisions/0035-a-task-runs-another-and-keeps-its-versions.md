@@ -2,7 +2,8 @@
 
 Status: accepted (2026-11-21, by the maintainer; proposed 2026-11-02, kurtosisOC). Builds on 0032,
 0033 and 0034. Issue #776, batch 5. Narrowed by 0036: a called task may run in a parallel
-step's lane. Narrowed by 0074 for one directly approved PDF insertion.
+step's lane. Narrowed by 0074 for one directly approved PDF insertion and by
+[0077](0077-office-job-recovery.md) in the design for work resumed under an approval.
 
 ## Context
 Two tasks that share work (fetch the month's sales, then report or reconcile) each held a copy

@@ -18,6 +18,7 @@ interface InspectedRule {
 }
 
 export interface InspectedElement {
+  revision?: string;
   path: string;
   tag: string;
   label: string;
@@ -66,6 +67,7 @@ export async function editBoardElement(threadId: string, page: string, element: 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       page,
+      revision: element.revision,
       element: element.path,
       tag: element.tag,
       style: change.style ?? {},
@@ -81,6 +83,7 @@ export async function editBoardElement(threadId: string, page: string, element: 
 
 /** How many of the panel's edits to a page can be undone and redone. */
 export interface Steps {
+  revision?: string;
   undo: number;
   redo: number;
 }
@@ -89,11 +92,11 @@ const elementUrl = (threadId: string, action: string) => `/api/threads/${encodeU
 
 /** Takes back the panel's last edit to the page, or does the last undone one again
  * (`POST /canvas/element/undo|redo`). Rejects when there is none, or the page was written since. */
-export async function stepBoardElement(threadId: string, page: string, action: "undo" | "redo"): Promise<Steps> {
+export async function stepBoardElement(threadId: string, page: string, action: "undo" | "redo", revision?: string): Promise<Steps> {
   const response = await fetch(elementUrl(threadId, action), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ page }),
+    body: JSON.stringify({ page, revision }),
   });
   const body = (await response.json().catch(() => null)) as (Steps & { error?: string }) | null;
   if (!response.ok) throw new Error(body?.error ?? `HTTP ${response.status}`);
@@ -105,7 +108,7 @@ export async function boardElementSteps(threadId: string, page: string): Promise
   const response = await fetch(`${elementUrl(threadId, "steps")}?page=${encodeURIComponent(page)}`);
   if (!response.ok) return { undo: 0, redo: 0 };
   const body = (await response.json()) as Steps;
-  return { undo: body.undo ?? 0, redo: body.redo ?? 0 };
+  return { revision: body.revision, undo: body.undo ?? 0, redo: body.redo ?? 0 };
 }
 
 /** The style typed for an element (`name: value;`, one or more a line) as properties to write: a

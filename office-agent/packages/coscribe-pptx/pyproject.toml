@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-pptx"
+version = "0.1.0"
+description = "Compile SVG pages and positioned HTML sections into editable PowerPoint slides"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = [
+    "python-pptx>=1.0.0",
+    "lxml",
+    "openpyxl>=3.1.0",
+    "Pillow",
+    "XlsxWriter",
+    "resvg-py==0.5.0",
+]
+
+[project.scripts]
+coscribe-pptx = "coscribe_pptx.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coscribe_pptx"]

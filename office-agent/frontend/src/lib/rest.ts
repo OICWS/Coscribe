@@ -189,6 +189,13 @@ async function putJson<T>(url: string, body: unknown): Promise<T> {
 
 // -- Config (General + Workspace) -------------------------------------
 
+export function getActivity(thread: string, before: number | null, signal: AbortSignal) {
+  const params = new URLSearchParams();
+  if (thread) params.set("thread_id", thread);
+  if (before !== null) params.set("before", String(before));
+  return getJson<import("../types/activity").ActivityPage>(`/api/settings/activity?${params}`, signal);
+}
+
 export const getConfig = () => getJson<ConfigResponse>("/api/config");
 
 // -- The code module ----------------------------------------------------
@@ -478,7 +485,8 @@ export const answerWorkflowStep = (
   approved: boolean,
   note = "",
   values?: Record<string, unknown>,
-) => errorOf(runUrl(triggerId, runId, "answer"), { approved, note, ...(values ? { values } : {}) });
+  pauseId?: string,
+) => errorOf(runUrl(triggerId, runId, "answer"), { approved, note, ...(values ? { values } : {}), pause_id: pauseId });
 
 /** No stepId: retry the step the run failed at. */
 export const retryWorkflowRun = (triggerId: string, runId: string, stepId?: string) =>
@@ -595,9 +603,9 @@ export const saveTaskNotes = (triggerId: string, notes: string) =>
 // -- Threads --------------------------------------------------------------
 
 export const getThreads = () => getJson<ThreadsResponse>("/api/threads", AbortSignal.timeout(5000));
-/** `trashFiles`: also move the files listed by `getOwnFiles` to the Recycle Bin. */
-export const deleteThread = (id: string, trashFiles = false) =>
-  del<ThreadDeleteResult>(`/api/threads/${encodeURIComponent(id)}${trashFiles ? "?files=trash" : ""}`);
+/** `revision`: also move the files listed by `getOwnFiles` to the Recycle Bin. */
+export const deleteThread = (id: string, revision?: string) =>
+  del<ThreadDeleteResult>(`/api/threads/${encodeURIComponent(id)}${revision ? `?files=trash&revision=${encodeURIComponent(revision)}` : ""}`);
 /** A file a conversation created or was given that no other conversation touched. */
 export interface OwnFile {
   path: string;
@@ -606,7 +614,7 @@ export interface OwnFile {
   origin: "created" | "uploaded";
 }
 export const getOwnFiles = (id: string) =>
-  getJson<{ files: OwnFile[] }>(`/api/threads/${encodeURIComponent(id)}/own-files`);
+  getJson<{ files: OwnFile[]; revision: string }>(`/api/threads/${encodeURIComponent(id)}/own-files`);
 export const renameThread = (id: string, title: string) =>
   postJson<ThreadRenameResult>(`/api/threads/${encodeURIComponent(id)}/rename`, { title });
 

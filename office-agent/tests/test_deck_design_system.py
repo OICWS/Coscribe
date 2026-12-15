@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.section_format import SectionError, parse_section
 
 from coscribe.tools import NotBuiltFromPages, design_system
 from coscribe.tools.office.pptx.engine import build_deck
-from coscribe.tools.office.pptx.engine.section_format import SectionError, parse_section
 
 from .test_deck_engine import CARDS, COVER
 

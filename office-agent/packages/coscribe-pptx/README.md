@@ -1,0 +1,55 @@
+# coscribe-pptx
+
+Turn a folder of SVG pages or positioned HTML sections into editable PowerPoint slides.
+Install the wheel and run these commands from the parent of the pages folder.
+
+```sh
+coscribe-pptx build pages out.pptx
+coscribe-pptx check out.pptx
+```
+
+Name one slide per file. The builder sorts by number in the file name, so
+`2.svg` precedes `10.html`. Keep linked pictures under the pages folder.
+The builder writes `build.json` in the pages folder with the relative deck path, source and
+slide hashes, package digest and picture fingerprints. It refuses to overwrite a
+deck changed since the last build. Use a new output name to keep those changes.
+
+Both commands print JSON. Exit 0 means the checks passed, 1 means the report
+has errors to fix and 2 means the command failed. A build may write a preview
+with errors. Checking an existing deck inspects its slides without reading
+page sources or writing files. The checker resolves layout placeholders and grouped
+shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
+`check_file(path)` with pathlib paths and call `as_dict()` on the report.
+
+## Compile from strings
+
+Each
+compiler accepts ordered pairs of page names and source strings, plus the output path.
+Use the matching checker on the returned report. A caller can supply source text for
+number checks.
+
+```python
+from pathlib import Path
+
+from coscribe_pptx import check_deck, compile_pages
+
+page = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">' \
+       '<text x="80" y="100" font-size="36">Results</text></svg>'
+report = compile_pages([("01.svg", page)], Path("results.pptx"))
+check_deck(report)
+```
+
+For HTML sections use `compile_sections` and `check_sections`. The app shares
+the builder’s compilation, checks and manifest format. It adds source document
+reading, design checks, the Slides panel and history.
+
+From `office-agent`, build with `uv build packages/coscribe-pptx`. The standalone
+wheel job runs both commands in a clean environment on Linux and Windows. The
+existing integration tests live in `tests/test_deck_engine*.py` and
+`tests/test_deck_sections.py`.
+
+The package includes the [SVG converter](src/coscribe_pptx/_native_svg/NOTICE.md),
+[formula compiler](src/coscribe_pptx/_native_formula/NOTICE.md),
+[animation presets](src/coscribe_pptx/_native_animation_presets/NOTICE.md),
+[OOXML schemas](src/coscribe_pptx/_ooxml_schemas/NOTICE.md) and
+[icon data](src/coscribe_pptx/ICONS_NOTICE.md) with their notices.
