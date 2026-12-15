@@ -150,6 +150,14 @@ class SubAgentHost:
     # Shared by the Code and Agent tools and their parent, scoped to this session.
     detached_writers: set[str] = field(default_factory=set)
 
+    def check_tools(self, selected: Sequence[Callable[..., Any] | BaseTool]) -> bool:
+        can_write = any(
+            get_tool_metadata(cast(Callable[..., Any], tool)).requires_approval for tool in selected
+        )
+        if can_write:
+            self.check_writer()
+        return can_write
+
     def check_writer(self) -> None:
         if self.detached_writers:
             task_id = next(iter(self.detached_writers))
@@ -426,11 +434,7 @@ def build_delegation_tools(
         role = subagent_role(kind, instructions)
         selected = requested or role.tools(tools_by_name.values())
         _check_write_tool(required_write_tool, kind, selected)
-        can_write = any(
-            get_tool_metadata(cast(Callable[..., Any], tool)).requires_approval for tool in selected
-        )
-        if can_write:
-            host.check_writer()
+        can_write = host.check_tools(selected)
         model_string, chat_model = host.resolve_model(model.strip())
         system_prompt = role.instructions
         if host.max_turns is not None:
