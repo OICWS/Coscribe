@@ -276,3 +276,23 @@ def test_home_relative_read_loses_access_on_revocation(tmp_path: Path, monkeypat
     assert [m.content for m in view.visible(WorkspaceScope(root)).messages] == [
         "[Folder access changed]"
     ]
+
+
+@pytest.mark.parametrize("input_name", ["template", "pages_dir", "sources"])
+def test_build_presentation_inputs_require_current_access(tmp_path: Path, input_name: str):
+    original, templates = tmp_path / "workspace", tmp_path / "templates"
+    templates.mkdir()
+    location = str(templates if input_name == "pages_dir" else templates / "design.pptx")
+    args = {"path": "out.pptx", "pages_dir": "pages", "template": ""}
+    args[input_name] = [location] if input_name == "sources" else location
+    messages = [
+        HumanMessage("Inspect"),
+        AIMessage("", tool_calls=[{"id": "1", "name": "BuildPresentation", "args": args}]),
+        ToolMessage("Slide text", tool_call_id="1"),
+        AIMessage("Private summary"),
+    ]
+    view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
+    assert view.visible(WorkspaceScope(original, extra_readable=[templates])).messages == messages
+    assert [m.content for m in view.visible(WorkspaceScope(original)).messages] == [
+        "[Folder access changed]"
+    ]

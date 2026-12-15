@@ -65,6 +65,13 @@ def _allowed_call(scope: WorkspaceScope, call: dict[str, Any], root: str | None)
     if tool in {"Grep", "Glob"} and isinstance(args, dict) and "path" not in args:
         # Both tools search "." when the caller omits the path.
         return _allowed(scope, ".", root) is not None
+    if tool == "BuildPresentation" and isinstance(args, dict):
+        # Inspecting a template may return slide text before the output even exists.
+        inputs = [args.get("template"), args.get("pages_dir")]
+        if isinstance(args.get("sources"), list):
+            inputs.extend(args["sources"])
+        if any(p and (not isinstance(p, str) or not _allowed(scope, p, root)) for p in inputs):
+            return False
     if tool == "CompareDocuments" and isinstance(args, dict):
         for key in ("before", "after"):
             document = args.get(key)
