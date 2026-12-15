@@ -118,13 +118,17 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
   const changes: { id: string; tasks: ProgressItem[]; turn: number }[] = [];
   let turn = 0;
   let tasks: ProgressItem[] = [];
-  const bound: Record<string, string[]> = {};
+  let bound: Record<string, string[]> = {};
+  const priorBindings = new Map<number, typeof bound>();
   // Several items can be in progress at once; a task started now belongs to the one that
   // started last, the likeliest to be what the model is doing.
   const startedOrder: string[] = [];
   let active = "";
   for (const item of items) {
-    if (item.kind === "user") turn++;
+    if (item.kind === "user") {
+      if (changes.at(-1)?.turn === turn) priorBindings.set(turn, bound);
+      turn++;
+    }
     // An approved plan whose list the person edited replaces the list.
     if (item.kind === "plan" && item.tasks) {
       if (JSON.stringify(item.tasks) !== JSON.stringify(tasks)) changes.push({ id: item.id, tasks: item.tasks, turn });
@@ -134,7 +138,9 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
     if (item.kind !== "tool" && item.kind !== "approval") continue;
     if (item.kind === "approval" || !isTaskTool(item.toolName)) {
       const started = startedTaskId(item);
-      if (started && active && !bound[active]?.includes(started)) (bound[active] ??= []).push(started);
+      if (started && active && !bound[active]?.includes(started)) {
+        bound = { ...bound, [active]: [...(bound[active] ?? []), started] };
+      }
       continue;
     }
     const before = new Set(tasks.filter((task) => task.status === "in_progress").map((task) => task.id));
@@ -156,7 +162,8 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
     const done = allDone(change.tasks);
     const snapshot = !last && change.turn !== changes[i + 1].turn && change.tasks.some((task) => task.status === "in_progress");
     if (snapshot || (last ? change.tasks.length > 0 : done && !allDone(changes[i + 1].tasks))) {
-      const own = Object.fromEntries(change.tasks.filter((task) => bound[task.id]).map((task) => [task.id, bound[task.id]]));
+      const atTurn = priorBindings.get(change.turn) ?? bound;
+      const own = Object.fromEntries(change.tasks.filter((task) => atTurn[task.id]).map((task) => [task.id, atTurn[task.id]]));
       places[change.id] = { kind: "task_card", id: `taskcard-${change.id}`, tasks: change.tasks, done, bound: own };
     }
   });
