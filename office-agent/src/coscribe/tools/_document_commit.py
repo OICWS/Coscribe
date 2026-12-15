@@ -15,7 +15,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from ._file_locks import file_lock, write_atomically
+from ._file_locks import file_lock, replace_with_retry, write_atomically
 
 
 def _digest(path: Path) -> str:
@@ -209,7 +209,7 @@ class SingleFileCommit(ABC):
                         _install(path, data, rollback)
                     if self._snapshot() != base or _digest(stage) != expected:
                         raise ValueError(self.changed)
-                    stage.replace(files.target)
+                    replace_with_retry(stage, files.target)
                     rollback.pop_all()
                 return self._confirm(files)
             finally:

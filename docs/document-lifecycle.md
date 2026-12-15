@@ -48,8 +48,9 @@ successful write.
 original block text, plans the history snapshots and index, and binds existing pictures as
 read dependencies. The document layer installs and checks history while holding the body
 and history locks. It reverses those writes on an ordinary failure before body replacement.
-The latest intent in `versions/.block-save.json` contains digests. The editor still uses its
-version and conflict draft. Recovery across a process exit remains open.
+Picture uploads take the document lock through publication. The versions folder holds
+the latest intent and its digests in a file named `.block-save.json`. The editor still uses
+its version and conflict draft. Recovery across a process exit remains open.
 
 | Existing path | Protection to keep | Next change |
 | --- | --- | --- |

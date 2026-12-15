@@ -111,3 +111,48 @@ def test_conflicting_draft_is_refused_without_changing_other_bytes_lg(
         version: _DOC,
         saved.json()["version"]: path.read_bytes(),
     }
+
+
+def test_picture_upload_during_confirmation_does_not_fail_a_saved_edit_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from threading import Event
+
+    from coscribe.tools._file_locks import file_lock
+    from coscribe.tools.office.doc import assets
+
+    path = _workspace(tmp_path)
+    pictures = path.with_suffix(".doc") / "assets"
+    pixels = (pictures / "plot.png").read_bytes()
+    replaced, uploading = Event(), Event()
+    replace = os.replace
+
+    def publish(source: Path, target: Path) -> None:
+        replace(source, target)
+        if target == path:
+            replaced.set()
+            # Resume as soon as the uploader reaches the lock or finishes without one.
+            assert uploading.wait(5)
+
+    def upload_lock(doc: Path) -> Any:
+        uploading.set()
+        return file_lock(doc)
+
+    def upload() -> None:
+        assert replaced.wait(5)
+        assets.add_doc_asset(path, "second.png", pixels)
+        uploading.set()
+
+    url = _URL.format("t_one")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        version = client.get(url, params={"path": path.name}).json()["version"]
+        monkeypatch.setattr(os, "replace", publish)
+        monkeypatch.setattr(assets, "file_lock", upload_lock, raising=False)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            picture = pool.submit(upload)
+            saved = client.put(url, json=_draft(version, "Second."))
+            picture.result()
+
+    assert path.read_bytes() == _DOC.replace(b"First.", b"Second.")
+    assert (pictures / "second.png").read_bytes() == pixels
+    assert saved.status_code == 200

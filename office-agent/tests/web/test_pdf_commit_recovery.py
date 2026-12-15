@@ -12,7 +12,7 @@ import pytest
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from coscribe.runtime_lg.scheduled_tasks import _RelaySocket
-from coscribe.tools import ScheduledTriggerStore
+from coscribe.tools import ScheduledTriggerStore, _document_commit
 from coscribe.tools.office.pdf import ApprovedInsert, PdfToolkit
 
 from ..test_pdf_edit import _pdf, _texts
@@ -33,7 +33,7 @@ def _inputs(root: Path) -> tuple[str, str]:
 
 def _writer(root: Path, cut: str, save_as: str) -> None:
     book = root / "workspace" / (save_as or "book.pdf")
-    edit, replace = PdfToolkit.modify_pdf, Path.replace
+    edit, replace = PdfToolkit.modify_pdf, _document_commit.replace_with_retry
     send = _RelaySocket.send_json
     save = ScheduledTriggerStore._save
 
@@ -82,13 +82,12 @@ def _writer(root: Path, cut: str, save_as: str) -> None:
             os._exit(73)
         return result
 
-    def publish(stage: Path, target: Path) -> Path:
+    def publish(stage: Path, target: Path) -> None:
         if target == book and cut == "intent":
             os._exit(73)
-        saved = replace(stage, target)
+        replace(stage, target)
         if target == book and cut in {"replaced", "external"}:
             os._exit(73)
-        return saved
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
@@ -103,7 +102,7 @@ def _writer(root: Path, cut: str, save_as: str) -> None:
             else:
                 patch.setattr(AsyncSqliteSaver, "aput", checkpoint)
             patch.setattr(PdfToolkit, "modify_pdf", modify)
-            patch.setattr(Path, "replace", publish)
+            patch.setattr(_document_commit, "replace_with_retry", publish)
             patch.setattr(_RelaySocket, "send_json", relay)
             _advance(client, ids, approved=True)
 

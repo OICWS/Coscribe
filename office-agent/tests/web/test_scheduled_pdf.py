@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from coscribe.runtime_lg import reconcile_interrupted_runs
-from coscribe.tools import ScheduledTriggerStore
+from coscribe.tools import ScheduledTriggerStore, _document_commit
 from coscribe.tools.office.pdf import PdfToolkit
 
 from ..test_approved_pdf import _plan
@@ -76,20 +76,19 @@ def test_retry_after_replacement_does_not_insert_again(
 ) -> None:
     root = tmp_path / "workspace"
     dst = root / "book.pdf"
-    replace = Path.replace
+    replace = _document_commit.replace_with_retry
 
-    def lose_acknowledgement(self: Path, target: Any) -> Path:
+    def lose_acknowledgement(stage: Path, target: Path) -> None:
         if target == dst and cut == "before":
             raise OSError("interrupted before replacement")
-        out = replace(self, target)
-        if out == dst:
+        replace(stage, target)
+        if target == dst:
             raise OSError("lost the acknowledgement after replacement")
-        return out
 
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         ids = _start(client, root)
         with monkeypatch.context() as failure:
-            failure.setattr(Path, "replace", lose_acknowledgement)
+            failure.setattr(_document_commit, "replace_with_retry", lose_acknowledgement)
             assert _advance(client, ids, approved=True)["status"] == "failed"
         assert _texts(dst) == (["cover", "end"] if cut == "before" else ["cover", "signed", "end"])
     if cut == "external":
@@ -199,7 +198,7 @@ def test_stop_cannot_report_success_then_write_later(
 ) -> None:
     root = tmp_path / "workspace"
     reached, release, finished = Event(), Event(), Event()
-    edit, replace = PdfToolkit.modify_pdf, Path.replace
+    edit, replace = PdfToolkit.modify_pdf, _document_commit.replace_with_retry
 
     def pause() -> None:
         reached.set()
@@ -213,15 +212,15 @@ def test_stop_cannot_report_success_then_write_later(
         finally:
             finished.set()
 
-    def publish(self: Path, target: Any) -> Path:
+    def publish(stage: Path, target: Path) -> None:
         if target == root / "book.pdf":
             pause()
-        return replace(self, target)
+        replace(stage, target)
 
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         tid, rid = _start(client, root)
         monkeypatch.setattr(PdfToolkit, "modify_pdf", worker)
-        monkeypatch.setattr(Path, "replace", publish)
+        monkeypatch.setattr(_document_commit, "replace_with_retry", publish)
         url = f"/api/scheduled-tasks/{tid}/runs/{rid}"
         try:
             assert client.post(url + "/answer", json={"approved": True}).status_code == 200
