@@ -1,5 +1,6 @@
 import type { Step } from "./DocPanel";
-import type { DraftEdit, SaveState } from "./useDocSave";
+import type { SaveState } from "./useDocSave";
+import type { DraftEdit, useDocRecovery } from "./useDocRecovery";
 
 const bar = "flex items-center gap-3 border-b border-[var(--border)] px-4 py-2 text-xs";
 const small = "rounded-md border border-[var(--border)] px-2 py-1 text-[var(--fg)] hover:bg-[var(--card-bg)]";
@@ -11,15 +12,15 @@ export function DocNotices({
   onDismissProblem,
   state,
   onReload,
-  draft,
-  onDismissDraft,
+  recovery,
+  version,
 }: {
   problem: string | null;
   onDismissProblem: () => void;
   state: SaveState;
   onReload: () => void;
-  draft: DraftEdit[] | undefined;
-  onDismissDraft: () => void;
+  recovery: ReturnType<typeof useDocRecovery>;
+  version: string;
 }) {
   return (
     <>
@@ -33,7 +34,7 @@ export function DocNotices({
       )}
       {(state.kind === "conflict" || state.kind === "error") && (
         <div className={`${bar} text-[var(--danger)]`}>
-          <span className="flex-1">{state.kind === "conflict" ? "This document changed in the workspace. Your unsaved changes are listed below; load the latest version and apply them again." : state.message}</span>
+          <span className="flex-1">{state.kind === "conflict" ? "This document changed in the workspace. Load the latest version to review your draft." : state.message}</span>
           {state.kind === "conflict" && (
             <button type="button" className={small} onClick={onReload}>
               Load latest version
@@ -41,15 +42,26 @@ export function DocNotices({
           )}
         </div>
       )}
-      {draft !== undefined && (
-        <details className="shrink-0 border-b border-[var(--border)] px-4 py-2 text-xs">
-          <summary className="cursor-pointer">Your unsaved changes ({draft.length})</summary>
+      {recovery.problem && <p className={`${bar} text-[var(--danger)]`} role="alert">{recovery.problem}</p>}
+      {recovery.offers.map((draft) => (
+        <details key={draft.id} className="shrink-0 border-b border-[var(--border)] bg-[var(--card-bg)] px-4 py-3 text-xs">
+          <summary className="cursor-pointer font-medium">
+            <span>Your unsaved changes ({draft.edits.length})</span>
+            <span className="ml-3 font-normal text-[var(--muted)]">Review draft</span>
+          </summary>
+          <p className="mt-2 text-[var(--muted)]">{draft.version === version
+            ? "This private draft has not been applied to the open document."
+            : "The saved version has changed. Copy the edits you still need into the current document."}</p>
           <ul aria-label="Your unsaved changes" className="mt-2 max-h-60 space-y-2 overflow-y-auto">
-            {draft.map((edit, i) => <DraftEntry key={i} edit={edit} />)}
+            {draft.edits.map((edit, i) => <DraftEntry key={i} edit={edit} />)}
           </ul>
-          <button type="button" className={`${small} mt-2`} onClick={onDismissDraft}>Discard</button>
+          <div className="mt-2 flex gap-2">
+            {draft.version === version && state.kind === "saved" && <button type="button" disabled={recovery.busy}
+              className="rounded-md bg-[var(--fg)] px-3 py-1 text-[var(--bg)]" onClick={() => void recovery.finish(draft, true)}>Apply draft</button>}
+            <button type="button" disabled={recovery.busy} className={small} onClick={() => void recovery.finish(draft, false)}>Discard</button>
+          </div>
         </details>
-      )}
+      ))}
     </>
   );
 }

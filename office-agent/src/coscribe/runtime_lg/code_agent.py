@@ -370,6 +370,7 @@ def build_code_task_tool(host: SubAgentHost, context: CodeTaskContext) -> Callab
             continue_task: the id of an earlier, finished code task of this
                 conversation to carry on from, as its report gave it.
         """
+        host.check_writer()
         previous: SubAgentTask | None = None
         if continue_task.strip():
             previous, problem = _continuation(store, continue_task.strip(), host.thread_id)

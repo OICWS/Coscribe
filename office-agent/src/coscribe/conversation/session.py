@@ -721,6 +721,7 @@ class ChatSessionLG(PermissionModes):
             extra_folders=self.extra_folders,
             conversation_source=CheckpointConversations(self._checkpointer),
             script_env=self._assembly.script_env,
+            on_move=self._assembly.on_move,
         )
         return self._assembly.held_to_capabilities(agent)
 
@@ -954,7 +955,7 @@ class ChatSessionLG(PermissionModes):
 
     @cached_property
     def _approvals(self) -> ApprovalDecider:
-        return ApprovalDecider(self)
+        return ApprovalDecider(self, self._subagents.detached_writers)
 
     def _load_exec_policy(self) -> ExecPolicy:
         return load_exec_policy(self.settings.exec_policy_path)

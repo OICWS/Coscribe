@@ -186,6 +186,7 @@ class SubAgentSessionHost(SubAgentChannelHost, Protocol):
 class SubAgentReporter:
     def __init__(self, host: SubAgentSessionHost) -> None:
         self._host = host
+        self.detached_writers: set[str] = set()
 
     def listen(self) -> None:
         set_change_listener(self._host.thread_id, self._background_task_changed)
@@ -207,6 +208,7 @@ class SubAgentReporter:
             return await self._host._decide_action_request(request, channel, honor_stop=False)
 
         return SubAgentHost(
+            detached_writers=self.detached_writers,
             thread_id=self._host.thread_id,
             state_dir=Path(self._host.settings.state_dir),
             resolve_model=resolve_model,

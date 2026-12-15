@@ -15,6 +15,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.build import PICTURE
+
 from ....design_systems import unplaced_logo as logo_note
 
 DESIGN_SYSTEM = "design-system.json"
@@ -28,8 +30,6 @@ _GENERIC_FONTS = {"sans-serif", "serif", "monospace", "cursive", "fantasy", "sys
 _STYLE = re.compile(r"""data-text-style=["']([^"']+)["']""")
 # A page with many strays gets the first few named and a count.
 _LISTED = 4
-# A picture a page places: an SVG page's <image href>, a section's <img src>.
-PICTURE = re.compile(r"""(?:href|src)\s*=\s*["']([^"'#?]+)["']""")
 
 
 def library_system(folder: Path) -> dict[str, Any] | None:

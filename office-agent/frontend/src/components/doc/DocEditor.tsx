@@ -17,7 +17,7 @@ import { DocNotices } from "./DocNotices";
 import { DocToolbar } from "./DocToolbar";
 import { useDocCommentFlow } from "./useDocCommentFlow";
 import { useAddPicture } from "./useAddPicture";
-import { useDocConflictDraft, useDocSave, type SaveState } from "./useDocSave";
+import { useDocSave, type SaveState } from "./useDocSave";
 
 const SAVE_LABELS: Record<SaveState["kind"], string> = {
   saved: "Saved",
@@ -71,8 +71,7 @@ export function DocEditor({
     editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
-  const { draft, rememberConflict, dismissDraft } = useDocConflictDraft(threadId, path);
-  const { state, loaded, flush } = useDocSave(editor, threadId, path, version, initial, onReload, rememberConflict);
+  const { state, loaded, flush, recovery } = useDocSave(editor, threadId, path, version, initial, onReload);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
   useAddPicture(addPicture, editor, threadId, path, comments.setProblem);
@@ -104,8 +103,8 @@ export function DocEditor({
         onDismissProblem={() => comments.setProblem(null)}
         state={state}
         onReload={onReload}
-        draft={draft}
-        onDismissDraft={dismissDraft}
+        recovery={recovery}
+        version={version.current}
       />
       {frame && comments.show && !previewing && createPortal(
           <CommentsPopover

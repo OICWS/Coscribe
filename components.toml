@@ -87,6 +87,7 @@ owner = ["@OICWS"]
 card = "office-agent/src/coscribe/tools/AGENTS.md"
 protected_modules = [
     "coscribe.tools.files",
+    "coscribe.tools.document_files",
     "coscribe.tools.convert",
     "coscribe.tools.pdf_pages",
     "coscribe.tools.libreoffice",
@@ -108,6 +109,7 @@ protected_modules = [
     "coscribe.tools._edit_every_format",
     "coscribe.tools._file_locks",
     "coscribe.tools._files_written",
+    "coscribe.tools._move_doc",
     "coscribe.tools._native_docx_tracks",
     "coscribe.tools._office_bins",
     "coscribe.tools._office_com",

@@ -275,7 +275,13 @@ class WorkflowAgentRunner:
                 for i, action in enumerate(pending.value.get("action_requests", [])):
                     name, args = action["name"], dict(action.get("args") or {})
                     call = AgentCall(f"{pending.id}:{i}", name, args, self._risks.get(name, "EXEC"))
-                    if answer is not None and answer.get("call_id") == call.call_id:
+                    # Resuming a later prompt replays earlier answers with the later
+                    # prompt's reason. Keep the original answer and reason together.
+                    if (
+                        answer is not None
+                        and answer.get("call_id") == call.call_id
+                        and call.call_id not in given
+                    ):
                         given[call.call_id] = answer
                         answers.save(given)
                     starts = call.tool == SUB_AGENT_TOOL
@@ -296,7 +302,9 @@ class WorkflowAgentRunner:
             return {}, waiting
         for call, outcome in decided:
             if outcome.reason is not None:
-                self._audit(call, outcome)
+                # A batch may have several distinct rules. Look up the answer by call ID.
+                reason = given.get(call.call_id, {}).get("asked_because")
+                self._audit(call, outcome, reason if outcome.reason == "human" else None)
         return resume, None
 
     async def _decision(
@@ -334,7 +342,7 @@ class WorkflowAgentRunner:
         message = f"The reviewer blocked this: {verdict.reason} Find another way."
         return _Decided.reject("auto_review_block", message)
 
-    def _audit(self, call: AgentCall, outcome: _Decided) -> None:
+    def _audit(self, call: AgentCall, outcome: _Decided, asked_because: str | None = None) -> None:
         assert outcome.reason is not None
         record_decision(
             AuditLog(self.state_dir),
@@ -344,6 +352,7 @@ class WorkflowAgentRunner:
             decision="approve" if outcome.decision["type"] == "approve" else "reject",
             reason=outcome.reason,
             detail=outcome.decision.get("message"),
+            asked_because=asked_because,
         )
 
     def _reply(

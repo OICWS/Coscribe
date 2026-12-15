@@ -18,5 +18,8 @@ dependencies = [
     "resvg-py==0.5.0",
 ]
 
+[project.scripts]
+coscribe-pptx = "coscribe_pptx.cli:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/coscribe_pptx"]

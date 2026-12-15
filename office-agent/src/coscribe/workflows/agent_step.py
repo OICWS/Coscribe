@@ -151,6 +151,15 @@ def decide(step: AgentStep, approval_mode: str, workspace: str, call: AgentCall)
     return "ask"
 
 
+def ask_reason(step: AgentStep, guard: CallGuard | None, call: AgentCall) -> str:
+    """Explain a call already waiting for a person. Never run policy again on resume."""
+    if guard and guard.confirm and not is_read_only(call.risk):
+        return "workflow_confirm"
+    if step.autonomy == "bounded":
+        return "workflow_scope" if call.tool in step.tools else "workflow_tool"
+    return "approval_mode"
+
+
 def _review_as(step: AgentStep, approval_mode: str, guard: CallGuard) -> str | None:
     """The step's own words as saved, not as rendered: a value an earlier step brought in may
     hold outside text, which the reviewer must not take for the person's request. A bounded
