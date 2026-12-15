@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from ...runtime import DEFAULT_ENVIRONMENT, Environments, tool_metadata
 from ...workflow_spec import current_shape, parse_workflow, workflow_error
-from .._file_locks import file_lock
+from .._file_locks import file_lock, read_text_with_retry, write_atomically
 from ._trigger_files import is_trigger_id, trigger_file
 from .connector_items import ConnectorItems
 from .event_rules import event_rule
@@ -221,10 +221,8 @@ class ScheduledTriggerStore:
     def _save(self, trigger: ScheduledTrigger) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         path = trigger_file(self.root, trigger.trigger_id, ".json")
-        tmp_path = path.with_suffix(".tmp")
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(trigger.to_dict(private=True), handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
+        data = json.dumps(trigger.to_dict(private=True), ensure_ascii=False, indent=2)
+        write_atomically(path, lambda tmp: tmp.write_text(data, encoding="utf-8"))
 
     def load(self, trigger_id: str) -> ScheduledTrigger | None:
         if not is_trigger_id(trigger_id):
@@ -233,7 +231,7 @@ class ScheduledTriggerStore:
         with self._run_lock:
             if not path.exists():
                 return None
-            return ScheduledTrigger.from_dict(json.loads(path.read_text(encoding="utf-8")))
+            return ScheduledTrigger.from_dict(json.loads(read_text_with_retry(path)))
 
     def grant(self, trigger_id: str, kind: str, target: str) -> ScheduledTrigger | None:
         """Allow a task's runs one more folder or site ("folders"/"sites")."""
@@ -249,7 +247,7 @@ class ScheduledTriggerStore:
     def list_all(self) -> list[ScheduledTrigger]:
         with self._run_lock:
             return [
-                ScheduledTrigger.from_dict(json.loads(p.read_text(encoding="utf-8")))
+                ScheduledTrigger.from_dict(json.loads(read_text_with_retry(p)))
                 for p in sorted(self.root.glob("*.json"))
             ]
 

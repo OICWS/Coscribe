@@ -147,3 +147,24 @@ def test_mid_turn_grant_and_revocation_cover_both_generations_of_tools(tmp_path:
         for scope, folder in [(original, first), (refreshed, first), (refreshed, second)]:
             with pytest.raises((PermissionError, NeedsPermission)):
                 scope.resolve(str(folder), write=True)
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_workspace_operation_preserves_unrelated_files(tmp_path: Path, operation: str) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    scope = WorkspaceScope(root)
+    note = root / "report.txt"
+    note.write_text("before")
+    other = tmp_path / "unrelated.txt"
+    other.write_text("keep")
+    target = scope.resolve(note.name, write=operation == "write")
+    assert target == note
+    if operation == "write":
+        target.write_text("after")
+    else:
+        assert target.read_text() == "before"
+    with pytest.raises(PermissionError):
+        scope.resolve(str(other), write=operation == "write")
+    assert other.read_text() == "keep"
+    assert note.read_text() == ("after" if operation == "write" else "before")
