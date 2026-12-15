@@ -43,6 +43,7 @@ Use the [document lifecycle](document-lifecycle.md) for controlled changes (#138
 failed file moves and stale PDF page positions on the existing paths.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
 [Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+[Doc recovery drafts](log/2026-12-15-doc-recovery-drafts.md) survive panel closure and restart.
 Extend recovery to interrupted grouped saves and migrate the remaining adapters separately.
 
 Shared workspace sessions and conversation files (#1188) shipped
