@@ -229,13 +229,16 @@ class ImageToolsMixin(ToolkitBase):
             prs = Presentation(BytesIO(original))
             if not 1 <= slide <= len(prs.slides):
                 raise ValueError(f"Slide {slide} out of range: deck has {len(prs.slides)} slides")
-            prs.slides[slide - 1].shapes.add_picture(
+            picture = prs.slides[slide - 1].shapes.add_picture(
                 BytesIO(data),
                 Inches(left),
                 Inches(top),
                 width=Inches(width) if width is not None else None,
                 height=Inches(height) if height is not None else None,
             )
+
+            # The validated byte stream has no filename for python-pptx to use as alt text.
+            picture.element.nvPicPr.cNvPr.set("descr", image_file.name)
 
             def publish(stage: Path) -> None:
                 prs.save(str(stage))
@@ -450,6 +453,8 @@ def _insert_page_picture(
     width: float | None,
     height: float | None,
 ) -> dict[str, object]:
+    from xml.etree import ElementTree as ET
+
     from coscribe_pptx.text_box import EMU_PER_PX
     from pptx.parts.image import Image
     from pptx.util import Inches
@@ -459,6 +464,9 @@ def _insert_page_picture(
     index = slide - 1
     read = slide_parts(deck, index, root)
     version = read["version"]
+    section = ET.fromstring(
+        read["source"], parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+    )
     asset = add_slide_asset(deck, name, data, index=index, version=version)
     dpi_x, dpi_y = Image.from_blob(data).dpi
     native_w, native_h = asset["width"] / dpi_x, asset["height"] / dpi_y
@@ -467,9 +475,9 @@ def _insert_page_picture(
     h = height if height is not None else w / ratio
     px = Inches(1) / EMU_PER_PX
     style = f"left:{left * px:g}px;top:{top * px:g}px;width:{w * px:g}px;height:{h * px:g}px"
-    tag = f'<img src="{asset["src"]}" style="{style}"/>'
-    prefix, end, rest = read["source"].rpartition("</section>")
-    if not end:
-        raise ValueError("The slide cannot accept a picture")
-    save_slide(deck, index, source=prefix + tag + end + rest, version=version, resource_root=root)
+    if width is not None and height is not None:
+        style += ";object-fit:fill"
+    ET.SubElement(section, "img", src=asset["src"], style=style)
+    source = ET.tostring(section, encoding="unicode")
+    save_slide(deck, index, source=source, version=version, resource_root=root)
     return asset

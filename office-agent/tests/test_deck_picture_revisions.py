@@ -355,3 +355,27 @@ def test_agent_can_still_insert_legacy_rasters(tmp_path: Path, kind: str, genera
     else:
         assert picture.image.blob == image.read_bytes()
         assert result["asset"]["format"] == kind
+
+
+def test_agent_stretches_a_picture_when_both_dimensions_are_explicit(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    deck = _photo_deck(tmp_path)
+    _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path="pages/assets/photo.png", width=2, height=2
+    )
+    [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
+    assert picture.width.inches == picture.height.inches == 2
+    assert picture.crop_left == picture.crop_right == picture.crop_top == picture.crop_bottom == 0
+    assert "object-fit:fill" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+def test_agent_adds_a_picture_to_a_self_closing_section(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    deck = _deck(tmp_path, ("01.html", '<section style="background:#123456"/>'))
+    _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path="pages/assets/photo.png"
+    )
+    assert _colours(deck) == [_BLUE]
+    assert "background:#123456" in slide_parts(deck, 0, tmp_path)["source"]
