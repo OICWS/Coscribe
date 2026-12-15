@@ -209,6 +209,22 @@ def test_the_tool_and_its_gated_actions_come_with_the_setting(
         assert name not in off._gated_tool_risks
 
 
+async def test_code_returns_the_first_error_and_partial_work_after_three_read_variants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: CodexHost
+) -> None:
+    session = _session(tmp_path, monkeypatch, codex, _Model(responses=_replies("retrycsv")))
+    socket = _Socket()
+
+    await asyncio.wait_for(_run(session, socket), 20)
+
+    [task] = SubAgentTaskStore(tmp_path / "state").list_for_thread("t1")
+    assert (task.status, task.tool_uses) == ("failed", 3)
+    result = _code_result(socket)
+    assert task.task_id in result and "tooling" in result
+    assert "Could not read the CSV" in result and "partial.txt" in result
+    assert "turn/interrupt" in (tmp_path / "requests.jsonl").read_text(encoding="utf-8")
+
+
 async def test_a_command_is_refused_without_a_card(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: CodexHost
 ) -> None:
