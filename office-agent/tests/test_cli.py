@@ -456,3 +456,37 @@ def test_a_question_is_answered_at_the_terminal_by_number_text_or_enter(
     assert _ask(question) == "Orders, Returns"
     assert _ask(question) == "only the summary"
     assert _ask(question) is None
+
+
+def test_run_python_from_outside_the_repo_with_default_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .web.helpers import _stub_script_env
+
+    monkeypatch.chdir(tmp_path)
+    _stub_script_env(monkeypatch)
+    call = _tool_call(
+        "call_1",
+        "RunPython",
+        {
+            "script": "from pathlib import Path\nPath('result.txt').write_bytes(b'ok')",
+            "description": "Write the result in the workspace",
+        },
+    )
+    _patch_model(
+        monkeypatch,
+        FakeToolCallingChatModel(
+            responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+        ),
+    )
+    result = CliRunner().invoke(
+        app,
+        ["--thread", "outside"],
+        input="Write the result\ny\nexit\n",
+        env=_env(tmp_path, COSCRIBE_STATE_DIR=None),
+    )
+    assert result.exit_code == 0, result.output
+    output = tmp_path / "workspace" / "result.txt"
+    assert output.is_file(), result.output
+    assert output.read_text(encoding="utf-8") == "ok"
+    assert not list((tmp_path / ".coscribe/state/script-scratch").iterdir())

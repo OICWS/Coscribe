@@ -1,5 +1,6 @@
+import { slideWriter } from "./SlideRecovery";
 import { createPortal } from "react-dom";
-import { useImperativeHandle, useRef, useState } from "react";
+import { useImperativeHandle, useMemo, useRef, useState } from "react";
 import { editNative, type NativeAction, type NativeDeck } from "../../lib/nativeSlides";
 import type { SlideInfo } from "../../lib/slides";
 
@@ -24,6 +25,7 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, s
   const [selected, setSelected] = useState<number | null>(null);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
+  const writer = useMemo(() => slideWriter(threadId, path, setFailure), [threadId, path]);
   const busy = saving || refreshing;
   const card = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -33,7 +35,7 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, s
   const ratio = deck.ratio / (16 / 9);
   const hasDraft = () => {
     if (!field.current || field.current.readOnly || field.current.value === (object?.text ?? "")) return false;
-    setFailure("Apply text or close the editor to discard your draft first.");
+    setFailure("Apply text or close the editor to keep a private draft.");
     field.current.focus();
     return true;
   };
@@ -48,7 +50,10 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, s
     setSaving(true);
     setFailure("");
     try {
+      const acknowledge = change.action === "text"
+        ? writer(deck.version, { index, target: change.target, text: change.value }) : null;
       await editNative(threadId, path, deck.version, page.id, change);
+      acknowledge?.();
       refresh();
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Could not save the presentation.");
@@ -101,7 +106,7 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, s
       {toolbar && createPortal(<NativeControls {...{ page, deck, picker, insert, select, save, selected, saving, refreshing }} />, toolbar)}
       {selected !== null && (
         <div className={`absolute left-2 ${top < 0.5 ? "bottom-2" : "top-2"} z-10 max-w-[calc(100%-1rem)] ${bar}`}>
-          <ObjectForm key={selected} {...{ object, busy, save, field }} />
+          <ObjectForm key={selected} record={(target, text) => writer(deck.version, { index, target, text })} {...{ object, busy, save, field }} />
           <button className={control} disabled={busy} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
         </div>
       )}
@@ -167,7 +172,8 @@ function NativeControls({ page, deck, picker, insert, select, save, selected, sa
   );
 }
 
-function ObjectForm({ object, save, busy, field }: {
+function ObjectForm({ object, save, busy, field, record }: {
+  record: (target: number, text: string) => void;
   object?: Page["objects"][number]; save: Save; busy: boolean; field: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -187,6 +193,7 @@ function ObjectForm({ object, save, busy, field }: {
             className={`${control} min-w-0`} aria-label="Object text" ref={field} maxLength={10000}
             rows={multiline ? 3 : 1} wrap="off" readOnly={multiline} defaultValue={object.text}
             onChange={(e) => {
+              record(target, e.currentTarget.value);
               const invalid = /[\r\n]/.test(e.currentTarget.value);
               e.currentTarget.setCustomValidity(invalid ? "Remove the line breaks before applying text." : "");
             }}

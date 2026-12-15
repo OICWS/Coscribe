@@ -1,7 +1,7 @@
 # frontend: the React + TypeScript UI, built into the server's static directory
 
 ## Purpose
-The UI of coscribe. Doc recovery in `components/doc/useDocRecovery.ts` uses private server state across launch ports. `src/main.tsx` mounts `App.tsx`, the first start's `components/FirstWorkspaceDialog.tsx` and `onboarding/`'s tour (or
+The UI of coscribe. Slides recovery in `components/slides/SlideRecovery.tsx` shares the private draft database with Doc recovery in `components/doc/useDocRecovery.ts`. Both survive a change of launch port. `src/main.tsx` mounts `App.tsx`, the first start's `components/FirstWorkspaceDialog.tsx` and `onboarding/`'s tour (or
 `components/dock/PanelWindow.tsx` in a detached panel window); `App.tsx` owns the chat socket and the reducer and is the hot file.
 `src/state/reducer.ts` turns server events into the chat log; `src/components/` holds the views
 (`chatlog/` the transcript, `settings/` the settings modal, `workflow/` the workflow editor, run

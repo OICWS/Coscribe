@@ -106,5 +106,13 @@ def copy_deck(deck: Path, target: Path) -> None:
     while twin.exists():
         twin = folder.with_name(f"{folder.name} ({target.stem} {n})")
         n += 1
-    shutil.copytree(folder, twin)
-    _point_record_at(twin, target)
+    from ._document_commit import reserve_files
+
+    with reserve_files(twin, twin / "comments.json", twin / "versions"):
+        twin.mkdir()
+        try:
+            shutil.copytree(folder, twin, dirs_exist_ok=True)
+            _point_record_at(twin, target)
+        except Exception:
+            shutil.rmtree(twin)
+            raise

@@ -388,3 +388,106 @@ def test_cleanup_scope_keeps_only_configured_delete_grants(tmp_path: Path) -> No
     assert scope.resolve(str(target), delete=True) == target
     with pytest.raises(PermissionError):
         scope.resolve(str(writable / "draft.md"), delete=True)
+
+
+def test_query_scope_never_recreates_an_unavailable_workspace(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    files = ThreadFiles(settings)
+    project = tmp_path / "project"
+    project.mkdir()
+    in_environment(settings.state_dir, "t1", folders=[str(project)])
+    project.rmdir()
+    assert files.query_scope("t1") is None
+    assert not project.exists()
+    project.write_text("not a folder", encoding="utf-8")
+    assert files.query_scope("t1") is None
+    assert project.read_text(encoding="utf-8") == "not a folder"
+    other = tmp_path / "other"
+    other.mkdir()
+    in_environment(settings.state_dir, "t2", folders=[str(other)])
+    assert files.query_scope("t2").root == other
+
+
+def test_query_scope_honours_only_current_conversation_grants(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir(exist_ok=True, parents=True)
+    files = ThreadFiles(settings)
+    environments = Environments(settings.state_dir)
+    project = tmp_path / "project"
+    project.mkdir()
+    report = project / "report.txt"
+    report.write_text("answer")
+    environments.allow_for_thread("one", str(project), "read")
+    scope = files.query_scope("one")
+    assert scope is not None and scope.resolve(str(report)) == report
+    for thread in ("two", "one"):
+        if thread == "one":
+            environments.forget_thread("one")
+        scope = files.query_scope(thread)
+        assert scope is not None
+        with pytest.raises(PermissionError):
+            scope.resolve(str(report))
+
+
+def test_query_scope_reads_skills_and_only_its_own_script_output(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir(exist_ok=True, parents=True)
+    output = settings.state_dir / "script-output" / "one" / "report.txt"
+    skill = settings.skills_dir / "writer" / "SKILL.md"
+    for path in (output, skill):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("answer")
+    files = ThreadFiles(settings)
+    scope = files.query_scope("one")
+    assert scope is not None
+    assert scope.resolve(str(output)) == output
+    assert scope.resolve(str(skill)) == skill
+    other = files.query_scope("two")
+    assert other is not None
+    with pytest.raises(PermissionError):
+        other.resolve(str(output))
+
+
+@pytest.mark.parametrize("tool", ["ReadSkillFile", "read_skill_file"])
+def test_replay_checks_skill_references_inside_the_plugin(tmp_path: Path, tool: str) -> None:
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    from coscribe.runtime_lg import CheckpointConversations
+    from tests.test_skills_tool import _skill_md, _write_skill
+
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir(exist_ok=True, parents=True)
+    plugin = settings.skills_dir / "reports"
+    _write_skill(plugin / "skills", "summary", _skill_md("summary"))
+    (plugin / "plugin.json").write_text("{}", encoding="utf-8")
+    (plugin / "scripts").mkdir()
+    (plugin / "scripts" / "run.py").write_text("print(1)", encoding="utf-8")
+    scope = ThreadFiles(settings).query_scope("one")
+
+    def visible(path: str) -> bool:
+        call = {"id": "1", "name": tool, "args": {"name": "summary", "path": path}}
+        messages = [HumanMessage("Read"), AIMessage("", tool_calls=[call]),
+                    ToolMessage("script text", tool_call_id="1"), AIMessage("summary")]
+        return "script text" in str(CheckpointConversations.visible_messages(messages, scope))
+
+    assert visible("../../scripts/run.py")
+    assert not visible("../../../other.txt")
+
+
+def test_state_files_belong_to_one_conversation(tmp_path: Path) -> None:
+    from coscribe.thread_paths import InvalidThreadId, thread_file
+
+    root = tmp_path / "state"
+    root.mkdir()
+    other = root / "other.json"
+    other.write_text("other")
+    for quoted in (True, False):
+        record = thread_file(root, "review", ".json", quoted=quoted)
+        assert record == root / "review.json"
+        record.write_text("review")
+        with pytest.raises(InvalidThreadId):
+            thread_file(root, "invalid?name", ".json", quoted=quoted)
+        assert {file.name: file.read_text() for file in root.iterdir()} == {
+            "review.json": "review",
+            "other.json": "other",
+        }

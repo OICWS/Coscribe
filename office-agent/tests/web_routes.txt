@@ -100,6 +100,7 @@ GET /api/threads/{thread_id}/own-files
 GET /api/threads/{thread_id}/slides
 GET /api/threads/{thread_id}/slides/comments
 GET /api/threads/{thread_id}/slides/design-system
+GET /api/threads/{thread_id}/slides/drafts
 GET /api/threads/{thread_id}/slides/export
 GET /api/threads/{thread_id}/slides/history
 GET /api/threads/{thread_id}/slides/{index}/parts
@@ -227,6 +228,7 @@ PUT /api/threads/{thread_id}/canvas/element
 PUT /api/threads/{thread_id}/doc/blocks
 PUT /api/threads/{thread_id}/doc/comments/{comment_id}
 PUT /api/threads/{thread_id}/doc/drafts
+PUT /api/threads/{thread_id}/slides/drafts
 PUT /api/threads/{thread_id}/slides/{index}/source
 WS /ws/browser
 WS /ws/{thread_id}

@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
@@ -88,10 +88,14 @@ class WorkspaceScope:
         extra_writable: Sequence[str | Path] = (),
         extra_deletable: Sequence[str | Path] = (),
         protected: Sequence[str | Path] = (),
+        create_root: bool = True,
+        skill_reference: Callable[[str, str], Path] | None = None,
     ) -> None:
         self.root = _scope_folder(root)
+        self.skill_reference = skill_reference
         self._protected = [_scope_folder(p) for p in protected]
-        self.root.mkdir(parents=True, exist_ok=True)
+        if create_root:
+            self.root.mkdir(parents=True, exist_ok=True)
         self._extra_deletable = [_scope_folder(p) for p in extra_deletable]
         self._extra_writable = [_scope_folder(p) for p in extra_writable] + self._extra_deletable
         self._extra_readable = [_scope_folder(p) for p in extra_readable] + self._extra_writable

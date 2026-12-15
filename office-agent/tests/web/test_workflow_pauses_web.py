@@ -54,8 +54,9 @@ def test_an_ask_steps_answer_is_checked_then_continues_the_run_lg(
 
     assert parked["status"] == "needs_approval"
     assert parked["steps"][-1]["pause"]["fields"][0]["name"] == "amount"
-    assert blank.status_code == 422 and blank.json()["error"] == "Amount needs a value"
+    assert blank.status_code == 422 and blank.json()["error"] == "Fill in all required answers."
     assert wrong.status_code == 422
+    assert wrong.json() == {"error": "Check the answer format and try again."}
     assert right.status_code == 200
     assert finished["status"] == "completed"
     assert finished["steps"][0]["output"] == {"amount": 4}
