@@ -17,6 +17,7 @@ from .compiler import CompileReport, PageReport, compile_pages
 from .manifest import (
     MANIFEST,
     archive_digest,
+    claim_pages,
     output_digest,
     package_digest,
     picture_inputs,
@@ -175,6 +176,11 @@ def build_deck(pages_dir: Path, out: Path) -> BuildReport:
     """Compile the folder, refusing to replace an unknown or externally edited deck."""
     if out.suffix.lower() != ".pptx":
         raise ValueError("The output must be a .pptx file")
+    with claim_pages(pages_dir):
+        return _build_claimed(pages_dir, out)
+
+
+def _build_claimed(pages_dir: Path, out: Path) -> BuildReport:
     files, sections = sources(pages_dir, None)
     previous = read_manifest(pages_dir / MANIFEST)
     expected = output_digest(out)

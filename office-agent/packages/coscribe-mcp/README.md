@@ -121,6 +121,8 @@ take paths inside the shared folder (decision 0069).
 Install the tools above and configure a local stdio server with a dedicated writable project
 folder. Building updates the deck and the pages folder's build.json. Share only folders the
 client should be able to change. A shared HTTP token grants no build access.
+A local build and a Slides panel edit cannot publish the same pages folder concurrently.
+On a deck conflict, reopen the current deck and pages before deciding whether to retry.
 
 In Claude Code run `/plugin marketplace add OICWS/Coscribe` and
 `/plugin install pptx-pages@coscribe`. In Codex add this repository's marketplace
