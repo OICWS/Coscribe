@@ -332,15 +332,22 @@ def _browser_call(
 
 
 def _navigation_tools(call: Callable[..., dict[str, Any]]) -> dict[str, Callable[..., Any]]:
-    def browser_navigate(url: str, tab_id: int | str = 0) -> str:
+    def browser_navigate(
+        url: str, tab_id: int | str = 0, desktop_layout: bool | None = None
+    ) -> str:
         """Navigate coscribe's browser for pages needing login, JavaScript or interaction.
         Reuses the target tab; call ReadPage afterwards.
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
             url: the address; a bare domain like "example.com" works too
+            desktop_layout: true lays this site out at desktop width (1280 px) whenever you
+                work on it, remembered for the site; false returns it to the panel's
+                width. Leave unset unless the page hides menus or clips toolbars and
+                buttons at the narrow width (enterprise apps such as SAP WebGUI)
         """
-        result = call("navigate", NAVIGATE_TIMEOUT, url=url, tab_id=tab_id)
+        extra = {} if desktop_layout is None else {"desktop_layout": desktop_layout}
+        result = call("navigate", NAVIGATE_TIMEOUT, url=url, tab_id=tab_id, **extra)
         return with_tab("Loaded.", result)
 
     def browser_navigate_back(tab_id: int | str = 0) -> str:

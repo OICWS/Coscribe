@@ -28,6 +28,8 @@ export type PermissionAnswer = "once" | "always" | "deny";
 interface BrowserSettings {
   openLinksInBuiltIn: boolean;
   allowedSites: string[];
+  /** Sites the AI's work lays out at desktop width even in a chat (desktopLayoutFor). */
+  desktopLayoutSites: string[];
 }
 
 interface PendingPrompt {
@@ -37,7 +39,7 @@ interface PendingPrompt {
   resolve: (answer: PermissionAnswer) => void;
 }
 
-const DEFAULTS: BrowserSettings = { openLinksInBuiltIn: true, allowedSites: [] };
+const DEFAULTS: BrowserSettings = { openLinksInBuiltIn: true, allowedSites: [], desktopLayoutSites: [] };
 let cached: BrowserSettings | undefined;
 let pending: PendingPrompt | null = null;
 let nextRequestId = 1;
@@ -53,12 +55,45 @@ export function browserSettings(): BrowserSettings {
     const raw = JSON.parse(readFileSync(settingsPath(), "utf-8")) as Partial<BrowserSettings>;
     cached = {
       openLinksInBuiltIn: typeof raw.openLinksInBuiltIn === "boolean" ? raw.openLinksInBuiltIn : DEFAULTS.openLinksInBuiltIn,
-      allowedSites: Array.isArray(raw.allowedSites) ? raw.allowedSites.flatMap((s) => normalizeSite(String(s)) ?? []) : [],
+      allowedSites: siteList(raw.allowedSites),
+      desktopLayoutSites: siteList(raw.desktopLayoutSites),
     };
   } catch {
     cached = { ...DEFAULTS };
   }
   return cached;
+}
+
+function siteList(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.flatMap((s) => normalizeSite(String(s)) ?? []) : [];
+}
+
+/** Whether the AI's work on `url`'s site lays the page out at desktop width
+ * in a chat too, as it always does in a saved workflow's run. Sites like
+ * SAP's WebGUI clip a toolbar at a narrow panel's width; most sites lay
+ * out fine at it, and a forced width only hides their right part from the
+ * person watching. */
+export function desktopLayoutFor(url: string): boolean {
+  const site = normalizeSite(url);
+  return site !== null && inSites(site, browserSettings().desktopLayoutSites);
+}
+
+/** Turns the desktop layout on or off for `url`'s site, a parent domain
+ * that covers it included: off has to win over a broader entry. */
+export async function setDesktopLayout(url: string, on: boolean): Promise<boolean> {
+  const site = normalizeSite(url);
+  if (!site) return false;
+  const sites = browserSettings().desktopLayoutSites.filter((s) => !covers(s, site) && !covers(site, s));
+  await updateBrowserSettings({ desktopLayoutSites: on ? [...sites, site] : sites });
+  return true;
+}
+
+/** Whether a step's page gets the desktop layout: OpenPage's `desktop_layout`
+ * switches the site it opens first. */
+export async function stepDesktopLayout(action: string, args: Record<string, unknown>, pageUrl: string): Promise<boolean> {
+  const url = action === "navigate" && typeof args.url === "string" ? args.url : pageUrl;
+  if (action === "navigate" && typeof args.desktop_layout === "boolean") await setDesktopLayout(url, args.desktop_layout);
+  return desktopLayoutFor(url);
 }
 
 export async function updateBrowserSettings(patch: Partial<BrowserSettings>): Promise<BrowserSettings> {

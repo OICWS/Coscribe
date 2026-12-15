@@ -28,6 +28,7 @@ import {
   BrowserWindow,
   type Rectangle,
   type DownloadItem,
+  type MenuItemConstructorOptions,
   type Session,
   type WebContents,
   type WebContentsViewConstructorOptions,
@@ -38,7 +39,7 @@ import { join } from "node:path";
 import { browserOperation, runningSteps, tabHasWork } from "./browserAgentSteps";
 import { existingCdp } from "./browserCdp";
 import { CONTENT_SIGNED_IN_CHANNEL, LOGIN_OFFER_EVENT, loginOffer } from "./browserLoginOffer";
-import { browserSettings, updateBrowserSettings } from "./browserPermissions";
+import { browserSettings, desktopLayoutFor, normalizeSite, setDesktopLayout, updateBrowserSettings } from "./browserPermissions";
 
 // preload/index.ts repeats these strings: a sandboxed preload can only
 // require electron's own modules, never a project file.
@@ -674,6 +675,7 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
     const tab = activeTab();
     Menu.buildFromTemplate([
       { label: "Save screenshot…", enabled: Boolean(tab && !tab.blank), click: () => void saveScreenshot(menuWindow) },
+      desktopLayoutItem(tab),
       {
         label: "Close other tabs",
         enabled: groupTabs(viewedGroup).length > 1,
@@ -696,6 +698,27 @@ export function registerBrowserPanelHandlers(window: BrowserWindow): void {
       { label: "Clear browsing data…", click: () => void clearBrowsingData(menuWindow) },
     ]).popup({ window: menuWindow, x: Math.round(Number(position?.x) || 0), y: Math.round(Number(position?.y) || 0) });
   });
+}
+
+function desktopLayoutItem(tab: Tab | undefined): MenuItemConstructorOptions {
+  const url = tab && !tab.blank ? tab.view.webContents.getURL() : "";
+  const site = /^https?:/i.test(url) ? normalizeSite(url) : null;
+  return {
+    label: site ? `AI works on ${site} at desktop width` : "AI works on this site at desktop width",
+    type: "checkbox",
+    enabled: site !== null,
+    checked: site !== null && desktopLayoutFor(url),
+    click: (item) => void switchDesktopLayout(url, item.checked),
+  };
+}
+
+/** The person's switch for a site: pages of it the AI is using now change at once. */
+export async function switchDesktopLayout(url: string, on: boolean): Promise<void> {
+  if (!(await setDesktopLayout(url, on))) return;
+  for (const tab of tabs) {
+    const cdp = existingCdp(tab.view.webContents);
+    if (cdp && !tab.blank) await cdp.setSiteDesktop(desktopLayoutFor(tab.view.webContents.getURL())).catch(() => undefined);
+  }
 }
 
 async function saveScreenshot(window: BrowserWindow): Promise<void> {

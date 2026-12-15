@@ -292,6 +292,42 @@ if (!process.versions.electron) {
     const settings = await command('click', { tab_id: background.id, ref: 'button "Export"', timeout: 1, saved_workflow: true, allowed_sites: ['127.0.0.1'] });
     assert.doesNotMatch(settings.error, /NEEDS_SIGN_IN/, 'a password field on a settings page is no sign-in');
     login.close();
+    // Layout width: a chat keeps the panel's, a run and a site switched to desktop get 1280.
+    const pages = require('node:http').createServer((req, res) => {
+      res.setHeader('content-type', 'text/html');
+      res.end('<title>Wide</title><div style="overflow:clip;white-space:nowrap"><span style="display:inline-block;width:1050px"></span>' +
+        '<button onclick="window.hit=1">Far</button></div>');
+    });
+    await new Promise(resolve => pages.listen(0, '127.0.0.1', resolve));
+    const page = `http://127.0.0.1:${pages.address().port}/`;
+    const chat = { tab_id: source.id, browser_sites: { '127.0.0.1': 'allow' } };
+    const width = async (args = {}) => {
+      const reply = await command('evaluate', { ...chat, expression: 'innerWidth', ...args });
+      assert.equal(reply.ok, true, reply.error);
+      return Number(reply.result.value);
+    };
+    assert.equal((await command('navigate', { ...chat, url: page })).ok, true);
+    assert.equal(await width(), 710, 'a chat keeps the panel width');
+    const far = await command('click', { ...chat, ref: 'button "Far"', timeout: 2 });
+    assert.equal(far.ok, true, far.error);
+    assert.equal(await source.view.webContents.executeJavaScript('window.hit'), 1, 'a button beyond the panel edge is still clicked');
+    panel.releaseTabs(group);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(await source.view.webContents.executeJavaScript('innerWidth'), 710, 'the end of a turn restores the panel width');
+    assert.equal(await width({ saved_workflow: true, allowed_sites: ['127.0.0.1'] }), 1280, 'a saved workflow run gets the desktop layout');
+    panel.releaseTabs(group);
+    assert.equal((await command('navigate', { ...chat, url: page, desktop_layout: true })).ok, true);
+    assert.equal(await width(), 1280, 'the AI can switch a site to the desktop layout');
+    panel.releaseTabs(group);
+    assert.equal(await width(), 1280, 'the switch is remembered for the site');
+    await panel.switchDesktopLayout(page, false);
+    assert.equal(await source.view.webContents.executeJavaScript('innerWidth'), 710, "the person's switch applies at once");
+    await panel.switchDesktopLayout(page, true);
+    assert.equal(await source.view.webContents.executeJavaScript('innerWidth'), 1280);
+    assert.equal((await command('navigate', { ...chat, url: page, desktop_layout: false })).ok, true);
+    assert.equal(await width(), 710);
+    panel.releaseTabs(group);
+    pages.close();
     panel.closeTab(background.id);
     const permissions = require('../dist/main/browserPermissions');
     permissions.registerBrowserPermissionHandlers(window);
@@ -313,7 +349,7 @@ if (!process.versions.electron) {
     await secondPermission;
     panel.destroyBrowserPanel();
     clearTimeout(timeout);
-    console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, takeover and permission queue.');
+    console.log('Native browser checks passed: popups, bounds, overlays, background input, form events, every field kind, page steps, waiting for one of several texts, drag and drop, file drop, the AI clipboard, tables across pages and scrolling, page PDF, sign-in handover, a picture and clicks by position, text by a label, layout width by context and site, takeover and permission queue.');
     app.exit(0);
   }).catch(error => { console.error(error); app.exit(1); });
 }
