@@ -478,7 +478,8 @@ export const answerWorkflowStep = (
   approved: boolean,
   note = "",
   values?: Record<string, unknown>,
-) => errorOf(runUrl(triggerId, runId, "answer"), { approved, note, ...(values ? { values } : {}) });
+  pauseId?: string,
+) => errorOf(runUrl(triggerId, runId, "answer"), { approved, note, ...(values ? { values } : {}), pause_id: pauseId });
 
 /** No stepId: retry the step the run failed at. */
 export const retryWorkflowRun = (triggerId: string, runId: string, stepId?: string) =>

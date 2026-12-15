@@ -2,7 +2,11 @@
 
 [Decision 0077](decisions/0077-office-job-recovery.md) sets the target. Today only the
 [single approved PDF insertion](decisions/0074-recovering-an-approved-pdf-insertion.md)
-has the specific file recovery path below. The general job owner, new records and
+uses a durable answer and the single-file receipt. The scheduler stores the live question
+and its checkpoint with the action. It records the answer in the same write that reopens
+the run. Retry can repeat the continuation only at that checkpoint. A new question expires
+the old answer. The client echoes `pdf_approval.pause_id` on the answer request. A refreshed
+question requires that ID. An older pause without a binding needs a new run. The general job owner, new records and
 delegated MCP operations described here are design work. See the [failure cases,
 controls and rollout gates](office-runtime-validation.md) for what has been tested.
 

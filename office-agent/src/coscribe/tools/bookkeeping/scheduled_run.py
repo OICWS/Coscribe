@@ -3,8 +3,13 @@ that keeps runs is `scheduled_tasks.py`)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .scheduled_tasks import ScheduledTrigger
 
 # Every run's conversation is keyed off this prefix (see run_thread_id); the thread list filters
 # by it so a run shows under Scheduled only, never in the chat sidebar.
@@ -88,9 +93,70 @@ class ScheduledRun:
             return
         self.steps.append(record)
 
-    def reopen(self) -> None:
+    def pdf_action(self, trigger: ScheduledTrigger) -> str:
+        binding = [
+            trigger.workflow,
+            trigger.environment,
+            trigger.approval_mode,
+            trigger.permissions,
+            self.inputs,
+            "EditPdf/insert-v1",
+            self.thread_id,
+            self.workspace_id,
+        ]
+        return hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+
+    def _resume_pdf(
+        self,
+        trigger: ScheduledTrigger,
+        seen: ScheduledRun,
+        answer: tuple[bool, str, str | None] | None,
+        retry_step: str | None,
+    ) -> None:
+        """Under the run lock, accept an answer only for the pause the caller saw."""
+        proof = self.pdf_insert
+        if self.status != seen.status or proof != seen.pdf_insert:
+            raise ValueError("This PDF approval expired. Refresh the run.")
+        if not proof or proof.get("revoked") or self.pdf_action(trigger) != proof["action"]:
+            return
+        pause = proof.get("pause")
+        if answer is not None:
+            if not pause:
+                raise ValueError(
+                    "This older PDF approval has no pause ID. Review the files and start a new run."
+                )
+            approved, note, supplied = answer
+            if supplied != pause["id"] and (supplied is not None or pause["renewed"]):
+                raise ValueError("This PDF approval expired. Refresh the run.")
+            if self.status != "needs_approval" or "decision" in proof:
+                raise ValueError("This PDF approval was already answered.")
+            proof["decision"] = {
+                "pause_id": pause["id"],
+                "attempt": proof["attempt"] + 1,
+                "action": proof["action"],
+                "approved": approved,
+                "note": note,
+            }
+        elif pause and (
+            retry_step == pause["step"]
+            or (not retry_step and proof.get("decision", {}).get("approved") is False)
+        ):
+            # Re-asking revokes the old decision even if the graph later forks an old step.
+            proof.pop("decision", None)
+            proof["renew"] = pause["step"]
+            del proof["pause"]
+
+    def reopen(
+        self,
+        trigger: ScheduledTrigger,
+        seen: ScheduledRun | None,
+        answer: tuple[bool, str, str | None] | None,
+        retry_step: str | None,
+    ) -> None:
         if self.status == "running":
             raise ValueError("This run is still going")
+        if seen is not None:
+            self._resume_pdf(trigger, seen, answer, retry_step)
         if self.pdf_insert:
             self.pdf_insert["attempt"] += 1
         self.status = "running"
@@ -101,7 +167,28 @@ class ScheduledRun:
         self.page = None
         self.files = []
 
+    def _public_approval(self, private: bool) -> dict[str, Any]:
+        proof = self.pdf_insert
+        if private or not proof or "pause" not in proof:
+            return {}
+        return {
+            "pdf_approval": {
+                "pause_id": proof["pause"]["id"],
+                "approved": proof.get("decision", {}).get("approved"),
+            }
+        }
+
     def to_dict(self, *, private: bool = False) -> dict[str, Any]:
+        if not private and self.pdf_insert and self.pdf_insert.get("revoked"):
+            return ScheduledRun(
+                self.run_id,
+                self.thread_id,
+                self.started_at,
+                self.source,
+                status=self.status,
+                finished_at=self.finished_at,
+                error="PDF access was revoked. Start a new run.",
+            ).to_dict()
         return {
             "run_id": self.run_id,
             "thread_id": self.thread_id,
@@ -126,6 +213,7 @@ class ScheduledRun:
             "workspace_id": self.workspace_id,
             "file_inputs": self.file_inputs,
             **({"pdf_insert": self.pdf_insert} if private and self.pdf_insert else {}),
+            **self._public_approval(private),
         }
 
     @classmethod
@@ -155,6 +243,23 @@ class ScheduledRun:
             file_inputs=data.get("file_inputs"),
             pdf_insert=data.get("pdf_insert"),
         )
+
+
+def keep_pdf_runs(trigger: ScheduledTrigger, current: ScheduledTrigger | None) -> None:
+    """Keep evidence written after a settings edit started, revoking obsolete grants."""
+    if current and any(r.pdf_insert for r in current.runs):
+        trigger.runs = current.runs
+        trigger.last_run_at = current.last_run_at
+        trigger.last_run_status = current.last_run_status
+        if (trigger.permissions, trigger.environment, trigger.approval_mode) != (
+            current.permissions,
+            current.environment,
+            current.approval_mode,
+        ):
+            # Restoring a former grant must not revive a suspended writer.
+            for run in trigger.runs:
+                if run.pdf_insert:
+                    run.pdf_insert["revoked"] = True
 
 
 def retain_runs(
