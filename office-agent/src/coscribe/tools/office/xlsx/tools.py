@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from ....runtime import tool_metadata
+from ....runtime import get_tool_metadata, tool_metadata
 from ..._output_truncation import cap_read_output
 from ..._revisions import mark_office_tools
 from .toolkit import SpreadsheetToolkit
@@ -117,6 +117,7 @@ def build_spreadsheet_tools(
     root: str | Path,
     *,
     state_dir: str | Path | None = None,
+    thread_id: str | None = None,
     extra_readable: Sequence[str | Path] = (),
     extra_writable: Sequence[str | Path] = (),
 ) -> list[Callable[..., Any]]:
@@ -239,4 +240,8 @@ def build_spreadsheet_tools(
         _excel(write_xlsx_cells, "WriteCells", "WRITE_LOCAL"),
         _excel(modify_xlsx, "EditSpreadsheet", "WRITE_LOCAL"),
     ]
+    if state_dir is not None and thread_id is not None:
+        get_tool_metadata(write_xlsx_cells).keep_conflict = toolkit.drafts(
+            Path(state_dir), thread_id
+        ).keep
     return mark_office_tools(registered, toolkit._scope)

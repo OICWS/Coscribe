@@ -479,7 +479,12 @@ def _edit_guard(
     lookup = (
         get_tool_metadata(cast(Callable[..., Any], reader)).observed_revision if reader else None
     )
-    return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move, lookup)
+    keep = {
+        tool_name(tool): callback
+        for tool in tools
+        if (callback := get_tool_metadata(cast(Callable[..., Any], tool)).keep_conflict)
+    }
+    return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move, lookup, keep)
 
 
 def build_langgraph_agent(
