@@ -27,12 +27,15 @@ async function store(thread: string, path: string, draft: Draft) {
   return accepted;
 }
 
-/** One sequence per mounted editor. A late save can only clear its own edit. */
+/** One draft per slide or native object in this editor. A late save can only clear its own edit. */
 export function slideWriter(thread: string, path: string, report: (message: string) => void) {
-  const id = crypto.randomUUID();
+  const ids = new Map<string, string>();
   let sequence = 0;
   const fail = (error: Error) => report(error.message);
   return (version: string, edit: Edit) => {
+    const key = `${edit.index}:${edit.target ?? "section"}`;
+    const id = ids.get(key) ?? crypto.randomUUID();
+    ids.set(key, id);
     const draft = { id, version, sequence: ++sequence, edits: [edit] };
     pending.set(id, { thread, path, draft });
     void store(thread, path, draft).catch(fail);
