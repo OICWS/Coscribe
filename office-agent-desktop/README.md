@@ -91,11 +91,16 @@ check clicks with real input (xdotool under Xvfb, or Windows itself).
   commands from the sidecar's token-authenticated `/internal/browser-host`
   stream and performs them on those tabs with real input events, reading
   pages through `browserAgentPage.ts` in an isolated world. No
-  remote-debugging port is opened. While an AI turn or run uses a tab, the
-  page lays out at least 1280 px wide, unscaled, whatever the panel's width
+  remote-debugging port is opened. While a saved workflow's run uses a tab,
+  or the AI uses a page of a site switched to the desktop layout, the page
+  lays out at least 1280 px wide, unscaled, whatever the panel's width
   (`TabCdp.fit` in `browserCdp.ts`), so a workflow finds the layout it was
   made in; the panel shows the left part and the page still takes clicks
-  beyond its edge. Where the AI clicks and what a scroll moves is
+  beyond its edge. Any other page keeps the panel's width, widened only as
+  far as a click target beyond its edge needs (`TabCdp.widenTo`). The person
+  switches a site in the panel's menu, the AI with `OpenPage`'s
+  `desktop_layout`; the list is kept with the browser's settings
+  (`desktopLayoutFor` in `browserPermissions.ts`). Where the AI clicks and what a scroll moves is
   `browserAgentLocate.ts`. Popups preserve Electron's opener and POST semantics,
   stay in the background during AI work, and are reported with their source
   tab. The AI can select or close them with `Tabs`, several at once
