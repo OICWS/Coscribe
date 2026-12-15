@@ -67,6 +67,8 @@ GET /api/script-env/interpreter
 GET /api/script-env/packages
 GET /api/script-isolation
 GET /api/secrets
+GET /api/settings/activity
+GET /api/settings/activity/file
 GET /api/settings/proxy
 GET /api/skills
 GET /api/skills/plugins

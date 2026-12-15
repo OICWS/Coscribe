@@ -214,6 +214,8 @@ AUDITED_READ_ONLY_GETS = {
     "/api/scheduled-tasks/{trigger_id}/runs/{run_id}/report",
     "/api/scheduled-tasks/{trigger_id}/reach",
     "/api/secrets",
+    "/api/settings/activity",
+    "/api/settings/activity/file",
     "/api/settings/proxy",
     "/api/skills",
     "/api/skills/sources",

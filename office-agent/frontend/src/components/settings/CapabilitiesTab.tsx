@@ -140,12 +140,13 @@ interface CapabilitiesTabProps {
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
   onOpenEnvironments: () => void;
+  onOpenActivity: () => void;
 }
 
 /** Everything Coscribe may do on this computer, one switch each (#588). Coscribe sets up what a
  * switch needs (a sandbox, a check) itself; a large download is the person's to start, under
  * Advanced. An environment or a mode can only narrow what is on here. */
-export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments }: CapabilitiesTabProps) {
+export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments, onOpenActivity }: CapabilitiesTabProps) {
   const { capabilities, error, set } = useCapabilities(active);
   const sandbox = useCommandSandbox(active);
   const code = useCodeStatus();
@@ -173,7 +174,7 @@ export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments }
             </SubRows>
           )}
           <ScriptsRow active={active} on={capabilities.scripts} toggle={() => set("scripts", !capabilities.scripts)} />
-          <CommandRows capabilities={capabilities} set={set} control={sandbox} onOpenEnvironments={onOpenEnvironments} />
+          <CommandRows capabilities={capabilities} set={set} control={sandbox} onOpenEnvironments={onOpenEnvironments} onOpenActivity={onOpenActivity} />
           <CodeRows values={values} onChange={onChange} code={code} />
         </SettingRows>
       </SettingsSection>
