@@ -239,9 +239,12 @@ def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
 def state_path(root: Path, path: Path) -> Path:
     """Keep private records under the configured directory, without redirected children."""
     relative = path.relative_to(root)
+    if not relative.parts or ".." in relative.parts:
+        raise ValueError("Invalid app state path")
     base = root.resolve()
-    target = path.resolve()
-    if not relative.parts or ".." in relative.parts or target != base / relative:
+    target = base / relative
+    resolved = target.resolve()
+    if not resolved.is_relative_to(base) or resolved != target:
         raise ValueError("Invalid app state path")
     return target
 

@@ -395,10 +395,11 @@ class DesignSystemStore:
                 "width": width,
                 "height": height,
             }
-            picture = state_path(
-                self.root.parent, path.parent / ASSETS_FOLDER / f"{asset_id}.{kind}"
-            )
-            picture.parent.mkdir(exist_ok=True)
+            folder = state_path(self.root.parent, path.parent / ASSETS_FOLDER)
+            picture = folder / f"{asset_id}.{kind}"
+            if not picture.resolve().is_relative_to(folder):
+                raise DesignSystemError("Invalid asset location")
+            folder.mkdir(exist_ok=True)
             write_atomically(picture, lambda tmp: tmp.write_bytes(data))
             self._write(path, {**current, "assets": [*assets, asset], "updated_at": _now()})
         return asset
