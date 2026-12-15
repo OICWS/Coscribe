@@ -15,7 +15,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
+import secrets
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -64,8 +66,16 @@ def artifact_paths(
 
 
 def artifact_id(location: str) -> str:
-    """The same file is the same artifact however it was reached."""
+    """Preferred ID for a new entry, unless a renamed file still holds it."""
     return hashlib.sha1(os.path.normcase(location).encode("utf-8")).hexdigest()[:16]
+
+
+def _unique_entry(entries: list[dict[str, Any]], artifact: str) -> dict[str, Any] | None:
+    matches = [entry for entry in entries if entry["id"] == artifact]
+    if len(matches) > 1:
+        logging.getLogger(__name__).warning("Ambiguous artifact ID %s left unchanged", artifact)
+        return None
+    return matches[0] if matches else None
 
 
 class ArtifactRegistry:
@@ -86,7 +96,7 @@ class ArtifactRegistry:
         )
 
     def get(self, artifact: str) -> dict[str, Any] | None:
-        return next((e for e in self.entries() if e["id"] == artifact), None)
+        return _unique_entry(self.entries(), artifact)
 
     def _save(self, entries: list[dict[str, Any]]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,26 +109,43 @@ class ArtifactRegistry:
         # adoptions cannot interleave.
         known = self.entries()
         have = {os.path.normcase(e["location"]) for e in known}
-        added = [
-            {
-                "id": artifact_id(location),
-                "location": location,
-                "folders": folders,
-                "thread_id": thread_id,
-                "created_at": datetime.now().isoformat(),
-            }
-            for location in dict.fromkeys(locations)
-            if os.path.normcase(location) not in have
-        ]
+        used = {e["id"] for e in known}
+        added = []
+        for location in locations:
+            key = os.path.normcase(location)
+            if key in have:
+                continue
+            have.add(key)
+            identity = artifact_id(location)
+            while identity in used:
+                identity = secrets.token_hex(8)
+            used.add(identity)
+            added.append(
+                {
+                    "id": identity,
+                    "location": location,
+                    "folders": folders,
+                    "thread_id": thread_id,
+                    "created_at": datetime.now().isoformat(),
+                }
+            )
         if added:
             self._save([*known, *added])
 
     def update(self, artifact: str, **fields: Any) -> None:
         """Changes an entry's fields, the id being the one thing that stays."""
-        self._save([{**e, **fields} if e["id"] == artifact else e for e in self.entries()])
+        entries = self.entries()
+        entry = _unique_entry(entries, artifact)
+        if entry is not None:
+            entry.update(fields)
+            self._save(entries)
 
     def remove(self, artifact: str) -> None:
-        self._save([e for e in self.entries() if e["id"] != artifact])
+        entries = self.entries()
+        entry = _unique_entry(entries, artifact)
+        if entry is not None:
+            entries.remove(entry)
+            self._save(entries)
 
 
 async def adopt_thread(

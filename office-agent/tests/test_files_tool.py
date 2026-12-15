@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -655,6 +656,26 @@ def test_move_file_with_overwrite_replaces_existing_file(tmp_path: Path) -> None
     assert (tmp_path / "b.txt").read_text() == "new"
     tools["Edit"](path="b.txt", old_text="new", new_text="updated")
     tools["Write"](path="a.txt", content="recreated")
+
+
+def test_failed_overwrite_move_preserves_both_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = _tools_by_name(tmp_path)
+    source, destination = tmp_path / "a.bin", tmp_path / "b.bin"
+    source.write_bytes(b"new contents")
+    destination.write_bytes(b"old contents")
+
+    def interrupted(src: str, dst: str) -> None:
+        Path(dst).write_bytes(Path(src).read_bytes()[:3])
+        raise OSError("copy interrupted")
+
+    monkeypatch.setattr(shutil, "move", interrupted)
+    with pytest.raises(OSError, match="copy interrupted"):
+        tools["MoveFile"](source="a.bin", destination="b.bin", overwrite=True)
+
+    assert source.read_bytes() == b"new contents"
+    assert destination.read_bytes() == b"old contents"
 
 
 def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite(
