@@ -15,6 +15,8 @@ and the desktop app starts a new server each launch, so every reopened conversat
   resolves; otherwise, and for a conversation with no saved choice, on the default as before.
   A new conversation always starts on the default.
 - Deleting a conversation deletes its saved choice (`ThreadMetaStore.delete`).
+- No notice when a saved model is unavailable and the conversation opens on the default; the
+  picker already shows the default (the maintainer's decision on #1420).
 
 ## Not verified
 - The desktop app on Windows: quit and reopen it, then reopen a conversation that had switched
@@ -23,5 +25,3 @@ and the desktop app starts a new server each launch, so every reopened conversat
 ## Follow-ups
 - A /fork still starts on the default model, not the source conversation's.
 - The CLI checks a saved model against the session's own model only, so it opens on the default.
-- Nothing tells the person when a saved model was unavailable and the default was used; the
-  picker shows the default.
