@@ -2,12 +2,64 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
+from pathlib import Path
 from typing import Any
 
-from ..tools import SCHEDULED_THREAD_PREFIX, ConversationTranscript
-from .messages import extract_text, serialize_history_for_ws_lg, strip_mode_note
+from langchain_core.messages import HumanMessage
+
+from ..tools import SCHEDULED_THREAD_PREFIX, ConversationTranscript, WorkspaceScope
+from .messages import (
+    extract_text,
+    serialize_history_for_ws_lg,
+    split_attached_files,
+    strip_mode_note,
+)
+
+
+def _allowed(scope: WorkspaceScope, path: str, root: str | None) -> Path | None:
+    try:
+        # A relative name must not silently refer to a different file after a workspace switch.
+        if root and not Path(path).is_absolute() and Path(root) != scope.root:
+            return None
+        return scope.resolve(path)
+    except (OSError, ValueError):
+        return None
+
+
+def _paths(value: Any) -> Iterator[str]:
+    if isinstance(value, list):
+        for item in value:
+            yield from _paths(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key == "paths" and isinstance(item, list):
+                yield from (path for path in item if isinstance(path, str))
+            elif isinstance(item, str) and (key == "path" or key.endswith("_path")):
+                yield item
+            else:
+                yield from _paths(item)
+
+
+def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
+    first = turn[0]
+    human = isinstance(first, HumanMessage)
+    root = first.response_metadata.get("coscribe_root") if human else None
+    _, files = split_attached_files(extract_text(first.content)) if human else ("", [])
+    kept = [p for p in files if _allowed(scope, p, root)]
+    paths = (p for m in turn for p in _paths(getattr(m, "tool_calls", [])))
+    if kept == files and all(_allowed(scope, p, root) for p in paths):
+        return turn
+    if not human:
+        return []
+    # Tool results, image blocks and the answer may all quote the revoked input. Keep
+    # one user position so that an edit in a later visible turn still targets its own turn.
+    notice = "[Folder access changed]"
+    if kept:
+        notice += f"\n(Attached files, now in the workspace: {', '.join(kept)})"
+    return [HumanMessage(notice, id=first.id, response_metadata=first.response_metadata)]
 
 
 @dataclass(frozen=True)
@@ -16,6 +68,19 @@ class Transcript:
 
     messages: list[Any]
     updated_at: str | None = None
+
+    def visible(self, scope: WorkspaceScope | None) -> Transcript:
+        if scope is None:
+            return Transcript([], self.updated_at)
+        visible: list[Any] = []
+        start = 0
+        for i, message in enumerate(self.messages):
+            if i and isinstance(message, HumanMessage):
+                visible.extend(_visible_turn(self.messages[start:i], scope))
+                start = i
+        if self.messages:
+            visible.extend(_visible_turn(self.messages[start:], scope))
+        return Transcript(visible, self.updated_at)
 
     @cached_property
     def entries(self) -> list[dict[str, Any]]:
@@ -39,7 +104,10 @@ class Transcript:
 
 
 class CheckpointConversations:
-    def __init__(self, checkpointer: Any) -> None:
+    def __init__(
+        self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None
+    ) -> None:
+        self._scope_for = scope_for
         self._checkpointer = checkpointer
 
     async def thread_ids(self) -> list[str]:
@@ -50,6 +118,10 @@ class CheckpointConversations:
         )
         ids = [row[0] for row in await cursor.fetchall()]
         return [i for i in ids if isinstance(i, str) and not i.startswith(SCHEDULED_THREAD_PREFIX)]
+
+    @staticmethod
+    def visible_messages(messages: list[Any], scope: WorkspaceScope | None) -> list[Any]:
+        return Transcript(messages).visible(scope).messages
 
     @staticmethod
     def from_snapshot(snapshot: Any) -> Transcript:
@@ -66,7 +138,24 @@ class CheckpointConversations:
         if checkpoint is None:
             return None
         data = checkpoint.checkpoint
-        return Transcript(list(data["channel_values"].get("messages", [])), data.get("ts"))
+        view = Transcript(list(data["channel_values"].get("messages", [])), data.get("ts"))
+        return view.visible(self._scope_for(thread_id)) if self._scope_for else view
+
+    @staticmethod
+    def attachments(messages: list[Any], scope: WorkspaceScope) -> dict[str, bool]:
+        """Resolve current files in display order, retaining the last message's fork marker."""
+        found: dict[str, bool] = {}
+        for message in messages:
+            if not isinstance(message, HumanMessage):
+                continue
+            _, files = split_attached_files(extract_text(message.content))
+            for path in files:
+                resolved = _allowed(scope, path, message.response_metadata.get("coscribe_root"))
+                if resolved is not None and resolved.is_file():
+                    found[str(resolved)] = bool(
+                        message.response_metadata.get("coscribe_forked_activity")
+                    )
+        return found
 
     async def transcript(self, thread_id: str) -> ConversationTranscript | None:
         """Keep the text-only view used when a different conversation reads this thread."""

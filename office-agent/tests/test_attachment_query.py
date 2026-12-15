@@ -1,0 +1,129 @@
+"""One checkpoint, no executor. Keep the previous activity read as a parity oracle."""
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from coscribe.conversation.activity import FORKED_ACTIVITY, _file_entry, summarize_activity
+from coscribe.runtime_lg import CheckpointConversations, extract_text, split_attached_files
+from coscribe.tools import WorkspaceScope
+
+
+def _old(messages, scope):
+    files = {}
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            for path in split_attached_files(extract_text(message.content))[1]:
+                entry = _file_entry(scope, path)
+                if entry and entry["exists"]:
+                    entry["inherited"] = bool(message.response_metadata.get(FORKED_ACTIVITY))
+                    files[entry["absolute_path"]] = entry
+    return list(files.values())
+
+
+async def test_queries_recheck_access_and_deletion_on_the_same_checkpoint(tmp_path: Path):
+    root, extra = tmp_path / "home", tmp_path / "other"
+    extra.mkdir()
+    photo = extra / "personal.png"
+    photo.write_bytes(b"private")
+    scope = WorkspaceScope(root, extra_readable=[extra])
+    (root / "keep.txt").write_text("ok", encoding="utf-8")
+    messages = [
+        HumanMessage("Keep\n(Attached files, now in the workspace: keep.txt, missing.txt)"),
+        HumanMessage(
+            f"Secret\n(Attached files, now in the workspace: {photo}, {photo})",
+            response_metadata={FORKED_ACTIVITY: True},
+        ),
+        AIMessage("", tool_calls=[{"id": "1", "name": "Read", "args": {"path": str(photo)}}]),
+        ToolMessage("classified", tool_call_id="1"),
+        AIMessage("private response"),
+    ]
+    channels = {"messages": messages}
+    saved = AsyncMock(return_value=SimpleNamespace(checkpoint={"channel_values": channels}))
+    reader = CheckpointConversations(SimpleNamespace(aget_tuple=saved), lambda _: scope)
+    for allowed in (True, False):
+        if not allowed:
+            scope = WorkspaceScope(root)
+        view = await reader.read("thread")
+        expected = _old(messages, scope)
+        assert summarize_activity(view.messages, {}, scope)["attachments"] == expected
+        assert list(reader.attachments(view.messages, scope)) == [
+            f["absolute_path"] for f in expected
+        ]
+        assert ("classified" in str(view.entries)) == allowed
+        text = await reader.transcript("thread")
+        assert ("personal.png" in str(text)) == allowed
+        assert ("private response" in str(text)) == allowed
+        assert "keep.txt" in str(text)
+    saved.return_value = None
+    assert not reader.attachments([], scope)
+    assert await reader.read("thread") is None
+    assert await reader.transcript("thread") is None
+    assert _old([], scope) == []
+    assert messages[-1].content == "private response"
+
+
+async def test_lost_grant_during_read_and_relative_file_rebound(tmp_path: Path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    current = WorkspaceScope(old)
+    (old / "a.txt").touch()
+    messages = [
+        HumanMessage(
+            "Read\n(Attached files, now in the workspace: a.txt)",
+            response_metadata={"coscribe_root": str(old)},
+        ),
+        AIMessage("private"),
+    ]
+
+    async def load(_):
+        nonlocal current
+        current = WorkspaceScope(new)
+        (new / "a.txt").touch()
+        return SimpleNamespace(checkpoint={"channel_values": {"messages": messages}})
+
+    reader = CheckpointConversations(SimpleNamespace(aget_tuple=load), lambda _: current)
+    assert not reader.attachments((await reader.read("thread")).messages, current)
+    assert "private" not in str((await reader.read("thread")).entries)
+    with pytest.raises(OSError):
+        await CheckpointConversations(
+            SimpleNamespace(aget_tuple=AsyncMock(side_effect=OSError())), lambda _: current
+        ).read("thread")
+
+
+def test_run_review_needs_the_current_owner_and_grant():
+    from coscribe.tools import ScheduledRun
+    from coscribe.workflows import RunState
+
+    run = ScheduledRun("r", "scheduled-t-r", "now", "manual", status="needs_approval")
+    run.steps = [{"status": "waiting", "pause": {"question": "private"}}]
+    assert RunState.review(run, granted=True).pause == {"question": "private"}
+    assert RunState.review(None, granted=True) is None
+    assert RunState.review(run, granted=False) is None
+    run.pdf_insert = {"revoked": True}
+    assert RunState.review(run, granted=True) is None
+
+
+async def test_visible_replay_drops_tool_only_results_when_access_changes(tmp_path: Path):
+    root, extra = tmp_path / "home", tmp_path / "outside"
+    extra.mkdir()
+    messages = [
+        HumanMessage("Read"),
+        AIMessage(
+            "", tool_calls=[{"id": "1", "name": "Read", "args": {"path": str(extra / "file")}}]
+        ),
+        ToolMessage("classified", tool_call_id="1"),
+        AIMessage("private response"),
+        HumanMessage("Later"),
+        AIMessage("Unrelated"),
+    ]
+    snapshot = SimpleNamespace(values={"messages": messages})
+    view = CheckpointConversations.from_snapshot(snapshot)
+    assert "classified" in str(view.visible(WorkspaceScope(root, extra_readable=[extra])).entries)
+    restricted = view.visible(WorkspaceScope(root)).entries
+    assert "classified" not in str(restricted) and "private" not in str(restricted)
+    assert "Unrelated" in str(restricted)
+    assert view.visible(None).entries == []

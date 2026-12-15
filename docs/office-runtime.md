@@ -231,7 +231,7 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    format. If the evidence is inadequate, retain history read-only, inspect any possible
    effects and start a reviewed replacement only on explicit instruction. Never treat an
    old yes, empty checkpoint or missing task as proof of new authority.
-2. **Move queries first.** Introduce application queries for transcripts, pauses, attachment
+2. **Move queries first (complete).** Introduce application queries for transcripts, pauses, attachment
    references, tool outcomes and run status. Implement the existing checkpoint reader behind
    them. Compare old and new results on the same snapshots without invoking a tool. Retain
    the old read path until equivalent, including deletion and access changes.
@@ -241,6 +241,9 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    (decision 0077). The [transcript query](log/2026-12-15-transcript-query.md) reads
    stored and live snapshots through `CheckpointConversations`. Completed tool outcomes
    appear in replay order. The text-only view across conversations still excludes them.
+   [Attachment references](log/2026-12-15-attachment-query.md) resolve against current
+   grants. Replay withholds turns with inaccessible inputs, including their tool results.
+   Run review requires its current owner and folders. Execution still owns the original snapshot.
 3. **Move decisions next.** Extend the [agent runner boundary](../office-agent/src/coscribe/workflows/agent_step.py).
    Pass a versioned plan, step input, limits and attempt reference. Return proposals, pause
    requests, usage and typed outputs. Only the host accepts an answer or an effect. Keep

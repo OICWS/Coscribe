@@ -21,7 +21,7 @@ from ..tools import (
     WorkspaceScope,
     parse_run_thread_id,
 )
-from ..workflows import allowed_to_run
+from ..workflows import RunState, allowed_to_run
 
 
 class ThreadFiles:
@@ -178,6 +178,21 @@ class ThreadFiles:
         if not folders:
             return None
         return WorkspaceScope(folders[0], extra_readable=folders[1:])
+
+    def query_scope(self, thread_id: str) -> WorkspaceScope | None:
+        """Re-read grants after fetching the checkpoint. A pause can quote any run input."""
+        parsed = parse_run_thread_id(thread_id)
+        if parsed is None:
+            return self.workspace_scope(thread_id)
+        trigger = ScheduledTriggerStore(self._settings.state_dir).load(parsed[0])
+        run = trigger.find_run(parsed[1]) if trigger else None
+        if run is None:
+            return None
+        folders = self.workspace_folders(thread_id)
+        allowed = self.run_review_folders(thread_id, folders[0], folders[1:])
+        if RunState.review(run, granted=folders == allowed) is None:
+            return None
+        return self.scope_of_folders(folders[0], folders[1:])
 
     def resolve_folders(self, thread_id: str) -> list[Path]:
         """The folders a session opens in. A scheduled run's come from its task the first time

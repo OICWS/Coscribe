@@ -11,17 +11,21 @@ import os
 import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from ..runtime import ToolMetadata
-from ..runtime_lg import extract_text, split_attached_files
+from ..runtime_lg import CheckpointConversations
 from ..tool_titles import current_tool_name, tool_title
-from ..tools import WorkspaceScope
+from ..tools import ScheduledTriggerStore, WorkspaceScope, parse_run_thread_id
 from ..workflow_spec import raw_child_lists
+
+if TYPE_CHECKING:
+    from .session import ChatSessionLG
 
 FORKED_ACTIVITY = "coscribe_forked_activity"
 
@@ -206,17 +210,13 @@ def _file_actions(
 
 
 def _attached_files(messages: list[BaseMessage], scope: WorkspaceScope) -> list[dict[str, Any]]:
-    files: dict[str, dict[str, Any]] = {}
-    for message in messages:
-        if not isinstance(message, HumanMessage):
-            continue
-        _, paths = split_attached_files(extract_text(message.content))
-        for path in paths:
-            entry = _file_entry(scope, path)
-            if entry is not None and entry["exists"]:
-                entry["inherited"] = bool(message.response_metadata.get(FORKED_ACTIVITY))
-                files[entry["absolute_path"]] = entry
-    return list(files.values())
+    files = []
+    for path, inherited in CheckpointConversations.attachments(messages, scope).items():
+        entry = _file_entry(scope, path)
+        if entry is not None and entry["exists"]:
+            entry["inherited"] = inherited
+            files.append(entry)
+    return files
 
 
 def summarize_activity(
@@ -433,4 +433,36 @@ def summarize_workflow_run(
             for server, used in connectors.items()
         ],
         "skills": [],
+    }
+
+
+async def query_activity(
+    session: ChatSessionLG, review_scope: Callable[[WorkspaceScope], WorkspaceScope | None] | None
+) -> dict[str, Any]:
+    catalog = session.tool_catalog()
+    parsed = parse_run_thread_id(session.thread_id)
+    if parsed is not None:
+        trigger = ScheduledTriggerStore(session.settings.state_dir).load(parsed[0])
+        run = trigger.find_run(parsed[1]) if trigger is not None else None
+        if trigger is not None and trigger.workflow is not None and run is not None:
+            scope = session.history_scope()
+            if scope is None:
+                return {
+                    **summarize_activity([], catalog, session.workspace_scope()),
+                    "run_files": [],
+                    "folders": [],
+                }
+            activity = summarize_workflow_run(trigger.workflow, run, catalog, scope)
+            if review_scope is not None:
+                activity["run_files"] = recorded_run_files(run, review_scope(scope))
+            return activity
+    view = await CheckpointConversations.current(session.lg_agent, session.config)
+    scope = session.history_scope()
+    # Activity resolves each file independently and ignores failed calls. An out-of-scope
+    # attempt must not hide the successful writes in the same turn.
+    messages = view.messages if scope else []
+    folders = session._assembly.shown_folders() if scope else []
+    return {
+        **summarize_activity(messages, catalog, scope or session.workspace_scope()),
+        "folders": folders,
     }
