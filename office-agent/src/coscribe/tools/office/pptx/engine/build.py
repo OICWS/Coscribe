@@ -41,7 +41,7 @@ from coscribe_pptx.manifest import (
 from coscribe_pptx.section_format import SectionError, TemplateEdit, UnsafeRebuild
 from coscribe_pptx.sections import compile_sections
 
-from ...._file_locks import replace_with_retry
+from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import (
     package_digest,
@@ -155,7 +155,7 @@ def build_deck(
     A panel candidate reads assets from `panel_assets`, its live folder. Such a build
     must pass compiler and schema checks before it can be published."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".pptx-build-") as work:
+    with file_lock(out), tempfile.TemporaryDirectory(dir=out.parent, prefix=".pptx-build-") as work:
         return _build_and_publish(
             pages_dir,
             out,
@@ -231,14 +231,10 @@ def _build_and_publish(
     panel_assets: Path | None,
 ) -> BuildReport:
     expected = _output_digest(out)
-    files, sections = page_sources(pages_dir, template)
     manifest_path = pages_dir / MANIFEST
     if expected is not None:
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
     previous = read_manifest(manifest_path)
-    template, template_record = _build_template(
-        pages_dir, candidate, template, panel_assets, resource_root, previous, sections
-    )
     if expected is not None and not replace_changes:
         try:
             _refuse_if_changed(out, previous, pages_dir)
@@ -247,6 +243,10 @@ def _build_and_publish(
                 f"Cannot verify all parts of the older build of {out.name}"
             ) from error
 
+    files, sections = page_sources(pages_dir, template)
+    template, template_record = _build_template(
+        pages_dir, candidate, template, panel_assets, resource_root, previous, sections
+    )
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     source_texts, warnings = _source_texts(sources)
     compiled = compile_sources(

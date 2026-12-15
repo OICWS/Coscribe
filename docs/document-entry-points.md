@@ -92,6 +92,10 @@ results. These are failure controls for the migration, separate from ordinary pa
 | Share tools between parent and child, then save an old parent draft | With separate tools the stale save failed. With shared tools it replaced the child edit. | Keep independent bases even inside one conversation. |
 | Pause a generic scheduled write just before replacement, then Stop | The file changed after the run reported stopped. | A confirmed pre-publication stop prevents the write. A prior claim returns pending or the verified result. |
 
+The width control above records the original failure. The [tracked-file checks](log/2026-12-15-outside-edits.md)
+now exercise it against the complete package before rebuilding, alongside external Doc
+and workbook edits.
+
 ## Remaining writers after the four route families in #1381
 
 The reservation covers the user files above. Private inspector notes, undo records and
