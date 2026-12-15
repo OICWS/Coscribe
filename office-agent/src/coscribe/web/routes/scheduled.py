@@ -386,7 +386,11 @@ def _run_reopeners(state: AppState) -> tuple[Callable[..., Any], Callable[..., N
     _announce_run = state.announce_run
 
     def _reopen_workflow_run(
-        trigger_id: str, run_id: str, *, answering: bool
+        trigger_id: str,
+        run_id: str,
+        *,
+        answer: WorkflowAnswer | None = None,
+        retry_step: str | None = None,
     ) -> tuple[Any, Any] | JSONResponse:
         store = ScheduledTriggerStore(settings.state_dir)
         trigger = store.load(trigger_id)
@@ -395,10 +399,17 @@ def _run_reopeners(state: AppState) -> tuple[Callable[..., Any], Callable[..., N
         existing = trigger.find_run(run_id)
         if existing is None:
             return JSONResponse({"error": f"No run {run_id!r}"}, status_code=404)
-        if existing.pdf_insert and existing.status == "needs_approval" and not answering:
+        if existing.pdf_insert and existing.status == "needs_approval" and not answer:
             return JSONResponse({"error": "Answer the PDF approval first."}, status_code=409)
         try:
-            run = store.reopen_run(trigger_id, run_id)
+            pdf = existing.pdf_insert and not _waiting_permission(existing)
+            run = store.reopen_run(
+                trigger_id,
+                run_id,
+                seen=existing if pdf else None,
+                answer=(answer.approved, answer.note, answer.pause_id) if answer else None,
+                retry_step=retry_step,
+            )
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
         return existing, run
@@ -457,7 +468,7 @@ def _approval_routes(router: APIRouter, state: AppState) -> None:
             problem = await _allow_for_run(store, owner, before.thread_id, permission)
             if problem:
                 return JSONResponse({"error": problem}, status_code=409)
-        reopened = _reopen_workflow_run(trigger_id, run_id, answering=True)
+        reopened = _reopen_workflow_run(trigger_id, run_id, answer=payload)
         if isinstance(reopened, JSONResponse):
             return reopened
         _continue_in_background(
@@ -474,7 +485,7 @@ def _retry_routes(router: APIRouter, state: AppState) -> None:
     async def retry_workflow_run(
         trigger_id: str, run_id: str, payload: WorkflowRetry
     ) -> JSONResponse:
-        reopened = _reopen_workflow_run(trigger_id, run_id, answering=False)
+        reopened = _reopen_workflow_run(trigger_id, run_id, retry_step=payload.step_id)
         if isinstance(reopened, JSONResponse):
             return reopened
         before, run = reopened

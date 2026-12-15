@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from ...state import AppState
 from . import (
+    activity,
     catalog,
     code,
     config,
@@ -24,6 +25,6 @@ from . import (
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     modules = (catalog, config, code, secrets, memory, providers, environments, named_environments)
-    for module in (*modules, design_systems, doctor, libreoffice, proxy):
+    for module in (*modules, activity, design_systems, doctor, libreoffice, proxy):
         router.include_router(module.router(state))
     return router

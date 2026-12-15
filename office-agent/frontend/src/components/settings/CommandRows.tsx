@@ -70,7 +70,7 @@ const CONFIRMATIONS = {
   commands: {
     title: "Turn on commands?",
     description:
-      "Coscribe sets up the basic command sandbox, where a command can write only its workspace's folders. You approve each command. Turning this on is recorded in the audit log.",
+      "Coscribe sets up the basic command sandbox, where a command can write only its workspace's folders. You approve each command.",
     confirmLabel: "Turn on",
   },
   commands_without_sandbox: {
@@ -86,11 +86,12 @@ interface CommandRowsProps {
   set: (name: keyof Capabilities, on: boolean) => void;
   control: ReturnType<typeof useCommandSandbox>;
   onOpenEnvironments: () => void;
+  onOpenActivity: () => void;
 }
 
 /** Run commands, and under it the sandbox they run in. Coscribe sets the sandbox up itself; a
  * person only picks which one. */
-export function CommandRows({ capabilities, set, control, onOpenEnvironments }: CommandRowsProps) {
+export function CommandRows({ capabilities, set, control, onOpenEnvironments, onOpenActivity }: CommandRowsProps) {
   const [confirm, setConfirm] = useState<keyof typeof CONFIRMATIONS | null>(null);
   const sandbox = control.sandbox;
   const choice = useSandboxChoice(control);
@@ -140,7 +141,14 @@ export function CommandRows({ capabilities, set, control, onOpenEnvironments }: 
           />
         </SubRows>
       )}
-      {confirm && <ConfirmDialog {...CONFIRMATIONS[confirm]} onCancel={() => setConfirm(null)} onConfirm={() => confirmed(confirm)} />}
+      {confirm && (
+        <ConfirmDialog
+          {...CONFIRMATIONS[confirm]}
+          description={<>{CONFIRMATIONS[confirm].description}{confirm === "commands" && <> Turning this on is recorded in <button type="button" className="text-[var(--accent-ink)] underline" onClick={onOpenActivity}>Activity</button>.</>}</>}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => confirmed(confirm)}
+        />
+      )}
     </>
   );
 }
