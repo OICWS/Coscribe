@@ -12,16 +12,14 @@ from pathlib import Path
 from ..config import Settings
 from ..conversation import ChatFiles, OfferLog
 from ..runtime import Environments
-from ..thread_paths import script_output_dir, thread_file
+from ..runtime_lg import CheckpointConversations
+from ..thread_paths import thread_file
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     MessagingStore,
     ScheduledTriggerStore,
     WakeStore,
     WorkspaceScope,
-    disabled_skill_names,
-    load_builtin_skills,
-    load_skills,
     parse_run_thread_id,
 )
 from ..workflows import RunState, allowed_to_run
@@ -182,14 +180,6 @@ class ThreadFiles:
             return None
         return WorkspaceScope(folders[0], extra_readable=folders[1:])
 
-    def _skill_reference(self, name: str, path: str) -> Path:
-        if name not in disabled_skill_names(self._settings.state_dir):
-            local = load_skills(self._settings.skills_dir, create_if_missing=False)
-            skills = {s.name: s for s in load_builtin_skills() + local}
-            if name in skills:
-                return skills[name].reference(path)
-        raise PermissionError("Skill unavailable")
-
     def query_scope(self, thread_id: str) -> WorkspaceScope | None:
         """Re-read grants after fetching the checkpoint. A pause can quote any run input."""
         try:
@@ -203,12 +193,8 @@ class ThreadFiles:
                 allowed = self.run_review_folders(thread_id, root, extra)
                 if RunState.review(run, granted=[root, *extra] == allowed) is None:
                     return None
-            grants = Environments(self._settings.state_dir).thread_folders(thread_id)
-            extra.extend(Path(folder) for folder in grants)
-            extra.append(self._settings.skills_dir)
-            extra.append(script_output_dir(self._settings.state_dir, thread_id))
-            return WorkspaceScope(
-                root, extra_readable=extra, create_root=False, skill_reference=self._skill_reference
+            return CheckpointConversations.transcript_scope(
+                self._settings, thread_id, root, extra
             )
         except (OSError, RuntimeError, ValueError):
             return None

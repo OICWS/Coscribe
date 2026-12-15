@@ -145,3 +145,55 @@ def test_revoked_input_withholds_the_answer_after_a_continuation(tmp_path: Path,
     view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
     entries = str(view.visible(scope).entries)
     assert "private response" not in entries and "public response" in entries
+
+
+def test_failed_read_does_not_hide_the_successful_answer(tmp_path: Path):
+    scope = WorkspaceScope(tmp_path / "home")
+    messages = [
+        HumanMessage("Read the available report"),
+        AIMessage(
+            "",
+            tool_calls=[
+                {"id": "blocked", "name": "Read", "args": {"path": "../denied.txt"}},
+                {"id": "ok", "name": "Read", "args": {"path": "report.txt"}},
+            ],
+        ),
+        ToolMessage("Permission denied", tool_call_id="blocked", status="error"),
+        ToolMessage("Report contents", tool_call_id="ok"),
+        AIMessage("Public summary"),
+    ]
+    assert CheckpointConversations.visible_messages(messages, scope) == messages
+
+
+def test_default_cli_query_scope_includes_skills_and_thread_grants(tmp_path: Path, monkeypatch):
+    from coscribe.runtime import Environments
+    from coscribe.thread_paths import script_output_dir
+    from tests.test_builtin_plugins import _session
+    from tests.test_skills_tool import _skill_md, _write_skill
+
+    skill = _write_skill(tmp_path / "skills", "summary", _skill_md("summary"))
+    session, _ = _session(tmp_path, monkeypatch, {"summary"})
+    settings = session.settings
+    extra = tmp_path / "reports"
+    extra.mkdir()
+    Environments(settings.state_dir).allow_for_thread(session.thread_id, str(extra), "read")
+    scope = session.history_scope()
+    messages = [
+        HumanMessage("Use the reference"),
+        AIMessage(
+            "",
+            tool_calls=[
+                {
+                    "id": "ref",
+                    "name": "ReadSkillFile",
+                    "args": {"name": "summary", "path": "SKILL.md"},
+                }
+            ],
+        ),
+        ToolMessage("Reference", tool_call_id="ref"),
+        AIMessage("Summary"),
+    ]
+    assert CheckpointConversations.visible_messages(messages, scope) == messages
+    output = script_output_dir(settings.state_dir, session.thread_id)
+    for path in (skill / "SKILL.md", output / "log.txt", extra / "data.txt"):
+        assert scope.resolve(str(path)) == path

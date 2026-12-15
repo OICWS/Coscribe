@@ -190,7 +190,11 @@ class ChatSessionLG(PermissionModes):
         query_scope: Callable[[str], WorkspaceScope | None] | None = None,
     ) -> None:
         self.thread_id = thread_id
-        self._query_scope = query_scope or (lambda _: self.workspace_scope())
+        self._query_scope = query_scope or (
+            lambda tid: CheckpointConversations.transcript_scope(
+                self.settings, tid, self.workspace_root, self.extra_folders
+            )
+        )
         # The server's connector catalog and where PushNotification goes; None (the CLI) leaves
         # out their tools.
         self.connector_directory = connector_directory

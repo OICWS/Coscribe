@@ -8,9 +8,19 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 
-from ..tools import SCHEDULED_THREAD_PREFIX, ConversationTranscript, WorkspaceScope
+from ..config import Settings
+from ..runtime import Environments
+from ..thread_paths import script_output_dir
+from ..tools import (
+    SCHEDULED_THREAD_PREFIX,
+    ConversationTranscript,
+    WorkspaceScope,
+    disabled_skill_names,
+    load_builtin_skills,
+    load_skills,
+)
 from .messages import (
     extract_text,
     serialize_history_for_ws_lg,
@@ -70,7 +80,11 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
         for path in split_attached_files(extract_text(message.content))[1]
     ]
     kept = [p for p in files if _allowed(scope, p, root)]
-    calls = (call for m in turn for call in getattr(m, "tool_calls", []))
+    # A refused read contributed no file contents. Keep checking pending calls.
+    failed = {m.tool_call_id for m in turn if isinstance(m, ToolMessage) and m.status == "error"}
+    calls = (
+        call for m in turn for call in getattr(m, "tool_calls", []) if call.get("id") not in failed
+    )
     if kept == files and all(_allowed_call(scope, call, root) for call in calls):
         return turn
     if not human:
@@ -139,6 +153,32 @@ class CheckpointConversations:
         )
         ids = [row[0] for row in await cursor.fetchall()]
         return [i for i in ids if isinstance(i, str) and not i.startswith(SCHEDULED_THREAD_PREFIX)]
+
+    @staticmethod
+    def transcript_scope(
+        settings: Settings, thread_id: str, root: Path, extra: list[Path]
+    ) -> WorkspaceScope | None:
+        def skill_reference(name: str, path: str) -> Path:
+            if name not in disabled_skill_names(settings.state_dir):
+                local = load_skills(settings.skills_dir, create_if_missing=False)
+                skills = {s.name: s for s in load_builtin_skills() + local}
+                if name in skills:
+                    return skills[name].reference(path)
+            raise PermissionError("Skill unavailable")
+
+        try:
+            if not root.is_dir():
+                return None
+            grants = Environments(settings.state_dir).thread_folders(thread_id)
+            output = script_output_dir(settings.state_dir, thread_id)
+            return WorkspaceScope(
+                root,
+                extra_readable=[*extra, *grants, settings.skills_dir, output],
+                create_root=False,
+                skill_reference=skill_reference,
+            )
+        except (OSError, RuntimeError, ValueError):
+            return None
 
     @staticmethod
     def visible_messages(messages: list[Any], scope: WorkspaceScope | None) -> list[Any]:
