@@ -29,6 +29,7 @@ from ..code_runtime import (
     CodexEvent,
     CodexThread,
     CodexUnavailable,
+    DelegateFailures,
     codex_model,
     shell_script,
 )
@@ -240,7 +241,10 @@ class _Run:
                 on_open=self.opened,
                 permissions=permissions,
             )
-            result = await thread.run_turn(record.prompt, self.decide, self.on_event)
+            failures = DelegateFailures()
+            result = await thread.run_turn(
+                record.prompt, self.decide, self.on_event, delegate=failures
+            )
         except asyncio.CancelledError:
             record.status = "stopped"
             record.stopped_by = take_stop_requester(record.task_id)
@@ -259,6 +263,8 @@ class _Run:
         if result.files_changed:
             listed = ", ".join(result.files_changed)
             changed = f"Files created or changed in {folder}: {listed}"
+        if not failures.reason and (outcomes := failures.outcomes()):
+            changed = f"{outcomes}\n{changed}".rstrip()
         if result.status == "completed":
             report = result.text or "(the code module gave no reply)"
             record.result = self.redact(f"{report}\n\n{changed}" if changed else report)

@@ -77,6 +77,7 @@ from .preflight import WorkflowNotRunnable as WorkflowNotRunnable
 from .preflight import preflight, starting_values
 from .remember_steps import ENDED, check_or_end, remember
 from .routing import Router, arm_router, loop_router, merge_state, more, routed, step_node
+from .run_state import RunState
 from .run_task import TaskSteps, given_results
 from .step_work import StepContext as StepContext
 from .step_work import StepFailed as StepFailed
@@ -778,13 +779,12 @@ class WorkflowRun:
 
     async def _outcome(self, state: Any) -> RunOutcome:
         values = state.values.get("values", {})
-        for task in state.tasks:
-            for pending in task.interrupts:
-                request = pending.value if isinstance(pending.value, dict) else {}
-                await self._mark_loops(f"step__{request.get('step_id')}", "waiting", None)
-                return RunOutcome(
-                    "waiting", step_id=request.get("step_id"), request=request, values=values
-                )
+        request = RunState.from_checkpoint(state).waiting
+        if request is not None:
+            await self._mark_loops(f"step__{request.get('step_id')}", "waiting", None)
+            return RunOutcome(
+                "waiting", step_id=request.get("step_id"), request=request, values=values
+            )
         attempts = (state.values.get("attempts") or {}).values()
         return RunOutcome(
             "completed",
