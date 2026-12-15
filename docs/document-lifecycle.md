@@ -42,11 +42,19 @@ action, arguments and original files across attempts. The destination stays lock
 preparation through verification. After intent is recorded, a retry can only verify the
 destination. A missing or different result requires inspection. The runtime recognizes
 0074 records by their original operation and action before adding the new fields on a
-successful write. No other writer has moved to this boundary yet.
+successful write.
+
+**Doc block save** uses the same publication path. The adapter checks the version and
+original block text, plans the history snapshots and index, and binds existing pictures as
+read dependencies. The document layer installs and checks history while holding the body
+and history locks. It reverses those writes on an ordinary failure before body replacement.
+Picture uploads take the document lock through publication. The versions folder holds
+the latest intent and its digests in a file named `.block-save.json`. The editor still uses
+its version and conflict draft. Recovery across a process exit remains open.
 
 | Existing path | Protection to keep | Next change |
 | --- | --- | --- |
-| [Doc block save](../office-agent/src/coscribe/tools/office/doc/files.py) | Compare file version and expected block text under the file lock, preserve untouched lines | Keep block checks in the adapter. Include required history and images in the change. A later history error must not invite a second edit. |
+| [Doc block save](../office-agent/src/coscribe/tools/office/doc/files.py) | Compare file version and expected block text under the file lock, preserve untouched lines | Extend to restore and interrupted grouped publication. Keep the version checks and draft on conflict. |
 | [Generated Slides](../office-agent/src/coscribe/tools/office/pptx/engine/panel_revision.py) | Private build, recheck page set and metadata, back up changes, publish PPTX last | Use its multi-file preparation and reversal rules. Record the manifest, dependencies, backups and progress durably before replacements. Keep template refusals. |
 | [Imported PPTX](../office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py) | Complete package SHA-256, slide and shape IDs, locked final comparison and native validation | Preserve untouched package members. Publish through the one-file path and advance bounded undo only on confirmed success. |
 | [Office tool draft #1356](https://github.com/OICWS/Coscribe/pull/1356) | Recheck a known XLSX or PPTX digest under the writer's reentrant lock | Treat as a partial safeguard. Bind reads per edit and actor. A workspace scan cannot refresh that evidence. Keep independent and delegated reads separate. |

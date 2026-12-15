@@ -41,7 +41,8 @@ does not jump on leaving it ([log](log/2026-12-12-steady-slide-typing.md), #1382
 Use the [document lifecycle](document-lifecycle.md) for controlled changes (#1381).
 Start with conflicting edits, fresh IDs on path reuse, failed moves and stale selections.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
-Keep existing protections when extending this to grouped files, registry and history.
+[Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+Extend recovery to interrupted grouped saves and migrate the remaining adapters separately.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
