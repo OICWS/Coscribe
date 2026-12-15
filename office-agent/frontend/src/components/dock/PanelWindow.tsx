@@ -103,6 +103,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         task={state.task}
         run={state.run}
         workflowSteps={state.workflowSteps}
+        delivery={state.delivery}
         refreshSignal={state.refreshSignal}
         busy={state.busy}
         onOpenTask={(task) => sendPanelWindowAction({ type: "openTask", task })}
