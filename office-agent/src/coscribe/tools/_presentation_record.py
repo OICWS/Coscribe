@@ -62,7 +62,7 @@ def pages_folder(deck: Path) -> Path | None:
     ]
     if len(matches) != 1:
         return None
-    _point_record_at(matches[0], deck)
+    # Discovery is read-only. Only a successful build or an explicit move relinks it.
     return matches[0]
 
 

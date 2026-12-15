@@ -13,6 +13,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from coscribe_pptx.section_format import TemplateEdit
 
@@ -22,6 +23,35 @@ HISTORY = ".history"
 _STATES = "states.json"
 _KEEP = 50
 COMMENTS = "comments.json"
+
+
+def slide_id(manifest: dict[str, Any], stem: str) -> str:
+    """Old builds have no ID table. Derive a deck-local ID without upgrading on read."""
+    value = manifest.get("slide_ids", {}).get(stem)
+    return value if isinstance(value, str) else hashlib.sha256(stem.encode()).hexdigest()[:32]
+
+
+def arrange_ids(folder: Path, renamed: dict[str, str | None]) -> None:
+    """Move IDs in the private candidate before its build assigns IDs to new pages."""
+    manifest = read_manifest(folder / MANIFEST)
+    manifest["slide_ids"] = {
+        new: slide_id(manifest, old) for old, new in renamed.items() if new is not None
+    }
+    write_manifest(folder, manifest)
+
+
+def assign_slide_ids(
+    manifest: dict[str, Any], previous: dict[str, Any], pages: list[Path], *, restoring: bool
+) -> None:
+    # Preserve the snapshot digest and implicit IDs when restoring a legacy build.
+    if restoring and "slide_ids" not in previous:
+        return
+    known = previous.get("slide_ids")
+    if known is None:
+        known = {Path(p["page"]).stem for p in previous.get("pages", [])}
+    manifest["slide_ids"] = {
+        p.stem: slide_id(previous, p.stem) if p.stem in known else uuid4().hex for p in pages
+    }
 
 
 def actions(log: dict[str, Any]) -> dict[str, Any]:
@@ -85,9 +115,10 @@ def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
     # Undo must never rebuild older pages with a different template.
     if saved_state.get("template") != manifest.get("template"):
         raise TemplateEdit("different template in history")
-    manifest.pop("pictures", None)
-    if "pictures" in saved_state:
-        manifest["pictures"] = saved_state["pictures"]
+    for key in ("pictures", "slide_ids"):
+        manifest.pop(key, None)
+        if key in saved_state:
+            manifest[key] = saved_state[key]
     write_manifest(folder, manifest)
     for page in pages:
         page.unlink()
@@ -118,7 +149,7 @@ def _write_log(folder: Path, log: dict[str, Any]) -> None:
 
 def _build_inputs(folder: Path) -> dict[str, Any]:
     manifest = read_manifest(folder / MANIFEST)
-    return {key: manifest[key] for key in ("pictures", "template") if key in manifest}
+    return {key: manifest[key] for key in ("pictures", "template", "slide_ids") if key in manifest}
 
 
 def state_digest(folder: Path, pages: list[Path]) -> str:
@@ -131,6 +162,6 @@ def _digest(folder: Path, pages: list[Path], inputs: dict[str, Any]) -> str:
         if page.is_file():
             digest.update(page.name.encode() + b"\0" + page.read_bytes() + b"\0")
     # Preserve the digest of historical snapshots without picture records.
-    if inputs.get("pictures") or inputs.get("template"):
+    if any(inputs.values()):
         digest.update(json.dumps(inputs, sort_keys=True).encode("utf-8"))
     return digest.hexdigest()

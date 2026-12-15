@@ -51,7 +51,7 @@ from ...._presentation_record import (
 )
 from ...._presentation_record import slide_hashes as slide_hashes
 from .design_check import library_system, off_system, unplaced_logo
-from .history import record_state
+from .history import assign_slide_ids, record_state
 from .picture_inputs import check_pictures, picture_inputs
 from .picture_sizes import smaller_than_picture
 from .source_text import source_text
@@ -234,7 +234,7 @@ def _build_and_publish(
     files, sections = page_sources(pages_dir, template)
     manifest_path = pages_dir / MANIFEST
     if expected is not None:
-        pages_folder(out)  # a deck renamed outside coscribe gets its record back first
+        pages_folder(out)  # recover an interrupted panel publish before reading the record
     previous = read_manifest(manifest_path)
     template, template_record = _build_template(
         pages_dir, candidate, template, panel_assets, resource_root, previous, sections
@@ -277,6 +277,7 @@ def _build_and_publish(
             report.warnings.append(logo)
 
     manifest = build_manifest(report, candidate, texts, previous, pictures, template)
+    assign_slide_ids(manifest, previous, files, restoring=recorded_as is None)
     if template_record:
         manifest["template"] = template_record
     failing = manifest["failing_builds"]
@@ -304,16 +305,14 @@ def _matches_package(deck: Path, manifest: dict[str, Any]) -> bool:
     )
 
 
-def matches_build(
-    deck: Path, folder: Path, *, displayed: list[dict[str, Any]] | None = None
-) -> bool:
-    """Check the saved package and the page list, if the caller already selected one."""
+def matches_build(deck: Path, folder: Path, *, displayed: dict[str, Any] | None = None) -> bool:
+    """Check the package and the complete manifest selected for this preview."""
     manifest = read_manifest(folder / MANIFEST)
-    if manifest.get("deck") != str(deck.resolve()):
+    if manifest.get("deck") != str(deck.resolve()) and pages_folder(deck) != folder:
         return False
     # Another writer can publish while the preview loads. Do not pair a new
     # build's proof with the old page order, even when both packages are valid.
-    if displayed is not None and displayed != manifest["pages"]:
+    if displayed is not None and displayed != manifest:
         return False
     if "package" in manifest and not _matches_package(deck, manifest):
         return False
@@ -385,7 +384,7 @@ def _reproduces_legacy_build(folder: Path, previous: dict[str, Any], package: st
 
 
 def _refuse_if_changed(out: Path, previous: dict[str, Any], folder: Path) -> None:
-    if previous.get("deck") != str(out.resolve()):
+    if previous.get("deck") != str(out.resolve()) and (not previous or pages_folder(out) != folder):
         raise DeckChangedError(
             f"{out.name} exists and was not built from these pages; building would replace it"
         )

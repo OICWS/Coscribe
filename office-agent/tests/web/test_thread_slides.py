@@ -130,3 +130,48 @@ def test_identical_source_does_not_make_two_covers_interchangeable(
         old = {**_PATH, "version": read["version"], "source": read["source"]}
         assert client.put(f"{_URL}/{index}/source", json=old).status_code == 409
         assert _snapshot(root) == now
+
+
+def _disk(root: Path) -> dict[Path, tuple[bytes, int]]:
+    return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+def test_open_preview_and_switch_leave_a_renamed_deck_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    deck = _deck(root).rename(root / "renamed.pptx")
+    params = {"path": deck.name}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        before = _disk(root)
+        shown = client.get(_URL, params=params).json()
+        assert not shown["changed"]
+        for index in (0, 1, 0):
+            assert client.get(f"{_URL}/{index}/svg", params=params).status_code == 200
+            parts = client.get(f"{_URL}/{index}/parts", params=params).json()
+            assert parts["version"] == shown["slides"][index]["version"]
+        assert _disk(root) == before
+
+
+@pytest.mark.parametrize("action", ["move", "delete"])
+def test_old_slide_save_conflicts_after_arrangement_without_touching_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    _deck(root)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        index = 1
+        parts = client.get(f"{_URL}/{index}/parts", params=_PATH).json()
+        _apply(client, "arrange", action, index=index, to=0)
+        before = _disk(root)
+        body = {**_PATH, "version": parts["version"], "source": NEW}
+        assert client.put(f"{_URL}/{index}/source", json=body).status_code == 409
+        assert _disk(root) == before
+        if action == "move":
+            moved = _read(client)["slides"][0]
+            assert moved["slide_id"] == parts["slide_id"]
+            assert moved["version"] != parts["version"]
+        _apply(client, "history", "undo")
+        assert _read(client)["slides"][index]["slide_id"] == parts["slide_id"]
