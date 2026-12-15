@@ -18,6 +18,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ...conversation import ChatFiles
+from ...runtime import Environments
 from ...tools import (
     PresentationToolkit,
     SpreadsheetToolkit,
@@ -122,10 +123,20 @@ async def _spreadsheet_response(
     return JSONResponse(preview, headers={"Cache-Control": "no-store"})
 
 
-def _file_scope(state: AppState, thread_id: str) -> WorkspaceScope:
+def _file_scope(state: AppState, thread_id: str, *, include_grants: bool = False) -> WorkspaceScope:
     if not thread_id:
         return WorkspaceScope(state.settings.workspace_root)
     current = state.get_session(thread_id).workspace_scope()
+    if include_grants:
+        grants = Environments(state.settings.state_dir).thread_folders(thread_id)
+        current = WorkspaceScope(
+            current.root,
+            extra_readable=[*current.extra_readable, *grants],
+            extra_writable=[
+                *current.extra_writable,
+                *(p for p, access in grants.items() if access != "read"),
+            ],
+        )
     scope = state.thread_files.review_scope(thread_id, current)
     if scope is None:
         raise HTTPException(403, "This run's workspace is unavailable.")
@@ -137,7 +148,10 @@ def _cell_routes(router: APIRouter, state: AppState) -> None:
         drafts = SpreadsheetToolkit.drafts(state.settings.state_dir, thread_id)
         try:
             result = await asyncio.to_thread(
-                drafts.recover, _file_scope(state, thread_id), path, apply=apply
+                drafts.recover,
+                _file_scope(state, thread_id, include_grants=True),
+                path,
+                apply=apply,
             )
         except (FileNotFoundError, PermissionError):
             return JSONResponse({"error": "No cell draft for this workbook."}, status_code=404)

@@ -11,6 +11,7 @@ from openpyxl import Workbook, load_workbook
 pytest.importorskip("langgraph")
 
 from coscribe.coordinator import build_coordinator_agent
+from coscribe.runtime import Environments
 from coscribe.runtime_lg.agent import _edit_guard
 
 from .helpers import FakeToolCallingChatModel, _client_lg, _settings
@@ -21,15 +22,21 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guarded: bool
 ) -> None:
     settings = _settings(tmp_path)
+    env = Environments(settings.state_dir)
+    folder = tmp_path / ("private" if guarded else "workspace")
+    folder.mkdir(exist_ok=True)
+    if guarded:
+        env.allow_for_thread("chat", str(folder), "read-write")
     tools = {t.__name__: t for t in build_coordinator_agent(settings, "chat").tools}
-    path = tmp_path / "workspace" / "plan.xlsx"
+    path = folder / "plan.xlsx"
+    name = str(path) if guarded else path.name
     book = Workbook()
     book.active["A1"] = 100
     book.save(path)
     base = hashlib.sha256(path.read_bytes()).hexdigest()
-    tools["Read"](path.name)
+    tools["Read"](name)
     args = {
-        "path": path.name,
+        "path": name,
         "blocks": [{"sheet": "Sheet", "at": "A1", "rows": [[90]]}],
         "overwrite": True,
     }
@@ -47,7 +54,7 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
     assert path.read_bytes() == peer
 
     url = "/api/threads/chat/cell-drafts"
-    query = {"path": path.name}
+    query = {"path": name}
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         assert (
             client.post(url.replace("chat", "other") + "/review", params=query).status_code == 404
@@ -68,6 +75,13 @@ def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
         fresh = client.post(url + "/review", params=query).json()
         assert fresh["drafts"] == [draft]
         assert "later" in fresh["workbook"]
+        if guarded:
+            env.allow_for_thread("chat", str(folder), "read")
+            assert (
+                client.post(apply, params={**query, "version": fresh["version"]}).status_code == 404
+            )
+            assert path.read_bytes() == current
+            env.allow_for_thread("chat", str(folder), "read-write")
         accepted = client.post(apply, params={**query, "version": fresh["version"]})
         assert accepted.status_code == 200, accepted.text
         assert client.post(url + "/review", params=query).status_code == 404
