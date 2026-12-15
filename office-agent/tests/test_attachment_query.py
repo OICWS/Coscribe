@@ -127,3 +127,21 @@ async def test_visible_replay_drops_tool_only_results_when_access_changes(tmp_pa
     assert "classified" not in str(restricted) and "private" not in str(restricted)
     assert "Unrelated" in str(restricted)
     assert view.visible(None).entries == []
+
+
+@pytest.mark.parametrize("plan_check", [False, True])
+def test_revoked_input_withholds_the_answer_after_a_continuation(tmp_path: Path, plan_check: bool):
+    from coscribe.runtime_lg.messages import plan_check_message, steer_message
+
+    scope = WorkspaceScope(tmp_path / "home")
+    notice = plan_check_message("Keep working") if plan_check else steer_message("Continue")
+    messages = [
+        HumanMessage(f"Read\n(Attached files, now in the workspace: {tmp_path / 'old.txt'})"),
+        notice,
+        AIMessage("private response"),
+        HumanMessage("Next request"),
+        AIMessage("public response"),
+    ]
+    view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
+    entries = str(view.visible(scope).entries)
+    assert "private response" not in entries and "public response" in entries

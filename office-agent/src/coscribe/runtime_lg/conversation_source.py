@@ -15,6 +15,7 @@ from .messages import (
     extract_text,
     serialize_history_for_ws_lg,
     split_attached_files,
+    starts_a_turn,
     strip_mode_note,
 )
 
@@ -47,7 +48,12 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     first = turn[0]
     human = isinstance(first, HumanMessage)
     root = first.response_metadata.get("coscribe_root") if human else None
-    _, files = split_attached_files(extract_text(first.content)) if human else ("", [])
+    files = [
+        path
+        for message in turn
+        if isinstance(message, HumanMessage)
+        for path in split_attached_files(extract_text(message.content))[1]
+    ]
     kept = [p for p in files if _allowed(scope, p, root)]
     paths = (p for m in turn for p in _paths(getattr(m, "tool_calls", [])))
     if kept == files and all(_allowed(scope, p, root) for p in paths):
@@ -75,7 +81,7 @@ class Transcript:
         visible: list[Any] = []
         start = 0
         for i, message in enumerate(self.messages):
-            if i and isinstance(message, HumanMessage):
+            if i and starts_a_turn(message):
                 visible.extend(_visible_turn(self.messages[start:i], scope))
                 start = i
         if self.messages:
