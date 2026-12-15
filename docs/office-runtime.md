@@ -249,6 +249,9 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    requests, usage and typed outputs. Only the host accepts an answer or an effect. Keep
    model integrations, planning, Office logic and graph execution in Python. Move direct
    graph, message and checkpoint dependencies behind adapters one consumer at a time.
+   [Scheduled agent steps](log/2026-12-15-scheduled-agent-contract.md) now use a v1 request.
+   The host checks the attempt, call and output fields. The adapter resumes existing graph
+   checkpoints under the original key and converts host decisions to graph commands.
 4. **Prove one independent path.** In a clean environment with LangGraph absent, admit a
    fixed read, check and report job through the same owner. Reopen an existing PDF, check
    the requested pages and return a report. Match complete and interrupted results with

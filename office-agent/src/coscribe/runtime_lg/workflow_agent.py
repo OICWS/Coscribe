@@ -27,11 +27,17 @@ from langchain_core.tools import BaseTool
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor
-from ..workflows import SUB_AGENT_TOOL, AgentCall, AgentReply, AgentRequest
+from ..workflows import (
+    SUB_AGENT_TOOL,
+    AgentCall,
+    AgentDecision,
+    AgentOutput,
+    AgentReply,
+    AgentRequest,
+)
 from .agent import build_langgraph_agent, tool_name
 from .agent_stream import MODEL_STALL_SECONDS, ModelStalled, RunRecord, no_record, stream_turn
 from .audit import AuditLog, record_decision
-from .audit import Reason as AuditReason
 from .auto_review import Verdict
 from .messages import extract_text
 from .subagents import LIMIT_MESSAGE_PREFIX, for_subagents, wrap_up
@@ -78,17 +84,6 @@ class _Answers:
         self.path.unlink(missing_ok=True)
 
 
-@dataclass(frozen=True)
-class _Decided:
-    decision: dict[str, Any]
-    # Why, for the audit log; None for a call nothing gates.
-    reason: AuditReason | None
-
-    @staticmethod
-    def reject(reason: AuditReason, message: str) -> _Decided:
-        return _Decided({"type": "reject", "message": message}, reason)
-
-
 @dataclass
 class WorkflowAgentRunner:
     """`workflows.AgentRunner` for a conversation's workflow runs: what
@@ -126,6 +121,8 @@ class WorkflowAgentRunner:
         self._verdicts: dict[str, Verdict | None] = {}
 
     async def __call__(self, request: AgentRequest) -> AgentReply:
+        if request.version != 1:
+            raise ValueError(f"Unsupported agent plan version: {request.version}")
         # A fresh context: run inside a workflow node, the agent's graph
         # would otherwise be taken for a subgraph of the workflow's, and its
         # interrupts would stop the workflow with the agent's payload.
@@ -177,7 +174,7 @@ class WorkflowAgentRunner:
                 if not state.next:
                     if _out_of_tokens(state):
                         if not request.go_on:
-                            return self._reply("over_budget", state)
+                            return self._reply(request, "over_budget", state)
                         turn = {"messages": [HumanMessage(_GO_ON)]}
                         request = replace(request, go_on=False)
                         continue
@@ -187,21 +184,23 @@ class WorkflowAgentRunner:
                     break
                 resume, waiting = await self._decide(state, request, answers)
                 if waiting is not None:
-                    return self._reply("waiting", state, call=waiting)
+                    return self._reply(request, "waiting", state, call=waiting)
                 if not resume:
                     raise RuntimeError("the agent stopped partway with nothing to resume")
                 answers.clear()
                 turn = Command(resume=resume)
         except ModelStalled as exc:
             recorder.failed(exc)
-            return self._reply("failed", state, error=str(exc))
+            return self._reply(request, "failed", state, error=str(exc))
         except Exception as exc:  # noqa: BLE001 -- the step fails with the agent's error
             recorder.failed(exc)
             logger.warning("workflow agent %s failed", request.key, exc_info=True)
-            return self._reply("failed", state, error=(str(exc) or type(exc).__name__)[:2000])
+            return self._reply(
+                request, "failed", state, error=(str(exc) or type(exc).__name__)[:2000]
+            )
         answers.clear()
         if _ended_silently(state):
-            return self._reply("failed", state, error=_SILENT_END_ERROR)
+            return self._reply(request, "failed", state, error=_SILENT_END_ERROR)
         messages = list((state.values or {}).get("messages", []))
         text = extract_text(getattr(messages[-1], "content", None)) if messages else ""
         if text.startswith(LIMIT_MESSAGE_PREFIX):
@@ -210,7 +209,7 @@ class WorkflowAgentRunner:
             except Exception:  # noqa: BLE001 -- the step's check sees what is missing
                 logger.warning("workflow agent %s couldn't report", request.key, exc_info=True)
                 text = f"(it used all {request.max_steps} of its steps before finishing)"
-        return self._reply("done", state, text=text)
+        return self._reply(request, "done", state, text=text)
 
     def _build(self, request: AgentRequest, model_string: str, chat_model: Any) -> Any:
         core_names = self.core_tool_names
@@ -231,12 +230,12 @@ class WorkflowAgentRunner:
 
     def _sub_agents(self, request: AgentRequest, model_string: str, chat_model: Any) -> SubAgents:
         async def decide(call: AgentCall) -> dict[str, Any]:
-            outcome = await self._decision(call, request, None)
+            outcome = await request.authorize(call, None, 0, self.pre_tool_use, self._reviewed)
             if outcome is None:
-                outcome = _Decided.reject("workflow_step", NEEDS_A_PERSON)
+                outcome = AgentDecision("reject", "workflow_step", NEEDS_A_PERSON)
             if outcome.reason is not None:
                 self._audit(call, outcome)
-            return outcome.decision
+            return _wire(outcome)
 
         core_names = self.core_tool_names
         if self.keeps_tool_list_fixed(model_string):
@@ -265,7 +264,7 @@ class WorkflowAgentRunner:
         given = answers.load()
         answer = request.answer
         resume: dict[str, Any] = {}
-        decided: list[tuple[AgentCall, _Decided]] = []
+        decided: list[tuple[AgentCall, AgentDecision]] = []
         waiting: AgentCall | None = None
         # Counted from the checkpoint, so a resumed pass doesn't hand out the cap again.
         sub_agents_left = request.sub_agents - sub_agents_started(_messages(state))
@@ -285,18 +284,20 @@ class WorkflowAgentRunner:
                         given[call.call_id] = answer
                         answers.save(given)
                     starts = call.tool == SUB_AGENT_TOOL
-                    outcome = (
-                        _Decided.reject("workflow_step", _no_more_sub_agents(request))
-                        if starts and sub_agents_left <= 0
-                        else await self._decision(call, request, given.get(call.call_id))
+                    outcome = await request.authorize(
+                        call,
+                        given.get(call.call_id),
+                        sub_agents_left,
+                        self.pre_tool_use,
+                        self._reviewed,
                     )
-                    if starts and outcome is not None and outcome.decision["type"] == "approve":
+                    if starts and outcome is not None and outcome.action == "approve":
                         sub_agents_left -= 1
                     if outcome is None:
                         waiting = waiting or call
                         continue
                     decided.append((call, outcome))
-                    decisions.append(outcome.decision)
+                    decisions.append(_wire(outcome))
                 resume[pending.id] = {"decisions": decisions}
         if waiting is not None:
             return {}, waiting
@@ -307,56 +308,32 @@ class WorkflowAgentRunner:
                 self._audit(call, outcome, reason if outcome.reason == "human" else None)
         return resume, None
 
-    async def _decision(
-        self, call: AgentCall, request: AgentRequest, answer: dict[str, Any] | None
-    ) -> _Decided | None:
-        if not request.allows(call):
-            return _Decided.reject("workflow_step", "This step isn't allowed to make that call.")
-        if self.pre_tool_use is not None:
-            reason = await self.pre_tool_use(call.tool, call.args)
-            if reason is not None:
-                return _Decided.reject("hook_veto", reason)
-        if answer is not None:
-            if answer.get("approved") is True:
-                return _Decided({"type": "approve"}, "human")
-            return _Decided.reject("human", str(answer.get("note") or "") or "Declined.")
-        decision = request.decide(call)
-        if decision == "approve":
-            # A read the step allows is ungated, as in a conversation: nothing to record.
-            return _Decided({"type": "approve"}, None if call.risk == "READ" else "workflow_step")
-        if decision == "reject":
-            return _Decided.reject("workflow_step", "Not allowed in this run.")
-        return await self._reviewed(call, request)
-
-    async def _reviewed(self, call: AgentCall, request: AgentRequest) -> _Decided | None:
-        """The reviewer's verdict on a call the step would put to a person, or None to wait."""
-        if request.review_as is None or self.review is None:
+    async def _reviewed(self, call: AgentCall, intent: str) -> tuple[bool, str] | None:
+        if self.review is None:
             return None
         if call.call_id not in self._verdicts:
-            self._verdicts[call.call_id] = await self.review(call, request.review_as)
+            self._verdicts[call.call_id] = await self.review(call, intent)
         verdict = self._verdicts[call.call_id]
-        if verdict is None:
-            return None
-        if verdict.allow:
-            return _Decided({"type": "approve"}, "auto_review")
-        message = f"The reviewer blocked this: {verdict.reason} Find another way."
-        return _Decided.reject("auto_review_block", message)
+        return (verdict.allow, verdict.reason) if verdict is not None else None
 
-    def _audit(self, call: AgentCall, outcome: _Decided, asked_because: str | None = None) -> None:
+    def _audit(
+        self, call: AgentCall, outcome: AgentDecision, asked_because: str | None = None
+    ) -> None:
         assert outcome.reason is not None
         record_decision(
             AuditLog(self.state_dir),
             thread_id=self.thread_id,
             tool_name=call.tool,
             arguments=call.args,
-            decision="approve" if outcome.decision["type"] == "approve" else "reject",
+            decision=outcome.action,
             reason=outcome.reason,
-            detail=outcome.decision.get("message"),
+            detail=outcome.message,
             asked_because=asked_because,
         )
 
     def _reply(
         self,
+        request: AgentRequest,
         status: Any,
         state: Any,
         *,
@@ -366,20 +343,28 @@ class WorkflowAgentRunner:
     ) -> AgentReply:
         done = activity(_messages(state))
         return AgentReply(
-            status, text=text, call=call, error=error, tool_calls=done.tool_calls,
-            tokens=done.tokens, cached_tokens=done.cached_tokens, tools_used=list(done.tools_used),
+            status,
+            attempt=request.key,
+            output=AgentOutput.parse(text) if status == "done" else None,
+            call=call,
+            error=error,
+            tool_calls=done.tool_calls,
+            tokens=done.tokens,
+            cached_tokens=done.cached_tokens,
+            tools_used=list(done.tools_used),
             sub_agents=done.sub_agents,
-        )  # fmt: skip
+        )
+
+
+def _wire(outcome: AgentDecision) -> dict[str, Any]:
+    value: dict[str, Any] = {"type": outcome.action}
+    if outcome.message is not None:
+        value["message"] = outcome.message
+    return value
 
 
 async def _ignore(_update: Any) -> None:
     return None
-
-
-def _no_more_sub_agents(request: AgentRequest) -> str:
-    if request.sub_agents <= 0:
-        return "This step can't start sub-agents: do the task with your own tools."
-    return f"This step has started its {request.sub_agents} sub-agents: do the rest yourself."
 
 
 # A model can end a turn with no words and no call -- seen after a tool
