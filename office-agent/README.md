@@ -93,6 +93,12 @@ the agent can read and write in all of them. The first start asks for the
 Default workspace's folder (offered: `Documents\Coscribe`, decision 0048); until
 it is chosen, a conversation with none uses the Workspace Root.
 
+**Update workspace** saves the definition for new chats. Existing chats keep
+their working folder across restarts. Choose **Update available** to compare
+the current and saved folders, then **Apply to current chat** between replies.
+Removed permissions take effect immediately. Granting access again requires
+applying the update. A running job keeps the folder it started in.
+
 Under the hood this is still two `.env` variables --
 `COSCRIBE_EXTRA_READABLE_DIRS` (read-only) and
 `COSCRIBE_EXTRA_WRITABLE_DIRS` (read+write; a writable directory doesn't
