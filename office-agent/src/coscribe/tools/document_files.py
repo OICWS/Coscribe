@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -238,13 +239,14 @@ def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
 
 def state_path(root: Path, path: Path) -> Path:
     """Keep private records under the configured directory, without redirected children."""
-    relative = path.relative_to(root)
-    if not relative.parts or ".." in relative.parts:
-        raise ValueError("Invalid app state path")
+    # Check containment lexically before consulting the filesystem, then
+    # reject redirection within the app tree as well as escapes from it.
     base = root.resolve()
-    target = base / relative
-    resolved = target.resolve()
-    if not resolved.is_relative_to(base) or resolved != target:
+    relative = path.relative_to(root)
+    target = Path(os.path.abspath(base / relative))
+    if not relative.parts or ".." in relative.parts or not target.is_relative_to(base):
+        raise ValueError("Invalid app state path")
+    if Path(os.path.realpath(target)) != target:
         raise ValueError("Invalid app state path")
     return target
 
