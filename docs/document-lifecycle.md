@@ -44,8 +44,9 @@ destination. A missing or different result requires inspection. The runtime reco
 0074 records by their original operation and action before adding the new fields on a
 successful write.
 
-**Doc block save** uses the same publication path. The adapter checks the version and
-original block text, plans the history snapshots and index, and binds existing pictures as
+**Doc block save** uses the same publication path. The adapter compares the editor version with
+the captured digest under lock before preparing a candidate. It checks the original
+block text, plans the history snapshots and index, and binds existing pictures as
 read dependencies. The document layer installs and checks history while holding the body
 and history locks. It reverses those writes on an ordinary failure before body replacement.
 Picture uploads take the document lock through publication. The versions folder holds
@@ -55,9 +56,9 @@ its version and conflict draft. Recovery across a process exit remains open.
 | Existing path | Protection to keep | Next change |
 | --- | --- | --- |
 | [Doc block save](../office-agent/src/coscribe/tools/office/doc/files.py) | Compare file version and expected block text under the file lock, preserve untouched lines | Extend to restore and interrupted grouped publication. Keep the version checks and draft on conflict. |
-| [Generated Slides](../office-agent/src/coscribe/tools/office/pptx/engine/panel_revision.py) | Private build, recheck page set and metadata, back up changes, publish PPTX last | Use its multi-file preparation and reversal rules. Record the manifest, dependencies, backups and progress durably before replacements. Refuse template edits except [verified deletion and history](log/2026-12-15-slide-engine-reproductions.md). |
+| [Generated Slides](../office-agent/src/coscribe/tools/office/pptx/engine/panel_revision.py) | Check the recorded package under lock before compiling, build privately, recheck page set and metadata, back up changes, publish PPTX last | Use its multi-file preparation and reversal rules. Record the manifest, dependencies, backups and progress durably before replacements. Refuse template edits except [verified deletion and history](log/2026-12-15-slide-engine-reproductions.md). |
 | [Imported PPTX](../office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py) | Complete package SHA-256, slide and shape IDs, locked final comparison and native validation | Preserve untouched package members. Publish through the one-file path and advance bounded undo only on confirmed success. |
-| [Office tool draft #1356](https://github.com/OICWS/Coscribe/pull/1356) | Recheck a known XLSX or PPTX digest under the writer's reentrant lock | Treat as a partial safeguard. Bind reads per edit and actor. A workspace scan cannot refresh that evidence. Keep independent and delegated reads separate. |
+| [Office tool checks #1356](https://github.com/OICWS/Coscribe/pull/1356) | Recheck a known XLSX or PPTX digest under the writer's reentrant lock | Treat as a partial safeguard. Bind reads per edit and actor. A workspace scan cannot refresh that evidence. Keep independent and delegated reads separate. |
 | [Approved insert](../office-agent/src/coscribe/tools/office/pdf/approved.py) | Freeze inputs and task, persist expected output before replacement, verify bytes and page count before returning | Keep page checks in the adapter and preserve 0074 records for that exact workflow. |
 
 An incoming format extends the closest of these paths and records the differences in its

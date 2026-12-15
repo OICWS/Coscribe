@@ -315,3 +315,22 @@ def test_template_inspection_cannot_observe_a_prospective_output(tmp_path: Path)
     assert "template" in tools["BuildPresentation"]("empty", target.name, template="template.pptx")
     observed = get_tool_metadata(tools["Read"]).observed_revision
     assert observed and observed(target) is None
+
+
+def test_external_cell_is_preserved_until_a_fresh_read(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "a")
+    path = root / "report.xlsx"
+    Workbook().save(path)
+    tools["Read"](path.name)
+    book = load_workbook(path)
+    book.active["A1"] = "Outside change"
+    book.save(path)
+    external = path.read_bytes()
+    with pytest.raises(ValueError, match="changed since.*Read it again"):
+        tools["WriteCells"](path.name, _cells("Stale"), overwrite=True)
+    assert path.read_bytes() == external
+    assert "Outside change" in tools["Read"](path.name)
+    tools["WriteCells"](path.name, [{"sheet": "Sheet", "at": "B1", "rows": [[2]]}])
+    saved = load_workbook(path)
+    assert (saved.active["A1"].value, saved.active["B1"].value) == ("Outside change", 2)

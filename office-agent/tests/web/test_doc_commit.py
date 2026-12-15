@@ -156,3 +156,29 @@ def test_picture_upload_during_confirmation_does_not_fail_a_saved_edit_lg(
     assert path.read_bytes() == _DOC.replace(b"First.", b"Second.")
     assert (pictures / "second.png").read_bytes() == pixels
     assert saved.status_code == 200
+
+
+def test_external_doc_text_is_refused_before_staging_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools.office.doc import files
+
+    path = _workspace(tmp_path)
+    url = _URL.format("t_one")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        version = client.get(url, params={"path": path.name}).json()["version"]
+        external = _DOC + b"\r\nOutside addition.\r\n"
+        path.write_bytes(external)
+        with patch.object(
+            files._BlockSave, "prepare", autospec=True, side_effect=files._BlockSave.prepare
+        ) as prepare:
+            response = client.put(url, json=_draft(version, "Updated."))
+        prepare.assert_not_called()
+        assert response.status_code == 409
+        assert "Review the latest version" in response.json()["error"]
+        assert path.read_bytes() == external
+        latest = client.get(url, params={"path": path.name}).json()
+        assert client.put(url, json=_draft(latest["version"], "Updated.")).status_code == 200
+        assert b"Updated." in path.read_bytes() and b"Outside addition." in path.read_bytes()
