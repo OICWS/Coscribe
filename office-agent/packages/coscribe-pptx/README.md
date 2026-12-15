@@ -17,7 +17,8 @@ deck changed since the last build. Use a new output name to keep those changes.
 Both commands print JSON. Exit 0 means the checks passed, 1 means the report
 has errors to fix and 2 means the command failed. A build may write a preview
 with errors. Checking an existing deck inspects its slides without reading
-page sources or writing files. In Python, call `build_deck(pages_dir, out)` or
+page sources or writing files. The checker resolves layout placeholders and grouped
+shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
 `check_file(path)` with pathlib paths and call `as_dict()` on the report.
 
 ## Compile from strings
