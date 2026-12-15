@@ -39,7 +39,7 @@ a deck.
 - Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
   the deck lock. Check the preview version for order and history, or the selected page
   version for a save. Only publish a candidate that preserves all slides and passes the compiler
-  and schema checks. A failed replacement must restore the previous sources and metadata.
+  and schema checks. Recover interrupted groups via tools/_panel_commit.py (test_slide_recovery.py).
 
 ## Tests
 `tests/test_office_revision_checks.py`,
