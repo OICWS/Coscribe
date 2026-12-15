@@ -38,6 +38,7 @@ from ..tools import (
 from ..tools.office.pdf import ApprovedInsert
 from ..workflows import (
     RunOutcome,
+    RunState,
     StepRecord,
     TaskSource,
     WorkflowNotRunnable,
@@ -45,7 +46,6 @@ from ..workflows import (
     heals_to_revise,
     output_files,
     parse_workflow,
-    paused_at,
     run_budget,
     sites_in,
     uses_browser,
@@ -155,11 +155,6 @@ def build_run_prompt(trigger: ScheduledTrigger, run: ScheduledRun, notes: str) -
     return "\n\n".join(parts)
 
 
-async def _has_pending_interrupt(session: Any) -> bool:
-    state = await session.lg_agent.aget_state(session.config)
-    return any(task.interrupts for task in state.tasks)
-
-
 async def _run_in_session(
     trigger: ScheduledTrigger, run: ScheduledRun, notes: str, session: Any
 ) -> tuple[str, str | None]:
@@ -192,9 +187,8 @@ async def _run_in_session(
         return "failed", socket.error
     if getattr(session, "_stop_requested", False):
         return "stopped", None
-    if await _has_pending_interrupt(session):
-        return "needs_approval", None
-    return "completed", None
+    state = await RunState.after_turn(session.lg_agent, session.config)
+    return state.status, None
 
 
 WorkflowAction = Callable[[WorkflowRun], Awaitable[RunOutcome]]
@@ -289,9 +283,7 @@ async def _run_workflow(
             store.memory.keep(trigger.trigger_id, outcome.remembered, run.run_id)
             return "completed", None
     if outcome.status == "waiting":
-        # A wait step's run goes on by itself (decision 0033); anything else waits for a person.
-        pause = (outcome.request or {}).get("pause") or {}
-        return ("waiting" if pause.get("kind") == "wait" else "needs_approval"), None
+        return RunState.interrupted(outcome.request).status, None
     titles = {placed.step.id: placed.step.title for placed in walk(workflow.every_step())}
     # A called task's step fails inside the step that runs it, whose error names the task.
     title = titles.get((outcome.step_id or "").split("/", 1)[0], "A step")
@@ -681,7 +673,7 @@ def _reopen_due_pauses(store: ScheduledTriggerStore, now: datetime) -> list[tupl
     due: list[tuple[str, str]] = []
     for trigger in store.list_all():
         for run in trigger.runs:
-            pause = paused_at(run.steps) if run.status in ("waiting", "needs_approval") else None
+            pause = RunState.recorded(run).pause
             if trigger.workflow is None or pause is None or not wake_due(pause, now):
                 continue
             try:

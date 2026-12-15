@@ -29,6 +29,7 @@ from .permissions import (
     untrusted_agent_steps,
 )
 from .report import run_report
+from .run_state import RunState
 from .run_task import TaskSource
 from .solidify import (
     DraftFailed,
@@ -49,6 +50,7 @@ __all__ = [
     "DraftFailed",
     "LoopStep",
     "RunOutcome",
+    "RunState",
     "SUB_AGENT_TOOL",
     "StepContext",
     "StepRecord",

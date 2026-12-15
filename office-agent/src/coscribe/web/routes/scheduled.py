@@ -37,6 +37,7 @@ from ...workflows import (
     BranchStep,
     ChoiceStep,
     LoopStep,
+    RunState,
     added_fix,
     answer_problem,
     brings_outside_content,
@@ -72,15 +73,6 @@ class _NoSocket:
         return None
 
 
-def _waiting_permission(run: Any) -> dict[str, Any] | None:
-    """What the run's waiting step asks to be allowed, if it is asking, and which step asks."""
-    for record in reversed(run.steps):
-        if record.get("status") == "waiting":
-            asked = record.get("permission")
-            return {**asked, "step_id": record["step_id"]} if isinstance(asked, dict) else None
-    return None
-
-
 def _results(workflow: dict[str, Any] | None) -> list[str]:
     """What a run of a workflow task gives a task that runs it (decision 0035)."""
     try:
@@ -99,12 +91,13 @@ def _owner(trigger: Any, run: Any, step_id: str) -> tuple[str, Any]:
     return str(called.get("task") or trigger.trigger_id), called.get("workflow")
 
 
-def _answer_problem(trigger: Any, run: Any, payload: WorkflowAnswer) -> str | None:
+def _answer_problem(
+    trigger: Any, run: Any, waiting: dict[str, Any] | None, payload: WorkflowAnswer
+) -> str | None:
     """Why the values sent to a waiting ask step won't do, so the person can fix them before
     the run goes on (decision 0033); None when they will, or nothing asks for values."""
     if trigger is None or run is None or not trigger.workflow or payload.values is None:
         return None
-    waiting = next((r for r in reversed(run.steps) if r.get("status") == "waiting"), None)
     if waiting is None:
         return None
     _task, workflow = _owner(trigger, run, waiting["step_id"])
@@ -325,12 +318,13 @@ def _run_control_routes(router: APIRouter, state: AppState) -> None:
         run = trigger.find_run(run_id) if trigger is not None else None
         if trigger is None or run is None:
             return JSONResponse({"error": f"No run {run_id!r}"}, status_code=404)
-        if run.status == "waiting":
+        status = RunState.recorded(run).status
+        if status == "waiting":
             # Paused at a wait step, it holds nothing to cancel (decision 0033).
             store.finish_run(trigger_id, run_id, "stopped")
             return JSONResponse({"ok": True})
-        if run.status != "running" or not stop_run(run_id, run.thread_id):
-            if run.status == "running" and run.pdf_insert is not None:
+        if status != "running" or not stop_run(run_id, run.thread_id):
+            if status == "running" and run.pdf_insert is not None:
                 return JSONResponse(
                     {"error": "Could not stop the PDF save. Check the result."}, status_code=409
                 )
@@ -359,7 +353,8 @@ def _run_control_routes(router: APIRouter, state: AppState) -> None:
         run = trigger.find_run(run_id) if trigger is not None else None
         if trigger is None or trigger.workflow is None or run is None:
             return JSONResponse({"error": f"No workflow run {run_id!r}"}, status_code=404)
-        if run.status != "failed" and not heals_to_revise(trigger.workflow, run.status, run.steps):
+        status = RunState.recorded(run).status
+        if status != "failed" and not heals_to_revise(trigger.workflow, status, run.steps):
             message = "Only a failed run, or one with heals to revise, can be looked into"
             return JSONResponse({"error": message}, status_code=409)
         thread_id = uuid.uuid4().hex[:8]
@@ -399,10 +394,11 @@ def _run_reopeners(state: AppState) -> tuple[Callable[..., Any], Callable[..., N
         existing = trigger.find_run(run_id)
         if existing is None:
             return JSONResponse({"error": f"No run {run_id!r}"}, status_code=404)
-        if existing.pdf_insert and existing.status == "needs_approval" and not answer:
+        current = RunState.recorded(existing)
+        if existing.pdf_insert and current.status == "needs_approval" and not answer:
             return JSONResponse({"error": "Answer the PDF approval first."}, status_code=409)
         try:
-            pdf = existing.pdf_insert and not _waiting_permission(existing)
+            pdf = existing.pdf_insert and not current.permission
             run = store.reopen_run(
                 trigger_id,
                 run_id,
@@ -455,12 +451,17 @@ def _approval_routes(router: APIRouter, state: AppState) -> None:
         store = ScheduledTriggerStore(settings.state_dir)
         trigger = store.load(trigger_id)
         before = trigger.find_run(run_id) if trigger is not None else None
-        if before is not None and before.status not in ("needs_approval", "waiting"):
+        current = RunState.recorded(before) if before is not None else None
+        if current is not None and current.status not in ("needs_approval", "waiting"):
             return JSONResponse({"error": "This run isn't waiting for approval"}, status_code=409)
-        problem = _answer_problem(trigger, before, payload) if payload.approved else None
+        problem = (
+            _answer_problem(trigger, before, current.waiting, payload)
+            if payload.approved and current
+            else None
+        )
         if problem:
             return JSONResponse({"error": problem}, status_code=422)
-        permission = _waiting_permission(before) if before is not None else None
+        permission = current.permission if current else None
         if payload.approved and permission is not None and before is not None:
             # Granted to the task whose step asked, a called one's own (decision 0035).
             asking = permission.get("step_id") or ""
