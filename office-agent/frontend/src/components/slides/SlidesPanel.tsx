@@ -18,6 +18,7 @@ import type { CommentLink } from "../../lib/slideComments";
 import type { FilePlace } from "../../lib/viewers";
 import { SlideComments, useSlideComments, type CommentStart } from "./SlideComments";
 import { NativeSlideEditor } from "./NativeSlideEditor";
+import { SlideRecovery, slideWriter } from "./SlideRecovery";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -96,12 +97,13 @@ export function SlidesPanel({
 
   return (
     <div
-      ref={rootRef}
-      tabIndex={-1}
+      ref={rootRef} tabIndex={-1}
       className="relative flex h-full min-h-0 flex-col outline-none"
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
       <PanelTop title={deck?.title ?? fileTitle(path)} path={path} ui={ui} canComment={!locked} onMenu={openMenu} />
+      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck}
+        refresh={(at) => edits.changed(() => setCurrent(at))} />}
       <DeckNotices changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
@@ -113,9 +115,7 @@ export function SlidesPanel({
             {deck?.native && <div ref={setNativeBar} />}
             <SlideStage
               ref={stageRef}
-              view={view}
-              slides={slides}
-              current={index}
+              view={view} slides={slides} current={index}
               zoom={shownZoom}
               srcOf={srcOf}
               onSelect={setCurrent}
@@ -162,7 +162,7 @@ function useEdits(threadId: string, path: string) {
   const [problem, setProblem] = useState<string | null>(null);
   const saved = useCallback(() => setCount((n) => n + 1), []);
   const edit = (index: number, version: string | null | undefined, change: (doc: Document) => void) =>
-    void editSlide(threadId, path, index, version ?? null, change).then(
+    void editSlide(threadId, path, index, version ?? null, change, slideWriter(threadId, path, setProblem)).then(
       (done) => {
         setProblem(done.problems[0] ?? null);
         setCount((n) => n + 1);

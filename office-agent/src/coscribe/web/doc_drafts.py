@@ -1,4 +1,4 @@
-"""Private Doc and Slides edits. Reading or keeping a draft never publishes it to the shared file."""
+"""Private Doc and Slides edits. Keeping a draft never publishes it to the shared file."""
 
 from __future__ import annotations
 

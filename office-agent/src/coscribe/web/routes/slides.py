@@ -149,7 +149,6 @@ def router(state: AppState) -> APIRouter:
 def _draft_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/slides/drafts"
 
-    @router.get(base)
     async def get_slide_drafts(thread_id: str, path: str) -> JSONResponse:
         found = _deck_file(state, thread_id, path)
         if not found:
@@ -161,7 +160,6 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
         except (OSError, sqlite3.Error, ValueError):
             return JSONResponse({"error": "Could not read private drafts"}, status_code=503)
 
-    @router.put(base)
     async def put_slide_draft(thread_id: str, body: SlideDraftSave) -> JSONResponse:
         found = _deck_file(state, thread_id, body.path, write=True)
         if not found:
@@ -172,6 +170,9 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"accepted": accepted})
         except (OSError, sqlite3.Error, ValueError):
             return JSONResponse({"error": "Could not keep a private draft"}, status_code=503)
+
+    router.add_api_route(base, get_slide_drafts, methods=["GET"])
+    router.add_api_route(base, put_slide_draft, methods=["PUT"])
 
 
 def _comment_routes(router: APIRouter, state: AppState) -> None:

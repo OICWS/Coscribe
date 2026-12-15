@@ -92,11 +92,17 @@ export async function uploadSlidePicture(threadId: string, path: string, file: F
 
 /** One change to a slide made outside the editor (its notes, transition, background): the
  * slide is read, changed and saved in one go. */
-export async function editSlide(threadId: string, path: string, index: number, version: string | null, edit: (doc: Document) => void) {
+export async function editSlide(threadId: string, path: string, index: number, version: string | null, edit: (doc: Document) => void,
+  record: (version: string, edit: { index: number; text: string }) => () => void,
+) {
   const read = await getSlideParts(threadId, path, index, version);
   const doc = parseSection(read.source);
   edit(doc);
-  return saveSlideSource(threadId, path, index, writeSection(doc), read.version);
+  const source = writeSection(doc);
+  const acknowledge = record(read.version, { index, text: source });
+  const result = await saveSlideSource(threadId, path, index, source, read.version);
+  acknowledge();
+  return result;
 }
 
 export type Arrange =

@@ -90,7 +90,7 @@ export function useTableEditing(
 }
 
 /** The cells' text, written back into the section's table in the section language's own tags. */
-function writeCells(node: HTMLElement, table: Element) {
+export function writeCells(node: HTMLElement, table: Element) {
   const drawn = Array.from(node.querySelectorAll("tr"));
   tableRows(table).forEach((row, r) => {
     const cells = Array.from(row.children);
