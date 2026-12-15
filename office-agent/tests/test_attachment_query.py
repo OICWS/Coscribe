@@ -296,3 +296,32 @@ def test_build_presentation_inputs_require_current_access(tmp_path: Path, input_
     assert [m.content for m in view.visible(WorkspaceScope(original)).messages] == [
         "[Folder access changed]"
     ]
+
+
+def test_fork_retains_only_the_copied_script_output_result(tmp_path: Path):
+    from coscribe.thread_paths import script_output_dir
+
+    output = script_output_dir(tmp_path, "original") / "123-stdout.txt"
+    output.parent.mkdir(parents=True)
+    output.write_text("original result", encoding="utf-8")
+    scope = WorkspaceScope(tmp_path / "work", extra_readable=[script_output_dir(tmp_path, "fork")])
+
+    def read(path, identifier):
+        return [
+            HumanMessage("Read"),
+            AIMessage(
+                "", tool_calls=[{"id": identifier, "name": "Read", "args": {"path": str(path)}}]
+            ),
+            ToolMessage("original result", tool_call_id=identifier),
+            AIMessage("summary"),
+        ]
+
+    messages = read(output, "1")
+    copied = CheckpointConversations.fork_outputs(messages, tmp_path, "original")
+    assert CheckpointConversations.visible_messages(copied, scope) == copied
+    other = script_output_dir(tmp_path, "other") / output.name
+    unrelated = CheckpointConversations.fork_outputs(read(other, "2"), tmp_path, "original")
+    for restricted in (messages, unrelated, read(output, "3")):
+        assert [m.content for m in CheckpointConversations.visible_messages(restricted, scope)] == [
+            "[Folder access changed]"
+        ]

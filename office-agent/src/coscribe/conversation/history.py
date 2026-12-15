@@ -517,7 +517,10 @@ class ConversationHistory:
         if not messages:
             return "There is nothing to fork yet."
         # A call stopped mid-run has no answer; the copy must not start with a broken history.
-        copied, _ = answer_every_tool_call(messages)
+        inherited = CheckpointConversations.fork_outputs(
+            messages, self._host.settings.state_dir, self._host.thread_id
+        )
+        copied, _ = answer_every_tool_call(inherited)
         copied = [
             message.model_copy(
                 update={"response_metadata": {**message.response_metadata, FORKED_ACTIVITY: True}}

@@ -59,7 +59,12 @@ def _paths(value: Any) -> Iterator[str]:
                 yield from _paths(item)
 
 
-def _allowed_call(scope: WorkspaceScope, call: dict[str, Any], root: str | None) -> bool:
+_INHERITED = "coscribe_inherited_output"
+
+
+def _allowed_call(
+    scope: WorkspaceScope, call: dict[str, Any], root: str | None, inherited: dict[str, Any]
+) -> bool:
     args = call.get("args")
     tool = current_tool_name(call.get("name", ""))
     if tool in {"Grep", "Glob"} and isinstance(args, dict) and "path" not in args:
@@ -87,7 +92,8 @@ def _allowed_call(scope: WorkspaceScope, call: dict[str, Any], root: str | None)
             return True
         except (OSError, ValueError, RuntimeError):
             return False
-    return all(_allowed(scope, path, root) for path in _paths(call))
+    recorded = inherited.get(call.get("id", ""))
+    return all(path == recorded or _allowed(scope, path, root) for path in _paths(call))
 
 
 def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
@@ -106,7 +112,12 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     calls = (
         call for m in turn for call in getattr(m, "tool_calls", []) if call.get("id") not in failed
     )
-    if kept == files and all(_allowed_call(scope, call, root) for call in calls):
+    inherited = {
+        m.tool_call_id: m.response_metadata[_INHERITED]
+        for m in turn
+        if isinstance(m, ToolMessage) and _INHERITED in m.response_metadata
+    }
+    if kept == files and all(_allowed_call(scope, call, root, inherited) for call in calls):
         return turn
     if not human:
         return []
@@ -200,6 +211,34 @@ class CheckpointConversations:
             )
         except (OSError, RuntimeError, ValueError):
             return None
+
+    @staticmethod
+    def fork_outputs(messages: list[Any], state_dir: Path, source: str) -> list[Any]:
+        """Keep provenance on the copied result only. A fork never gains filesystem
+        access to the source thread or any of its future output."""
+        folder = script_output_dir(state_dir, source).resolve()
+        outputs: dict[str, str] = {}
+        copied = []
+        for message in messages:
+            for call in getattr(message, "tool_calls", []):
+                if current_tool_name(call["name"]) not in {"Read", "Grep", "Glob"}:
+                    continue
+                path = call["args"].get("path")
+                if not isinstance(path, str) or not Path(path).is_absolute():
+                    continue
+                try:
+                    location = Path(path).resolve()
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                if location == folder or location.parent == folder:
+                    outputs[call["id"]] = path
+            if isinstance(message, ToolMessage) and message.status == "success":
+                original = outputs.pop(message.tool_call_id, None)
+                if original:
+                    metadata = {**message.response_metadata, _INHERITED: original}
+                    message = message.model_copy(update={"response_metadata": metadata})
+            copied.append(message)
+        return copied
 
     @staticmethod
     def visible_messages(messages: list[Any], scope: WorkspaceScope | None) -> list[Any]:
