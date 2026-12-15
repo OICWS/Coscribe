@@ -32,7 +32,7 @@ export function ImageProperties({ selection, design }: { selection: EditorSelect
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
-              if (file && upload) void upload(file).then((picture) => edit((el) => el.setAttribute("src", picture.src), true));
+              if (file && upload) void upload(file).then((picture) => picture && edit((el) => el.setAttribute("src", picture.src), true));
             }}
           />
         </Row>

@@ -126,8 +126,10 @@ def test_unreferenced_files_and_new_picture_insertion_do_not_invalidate_an_edit(
     deck = _photo_deck(tmp_path)
     contents = io.BytesIO()
     Image.new("RGB", (96, 44), _RED).save(contents, "PNG")
-    upload = add_slide_asset(deck, "photo.png", contents.getvalue())
     slide = slide_parts(deck, 0, tmp_path)
+    upload = add_slide_asset(
+        deck, "photo.png", contents.getvalue(), index=0, version=slide["version"]
+    )
     source = slide["source"].replace(
         "</section>",
         f'<img src="{upload["src"]}" '
@@ -157,8 +159,9 @@ def test_another_upload_can_claim_the_next_name_before_create(tmp_path: Path) ->
                 file.write(blue)
         return original_open(path, *args, **kwargs)
 
+    version = slide_parts(deck, 0, tmp_path)["version"]
     with patch.object(Path, "open", claim_first):
-        uploaded = add_slide_asset(deck, "photo.png", red.getvalue())
+        uploaded = add_slide_asset(deck, "photo.png", red.getvalue(), index=0, version=version)
     assert claimed.read_bytes() == blue
     assert uploaded["src"] == "assets/photo-3.png"
     assert (assets / "photo-3.png").read_bytes() == red.getvalue()
@@ -299,3 +302,80 @@ def test_two_reads_of_one_reference_must_agree_in_nested_groups(tmp_path: Path) 
     assert _snapshot(tmp_path) == before
     move_slide(deck, 1, 0, resource_root=tmp_path)
     assert _colours(deck) == [_BLUE, _BLUE]
+
+
+def test_agent_insert_uses_panel_asset_and_undo_restores_deleted_picture(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    deck = _photo_deck(tmp_path)
+    image = tmp_path / "red.png"
+    Image.new("RGB", (96, 44), _RED).save(image)
+    read = slide_parts(deck, 0, tmp_path)
+    panel = add_slide_asset(deck, "card.png", image.read_bytes(), index=0, version=read["version"])
+    result = _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path=image.name, left=1, top=2, width=3
+    )
+    assert result["asset"] == {**panel, "src": "assets/red.png"}
+    [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
+    assert (picture.left.inches, picture.top.inches, picture.width.inches) == (1, 2, 3)
+    assert picture.height.inches == pytest.approx(3 * 44 / 96, abs=0.01)
+    inserted = slide_parts(deck, 0, tmp_path)
+    assert "assets/red.png" in inserted["source"] and _colours(deck) == [_RED, _BLUE]
+    save_slide(deck, 0, source=read["source"], version=inserted["version"], resource_root=tmp_path)
+    assert _colours(deck) == [_BLUE]
+    image.unlink()
+    step_history(deck, -1, resource_root=tmp_path)
+    assert _colours(deck) == [_RED, _BLUE]
+
+
+@pytest.mark.parametrize("kind", ["BMP", "TIFF"])
+@pytest.mark.parametrize("generated", [False, True])
+def test_agent_can_still_insert_legacy_rasters(tmp_path: Path, kind: str, generated: bool) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    if generated:
+        deck = _photo_deck(tmp_path)
+    else:
+        deck = tmp_path / "imported.pptx"
+        prs = Presentation()
+        prs.slides.add_slide(prs.slide_layouts[6])
+        prs.save(deck)
+    image = tmp_path / f"photo.{kind.lower()}"
+    Image.new("RGB", (96, 44), _RED).save(image)
+    result = _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path=image.name
+    )
+    [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
+    assert _colours(deck)[0] == _RED
+    if generated:
+        src = result["asset"]["src"]
+        assert src.endswith(".png") and src in slide_parts(deck, 0, tmp_path)["source"]
+        stored = (tmp_path / "pages" / src).read_bytes()
+        assert result["asset"]["sha256"] == hashlib.sha256(stored).hexdigest()
+    else:
+        assert picture.image.blob == image.read_bytes()
+        assert result["asset"]["format"] == kind
+
+
+def test_agent_stretches_a_picture_when_both_dimensions_are_explicit(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    deck = _photo_deck(tmp_path)
+    _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path="pages/assets/photo.png", width=2, height=2
+    )
+    [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
+    assert picture.width.inches == picture.height.inches == 2
+    assert picture.crop_left == picture.crop_right == picture.crop_top == picture.crop_bottom == 0
+    assert "object-fit:fill" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+def test_agent_adds_a_picture_to_a_self_closing_section(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    deck = _deck(tmp_path, ("01.html", '<section style="background:#123456"/>'))
+    _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path="pages/assets/photo.png"
+    )
+    assert _colours(deck) == [_BLUE]
+    assert "background:#123456" in slide_parts(deck, 0, tmp_path)["source"]

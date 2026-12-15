@@ -107,14 +107,24 @@
             "title": "File",
             "type": "string"
           },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
           "path": {
             "title": "Path",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
             "type": "string"
           }
         },
         "required": [
           "file",
-          "path"
+          "path",
+          "index",
+          "version"
         ],
         "title": "Body_post_asset_api_threads__thread_id__slides_assets_post",
         "type": "object"
