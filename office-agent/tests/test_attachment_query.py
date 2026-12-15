@@ -254,3 +254,25 @@ def test_relative_read_keeps_original_location_when_folders_reorder(tmp_path: Pa
         str(first.resolve() / "report.txt"): False
     }
     assert len(view.visible(WorkspaceScope(second)).messages) == 1
+
+
+def test_home_relative_read_loses_access_on_revocation(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    reports = home / "reports"
+    reports.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    root = tmp_path / "workspace"
+    messages = [
+        HumanMessage("Read", response_metadata={"coscribe_root": str(root)}),
+        AIMessage(
+            "", tool_calls=[{"id": "1", "name": "Read", "args": {"path": "~/reports/private.txt"}}]
+        ),
+        ToolMessage("private read", tool_call_id="1"),
+        AIMessage("private summary"),
+    ]
+    view = CheckpointConversations.from_snapshot(SimpleNamespace(values={"messages": messages}))
+    assert view.visible(WorkspaceScope(root, extra_readable=[reports])).messages == messages
+    assert [m.content for m in view.visible(WorkspaceScope(root)).messages] == [
+        "[Folder access changed]"
+    ]
