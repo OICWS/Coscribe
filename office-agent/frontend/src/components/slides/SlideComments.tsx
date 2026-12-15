@@ -46,9 +46,9 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
   const answerSaved = useEffectEvent(onSaved);
   useEffect(() => {
     const channel = replyChannel(threadId, path);
-    channel.onmessage = () => answerSaved();
+    channel.onmessage = () => { answerSaved(); void refresh(); };
     return () => channel.close();
-  }, [threadId, path]);
+  }, [threadId, path, refresh]);
   const waiting = comments.some((c) => c.sent && !c.resolved && !c.replies.some((r) => r.author === "coscribe"));
   useEffect(() => {
     if (!waiting) return;

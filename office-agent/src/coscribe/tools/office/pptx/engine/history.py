@@ -152,13 +152,15 @@ def _build_inputs(folder: Path) -> dict[str, Any]:
     return {key: manifest[key] for key in ("pictures", "template", "slide_ids") if key in manifest}
 
 
-def state_digest(folder: Path, pages: list[Path]) -> str:
-    return _digest(folder, pages, _build_inputs(folder))
+def state_digest(folder: Path, pages: list[Path], *, comments: bool = True) -> str:
+    return _digest(folder, pages, _build_inputs(folder), comments=comments)
 
 
-def _digest(folder: Path, pages: list[Path], inputs: dict[str, Any]) -> str:
+def _digest(
+    folder: Path, pages: list[Path], inputs: dict[str, Any], *, comments: bool = True
+) -> str:
     digest = hashlib.sha256()
-    for page in [*pages, folder / COMMENTS]:
+    for page in [*pages, folder / COMMENTS] if comments else pages:
         if page.is_file():
             digest.update(page.name.encode() + b"\0" + page.read_bytes() + b"\0")
     # Preserve the digest of historical snapshots without picture records.

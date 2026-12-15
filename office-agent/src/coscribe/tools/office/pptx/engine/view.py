@@ -49,7 +49,9 @@ class NotBuiltFromPages(ValueError):
 
 def page_version(base: str, identity: str) -> str:
     """The card round-trips both values in its existing opaque version field."""
-    return f"{base}.{identity}"
+    # A page edit carries no comments. It snapshots the latest ones under lock.
+    # History and arrangement can replace them, so they still require the full base.
+    return f"{base[:64]}.{identity}"
 
 
 def read_deck(deck: Path) -> dict[str, Any]:

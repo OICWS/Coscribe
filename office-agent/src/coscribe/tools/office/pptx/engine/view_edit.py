@@ -217,7 +217,7 @@ def _page(deck: Path, index: int, expected: str | None = None) -> tuple[Path, st
     if not 0 <= index < len(pages):
         # A fresh request for a nonexistent index is still a 404. A stale selection
         # can disappear after a deletion, which is an edit conflict instead.
-        if expected is not None and expected.partition(".")[0] != base:
+        if expected is not None and expected.partition(".")[0] != base[:64]:
             raise SlideChanged(deck.name)
         raise IndexError(f"no slide {index + 1}")
     page = pages[index]

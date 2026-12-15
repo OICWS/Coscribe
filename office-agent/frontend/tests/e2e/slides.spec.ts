@@ -124,7 +124,7 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     const [comment] = await api(page, `/slides/comments?path=${name}.pptx`);
     expect(comment).toMatchObject({ text: "Check the title", slide: "01-cover", resolved: false });
     expect(JSON.parse(readFileSync(join(pages(name), "comments.json"), "utf-8")).comments).toHaveLength(1);
-    // The disk write precedes the refreshed revision and editor key.
+    // The disk write precedes the refreshed deck revision.
     await expect(page.getByLabel(/^Comment by .*Check the title/)).toBeVisible();
     await settled(page);
     await page.getByRole("button", { name: "Comment", exact: true }).click();

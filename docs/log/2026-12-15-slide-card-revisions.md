@@ -7,8 +7,9 @@ without rewriting the manifest. A successful build or an explicit move updates t
 An interrupted publication still goes through the existing recovery path.
 
 The card returns the opaque page version unchanged on source saves and picture uploads.
-It carries the deck revision and a deck-local slide ID. The server checks both under the
+It carries the deck content revision and a deck-local slide ID. The server checks both under the
 deck lock. A stale selection, including a deleted last position, returns HTTP 409.
+A comment refresh leaves the active editor mounted. Page edits carry forward current comments under lock. History and arrangement still require the full revision including comments.
 
 The app stores IDs by source stem in the manifest and in undo history. This keeps identity
 across SVG conversion, renumbering and undo. A copy receives its own ID. Older builds use
