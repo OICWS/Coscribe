@@ -14,6 +14,9 @@ Prune this file to direction and uncommitted ideas: it is about 600 lines agains
 Track gaps in path discovery under #1378. Verify each new consumer or test mapping against
 a real change. Keep the full relevant suites when only a component guide is known.
 
+Check the [Activity page](log/2026-12-15-settings-activity.md) in the Windows desktop
+app, including opening the original log from the download.
+
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
 

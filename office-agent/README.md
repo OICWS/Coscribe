@@ -400,6 +400,13 @@ rule rejects the call. Every automatic approval is recorded in the audit
 log (`approval_mode_auto` / `approval_mode_skip`, `auto_review` / `auto_review_block`). If Coscribe exits
 mid-run, that run is marked `failed` on the next start.
 
+In **Settings › Activity**, check which calls were approved or rejected and why.
+The newest decisions appear first, with local times. Pick a chat to filter the
+list, expand **Arguments** to inspect what was recorded or follow the chat title
+to reopen the conversation. **Open the file** downloads the original
+`audit.jsonl` from the state directory. It can contain private text and file paths.
+Review it before sharing.
+
 ### Workflows -- fixed steps instead of a prompt
 
 A scheduled task can hold a **workflow** instead of a prompt: named

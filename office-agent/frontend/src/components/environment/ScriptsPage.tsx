@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ActivityTab } from "../settings";
 import { ToggleSwitch } from "../ToggleSwitch";
 import type { MachineLimits, RunSwitches } from "./drafts";
 
@@ -35,6 +37,14 @@ export function ScriptsPage({
   limits: MachineLimits;
   onChange: (run: RunSwitches) => void;
 }) {
+  // Show the same Activity page here so a workspace draft stays mounted.
+  const [activity, setActivity] = useState(false);
+  if (activity) return (
+    <>
+      <button type="button" className="mb-4 text-sm text-[var(--accent-ink)] hover:underline" onClick={() => setActivity(false)}>← Back to scripts</button>
+      <ActivityTab onNavigate={() => setActivity(false)} />
+    </>
+  );
   const scriptsOff = limits.capabilities?.scripts === false;
   const commandsOff = limits.capabilities?.commands !== true;
   const failed = limits.isolation?.state === "failed";
@@ -79,7 +89,7 @@ export function ScriptsPage({
             <span className="text-[13px] leading-relaxed text-[var(--muted)]">
               The isolation check failed on this computer, so scripts are off. This turns them on in this workspace
               only: a script then runs as you and can reach anything you can. You still approve each one, and turning
-              this on is recorded in the audit log.
+              this on is recorded in <button type="button" className="text-[var(--accent-ink)] underline" onClick={() => setActivity(true)}>Activity</button>.
             </span>
           </span>
         </label>
