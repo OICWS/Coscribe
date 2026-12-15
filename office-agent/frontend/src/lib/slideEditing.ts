@@ -82,12 +82,14 @@ export const saveSlideSource = async (threadId: string, path: string, index: num
   );
 
 /** Stores a picture in the deck's assets; returns its `src` and size in px. */
-export async function uploadSlidePicture(threadId: string, path: string, file: File, signal?: AbortSignal) {
+export async function uploadSlidePicture(threadId: string, path: string, index: number, version: string, file: File, signal?: AbortSignal) {
   const form = new FormData();
   form.append("path", path);
   form.append("file", file);
+  form.append("index", String(index));
+  form.append("version", version);
   const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/assets`, { method: "POST", body: form, signal });
-  return json<{ src: string; width: number; height: number }>(response);
+  return json<{ src: string; width: number; height: number; sha256: string; format: string }>(response);
 }
 
 /** One change to a slide made outside the editor (its notes, transition, background): the

@@ -126,8 +126,10 @@ def test_unreferenced_files_and_new_picture_insertion_do_not_invalidate_an_edit(
     deck = _photo_deck(tmp_path)
     contents = io.BytesIO()
     Image.new("RGB", (96, 44), _RED).save(contents, "PNG")
-    upload = add_slide_asset(deck, "photo.png", contents.getvalue())
     slide = slide_parts(deck, 0, tmp_path)
+    upload = add_slide_asset(
+        deck, "photo.png", contents.getvalue(), index=0, version=slide["version"]
+    )
     source = slide["source"].replace(
         "</section>",
         f'<img src="{upload["src"]}" '
@@ -157,8 +159,9 @@ def test_another_upload_can_claim_the_next_name_before_create(tmp_path: Path) ->
                 file.write(blue)
         return original_open(path, *args, **kwargs)
 
+    version = slide_parts(deck, 0, tmp_path)["version"]
     with patch.object(Path, "open", claim_first):
-        uploaded = add_slide_asset(deck, "photo.png", red.getvalue())
+        uploaded = add_slide_asset(deck, "photo.png", red.getvalue(), index=0, version=version)
     assert claimed.read_bytes() == blue
     assert uploaded["src"] == "assets/photo-3.png"
     assert (assets / "photo-3.png").read_bytes() == red.getvalue()
@@ -299,3 +302,24 @@ def test_two_reads_of_one_reference_must_agree_in_nested_groups(tmp_path: Path) 
     assert _snapshot(tmp_path) == before
     move_slide(deck, 1, 0, resource_root=tmp_path)
     assert _colours(deck) == [_BLUE, _BLUE]
+
+
+def test_agent_insert_uses_panel_asset_and_undo_restores_deleted_picture(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    deck = _photo_deck(tmp_path)
+    image = tmp_path / "red.png"
+    Image.new("RGB", (96, 44), _RED).save(image)
+    read = slide_parts(deck, 0, tmp_path)
+    panel = add_slide_asset(deck, "card.png", image.read_bytes(), index=0, version=read["version"])
+    result = _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path=image.name
+    )
+    assert result["asset"] == {**panel, "src": "assets/red.png"}
+    inserted = slide_parts(deck, 0, tmp_path)
+    assert "assets/red.png" in inserted["source"] and _colours(deck) == [_RED, _BLUE]
+    save_slide(deck, 0, source=read["source"], version=inserted["version"], resource_root=tmp_path)
+    assert _colours(deck) == [_BLUE]
+    image.unlink()
+    step_history(deck, -1, resource_root=tmp_path)
+    assert _colours(deck) == [_RED, _BLUE]
