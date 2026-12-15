@@ -94,14 +94,7 @@ class EditGuardMiddleware(AgentMiddleware):
             return
         # The shared reader tracks confirmed script outputs. A workspace scan is
         # never a reason to copy the current disk digest into the guard.
-        shared = path.suffix.lower() != ".docx" or name in {
-            "Read",
-            "Edit",
-            "MultiEdit",
-            "ReadDocumentReview",
-            "EditDocumentReview",
-        }
-        if shared and self._observed and self._observed(path) is not None:
+        if self._observed and self._observed(path) is not None:
             self._seen.pop(path, None)
             return
         now = _digest(path)

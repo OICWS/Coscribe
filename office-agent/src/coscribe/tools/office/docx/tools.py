@@ -415,8 +415,8 @@ def _docx_tools_5(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
 def build_docx_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
     """The Word tools, bound to `toolkit`."""
 
-    return [
-        *mark_office_tools([_read_docx_tool(toolkit)], toolkit._scope),
+    tools = [
+        _read_docx_tool(toolkit),
         *_docx_tools_1(toolkit),
         *_docx_tools_2(toolkit),
         *_docx_tools_3(toolkit),
@@ -424,9 +424,10 @@ def build_docx_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         *_docx_tools_5(toolkit),
         _edit_docx_structure_tool(toolkit),
         _embed_docx_file_tool(toolkit),
-        *mark_office_tools(_docx_review_tools(toolkit), toolkit._scope),
+        *_docx_review_tools(toolkit),
         _word_design_tool(toolkit),
     ]
+    return mark_office_tools(tools, toolkit._scope)
 
 
 def _embed_docx_file_tool(toolkit: DocxToolkit) -> Callable[..., Any]:

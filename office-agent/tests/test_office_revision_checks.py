@@ -451,3 +451,20 @@ def test_word_review_conflicts_with_a_peer_save_after_approval(
     assert Document(path).paragraphs[0].text == "Original"
     comments = a["ReadDocumentReview"](path.name)["comments"]
     assert [c["text"] for c in comments] == ["B"]
+
+
+def test_review_follows_the_same_conversations_word_save(tmp_path: Path) -> None:
+    from docx import Document
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "a")
+    path = root / "report.docx"
+    doc = Document()
+    doc.add_paragraph("Original")
+    doc.save(path)
+    tools["ReadDocumentReview"](path.name)
+    tools["ReplaceDocumentText"](path.name, "Original", "Updated", track_changes=False)
+    change = [{"op": "comment", "on": "Updated", "text": "Reviewed"}]
+    tools["EditDocumentReview"](path.name, change)
+    assert Document(path).paragraphs[0].text == "Updated"
+    assert tools["ReadDocumentReview"](path.name)["comments"][0]["text"] == "Reviewed"

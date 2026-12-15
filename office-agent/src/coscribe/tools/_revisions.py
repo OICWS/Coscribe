@@ -36,7 +36,7 @@ def _digest(path: Path) -> bytes:
 def mark_office_tools(
     tools: list[Callable[..., Any]], scope: WorkspaceScope
 ) -> list[Callable[..., Any]]:
-    # Deck, workbook and Word review tools opt in. Keep their narrower folder
+    # Deck, workbook and Word tools opt in. Keep their narrower folder
     # permissions even when the file tools also have access to internal folders.
     for tool in tools:
         if "path" in inspect.signature(tool).parameters:
