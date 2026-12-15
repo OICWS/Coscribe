@@ -7,12 +7,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.section_format import SectionError
+
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from .build import DeckChangedError, _source_hash, build_deck, page_files
 from .history import HISTORY, actions, read_log, restore_state, set_position, state_digest
 from .panel_revision import revision
-from .section_format import SectionError
 from .view import NotBuiltFromPages, pages_folder
 
 

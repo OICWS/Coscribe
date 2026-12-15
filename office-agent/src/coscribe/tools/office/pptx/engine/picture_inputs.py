@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from .compiler import PageReport
-from .section_format import SectionError
+from coscribe_pptx.compiler import PageReport
+from coscribe_pptx.section_format import SectionError
 
 
 class PictureChanged(SectionError):

@@ -7,9 +7,9 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.dashes import nearest_preset
 
 from coscribe.tools.office.pptx.engine import compile_pages
-from coscribe.tools.office.pptx.engine.dashes import nearest_preset
 
 _SVG = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"'
 

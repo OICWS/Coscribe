@@ -1,7 +1,7 @@
 """Compile a deck's page sources (SVG) into a .pptx made of native, editable shapes.
 
 The page sources are the deck's source of truth (decision 0010): a model writes each page as one
-SVG in the subset the copied emitter (`tools/_native_svg/`) converts, and an edit recompiles the
+SVG in the subset the copied emitter (`_native_svg/`) converts, and an edit recompiles the
 pages it touched. This walks each page, hands every element to the emitter and packages the
 slides with python-pptx. Errors are collected per page instead of stopping, because the caller
 sends them back to the model to repair the pages named in the report.
@@ -23,18 +23,18 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.package import Part
 from pptx.util import Emu
 
-from ...._file_locks import write_atomically
-from ...._native_svg import pptx_effects
-from ...._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
-from ...._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties, utils
-from ...._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
-from ...._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_element_opacity
-from ..theme import apply_cjk_font_fix
 from . import native, presets
+from ._native_svg import pptx_effects
+from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
+from ._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties, utils
+from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
+from ._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_element_opacity
+from ._output import write_atomically
 from .dashes import preset_dashes
 from .icons import expand_icons
 from .lines import native_lines
 from .template import Example, canvas, layout, open_template, renumber, start_from
+from .theme import apply_cjk_font_fix
 
 SVG_NS = "http://www.w3.org/2000/svg"
 EMU_PER_PX = utils.EMU_PER_PX

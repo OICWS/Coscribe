@@ -11,12 +11,13 @@ import copy
 import json
 from typing import Any
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.xmlns import A_NS
+
 from ..._file_locks import locked_by_path
-from ..._ooxml_validate import assert_ooxml_valid
 from . import slide_builders as sb
 from . import toolkit_helpers as th
 from .toolkit_base import ToolkitBase
-from .xmlns import A_NS
 
 
 def table_cell(table: Any, row: int, col: int) -> Any:

@@ -10,9 +10,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.section_format import DEFAULT_FONT
+
 from ...._file_locks import file_lock, write_atomically
 from .design_check import COLOUR, DESIGN_SYSTEM, FONT
-from .section_format import DEFAULT_FONT
 from .view import NotBuiltFromPages, pages_folder
 
 _PALETTE_SIZE = 10

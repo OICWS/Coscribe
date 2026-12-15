@@ -12,6 +12,12 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from coscribe_pptx.checker import (
+    claims,
+    is_known,
+    known_numbers,
+    number_values,
+)
 from docx import Document
 from openpyxl import Workbook
 from PIL import Image
@@ -25,12 +31,6 @@ from coscribe.tools.office.pptx.engine import (
     compile_pages,
     page_files,
     source_text,
-)
-from coscribe.tools.office.pptx.engine.checker import (
-    claims,
-    is_known,
-    known_numbers,
-    number_values,
 )
 
 _SVG = (

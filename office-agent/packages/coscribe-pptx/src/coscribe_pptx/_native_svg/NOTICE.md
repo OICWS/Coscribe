@@ -15,8 +15,8 @@ tables, and the markers and checks around them; 12 modules, about 10.7k lines, a
 and the deck gets a PowerPoint chart or table instead of drawn shapes.
 
 This copy is ours to maintain: a fixed snapshot, updated only on purpose (re-copy, then diff).
-coscribe's own code that walks an SVG page and packages the slides lives in
-`tools/office/pptx/engine/`; nothing outside it imports from here.
+The standalone compiler in `coscribe_pptx` walks SVG pages and packages the slides.
+The app also imports the conversion helpers for viewing and editing.
 
 ## Changes from upstream
 

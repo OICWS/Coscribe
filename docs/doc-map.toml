@@ -158,18 +158,18 @@ covers = [
 [[doc]]
 path = "office-agent/src/coscribe/tools/office/pptx/engine/sections_guide/instructions.md"
 covers = [
-  "office-agent/src/coscribe/tools/office/pptx/engine/section_format.py",
-  "office-agent/src/coscribe/tools/office/pptx/engine/section_objects.py",
-  "office-agent/src/coscribe/tools/office/pptx/engine/section_layout.py",
-  "office-agent/src/coscribe/tools/office/pptx/engine/sections.py",
-  "office-agent/src/coscribe/tools/office/pptx/engine/compiler.py",
+  "office-agent/packages/coscribe-pptx/src/coscribe_pptx/section_format.py",
+  "office-agent/packages/coscribe-pptx/src/coscribe_pptx/section_objects.py",
+  "office-agent/packages/coscribe-pptx/src/coscribe_pptx/section_layout.py",
+  "office-agent/packages/coscribe-pptx/src/coscribe_pptx/sections.py",
+  "office-agent/packages/coscribe-pptx/src/coscribe_pptx/compiler.py",
   "office-agent/src/coscribe/tools/office/pptx/engine/design_system.py",
 ]
 
 # The built-in skills: how the model goes about a kind of work, with the tools named in them.
 [[doc]]
 path = "office-agent/src/coscribe/builtin_skills/pptx-pages/SKILL.md"
-covers = ["office-agent/src/coscribe/tools/office/pptx/engine/"]
+covers = ["office-agent/src/coscribe/tools/office/pptx/engine/", "office-agent/packages/coscribe-pptx/src/"]
 
 [[doc]]
 path = "office-agent/src/coscribe/builtin_skills/pptx/SKILL.md"
@@ -214,28 +214,28 @@ covers = ["office-agent/src/coscribe/tools/skills.py"]
 
 # Each copy of someone else's code: its notice says where it came from and at which version.
 [[doc]]
-path = "office-agent/src/coscribe/tools/_native_svg/NOTICE.md"
-covers = ["office-agent/src/coscribe/tools/_native_svg/"]
+path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_svg/NOTICE.md"
+covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_svg/"]
 
 [[doc]]
-path = "office-agent/src/coscribe/tools/_native_formula/NOTICE.md"
-covers = ["office-agent/src/coscribe/tools/_native_formula/"]
+path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_formula/NOTICE.md"
+covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_formula/"]
 
 [[doc]]
 path = "office-agent/src/coscribe/tools/_native_docx_tracks/NOTICE.md"
 covers = ["office-agent/src/coscribe/tools/_native_docx_tracks/"]
 
 [[doc]]
-path = "office-agent/src/coscribe/tools/_native_animation_presets/NOTICE.md"
-covers = ["office-agent/src/coscribe/tools/_native_animation_presets/"]
+path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_presets/NOTICE.md"
+covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_presets/"]
 
 [[doc]]
-path = "office-agent/src/coscribe/tools/_ooxml_schemas/NOTICE.md"
-covers = ["office-agent/src/coscribe/tools/_ooxml_schemas/"]
+path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_ooxml_schemas/NOTICE.md"
+covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/_ooxml_schemas/"]
 
 [[doc]]
-path = "office-agent/src/coscribe/tools/office/pptx/engine/ICONS_NOTICE.md"
-covers = ["office-agent/src/coscribe/tools/office/pptx/engine/icons.json"]
+path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/ICONS_NOTICE.md"
+covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/icons.json"]
 
 # The frontend's card names its folders and a few files, not every component.
 [[doc]]

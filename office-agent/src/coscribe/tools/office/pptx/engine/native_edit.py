@@ -13,6 +13,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
@@ -20,7 +21,6 @@ from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
 from ...._file_locks import file_lock, write_atomically
-from ...._ooxml_validate import assert_ooxml_valid
 from .view import pages_folder
 from .view_edit import MAX_ASSET_BYTES, SlideChanged
 

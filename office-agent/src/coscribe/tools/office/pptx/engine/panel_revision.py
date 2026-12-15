@@ -11,11 +11,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx.section_format import SectionError, TemplateEdit
+
 from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 from .build import DeckChangedError, _refuse_if_changed, page_files
 from .history import _STATES, COMMENTS, HISTORY, read_log, state_digest
-from .section_format import SectionError, TemplateEdit
 
 
 def deck_version(deck: Path, folder: Path, pages: list[Path], log: dict[str, Any]) -> str:

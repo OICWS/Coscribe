@@ -407,13 +407,12 @@ def test_add_pptx_animation_writes_the_registered_preset_for_every_animation(
     duration-scaling edge case across the whole catalog at once, the same
     role test_set_pptx_transition_writes_the_registered_effect_for_
     every_transition plays for the 56-entry transition registry."""
-    from pptx import Presentation
-
-    from coscribe.tools.office.pptx.animation import (
+    from coscribe_pptx.animation import (
         ANIMATION_ALIASES,
         ANIMATIONS,
         load_animation_presets,
     )
+    from pptx import Presentation
 
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
@@ -439,13 +438,13 @@ def test_add_pptx_animation_writes_the_registered_preset_for_every_animation(
 
 
 def test_the_animation_preset_catalog_is_found_next_to_the_package() -> None:
-    from coscribe.tools.office.pptx.animation import _ANIMATION_PRESETS_PATH
+    from coscribe_pptx.animation import _ANIMATION_PRESETS_PATH
 
     assert _ANIMATION_PRESETS_PATH.is_file()
 
 
 def test_list_pptx_animation_types_matches_the_real_registry(tmp_path: Path) -> None:
-    from coscribe.tools.office.pptx.animation import ANIMATION_ALIASES, load_animation_presets
+    from coscribe_pptx.animation import ANIMATION_ALIASES, load_animation_presets
 
     tools = _tools_by_name(tmp_path)
 
