@@ -698,7 +698,6 @@ def test_a_failed_workflow_step_can_be_retried_from_an_earlier_one_lg(
     assert waiting["steps"][1]["output"] == {"words": 2}
 
 
-@pytest.mark.usefixtures("investigation_iteration")
 def test_a_failed_workflow_run_is_looked_into_in_a_new_conversation_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
