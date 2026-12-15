@@ -157,8 +157,11 @@ def reach_routes(router: APIRouter, state: AppState) -> None:
             )
         except KeyError:
             return _missing(trigger_id)
-        except (ValueError, OSError, RuntimeError) as error:
-            return JSONResponse({"error": str(error)}, status_code=409)
+        except (ValueError, OSError, RuntimeError):
+            return JSONResponse(
+                {"error": "Could not save this permission. Recheck the workflow and report path."},
+                status_code=409,
+            )
         record_decision(
             AuditLog(settings.state_dir),
             thread_id=f"task:{trigger_id}",
