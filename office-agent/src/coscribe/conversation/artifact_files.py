@@ -3,10 +3,14 @@ recycle bin. A deck is more than its .pptx, so these go through the files that b
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from .. import tools
 from ..tools import copy_deck, deck_files, doc_side_folder
@@ -111,25 +115,44 @@ def free_copy_path(path: Path) -> Path:
     return candidate
 
 
-def copy_file(path: Path) -> Path:
+def _companions(path: Path) -> list[Path]:
+    if _is_deck(path):
+        return deck_files(path)[1:]
     folder = _side_folder(path)
-    while True:
-        target = free_copy_path(path)
-        try:
-            target.touch(exist_ok=False)
-        except FileExistsError:
-            continue
-        copied = _side_folder_of(target) if folder else None
-        if copied is not None:
-            try:
-                copied.mkdir()
-            except FileExistsError:
-                target.unlink()
-                continue
-            except OSError:
-                target.unlink()
-                raise
-        break
+    return [folder] if folder else []
+
+
+def _locks(folders: list[Path]) -> list[Path]:
+    return [p for f in folders for p in (f, f / "comments.json", f / "versions")]
+
+
+def copy_file(path: Path) -> Path:
+    reserve = tools.document_files.reserve_files
+    with reserve(path, path.parent):
+        folders = _companions(path)
+        folder = folders[0] if folders and not _is_deck(path) else None
+        while True:
+            target = free_copy_path(path)
+            copied = _side_folder_of(target) if folder else None
+            sides = [*folders, copied] if copied else folders
+            with reserve(target, *_locks(sides)):
+                try:
+                    target.touch(exist_ok=False)
+                except FileExistsError:
+                    continue
+                if copied is not None:
+                    try:
+                        copied.mkdir()
+                    except FileExistsError:
+                        target.unlink()
+                        continue
+                    except OSError:
+                        target.unlink()
+                        raise
+                return _copy_claimed(path, target, folder, copied)
+
+
+def _copy_claimed(path: Path, target: Path, folder: Path | None, copied: Path | None) -> Path:
     try:
         if _is_deck(path):
             copy_deck(path, target)
@@ -156,8 +179,51 @@ def trash_file(path: Path) -> None:
     # Loaded on first use: only a delete needs it.
     from send2trash import send2trash
 
-    files = deck_files(path) if _is_deck(path) else [path]
-    if folder := _side_folder(path):
-        files = [*files, folder]
-    for file in files:
-        send2trash(str(file))
+    reserve = tools.document_files.reserve_files
+    with reserve(path, path.parent):
+        folders = _companions(path)
+        with reserve(*_locks(folders)):
+            _trash_group([path, *folders], send2trash)
+
+
+def _retry_readonly(remove: Callable[..., Any], name: str, error: Any) -> None:
+    """Windows preserves read-only attributes on backup copies. Never chmod a link."""
+    cause = error[1]
+    path = Path(name)
+    if (
+        remove not in (os.unlink, os.remove, os.rmdir)
+        or not isinstance(cause, PermissionError)
+        or path.is_symlink()
+        or getattr(path, "is_junction", lambda: False)()
+    ):
+        raise cause
+    mode = path.stat().st_mode
+    if mode & stat.S_IWRITE:
+        raise cause
+    path.chmod(mode | stat.S_IWRITE)
+    remove(name)
+
+
+def _trash_group(files: list[Path], send: Callable[[str], None]) -> None:
+    # The OS recycles each item separately. Keep a private rollback copy until the
+    # last call succeeds, since the bin does not offer a portable restore API.
+    backup = Path(tempfile.mkdtemp(prefix=".coscribe-trash-", dir=files[0].parent))
+    saved: dict[Path, Path] = {}
+    try:
+        for i, original in enumerate(files):
+            copy = backup / str(i)
+            if original.is_dir():
+                shutil.copytree(original, copy, symlinks=True)
+            else:
+                shutil.copy2(original, copy, follow_symlinks=False)
+            saved[original] = copy
+        for original in files:
+            send(str(original))
+    except Exception:
+        # Keep recovery material if the filesystem also refuses the rollback.
+        for original, copy in saved.items():
+            if not original.exists() and not original.is_symlink():
+                copy.rename(original)
+        shutil.rmtree(backup, onerror=_retry_readonly)
+        raise
+    shutil.rmtree(backup, onerror=_retry_readonly)
