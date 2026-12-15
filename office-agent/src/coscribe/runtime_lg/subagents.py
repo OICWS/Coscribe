@@ -18,7 +18,7 @@ import logging
 import posixpath
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -147,6 +147,16 @@ class SubAgentHost:
     model_stall_seconds: float = MODEL_STALL_SECONDS
     # A record of how a run went, from what the run is (its kind, task and model).
     record_run: Callable[[dict[str, Any]], RunRecord] = no_record
+    # Shared by the Code and Agent tools and their parent, scoped to this session.
+    detached_writers: set[str] = field(default_factory=set)
+
+    def check_writer(self) -> None:
+        if self.detached_writers:
+            task_id = next(iter(self.detached_writers))
+            raise ValueError(
+                f"Task {task_id} is still working in the background. "
+                "Answer the follow-up now and wait for its report before starting another writer."
+            )
 
 
 async def wrap_up(chat_model: Any, instructions: str, messages: list[Any]) -> str:
@@ -274,6 +284,8 @@ async def wait_for_delegate(
     store: SubAgentTaskStore,
     task: SubAgentTask,
     runner: asyncio.Task[None],
+    *,
+    can_write: bool = True,
 ) -> dict[str, Any] | None:
     """A steer releases the parent. Stop still belongs to the session."""
     try:
@@ -285,6 +297,9 @@ async def wait_for_delegate(
             if runner.done() or runner.cancelling() or task.finished_at:
                 await asyncio.shield(runner)
                 return None
+            if can_write:
+                host.detached_writers.add(task.task_id)
+                runner.add_done_callback(lambda _: host.detached_writers.discard(task.task_id))
             task.background = True
             store.save(task)
             await host.changed(task)
@@ -411,6 +426,11 @@ def build_delegation_tools(
         role = subagent_role(kind, instructions)
         selected = requested or role.tools(tools_by_name.values())
         _check_write_tool(required_write_tool, kind, selected)
+        can_write = any(
+            get_tool_metadata(cast(Callable[..., Any], tool)).requires_approval for tool in selected
+        )
+        if can_write:
+            host.check_writer()
         model_string, chat_model = host.resolve_model(model.strip())
         system_prompt = role.instructions
         if host.max_turns is not None:
@@ -461,7 +481,7 @@ def build_delegation_tools(
         if run_in_background:
             await host.changed(task)
             return {"task_id": task.task_id, "status": task.status, "description": task.description}
-        detached = await wait_for_delegate(host, store, task, runner)
+        detached = await wait_for_delegate(host, store, task, runner, can_write=can_write)
         return detached or subagent_outcome(task)
 
     models_note = ", ".join(host.configured_models()) or "only this conversation's"

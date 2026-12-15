@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from asyncio import Future, get_running_loop, to_thread
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -45,7 +45,7 @@ from ..tools import (
     parse_run_thread_id,
 )
 from .approval_scope import command_rule, review_call, similar_call
-from .capability_guard import capability_refusal, plugin_refusal
+from .capability_guard import capability_refusal, plugin_refusal, writes_files
 from .events import EventSink
 from .folder_access import decide_folder_request
 from .package_install import decide_package_install
@@ -240,8 +240,9 @@ class ApprovalHost(Protocol):
 
 
 class ApprovalDecider:
-    def __init__(self, host: ApprovalHost) -> None:
+    def __init__(self, host: ApprovalHost, detached_writers: Set[str] = frozenset()) -> None:
         self._host = host
+        self._detached_writers = detached_writers
         # What the turn is waiting on, by request id: a tab opened meanwhile
         # is shown it again (see ConversationHistory.send_history).
         self.open_prompts: dict[str, dict[str, Any]] = {}
@@ -310,7 +311,25 @@ class ApprovalDecider:
             return await self._decide_question_request(args, websocket)
         if name not in self._host._gated_tool_risks:
             return await decide_ungated(self, audit_log, name, args, websocket)
+        # A detached delegate retains its own approvals. Its next file (especially
+        # through a command) is unknown, so the parent must not start a second writer.
+        if self._writer_busy(name, websocket):
+            task_id = next(iter(self._detached_writers))
+            message = (
+                f"Task {task_id} is still working in the background. Nothing was changed. "
+                "Answer the follow-up now and wait for its report before making changes."
+            )
+            self._audit(audit_log, name, args, "reject", "delegate_active", message)
+            return self._denied(name, message)
         return await self._decide_gated_request(name, args, websocket, audit_log)
+
+    def _writer_busy(self, name: str, websocket: Any) -> bool:
+        if not self._detached_writers or isinstance(websocket, SubAgentChannel):
+            return False
+        if self._host._gated_tool_risks[name] == "EXEC" or name == "DownloadImage":
+            return True
+        metadata = self._host.tool_catalog().get(name)
+        return metadata is not None and writes_files(metadata)
 
     def _denied(self, name: str, message: str) -> dict[str, Any]:
         if name in QUESTION_TOOL_NAMES or name in TASK_DRAFT_TOOL_NAMES:
