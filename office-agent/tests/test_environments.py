@@ -363,3 +363,24 @@ def test_explicit_login_grant_leaves_unrelated_folder_change_pending(tmp_path: P
     assert SessionEnvironments(tmp_path).get("b")["secrets"] == []
     assert envs.for_thread("a")["folders"] == [str(first)]
     assert envs.get(env)["folders"] == [str(second)]
+
+
+def test_explicit_browser_grant_survives_restart_without_applying_other_changes(tmp_path: Path):
+    from coscribe.runtime import NetworkGuard
+
+    envs = Environments(tmp_path)
+    limited = {"mode": "limited", "domains": ["example.com"]}
+    env = envs.create({"name": "Shared", "network": limited}, set())["id"]
+    for chat in ("a", "b"):
+        envs.assign(chat, env)
+    envs.update(
+        env, {"folders": [str(tmp_path)], "network": {"mode": "full"}}, set(), chats={"a", "b"}
+    )
+    envs.set_browser_level("a", "docs.example.com", "allow")
+    assert NetworkGuard(tmp_path, "a").browser_levels() == {"docs.example.com": "allow"}
+    assert NetworkGuard(tmp_path, "b").browser_levels() == {}
+    assert Environments(tmp_path).for_thread("a")["folders"] == []
+    with pytest.raises(EnvironmentRefused):
+        envs.set_browser_level("a", "unrelated.org", "allow")
+    envs.set_browser_level("a", "docs.example.com", "ask")
+    assert NetworkGuard(tmp_path, "a").browser_levels() == {}

@@ -421,12 +421,19 @@ class Environments:
         with _LOCK:
             data = self._read()
             env = data["environments"][data["threads"].get(thread_id, DEFAULT_ID)]
-            if not reaches(env["network"], site):
+            # A browser prompt explicitly changes one site, even when the chat
+            # has yet to adopt other settings. Never widen its reachable domains.
+            targets = [env]
+            if thread_id in data["applied"]:
+                targets.append(data["applied"][thread_id])
+            if any(not reaches(target["network"], site) for target in targets):
                 raise EnvironmentRefused(f"{site} is outside the sites {env['name']} may reach.")
-            levels = {**env["network"].get("browser", {}), site: level}
-            env["network"]["browser"] = {k: v for k, v in levels.items() if v != "ask"}
-            if not env["network"]["browser"]:
-                del env["network"]["browser"]
+            for target in targets:
+                network = target["network"]
+                levels = {**network.get("browser", {}), site: level}
+                network["browser"] = {k: v for k, v in levels.items() if v != "ask"}
+                if not network["browser"]:
+                    del network["browser"]
             self._write(data)
         return site
 
