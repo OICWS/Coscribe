@@ -980,3 +980,25 @@ def test_a_moved_or_copied_file_stays_read_at_its_new_place(tmp_path: Path) -> N
     tools["MoveFile"](source="unread.txt", destination="moved.txt", overwrite=True)
     with pytest.raises(ValueError, match="before changing it"):
         tools["Edit"](path="moved.txt", old_text="other", new_text="x")
+
+
+@pytest.mark.parametrize("path", ["sales.html", "sales.dashboard/data/q1.json"])
+def test_dashboard_writers_share_revisions_and_publish_whole_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    first, second = _tools_by_name(tmp_path), _tools_by_name(tmp_path)
+    first["Write"](path=path, content="old")
+    second["Read"](path=path)
+    first["Write"](path=path, content="current")
+    with pytest.raises(ValueError, match="changed since"):
+        second["Write"](path=path, content="stale")
+
+    def fail(*args: object) -> None:
+        raise OSError("publish failed")
+
+    from coscribe.tools import _file_locks
+
+    monkeypatch.setattr(_file_locks, "replace_with_retry", fail)
+    with pytest.raises(OSError, match="publish failed"):
+        first["Write"](path=path, content="interrupted")
+    assert (tmp_path / path).read_bytes() == b"current"

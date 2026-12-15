@@ -217,7 +217,7 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
   const play = useBoardPlay(canvas, stageSize, setView);
   const spaceHeld = useKeys(play.stop);
   const edit = useCanvasEditing({ threadId, path, canvas, setCanvas, view, setView, toCanvas, onProblem: setProblem });
-  const look = useCanvasLook(threadId, path, setCanvas, setProblem);
+  const look = useCanvasLook(threadId, path, setCanvas, setProblem, canvas?.revision);
   useBoardLinks(area, canvas, play.go);
   const version = `${refreshKey}.${look.served}`;
   const inspected = canvas?.boards.find((b) => b.id === selected) ?? null;

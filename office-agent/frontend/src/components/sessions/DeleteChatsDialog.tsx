@@ -7,15 +7,18 @@ import { ConfirmDialog } from "../ConfirmDialog";
 const TRASH_FILES_KEY = "coscribe.deleteChatFiles";
 
 /** The files the chats made or were given that are theirs alone; null while they are read. */
-function useOwnFiles(targets: ThreadSummary[]): OwnFile[] | null {
-  const [files, setFiles] = useState<OwnFile[] | null>(null);
+function useOwnFiles(targets: ThreadSummary[]) {
+  const [files, setFiles] = useState<{ items: OwnFile[]; revisions: Record<string, string> } | null>(null);
   const ids = targets.map((t) => t.thread_id).join("\n");
   useEffect(() => {
     let current = true;
     void Promise.all(
-      ids.split("\n").map((id) => getOwnFiles(id).then((r) => r.files, () => [] as OwnFile[])),
+      ids.split("\n").map((id) => getOwnFiles(id).then((r) => ({ id, ...r }), () => ({ id, files: [], revision: "" }))),
     ).then((lists) => {
-      if (current) setFiles(lists.flat());
+      if (current) setFiles({
+        items: lists.flatMap((list) => list.files),
+        revisions: Object.fromEntries(lists.map((list) => [list.id, list.revision])),
+      });
     });
     return () => {
       current = false;
@@ -31,10 +34,11 @@ export function DeleteChatsDialog({
 }: {
   targets: ThreadSummary[];
   onCancel: () => void;
-  onConfirm: (trashFiles: boolean) => void;
+  onConfirm: (revisions: Record<string, string>) => void;
 }) {
   const many = targets.length > 1;
-  const files = useOwnFiles(targets);
+  const listing = useOwnFiles(targets);
+  const files = listing?.items ?? null;
   const [trashFiles, setTrashFiles] = useState(() => localStorage.getItem(TRASH_FILES_KEY) === "1");
   const choose = (on: boolean) => {
     setTrashFiles(on);
@@ -86,7 +90,7 @@ export function DeleteChatsDialog({
         </>
       }
       onCancel={onCancel}
-      onConfirm={() => onConfirm(trashFiles && count > 0)}
+      onConfirm={() => onConfirm(trashFiles && count > 0 && listing ? listing.revisions : {})}
     />
   );
 }

@@ -285,13 +285,18 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
 
     async def own_files(thread_id: str) -> JSONResponse:
         """What deleting the conversation with `files=trash` would move to the Recycle Bin."""
-        return JSONResponse({"files": await chat_files.of(thread_id)})
+        listed = await chat_files.of(thread_id)
+        try:
+            revision = await asyncio.to_thread(chat_files.revision, listed)
+        except OSError:
+            return JSONResponse({"error": "The file list changed. Refresh it."}, status_code=409)
+        return JSONResponse({"files": listed, "revision": revision})
 
     router.add_api_route("/api/threads/{thread_id}/own-files", own_files, methods=["GET"])
 
     @router.delete("/api/threads/{thread_id}")
     async def delete_thread(
-        thread_id: str, files: Literal["keep", "trash"] = "keep"
+        thread_id: str, files: Literal["keep", "trash"] = "keep", revision: str = ""
     ) -> JSONResponse:
         # A poll already preparing the session must see the cancellation before starting a turn.
         WakeStore(settings.state_dir).cancel_for_thread(thread_id)
@@ -301,7 +306,12 @@ def _delete_and_rename_routes(router: APIRouter, state: AppState) -> None:
         await adoption.adopt([thread_id])  # what it made stays, unless it goes below
         # Read again here rather than taken from the page: what the dialog listed may have
         # changed since, and a path from the page is never trusted with a delete.
-        trashed = await chat_files.trash(thread_id) if files == "trash" else []
+        try:
+            trashed = await chat_files.trash(thread_id, revision) if files == "trash" else []
+        except OSError:
+            return JSONResponse(
+                {"error": "The files changed. Review the list again."}, status_code=409
+            )
         existed = await _delete_thread_data(thread_id)
         if not existed:
             return JSONResponse({"error": f"No thread {thread_id!r}"}, status_code=404)

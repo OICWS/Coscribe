@@ -32,11 +32,11 @@ export function useCanvasEditing({ threadId, path, canvas, setCanvas, view, setV
 
   const save = useCallback(
     (boards: Parameters<typeof placeOnCanvas>[2], notes?: CanvasNote[]) => {
-      placeOnCanvas(threadId, path, boards, notes)
+      placeOnCanvas(threadId, path, boards, notes, undefined, canvas?.revision)
         .then(setCanvas)
         .catch((e: unknown) => onProblem(e instanceof Error ? e.message : String(e)));
     },
-    [threadId, path, setCanvas, onProblem],
+    [threadId, path, setCanvas, onProblem, canvas?.revision],
   );
 
   const start = (e: ReactPointerEvent, kind: Drag["kind"], id?: string) => {

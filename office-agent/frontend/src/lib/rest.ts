@@ -603,9 +603,9 @@ export const saveTaskNotes = (triggerId: string, notes: string) =>
 // -- Threads --------------------------------------------------------------
 
 export const getThreads = () => getJson<ThreadsResponse>("/api/threads", AbortSignal.timeout(5000));
-/** `trashFiles`: also move the files listed by `getOwnFiles` to the Recycle Bin. */
-export const deleteThread = (id: string, trashFiles = false) =>
-  del<ThreadDeleteResult>(`/api/threads/${encodeURIComponent(id)}${trashFiles ? "?files=trash" : ""}`);
+/** `revision`: also move the files listed by `getOwnFiles` to the Recycle Bin. */
+export const deleteThread = (id: string, revision?: string) =>
+  del<ThreadDeleteResult>(`/api/threads/${encodeURIComponent(id)}${revision ? `?files=trash&revision=${encodeURIComponent(revision)}` : ""}`);
 /** A file a conversation created or was given that no other conversation touched. */
 export interface OwnFile {
   path: string;
@@ -614,7 +614,7 @@ export interface OwnFile {
   origin: "created" | "uploaded";
 }
 export const getOwnFiles = (id: string) =>
-  getJson<{ files: OwnFile[] }>(`/api/threads/${encodeURIComponent(id)}/own-files`);
+  getJson<{ files: OwnFile[]; revision: string }>(`/api/threads/${encodeURIComponent(id)}/own-files`);
 export const renameThread = (id: string, title: string) =>
   postJson<ThreadRenameResult>(`/api/threads/${encodeURIComponent(id)}/rename`, { title });
 

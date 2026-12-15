@@ -191,8 +191,17 @@ def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_re
         os.utime(later, ns=(later.stat().st_atime_ns, later.stat().st_mtime_ns + 10**9))
         _run_turn(client, "t_mine", "Thanks")
 
-        listed = client.get("/api/threads/t_mine/own-files").json()["files"]
-        response = client.delete("/api/threads/t_mine", params={"files": "trash"})
+        url = "/api/threads/t_mine"
+        stale = client.get(url + "/own-files").json()
+        brief = upload("extra.txt")
+        assert (
+            client.delete(url, params={"files": "trash", "revision": stale["revision"]}).status_code
+            == 409
+        )
+        assert not trashed
+        fresh = client.get(url + "/own-files").json()
+        listed = fresh["files"]
+        response = client.delete(url, params={"files": "trash", "revision": fresh["revision"]})
         kept = client.delete("/api/threads/t_other")
         artifacts = client.get("/api/artifacts").json()
 
@@ -200,6 +209,7 @@ def test_deleting_a_chat_can_move_the_files_it_alone_made_or_was_given_to_the_re
         "deck.pptx": "created",
         "notes.md": "created",
         "brief.txt": "uploaded",
+        "extra.txt": "uploaded",
     }
     assert response.status_code == 200
     assert sorted(response.json()["trashed"]) == sorted(f["absolute_path"] for f in listed)
@@ -219,9 +229,7 @@ def test_a_write_or_script_records_only_what_it_created(tmp_path: Path) -> None:
     from coscribe.runtime_lg.edit_guard import EditGuardMiddleware
 
     record = MadeFiles(tmp_path / "state", "t1")
-    middleware = EditGuardMiddleware(
-        lambda p: tmp_path / p, {"Write"}, {"RunPython"}, record.wrote
-    )
+    middleware = EditGuardMiddleware(lambda p: tmp_path / p, {"Write"}, {"RunPython"}, record.wrote)
     (tmp_path / "theirs.md").write_text("old", encoding="utf-8")
     (tmp_path / "rewritten.xlsx").write_text("old", encoding="utf-8")
 
@@ -336,7 +344,9 @@ async def test_a_file_changed_while_the_delete_runs_is_kept(
     for path in (first, second):
         path.write_text("x", encoding="utf-8")
         record.wrote(path, True)
-    files = ChatFiles(tmp_path / "state", None, None, {}, {})  # type: ignore[arg-type]
+    from coscribe.tools import WorkspaceScope
+
+    files = ChatFiles(tmp_path / "state", None, lambda _: WorkspaceScope(tmp_path), {}, {})  # type: ignore[arg-type]
     listed = [{"absolute_path": str(first)}, {"absolute_path": str(second)}]
 
     async def of(_: str) -> list[dict[str, str]]:
@@ -351,5 +361,14 @@ async def test_a_file_changed_while_the_delete_runs_is_kept(
     monkeypatch.setattr(chat_files_module, "_trash_one", trash)
     files._registry = type("R", (), {"entries": staticmethod(list)})()  # type: ignore[assignment]
 
-    assert await files.trash("t1") == [str(first)]
+    revision = files.revision(listed)
+    with monkeypatch.context() as patch:
+
+        def fail(_: str) -> None:
+            raise OSError("recycle bin unavailable")
+
+        patch.setattr(chat_files_module, "_trash_one", fail)
+        assert await files.trash("t1", revision) == []
+        assert first.read_bytes() == second.read_bytes() == b"x"
+    assert await files.trash("t1", revision) == [str(first)]
     assert trashed == [str(first)]

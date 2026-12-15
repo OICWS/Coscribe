@@ -30,6 +30,7 @@ export interface CanvasVariable {
 }
 
 export interface Canvas {
+  revision?: string;
   boards: CanvasBoard[];
   variables: CanvasVariable[];
   notes: CanvasNote[];
@@ -67,12 +68,13 @@ export async function placeOnCanvas(
   boards: Record<string, Partial<Pick<CanvasBoard, "x" | "y" | "width" | "height">>>,
   notes?: CanvasNote[],
   variables?: Record<string, string>,
+  revision?: string,
 ): Promise<Canvas> {
   return answer(
     await fetch(canvasUrl(threadId, path), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ boards, notes, variables }),
+      body: JSON.stringify({ boards, notes, variables, revision }),
     }),
   );
 }

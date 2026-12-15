@@ -134,3 +134,40 @@ def test_without_office_or_wps_the_libreoffice_this_computer_has_converts(
 
     assert result["converted_by"] == "LibreOffice" and asked == [(tmp_path / "state", "pdf")]
     assert (tmp_path / "a.pdf").read_bytes() == b"%PDF from LibreOffice"
+
+
+def test_conversion_rechecks_source_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "a.xls"
+    source.write_bytes(b"old")
+
+    def convert(source: Path, target: Path, to_format: str, timeout: float) -> str:
+        target.write_bytes(b"stale")
+        source.write_bytes(b"new")
+        return "Excel"
+
+    monkeypatch.setattr(_office_com, "convert", convert)
+    with pytest.raises(ValueError, match="revision conflict"):
+        _convert(tmp_path)(path="a.xls", to_format="xlsx")
+    assert source.read_bytes() == b"new"
+    assert not (tmp_path / "a.xlsx").exists()
+
+
+def test_conversion_publish_failure_leaves_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    source = tmp_path / "a.xls"
+    source.write_bytes(b"old")
+    _fake_office(monkeypatch)
+
+    def fail(*args: object) -> None:
+        raise OSError("publish failed")
+
+    monkeypatch.setattr(Path, "rename" if os.name == "nt" else "hardlink_to", fail)
+    with pytest.raises(OSError, match="publish failed"):
+        _convert(tmp_path)(path="a.xls", to_format="xlsx")
+    assert source.read_bytes() == b"old"
+    assert not (tmp_path / "a.xlsx").exists()
