@@ -14,6 +14,7 @@ from typing import Any
 from coscribe_pptx.section_format import SectionError, TemplateEdit
 
 from ...._file_locks import file_lock, replace_with_retry
+from ...._panel_commit import panel_group
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 from .build import DeckChangedError, _refuse_if_changed, page_files
 from .history import _STATES, COMMENTS, HISTORY, read_log, state_digest
@@ -102,37 +103,11 @@ def revision(deck: Path, folder: Path, version: str | None = None) -> Iterator[t
 def _publish(
     deck: Path, candidate: Path, work: Path, paths: list[Path], originals: dict[Path, bytes]
 ) -> None:
-    # The PPTX is the commit point. A locked PowerPoint file must leave even undo and
-    # comments at their old revision. Backups survive a failure of rollback itself.
-    backup = Path(tempfile.mkdtemp(dir=work.parent.parent, prefix=".slide-backup-"))
     folder = work.parent.parent
-    changed: list[tuple[Path, Path | None]] = []
-    try:
-        for path in paths:
-            relative = path.relative_to(folder)
-            new = work / relative
-            old = None
-            if path in originals:
-                if new.is_file() and new.read_bytes() == originals[path]:
-                    continue
-                old = backup / relative
-                old.parent.mkdir(exist_ok=True)
-                old.write_bytes(originals[path])
-            if new.exists():
-                path.parent.mkdir(exist_ok=True)
-                replace_with_retry(new, path)
-            elif old is not None:
-                path.unlink()
-            else:
-                continue
-            changed.append((path, old))
-        replace_with_retry(candidate, deck)
-    except BaseException:
-        for path, old in reversed(changed):
-            if old is not None:
-                replace_with_retry(old, path)
-            else:
-                replace_with_retry(path, work / path.relative_to(folder))
-        shutil.rmtree(backup, ignore_errors=True)
-        raise
-    shutil.rmtree(backup, ignore_errors=True)
+    token = work.parent.name.removeprefix(".slide-edit-")
+    backup = folder / f".slide-backup-{token}"
+    backup.mkdir()
+    group = panel_group(deck, folder, backup)
+    group.publish(
+        candidate, work, paths, originals, replace_with_retry, inputs=(folder / "assets",)
+    )

@@ -12,11 +12,11 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import pdf
+from . import decks, pdf
 from .workspace import scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
-_ENGINES = (pdf,)
+_ENGINES = (pdf, decks)
 SUPPORTED = frozenset().union(*(engine.EXTENSIONS for engine in _ENGINES))
 
 
@@ -30,7 +30,7 @@ class DirectoryEntries(BaseModel):
     next_offset: int | None
 
 
-def create_server(root: Path) -> FastMCP:
+def create_server(root: Path, *, writable: bool = False) -> FastMCP:
     root = root.expanduser().resolve(strict=True)
     if not root.is_dir():
         raise ValueError("The shared folder must be a directory.")
@@ -38,6 +38,8 @@ def create_server(root: Path) -> FastMCP:
     _register_list_files(server, root)
     for engine in _ENGINES:
         engine.register(server, root)
+    if writable:
+        decks.register_build(server, root)
     return server
 
 
@@ -82,7 +84,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765, help="Loopback HTTP port")
     args = parser.parse_args()
     try:
-        server = create_server(args.root)
+        server = create_server(args.root, writable=args.transport == "stdio")
     except (OSError, RuntimeError, ValueError):
         parser.error("--root must be an existing directory")
     if args.transport == "stdio":

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -161,10 +162,14 @@ def test_an_artboard_is_served_with_its_links_to_other_artboards_handed_to_the_p
     page = tmp_path / "poster.design" / "a.html"
     loose = tmp_path / "loose.html"
 
-    served = served_page(page, b"<html><head></head><a href='b.html'>b</a></html>")
+    raw = b"<html><head></head><a href='b.html'>b</a></html>"
+    served = served_page(page, raw)
+    inspector = BOARD_INSPECTOR.replace(
+        b"__BOARD_REVISION__", hashlib.sha256(raw).hexdigest().encode()
+    )
 
     assert served.index(BOARD_LINKS) < served.index(b"</head>")
-    assert served.index(BOARD_INSPECTOR) < served.index(b"</head>")
+    assert served.index(inspector) < served.index(b"</head>")
     assert BOARD_LINKS not in served_page(loose, b"<a href='b.html'>b</a>")
     assert b"</script" not in BOARD_INSPECTOR[len(b"<script>") : -len(b"</script>")].lower()
 

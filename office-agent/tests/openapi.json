@@ -302,6 +302,10 @@
             ],
             "title": "Notes"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
           "variables": {
             "additionalProperties": {
               "type": "string"
@@ -311,6 +315,9 @@
             "type": "object"
           }
         },
+        "required": [
+          "revision"
+        ],
         "title": "CanvasPlacement",
         "type": "object"
       },
@@ -724,6 +731,10 @@
             "title": "Page",
             "type": "string"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
           "style": {
             "additionalProperties": {
               "type": "string"
@@ -760,6 +771,7 @@
           }
         },
         "required": [
+          "revision",
           "page",
           "element",
           "tag"
@@ -772,9 +784,14 @@
           "page": {
             "title": "Page",
             "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
           }
         },
         "required": [
+          "revision",
           "page"
         ],
         "title": "ElementUndo",
@@ -7458,6 +7475,16 @@
                 "trash"
               ],
               "title": "Files",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Revision",
               "type": "string"
             }
           }

@@ -404,11 +404,13 @@ def build_delegation_tools(
         and wait for its report, or run it in the background and go on
         (run_in_background) -- only that report comes back, so its
         steps don't crowd this conversation. The user watches it, and
-        answers its approvals, in the Sub Agents panel.
+        answers its approvals, in the Sub Agents panel. Keep short Office checks
+        in the parent with its scoped tools, including reading a CSV, checking
+        a few values and confirming that a file exists.
 
         Args:
-            description: a few plain words for the panel, e.g. "Check the
-                Q3 figures in sales.xlsx".
+            description: a few plain words for the panel, e.g. "Reconcile
+                the quarterly reports across regions".
             prompt: the complete task -- the sub-agent sees nothing of this
                 conversation, so include every path, fact and constraint.
             instructions: its role, if it needs one beyond doing the task.

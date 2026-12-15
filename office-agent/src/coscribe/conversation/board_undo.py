@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 
+from .. import tools
 from .board_edits import BoardEditError, note_board_undo
 from .design_canvas import canvas_of_page
 
@@ -86,13 +87,23 @@ def keep_for_undo(written: Path, before: str, said: str, state_dir: Path) -> Non
     _write(record, [*undo, {"file": written.name, "source": before, "said": said}], [], now)
 
 
-def steps_left(page: Path, state_dir: Path) -> dict[str, int]:
+def steps_left(
+    page: Path, state_dir: Path, *, include_revision: bool = False
+) -> dict[str, int | str]:
     """How many steps can be undone and redone on the page's canvas as it is now: none once
     something other than the panel has written one of the files it wrote."""
     undo, redo, now = _read(_record(page, state_dir))
     if not _untouched(page.parent, now):
-        return {"undo": 0, "redo": 0}
-    return {"undo": len(undo), "redo": len(redo)}
+        undo, redo = [], []
+    result: dict[str, int | str] = {"undo": len(undo), "redo": len(redo)}
+    if include_revision:
+        result["revision"] = history_revision(page, state_dir)
+    return result
+
+
+def history_revision(page: Path, state_dir: Path) -> str:
+    record = _record(page, state_dir)
+    return hashlib.sha256(record.read_bytes() if record.exists() else b"").hexdigest()
 
 
 def _step(page: Path, state_dir: Path, *, redo: bool) -> dict[str, int]:
@@ -106,8 +117,13 @@ def _step(page: Path, state_dir: Path, *, redo: bool) -> dict[str, int]:
         raise PageWrittenSince("A page was written since the panel's last step")
     step = taking.pop()
     target = page.parent / step.get("file", page.name)
-    current = target.read_text(encoding="utf-8")
-    target.write_text(step["source"], encoding="utf-8")
+    if target.is_symlink() or target.parent != page.parent:
+        raise PageWrittenSince("The page location changed")
+    with tools.document_files.reserve_files(target):
+        current = target.read_text(encoding="utf-8")
+        if _digest(current) != now.get(target.name):
+            raise PageWrittenSince("The page has changed")
+        tools.document_files.publish_text(target, step["source"])
     giving.append({"file": target.name, "source": current, "said": step["said"]})
     now[target.name] = _digest(step["source"])
     _write(record, undo_steps, redo_steps, now)

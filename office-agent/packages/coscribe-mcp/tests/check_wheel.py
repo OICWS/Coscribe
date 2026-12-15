@@ -36,7 +36,7 @@ async def check() -> None:
         ):
             await session.initialize()
             tools = {tool.name for tool in (await session.list_tools()).tools}
-            assert tools == {"list_files", "read_pdf"}, tools
+            assert tools == {"list_files", "read_pdf", "build_deck", "check_deck"}, tools
             listed = await session.call_tool("list_files", {})
             assert not listed.isError and listed.structuredContent == {
                 "entries": [{"name": "review notes.pdf", "directory": False}],
@@ -50,7 +50,21 @@ async def check() -> None:
                     {"page": 2, "text": "Page two", "truncated": False, "cjk_radicals": False}
                 ],
             }, page
-    print("Standalone wheel discovered the sample PDF and read page 2 over stdio.")
+            pages = Path(directory) / "slides"
+            pages.mkdir()
+            (pages / "01.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+                '<text x="100" y="120" font-size="32">Quarterly results</text></svg>',
+                encoding="utf-8",
+            )
+            built = await session.call_tool("build_deck", {"pages": "slides", "output": "q1.pptx"})
+            assert not built.isError, built
+            checked = await session.call_tool("check_deck", {"path": "q1.pptx"})
+            for result in (built, checked):
+                assert not result.isError and result.structuredContent["ok"], result
+                assert result.structuredContent["slides"] == 1
+                assert result.structuredContent["path"] == "q1.pptx"
+    print("Read PDF page 2, built and checked a one-slide presentation over stdio.")
 
 
 if __name__ == "__main__":

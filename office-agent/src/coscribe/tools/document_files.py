@@ -12,7 +12,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from ._doc_marker import is_doc
-from ._document_commit import reserve_files
+from ._document_commit import reserve_files as reserve_files
+from ._file_locks import write_atomically
 from ._move_doc import rewrite_doc
 from ._presentation_record import MANIFEST, _free_name, pages_folder, read_manifest, write_manifest
 from ._workspace import WorkspaceScope
@@ -226,3 +227,9 @@ def _move(
         _publish(staged, retire, confirm)
         if known is not None and revision and (digest := revision["."]) is not None:
             known[source] = digest
+
+
+def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
+    """Replace a reserved document as a whole, including on a failed staged write."""
+    with reserve_files(path):
+        write_atomically(path, lambda stage: stage.write_text(text, encoding=encoding))

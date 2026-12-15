@@ -22,6 +22,7 @@ from ..config import Settings
 from ..coordinator import CORE_TOOL_NAMES
 from ..runtime import get_tool_metadata, tool_metadata
 from ..runtime_lg import (
+    CheckpointConversations,
     WorkflowAgentRunner,
     keeps_tool_list_fixed,
     serialize_history_for_ws_lg,
@@ -446,7 +447,7 @@ class WorkflowDrafting:
         state = await self._host.lg_agent.aget_state(self._host.config)
         if state.next:
             raise DraftFailed("Resolve the pending approval first.")
-        history = serialize_history_for_ws_lg((state.values or {}).get("messages", []))
+        history = CheckpointConversations.from_snapshot(state).entries
         return await draft_workflow(
             self._host.model,
             history,

@@ -18,7 +18,8 @@ import os
 import re
 from pathlib import Path
 
-from .design_canvas import PART_SUFFIX, canvas_of_page
+from .. import tools
+from .design_canvas import PART_SUFFIX, canvas_of_page, with_parts
 
 # A property name as CSS writes one, custom properties (`--brand`) included: nothing that could
 # end the declaration or the attribute.
@@ -206,6 +207,7 @@ def edit_board_element(
     style: dict[str, str] | None = None,
     text: str | None = None,
     text_before: str | None = None,
+    revision: str | None = None,
 ) -> str:
     """Write one element's change into the page (or the part it is in, `board_edit_file`) and say
     what changed, in a line for coscribe. An empty style value removes that property from the
@@ -218,6 +220,11 @@ def edit_board_element(
             raise BoardEditError(f"{name!r} is not a CSS property name")
         if value and not _VALUE.fullmatch(value.strip()):
             raise BoardEditError(f"{value!r} is not a value the panel writes")
+    if (
+        revision is not None
+        and hashlib.sha256(with_parts(page, page.read_bytes())).hexdigest() != revision
+    ):
+        raise BoardElementChanged("The page changed since the element was picked")
     file, indexes = board_edit_file(page, path)
     try:
         source = file.read_text(encoding="utf-8")
@@ -251,7 +258,7 @@ def edit_board_element(
             source[: element.start_end] + html.escape(text, quote=False) + source[element.end :]
         )
         said.append(f"text to {text[:60]!r}")
-    file.write_text(source, encoding="utf-8")
+    tools.document_files.publish_text(file, source)
     return f"<{tag}> {_collapsed(inner)[:40]!r}: {'; '.join(said)}"
 
 

@@ -111,3 +111,28 @@ def test_an_answer_not_in_the_api_shape_is_refused_in_plain_words(tmp_path: Path
     files[f"{_API}/commits/HEAD"] = b"<html>not json</html>"
     with pytest.raises(SkillCatalogError, match="Couldn't read acme/plugins as a plugin source"):
         PluginSources(tmp_path, fetch=files.__getitem__).add("acme/plugins")
+
+
+@pytest.mark.parametrize(
+    "market", [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"]
+)
+def test_install_pptx_pages_from_repository(tmp_path: Path, market: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    repo = {market: (root / market).read_bytes()}
+    for path in (root / "plugins/pptx-pages").rglob("*"):
+        if path.is_file():
+            repo[path.relative_to(root).as_posix()] = path.read_bytes()
+    files = fake_github()
+    files.pop(f"{_RAW}/.claude-plugin/marketplace.json")
+    files.update({f"{_RAW}/{name}": data for name, data in repo.items()})
+    tree = [
+        {"path": name, "type": "blob", "sha": _blob(data), "size": len(data)}
+        for name, data in repo.items()
+    ]
+    files[f"{_API}/git/trees/c0ffee?recursive=1"] = json.dumps({"tree": tree}).encode()
+    sources = PluginSources(tmp_path, fetch=files.__getitem__)
+    sources.add("acme/plugins")
+    target = tmp_path / "skills"
+    assert sources.install(target, "gh:acme:plugins:pptx-pages") == ["pptx-pages"]
+    guide = next(target.rglob("SKILL.md")).read_text(encoding="utf-8")
+    assert "build_deck" in guide and "check_deck" in guide

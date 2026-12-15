@@ -1,5 +1,5 @@
-import { useCallback, useRef, type Dispatch, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
-import { placeOnCanvas, type Canvas, type CanvasNote, type View } from "../../lib/designCanvas";
+import { useRef, type Dispatch, type PointerEvent as ReactPointerEvent, type SetStateAction } from "react";
+import { type SaveCanvas, type Canvas, type CanvasNote, type View } from "../../lib/designCanvas";
 
 export type Tool = "select" | "hand" | "note";
 
@@ -15,29 +15,18 @@ interface Drag {
 }
 
 interface Editing {
-  threadId: string;
-  path: string;
+  save: SaveCanvas;
   canvas: Canvas | null;
   setCanvas: (canvas: Canvas) => void;
   view: View;
   setView: Dispatch<SetStateAction<View>>;
   toCanvas: (clientX: number, clientY: number) => { x: number; y: number };
-  onProblem: (problem: string) => void;
 }
 
 /** What the pointer does on the canvas: pan it, move a board or a note, leave a note; every move
  * that ends is saved to the canvas file. */
-export function useCanvasEditing({ threadId, path, canvas, setCanvas, view, setView, toCanvas, onProblem }: Editing) {
+export function useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, save }: Editing) {
   const drag = useRef<Drag | null>(null);
-
-  const save = useCallback(
-    (boards: Parameters<typeof placeOnCanvas>[2], notes?: CanvasNote[]) => {
-      placeOnCanvas(threadId, path, boards, notes)
-        .then(setCanvas)
-        .catch((e: unknown) => onProblem(e instanceof Error ? e.message : String(e)));
-    },
-    [threadId, path, setCanvas, onProblem],
-  );
 
   const start = (e: ReactPointerEvent, kind: Drag["kind"], id?: string) => {
     if (!canvas) return;
