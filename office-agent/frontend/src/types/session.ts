@@ -194,6 +194,8 @@ export interface ApprovalSummary {
   asked: number;
   asked_because: { reason: string; count: number }[];
   approved_without_asking: number;
+  /** Old activity responses have totals only. Never include arguments or notes here. */
+  trail?: { tool: string; reason: string; outcome: "approve" | "reject" | "unattended" }[];
 }
 
 export interface FolderBrief {
