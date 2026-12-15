@@ -163,6 +163,18 @@ describe("background tasks on the card", () => {
     return cards[cards.length - 1];
   };
 
+  it("shows a later turn's background start even without another task call", () => {
+    const starter = tool("RunScriptInBackground", {}, { task_id: "script-1" });
+    const items: LogItem[] = [
+      create("1", "Crunch"), update("1", "Crunch", "in_progress"),
+      { id: id(), kind: "user", text: "Go", turnIndex: 1 }, starter,
+    ];
+    const turns = groupTurns(items).map((turn) => foldTaskCard(groupToolRuns(turn.items), turn.taskPlaces));
+    expect(cardsOf(turns[0]).map((entry) => entry.bound)).toEqual([{}]);
+    expect(cardsOf(turns[1]).map((entry) => entry.bound)).toEqual([{ "1": ["script-1"] }]);
+    expect(turns[1].filter((entry) => entry.kind === "tool_run").flatMap((run) => run.items)).toEqual([starter]);
+  });
+
   it("keeps later background links out of earlier snapshots", () => {
     const items = [
       create("1", "Research"), update("1", "Research", "in_progress"),
