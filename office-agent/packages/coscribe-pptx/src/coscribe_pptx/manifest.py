@@ -1,0 +1,116 @@
+"""The portable build manifest and its page, slide and package fingerprints."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from pptx import Presentation
+
+from .compiler import PageReport
+
+MANIFEST = "build.json"
+
+
+def read_manifest(path: Path) -> dict[str, Any]:
+    """The last build's record, with its deck as an absolute path; one that is missing or not
+    in the shape this module writes counts as no build, so the deck at its path is treated as
+    not built from these pages."""
+    try:
+        data: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("deck"), str):
+        return {}
+    entries = data.get("pages")
+    keys = {"page", "source", "slide"}
+    if not isinstance(entries, list) or not all(
+        isinstance(e, dict) and keys <= e.keys() for e in entries
+    ):
+        return {}
+    return {**data, "deck": str((path.parent / data["deck"]).resolve())}
+
+
+def write_manifest(
+    folder: Path, record: dict[str, Any], *, destination: Path | None = None
+) -> None:
+    try:
+        deck = os.path.relpath(record["deck"], (destination or folder).resolve())
+    except ValueError:  # another drive on Windows
+        deck = record["deck"]
+    (folder / MANIFEST).write_text(
+        json.dumps({**record, "deck": deck}, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def package_digest(deck: Path) -> str:
+    """Hash every package member, independent of ZIP order, timestamps and compression."""
+    digest = hashlib.sha256()
+    with zipfile.ZipFile(deck) as archive:
+        for member in sorted(archive.infolist(), key=lambda entry: entry.filename):
+            if member.is_dir():
+                continue
+            digest.update(member.filename.encode("utf-8") + b"\0")
+            with archive.open(member) as stream:
+                content = hashlib.sha256()
+                while block := stream.read(256 * 1024):
+                    content.update(block)
+                digest.update(content.digest())
+    return digest.hexdigest()
+
+
+def slide_hashes(deck: Path) -> list[str]:
+    """One hash per slide over its XML and everything it points to, so a changed picture
+    counts as a changed slide too."""
+    hashes = []
+    for slide in Presentation(str(deck)).slides:
+        digest = hashlib.sha256(slide.part.blob)
+        for rel in sorted(slide.part.rels.values(), key=lambda r: r.rId):
+            digest.update(f"{rel.rId} {rel.reltype} {rel.target_ref}".encode())
+            if not rel.is_external:
+                digest.update(rel.target_part.blob)
+        hashes.append(digest.hexdigest())
+    return hashes
+
+
+def picture_inputs(pages: list[PageReport]) -> dict[str, str]:
+    # The reference belongs to the source, so renumbering a page or moving the whole
+    # folder keeps it. Only fingerprints go into the manifest and undo log.
+    inputs: dict[str, str] = {}
+    for page in pages:
+        for href, digest in page.image_inputs:
+            key = hashlib.sha256(href.encode("utf-8")).hexdigest()
+            if inputs.setdefault(key, digest) != digest:
+                # A non-panel authoring build can report errors and still write a preview.
+                # Neither observed version is evidence for a subsequent card edit.
+                inputs[key] = ""
+                page.errors.append("A picture changed during the build. Check it and build again.")
+                page.unsafe_to_publish = True
+    return inputs
+
+
+def archive_digest(deck: Path, package: str) -> str:
+    # Bind the fast check to the recorded content digest. An intact ZIP must
+    # not make a damaged package record look valid.
+    with deck.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256")
+    digest.update(package.encode("ascii"))
+    return digest.hexdigest()
+
+
+def output_digest(out: Path) -> str | None:
+    """Even a confirmed replacement is for the bytes at the start of this build."""
+    try:
+        return archive_digest(out, "")
+    except FileNotFoundError:
+        return None
+
+
+def source_hash(text: str) -> str:
+    """Of the text as the build reads it: Python's newline translation makes a page saved with
+    CRLF (Windows) the same text as one saved with LF, so the raw bytes must not be hashed."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

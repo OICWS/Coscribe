@@ -10,19 +10,34 @@ unless the caller says to replace it.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from coscribe_pptx.checker import check_deck
-from coscribe_pptx.compiler import PageReport, compile_pages
+from coscribe_pptx.build import (
+    BuildReport,
+    build_manifest,
+    compile_sources,
+    page_files,
+)
+from coscribe_pptx.build import (
+    sources as page_sources,
+)
+from coscribe_pptx.compiler import compile_pages
+from coscribe_pptx.manifest import (
+    archive_digest as _archive_digest,
+)
+from coscribe_pptx.manifest import (
+    output_digest as _output_digest,
+)
+from coscribe_pptx.manifest import (
+    source_hash as _source_hash,
+)
 from coscribe_pptx.section_format import SectionError, UnsafeRebuild
-from coscribe_pptx.sections import check_sections, compile_sections
+from coscribe_pptx.sections import compile_sections
 
 from ...._file_locks import replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
@@ -33,12 +48,27 @@ from ...._presentation_record import (
     write_manifest,
 )
 from ...._presentation_record import slide_hashes as slide_hashes
-from .design_check import PICTURE, library_system, off_system, unplaced_logo
+from .design_check import library_system, off_system, unplaced_logo
 from .history import record_state
 from .picture_inputs import check_pictures, picture_inputs
 from .picture_sizes import smaller_than_picture
 from .source_text import source_text
 from .svg_to_section import convert_page
+
+__all__ = [
+    "MANIFEST",
+    "BuildReport",
+    "DeckChangedError",
+    "_source_hash",
+    "build_deck",
+    "built_from_pages",
+    "built_pages",
+    "built_slide_svg",
+    "convert_slide",
+    "matches_build",
+    "page_files",
+    "slide_hashes",
+]
 
 
 class DeckChangedError(Exception):
@@ -55,89 +85,6 @@ class _UnverifiedBuild(SectionError):
 # Each repair is a model call over every page it touches; past two the cost grows faster than
 # the deck improves.
 _REPAIR_ROUNDS = 2
-
-
-@dataclass
-class BuildReport:
-    path: Path
-    pages: list[PageReport]
-    # Pages whose source differs from the last build (all of them on a first build).
-    changed: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return all(not page.errors for page in self.pages)
-
-    def warning_count(self) -> int:
-        return len(self.warnings) + sum(len(page.warnings) for page in self.pages)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "path": str(self.path),
-            "ok": self.ok,
-            "slides": len(self.pages),
-            "changed_pages": self.changed,
-            "pages": [
-                {
-                    "page": page.name,
-                    "shapes": page.shapes,
-                    **({"errors": page.errors} if page.errors else {}),
-                    **({"warnings": page.warnings} if page.warnings else {}),
-                }
-                for page in self.pages
-            ],
-            **({"warnings": self.warnings} if self.warnings else {}),
-        }
-
-
-def page_files(pages_dir: Path, suffix: str | tuple[str, ...] = ".svg") -> list[Path]:
-    """The folder's pages in order: by file name, numbers compared as numbers, so `2.svg`
-    comes before `10.svg`. `suffix` is ".html" for slide sections, or a tuple of suffixes."""
-
-    def key(path: Path) -> list[Any]:
-        return [
-            int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", path.name)
-        ]
-
-    suffixes = (suffix,) if isinstance(suffix, str) else suffix
-    found = [p for p in pages_dir.iterdir() if p.is_file() and p.suffix.lower() in suffixes]
-    pictures = _placed_pictures(found)
-    return sorted((p for p in found if p.name.lower() not in pictures), key=key)
-
-
-def _placed_pictures(files: Sequence[Path]) -> set[str]:
-    """The names of files beside the pages that a page places as a picture (a logo copied in
-    as `logo.svg`): a picture, not a slide, though it has a page's suffix."""
-    named: set[str] = set()
-    for file in files:
-        try:
-            text = file.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for ref in PICTURE.findall(text):
-            ref = ref.removeprefix("./")
-            if "/" not in ref and "\\" not in ref:
-                named.add(ref.lower())
-    return named
-
-
-def _sources(pages_dir: Path, template: Path | None) -> tuple[list[Path], bool]:
-    """The folder's slide files in order and whether any is a section. SVG pages and sections
-    share a deck (decision 0016), each slide one file, so a name held by both is refused."""
-    found = page_files(pages_dir, (".svg", ".html"))
-    if not found:
-        raise ValueError(f"no .svg pages or .html sections in {pages_dir}")
-    stems = [p.stem.lower() for p in found]
-    twice = sorted({p.stem for p in found if stems.count(p.stem.lower()) > 1})
-    if twice:
-        raise ValueError(
-            f"{', '.join(twice)}: a slide is one file, either the .svg page or the .html section"
-        )
-    sections = any(p.suffix.lower() == ".html" for p in found)
-    if sections and template is not None:
-        raise ValueError("a deck with sections is not built on a template")
-    return found, sections
 
 
 def convert_slide(page: Path) -> tuple[Path, list[str]]:
@@ -233,7 +180,7 @@ def _build_and_publish(
     panel_assets: Path | None,
 ) -> BuildReport:
     expected = _output_digest(out)
-    files, sections = _sources(pages_dir, template)
+    files, sections = page_sources(pages_dir, template)
     manifest_path = pages_dir / MANIFEST
     if expected is not None:
         pages_folder(out)  # a deck renamed outside coscribe gets its record back first
@@ -247,18 +194,18 @@ def _build_and_publish(
             ) from error
 
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
-    assets = panel_assets or pages_dir
-    if sections:
-        compiled = compile_sections(
-            texts, candidate, resource_root=resource_root, sections_dir=assets
-        )
-    else:
-        compiled = compile_pages(
-            texts, candidate, resource_root=resource_root, svg_dir=assets, template=template
-        )
-    report = BuildReport(out, compiled.pages)
-    source_texts, report.warnings = _source_texts(sources)
-    (check_sections if sections else check_deck)(compiled, source_texts if sources else None)
+    source_texts, warnings = _source_texts(sources)
+    compiled = compile_sources(
+        texts,
+        candidate,
+        sections=sections,
+        assets=panel_assets or pages_dir,
+        resource_root=resource_root,
+        template=template,
+        source_texts=source_texts if sources else None,
+        svg_compiler=compile_pages,
+    )
+    report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)
     if panel_assets is not None:
         if any(page.unsafe_to_publish for page in compiled.pages):
@@ -275,36 +222,13 @@ def _build_and_publish(
         if (logo := unplaced_logo(system, pages_dir, texts)) is not None:
             report.warnings.append(logo)
 
-    before = {entry["page"]: entry["source"] for entry in previous.get("pages", [])}
-    hashes = [_source_hash(text) for _name, text in texts]
-    report.changed = [
-        name for (name, _), h in zip(texts, hashes, strict=True) if before.get(name) != h
-    ]
-    failing = previous.get("failing_builds", 0) + 1 if not report.ok else 0
+    manifest = build_manifest(report, candidate, texts, previous, pictures, template)
+    failing = manifest["failing_builds"]
     if failing > _REPAIR_ROUNDS:
         report.warnings.append(
             f"build {failing} in a row with errors: stop repairing. The deck is written; tell the "
             "user which pages still have the problems above, so they can decide"
         )
-    # Record only what we wrote. Another program can change the live file
-    # during compilation, or as soon as the replacement becomes visible.
-    slides = slide_hashes(candidate)
-    package = package_digest(candidate)
-    manifest = {
-        "deck": str(out.resolve()),
-        "failing_builds": failing,
-        "pictures": pictures,
-        **({"template": True} if template is not None else {}),
-        "pages": [
-            {"page": name, "source": source, "slide": slide}
-            | ({"template_shapes": page.template_shapes} if page.template_shapes else {})
-            for (name, _), source, slide, page in zip(
-                texts, hashes, slides, compiled.pages, strict=True
-            )
-        ],
-        "package": package,
-        "archive": _archive_digest(candidate, package),
-    }
     if _output_digest(out) != expected:
         raise DeckChangedError(f"{out.name} changed during the build")
     replace_with_retry(candidate, out)
@@ -312,23 +236,6 @@ def _build_and_publish(
     if recorded_as is not None:
         record_state(pages_dir, files, recorded_as)
     return report
-
-
-def _archive_digest(deck: Path, package: str) -> str:
-    # Bind the fast check to the recorded content digest. An intact ZIP must
-    # not make a damaged package record look valid.
-    with deck.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256")
-    digest.update(package.encode("ascii"))
-    return digest.hexdigest()
-
-
-def _output_digest(out: Path) -> str | None:
-    """Even a confirmed replacement is for the bytes at the start of this build."""
-    try:
-        return _archive_digest(out, "")
-    except FileNotFoundError:
-        return None
 
 
 def _matches_package(deck: Path, manifest: dict[str, Any]) -> bool:
@@ -464,13 +371,3 @@ def _source_texts(sources: Sequence[Path]) -> tuple[list[str], list[str]]:
                 f"source {path.name} could not be read ({e}); its numbers are not known"
             )
     return texts, problems
-
-
-def _source_hash(text: str) -> str:
-    """Of the text as the build reads it: Python's newline translation makes a page saved with
-    CRLF (Windows) the same text as one saved with LF, so the raw bytes must not be hashed."""
-    return _sha(text.encode("utf-8"))
-
-
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
