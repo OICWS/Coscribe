@@ -19,7 +19,8 @@ from pydantic import ValidationError
 
 from ...runtime import DEFAULT_ENVIRONMENT, Environments, tool_metadata
 from ...workflow_spec import parse_workflow, workflow_error
-from .._file_locks import file_lock, write_atomically
+from .._file_locks import file_lock
+from .._revisions import report_undo
 from ._trigger_files import is_trigger_id, trigger_file
 from .connector_items import ConnectorItems
 from .event_rules import event_rule
@@ -115,12 +116,9 @@ class ScheduledTriggerStore:
             )
             self._save(trigger)
 
-    def keep_report(self, trigger_id: str, report: Path) -> None:
-        """One private undo copy before allowing an existing text report to be overwritten."""
-        path = trigger_file(self.root, trigger_id, ".previous.txt")
-        data = report.read_bytes()
-        data.decode("utf-8")
-        write_atomically(path, lambda tmp: tmp.write_bytes(data))
+    def reserve_report_undo(self, trigger_id: str, report: Path) -> None:
+        """Bind the destination only. Approval must never rotate a retained copy."""
+        report_undo.set((report, trigger_file(self.root, trigger_id, ".previous.txt")))
 
     def edit_step_write(
         self, trigger_id: str, edit: Callable[[ScheduledTrigger], dict[str, Any] | None]

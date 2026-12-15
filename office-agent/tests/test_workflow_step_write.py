@@ -65,7 +65,7 @@ def test_revoking_the_grant_applies_to_running_tasks(saved, tmp_path: Path):
     check, step, call, settings, store, task_id = saved
     (tmp_path / "out.txt").write_text("previous", encoding="utf-8")
     assert check(step, call)
-    assert (store.root / f"{task_id}.previous.txt").read_bytes() == b"previous"
+    assert not (store.root / f"{task_id}.previous.txt").exists()
     edit_write(store, settings, task_id, step.id, 1, None, False)
     assert not check(step, call)
 
@@ -74,3 +74,35 @@ def test_revoking_the_grant_applies_to_running_tasks(saved, tmp_path: Path):
 def test_other_actions_cannot_reuse_the_write_grant(saved, name: str):
     check, step, call, *_ = saved
     assert not check(step, AgentCall("other", name, call.args, "WRITE_LOCAL"))
+
+
+async def test_failed_write_preserves_the_last_successful_undo(tmp_path: Path):
+    from coscribe.tools import build_file_tools
+    from tests.test_workflow_agent_runner import Env, _calls, _says
+
+    settings = Settings(state_dir=tmp_path / "state", workspace_root=tmp_path)
+    store = ScheduledTriggerStore(settings.state_dir)
+    step = _agent(tools=["Read"])
+    task = create_trigger(
+        store,
+        name="Report",
+        kind="manual",
+        at="",
+        prompt="",
+        workflow={"version": 2, "steps": [step]},
+    )
+    report = tmp_path / "out.txt"
+    report.write_bytes(b"first")
+    undo = store.root / f"{task.trigger_id}.previous.txt"
+    edit_write(store, settings, task.trigger_id, "sort", 1, str(report), True)
+    for read_first, content in [(True, "second"), (False, "refused")]:
+        script = [_calls(("Read", {"path": "out.txt"}))] if read_first else []
+        script += [_calls(("Write", {"path": "out.txt", "content": content})), _says("Done.")]
+        env = Env(tmp_path, script)
+        env.tools = [t for t in build_file_tools(tmp_path) if t.__name__ in ("Read", "Write")]
+        run = env.run([step])
+        live, started, _ = store.start_run(task.trigger_id, "manual")
+        run.ctx.saved_write = write_check(store, settings, live, started, tmp_path)
+        assert (await run.start({})).status == "completed"
+        assert report.read_bytes() == b"second"
+        assert undo.read_bytes() == b"first"

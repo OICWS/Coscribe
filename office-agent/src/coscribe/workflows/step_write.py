@@ -104,8 +104,10 @@ def write_check(
             if run.workspace_id != live.environment:
                 return False
             target = Path(binding["path"])
-            if overwrite and target.exists():
-                store.keep_report(task.trigger_id, target)
+            if overwrite:
+                if target.exists():
+                    target.read_text(encoding="utf-8")
+                store.reserve_report_undo(task.trigger_id, target)
             return True
         except (OSError, RuntimeError, ValueError, KeyError):
             return False
