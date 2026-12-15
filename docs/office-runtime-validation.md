@@ -133,6 +133,39 @@ and 5 ms less queue delay or 10% and 16 MiB less sampled memory, with 14 wins
 and an interval excluding zero. Rust met neither threshold. Test isolation first.
 These synthetic reads did not exercise publication or the packaged Windows owner.
 
+### Python comparison on Windows CI
+
+Run [Windows runtime comparison](../.github/workflows/runtime-comparison.yml) or use its
+three pinned packages with Python 3.11 and `PYTHONPATH=packages/coscribe-pdf/src` from
+`office-agent`. Run `python scripts/measure_runtime_owners.py`. The JSON lines artifact
+retains both orders for 2 and 32 page synthetic PDFs. Within a size, the first pair
+runs in-process then separate, the second reverses the order. Each owner warms up and
+runs three bursts of eight jobs. The in-process application uses two threads. The
+separate Python supervisor uses two spawned Python workers. Both use Coscribe's PDF
+reader and the same driver. No model, user documents or production grants are used.
+
+Queue p95 runs from dispatch to worker entry, including IPC. Delivery includes the
+batch reply and text verification. Peak private memory is the largest simultaneous sum
+sampled across the driver and descendants at request boundaries and approximately every
+5 ms while waiting. A short peak can be missed. Linux smoke runs use USS instead.
+Recovery runs from dispatch of a job that exits after reading through one verified retry.
+The driver restarts the in-process application. The supervisor replaces its broken pool.
+Both must reject the ninth job, withhold cancelled and revoked results and permit only
+one delivery in the SQLite test store. These checks exercise the comparison harness,
+not production authorization or packaged recovery. Do not use these two pairs to pick a host.
+
+### Decision criteria pending Collins's confirmation
+
+Before any Rust run, confirm the following proposed thresholds or replace them in this
+section. The user-visible target is less waiting for a verified result under load.
+For eight simultaneous 32-page reads, require at least **10% and 5 ms** less p95
+dispatch-to-verified-delivery time against isolated Python, a win in at least 14 of 18
+paired blocks and a 95% paired interval excluding zero. Require the same report and
+recovery outcomes in every case. Allow at most 5% slower short-document p95 and
+queue p95, 10% slower verified recovery and 16 MiB more sampled group private memory.
+Reject any incorrect, duplicated or unauthorized result, leaked worker or failed rollback.
+Keep raw failed trials. The packaged checks below remain necessary regardless of speed.
+
 ### Packaged Windows tests
 
 1. **Correctness first.** On clean packaged Windows installations repeat both PDF targets,
