@@ -34,6 +34,7 @@ import { SideChatPanel } from "./components/SideChatPanel";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { PlanPanel } from "./components/PlanPanel";
 import { FilesPanel } from "./components/files";
+import { deliveryEvidence } from "./lib/taskDeliverables";
 import { TaskPanel } from "./components/TaskPanel";
 import { usePlanState } from "./lib/planState";
 import { PanelDock } from "./components/dock";
@@ -727,7 +728,8 @@ function App() {
   const refreshKey = `${state.turnTick}:${finishedToolCalls}`;
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
-  const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal };
+  const delivery = deliveryEvidence([...state.olderItems, ...state.items]);
+  const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
   const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId };
   const { poppedOut, popOut } = usePanelWindows({
