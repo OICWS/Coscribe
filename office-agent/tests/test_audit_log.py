@@ -220,10 +220,20 @@ def test_summary_counts_the_asks_by_reason_against_the_calls_that_went_ahead(
 
     assert log.summary("t1") == {
         "asked": 3,
+        "trail": [
+            {"tool": "x", "reason": "command_online", "outcome": "approve"},
+            {"tool": "x", "reason": "command_online", "outcome": "reject"},
+            {"tool": "x", "reason": "approval_mode", "outcome": "unattended"},
+        ],
         "asked_because": [
             {"reason": "command_online", "count": 2},
             {"reason": "approval_mode", "count": 1},
         ],
         "approved_without_asking": 2,
     }
-    assert log.summary("t2") == {"asked": 0, "asked_because": [], "approved_without_asking": 0}
+    assert log.summary("t2") == {
+        "asked": 0,
+        "asked_because": [],
+        "trail": [],
+        "approved_without_asking": 0,
+    }

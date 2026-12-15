@@ -13,7 +13,6 @@ import hashlib
 import os
 import re
 import shutil
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,11 +24,11 @@ from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
-from ._presentation_record import MANIFEST, deck_files, move_deck
 from ._read_every_format import fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
+from .document_files import OnMove, move_document
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
 
@@ -139,6 +138,7 @@ class FileToolkit:
         extra_deletable: Sequence[str | Path] = (),
         protected: Sequence[str | Path] = (),
         revisions: Revisions | None = None,
+        on_move: OnMove | None = None,
     ) -> None:
         self._scope = WorkspaceScope(
             root,
@@ -148,6 +148,7 @@ class FileToolkit:
             protected=protected,
         )
 
+        self._on_move = on_move
         self._by_agent = revisions if revisions is not None else {}
 
     @property
@@ -364,7 +365,11 @@ class FileToolkit:
         """The text and the encoding to write it back in, so editing a GBK
         file doesn't silently turn it into UTF-8 the program that made it
         can't read."""
-        data = file_path.read_bytes()
+        try:
+            data = file_path.read_bytes()
+        except FileNotFoundError:
+            self._check_revision(file_path, None)
+            raise
         self._check_revision(file_path, data)
         decoded = _decode_text(data)
         if decoded is None:
@@ -478,19 +483,6 @@ class FileToolkit:
         dest_path = self._resolve(destination, write=True)
         if not source_path.exists():
             raise ValueError(f"Source does not exist: {source}")
-        deck_move = (
-            source_path != dest_path
-            and source_path.suffix.lower() == dest_path.suffix.lower() == ".pptx"
-            and source_path.is_file()
-        )
-        if deck_move:
-            replaced = deck_files(dest_path)[1:] if dest_path.is_file() else []
-            for folder in deck_files(source_path)[1:] + replaced:
-                self._resolve(str(folder / MANIFEST), write=True)
-            if source_path.parent != dest_path.parent:
-                for folder in deck_files(source_path)[1:]:
-                    self._resolve(str(folder), delete=True)
-                    self._resolve(str(dest_path.parent / folder.name), write=True)
         replacing = dest_path.exists()
         if replacing:
             if dest_path.is_dir():
@@ -502,20 +494,14 @@ class FileToolkit:
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        if deck_move:
-            move_deck(source_path, dest_path)
-        elif replacing:
-            # A cross-volume move can leave a partial copy on failure.
-            backup = dest_path.replace(dest_path.with_name(f".{uuid.uuid4().hex}.bak"))
-            try:
-                shutil.move(str(source_path), str(dest_path))
-            except Exception:
-                backup.replace(dest_path)
-                raise
-            backup.unlink()
-        else:
+        if source_path.is_dir():
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(source_path), str(dest_path))
+        else:
+            move_document(
+                source_path, dest_path, overwrite=overwrite, scope=self._scope,
+                on_move=self._on_move, known=self._revisions,
+            )
         self._carry_revision(source_path, dest_path)
         self._revisions.pop(source_path, None)
         return {"source": self._relative(source_path), "destination": self._relative(dest_path)}
@@ -559,14 +545,14 @@ def build_file_tools(
     office_tools: Sequence[Callable[..., Any]] = (),
     *,
     revisions: Revisions | None = None,
+    on_move: OnMove | None = None,
 ) -> list[Callable[..., Any]]:
-    """The Coordinator's file tools, then `office_tools` with their format readers folded into
-    Read; `protected` paths are never written."""
-    kept = {"extra_readable": extra_readable, "extra_writable": extra_writable}
+    """File tools and Office readers folded into Read. Protected paths are never written."""
     revisions = revisions if revisions is not None else {}
     office_tools = bind_revisions(office_tools, revisions)
     toolkit = FileToolkit(
-        root, protected=protected, extra_deletable=extra_deletable, revisions=revisions, **kept
+        root, protected=protected, extra_deletable=extra_deletable, revisions=revisions,
+        extra_readable=extra_readable, extra_writable=extra_writable, on_move=on_move,
     )
 
     def list_files(

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
-from coscribe_pptx.compiler import PageReport
+from coscribe_pptx.manifest import picture_inputs as picture_inputs
 from coscribe_pptx.section_format import SectionError
 
 
@@ -21,22 +20,6 @@ class UnverifiedPicture(SectionError):
         "Change not saved. This version has no record of its linked pictures. "
         "Check the pictures and ask Coscribe to rebuild the presentation first."
     )
-
-
-def picture_inputs(pages: list[PageReport]) -> dict[str, str]:
-    # The reference belongs to the source, so renumbering a page or moving the whole
-    # folder keeps it. Only fingerprints go into the manifest and undo log.
-    inputs: dict[str, str] = {}
-    for page in pages:
-        for href, digest in page.image_inputs:
-            key = hashlib.sha256(href.encode("utf-8")).hexdigest()
-            if inputs.setdefault(key, digest) != digest:
-                # A non-panel authoring build can report errors and still write a preview.
-                # Neither observed version is evidence for a subsequent card edit.
-                inputs[key] = ""
-                page.errors.append("A picture changed during the build. Check it and build again.")
-                page.unsafe_to_publish = True
-    return inputs
 
 
 def check_pictures(previous: dict[str, Any], inputs: dict[str, str], *, restoring: bool) -> None:

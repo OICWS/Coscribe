@@ -26,7 +26,7 @@ import { CheckIcon, ChevronDownIcon, ClockIcon, SparkIcon } from "../icons";
 import { Screenshot } from "./Screenshot";
 import { InvestigationLink, WAITING_FOR_BROWSER } from "./InvestigationLink";
 import { StepOutput } from "./StepOutput";
-import { AgentToolsUsed } from "./AgentActivity";
+import { AgentToolsUsed, RunApprovals } from "./AgentActivity";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { WaitingCard } from "./WaitingCard";
 import type { AnswerValues } from "./PauseCards";
@@ -733,6 +733,7 @@ export function WorkflowRunView({
           <RunDetails>
             <RunInputs workflow={workflow} run={run} />
             <Sites run={run} />
+            <RunApprovals key={run.thread_id} run={run} />
             <button
               type="button"
               className="self-start text-[13px] text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
@@ -747,6 +748,7 @@ export function WorkflowRunView({
             <InvestigationLink run={run} />
             <RunReportCard triggerId={task.trigger_id} run={run} onInvestigate={onInvestigate} />
             <Sites run={run} />
+            <RunApprovals key={run.thread_id} run={run} />
             {crashed && <CrashedBox run={run} onRetry={onRetry} />}
             <ViewToggle label="Run view" views={RUN_VIEWS} value={view} onChange={setView} />
             {view === "steps" ? (

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ..._doc_marker import version_of as version_of
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._file_locks import file_lock, write_atomically
 from .blocks import BlocksRefused, Delete, Edit, Insert, Replace, apply_edits, read_doc
@@ -21,10 +22,6 @@ _MAX_BYTES = 5 * 1024 * 1024
 
 class DocFileChanged(Exception):
     """The file changed since the editor read it; it has to be read again."""
-
-
-def version_of(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:32]
 
 
 def side_folder(path: Path) -> Path:

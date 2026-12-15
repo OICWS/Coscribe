@@ -43,6 +43,7 @@ Use the [document lifecycle](document-lifecycle.md) for controlled changes (#138
 failed file moves and stale PDF page positions on the existing paths.
 The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-file-commit.md).
 [Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
+[Doc recovery drafts](log/2026-12-15-doc-recovery-drafts.md) survive panel closure and restart.
 Extend recovery to interrupted grouped saves and migrate the remaining adapters separately.
 
 Shared workspace sessions and conversation files (#1188) shipped
@@ -54,7 +55,8 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
-Short Office task routing and foreground handoff remain under #1196.
+A [follow-up during delegation](log/2026-12-15-delegate-follow-up.md) can get an answer while the child keeps working.
+Short Office task routing remains under #1196.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -135,8 +137,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    capability qualifies when those agents have nothing as good, its output is a plain file, and
    its engine can be split out. Order, one at a time, judging the response before the next:
    1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
-      for SVG pages and HTML sections. Next under #1280 come the folder builder and
-      command line, then the MCP adapter and plugin.
+      for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
+      work without the app. Next under #1280 come the MCP adapter and plugin.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
@@ -176,8 +178,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
-- **Revision checks beyond the first Office writers** (#1264, #1381). Extend protection
-  to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
+- **Revision checks beyond the first Office writers** (#1264, #1381). File moves
+  [carry the document group](log/2026-12-15-document-moves.md). Extend protection to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
   drafts independent across delegated work. An unrelated change seen by a workspace
   scan never establishes who saved it.
 
@@ -250,6 +252,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   mode (decision 0062, `docs/log/2026-11-27-approval-ask-reasons.md`); a task's "Automatically
   approve" hands code and connectors to the same reviewer, weighed against the task, and "Never
   ask" is Bypass's equal behind the same setting (`docs/log/2026-11-28-workflow-approvals.md`).
+  Use the [per-action trail and prompt counts](log/2026-12-15-approval-trail.md) to compare
+  future changes to repeated Office approvals (#1106).
   Open: a prompt run can't yet park a call its reviewer gave no answer on (it is refused and
   recorded), and the six-task measurement has not been run again on scheduled tasks.
   Next (agreed 2026-12-02): a layered pre-execution gate after the design Collins shared, with

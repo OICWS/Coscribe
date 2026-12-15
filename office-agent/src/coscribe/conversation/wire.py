@@ -326,6 +326,10 @@ class WorkflowPermission(TypedDict):
 class WorkflowAgentCall(TypedDict):
     tool: str
     args: Any
+    # Older saved runs predate this field.
+    asked_because: NotRequired[
+        Literal["workflow_tool", "workflow_scope", "workflow_confirm", "approval_mode"]
+    ]
 
 
 class WorkflowAddedSteps(TypedDict):

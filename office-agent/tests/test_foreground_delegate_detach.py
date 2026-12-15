@@ -95,3 +95,84 @@ async def test_stop_cancels_foreground_child(
     assert child.status == "stopped"
     assert not child.background
     assert running_subagent(child.task_id) is None
+
+
+@pytest.mark.parametrize("code", [False, True], ids=["agent", "code"])
+async def test_follow_up_can_answer_but_cannot_race_a_delegate_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: Any, code: bool
+) -> None:
+    replies = _replies("file") if code else _ordinary()
+    competing = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "Write",
+                "id": "second",
+                "args": {"path": "notes.md", "content": "parent copy"},
+            }
+        ],
+    )
+    replies.insert(1 if code else 2, competing)
+    model = _Model(responses=[*replies, AIMessage(content="received")])
+    session = _session(tmp_path, monkeypatch, codex, model)
+    socket = _Socket()
+    session.watch(socket)
+    turn = asyncio.create_task(_run(session, socket))
+    card = await _wait_for(socket, "approval_required")
+    # Even a previously permitted parent write would race the child's pending change.
+    session.preapproved_tools = frozenset({"Write"})
+    session.add_steer("follow-up", "How is my document coming along?", None)
+    try:
+        await asyncio.wait_for(asyncio.shield(turn), 5)
+        assert not (tmp_path / "workspace" / "notes.md").exists()
+        assert len(socket.of("approval_required")) == 1
+        assert "".join(event["text"] for event in socket.of("agent_delta")) == (
+            "done" if code else "answer to the follow-up"
+        )
+        [child] = SubAgentTaskStore(tmp_path / "state").list_for_thread("t1")
+        assert child.background and running_subagent(child.task_id) is not None
+        assert any(
+            child.task_id in str(e["result"])
+            for e in socket.of("tool_result")
+            if e["tool_name"] == "Write"
+        )
+    finally:
+        session.resolve_approval(card["id"], True)
+        await _wait_for(socket, "turn_started")
+        await asyncio.gather(*session._report_tasks)
+
+
+async def test_parent_answers_while_code_is_running_without_an_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: Any
+) -> None:
+    from coscribe.tools import stop_subagent_task
+
+    reply = "The code task is still running."
+    model = _Model(responses=[_replies("hang")[0], AIMessage(content=reply)])
+    session = _session(tmp_path, monkeypatch, codex, model)
+    socket = _Socket()
+    session.watch(socket)
+    turn = asyncio.create_task(_run(session, socket))
+    started = await _wait_for(socket, "subagents_changed")
+    task_id = started["task_id"]
+    runner = running_subagent(task_id)
+    assert runner is not None
+    try:
+        # The fake server waits for an interrupt, with no pending approval or timer.
+        log = tmp_path / "requests.jsonl"
+        async with asyncio.timeout(10):
+            while not log.exists() or "turn/start" not in log.read_text(encoding="utf-8"):
+                await asyncio.sleep(0.01)
+        session.add_steer("s", "Is it still working?", None)
+        await asyncio.wait_for(asyncio.shield(turn), 5)
+        assert socket.of("steers_delivered") and not socket.of("approval_required")
+        assert "".join(event["text"] for event in socket.of("agent_delta")) == reply
+        [event] = socket.of("tool_result")
+        assert task_id in str(event["result"])
+        assert "moved to the background" in str(event["result"])
+        [child] = SubAgentTaskStore(tmp_path / "state").list_for_thread("t1")
+        assert child.background and child.status == "running" and not runner.done()
+    finally:
+        if not runner.done():
+            stop_subagent_task(tmp_path / "state", task_id, by="assistant")
+        await asyncio.wait_for(asyncio.gather(runner, turn, return_exceptions=True), 20)

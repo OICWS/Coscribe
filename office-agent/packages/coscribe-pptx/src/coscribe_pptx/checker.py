@@ -27,6 +27,7 @@ from pptx import Presentation
 
 from ._native_svg.svg_to_pptx.drawingml.utils import estimate_text_width
 from ._ooxml_validate import ooxml_errors
+from ._placement import place_shapes
 from .compiler import EMU_PER_PX, CompileReport, PageReport
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -143,6 +144,8 @@ def _check(prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | N
     page.errors.extend(_schema(slide._element))
     # Layout advice below can be fixed after a save. Lost objects or invalid XML cannot.
     page.unsafe_to_publish = len(page.errors) > page.layout_errors
+    # Check the original XML before resolving geometry on this private copy.
+    place_shapes(slide)
     texts = _texts(slide._element)
     page.errors.extend(_outside(texts, width, height))
     page.errors.extend(_overlaps(texts))

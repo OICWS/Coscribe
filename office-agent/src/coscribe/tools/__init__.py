@@ -10,6 +10,7 @@ from .web import (
 )
 
 # isort: split
+from . import document_files
 from ._thumbnail import render_single_page_preview
 from ._workspace import WorkspaceScope
 from .bookkeeping import (
@@ -191,7 +192,6 @@ from .office.pptx import (
     duplicate_slide,
     foreign_slide_svg,
     insert_slide,
-    move_deck,
     move_slide,
     read_comments,
     read_deck,
@@ -324,7 +324,7 @@ __all__ = [
     "save_doc_edits",
     "copy_deck",
     "deck_files",
-    "move_deck",
+    "document_files",
     "read_deck",
     "render_single_page_preview",
     "save_slide",
