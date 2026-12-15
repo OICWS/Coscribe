@@ -241,15 +241,16 @@ def state_path(root: Path, path: Path) -> Path:
     """Keep private records under the configured directory, without redirected children."""
     # Check containment lexically before consulting the filesystem, then
     # reject redirection within the app tree as well as escapes from it.
-    base = root.resolve()
     relative = path.relative_to(root)
-    target = Path(os.path.abspath(base / relative))
-    if not relative.parts or ".." in relative.parts or not target.is_relative_to(base):
+    if not relative.parts or ".." in relative.parts:
         raise ValueError("Invalid app state path")
-    resolved = Path(os.path.realpath(target))
-    if resolved != target or not resolved.is_relative_to(base):
+    base = root.resolve()
+    target = base / relative
+    resolved = os.path.realpath(target)
+    # A trailing separator excludes siblings whose names share the root's prefix.
+    if not resolved.startswith(os.path.join(str(base), "")) or Path(resolved) != target:
         raise ValueError("Invalid app state path")
-    return resolved
+    return Path(resolved)
 
 
 def write_state_json(path: Path, data: object, *, root: Path, indent: int | None = None) -> None:
