@@ -17,7 +17,7 @@ a deck.
 `tool_wrappers.py`, for `tools/presentations.py`), `build_presentation_tools`; for the Slides panel, `read_deck`, `slide_svg`, `NotBuiltFromPages`, for a deck coscribe did not build `foreign_deck`, `foreign_slide_svg`, `ImportedSlides` (revision-checked native object edits, decision 0072), its downloads `deck_pdf`, `deck_html`, `deck_basic_fonts`, `deck_edits_since_coscribe`, a finished deck's findings for CheckDocument `deck_findings`, and its comments `read_comments`, `add_comment`, `reply_to_comment`, `resolve_comment`, `delete_comment`, `CommentNotFound`; its edits `slide_parts`, `save_slide`, `add_slide_asset`, `insert_slide`, `duplicate_slide`, `move_slide`, `delete_slide`, `deck_history`, `step_history`, `design_system`, the deck's files for the Artifacts menu `deck_files`, `move_deck`, `copy_deck`, `SlideChanged`, `SectionError`, `DeckChangedError`. Import them from `coscribe.tools.office.pptx`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._file_locks`,
+`coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`,
 `coscribe_pptx` (compiler, checker, OOXML validation and converters), `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
 `coscribe.tools._pptx_text`, `coscribe.tools._presentation_record`, `coscribe.tools._svg_slide`, `coscribe.tools._thumbnail`,
 `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text),
