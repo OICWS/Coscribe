@@ -202,6 +202,10 @@ loss, disk corruption or an untested network filesystem.
 
 ## Drafts, access and storage
 
+The [Doc editor](log/2026-12-15-doc-recovery-drafts.md) retains pending block edits in
+private application state, keyed by thread, scoped path and editor. The original
+version gates explicit application. A newer file leaves the changes available for copying.
+
 A critical draft contains acknowledged local input or attachments that cannot be rebuilt
 from a verified save. When acknowledging local protection, persist the base, input sequence,
 pending operations and referenced assets first. Distinguish that acknowledgement from

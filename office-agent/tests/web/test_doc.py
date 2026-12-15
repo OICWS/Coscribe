@@ -269,3 +269,62 @@ def test_what_cannot_be_commented_on_is_refused_lg(
     assert all("utf" not in r.text.lower() for r in (broken, broken_add))
     assert empty.status_code == 422
     assert [r.status_code for r in (unknown, unknown_reply, unknown_delete)] == [404] * 3
+
+
+def test_private_drafts_survive_a_server_restart_and_late_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = _workspace(tmp_path)
+    url = "/api/threads/t_one/doc/drafts"
+    path = {"path": "plan.md"}
+    edit = {"op": "replace", "index": 0, "expected": "# Plan", "text": "# Private notes"}
+    draft = {
+        "id": "217b0b33-37aa-46d8-9d8b-78418a4d11c6",
+        "sequence": 2,
+        "version": "original",
+        "edits": [edit],
+    }
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.get(url, params=path).json() == []
+        assert client.put(url, json={**path, **draft}).status_code == 200
+        assert client.put(url, json={**path, **draft, "sequence": 1, "edits": []}).json() == {
+            "accepted": False
+        }
+        assert (workspace / "plan.md").read_text(encoding="utf-8") == CONTENT
+        assert list(workspace.iterdir()) == [workspace / "plan.md"]
+
+    (workspace / "plan.md").write_text(CONTENT.replace("Plan", "New"), encoding="utf-8")
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.get(url, params=path).json() == [draft]
+        assert client.get(url.replace("t_one", "t_two"), params=path).json() == []
+        assert client.put(url, json={**path, **draft, "edits": []}).json() == {"accepted": True}
+        assert client.put(url, json={**path, **draft}).json() == {"accepted": False}
+        assert client.get(url, params=path).json() == []
+        assert "# New" in (workspace / "plan.md").read_text(encoding="utf-8")
+
+
+def test_doc_drafts_require_current_access_to_the_original_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = _workspace(tmp_path) / "plan.md"
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "plan.md").write_text(CONTENT, encoding="utf-8")
+    draft = {
+        "path": str(original),
+        "id": "87394253-84c7-49d5-9544-9a39750a34e7",
+        "sequence": 1,
+        "version": "old",
+        "edits": [{"op": "insert", "after": 0, "afterText": "# Plan", "text": "Mine"}],
+    }
+    url = "/api/threads/t_one/doc/drafts"
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.put(url, json=draft).status_code == 200
+        kept = client.get(url, params={"path": "plan.md"}).json()
+        assert kept[0]["edits"] == draft["edits"]
+    with _client_lg(tmp_path, monkeypatch, model, workspace_root=other) as client:
+        assert client.get(url, params={"path": str(original)}).status_code == 404
+        assert client.put(url, json=draft).status_code == 404
+        assert client.get(url, params={"path": "plan.md"}).json() == []

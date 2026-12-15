@@ -179,3 +179,103 @@ test("a Doc that fills its Word page prints on one page", async ({ page }) => {
   // fill exactly one), so no kind of block may take more height in the PDF than in Word.
   expect(await exportedPages(page, "doc-full", FULL_PAGE, "Step 14")).toBe(1);
 });
+
+test("a delayed Doc picture paste stays at its original block while typing continues elsewhere", async ({ page }) => {
+  await openDoc(page, `doc-paste-${Date.now()}`);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/doc/asset", async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+
+  const first = page.locator(".doc-editor > p").first();
+  await first.click();
+  await page.keyboard.press("End");
+  const uploading = page.waitForRequest("**/doc/asset");
+  await first.evaluate(async (node) => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+    const data = new DataTransfer();
+    data.items.add(new File([png], "clip.png", { type: "image/png" }));
+    node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await uploading;
+  const heading = page.locator(".doc-editor h1");
+  await heading.click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" revised");
+  release();
+  await expect(page.locator('.doc-editor > p:has-text("Paragraph 0") + p img[alt="clip"]')).toBeVisible();
+  await page.keyboard.insertText(" again");
+  await expect(heading).toHaveText("Guide revised again");
+});
+
+async function typeInTitle(page: Page, text: string) {
+  await page.locator(".doc-editor h1").click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(text);
+}
+
+async function reopenDoc(page: Page, name: string) {
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await expect(page.locator(".doc-editor")).toHaveCount(0);
+  await openCard(page, name);
+  await page.getByText("Review draft", { exact: true }).click();
+}
+
+test("closing before autosave offers the private draft without changing the Doc", async ({ page }) => {
+  const name = `doc-close-${Date.now()}`;
+  await openDoc(page, name);
+  await typeInTitle(page, " revised");
+  await reopenDoc(page, name);
+  await expect(page.locator(".doc-editor h1")).toHaveText("Guide");
+  await expect(page.getByRole("list", { name: "Your unsaved changes" })).toContainText("# Guide revised");
+  await page.getByRole("button", { name: "Apply draft" }).click();
+  await expect(page.locator(".doc-editor h1")).toHaveText("Guide revised");
+  await expect(page.getByText("Review draft")).toHaveCount(0);
+});
+
+test("a lost Doc save acknowledgement retains an offer without reapplying a committed edit", async ({ page }) => {
+  const name = `doc-lost-${Date.now()}`;
+  await openDoc(page, name);
+  await page.route("**/doc/blocks", async (route) => {
+    const written = await route.fetch();
+    expect(written.ok()).toBeTruthy();
+    await route.abort("failed");
+  }, { times: 1 });
+  await typeInTitle(page, " saved once");
+  await expect(page.locator("#doc-save-state")).toHaveText("");
+  await reopenDoc(page, name);
+  await expect(page.locator(".doc-editor h1")).toHaveText("Guide saved once");
+  await expect(page.getByText("The saved version has changed.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply draft" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(page.getByText("Review draft")).toHaveCount(0);
+});
+
+test("out-of-order Doc replies keep the newest edit across editor instances", async ({ page }) => {
+  const name = `doc-order-${Date.now()}`;
+  await openDoc(page, name);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let committed!: () => void;
+  const saved = new Promise<void>((resolve) => { committed = resolve; });
+  await page.route("**/doc/blocks", async (route) => {
+    const response = await route.fetch();
+    committed();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await typeInTitle(page, " first");
+  await saved;
+  await typeInTitle(page, " newest");
+  await reopenDoc(page, name);
+  const oldReply = page.waitForResponse("**/doc/blocks");
+  release();
+  await oldReply;
+  await expect(page.getByRole("list", { name: "Your unsaved changes" })).toContainText("# Guide first newest");
+  await expect(page.locator(".doc-editor h1")).toHaveText("Guide first");
+  await expect(page.getByRole("button", { name: "Apply draft" })).toHaveCount(0);
+});
