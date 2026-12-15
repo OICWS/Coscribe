@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from coscribe_pptx.section_format import TemplateEdit, UnsafeRebuild
+from coscribe_pptx.section_format import TemplateEdit
 from PIL import Image
 from pptx import Presentation
 from pptx.opc.constants import CONTENT_TYPE as CT
@@ -99,10 +99,6 @@ def _fixture(root: Path, kind: str, width: int, height: int) -> Path:
         )
         (folder / f"{index:02}.svg").write_text(svg, encoding="utf-8")
     built = build_deck(folder, deck, resource_root=root, template=template)
-    if kind == "mixed" and width != 1280 and not built.ok:
-        error = f"canvas {width}x{height} differs from the deck's 1280x720"
-        assert [p.errors for p in built.pages] == [[error], [], [error]]
-        pytest.xfail(f"#1359 mixed build: {error}")
     assert built.ok, [p.errors for p in built.pages]
     add_comment(
         deck, slide="03", x=0.25, y=0.5, element="title", text="Keep", author="Peer", sent=False
@@ -205,15 +201,36 @@ def test_middle_slide_edit(tmp_path: Path, kind: str, route: str, width: int, he
             assert _inventory(deck, kind) == before
             if kind == "template":
                 assert isinstance(exc, TemplateEdit)
-            elif kind in ("svg", "external") and width == 960:
-                assert str(exc) == "only a 16:9 page converts to a section"
             elif kind == "external":
                 assert isinstance(exc, DeckChangedError)
-            elif kind == "svg" and width == 1600:
-                assert isinstance(exc, UnsafeRebuild)
             else:
                 raise
             pytest.xfail(f"#1359 {kind} card {width}x{height}: {exc}")
     assert _inventory(deck, kind) == before
     slide = Presentation(str(deck)).slides[1]
     assert any(s.has_text_frame and s.text == "After" for s in slide.shapes)
+
+
+@pytest.mark.parametrize("width,height", [(960, 720), (1600, 900)])
+def test_last_svg_keeps_size_and_refuses_a_resize(tmp_path: Path, width: int, height: int) -> None:
+    deck = _fixture(tmp_path, "svg", width, height)
+    for index in range(3):
+        page = slide_parts(deck, index, tmp_path)
+        save_slide(
+            deck, index, source=page["source"], version=page["version"], resource_root=tmp_path
+        )
+    prs = Presentation(str(deck))
+    assert (prs.slide_width, prs.slide_height) == (width * 9525, height * 9525)
+    band = next(s for s in prs.slides[0].shapes if s.name == "band")
+    assert (band.left, band.width) == (50 * 9525, 330 * 9525)
+    page = slide_parts(deck, 0, tmp_path)
+    before = deck.read_bytes()
+    with pytest.raises(SectionError, match="cannot change the deck size"):
+        save_slide(
+            deck,
+            0,
+            source=page["source"].replace(f' data-page-size="{width}x{height}"', ""),
+            version=page["version"],
+            resource_root=tmp_path,
+        )
+    assert deck.read_bytes() == before

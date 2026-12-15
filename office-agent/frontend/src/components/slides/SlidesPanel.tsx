@@ -85,7 +85,7 @@ export function SlidesPanel({
   const { index, view, setCurrent } = ui;
   const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem);
   const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
-  const shownZoom = ui.zoom ?? fitFor(view, stage);
+  const shownZoom = ui.zoom ?? fitFor(view, stage, slides[index]?.pageSize);
   const name = path.split(/[\\/]/).pop() ?? path;
   const slide = slides[index];
   const building = useContext(DraftPages).length > 0;
@@ -321,10 +321,10 @@ function StageControls({
   );
 }
 
-function fitFor(view: SlidesView, stage: { width: number; height: number }): number {
-  if (view === "slide") return fitZoom(stage.width - 2 * MARGIN, stage.height - TOOLBAR_ROOM - MARGIN);
+function fitFor(view: SlidesView, stage: { width: number; height: number }, size?: string): number {
+  if (view === "slide") return fitZoom(stage.width - 2 * MARGIN, stage.height - TOOLBAR_ROOM - MARGIN, size);
   const columns = stage.width < 560 ? 2 : 3;
-  return fitZoom((stage.width - 2 * MARGIN - (columns - 1) * CANVAS_GAP) / columns, Infinity);
+  return fitZoom((stage.width - 2 * MARGIN - (columns - 1) * CANVAS_GAP) / columns, Infinity, size);
 }
 
 function DeckNotices({ changed, readOnly, error }: { changed: boolean; readOnly: boolean; error: string | null }) {

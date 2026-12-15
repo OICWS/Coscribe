@@ -19,7 +19,13 @@ from coscribe_pptx._native_svg.svg_to_pptx.drawingml.text_baseline import (
 )
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import parse_font_family
 from coscribe_pptx.compiler import SVG_NS, PageReport
-from coscribe_pptx.section_format import CANVAS, SectionError, parse_section
+from coscribe_pptx.section_format import (
+    CANVAS,
+    PAGE_SIZES,
+    SectionError,
+    parse_section,
+    section_canvas,
+)
 from coscribe_pptx.sections import _plan
 from coscribe_pptx.text_box import TextBox
 from coscribe_pptx.text_layout import NORMAL_LINE_HEIGHT, Paragraph, Run, lines, text_height
@@ -40,8 +46,10 @@ class Part:
     drawn: list[ET.Element]
 
 
-def section_drawing(text: str, parts: list[Part] | None = None) -> ET.Element:
-    """The section `text` as an SVG element on the 1920 x 1080 canvas, in the section's order.
+def section_drawing(
+    text: str, parts: list[Part] | None = None, *, page_size: str | None = None
+) -> ET.Element:
+    """The section `text` as an SVG element on its deck canvas, in the section's order.
     Charts and tables are left as their native markers and icons as `<use>`, for the caller to
     draw from the built slide; an element the compiler would refuse is left out. Raises
     `SectionError` for a section that cannot be read at all.
@@ -49,12 +57,14 @@ def section_drawing(text: str, parts: list[Part] | None = None) -> ET.Element:
     `parts`, when given, gets one entry per element of the section (its `<aside>` aside): what
     kind it is and the drawing's elements that draw it, for the editor to place one by one."""
     section = parse_section(text)
+    size = section.page_size or PAGE_SIZES.get(page_size or "")
+    width, height = section_canvas(size) if size else CANVAS
     root = ET.Element(
         f"{_S}svg",
         {
-            "viewBox": f"0 0 {CANVAS[0]} {CANVAS[1]}",
-            "width": str(CANVAS[0]),
-            "height": str(CANVAS[1]),
+            "viewBox": f"0 0 {width} {height}",
+            "width": str(width),
+            "height": str(height),
             "font-family": section.font,
         },
     )

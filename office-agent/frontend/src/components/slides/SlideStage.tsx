@@ -1,11 +1,16 @@
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
-import { SLIDE_HEIGHT, SLIDE_WIDTH, type SlideInfo } from "../../lib/slides";
+import { slideCanvas, type SlideInfo } from "../../lib/slides";
 import { SlideThumb, type SlidesView } from "./SlideStrip";
 
 /** Room the floating toolbar takes above the slide, and the margin around it. */
 export const TOOLBAR_ROOM = 76;
 export const MARGIN = 32;
 export const CANVAS_GAP = 24;
+
+function scaledSize(slide: SlideInfo, zoom: number) {
+  const { width, height } = slideCanvas(slide.pageSize);
+  return { width: width * zoom, height: height * zoom };
+}
 
 /** The grey area the slide sits on: one slide fitted, or every slide in Canvas view. The
  * toolbar and the mini bar float over it and stay put while it scrolls. */
@@ -51,7 +56,7 @@ export const SlideStage = forwardRef<
         {view === "slide" ? (
           <div className="flex min-h-full min-w-full" style={{ padding }}>
             {slide && (
-              <div data-slide className="relative m-auto shrink-0" style={{ width: SLIDE_WIDTH * zoom, height: SLIDE_HEIGHT * zoom }}>
+              <div data-slide className="relative m-auto shrink-0" style={scaledSize(slide, zoom)}>
                 <div
                   className="h-full w-full overflow-hidden shadow-[0_2px_14px_rgba(0,0,0,0.12)]"
                   style={{ background: slide.background ?? "#ffffff" }}
@@ -104,7 +109,7 @@ function CanvasGrid({
           <span className={`block pb-1 text-sm ${i === current ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>{i + 1}</span>
           <span
             className={`block overflow-hidden rounded-md border-2 bg-white shadow-sm ${i === current ? "border-[var(--accent)]" : "border-transparent"}`}
-            style={{ width: SLIDE_WIDTH * zoom, height: SLIDE_HEIGHT * zoom }}
+            style={scaledSize(s, zoom)}
           >
             <SlideThumb src={srcOf(i)} />
           </span>

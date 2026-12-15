@@ -18,6 +18,8 @@ from xml.etree import ElementTree as ET
 from coscribe_pptx.compiler import EMU_PER_PX, SVG_NS
 from coscribe_pptx.icons import expand_icons
 from coscribe_pptx.native import native_kind
+from coscribe_pptx.section_format import PAGE_SIZES
+from coscribe_pptx.template import canvas
 from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from pptx import Presentation
 
@@ -65,6 +67,12 @@ def read_deck(deck: Path) -> dict[str, Any]:
             return _read_deck(deck, folder)
 
 
+def page_size(prs: Any) -> str | None:
+    """Only non-default section sizes need an explicit marker."""
+    size = canvas(prs)
+    return next((key for key, page in PAGE_SIZES.items() if page == size), None)
+
+
 def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     entries = read_manifest(folder / MANIFEST)["pages"]
     log = read_log(folder)
@@ -72,6 +80,7 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     version = deck_version(deck, folder, pages, log)
     prs = Presentation(str(deck))
     changed = not matches_build(deck, folder, displayed=entries)
+    size = page_size(prs)
     slides = []
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
@@ -81,6 +90,7 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
         slides.append(
             {
                 "name": entry["page"],
+                **({"pageSize": size} if size else {}),
                 "version": page_version(page, text, log) if text is not None else None,
                 "kind": "page" if page.suffix.lower() == ".svg" else "section",
                 "notes": _notes(slide),
@@ -116,12 +126,13 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     text = page.read_text(encoding="utf-8")
     section = page.suffix.lower() != ".svg"
-    root = section_drawing(text) if section else ET.fromstring(text)
+    prs = Presentation(str(deck))
+    root = section_drawing(text, page_size=page_size(prs)) if section else ET.fromstring(text)
     _make_safe(root)
     expand_icons(root)
     if resource_root is not None:
         _inline_images(root, page.parent, resource_root.resolve())
-    slides = Presentation(str(deck)).slides
+    slides = prs.slides
     if index < len(slides):
         scale = SECTION_EMU_PER_PX if section else EMU_PER_PX
         copied = template_shapes(slides[index], entries[index].get("template_shapes", 0))

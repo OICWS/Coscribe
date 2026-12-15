@@ -54,7 +54,9 @@ changing a deck the user brought (use the edit tools), or a few words in an exis
 
 ## The section language
 
-A slide is one `<section>` of well-formed XHTML on a 1920 x 1080 canvas. Close every tag, write
+A slide is one `<section>` of well-formed XHTML on a 1920 x 1080 canvas by default.
+For an existing deck, keep its `data-page-size` on the section. A 960x720 page uses 1440 x 1080
+section coordinates and a 1600x900 page uses 2400 x 1350. Close every tag, write
 `<br/>` and `<img .../>`, write characters, not entities (`&nbsp;` is an error; escape & < > as
 &amp; &lt; &gt;). Anything outside this language is an error that names what to write instead.
 
@@ -187,7 +189,7 @@ method and the defaults, not the procedure.
 
 ## Layout
 
-Canvas 1920 x 1080. Keep text inside a 96 px margin. A title zone of about 150 px at the top,
+Default canvas 1920 x 1080. Keep text inside a 96 px margin. A title zone of about 150 px at the top,
 the content field below it, an optional footer line at the bottom.
 
 Pick the structure from how the content relates, not from habit:

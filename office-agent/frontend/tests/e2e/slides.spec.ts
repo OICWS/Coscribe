@@ -23,8 +23,8 @@ const pages = (name: string) => join(WORKSPACE ?? "", `${name}-pages`);
 const sources = (name: string) => readdirSync(pages(name)).filter((f) => /\.(svg|html)$/.test(f)).sort();
 const threadOf = (page: Page) => new URL(page.url()).searchParams.get("thread") ?? "";
 
-async function openDeck(page: Page, name: string) {
-  execFileSync("python", [join("frontend", "tests", "e2e", "fixtures", "build_deck.py"), WORKSPACE ?? "", name], {
+async function openDeck(page: Page, name: string, ...options: string[]) {
+  execFileSync("python", [join("frontend", "tests", "e2e", "fixtures", "build_deck.py"), WORKSPACE ?? "", name, ...options], {
     cwd: AGENT,
     env: { ...process.env, PYTHONPATH: AGENT },
   });
@@ -50,6 +50,30 @@ const tryApi = async (page: Page, path: string) => {
 };
 const deckOf = (page: Page, name: string): Promise<{ slides: Slide[]; changed: boolean }> =>
   api(page, `/slides?path=${name}.pptx`);
+
+test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", async ({ page }) => {
+  const name = `survey-${Math.random().toString(36).slice(2, 8)}`;
+  await openDeck(page, name, "4:3");
+  const stage = page.locator("[data-slide]");
+  const canvas = (await stage.boundingBox())!;
+  expect(canvas.width / canvas.height).toBeCloseTo(4 / 3, 2);
+  const { parts } = await api(page, `/slides/0/parts?path=${name}.pptx`);
+  const [x, y, w, h] = parts.filter((part: { kind: string }) => part.kind === "text")[1].box;
+  const zoom = canvas.width / 1440;
+  const point = { x: canvas.x + (x + w / 2) * zoom, y: canvas.y + (y + h / 2) * zoom };
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await page.mouse.dblclick(point.x, point.y);
+  const editor = page.locator('[contenteditable="true"]');
+  await expect(editor).toHaveText("Coastal survey");
+  await editor.fill("Marine survey");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => sources(name)).toEqual(["01-cover.html"]);
+  expect(readFileSync(join(pages(name), "01-cover.html"), "utf8")).toContain("Marine survey");
+  await expect.poll(async () => (await deckOf(page, name)).changed).toBe(false);
+  const saved = (await stage.boundingBox())!;
+  expect(saved.width / saved.height).toBeCloseTo(4 / 3, 2);
+});
 
 test("the format bar leaves text near the top of a slide clickable", async ({ page }) => {
   const name = `deck-${Math.random().toString(36).slice(2, 8)}`;
