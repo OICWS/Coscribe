@@ -54,7 +54,8 @@ Scheduled workflow file history and the workspace filter (#1188) shipped
 the Windows desktop app.
 Verify Windows packages with fresh, upgraded and damaged app data (#1193, #1195).
 Code tasks and sub-agents [stop repeated failures](log/2026-12-15-delegate-retries.md).
-Short Office task routing and foreground handoff remain under #1196.
+A [follow-up during delegation](log/2026-12-15-delegate-follow-up.md) can get an answer while the child keeps working.
+Short Office task routing remains under #1196.
 Verify that a live model declares the required write tool when it delegates a file deliverable (#1268).
 
 ## Next, in order
@@ -135,8 +136,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    capability qualifies when those agents have nothing as good, its output is a plain file, and
    its engine can be split out. Order, one at a time, judging the response before the next:
    1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
-      for SVG pages and HTML sections. Next under #1280 come the folder builder and
-      command line, then the MCP adapter and plugin.
+      for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
+      work without the app. Next under #1280 come the MCP adapter and plugin.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
@@ -176,8 +177,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   `loosening-approved` label, or `loosened.py` reading a moved key with an equal or smaller
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
-- **Revision checks beyond the first Office writers** (#1264, #1381). Extend protection
-  to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
+- **Revision checks beyond the first Office writers** (#1264, #1381). File moves
+  [carry the document group](log/2026-12-15-document-moves.md). Extend protection to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
   drafts independent across delegated work. An unrelated change seen by a workspace
   scan never establishes who saved it.
 

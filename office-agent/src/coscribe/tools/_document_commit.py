@@ -1,4 +1,4 @@
-"""Single-file publication and recovery (0076). The host owns the durable record."""
+"""Path reservations, publication and recovery (0076). The host owns the durable record."""
 
 from __future__ import annotations
 
@@ -9,14 +9,26 @@ import shutil
 import tempfile
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
-from contextlib import ExitStack, suppress
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from ._file_locks import file_lock, replace_with_retry, write_atomically
+
+
+@contextmanager
+def reserve_files(*paths: Path) -> Iterator[None]:
+    """Claim the same locks as the editors without waiting behind a stale multi-path request."""
+    with ExitStack() as held:
+        for path in sorted({p.resolve() for p in paths}):
+            lock = file_lock(path)
+            if not lock.acquire(blocking=False):
+                raise OSError("Document revision conflict. Refresh the file and try again.")
+            held.callback(lock.release)
+        yield
 
 
 def _digest(path: Path) -> str:

@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns a Doc's source (decision 0025): a markdown file marked `coscribe: doc` in its front matter,
-read as blocks with the lines each covers (`blocks.py`, markdown-it-py), the edits that rewrite only
+read as blocks with the lines each covers (`blocks.py` and the shared `_doc_marker.doc_blocks`, markdown-it-py), the edits that rewrite only
 the lines of the blocks named and refuse a block that changed since it was read, the chart block
 (`chart.py`: a fenced `chart` block, a kind and a pipe table), a Doc on disk as the editor reads and
 saves it (`files.py`), its kept versions in its side folder `name.doc/` (`history.py`) and what the

@@ -1,6 +1,29 @@
 # coscribe-pptx
 
-Compile SVG pages or positioned HTML sections into native PowerPoint shapes. Each
+Turn a folder of SVG pages or positioned HTML sections into editable PowerPoint slides.
+Install the wheel and run these commands from the parent of the pages folder.
+
+```sh
+coscribe-pptx build pages out.pptx
+coscribe-pptx check out.pptx
+```
+
+Name one slide per file. The builder sorts by number in the file name, so
+`2.svg` precedes `10.html`. Keep linked pictures under the pages folder.
+The builder writes `build.json` in the pages folder with the relative deck path, source and
+slide hashes, package digest and picture fingerprints. It refuses to overwrite a
+deck changed since the last build. Use a new output name to keep those changes.
+
+Both commands print JSON. Exit 0 means the checks passed, 1 means the report
+has errors to fix and 2 means the command failed. A build may write a preview
+with errors. Checking an existing deck inspects its slides without reading
+page sources or writing files. The checker resolves layout placeholders and grouped
+shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
+`check_file(path)` with pathlib paths and call `as_dict()` on the report.
+
+## Compile from strings
+
+Each
 compiler accepts ordered pairs of page names and source strings, plus the output path.
 Use the matching checker on the returned report. A caller can supply source text for
 number checks.
@@ -16,12 +39,12 @@ report = compile_pages([("01.svg", page)], Path("results.pptx"))
 check_deck(report)
 ```
 
-For HTML sections use `compile_sections` and `check_sections`. The app supplies the
-page folder, reads any source documents, checks its design system and owns editing,
-the manifest and history. There is no app or transport dependency.
+For HTML sections use `compile_sections` and `check_sections`. The app shares
+the builder’s compilation, checks and manifest format. It adds source document
+reading, design checks, the Slides panel and history.
 
 From `office-agent`, build with `uv build packages/coscribe-pptx`. The standalone
-wheel job imports both compilers in a clean environment on Linux and Windows. The
+wheel job runs both commands in a clean environment on Linux and Windows. The
 existing integration tests live in `tests/test_deck_engine*.py` and
 `tests/test_deck_sections.py`.
 

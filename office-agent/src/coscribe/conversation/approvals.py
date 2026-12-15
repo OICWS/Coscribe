@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from asyncio import Future, get_running_loop, to_thread
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -45,7 +45,7 @@ from ..tools import (
     parse_run_thread_id,
 )
 from .approval_scope import command_rule, review_call, similar_call
-from .capability_guard import capability_refusal, plugin_refusal
+from .capability_guard import tool_refusal
 from .events import EventSink
 from .folder_access import decide_folder_request
 from .package_install import decide_package_install
@@ -240,8 +240,9 @@ class ApprovalHost(Protocol):
 
 
 class ApprovalDecider:
-    def __init__(self, host: ApprovalHost) -> None:
+    def __init__(self, host: ApprovalHost, detached_writers: Set[str] = frozenset()) -> None:
         self._host = host
+        self._detached_writers = detached_writers
         # What the turn is waiting on, by request id: a tab opened meanwhile
         # is shown it again (see ConversationHistory.send_history).
         self.open_prompts: dict[str, dict[str, Any]] = {}
@@ -378,10 +379,12 @@ class ApprovalDecider:
             message = f"The workspace's settings deny this ({folder_rule[1]})."
             self._audit(audit_log, name, args, "reject", "workspace_settings", message)
             return {"type": "reject", "message": message}
-        turned_off = self._turned_off(name, args)
-        if turned_off is not None:
-            self._audit(audit_log, name, args, "reject", "capability_off", turned_off)
-            return {"type": "reject", "message": turned_off}
+        writers = () if isinstance(websocket, SubAgentChannel) else self._detached_writers
+        refusal = tool_refusal(self._host, name, args, writers)
+        if refusal:
+            reason, message = refusal
+            self._audit(audit_log, name, args, "reject", reason, message)
+            return self._denied(name, message)
         if self._host.plan_mode:
             message = (
                 "Plan mode is active (read-only). Note this step with "
@@ -454,17 +457,6 @@ class ApprovalDecider:
         metadata = self._host.tool_catalog().get(name)
         risk = getattr(metadata, "risk_category", None)
         return WorkspacePermissions(settings, root).decide(name, args, risk)
-
-    def _turned_off(self, name: str, args: dict[str, Any]) -> str | None:
-        """Asked before a person is: nobody approves a write its switch then refuses."""
-        held = plugin_refusal(name, self._host.enabled_skill_names)
-        if held is not None:
-            return held
-        metadata = self._host.tool_catalog().get(name)
-        if metadata is None:
-            return None
-        state_dir = self._host.settings.state_dir
-        return capability_refusal(state_dir, name, metadata, args, self._host.workspace_scope)
 
     async def _ask_person_only(
         self,
