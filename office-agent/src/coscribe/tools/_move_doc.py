@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
-from ._doc_marker import doc_front_matter, version_of
+from ._doc_marker import doc_blocks, doc_front_matter, version_of
 
 
 def _pictures(text: str, old: str, new: str) -> str:
@@ -83,26 +83,31 @@ def _history(folder: Path, old: str, new: str) -> None:
 
 
 def _rebind_comments(path: Path, original: bytes, updated: bytes) -> None:
-    # Replacing an image URL changes no line boundaries. A definition on its own has
-    # no image token, so transfer the edit from the corresponding lines of the full Doc.
-    before, after = original.decode("utf-8").splitlines(), updated.decode("utf-8").splitlines()
+    def blocks(data: bytes) -> list[str]:
+        # Match the universal newlines of read_doc_comments without changing the saved bytes.
+        lines = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").splitlines(True)
+        return [text for _, _, _, text in doc_blocks(lines, doc_front_matter(lines)[1])]
+
+    copies: dict[str, list[tuple[str, int]]] = {}
+    counts: dict[str, int] = {}
+    for before, after in zip(blocks(original), blocks(updated), strict=True):
+        nth = counts.get(after, 0)
+        copies.setdefault(before, []).append((after, nth))
+        counts[after] = nth + 1
+
     record = json.loads(path.read_bytes())
     moved = False
     for comment in record["comments"]:
         anchor = comment.get("anchor") if isinstance(comment, dict) else None
         if not isinstance(anchor, dict) or not isinstance(anchor.get("text"), str):
             continue
-        lines = anchor["text"].splitlines()
-        size = len(lines)
-        matches = [i for i in range(len(before)) if before[i : i + size] == lines]
+        matches = copies.get(anchor["text"])
         if not matches:
             continue
         nth = anchor.get("nth", 0)
-        start = matches[min(nth if isinstance(nth, int) else 0, len(matches) - 1)]
-        replacement = after[start : start + size]
-        if replacement != lines:
-            anchor["text"] = "\n".join(replacement)
-            anchor["nth"] = sum(after[i : i + size] == replacement for i in range(start))
+        text, index = matches[min(nth if isinstance(nth, int) else 0, len(matches) - 1)]
+        if (text, index) != (anchor["text"], nth):
+            anchor.update(text=text, nth=index)
             moved = True
     if moved:
         path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")

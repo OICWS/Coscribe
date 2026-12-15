@@ -65,3 +65,20 @@ def test_rename_keeps_comment_on_reference_image_definition(tmp_path: Path) -> N
     assert comment["id"] == original["id"]
     assert comment["block"] == 1 and not comment["detached"]
     assert comment["anchor"]["text"] == updated
+
+
+def test_anchor_counts_image_blocks_not_identical_lines_in_code(tmp_path: Path) -> None:
+    path = tmp_path / "new.md"
+    side = path.with_suffix(".doc")
+    (side / "assets").mkdir(parents=True)
+    image = "![Plot](plan.doc/assets/plot.png)"
+    example = f"```markdown\n{image}\n```"
+    path.write_text(f"---\ncoscribe: doc\n---\n\n{example}\n\n{image}\n", encoding="utf-8")
+    add_doc_comment(path, block=1, text="Real image", author="Reader", sent=False)
+
+    rewrite_doc(path, side, "plan.doc", side.name)
+
+    [comment] = read_doc_comments(path)
+    assert example in path.read_text(encoding="utf-8")
+    assert comment["block"] == 1 and not comment["detached"]
+    assert comment["anchor"] == {"text": "![Plot](new.doc/assets/plot.png)", "nth": 0}

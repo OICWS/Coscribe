@@ -10,8 +10,9 @@ The File adapter covers file moves in stage 3 of [the document lifecycle](../doc
 - The adapter copies to the destination volume, verifies the group, updates Doc image
   references and history or the deck manifest, and keeps originals through registry
   confirmation. A failed publication or registry update rolls the files back.
-- Rebind comment anchors using the matching lines in the complete rewritten Doc, including
-  reference definitions that appear separately from the image.
+- Rebind comment anchors using the matching blocks in the complete rewritten Doc, including
+  reference definitions that appear separately from the image. A code example does not count
+  as another instance of the image block.
 - Registered documents keep their ID. A new file at the old name gets a distinct ID.
   A different registered owner at the destination prevents replacement.
 
