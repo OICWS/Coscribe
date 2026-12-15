@@ -1,8 +1,10 @@
 """Block saves must agree with the Doc and the history the editor can restore."""
 
 import json
+import multiprocessing
 import os
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -182,3 +184,66 @@ def test_external_doc_text_is_refused_before_staging_lg(
         latest = client.get(url, params={"path": path.name}).json()
         assert client.put(url, json=_draft(latest["version"], "Updated.")).status_code == 200
         assert b"Updated." in path.read_bytes() and b"Outside addition." in path.read_bytes()
+
+
+def _interrupt_picture_save(path: Path, pixels: bytes, after: bool) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools import add_doc_asset, read_doc_file, save_doc_edits
+
+    current = read_doc_file(path)
+    src = add_doc_asset(path, "plot.png", pixels)["src"]
+    assert src != "plan.doc/assets/plot.png"
+    edits = _draft(current["version"], "Second.")["edits"]
+    edits.append(
+        {
+            "op": "replace",
+            "index": 1,
+            "expected": current["blocks"][1]["text"],
+            "text": f"![Plot]({src})",
+        }
+    )
+    replace = os.replace
+
+    def publish(source: Path, target: Path) -> None:
+        if Path(target) == path and not after:
+            os._exit(73)
+        replace(source, target)
+        if Path(target) == path:
+            os._exit(73)
+
+    with patch.object(os, "replace", publish):
+        save_doc_edits(path, current["version"], edits)
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before-body", "after-body"])
+def test_interrupted_doc_opens_with_matching_body_and_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: bool
+) -> None:
+    path = _workspace(tmp_path)
+    old = (path.with_suffix(".doc") / "assets" / "plot.png").read_bytes()
+    replacement = BytesIO()
+    Image.new("RGB", (4, 3), "gold").save(replacement, "PNG")
+    new = replacement.getvalue()
+    writer = multiprocessing.get_context("spawn").Process(
+        target=_interrupt_picture_save, args=(path, new, after)
+    )
+    writer.start()
+    writer.join(90)
+    if writer.is_alive():
+        writer.kill()
+        writer.join()
+    assert writer.exitcode == 73
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        url = _URL.format("t_one")
+        opened = client.get(url, params={"path": path.name})
+        assert opened.status_code == 200
+        paragraph, picture = opened.json()["blocks"]
+        assert paragraph["text"] == ("Second." if after else "First.")
+        src = picture["text"].removeprefix("![Plot](").removesuffix(")")
+        image = client.get(url.replace("blocks", "asset"), params={"path": path.name, "src": src})
+        assert image.status_code == 200
+        assert image.content == (new if after else old)
+        with Image.open(BytesIO(image.content)) as decoded:
+            decoded.load()

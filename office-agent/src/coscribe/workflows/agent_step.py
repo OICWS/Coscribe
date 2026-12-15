@@ -17,11 +17,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
 
-from langchain_core.messages import HumanMessage, SystemMessage
-
 from ..tools import ScheduledTrigger
 from ..workflow_spec import AGENT_REPORT_FIELD, AgentStep, OutputField, render_text
-from .model_step import ask_model, field_problems, json_object
+from .model_step import extract_report, field_problems, json_object
 from .permissions import outside_declared
 
 Decision = Literal["approve", "reject", "ask"]
@@ -59,8 +57,37 @@ class AgentCall:
     risk: str
 
 
+Reason = Literal["workflow_step", "human", "hook_veto", "auto_review", "auto_review_block"]
+
+
+@dataclass(frozen=True)
+class AgentDecision:
+    action: Literal["approve", "reject"]
+    reason: Reason | None
+    message: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentOutput:
+    text: str
+    report: dict[str, Any] | None
+
+    @classmethod
+    def parse(cls, text: str) -> AgentOutput:
+        try:
+            report = json_object(text)
+        except ValueError:
+            report = None
+        return cls(text, report if isinstance(report, dict) else None)
+
+
 @dataclass(frozen=True)
 class AgentRequest:
+    """Versioned step plan and rendered input. Only the key crosses a checkpoint."""
+
+    version: int
+    step_id: str
+    fields: tuple[OutputField, ...]
     # Stable for one pass of the step, new when the step is retried.
     key: str
     instructions: str
@@ -87,11 +114,54 @@ class AgentRequest:
     # reviewer first (a high or full step of an "auto" task, decision 0062); None: it waits.
     review_as: str | None = None
 
+    async def authorize(
+        self,
+        call: AgentCall,
+        answer: dict[str, Any] | None,
+        sub_agents_left: int,
+        hook: Callable[[str, dict[str, Any]], Awaitable[str | None]] | None,
+        review: Callable[[AgentCall, str], Awaitable[tuple[bool, str] | None]],
+    ) -> AgentDecision | None:
+        """Accept a proposed effect, refuse it, or pause for a person."""
+        if call.tool == SUB_AGENT_TOOL and sub_agents_left <= 0:
+            return AgentDecision("reject", "workflow_step", _no_more_sub_agents(self))
+        if not self.allows(call):
+            return AgentDecision(
+                "reject", "workflow_step", "This step isn't allowed to make that call."
+            )
+        if hook is not None:
+            reason = await hook(call.tool, call.args)
+            if reason is not None:
+                return AgentDecision("reject", "hook_veto", reason)
+        if answer is not None and answer.get("call_id") == call.call_id:
+            if answer.get("approved") is True:
+                return AgentDecision("approve", "human")
+            return AgentDecision("reject", "human", str(answer.get("note") or "Declined."))
+        decision = self.decide(call)
+        if decision == "approve":
+            return AgentDecision("approve", None if is_read_only(call.risk) else "workflow_step")
+        if decision == "reject":
+            return AgentDecision("reject", "workflow_step", "Not allowed in this run.")
+        verdict = await review(call, self.review_as) if self.review_as is not None else None
+        if verdict is None:
+            return None
+        if verdict[0]:
+            return AgentDecision("approve", "auto_review")
+        message = f"The reviewer blocked this: {verdict[1]} Find another way."
+        return AgentDecision("reject", "auto_review_block", message)
+
+
+def _no_more_sub_agents(request: AgentRequest) -> str:
+    if request.sub_agents <= 0:
+        return "This step can't start sub-agents: do the task with your own tools."
+    return f"This step has started its {request.sub_agents} sub-agents: do the rest yourself."
+
 
 @dataclass
 class AgentReply:
     status: Literal["done", "waiting", "failed", "over_budget"]
-    text: str = ""
+    attempt: str
+    output: AgentOutput | None = None
     # For "waiting": the call a person is asked about.
     call: AgentCall | None = None
     error: str | None = None
@@ -199,11 +269,7 @@ def _report_fields(step: AgentStep) -> list[OutputField]:
     return [OUTCOME, STOPPED_BECAUSE, ASSUMED, *step.fields]
 
 
-def _assumed(text: str) -> list[str]:
-    try:
-        report = json_object(text)
-    except ValueError:
-        return []
+def _assumed(report: dict[str, Any] | None) -> list[str]:
     listed = report.get("assumed") if isinstance(report, dict) else None
     return [str(x) for x in listed if str(x).strip()] if isinstance(listed, list) else []
 
@@ -265,23 +331,20 @@ def build_task(step: AgentStep, values: dict[str, Any], read_only: bool) -> str:
 
 
 async def result_of(
-    step: AgentStep, text: str, make_model: Callable[[str | None], Any]
+    step: AgentStep, output: AgentOutput, make_model: Callable[[str | None], Any]
 ) -> dict[str, Any]:
     """The step's fields from the agent's last reply: the JSON it ended
     with, or else read out of the reply by one model call. Raises
     AgentStopped when the agent says it couldn't finish, and ValueError
     listing what is still wrong."""
-    try:
-        report = json_object(text)
-    except ValueError as exc:
-        report, unreadable = None, str(exc)
+    text, report = output.text, output.report
     reason = _stop_reason(report, text)
     if reason:
         raise AgentStopped(reason)
     if report is not None:
         cleaned, problems = field_problems(report, step.fields)
     else:
-        cleaned, problems = {}, [unreadable]
+        cleaned, problems = {}, ["missing report"]
     said_done = isinstance(report, dict) and report.get("outcome") == "done"
     if said_done and not problems:
         return cleaned if step.fields else {AGENT_REPORT_FIELD: text}
@@ -290,15 +353,9 @@ async def result_of(
         # call per step, and an unfielded step has nothing left empty to hide.
         return {AGENT_REPORT_FIELD: text}
     model = make_model(step.model)
-    messages = [
-        SystemMessage(
-            "Read the report and return exactly the requested fields. Say stopped "
-            "if the report says the task was not finished, whatever else it gives."
-        ),
-        HumanMessage(f"The report:\n\n{text}\n\nReturn: {_fields_line(_report_fields(step))}"),
-    ]
+    fields = _report_fields(step)
     try:
-        report = await ask_model(model, messages, _report_fields(step))
+        report = await extract_report(model, text, _fields_line(fields), fields)
         reason = _stop_reason(report, text)
         cleaned, problems = field_problems(report, step.fields)
     except ValueError as exc:
@@ -359,6 +416,9 @@ async def run_agent_step(
         return decide(step, ScheduledTrigger.tier(approval_mode, allow_bypass()), workspace, call)
 
     request = AgentRequest(
+        version=1,
+        step_id=step.id,
+        fields=tuple(step.fields),
         key=key,
         instructions=AGENT_STEP_INSTRUCTIONS,
         task=build_task(step, values, read_only),
@@ -373,22 +433,30 @@ async def run_agent_step(
     )
     while True:
         reply = await runner(request)
-        request = replace(request, go_on=False)
+        if reply.attempt != key:
+            raise RuntimeError("The agent replied for a different step attempt.")
+        request = replace(request, go_on=False, answer=None)
         if reply.status == "over_budget":
             if more_tokens is None:
                 raise RuntimeError(f"The agent used {reply.tokens} tokens without finishing.")
             await more_tokens(reply)
             request = replace(request, go_on=True)
             continue
-        if reply.status != "waiting" or reply.call is None:
+        if reply.status != "waiting":
             break
+        if reply.call is None:
+            raise RuntimeError("The agent paused without a pending call.")
         # A replayed answer may be for a call the agent already moved past;
-        # the runner ignores it and returns the call still waiting.
+        # the host ignores it and returns the call still waiting.
         answer = await ask(reply.call)
+        if answer["call_id"] and answer["call_id"] != reply.call.call_id:
+            continue
         request = replace(
             request, answer={**answer, "call_id": answer["call_id"] or reply.call.call_id}
         )
     if reply.status == "failed":
         raise RuntimeError(reply.error or "The agent stopped without finishing.")
-    result = await result_of(step, reply.text, make_model)
-    return result, replace(reply, assumed=_assumed(reply.text))
+    if reply.status != "done" or reply.output is None:
+        raise RuntimeError("The agent ended without a report.")
+    result = await result_of(step, reply.output, make_model)
+    return result, replace(reply, assumed=_assumed(reply.output.report))
