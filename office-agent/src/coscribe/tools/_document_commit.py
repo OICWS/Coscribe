@@ -299,16 +299,30 @@ class GroupCommit:
             replace(candidate, self.target)
         except BaseException:
             self.reconcile(inputs=inputs)
-            shutil.rmtree(self.backup)
+            self.retire()
             raise
+        self.retire()
+
+    def retire(self) -> None:
+        """A reader must never see a live intent with only some of its backups."""
+        marker = self.backup / "intent.json"
+        if marker.exists():
+            replace_with_retry(marker, self.backup / "retired.json")
+        shutil.rmtree(self.backup, ignore_errors=True)
 
     def reconcile(self, *, inputs: tuple[Path, ...] = ()) -> None:
         """Verify the entire group before restoring anything. Retain evidence on uncertainty."""
         if self.backup.is_symlink() or self.backup.resolve().parent != self.root.resolve():
             raise ValueError("invalid group backup")
-        evidence = json.loads((self.backup / "intent.json").read_bytes())
+        marker = self.backup / "intent.json"
+        retired = not marker.exists()
+        if retired:
+            marker = self.backup / "retired.json"
+        evidence = json.loads(marker.read_bytes())
         if evidence["binding"] != self._binding():
             raise ValueError("different group owner")
+        if retired:
+            return
         old, new = evidence["target"]
         output = _digest(self.target)
         if output not in (old, new):

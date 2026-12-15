@@ -4,6 +4,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ _CUTS = (
     "pages/build.json",
     "pages/.history/states.json",
     "deck.pptx",
+    "backup-cleanup",
 )
 
 
@@ -40,7 +42,19 @@ def _writer(root: Path, cut: str) -> None:
         if path == root / cut:
             os._exit(73)
 
-    with patch.object(os, "replace", install), patch.object(Path, "unlink", remove):
+    rmtree = shutil.rmtree
+
+    def cleanup(path, *args, **kwargs):
+        if cut == "backup-cleanup" and Path(path).name.startswith(".slide-backup-"):
+            unlink(Path(path) / "01-title.svg")
+            os._exit(73)
+        rmtree(path, *args, **kwargs)
+
+    with (
+        patch.object(os, "replace", install),
+        patch.object(Path, "unlink", remove),
+        patch.object(shutil, "rmtree", cleanup),
+    ):
         _edit(deck)
 
 
@@ -91,7 +105,7 @@ def test_next_reader_sees_a_whole_revision(tmp_path: Path, cut: str) -> None:
     if cut in ("pages/01-title.svg", "pages/.history/states.json"):
         slide_parts(deck, 0, tmp_path)
     title = _assert_consistent(deck)
-    if cut == "deck.pptx":
+    if cut in ("deck.pptx", "backup-cleanup"):
         assert title == "Edited"
 
 

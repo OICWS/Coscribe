@@ -11,7 +11,8 @@ A mismatch stops the read and reports the backup directory. Keep that directory 
 
 In `office-agent`, run `python -m pytest tests/test_slide_recovery.py`. A separate writer
 exits after installing HTML, removing SVG, installing a history snapshot, replacing the
-manifest, replacing the cursor or installing the PPTX. Reopen checks the panel, source,
+manifest, replacing the cursor, installing the PPTX or deleting the first backup. Retire the intent before cleanup
+so a partially removed backup cannot invalidate a finished publication. Reopen checks the panel, source,
 package text, manifest, history and cleanup. The controls cover a locked file, a normal
 edit and a later external change. This covers process exit during publication. It makes
 no guarantee about power loss or simultaneous writers in separate processes.

@@ -38,14 +38,17 @@ def recover_panel(deck: Path, folder: Path) -> None:
     with file_lock(deck), file_lock(folder / "comments.json"):
         for backup in folder.glob(".slide-backup-*"):
             token = backup.name.removeprefix(".slide-backup-")
-            if not re.fullmatch(r"[a-z0-9_]{8}", token) or not (backup / "intent.json").exists():
+            if not re.fullmatch(r"[a-z0-9_]{8}", token) or not any(
+                (backup / name).exists() for name in ("intent.json", "retired.json")
+            ):
                 continue
             try:
-                panel_group(deck, folder, backup).reconcile(inputs=(folder / "assets",))
+                group = panel_group(deck, folder, backup)
+                group.reconcile(inputs=(folder / "assets",))
                 work = folder / f".slide-edit-{token}"
                 if work.exists():
                     shutil.rmtree(work)
-                shutil.rmtree(backup)
+                group.retire()
             except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
                 raise SectionError(
                     f"Presentation recovery required. Keep the files in {backup}"

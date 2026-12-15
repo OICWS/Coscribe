@@ -111,4 +111,3 @@ def _publish(
     group.publish(
         candidate, work, paths, originals, replace_with_retry, inputs=(folder / "assets",)
     )
-    shutil.rmtree(backup, ignore_errors=True)

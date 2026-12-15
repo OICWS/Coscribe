@@ -114,6 +114,7 @@ protected_modules = [
     "coscribe.tools._office_search",
     "coscribe.tools._output_truncation",
     "coscribe.tools._page_check",
+    "coscribe.tools._panel_commit",
     "coscribe.tools._pdfium",
     "coscribe.tools._pptx_shapes",
     "coscribe.tools._pptx_text",
