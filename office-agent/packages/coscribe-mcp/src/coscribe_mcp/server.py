@@ -13,7 +13,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
 from . import decks, pdf
-from .workspace import scoped_path
+from .workspace import local_entry, scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
 _ENGINES = (pdf, decks)
@@ -63,7 +63,7 @@ def _register_list_files(server: FastMCP, root: Path) -> None:
                     FileEntry(name=item.name, directory=item.is_dir())
                     for item in folder.iterdir()
                     if not item.name.startswith(".")
-                    and not item.is_symlink()
+                    and local_entry(item)
                     and (item.is_dir() or (item.is_file() and item.suffix.lower() in SUPPORTED))
                 ),
                 key=lambda entry: (not entry.directory, entry.name.casefold(), entry.name),
@@ -92,15 +92,17 @@ def main() -> None:
         return
 
     token = os.environ.get("COSCRIBE_MCP_TOKEN", "")
-    if not token or not token.isascii() or not token.isprintable() or any(map(str.isspace, token)):
-        parser.error("HTTP requires COSCRIBE_MCP_TOKEN to contain a nonempty ASCII bearer token")
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
     import uvicorn
 
     from .http import authenticated_app
 
-    uvicorn.run(authenticated_app(server, token), host="127.0.0.1", port=args.port)
+    try:
+        app = authenticated_app(server, token)
+    except ValueError as exc:
+        parser.error(str(exc))
+    uvicorn.run(app, host="127.0.0.1", port=args.port)
 
 
 if __name__ == "__main__":
