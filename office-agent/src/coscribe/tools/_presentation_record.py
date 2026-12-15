@@ -11,14 +11,24 @@ from typing import Any
 
 from coscribe_pptx.manifest import (
     MANIFEST,
+    package_digest,
     read_manifest,
     slide_hashes,
     write_manifest,
 )
-from coscribe_pptx.manifest import (
-    package_digest as package_digest,
-)
 from pptx.exc import PackageNotFoundError
+
+__all__ = [
+    "MANIFEST",
+    "copy_deck",
+    "deck_files",
+    "move_deck",
+    "package_digest",
+    "pages_folder",
+    "read_manifest",
+    "slide_hashes",
+    "write_manifest",
+]
 
 
 def pages_folder(deck: Path) -> Path | None:

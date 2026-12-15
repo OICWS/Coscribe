@@ -55,6 +55,21 @@ from .picture_sizes import smaller_than_picture
 from .source_text import source_text
 from .svg_to_section import convert_page
 
+__all__ = [
+    "MANIFEST",
+    "BuildReport",
+    "DeckChangedError",
+    "_source_hash",
+    "build_deck",
+    "built_from_pages",
+    "built_pages",
+    "built_slide_svg",
+    "convert_slide",
+    "matches_build",
+    "page_files",
+    "slide_hashes",
+]
+
 
 class DeckChangedError(Exception):
     """The .pptx is not the one these pages last built."""
