@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { settled, trackSlideRequests } from "./slides-helpers";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 // The Slides panel against the real server: every step checks the files on disk or the slides
@@ -111,6 +112,7 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     }
   });
 
+  trackSlideRequests(page);
   await test.step("a comment is added and kept in the deck's comments", async () => {
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await page.getByLabel("Click to comment").click({ position: { x: 300, y: 200 } });
@@ -120,6 +122,9 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     const [comment] = await api(page, `/slides/comments?path=${name}.pptx`);
     expect(comment).toMatchObject({ text: "Check the title", slide: "01-cover", resolved: false });
     expect(JSON.parse(readFileSync(join(pages(name), "comments.json"), "utf-8")).comments).toHaveLength(1);
+    // The disk write precedes the refreshed revision and editor key.
+    await expect(page.getByLabel(/^Comment by .*Check the title/)).toBeVisible();
+    await settled(page);
     await page.getByRole("button", { name: "Comment", exact: true }).click();
   });
 
