@@ -197,9 +197,7 @@ class ScheduledTrigger:
 
 
 class ScheduledTriggerStore:
-    """One JSON file per trigger id, global by id (not scoped to any one
-    thread) -- same atomic tmp+os.replace() write every other *Store in
-    this codebase uses."""
+    """One atomically replaced JSON file per trigger, shared across threads."""
 
     def __init__(self, state_dir: str | Path) -> None:
         self.state_dir = Path(state_dir)
@@ -250,8 +248,6 @@ class ScheduledTriggerStore:
 
     def list_all(self) -> list[ScheduledTrigger]:
         with self._run_lock:
-            if not self.root.is_dir():
-                return []
             return [
                 ScheduledTrigger.from_dict(json.loads(p.read_text(encoding="utf-8")))
                 for p in sorted(self.root.glob("*.json"))
