@@ -633,3 +633,29 @@ def test_skill_failures_offer_fixed_corrections(tmp_path: Path, monkeypatch: pyt
     assert removal.json() == {
         "error": "Check that the skill is installed. Turn off built-in skills instead."
     }
+
+
+def test_plugin_file_and_install_feedback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from coscribe.web.routes import skills
+
+    def unavailable(*args, **kwargs):
+        raise skills.SkillCatalogError("synthetic diagnostic")
+
+    plugin = {"files": [{"path": "demo", "size": 20}]}
+    monkeypatch.setattr(skills, "_find_plugin", lambda *_: plugin)
+    monkeypatch.setattr(skills, "_plugin_file", unavailable)
+    monkeypatch.setattr(skills, "_install_plugin", unavailable)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        missing = client.get("/api/skills/plugins/sample/files/other")
+        preview = client.get("/api/skills/plugins/sample/files/demo")
+        install = client.post("/api/skills/plugins/sample")
+    assert missing.status_code == 404
+    assert missing.json() == {"error": "File not found. Refresh the file list."}
+    assert preview.status_code == 502
+    assert preview.json() == {
+        "error": "Could not load the plugin file. Refresh Discover and try again."
+    }
+    assert install.status_code == 400
+    assert install.json() == {
+        "error": "Could not add the plugin. Check its source and installed skills."
+    }
