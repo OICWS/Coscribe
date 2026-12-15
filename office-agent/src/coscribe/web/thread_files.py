@@ -12,7 +12,7 @@ from pathlib import Path
 from ..config import Settings
 from ..conversation import ChatFiles, OfferLog
 from ..runtime import Environments
-from ..thread_paths import thread_file
+from ..thread_paths import script_output_dir, thread_file
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     MessagingStore,
@@ -194,6 +194,8 @@ class ThreadFiles:
                     return None
             grants = Environments(self._settings.state_dir).thread_folders(thread_id)
             extra.extend(Path(folder) for folder in grants)
+            extra.append(self._settings.skills_dir)
+            extra.append(script_output_dir(self._settings.state_dir, thread_id))
             return WorkspaceScope(root, extra_readable=extra, create_root=False)
         except (OSError, RuntimeError, ValueError):
             return None

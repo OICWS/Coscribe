@@ -427,3 +427,22 @@ def test_query_scope_honours_only_current_conversation_grants(tmp_path: Path) ->
         assert scope is not None
         with pytest.raises(PermissionError):
             scope.resolve(str(report))
+
+
+def test_query_scope_reads_skills_and_only_its_own_script_output(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir(exist_ok=True, parents=True)
+    output = settings.state_dir / "script-output" / "one" / "report.txt"
+    skill = settings.skills_dir / "writer" / "SKILL.md"
+    for path in (output, skill):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("answer")
+    files = ThreadFiles(settings)
+    scope = files.query_scope("one")
+    assert scope is not None
+    assert scope.resolve(str(output)) == output
+    assert scope.resolve(str(skill)) == skill
+    other = files.query_scope("two")
+    assert other is not None
+    with pytest.raises(PermissionError):
+        other.resolve(str(output))
