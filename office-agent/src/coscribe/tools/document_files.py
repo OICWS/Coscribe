@@ -246,9 +246,10 @@ def state_path(root: Path, path: Path) -> Path:
     target = Path(os.path.abspath(base / relative))
     if not relative.parts or ".." in relative.parts or not target.is_relative_to(base):
         raise ValueError("Invalid app state path")
-    if Path(os.path.realpath(target)) != target:
+    resolved = Path(os.path.realpath(target))
+    if resolved != target or not resolved.is_relative_to(base):
         raise ValueError("Invalid app state path")
-    return target
+    return resolved
 
 
 def write_state_json(path: Path, data: object, *, root: Path, indent: int | None = None) -> None:
