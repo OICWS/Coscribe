@@ -201,3 +201,24 @@ def test_a_conversations_system_comes_in_a_decks_shape_with_its_pictures_named(
     [asset] = system["assets"]
     assert asset["path"] == "brand/Acme/logo.png" and asset["kind"] == "logo"
     assert asset["sha256"] == hashlib.sha256(_png(8, 8)).hexdigest()
+
+
+def test_lookup_and_copy_require_a_registered_asset(tmp_path: Path) -> None:
+    store = DesignSystemStore(tmp_path / "library")
+    system = store.create("Brand")["id"]
+    asset = store.add_asset(system, _png(8, 8), "Badge.png")
+    assert asset is not None
+    original = store.asset_file(system, asset["id"])
+    assert original is not None and original[0].is_relative_to(store.root / system)
+    other = tmp_path / "unrelated.png"
+    other.write_bytes(_png(2, 2))
+    before = other.read_bytes()
+    workspace = tmp_path / "work"
+    assert store.asset_file(system, other.name) is None
+    assert store.copy_assets("not-a-system", workspace) == []
+    assert not workspace.exists()
+    (copy,) = store.copy_assets(system, workspace)
+    target = workspace / copy["path"]
+    assert target.resolve().is_relative_to(workspace.resolve())
+    assert target.read_bytes() == original[0].read_bytes()
+    assert other.read_bytes() == before

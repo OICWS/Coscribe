@@ -388,3 +388,22 @@ def test_cleanup_scope_keeps_only_configured_delete_grants(tmp_path: Path) -> No
     assert scope.resolve(str(target), delete=True) == target
     with pytest.raises(PermissionError):
         scope.resolve(str(writable / "draft.md"), delete=True)
+
+
+def test_state_files_belong_to_one_conversation(tmp_path: Path) -> None:
+    from coscribe.thread_paths import InvalidThreadId, thread_file
+
+    root = tmp_path / "state"
+    root.mkdir()
+    other = root / "other.json"
+    other.write_text("other")
+    for quoted in (True, False):
+        record = thread_file(root, "review", ".json", quoted=quoted)
+        assert record == root / "review.json"
+        record.write_text("review")
+        with pytest.raises(InvalidThreadId):
+            thread_file(root, "invalid?name", ".json", quoted=quoted)
+        assert {file.name: file.read_text() for file in root.iterdir()} == {
+            "review.json": "review",
+            "other.json": "other",
+        }

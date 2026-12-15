@@ -276,7 +276,7 @@ def test_upload_skill_rejects_malformed_skill_md(
         )
 
     assert response.status_code == 400
-    assert "frontmatter" in response.json()["error"]
+    assert response.json() == {"error": "Check the SKILL.md frontmatter and upload a valid skill."}
 
 
 def test_upload_skill_rejects_unsupported_extension(
@@ -290,7 +290,7 @@ def test_upload_skill_rejects_unsupported_extension(
         )
 
     assert response.status_code == 400
-    assert "Unsupported file type" in response.json()["error"]
+    assert response.json() == {"error": "Unsupported file type. Use .md, .zip, .skill or .plugin."}
 
 
 def test_new_thread_defaults_to_the_builtin_skills_enabled(
@@ -608,3 +608,28 @@ def test_a_plugin_exported_as_a_zip_uploads_back_whole_and_leaves_out_links_lg(
     assert "pptx-pages/SKILL.md" in zipfile.ZipFile(io.BytesIO(builtin.content)).namelist()
     assert missing.status_code == 404
     assert upload.json()["plugin"] == "kit"
+
+
+def test_skill_failures_offer_fixed_corrections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from coscribe.web.routes import skills
+
+    def unavailable(*args, **kwargs):
+        raise skills.SkillCatalogError("synthetic diagnostic")
+
+    monkeypatch.setattr(skills.PluginSources, "add", unavailable)
+    monkeypatch.setattr(skills, "_find_plugin", unavailable)
+    monkeypatch.setattr(skills, "remove_skill", unavailable)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        source = client.post("/api/skills/sources", json={"address": "sample"})
+        missing = client.get("/api/skills/plugins/sample")
+        preview = client.get("/api/skills/plugins/sample/files/demo")
+        removal = client.delete("/api/skills/sample")
+    assert source.status_code == 400
+    assert source.json() == {"error": "Check the repository address and its marketplace file."}
+    for response in (missing, preview):
+        assert response.status_code == 404
+        assert response.json() == {"error": "Plugin not found. Refresh Discover and try again."}
+    assert removal.status_code == 400
+    assert removal.json() == {
+        "error": "Check that the skill is installed. Turn off built-in skills instead."
+    }
