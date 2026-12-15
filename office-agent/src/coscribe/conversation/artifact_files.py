@@ -3,11 +3,14 @@ recycle bin. A deck is more than its .pptx, so these go through the files that b
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from .. import tools
 from ..tools import copy_deck, deck_files, doc_side_folder
@@ -183,6 +186,24 @@ def trash_file(path: Path) -> None:
             _trash_group([path, *folders], send2trash)
 
 
+def _retry_readonly(remove: Callable[..., Any], name: str, error: Any) -> None:
+    """Windows preserves read-only attributes on backup copies. Never chmod a link."""
+    cause = error[1]
+    path = Path(name)
+    if (
+        remove not in (os.unlink, os.remove, os.rmdir)
+        or not isinstance(cause, PermissionError)
+        or path.is_symlink()
+        or getattr(path, "is_junction", lambda: False)()
+    ):
+        raise cause
+    mode = path.stat().st_mode
+    if mode & stat.S_IWRITE:
+        raise cause
+    path.chmod(mode | stat.S_IWRITE)
+    remove(name)
+
+
 def _trash_group(files: list[Path], send: Callable[[str], None]) -> None:
     # The OS recycles each item separately. Keep a private rollback copy until the
     # last call succeeds, since the bin does not offer a portable restore API.
@@ -203,6 +224,6 @@ def _trash_group(files: list[Path], send: Callable[[str], None]) -> None:
         for original, copy in saved.items():
             if not original.exists() and not original.is_symlink():
                 copy.rename(original)
-        shutil.rmtree(backup, ignore_errors=True)
+        shutil.rmtree(backup, onerror=_retry_readonly)
         raise
-    shutil.rmtree(backup, ignore_errors=True)
+    shutil.rmtree(backup, onerror=_retry_readonly)

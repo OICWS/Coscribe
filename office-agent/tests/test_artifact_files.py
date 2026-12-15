@@ -220,3 +220,43 @@ def test_artifact_failure_preserves_document_and_contents(tmp_path, monkeypatch,
         (copy_file if operation == "copy" else trash_file)(page)
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
     assert set(tmp_path.iterdir()) == {page, tmp_path / "plan.doc"}
+
+
+def test_recycle_clears_read_only_on_backup_only(tmp_path, monkeypatch):
+    import os
+    import shutil
+    import stat
+
+    page = _doc(tmp_path)
+    picture = tmp_path / "plan.doc/assets/a.png"
+    cleanup = shutil.rmtree
+    monkeypatch.setattr("send2trash.send2trash", lambda _: None)
+
+    def simulate_windows(folder, *, onerror):
+        for copy in (folder / "0", folder / "1/assets/a.png"):
+            assert not copy.stat().st_mode & stat.S_IWRITE
+            onerror(os.unlink, str(copy), (PermissionError, PermissionError("read-only"), None))
+            assert not copy.exists()
+        cleanup(folder)
+
+    monkeypatch.setattr(shutil, "rmtree", simulate_windows)
+    try:
+        for original in (page, picture):
+            original.chmod(stat.S_IREAD)
+        trash_file(page)
+        assert not list(tmp_path.glob(".coscribe-trash-*"))
+        for original in (page, picture):
+            assert not original.stat().st_mode & stat.S_IWRITE
+    finally:
+        for original in (page, picture):
+            original.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_failed_backup_cleanup_is_reported(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError("cleanup refused")
+
+    monkeypatch.setattr("send2trash.send2trash", lambda _: None)
+    monkeypatch.setattr("shutil.rmtree", fail)
+    with pytest.raises(OSError, match="cleanup refused"):
+        trash_file(_doc(tmp_path))
