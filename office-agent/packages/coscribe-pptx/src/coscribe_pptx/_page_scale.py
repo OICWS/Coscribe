@@ -26,6 +26,7 @@ _LENGTHS = {
     **dict.fromkeys(("rPr", "defRPr", "endParaRPr"), "sz spc kern"),
 }
 _DRAWING = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_CHART = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _ATTRIBUTES = {_DRAWING + key: names.split() for key, names in _LENGTHS.items()}
 
 
@@ -42,4 +43,7 @@ def scale_charts(parts: dict[str, bytes], factor: float) -> None:
         if name.startswith("ppt/charts/") and name.endswith(".xml"):
             root = etree.fromstring(blob)
             scale_drawing(root, factor)
+            # Chart marker diameters are whole points, with a two-point minimum.
+            for size in root.iterfind(f".//{_CHART}marker/{_CHART}size"):
+                size.set("val", str(max(2, round(int(size.attrib["val"]) * factor))))
             parts[name] = etree.tostring(root, encoding="UTF-8", xml_declaration=True)

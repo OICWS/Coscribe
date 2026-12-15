@@ -270,7 +270,10 @@ def test_saving_another_slide_preserves_full_hd_chart_and_table_bounds(tmp_path:
     from .test_deck_engine_native import _CHART, _TABLE, _page
 
     first = _page().replace("1280 720", "1920 1080")
-    chart = _CHART.replace('"type": "column"', '"type": "column", "font_size": 24')
+    chart = _CHART.replace(
+        '"type": "column"',
+        '"type": "line", "line_style": "lineMarker", "marker_size": 24, "font_size": 24',
+    )
     table = _TABLE.replace('"columns":', '"style": {"font_size": 24}, "columns":')
     second = _page(chart, table).replace("1280 720", "1920 1080")
     deck = _deck(tmp_path, ("01.svg", first), ("02.svg", second))
@@ -297,6 +300,9 @@ def test_saving_another_slide_preserves_full_hd_chart_and_table_bounds(tmp_path:
             for node in root.xpath(".//a:defRPr[@sz] | .//a:rPr[@sz]")
         ]
         assert fonts
+        [marker] = chart.chart._element.xpath(".//c:marker/c:size")
+        diameter = int(marker.get("val"))
+        assert diameter == (18 if prs.slide_width == 1920 * 9525 else 12)
         return tuple(v * 1920 / prs.slide_width for v in fonts)
 
     before, sizes = bounds(), styling()
