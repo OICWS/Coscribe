@@ -15,14 +15,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 from lxml import etree
-from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
 from ...._file_locks import file_lock, write_atomically
 from .view import pages_folder
-from .view_edit import MAX_ASSET_BYTES, SlideChanged
+from .view_edit import SlideChanged, validated_picture
 
 _LIMIT = 64 * 1024 * 1024
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
@@ -135,19 +134,11 @@ def _xml(node: Any) -> bytes:
 
 
 def _picture(package: ZipFile, slide: Any, name: str, data: bytes, prs: Any) -> dict[str, bytes]:
-    if not data or len(data) > MAX_ASSET_BYTES:
-        raise ValueError("invalid image size")
-    try:
-        opened = Image.open(io.BytesIO(data))
-    except Image.DecompressionBombError as exc:
-        raise ValueError("picture too large") from exc
-    with opened as image:
-        suffix = {"PNG": "png", "JPEG": "jpeg", "GIF": "gif"}.get(image.format or "")
-        if not suffix or image.width * image.height > 40_000_000:
-            raise ValueError("unsupported picture")
-        scale = min(prs.slide_width / image.width, prs.slide_height / image.height) * 0.4
-        w, h = max(1, round(image.width * scale)), max(1, round(image.height * scale))
-        image.verify()
+    record = validated_picture(data, native=True)
+    suffix = record["format"].lower()
+    width, height = record["width"], record["height"]
+    scale = min(prs.slide_width / width, prs.slide_height / height) * 0.4
+    w, h = max(1, round(width * scale)), max(1, round(height * scale))
     part = PurePosixPath(name)
     if part.parent != PurePosixPath("ppt/slides"):
         raise ValueError("nonstandard slide location")

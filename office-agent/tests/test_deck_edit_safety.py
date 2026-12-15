@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from pptx import Presentation
 
 from coscribe.tools.office.pptx import (
     SectionError,
@@ -37,6 +38,21 @@ def _edit(deck: Path) -> None:
 def test_deleting_a_template_slide_cannot_strip_the_cover(tmp_path: Path) -> None:
     _template(tmp_path / "t.pptx")
     deck = _build(tmp_path, _page('data-template-slide="1"'), _page('data-template-slide="2"'))
+    cover = ["panel", "logo", "title"]
+    assert delete_slide(deck, 1, resource_root=tmp_path) == 0
+    slides = Presentation(deck).slides
+    assert len(slides) == 1
+    assert [s.name for s in slides[0].shapes] == cover
+    step_history(deck, -1, resource_root=tmp_path)
+    slides = Presentation(deck).slides
+    assert [[s.name for s in slide.shapes] for slide in slides] == [cover, ["band", "title"]]
+    assert slides[0].shapes[1].image.blob
+
+
+def test_deleting_a_slide_refuses_a_changed_template(tmp_path: Path) -> None:
+    _template(tmp_path / "t.pptx")
+    deck = _build(tmp_path, _page('data-template-slide="1"'), _page('data-template-slide="2"'))
+    Presentation().save(tmp_path / "t.pptx")
     before = _snapshot(tmp_path)
     with pytest.raises(SectionError):
         delete_slide(deck, 1, resource_root=tmp_path)
@@ -44,7 +60,7 @@ def test_deleting_a_template_slide_cannot_strip_the_cover(tmp_path: Path) -> Non
 
 
 def test_incompatible_canvas_on_an_untouched_slide_blocks_save(tmp_path: Path) -> None:
-    page = _page().replace("1280 720", "1920 1080").replace('x="64"', 'x="1500"')
+    page = _page().replace("1280 720", "1920 1200").replace('x="64"', 'x="1500"')
     deck = _deck(tmp_path, ("01.svg", page), ("02.svg", page))
     before = _snapshot(tmp_path)
     with pytest.raises(SectionError):
@@ -55,11 +71,18 @@ def test_incompatible_canvas_on_an_untouched_slide_blocks_save(tmp_path: Path) -
 def test_missing_asset_blocks_save_until_restored(tmp_path: Path) -> None:
     image = '<image href="assets/photo.png" width="190" height="150" x="400" y="320"/>'
     deck = _deck(tmp_path, ("01.svg", _page(body=image)))
+    slide = slide_parts(deck, 0, tmp_path)
     photo = tmp_path / "pages/assets/photo.png"
     photo.rename(tmp_path / "moved.png")
     before = _snapshot(tmp_path)
     with pytest.raises(SectionError):
-        _edit(deck)
+        save_slide(
+            deck,
+            0,
+            source=slide["source"].replace("第三季度汇报", "Edited"),
+            version=slide["version"],
+            resource_root=tmp_path,
+        )
     assert _snapshot(tmp_path) == before
     (tmp_path / "moved.png").rename(photo)
     _edit(deck)

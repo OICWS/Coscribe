@@ -24,7 +24,8 @@ a deck.
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
-- Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
+- Bind slide uploads to the page index and version. `AddSlideImage` and panel insertions use
+  the same validated picture record in `engine/view_edit.py`. Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
   local pictures consumed by the build. Check retained inputs on edit and the target on undo.
   See `engine/picture_inputs.py` and `tests/test_deck_picture_revisions.py` (#1406).
 - Office files are compiled from whole-page sources

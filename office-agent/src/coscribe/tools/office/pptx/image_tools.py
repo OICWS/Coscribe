@@ -11,7 +11,7 @@ from coscribe_pptx.theme import (
     THEME_HEX_RE,
 )
 
-from ..._file_locks import locked_by_path
+from ..._file_locks import locked_by_path, write_atomically
 from ..._thumbnail import render_thumbnail
 from . import toolkit_helpers as th
 from .effects import SHAPE_EFFECT_TYPES, apply_shape_effect
@@ -19,9 +19,6 @@ from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
     pass
-
-
-
 
 
 class ImageToolsMixin(ToolkitBase):
@@ -213,22 +210,48 @@ class ImageToolsMixin(ToolkitBase):
     ) -> dict[str, object]:
         from pptx.util import Inches
 
-        image_file = self._check_readable(image_path)
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        from .engine.view import pages_folder
+        from .engine.view_edit import MAX_ASSET_BYTES, validated_picture
 
-        target_slide.shapes.add_picture(
-            str(image_file),
-            Inches(left),
-            Inches(top),
-            width=Inches(width) if width is not None else None,
-            height=Inches(height) if height is not None else None,
-        )
-        prs.save(str(file_path))
+        file_path = self._scope.resolve(path, write=True)
+        image_file = self._check_readable(image_path)
+        with image_file.open("rb") as stream:
+            data = stream.read(MAX_ASSET_BYTES + 1)
+        if pages_folder(file_path) is not None:
+            asset = _insert_page_picture(
+                file_path, slide, image_file.name, data, self._scope.root, left, top, width, height
+            )
+        else:
+            asset = validated_picture(data, native=True)
+            original = file_path.read_bytes()
+            from pptx import Presentation
+
+            prs = Presentation(BytesIO(original))
+            if not 1 <= slide <= len(prs.slides):
+                raise ValueError(f"Slide {slide} out of range: deck has {len(prs.slides)} slides")
+            picture = prs.slides[slide - 1].shapes.add_picture(
+                BytesIO(data),
+                Inches(left),
+                Inches(top),
+                width=Inches(width) if width is not None else None,
+                height=Inches(height) if height is not None else None,
+            )
+
+            # The validated byte stream has no filename for python-pptx to use as alt text.
+            picture.element.nvPicPr.cNvPr.set("descr", image_file.name)
+
+            def publish(stage: Path) -> None:
+                prs.save(str(stage))
+                if file_path.read_bytes() != original:
+                    raise ValueError("The presentation changed. Read it again.")
+
+            write_atomically(file_path, publish)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
             "path": self._scope.relative(file_path),
+            "asset": asset,
             "slide": slide,
             "preview_path": preview_path,
             "preview_skipped_reason": preview_skipped_reason,
@@ -417,3 +440,44 @@ class ImageToolsMixin(ToolkitBase):
             "preview_path": preview_path,
             "preview_skipped_reason": preview_skipped_reason,
         }
+
+
+def _insert_page_picture(
+    deck: Path,
+    slide: int,
+    name: str,
+    data: bytes,
+    root: Path,
+    left: float,
+    top: float,
+    width: float | None,
+    height: float | None,
+) -> dict[str, object]:
+    from xml.etree import ElementTree as ET
+
+    from coscribe_pptx.text_box import EMU_PER_PX
+    from pptx.parts.image import Image
+    from pptx.util import Inches
+
+    from .engine.view_edit import add_slide_asset, save_slide, slide_parts
+
+    index = slide - 1
+    read = slide_parts(deck, index, root)
+    version = read["version"]
+    section = ET.fromstring(
+        read["source"], parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+    )
+    asset = add_slide_asset(deck, name, data, index=index, version=version)
+    dpi_x, dpi_y = Image.from_blob(data).dpi
+    native_w, native_h = asset["width"] / dpi_x, asset["height"] / dpi_y
+    ratio = native_w / native_h
+    w = width if width is not None else (height * ratio if height is not None else native_w)
+    h = height if height is not None else w / ratio
+    px = Inches(1) / EMU_PER_PX
+    style = f"left:{left * px:g}px;top:{top * px:g}px;width:{w * px:g}px;height:{h * px:g}px"
+    if width is not None and height is not None:
+        style += ";object-fit:fill"
+    ET.SubElement(section, "img", src=asset["src"], style=style)
+    source = ET.tostring(section, encoding="unicode")
+    save_slide(deck, index, source=source, version=version, resource_root=root)
+    return asset

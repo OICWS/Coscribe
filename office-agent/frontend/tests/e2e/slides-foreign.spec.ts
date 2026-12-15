@@ -148,7 +148,8 @@ test("native operations are bound to the original revision and stale edits surfa
   await page.getByRole("button", { name: "Slide 2", exact: true }).click();
   await expect(page.getByLabel("Object text")).toHaveValue("New title");
   await page.getByLabel("Choose a PowerPoint object").selectOption("");
-  await expect(page.getByRole("alert").filter({ hasText: "discard your draft" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "keep a private draft" })).toBeVisible();
+  await expect(page.getByLabel("Choose a PowerPoint object")).toHaveValue("91");
   await expect(page.getByLabel("Object text")).toHaveValue("New title");
   await page.getByLabel("Object text").fill("First");
   const paste = page.waitForRequest("**/slides/native");

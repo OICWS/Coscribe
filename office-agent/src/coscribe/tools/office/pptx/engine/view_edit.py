@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import io
 import re
 from pathlib import Path
@@ -41,6 +42,7 @@ from .view import (
 )
 
 _ASSET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "WEBP": ".webp"}
+_LEGACY_RASTERS = {"BMP", "TIFF"}
 MAX_ASSET_BYTES = 15 * 1024 * 1024
 # Room around an element's own box in its picture: strokes, a chart's labels and an icon's
 # lines are drawn a little past the box and would be cut off at it.
@@ -141,23 +143,56 @@ def save_slide(
     }
 
 
-def add_slide_asset(deck: Path, name: str, data: bytes) -> dict[str, Any]:
-    """Stores a picture the user inserts in the deck's `assets/` folder, under a free name, and
-    returns its path as a section's `src` names it, with its size in px. Raises ValueError for
-    anything that is not a PNG, JPEG, GIF or WebP picture, or one over 15 MB."""
-    folder = pages_folder(deck)
-    if folder is None:
-        raise NotBuiltFromPages(f"{deck.name} was not built from pages")
-    if len(data) > MAX_ASSET_BYTES:
-        raise ValueError("the picture is larger than 15 MB")
+def validated_picture(data: bytes, *, native: bool = False) -> dict[str, Any]:
+    """The same content identity and intrinsic size for every insertion path."""
+    if not data or len(data) > MAX_ASSET_BYTES:
+        raise ValueError("invalid picture size")
     try:
         with Image.open(io.BytesIO(data)) as image:
             kind, (width, height) = image.format, image.size
-    except (OSError, Image.DecompressionBombError) as e:
+            if (kind not in _ASSET_FORMATS and kind not in _LEGACY_RASTERS) or (
+                native and kind == "WEBP"
+            ):
+                raise ValueError("unsupported picture")
+            if width * height > 40_000_000:
+                raise ValueError("picture too large")
+            image.verify()
+        with Image.open(io.BytesIO(data)) as decoded:
+            decoded.load()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as e:
         raise ValueError("not a picture") from e
-    if kind not in _ASSET_FORMATS:
-        raise ValueError("pictures are PNG, JPEG, GIF or WebP")
+    return {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "width": width,
+        "height": height,
+        "format": kind,
+    }
+
+
+def add_slide_asset(
+    deck: Path, name: str, data: bytes, *, index: int, version: str
+) -> dict[str, Any]:
+    """Reserve a new name only for the slide revision that requested the upload."""
+    picture = validated_picture(data)
+    if picture["format"] in _LEGACY_RASTERS:
+        # Keep native PPTX bytes intact. Page assets must also render in the browser.
+        png = io.BytesIO()
+        with Image.open(io.BytesIO(data)) as image:
+            image.convert("RGBA").save(png, format="PNG")
+        data = png.getvalue()
+        picture = validated_picture(data)
+    with file_lock(deck):
+        folder, page = _page(deck, index)
+        if page_version(page, page.read_text(encoding="utf-8"), read_log(folder)) != version:
+            raise SlideChanged(page.name)
+        return _store_asset(folder, name, data, picture)
+
+
+def _store_asset(folder: Path, name: str, data: bytes, record: dict[str, Any]) -> dict[str, Any]:
+    kind = record["format"]
     assets = folder / "assets"
+    if assets.resolve() != folder.resolve() / "assets":
+        raise ValueError("invalid asset directory")
     assets.mkdir(exist_ok=True)
     stem = re.sub(r"[^\w-]+", "-", Path(name).stem).strip("-")[:60] or "picture"
     # Another upload can claim a free name before the first byte is written.
@@ -171,7 +206,7 @@ def add_slide_asset(deck: Path, name: str, data: bytes) -> dict[str, Any]:
             break
         except FileExistsError:
             n += 1
-    return {"src": f"assets/{target.name}", "width": width, "height": height}
+    return {"src": f"assets/{target.name}", **record}
 
 
 def _page(deck: Path, index: int) -> tuple[Path, Path]:

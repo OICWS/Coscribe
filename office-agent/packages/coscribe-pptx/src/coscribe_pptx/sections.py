@@ -101,7 +101,11 @@ def compile_sections(
     reports = []
     for name, text in sections:
         if name.lower().endswith(".svg"):
-            reports.append(add_page(prs, name, text, PAGE_CANVAS, resource_root, folder)[0])
+            reports.append(
+                add_page(
+                    prs, name, text, PAGE_CANVAS, resource_root, folder, section_canvas=CANVAS
+                )[0]
+            )
             continue
         report = PageReport(name)
         reports.append(report)

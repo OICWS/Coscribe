@@ -470,10 +470,15 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         png = io.BytesIO()
         Image.new("RGB", (8, 4)).save(png, "PNG")
         assets = "/api/threads/t_edit/slides/assets"
-        picture = client.post(
-            assets, data={"path": "q3.pptx"}, files={"file": ("a.png", png.getvalue())}
+        upload = {"path": "q3.pptx", "index": "0", "version": fresh["version"]}
+        late = client.post(
+            assets,
+            data={**upload, "version": body["version"]},
+            files={"file": ("late.png", png.getvalue())},
         )
-        not_one = client.post(assets, data={"path": "q3.pptx"}, files={"file": ("a.png", b"hi")})
+        assert late.status_code == 409 and not (pages / "assets/late.png").exists()
+        picture = client.post(assets, data=upload, files={"file": ("a.png", png.getvalue())})
+        not_one = client.post(assets, data=upload, files={"file": ("a.png", b"hi")})
         arrange = "/api/threads/t_edit/slides/arrange"
 
         def selection() -> dict[str, str]:
@@ -492,7 +497,15 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
     assert stale.status_code == 409 and stale.json()["changed"] == "slide"
     assert refused.status_code == 400 and "<b" not in refused.text
     assert past_end.status_code == 404
-    assert picture.json() == {"src": "assets/a.png", "width": 8, "height": 4}
+    import hashlib
+
+    assert picture.json() == {
+        "src": "assets/a.png",
+        "width": 8,
+        "height": 4,
+        "sha256": hashlib.sha256(png.getvalue()).hexdigest(),
+        "format": "PNG",
+    }
     assert not_one.status_code == 400
     assert copied.json() == {"index": 1} and last.json() == {"index": 0}
     assert only.status_code == 400

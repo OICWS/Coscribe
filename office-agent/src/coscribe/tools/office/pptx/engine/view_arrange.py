@@ -77,15 +77,22 @@ def delete_slide(deck: Path, index: int, *, resource_root: Path, version: str | 
         pages.remove(_existing(pages, index))
         return min(index, len(pages) - 1)
 
-    return _arrange(deck, resource_root, version, delete)
+    return _arrange(deck, resource_root, version, delete, template_pages=True)
 
 
-def _arrange(deck: Path, resource_root: Path, version: str | None, change: Any) -> int:
+def _arrange(
+    deck: Path,
+    resource_root: Path,
+    version: str | None,
+    change: Any,
+    *,
+    template_pages: bool = False,
+) -> int:
     with file_lock(deck):
         folder = pages_folder(deck)
         if folder is None:
             raise NotBuiltFromPages(f"{deck.name} was not built from pages")
-        with revision(deck, folder, version) as (work, candidate):
+        with revision(deck, folder, version, template_pages=template_pages) as (work, candidate):
             before = page_files(work, (".svg", ".html"))
             record_state(work, before, "coscribe")
             pages: list[Path | New] = list(before)

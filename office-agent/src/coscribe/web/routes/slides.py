@@ -284,17 +284,19 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
             )
         )
 
-    async def post_asset(thread_id: str, file: UploadFile, path: Annotated[str, Form()]) -> Any:
-        found = _deck_file(state, thread_id, path)
+    async def post_asset(
+        thread_id: str,
+        file: UploadFile,
+        path: Annotated[str, Form()],
+        index: Annotated[int, Form()],
+        version: Annotated[str, Form()],
+    ) -> Any:
+        data = await file.read(_MAX_PICTURE + 1)
+        found = _deck_file(state, thread_id, path, write=True)
         if found is None:
             return _no_deck(path)
-        data = await file.read(_MAX_PICTURE + 1)
-        try:
-            return await asyncio.to_thread(add_slide_asset, found[0], file.filename or "", data)
-        except NotBuiltFromPages:
-            return JSONResponse({"error": _NOT_BUILT, "built": False}, status_code=409)
-        except ValueError:
-            return JSONResponse({"error": _NOT_A_PICTURE}, status_code=400)
+
+        return await _run(_upload_picture, found[0], file.filename or "", data, index, version)
 
     async def post_arrange(thread_id: str, body: SlideArrange) -> Any:
         found = _deck_file(state, thread_id, body.path, write=True)
@@ -403,3 +405,10 @@ async def _run(job: Callable[..., Any], *args: Any) -> Any:
         )
     except (ValueError, SyntaxError, zipfile.BadZipFile):
         return JSONResponse({"error": _UNREADABLE}, status_code=400)
+
+
+def _upload_picture(deck: Path, name: str, data: bytes, index: int, version: str) -> Any:
+    try:
+        return add_slide_asset(deck, name, data, index=index, version=version)
+    except ValueError:
+        return JSONResponse({"error": _NOT_A_PICTURE}, status_code=400)

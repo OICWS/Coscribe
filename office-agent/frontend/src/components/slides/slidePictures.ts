@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { uploadSlidePicture } from "../../lib/slideEditing";
+import type { uploadSlidePicture } from "../../lib/slideEditing";
 import type { Insert } from "../../lib/slideSource";
 
 function image(data: DataTransfer) {
@@ -30,11 +30,9 @@ export function pictureInput(add: (file: File) => void) {
 
 /** Owned by one mounted slide revision. Leaving it cancels all pending insertions. */
 export function usePictureInsert(
-  threadId: string,
-  path: string,
+  upload: (file: File) => Promise<(Awaited<ReturnType<typeof uploadSlidePicture>> & { current: () => boolean }) | null>,
   insert: { what: Insert | File } | null,
   onInserted: () => void,
-  onProblem: (message: string | null) => void,
   ready: boolean,
   typing: boolean,
   stop: () => void,
@@ -44,7 +42,7 @@ export function usePictureInsert(
     stop();
     setFiles((list) => [...list, file]);
   };
-  const [picture, setPicture] = useState<{ what: Insert; preview: string } | null>(null);
+  const [picture, setPicture] = useState<{ what: Insert; preview: string; current: () => boolean } | null>(null);
   const file = files[0];
   const handled = useRef<object | null>(null);
   const previews = useRef(new Set<string>());
@@ -60,22 +58,20 @@ export function usePictureInsert(
   }, [insert]);
   useEffect(() => {
     if (!file || !ready || picture) return;
-    const controller = new AbortController();
-    uploadSlidePicture(threadId, path, file, controller.signal).then(
-      (result) => {
-        if (controller.signal.aborted) return;
-        const preview = URL.createObjectURL(file);
-        previews.current.add(preview);
-        setPicture({ what: { kind: "picture", ...result }, preview });
-      },
-      (e: unknown) => {
-        if (controller.signal.aborted) return;
-        onProblem(e instanceof Error ? e.message : String(e));
+    let active = true;
+    void upload(file).then((result) => {
+      if (!active) return;
+      if (!result) {
         setFiles((list) => list.slice(1));
-      },
-    );
-    return () => controller.abort();
-  }, [file, ready, threadId, path, picture, onProblem]);
+        return;
+      }
+      const preview = URL.createObjectURL(file);
+      previews.current.add(preview);
+      const { current, ...asset } = result;
+      setPicture({ what: { kind: "picture", ...asset }, preview, current });
+    });
+    return () => { active = false; };
+  }, [file, ready, picture, upload]);
   const finishPicture = () => {
     setPicture(null);
     setFiles((list) => list.slice(1));

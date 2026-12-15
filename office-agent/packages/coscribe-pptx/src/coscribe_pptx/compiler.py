@@ -30,6 +30,7 @@ from ._native_svg.svg_to_pptx.drawingml import elements, paths, text_properties,
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from ._native_svg.svg_to_pptx.drawingml.styles import build_effect_xml, get_element_opacity
 from ._output import write_atomically
+from ._page_scale import scale_charts, scale_drawing
 from .dashes import preset_dashes
 from .icons import expand_icons
 from .lines import native_lines
@@ -165,6 +166,8 @@ def add_page(
     resource_root: Path | None,
     svg_dir: Path | None,
     examples: Sequence[Example] = (),
+    *,
+    section_canvas: tuple[int, int] | None = None,
 ) -> tuple[PageReport, tuple[int, int]]:
     """Add the page as the next slide of `prs`. `size` is the canvas every page must have, in
     page px; None makes this page's canvas the deck's. Returns the report and the canvas."""
@@ -176,12 +179,17 @@ def add_page(
         prs.slides.add_slide(layout(prs, None))
         return report, size or (1280, 720)
     width, height = _canvas(root, report)
+    scale = 1.0
     if size is None:
         size = (width, height)
         prs.slide_width, prs.slide_height = Emu(width * EMU_PER_PX), Emu(height * EMU_PER_PX)
+    elif (width, height) == section_canvas:
+        # In a mixed deck a full-HD page uses the section's coordinate system.
+        # Apply its scale at conversion, leaving the unedited SVG intact.
+        scale = size[0] / width
     elif (width, height) != size:
         report.errors.append(f"canvas {width}x{height} differs from the deck's {size[0]}x{size[1]}")
-    _compile_page(prs, root, report, resource_root, svg_dir, list(examples))
+    _compile_page(prs, root, report, resource_root, svg_dir, list(examples), scale)
     return report, size
 
 
@@ -204,6 +212,7 @@ def _compile_page(
     resource_root: Path | None,
     svg_dir: Path | None,
     examples: list[Example],
+    scale: float,
 ) -> None:
     example = _example(root, examples, report)
     try:
@@ -245,8 +254,8 @@ def _compile_page(
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(root),
-        viewport_width=float(prs.slide_width) / EMU_PER_PX,
-        viewport_height=float(prs.slide_height) / EMU_PER_PX,
+        viewport_width=float(prs.slide_width) / EMU_PER_PX / scale,
+        viewport_height=float(prs.slide_height) / EMU_PER_PX / scale,
         # Far above python-pptx's own numbering, so a relationship left unmapped by
         # `attach_relationships` points nowhere and fails instead of hitting another part.
         rel_id_counter=1000,
@@ -257,6 +266,10 @@ def _compile_page(
         result = convert_element(child, ctx, report)
         if result is not None:
             shapes.append(result.xml)
+    # Native frames and filters bypass the converter's geometry transform.
+    # Lay out in source pixels and resize the complete drawing exactly once.
+    if scale != 1:
+        scale_charts(ctx.package_files, scale)
     shapes = attach_relationships(slide, ctx, shapes, report)
 
     sp_tree = slide.shapes._spTree
@@ -265,6 +278,8 @@ def _compile_page(
             _drop_layout_whitespace(element)
             native_lines(element)
             preset_dashes(element)
+            if scale != 1:
+                scale_drawing(element, scale)
             sp_tree.append(element)
             report.shapes += 1
     if background is not None:

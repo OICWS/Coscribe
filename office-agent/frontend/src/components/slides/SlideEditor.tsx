@@ -85,13 +85,13 @@ export function SlideEditor({
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
   const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
   const { boxes, selected, drag, drop, startDrag } = input;
-  usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), (file) => uploadSlidePicture(threadId, path, file), () => input.select(null), onSelection);
+  usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), slide.upload, () => input.select(null), onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
   const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping);
   const { addPicture, command, finish } = usePictureInsert(
-    threadId, path, insert, onInserted, onProblem, slide.doc !== null,
+    slide.upload, insert, onInserted, slide.doc !== null,
     text.typing !== null || table.editing !== null, () => { text.stop(); table.stop(); },
   );
   useInsert(command, slide, input.select, text.start, finish, focusLayer);
@@ -279,7 +279,7 @@ function usePublishedSelection(
 
 /** Adds the toolbar's element to the slide, selected; a text box with its text ready to type over. */
 function useInsert(
-  insert: { what: Insert; preview?: string } | null,
+  insert: { what: Insert; preview?: string; current?: () => boolean } | null,
   slide: ReturnType<typeof useEditedSlide>,
   select: (at: number) => void,
   startText: (at: number) => void,
@@ -291,6 +291,7 @@ function useInsert(
     if (!insert || !slide.doc || done.current === insert) return;
     done.current = insert;
     onInserted();
+    if (insert.current && !insert.current()) return;
     const doc = slide.doc;
     const el = newElement(doc, insert.what, accentOf(doc));
     const at = elementsOf(doc).length;
@@ -686,5 +687,45 @@ function useEditedSlide(
       );
     });
   };
-  return { record, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
+  const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
+  return { record, upload, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
+}
+
+function useBoundUpload(
+  threadId: string, path: string, index: number, onProblem: (message: string | null) => void,
+  generation: React.RefObject<number>, invalid: React.RefObject<boolean>,
+  queue: React.RefObject<Promise<void>>, version: React.RefObject<string>,
+) {
+  const pending = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const uploads = pending.current;
+    return () => {
+      if (uploads.size) onProblem("Picture not inserted. The slide was closed before the upload finished.");
+      for (const controller of uploads) controller.abort();
+      uploads.clear();
+    };
+  }, [onProblem]);
+
+  return useCallback(async (file: File) => {
+    const started = generation.current;
+    const controller = new AbortController();
+    pending.current.add(controller);
+    const current = () => {
+      if (!controller.signal.aborted && !invalid.current && started === generation.current) return true;
+      if (!controller.signal.aborted) onProblem("Picture not inserted. The slide changed. Try again on the current slide.");
+      return false;
+    };
+    try {
+      // A paste may have just committed the typed text. Use only that save's acknowledgement.
+      await queue.current;
+      if (!current()) return null;
+      const asset = await uploadSlidePicture(threadId, path, index, version.current, file, controller.signal);
+      return current() ? { ...asset, current } : null;
+    } catch (e) {
+      if (!controller.signal.aborted) onProblem(e instanceof Error ? e.message : String(e));
+      return null;
+    } finally {
+      pending.current.delete(controller);
+    }
+  }, [threadId, path, index, onProblem, generation, invalid, queue, version]);
 }
