@@ -7,8 +7,8 @@
 - A file move with overwrite keeps the old destination beside it until the move succeeds.
   An exception restores it even if the copy already wrote part of the new file.
 - Direct PDF edits compare page deletes and inserts at a given position with the revision
-  that reader saw. A changed source needs another read. Scheduled approval still uses its
-  own receipt.
+  that reader saw. A properties change, append or empty edit can still save, but a stale
+  selection stays blocked until a fresh read. Scheduled approval still uses its own receipt.
 
 ## Not verified
 

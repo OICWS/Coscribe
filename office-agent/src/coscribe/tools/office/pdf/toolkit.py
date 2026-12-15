@@ -58,7 +58,8 @@ class PdfToolkit(WorkspaceToolkit):
             positioned = any(
                 op.get("op") == "delete" or (op.get("op") == "insert" and "at" in op) for op in ops
             )
-            if positioned and source in revisions and _digest(source) != revisions[source]:
+            stale = source in revisions and _digest(source) != revisions[source]
+            if positioned and stale:
                 raise ValueError(f"{path} changed since it was read. Read it again to check pages.")
             handle, name = tempfile.mkstemp(suffix=".pdf", dir=target.parent)
             os.close(handle)
@@ -67,7 +68,9 @@ class PdfToolkit(WorkspaceToolkit):
                 report = apply_edits(source, stage, ops, self._check_readable)
                 revision = _digest(stage)
                 stage.replace(target)
-                revisions[target] = revision
+                # Changing metadata or appending pages does not revalidate a stale selection.
+                if target != source or not stale:
+                    revisions[target] = revision
             finally:
                 stage.unlink(missing_ok=True)
         return {"path": self._scope.relative(target), **report}
