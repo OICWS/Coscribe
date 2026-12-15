@@ -6,6 +6,7 @@ name: Windows runtime comparison
     paths:
       - ".github/workflows/runtime-comparison.yml"
       - "office-agent/scripts/measure_runtime_owners.py"
+      - "office-agent/tests/test_runtime_measurements.py"
 
 permissions:
   contents: read
@@ -30,7 +31,9 @@ jobs:
       - name: Compare both owners and verify recovery
         env:
           PYTHONPATH: packages/coscribe-pdf/src
-        run: python -u scripts/measure_runtime_owners.py | tee results.jsonl
+        run: |
+          python -m unittest tests.test_runtime_measurements
+          python -u scripts/measure_runtime_owners.py | tee results.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

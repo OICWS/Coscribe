@@ -17,13 +17,13 @@ import sqlite3
 import sys
 import tempfile
 import time
+import traceback
 from contextlib import closing
 from multiprocessing.connection import Connection
 from pathlib import Path
 from threading import Thread
 from typing import Any
 
-import psutil
 from coscribe_pdf import page_texts
 
 CLOCK = time.perf_counter_ns
@@ -95,6 +95,8 @@ def owner(channel: Connection, separate: bool) -> None:
 
 def private_bytes() -> int:
     """Simultaneous samples, never a sum of peaks from different instants."""
+    import psutil
+
     driver = psutil.Process()
     total = 0
     for process in [driver, *driver.children(recursive=True)]:
@@ -118,7 +120,6 @@ class Trial:
         self.delays: list[float] = []
         self.delivery: list[float] = []
         self.workers: set[int] = set()
-        self.start()
 
     def start(self) -> None:
         self.channel, child = SPAWN.Pipe()
@@ -212,6 +213,16 @@ class Trial:
             raise RuntimeError("missing or duplicate delivery")
         return (CLOCK() - before) / 1e6
 
+    def samples(self) -> dict[str, Any]:
+        return {
+            "owner": "separate" if self.separate else "in-process",
+            "pages": len(self.expected),
+            "reports": len(self.delays),
+            "peak_private_mib": round(self.peak / 2**20, 2),
+            "queue_ms": self.delays,
+            "delivery_ms": self.delivery,
+        }
+
     def run(self) -> dict[str, Any]:
         self.burst(CAPACITY)  # Warm imports and both workers.
         for _ in range(3):
@@ -220,18 +231,28 @@ class Trial:
             raise RuntimeError("did not exercise the intended worker processes")
         recovery = self.faults()
         return {
-            "owner": "separate" if self.separate else "in-process",
-            "pages": len(self.expected),
-            "reports": len(self.delays),
             "queue_p95_ms": p95(self.delays),
             "delivery_p95_ms": p95(self.delivery),
-            "peak_private_mib": round(self.peak / 2**20, 2),
             "recovery_ms": round(recovery, 2),
             "owner_survived": self.separate,
             "checks": ["capacity", "cancelled", "revoked", "worker exit", "one delivery"],
-            "queue_ms": self.delays,
-            "delivery_ms": self.delivery,
         }
+
+
+def record_trial(number: int, trial: Trial) -> None:
+    """Flush partial measurements to the artifact before a failure reaches CI."""
+    result: dict[str, Any] = {}
+    try:
+        trial.start()
+        try:
+            result = trial.run()
+        finally:
+            trial.close()
+    except Exception:
+        result = {"error": traceback.format_exc()}
+        raise
+    finally:
+        print(json.dumps({"trial": number, **trial.samples(), **result}), flush=True)
 
 
 def p95(values: list[float]) -> float:
@@ -261,12 +282,7 @@ def main() -> None:
             for index, separate in enumerate((False, True, True, False)):
                 db = Path(folder) / f"{pages}-{index}.db"
                 with closing(sqlite3.connect(db)) as store:
-                    trial = Trial(separate, store, path, pages)
-                    try:
-                        result = trial.run()
-                    finally:
-                        trial.close()
-                print(json.dumps({"trial": index + 1, **result}), flush=True)
+                    record_trial(index + 1, Trial(separate, store, path, pages))
 
 
 if __name__ == "__main__":
