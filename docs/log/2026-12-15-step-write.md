@@ -6,6 +6,9 @@ A person can review, save and revoke one exact report write under the saved
 task's settings. The permission applies to subsequent runs only. A workflow
 edit, a different file or overwrite policy, or changed workspace permissions
 require fresh approval. Copied workflows carry no grant.
+Windows uses the process account SID. The run takes a private copy of the grant ID
+under the task lock. Two actions in the same clock tick remain ordered, and an
+existing run cannot inherit permission saved later.
 
 ## Checked
 

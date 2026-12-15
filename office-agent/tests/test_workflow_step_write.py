@@ -106,3 +106,30 @@ async def test_failed_write_preserves_the_last_successful_undo(tmp_path: Path):
         assert (await run.start({})).status == "completed"
         assert report.read_bytes() == b"second"
         assert undo.read_bytes() == b"first"
+
+
+def test_runs_in_the_same_clock_tick_use_only_their_own_grant(
+    saved, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from coscribe.tools.bookkeeping import scheduled_tasks
+
+    _, step, call, settings, store, task_id = saved
+    task = store.load(task_id)
+    tick = task.step_write["after"]
+    monkeypatch.setattr(scheduled_tasks, "_now_iso", lambda: tick)
+    live, started, _ = store.start_run(task_id, "manual")
+    assert write_check(store, settings, live, started, tmp_path)(step, call)
+    restored = store.load(task_id)
+    assert write_check(store, settings, restored, restored.runs[-1], tmp_path)(step, call)
+    edit_write(store, settings, task_id, step.id, 1, str(tmp_path / "out.txt"), True)
+    current = store.load(task_id)
+    assert not write_check(store, settings, current, current.runs[-1], tmp_path)(step, call)
+
+
+@pytest.mark.skipif(step_write.os.name != "nt", reason="Windows process token")
+def test_windows_identity_uses_the_process_sid(monkeypatch: pytest.MonkeyPatch):
+    identity = step_write._account()
+    assert identity.startswith("sid:01")
+    monkeypatch.setenv("USERDOMAIN", "changed")
+    monkeypatch.setenv("USERPROFILE", "changed")
+    assert step_write._account() == identity

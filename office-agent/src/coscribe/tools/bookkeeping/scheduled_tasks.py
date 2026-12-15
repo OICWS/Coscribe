@@ -216,6 +216,8 @@ class ScheduledTriggerStore:
                 run_id=run_id,
                 thread_id=run_thread_id(trigger_id, run_id),
                 started_at=_now_iso(),
+                # Snapshot under the grant edit lock. Windows clock ticks can coincide.
+                write_grant=(trigger.step_write or {}).get("id"),
                 source=source,
                 inputs=inputs,
                 event=event,

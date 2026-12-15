@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import getpass
+import ctypes
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ..config import Settings
 from ..runtime import Environments
@@ -17,8 +19,16 @@ from .agent_step import AgentCall, SavedWrite
 
 def _account() -> str:
     # Coscribe runs locally under one OS account.
-    if os.name == "nt":
-        return f"{os.environ.get('USERDOMAIN', '')}\\{getpass.getuser()}@{Path.home()}"
+    if sys.platform == "win32":
+        # TokenUser starts with a pointer to the SID. The process token pseudo-handle
+        # needs no cleanup. Use a fixed buffer for TOKEN_USER and SECURITY_MAX_SID_SIZE.
+        api = ctypes.WinDLL("advapi32", use_last_error=True)
+        user = ctypes.create_string_buffer(128)
+        size = ctypes.c_ulong()
+        if not api.GetTokenInformation(ctypes.c_void_p(-4), 1, user, len(user), ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        sid = ctypes.c_void_p.from_buffer(user)
+        return "sid:" + ctypes.string_at(sid, api.GetLengthSid(sid)).hex()
     return str(os.geteuid())
 
 
@@ -72,7 +82,12 @@ def edit_write(
         binding = _binding(settings, task, step, path, overwrite)
         if path != binding["path"]:
             raise ValueError("The resolved file changed. Check the path again.")
-        return {"version": version, "after": datetime.now().isoformat(), "binding": binding}
+        return {
+            "id": uuid4().hex,
+            "version": version,
+            "after": datetime.now().isoformat(),
+            "binding": binding,
+        }
 
     store.edit_step_write(task_id, edit)
 
@@ -94,7 +109,12 @@ def write_check(
             return False
         try:
             live = store.load(task.trigger_id)
-            if live is None or live.step_write != grant or run.started_at <= grant["after"]:
+            if (
+                live is None
+                or live.step_write != grant
+                or not run.write_grant
+                or run.write_grant != grant["id"]
+            ):
                 return False
             if (store.versions.current(task.trigger_id) or 1) != grant["version"]:
                 return False
