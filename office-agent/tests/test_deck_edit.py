@@ -384,3 +384,19 @@ def test_full_hd_chartex_style_scales_title_and_axis_fonts() -> None:
     for role, size in (("title", "1241"), ("categoryAxis", "798")):
         font = style.find(f"cs:{role}/cs:defRPr", ns)
         assert font is not None and font.get("sz") == size
+
+
+def test_stack_children_need_their_own_identity_when_copied_or_removed() -> None:
+    from coscribe.tools.office.pptx.engine import object_ids
+
+    original = '<section><x-stack id="group"><p>A</p></x-stack></section>'
+    source, ids = object_ids.identify(original, "s")
+    group, child = ids
+    assert group == "group" and child.startswith("obj-")
+    assert object_ids.identify(source, "s") == (source, ids)
+    duplicate = source.replace("</x-stack>", f'<p id="{child}">B</p></x-stack>')
+    assert not object_ids.matches(duplicate, ids, [])
+    copied = duplicate.replace(child, "new-" + "a" * 32, 1)
+    assert object_ids.matches(copied, ids, [])
+    assert not object_ids.matches("<section/>", ids, [group])
+    assert object_ids.matches("<section/>", ids, [group, child])
