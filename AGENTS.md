@@ -25,7 +25,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | `office-agent-desktop/` | Electron shell: starts the server as a sidecar, the built-in browser panel |
 | `office-agent/evals/` | Evaluations that call a real model and cost money: read its `AGENTS.md` before running one |
 | `docs/workflow.md` | How sessions share work through GitHub: roles, where each kind of information lives, starting and handing over a task, who merges |
-| `office-agent/tests/` | pytest; `frontend/tests/e2e/` holds Playwright specs run against a live backend |
+| `office-agent/tests/` | pytest; `office-agent/frontend/tests/e2e/` holds Playwright specs run against a live backend |
 
 ## How to find your slice
 
@@ -66,15 +66,17 @@ Never read a file over 1,500 lines whole, and never read `docs/history/`, the fr
   Where it failed, scripts are off unless the person opts a conversation out of isolation
   (audited); then, and off Windows, code runs as the user. A command line runs in Codex's
   sandbox where it is set up (decision 0022); otherwise as the user, and only once the person
-  allowed that and approves each one, or Auto mode's reviewer or Bypass mode does (0062; Auto mode runs a command that only reads without its reviewer, 0065). Codex's code module runs no commands. Do not
-  claim a guarantee the code can't keep. For secrets the promise is only: the model cannot SEE a value,
-  not that code which digs can't find it.
+  allowed that and approves each one, or Auto mode's reviewer or Bypass mode does (0062; Auto
+  mode runs a command that only reads without its reviewer, 0065). Codex's code module runs no
+  commands. Do not claim a guarantee the code can't keep. For secrets the promise is only: the
+  model cannot SEE a value, not that code which digs can't find it.
 - **Hosted connectors sign in once, in the user's own browser** (OAuth 2.1 with
   PKCE). Services that need a registered app get the guided setup page; never
   ship a shared client secret.
 - **Package dependencies are checked** by `lint-imports` (part of `check.sh`).
   Layers, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
-  `workflows | code_runtime`, `tools`, `runtime | config`; a
+  `workflows | code_runtime`, `tools`, `runtime | config | needs_permission | workflow_spec`,
+  `tool_titles` (`[tool.importlinter]` in `office-agent/pyproject.toml`); a
   package imports only from below. Only `web` imports FastAPI, only
   `runtime.secrets` imports the keychain, `tools` and `runtime` never import
   LangChain. The layers contract has no ignored import; never add one without a
@@ -84,7 +86,7 @@ Never read a file over 1,500 lines whole, and never read `docs/history/`, the fr
   docstring and how to do a kind of work in its skill; a document names them, never copies them.
   A decision that supersedes, replaces, narrows or changes another names itself in that record's
   status and index row, and lists the sentences it makes false on a `Retired wording:` line.
-  `tests/test_doc_freshness.py` fails on a code name that no longer exists, on retired wording and
+  `office-agent/tests/test_doc_freshness.py` fails on a code name that no longer exists, on retired wording and
   on a supersession one side does not show.
 - **UI text is English only.** Code comments explain WHY, never WHAT or history
   (history goes in the commit message).
@@ -109,7 +111,9 @@ it supersedes and lists the wording it retires (`docs/decisions/README.md`).
 A frontend change must pass `npm run build` (`tsc -b`), not only
 `tsc --noEmit`. Every change reaches `main` through a pull request; see "how a
 change reaches `main`" in `office-agent/CLAUDE.md`. Commit author is set per
-that file. Name the branch `<area>/<slug>` as that file says (`tools/deck-shrink`), even where
+that file. No commit message, PR title or description carries a `Co-Authored-By` trailer, a
+session link or a "Generated with" line, even where your session adds one by default: the
+`PR text` check fails it. Name the branch `<area>/<slug>` as that file says (`tools/deck-shrink`), even where
 the session suggests another name such as `claude/...`.
 
 ## How work is assigned and merged
@@ -117,7 +121,8 @@ the session suggests another name such as `claude/...`.
 No session can read another's chat, so GitHub is the shared memory: an issue's body says what the
 task is now, its sub-issues, blocked-by and status say how it fits and where it stands, its PR says
 how it was done. Work is planned in the Plan issue (#1341), assigned by issue, reviewed by Codex and
-merged by the planner or the maintainer. Read `docs/workflow.md` before you start or claim an issue
+merged by the planner or the maintainer (a Codex-written PR is also accepted on the planner's
+reading of its diff). Read `docs/workflow.md` before you start or claim an issue
 ("Starting a task"), before you open a PR, and when the work shows the plan is wrong ("Changing the
 plan"). Record what the maintainer settles in the body of the related issue or PR ("Decisions").
 Use [the advisory report](docs/workflow.md#check-the-pr-against-github) to check ownership,
@@ -129,10 +134,10 @@ labels and what merging the PR would close. Verify again against the latest base
   PR early that says which area and which hot files you touch.
 - Never push to `main`, and never merge a PR unless `docs/workflow.md` gives your role that merge.
 - Limits only the maintainer raises (decision 0009): the ratchet baseline, the size budgets in
-  `quality/budgets.json` (the core and each component), import exceptions, the coverage floor
-  and checks turned off in `pyproject.toml`. A PR that loosens one says why on a `Loosened:`
-  line and waits for the maintainer's `loosening-approved` label (`scripts/loosened.py`, the
-  `loosened` check). A session never adds that label.
+  `office-agent/quality/budgets.json` (the core and each component), import exceptions, the
+  coverage floor and checks turned off in `pyproject.toml`. A PR that loosens one says why on a
+  `Loosened:` line and waits for the maintainer's `loosening-approved` label
+  (`office-agent/scripts/loosened.py`, the `loosened` check). A session never adds that label.
 - Open an issue first (title, area, hot files) when the change is over about 200
   lines, touches a hot file or an invariant path, and link it in the PR
   (`Closes #N` or `Part of #N`); a smaller change writes `none: <why>`. The open

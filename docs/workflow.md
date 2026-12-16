@@ -200,9 +200,8 @@ session must act on also changes a field they will see: a status, a label, a blo
    **Answering review findings.** The executor answers every inline finding (Codex's or the
    planner's) in its own review thread: what was changed and the commit, then Resolve
    conversation. A finding not fixed gets a reply saying why and stays open for the planner to
-   decide. Where a session's tools cannot reply in a thread or resolve it, it lists each finding
-   with the fix commit or the reason under `## Review answers` in the PR description instead.
-   Then comment `@codex review` again.
+   decide. Then comment `@codex review` again. Before the PR is handed in for acceptance, every
+   review thread, outdated ones included, is resolved or carries its answer.
    For PRs matching the [E2E paths](../.github/workflows/e2e.yml), including changes only in
    `office-agent/frontend/src/`, the merger checks that **E2E / playwright** passed on the
    current head before merging. A missing run needs investigation. Branch protection does
