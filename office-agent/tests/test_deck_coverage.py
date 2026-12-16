@@ -217,3 +217,26 @@ def test_middle_slide_edit(tmp_path: Path, kind: str, route: str, width: int, he
     assert _inventory(deck, kind) == before
     slide = Presentation(str(deck)).slides[1]
     assert any(s.has_text_frame and s.text == "After" for s in slide.shapes)
+
+
+@pytest.mark.parametrize("width,height", [(960, 720), (1280, 720), (1600, 900)])
+@pytest.mark.parametrize("kind", ["svg", "template"])
+def test_layout_ink_uses_the_effective_background(
+    tmp_path: Path, width: int, height: int, kind: str
+) -> None:
+    from pptx.dml.color import RGBColor
+
+    from coscribe.tools.office.pptx.engine.view_template import effective_background
+
+    prs = Presentation(str(_fixture(tmp_path, kind, width, height)))
+    slide = prs.slides[1]
+    layout = slide.slide_layout
+    for owner, rgb in (
+        (layout.slide_master, "132B42"),
+        (layout, "26354A"),
+        (slide, "FAFAFA"),
+    ):
+        fill = owner.background.fill
+        fill.solid()
+        fill.fore_color.rgb = RGBColor.from_string(rgb)
+        assert effective_background(slide) == "#" + rgb

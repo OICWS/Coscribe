@@ -84,7 +84,7 @@ export function SlidesPanel({
   const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
   const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem);
-  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
+  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, backgroundAt: (i) => deck?.slides[i]?.effective_background, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
   const shownZoom = ui.zoom ?? fitFor(view, stage);
   const name = path.split(/[\\/]/).pop() ?? path;
   const slide = slides[index];

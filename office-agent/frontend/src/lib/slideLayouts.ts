@@ -18,6 +18,22 @@ export interface SlideLayout {
 const box = (x: number, y: number, w: number, h: number) => `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((start) => {
+    const c = parseInt(hex.slice(start, start + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Keep the layout's preferred ink when legible. Black or white always reaches 4.5:1. */
+export function defaultInk(background: string, preferred: string) {
+  const bg = luminance(background) + 0.05;
+  const ink = luminance(preferred) + 0.05;
+  if (Math.max(ink / bg, bg / ink) >= 4.5) return preferred;
+  return 1.05 / bg > bg / 0.05 ? "#FFFFFF" : "#000000";
+}
+
 export function slideLayouts(look: SlideLook): SlideLayout[] {
   const section = (body: string) =>
     `<section style="background:${look.background};color:${look.text};font-family:${escape(look.font)}">${body}</section>`;
@@ -36,7 +52,7 @@ export function slideLayouts(look: SlideLook): SlideLayout[] {
     {
       name: "Section",
       source: section(
-        `<p style="${box(160, 380, 800, 50)};font-size:30px;letter-spacing:4px;color:${look.accent};font-weight:700">SECTION 01</p>` +
+        `<p style="${box(160, 380, 800, 50)};font-size:30px;letter-spacing:4px;color:${defaultInk(look.background, look.accent)};font-weight:700">SECTION 01</p>` +
           `<h1 id="title" style="${box(160, 440, 1600, 150)};font-size:104px">Section title</h1>`,
       ),
     },
@@ -78,7 +94,7 @@ export function slideLayouts(look: SlideLook): SlideLayout[] {
 }
 
 function table(look: SlideLook): string {
-  const header = ["Item", "Status", "Owner"].map((text) => `<th style="background:${look.accent};color:#FFFFFF">${text}</th>`).join("");
+  const header = ["Item", "Status", "Owner"].map((text) => `<th style="background:${look.accent};color:${defaultInk(look.accent, "#FFFFFF")}">${text}</th>`).join("");
   const row = "<tr><td></td><td></td><td></td></tr>";
   return `<table style="${box(160, 280, 1600, 360)};font-size:36px;border-color:#CBD2DC"><tr>${header}</tr>${row}${row}</table>`;
 }

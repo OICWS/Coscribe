@@ -56,6 +56,27 @@ def underlay(slide: Any, copied: list[Any], emu_per_px: float) -> str:
     return defs + "".join(out)
 
 
+def effective_background(slide: Any) -> str | None:
+    """Resolve the solid colour under a new layout, without materialising a slide override."""
+    layout = slide.slide_layout
+    master = layout.slide_master
+    for owner in (slide, layout, master):
+        bg = owner.element.find(f"{_P}cSld/{_P}bg")
+        if bg is None:
+            continue
+        fill = bg.find(f"{_P}bgPr/{_A}solidFill")
+        if fill is None:
+            fill = bg.find(f"{_P}bgRef")
+        if fill is None:
+            return None
+        rgb = fill.find(f"{_A}srgbClr")
+        if rgb is not None and not len(rgb):
+            return f"#{rgb.get('val')}"
+        colour = _Painter(master, 1).colour(fill)
+        return colour if colour and colour.startswith("#") else None
+    return None
+
+
 def _slide_size(slide: Any) -> tuple[int, int]:
     prs = slide.part.package.presentation_part.presentation
     return int(prs.slide_width or 0), int(prs.slide_height or 0)

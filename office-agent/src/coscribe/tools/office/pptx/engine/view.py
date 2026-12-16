@@ -29,7 +29,7 @@ from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
 from .section_view import section_drawing
 from .view_native import native_drawings
-from .view_template import template_shapes, underlay
+from .view_template import effective_background, template_shapes, underlay
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -89,6 +89,7 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
                 "notes": _notes(slide),
                 "transition": _transition(slide),
                 "background": _background(slide),
+                "effective_background": effective_background(slide),
                 "elements": slide_elements(slide, prs.slide_width or 1, prs.slide_height or 1),
             }
         )
