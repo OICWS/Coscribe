@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .preservation import preservation
 from .render import render_pages as render_deck
 from .tasks import Task
 from .text_checks import check_facts, find_inventions, normalise, plain_number  # noqa: F401
@@ -326,6 +327,7 @@ def check_layout(path: Path, pdf: Path | None) -> dict[str, Any]:
 def check_deck(task: Task, path: Path, workspace: Path, out_dir: Path) -> dict[str, Any]:
     """All checks for one deck; a check that cannot run says why instead of failing the rest."""
     report: dict[str, Any] = {"deck": str(path.relative_to(workspace))}
+    report.update(preservation(task, path))
     report["opens"] = check_opens(path)
     if not report["opens"]["ok"]:
         return report
@@ -346,7 +348,9 @@ def check_deck(task: Task, path: Path, workspace: Path, out_dir: Path) -> dict[s
         report["template"] = check_template_kept(layout_names(path), layout_names(template))
     if expect.notes:
         report["notes"] = check_notes(path, expect.notes)
-    if expect.original and expect.may_change is not None:
+    if expect.original and expect.may_change is not None and not any(
+        token.endswith(":*") for token in expect.may_change
+    ):
         original = next(p for p in task.inputs if p.name == expect.original)
         try:
             report["unchanged"] = check_unchanged(original, path, expect.may_change)

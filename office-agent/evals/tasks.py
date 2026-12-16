@@ -67,6 +67,7 @@ class XlsxExpect:
     bold: list[str] = field(default_factory=list)
     used_range: dict[str, str] = field(default_factory=dict)
     original: str | None = None
+    may_change: list[str] | None = None
     untouched: list[str] = field(default_factory=list)
     original_keeps: list[str] = field(default_factory=list)
     conditional_formats_min: int = 0
@@ -292,6 +293,7 @@ def _parse_xlsx_expect(raw: dict[str, object], where: Path) -> XlsxExpect:
         used_range=used_range,
         original=str(original) if original else None,
         untouched=untouched,
+        may_change=_unchanged(raw, where),
         original_keeps=_list_of(raw, "original_keeps", str, where),
         conditional_formats_min=int(raw.get("conditional_formats_min", 0)),  # type: ignore[call-overload]
         formulas_min=int(raw.get("formulas_min", 0)),  # type: ignore[call-overload]

@@ -17,6 +17,7 @@ from typing import Any
 from lxml import etree
 
 from .pptx_checks import check_page_count
+from .preservation import preservation
 from .render import render_pages
 from .tasks import DocxExpect, Task
 from .text_checks import check_facts, contains, find_inventions, normalise
@@ -452,6 +453,7 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
     expect = task.expect
     assert isinstance(expect, DocxExpect)
     report: dict[str, Any] = {"output": str(path.relative_to(workspace))}
+    report.update(preservation(task, path))
     try:
         document = read_document(path)
     except Exception as exc:  # noqa: BLE001 -- a file that cannot be read is the finding
@@ -502,7 +504,7 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
             report["template"] = {"ok": False, "error": "the original could not be read"}
         else:
             _guarded(report, "template", lambda: check_template(document, base, expect))
-    if expect.may_change is not None:
+    if expect.may_change is not None and "body:*" not in expect.may_change:
         if original is None:
             report["unchanged"] = {"ok": False, "error": "the original could not be read"}
         else:

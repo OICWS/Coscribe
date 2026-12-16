@@ -1,4 +1,5 @@
 {
+ "unchanged": {"may_change": ["Plan!D1:D7", "Plan!A8:D8"]},
  "facts": ["Gap", "Total"],
  "cells": [
   {"at": "Plan!D1", "value": "Gap"},

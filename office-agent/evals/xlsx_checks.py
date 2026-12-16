@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from .preservation import preservation
 from .render import render_pages
 from .tasks import Task, XlsxExpect
 from .text_checks import check_facts, find_inventions, plain_number
@@ -659,6 +660,7 @@ def check_workbook(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
     expect = task.expect
     assert isinstance(expect, XlsxExpect)
     report: dict[str, Any] = {"output": str(path.relative_to(workspace))}
+    report.update(preservation(task, path))
     report["opens"] = check_opens(path)
     if not report["opens"]["ok"]:
         return report
