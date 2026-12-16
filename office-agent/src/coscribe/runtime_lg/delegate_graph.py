@@ -93,6 +93,7 @@ class GraphDelegate:
             max_turns=plan.max_steps,
             defer_tools=defer_tools and any(name not in core_names for name in self.risks),
             core_tool_names=core_names,
+            effect_state=run.host.state_dir,
             redact=self.redact,
         )
 

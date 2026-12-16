@@ -1,0 +1,50 @@
+"""One durable intent per authorized call. Never hold a SQLite lock across tool execution."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Effect:
+    path: Path
+    key: str
+    acquired: bool
+    result: str | None
+
+    @classmethod
+    def claim(
+        cls, state: Path, thread: str, call_id: str, name: str, arguments: dict[str, Any]
+    ) -> Effect:
+        if not thread or not call_id:
+            raise ValueError("An effect needs a conversation or job and a tool call ID")
+        identity = json.dumps(
+            [thread, call_id, name, arguments],
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        key = hashlib.sha256(identity.encode()).hexdigest()
+        state.mkdir(parents=True, exist_ok=True)
+        path = state / "effects.sqlite"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS effects (id TEXT PRIMARY KEY, result TEXT)")
+            inserted = db.execute(
+                "INSERT INTO effects(id) VALUES (?) ON CONFLICT(id) DO NOTHING", (key,)
+            )
+            (result,) = db.execute("SELECT result FROM effects WHERE id=?", (key,)).fetchone()
+            return cls(path, key, inserted.rowcount == 1, result)
+
+    def complete(self, result: str) -> None:
+        if not self.acquired:
+            raise ValueError("Only the owner can record an effect")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "UPDATE effects SET result=? WHERE id=? AND result IS NULL", (result, self.key)
+            )

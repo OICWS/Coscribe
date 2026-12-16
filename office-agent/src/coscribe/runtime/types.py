@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from .effects import Effect
+
 # ROADMAP.md's Phase 4 risk taxonomy, replacing the old plain "low/medium/
 # high" risk_level + independently-set requires_approval bool: a tool's
 # *kind* of risk now determines whether it gets gated, rather than two
@@ -76,6 +78,14 @@ class ToolMetadata:
     keep_conflict: Callable[[Path, bytes, dict[str, Any]], None] | None = field(
         default=None, repr=False, compare=False
     )
+
+    def claim_effect(
+        self, state: Path, thread: str, call_id: str, name: str, arguments: dict[str, Any]
+    ) -> Effect:
+        """Reserve execution only after the host has authorized this call."""
+        if self.risk_category == "READ":
+            raise ValueError("Reads do not have effect records")
+        return Effect.claim(state, thread, call_id, name, arguments)
 
     @property
     def requires_approval(self) -> bool:
