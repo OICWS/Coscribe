@@ -20,7 +20,9 @@ ALLOWED = {
         "generated animation preset data"
     ),
     "site/index.html": "generated project site page",
-    "office-agent/src/coscribe/conversation/_vendor/d3.min.js": "vendored d3, unchanged",
+    "office-agent/packages/coscribe-dashboard/src/coscribe_dashboard/_vendor/d3.min.js": (
+        "vendored d3, unchanged"
+    ),
     "office-agent/frontend/package-lock.json": "npm's generated lockfile",
     "office-agent/uv.lock": "uv's generated lockfile",
     "office-agent/src/coscribe/runtime/models/catalog.json": (

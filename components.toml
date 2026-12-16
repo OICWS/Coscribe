@@ -376,6 +376,25 @@ tests = ["scripts/smoke.mjs"]
 requires = "Windows, built frontend, Electron and COSCRIBE_SERVER_BIN as in .github/workflows/desktop-smoke.yml"
 
 [[component]]
+name = "coscribe-dashboard"
+path = "office-agent/packages/coscribe-dashboard"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-dashboard/README.md"
+interface = "office-agent/packages/coscribe-dashboard/src/coscribe_dashboard/__init__.py"
+consumers = [
+  "office-agent/src/coscribe/conversation/page_tools.py",
+  "office-agent/src/coscribe/tools/document_files.py",
+  "office-agent/src/coscribe/web/routes/design.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-dashboard --with pytest python -m pytest -q -c packages/coscribe-dashboard/pyproject.toml"
+tests = ["packages/coscribe-dashboard/tests/test_*.py"]
+requires = "uv. Also run tests/test_dashboard.py and the dashboard Playwright spec for the app."
+
+[[component]]
 name = "coscribe-pdf"
 path = "office-agent/packages/coscribe-pdf"
 layer = "engine"

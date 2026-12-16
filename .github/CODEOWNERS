@@ -36,6 +36,7 @@
 /office-agent/frontend/src/components/slides/ @OICWS
 /office-agent/frontend/src/components/workflow/ @OICWS
 /office-agent-desktop/ @OICWS
+/office-agent/packages/coscribe-dashboard/ @OICWS
 /office-agent/packages/coscribe-pdf/ @OICWS
 /office-agent/packages/coscribe-pptx/ @OICWS
 /office-agent/packages/coscribe-mcp/ @OICWS

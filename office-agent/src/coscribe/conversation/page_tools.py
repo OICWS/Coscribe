@@ -12,9 +12,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from coscribe_dashboard import is_dashboard, render_dashboard
+
 from ..runtime import tool_metadata
 from ..tools import DesignSystemStore, WorkspaceScope
-from .dashboard import is_dashboard, render_dashboard
 from .design_canvas import (
     BOARD_INSPECTOR,
     BOARD_LINKS,

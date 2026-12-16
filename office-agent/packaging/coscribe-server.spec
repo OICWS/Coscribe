@@ -70,6 +70,7 @@ binaries = []
 for pkg in (
     "coscribe",
     "coscribe_pptx",
+    "coscribe_dashboard",
     "mcp",
     "ddgs",
     "docstring_parser",
@@ -131,6 +132,7 @@ for pkg in (
 # not exist") without this.
 datas += collect_data_files("coscribe")
 datas += collect_data_files("coscribe_pptx")
+datas += collect_data_files("coscribe_dashboard")
 
 a = Analysis(
     [os.path.join(PACKAGING, "server_entry.py")],

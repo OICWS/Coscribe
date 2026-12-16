@@ -24,7 +24,6 @@ from .board_undo import (
 )
 from .chat_files import ChatFiles
 from .connector_offer import OfferLog, connected_note
-from .dashboard import DashboardDataError, is_dashboard, read_dashboard_data, render_dashboard
 from .design_canvas import (
     CanvasError,
     canvas_folder,
@@ -82,10 +81,6 @@ __all__ = [
     "NoBrowser",
     "find_browser",
     "NotSquare",
-    "DashboardDataError",
-    "is_dashboard",
-    "read_dashboard_data",
-    "render_dashboard",
     "open_in_os",
     "failed_turns",
     "find_turn",

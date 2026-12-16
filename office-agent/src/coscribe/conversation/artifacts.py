@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from coscribe_dashboard import is_dashboard
 from langchain_core.messages import BaseMessage
 
 from .. import tools
@@ -30,7 +31,6 @@ from ..runtime import ToolMetadata
 from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
 from .artifact_files import recover_trash
-from .dashboard import is_dashboard
 from .design_canvas import canvas_name, in_canvas_folder, is_canvas
 
 ARTIFACT_KINDS = {

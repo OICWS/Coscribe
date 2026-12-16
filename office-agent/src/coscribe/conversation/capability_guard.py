@@ -18,9 +18,10 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from coscribe_dashboard import is_dashboard
+
 from ..runtime import Agent, ToolMetadata, get_tool_metadata
 from ..tools import Capabilities, WorkspaceScope, load_builtin_skills
-from .dashboard import is_dashboard
 from .design_canvas import is_canvas
 
 if TYPE_CHECKING:

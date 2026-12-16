@@ -1,7 +1,5 @@
 """A Dashboard artifact's source: an `.html` page marked as a dashboard and, in the folder beside
-it, the datasets it shows. It sits with the artifact registry, the one other reader of it. The page
-writes no figure itself; the app serves it with its datasets and the chart library put into it,
-because the frame it is drawn in has no network.
+it, the datasets it shows. Embed the datasets and chart library so the page can run offline.
 
     sales.html              <meta name="coscribe" content="dashboard"> in its head
     sales.dashboard         the folder beside it, holding
@@ -17,8 +15,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .. import tools
-
 _LIBRARY_TAG = re.compile(
     rb"<script\b[^>]*\bdata-coscribe-lib\s*=\s*[\"']d3[\"'][^>]*>\s*</script>", re.I
 )
@@ -26,7 +22,7 @@ _HEAD_OPEN = re.compile(rb"<head\b[^>]*>", re.IGNORECASE)
 _BODY_CLOSE = re.compile(rb"</body\s*>", re.IGNORECASE)
 _SOURCES = Path(__file__).with_name("dashboard_sources.js")
 _VENDOR = Path(__file__).parent / "_vendor"
-# What the page and its data may weigh together, as a design page may.
+# Combined size of datasets.json and the declared data files.
 MAX_DATA_BYTES = 8 * 1024 * 1024
 
 
@@ -34,8 +30,22 @@ class DashboardDataError(ValueError):
     """The datasets beside a dashboard cannot be read; the text is safe to show."""
 
 
-is_dashboard = tools.document_files.is_dashboard
-dashboard_folder = tools.document_files.dashboard_folder
+_NAME = rb"name\s*=\s*[\"']coscribe[\"']"
+_CONTENT = rb"content\s*=\s*[\"']dashboard[\"']"
+_MARKER = re.compile(
+    rb"<meta\s+(?:" + _NAME + rb"\s+" + _CONTENT + rb"|" + _CONTENT + rb"\s+" + _NAME + rb")",
+    re.IGNORECASE,
+)
+# The marker belongs in the head; a page is not read further to find it.
+_HEAD_BYTES = 8192
+
+
+def is_dashboard(page: bytes) -> bool:
+    return _MARKER.search(page[:_HEAD_BYTES]) is not None
+
+
+def dashboard_folder(page: Path) -> Path:
+    return page.with_name(f"{page.stem}.dashboard")
 
 
 def _rows(raw: Any, dataset: str) -> list[dict[str, Any]]:
