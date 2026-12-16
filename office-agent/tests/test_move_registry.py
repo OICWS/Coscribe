@@ -132,3 +132,41 @@ def test_reopen_interrupted_doc_rename(
     assert not target.exists() and not target.with_suffix(".doc").exists()
     assert {p: p.read_bytes() for p in source.parent.rglob("*") if p.is_file()} == before
     assert read_doc_asset(source, "plan.doc/assets/plot.png") == (b"original", "image/png")
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_doc_receipt_is_retired_after_confirmation_or_complete_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locked: bool
+) -> None:
+    from coscribe.conversation import rename_file
+    from coscribe.tools.office.doc import read_doc_asset
+
+    registry, source, identity = _registered(tmp_path)
+    target = source.with_name("archive.md")
+    source.write_bytes(b"---\ncoscribe: doc\n---\n\n![Plot](plan.doc/assets/plot.png)")
+    picture = source.with_suffix(".doc") / "assets" / "plot.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(b"original")
+    marker = tmp_path / "state/doc-rename.json"
+    save = registry._save
+
+    def confirm(entries):
+        assert marker.is_file()
+        if locked:
+            raise PermissionError("registration locked")
+        save(entries)
+
+    monkeypatch.setattr(registry, "_save", confirm)
+    if locked:
+        with pytest.raises(OSError, match="registration locked"):
+            rename_file(source, "archive", registry.mover(identity))
+        kept, gone = source, target
+    else:
+        rename_file(source, "archive", registry.mover(identity))
+        kept, gone = target, source
+    assert not marker.exists()
+    assert not gone.exists() and not gone.with_suffix(".doc").exists()
+    assert ArtifactRegistry(tmp_path / "state").get(identity)["location"] == str(kept)
+    link = f"{kept.stem}.doc/assets/plot.png"
+    assert link.encode() in kept.read_bytes()
+    assert read_doc_asset(kept, link) == (b"original", "image/png")
