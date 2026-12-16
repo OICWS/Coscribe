@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_LINE_HEIGHT, drawSection, textNode, withReadLayouts, writeTextBack } from "./sectionDom";
 import { windowPath } from "./useTypingWindow";
 import { slideLayouts, type SlideLook } from "../../lib/slideLayouts";
-import { boxOf, elementsOf, newElement, parseSection, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
+import { boxOf, elementsOf, nameNewObjects, newElement, parseSection, removedObjects, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
 
 const LOOK: SlideLook = { background: "#FFFFFF", text: "#1F2937", muted: "#4B5563", accent: "#C2410C", font: "Calibri" };
 const INSERTS: Insert[] = [
@@ -223,4 +223,17 @@ it("writes the sources it produced for the server to judge", () => {
   expect(Object.keys(produced).length).toBeGreaterThan(20);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(produced));
+});
+
+it("duplicates a whole stack with independent IDs and names the deleted originals", () => {
+  const doc = parseSection('<section><x-stack id="group"><p id="title">One</p></x-stack></section>');
+  const original = elementsOf(doc)[0];
+  const copy = original.cloneNode(true) as Element;
+  nameNewObjects(copy);
+  original.after(copy);
+  const ids = elementsOf(doc).map((el) => el.id);
+  expect(new Set(ids).size).toBe(4);
+  expect(ids.slice(2)).toEqual([expect.stringMatching(/^new-[a-f0-9]{32}$/), expect.stringMatching(/^new-[a-f0-9]{32}$/)]);
+  original.remove();
+  expect(removedObjects(ids, doc)).toEqual(["group", "title"]);
 });

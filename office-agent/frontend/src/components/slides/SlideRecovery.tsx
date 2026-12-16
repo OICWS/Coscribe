@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { editNative } from "../../lib/nativeSlides";
-import { saveSlideSource } from "../../lib/slideEditing";
+import { elementsOf, parseSection, removedObjects } from "../../lib/slideSource";
+import { getSlideParts, saveSlideSource } from "../../lib/slideEditing";
 import { saveBlob, type SlideDeck } from "../../lib/slides";
 
 type Edit = { index: number; text: string; target?: number };
@@ -84,8 +85,11 @@ export function SlideRecovery({ thread, path, deck, refresh }: {
     setBusy(true);
     try {
       if (apply && current) {
-        if (target === undefined) await saveSlideSource(thread, path, index, text, draft.version);
-        else await editNative(thread, path, draft.version, deck.native!.slides[index].id, { action: "text", target, value: text });
+        if (target === undefined) {
+          const base = await getSlideParts(thread, path, index, draft.version);
+          const ids = elementsOf(parseSection(base.source)).map((el) => el.id);
+          await saveSlideSource(thread, path, index, text, draft.version, removedObjects(ids, parseSection(text)));
+        } else await editNative(thread, path, draft.version, deck.native!.slides[index].id, { action: "text", target, value: text });
         refresh(index);
       }
       if (!await store(thread, path, { ...draft, edits: [] })) throw new Error("Draft changed. Reopen to review it.");

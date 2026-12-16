@@ -3,7 +3,7 @@ import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, typ
 import { siblingOf, type Drop } from "../../lib/slideStacks";
 import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
 import type { CommentStart } from "./SlideComments";
-import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, newElement, parseSection, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
+import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, removedObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
 import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
@@ -294,6 +294,7 @@ function useInsert(
     if (insert.current && !insert.current()) return;
     const doc = slide.doc;
     const el = newElement(doc, insert.what, accentOf(doc));
+    nameNewObjects(el);
     const at = elementsOf(doc).length;
     const isText = insert.what.kind === "text";
     slide.change(
@@ -383,7 +384,7 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, on
         slide.change(
           (els) => {
             const copy = els[at].cloneNode(true) as Element;
-            copy.removeAttribute("id");
+            nameNewObjects(copy);
             const box = boxOf(copy);
             if (box && !inStack(els[at])) setBox(copy, [box[0] + 24, box[1] + 24, box[2], box[3]]);
             els[at].after(copy);
@@ -658,7 +659,10 @@ function useEditedSlide(
     if (!loaded || invalid.current) return;
     const revision = ++generation.current;
     const hadStack = hasStack(loaded.doc);
-    edit(elementsOf(loaded.doc));
+    const elements = elementsOf(loaded.doc);
+    const before = elements.map((el) => el.id);
+    edit(elements);
+    const removed = removedObjects(before, loaded.doc);
     const source = writeSection(loaded.doc);
     const acknowledge = record(source);
     // Where a container puts what it holds is the server's layout: the slide is read again.
@@ -667,7 +671,7 @@ function useEditedSlide(
     setLoaded({ doc: loaded.doc, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
     queue.current = queue.current.then(async () => {
       if (invalid.current) return;
-      await saveSlideSource(threadId, path, index, source, version.current).then(
+      await saveSlideSource(threadId, path, index, source, version.current, removed).then(
         (saved) => {
           acknowledge();
           version.current = saved.version;

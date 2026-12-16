@@ -21,6 +21,18 @@ export const writeSection = (doc: Document) => new XMLSerializer().serializeToSt
 
 export const STACK = "x-stack";
 
+/** A copy gets its own IDs, including children of nested containers. Inline SVG references
+ * and the text runs inside a box are not independent editor objects. */
+export function nameNewObjects(element: Element) {
+  element.setAttribute("id", "new-" + crypto.randomUUID().replaceAll("-", ""));
+  if (element.localName === STACK) for (const child of Array.from(element.children)) nameNewObjects(child);
+}
+
+export function removedObjects(before: string[], doc: Document) {
+  const kept = new Set(elementsOf(doc).map((el) => el.id));
+  return before.filter((id) => !kept.has(id));
+}
+
 /** The section's elements in document order, a container before what it holds, as the server
  * numbers its parts: all but the notes. */
 export function elementsOf(doc: Document): Element[] {
