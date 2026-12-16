@@ -66,3 +66,22 @@ def test_a_reply_becomes_one_short_line() -> None:
     assert clean_overview('  "Overview: Gathers\nyour  day."  ') == "Gathers your day."
     long = clean_overview("word " * 100)
     assert len(long) <= OVERVIEW_CHARS and long.endswith("…")
+
+
+async def test_overview_keeps_model_failure_out_of_the_chat_stream() -> None:
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from langgraph.constants import TAG_NOSTREAM
+
+    from coscribe.workflows import write_overview
+
+    model = AsyncMock()
+    model.ainvoke.side_effect = TimeoutError("offline")
+    workflow = parse_workflow(
+        {"steps": [{"kind": "tool", "id": "read", "title": "Read", "tool": "Read"}]}
+    )
+    with pytest.raises(TimeoutError, match="offline"):
+        await write_overview(model, "Read", workflow)
+    model.ainvoke.assert_awaited_once()
+    assert model.ainvoke.await_args.kwargs == {"config": {"tags": [TAG_NOSTREAM]}}
