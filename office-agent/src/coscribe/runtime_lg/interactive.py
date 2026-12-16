@@ -3,30 +3,33 @@ input or answer. The conversation owns policy, hooks, draft previews and display
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
+    BaseMessage,
     HumanMessage,
     RemoveMessage,
     SystemMessage,
     ToolMessage,
 )
 from langchain_core.messages.ai import UsageMetadata as UsageMetadata
+from langchain_core.messages.utils import count_tokens_approximately
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.graph import END
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
+from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from ..workflows import AgentCall
 from .agent_stream import RunRecord
-from .conversation_source import CheckpointConversations
+from .conversation_source import CheckpointConversations, Transcript
 from .messages import extract_text, tool_result_value
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
 from .tool_deferral import unwrap_use_tool_call
@@ -80,12 +83,126 @@ async def chat_pauses(agent: Any, config: dict[str, Any]) -> list[ChatPause] | N
     ]
 
 
-async def chat_title(model: Any, instructions: str, text: str) -> str:
+# The drafting tools need the live turn, including uncommitted calls. This
+# annotation is consumed by the tool builder and stays out of provider schemas.
+LiveTurn = Annotated[dict[str, Any], InjectedState]
+
+
+def is_human(message: Any) -> bool:
+    return isinstance(message, HumanMessage)
+
+
+def is_result(message: Any) -> bool:
+    return isinstance(message, ToolMessage)
+
+
+def dialogue(instructions: str, turns: Sequence[Mapping[str, str]]) -> list[BaseMessage]:
+    prompt: list[BaseMessage] = [SystemMessage(content=instructions)]
+    for turn in turns:
+        cls = HumanMessage if turn["role"] == "user" else AIMessage
+        prompt.append(cls(content=turn["text"]))
+    return prompt
+
+
+async def side_reply(model: Any, prompt: list[BaseMessage]) -> str:
+    """No tools, user-facing deltas or checkpoint writes for a background call."""
+    reply = await model.ainvoke(prompt, config={"tags": [TAG_NOSTREAM]})
+    return extract_text(reply.content)
+
+
+async def side_text(model: Any, instructions: str, text: str) -> str:
+    return await side_reply(
+        model, [SystemMessage(content=instructions), HumanMessage(content=text)]
+    )
+
+
+chat_title = side_text
+
+
+@dataclass(frozen=True)
+class HistoryPage:
+    transcript: Transcript
+    paused: bool
+    cursor: dict[str, Any] | None
+
+    @classmethod
+    def read(cls, state: Any) -> HistoryPage:
+        return cls(
+            CheckpointConversations.from_snapshot(state),
+            bool(state.next),
+            getattr(state, "config", None),
+        )
+
+
+async def history_page(agent: Any, config: dict[str, Any]) -> HistoryPage:
+    return HistoryPage.read(await agent.aget_state(config))
+
+
+async def previous_page(
+    agent: Any, config: dict[str, Any], before: dict[str, Any] | None
+) -> HistoryPage | None:
+    # Exhaust a single-page read to release the SQLite lock before the next one.
+    pages = [
+        HistoryPage.read(s) async for s in agent.aget_state_history(config, before=before, limit=1)
+    ]
+    return pages[0] if pages else None
+
+
+async def summarize(model: Any, instructions: str, transcript: str) -> str:
+    # A manual /compact historically uses the main model with its normal config.
     reply = await model.ainvoke(
-        [SystemMessage(content=instructions), HumanMessage(content=text)],
-        config={"tags": [TAG_NOSTREAM]},
+        [SystemMessage(content=instructions), HumanMessage(content=transcript)]
     )
     return extract_text(reply.content)
+
+
+async def compact_history(
+    agent: Any, config: dict[str, Any], messages: list[Any], note: str
+) -> tuple[int, int]:
+    saved = max(
+        0,
+        count_tokens_approximately(messages)
+        - count_tokens_approximately([HumanMessage(content=note)]),
+    )
+    summary = HumanMessage(
+        content=note,
+        response_metadata=CheckpointConversations.summary_metadata(messages),
+        additional_kwargs={
+            "lc_source": "summarization",
+            "coscribe_compaction": {"tokens_saved": saved},
+        },
+    )
+    await agent.aupdate_state(
+        config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), summary]}
+    )
+    after = await CheckpointConversations.current(agent, config)
+    return saved, len(after.messages)
+
+
+async def remove_history(
+    agent: Any, config: dict[str, Any], messages: list[Any] | None = None
+) -> None:
+    """None clears the epoch. An explicit slice removes exactly its IDs."""
+    removals = (
+        [RemoveMessage(id=REMOVE_ALL_MESSAGES)]
+        if messages is None
+        else [RemoveMessage(id=m.id) for m in messages]
+    )
+    if removals:
+        await agent.aupdate_state(config, {"messages": removals})
+
+
+async def fork_history(agent: Any, thread_id: str, inherited: list[Any], marker: str) -> None:
+    copied, _ = answer_every_tool_call(inherited)
+    copied = [
+        m.model_copy(update={"response_metadata": {**m.response_metadata, marker: True}})
+        if isinstance(m, (HumanMessage, ToolMessage))
+        else m
+        for m in copied
+    ]
+    config = {"configurable": {"thread_id": thread_id}}
+    await agent.aupdate_state(config, {"messages": copied}, as_node="tools")
+    await agent.aupdate_state(config, None, as_node=END)
 
 
 @dataclass(frozen=True)
