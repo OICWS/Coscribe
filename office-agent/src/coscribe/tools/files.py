@@ -40,11 +40,11 @@ _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 
-def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
+def _save_text(path: Path, text: str, encoding: str, previous: str, expected: bytes | None) -> None:
     if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
         parent.name.lower().endswith(".dashboard") for parent in path.parents
     ):
-        publish_text(path, text, encoding)
+        publish_text(path, text, encoding, expected=expected)
     elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
@@ -214,7 +214,9 @@ class FileToolkit:
 
     def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
-        _save_text(path, text, encoding, previous)
+        # The revision the caller just checked, so a program that replaced the file since is
+        # caught where the file is published.
+        _save_text(path, text, encoding, previous, self._revisions.get(path))
         self._revisions[path] = hashlib.sha256(data).digest()
 
     @property
