@@ -23,15 +23,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable, Hashable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from typing import Annotated, Any, Literal, TypedDict, cast
-
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.errors import GraphBubbleUp
-from langgraph.graph import END, START, StateGraph
-from langgraph.runtime import get_runtime
-from langgraph.types import Command, interrupt
+from typing import Any, Literal, cast
 
 from ..needs_permission import NeedsPermission
 from ..workflow_spec import (
@@ -61,9 +55,11 @@ from ..workflow_spec import (
     step_output,
     walk,
 )
+from . import graph_runner as runner
 from .added_steps import ADDED, AddedSteps
 from .agent_step import AgentCall, CallGuard, answer_of, ask_reason, run_agent_step
 from .budget import ask_for_tokens, check_run
+from .graph_runner import StepState as _State
 from .healing import carried, heal_guard, healed, stand_in
 from .loop_labels import item_labels as _item_labels
 from .loop_labels import loop_progress as _loop_progress
@@ -76,8 +72,7 @@ from .preflight import UNAVAILABLE_TOOLS as UNAVAILABLE_TOOLS
 from .preflight import WorkflowNotRunnable as WorkflowNotRunnable
 from .preflight import preflight, starting_values
 from .remember_steps import ENDED, check_or_end, remember
-from .routing import Router, arm_router, loop_router, merge_state, more, routed, step_node
-from .run_state import RunState
+from .routing import Router, arm_router, loop_router, more, routed, step_node
 from .run_task import TaskSteps, given_results
 from .step_work import StepContext as StepContext
 from .step_work import StepFailed as StepFailed
@@ -111,23 +106,6 @@ class RunOutcome:
 OnStep = Callable[[StepRecord], Awaitable[None] | None]
 
 
-class _State(TypedDict):
-    values: Annotated[dict[str, Any], merge_state]
-    # Per loop id: {"index", "items", "results", "started_at"} of its
-    # current pass.
-    loops: Annotated[dict[str, Any], merge_state]
-    # Per step id: how it was last healed in this run (decision 0030), for its later passes.
-    healed: Annotated[dict[str, Any], merge_state]
-    # Per memory name: what this run's remember steps keep (decision 0034).
-    remembered: Annotated[dict[str, Any], merge_state]
-    # Per step id, in its current pass: {"route", "tries", "started"} -- where the run goes from
-    # it and how many of its tries have failed (decision 0032). Each try is its own graph step,
-    # so a pause during one resumes that try, not the first.
-    attempts: Annotated[dict[str, Any], merge_state]
-    # Per step id: the steps the run added for it (decision 0042), for its later passes.
-    added: Annotated[dict[str, Any], merge_state]
-
-
 class _GraphBuilder:
     def __init__(
         self, workflow: Workflow, ctx: StepContext, on_step: OnStep, *, unattended: bool = False
@@ -140,7 +118,7 @@ class _GraphBuilder:
         self.unattended = unattended
         self.placed = {p.step.id: p for p in walk(workflow.steps)}
         self.read_only = set(untrusted_agent_steps(workflow, ctx.outside_tools))
-        self.graph = StateGraph(_State)
+        self.plan = runner.Plan()
         self.pauses = Pauses(self)
         self.tasks = TaskSteps(self, WorkflowRun)
         self.parallel = ParallelSteps(self, WorkflowRun, workflow)
@@ -197,7 +175,7 @@ class _GraphBuilder:
         if isinstance(step, (AskStep, WaitStep)):
             routes[PAUSED] = step_node(step)
         if isinstance(step, CheckStep) and step.otherwise == ENDED:
-            routes[ENDED] = END
+            routes[ENDED] = self.plan.finish
         if self.added.eligible(step):
             routes[ADDED] = step_node(step)
         # A person's no stops the run, wherever it is.
@@ -305,12 +283,20 @@ class _GraphBuilder:
                 output, checks, agent = await self._try(
                     step, values, started, it, earlier, last, files
                 )
-            except GraphBubbleUp:
+            except runner.Suspended:
                 raise
             except Exception as exc:  # noqa: BLE001 -- recorded, then recovered from or raised
                 if files:
-                    await self.emit(StepRecord(step.id, "running", started, iteration=it,
-                                               attempts=attempt, file_activity=files))
+                    await self.emit(
+                        StepRecord(
+                            step.id,
+                            "running",
+                            started,
+                            iteration=it,
+                            attempts=attempt,
+                            file_activity=files,
+                        )
+                    )
                 return await self.recover(step, state, it, started, attempt, exc)
             await self.emit(
                 StepRecord(step.id, "done", started, _now(), output=preview(output),
@@ -345,7 +331,7 @@ class _GraphBuilder:
                     if not self.ctx.ask_permission:
                         raise
                     await self._permission(step, need, started, it)
-        except (GraphBubbleUp, NeedsPermission):
+        except (runner.Suspended, NeedsPermission):
             raise
         except Exception as exc:
             error = str(exc) or type(exc).__name__
@@ -355,7 +341,7 @@ class _GraphBuilder:
             try:
                 guard = heal_guard(self.workflow, step, values)
                 result, agent = await self._agent(agent_step, values, started, it, guard)
-            except GraphBubbleUp:
+            except runner.Suspended:
                 raise
             except Exception as heal_exc:
                 raise StepFailed(f"{error} -- healing it didn't work: {heal_exc}") from heal_exc
@@ -363,7 +349,11 @@ class _GraphBuilder:
             return output, None, {**agent, "healed": deviation}
 
     async def _attempt(
-        self, step: Step, values: dict[str, Any], started: str, it: list[int],
+        self,
+        step: Step,
+        values: dict[str, Any],
+        started: str,
+        it: list[int],
         files: list[dict[str, str]],
     ) -> tuple[Any, list[dict[str, Any]] | None, dict[str, Any] | None]:
         """One try at a step: its output, its checks and its agent's activity."""
@@ -398,9 +388,9 @@ class _GraphBuilder:
                 "pending": {"tool": call.tool, "args": preview(call.args), "asked_because": reason}
             }
             try:
-                answer = interrupt({"step_id": step.id, "title": step.title, "message": message,
+                answer = runner.pause({"step_id": step.id, "title": step.title, "message": message,
                                     "call_id": call.call_id, **pending})  # fmt: skip
-            except GraphBubbleUp:
+            except runner.Suspended:
                 # Only a real pause shows: on resume, earlier answers replay here.
                 waiting = StepRecord(step.id, "waiting", started, output=message, iteration=it)
                 await self.emit(replace(waiting, agent=pending))
@@ -409,15 +399,13 @@ class _GraphBuilder:
             return {**answer_of(answer), "asked_because": reason}
 
         assert self.ctx.run_agent is not None  # preflight refuses a run without one
-        info = get_runtime().execution_info
-        assert info is not None  # set for every node LangGraph runs
         result, reply = await run_agent_step(
             step,
             values,
             self.ctx.run_agent,
             # One agent per pass of the step: the same across a pause, a new
             # one when the step is retried from an earlier checkpoint.
-            key=f"workflow-agent-{info.task_id}",
+            key=f"workflow-agent-{runner.attempt_id()}",
             read_only=step.id in self.read_only,
             approval_mode=self.ctx.approval_mode,
             allow_bypass=self.ctx.allow_bypass,
@@ -449,7 +437,7 @@ class _GraphBuilder:
                 iteration=it,
             )
         )
-        answer = interrupt(
+        answer = runner.pause(
             {
                 "step_id": step.id,
                 "title": step.title,
@@ -554,24 +542,24 @@ class _GraphBuilder:
             node = step_node(step)
             if isinstance(step, (BranchStep, ChoiceStep)):
                 arms = child_lists(step)
-                self.graph.add_node(node, cast(Any, self.make_node(step)))
+                self.plan.step(node, self.make_node(step))
                 paths = {arm: step_node(path[0]) if path else following for arm, path in arms}
                 self.edges(node, step, following, arm_router(step), paths)
                 for _arm, path in arms:
                     self.wire(path, following)
             elif isinstance(step, LoopStep):
                 next_node, collect_node = f"next__{step.id}", f"collect__{step.id}"
-                self.graph.add_node(node, cast(Any, self.loop_start(step)))
-                self.graph.add_node(next_node, cast(Any, self.loop_next(step)))
-                self.graph.add_node(collect_node, cast(Any, self.loop_collect(step)))
+                self.plan.step(node, self.loop_start(step))
+                self.plan.step(next_node, self.loop_next(step))
+                self.plan.step(collect_node, self.loop_collect(step))
                 self.edges(node, step, next_node)
                 body = step_node(step.steps[0]) if step.steps else collect_node
                 self.edges(next_node, step, following, loop_router(step),
                            {"body": body, "done": following})  # fmt: skip
                 self.wire(step.steps, collect_node)
-                self.graph.add_edge(collect_node, next_node)
+                self.plan.follow(collect_node, next_node)
             else:
-                self.graph.add_node(node, cast(Any, self.make_node(step)))
+                self.plan.step(node, self.make_node(step))
                 self.edges(node, step, following)
                 policy = failure_policy(step)
                 if policy is not None and policy.then == "steps":
@@ -589,21 +577,16 @@ class _GraphBuilder:
         one), and the routes a failure there takes (decision 0032)."""
         routes = self.routes(step, following)
         if router is None and not routes:
-            self.graph.add_edge(node, following)
+            self.plan.follow(node, following)
             return
         ways = [*(targets or {"ok": following}).items(), *routes.items()]
-        destinations: dict[Hashable, str] = {way: target for way, target in ways}
-        self.graph.add_conditional_edges(node, cast(Any, routed(step, router)), destinations)
+        self.plan.branch(node, routed(step, router), dict(ways))
 
-    def build(self, checkpointer: Any) -> Any:
+    def build(self, checkpointer: Any, thread_id: str) -> runner.Runner:
         self.checkpointer = checkpointer
-        self.wire(self.workflow.steps, END)
-        self.graph.add_edge(START, step_node(self.workflow.steps[0]))
-        return self.graph.compile(checkpointer=checkpointer)
-
-
-def build_graph(workflow: Workflow, ctx: StepContext, on_step: OnStep, checkpointer: Any) -> Any:
-    return _GraphBuilder(workflow, ctx, on_step).build(checkpointer)
+        steps = self.workflow.steps
+        self.wire(steps, self.plan.finish)
+        return self.plan.bind(step_node(steps[0]), checkpointer, thread_id, _supersteps(steps) + 10)
 
 
 class WorkflowRun:
@@ -621,11 +604,17 @@ class WorkflowRun:
         self.ctx = ctx
         self.on_step = on_step
         self._placed: dict[str, Placed] = {p.step.id: p for p in walk(workflow.steps)}
-        self.config: dict[str, Any] = {
-            "configurable": {"thread_id": thread_id},
-            "recursion_limit": _supersteps(workflow.steps) + 10,
-        }
-        self._graph = build_graph(workflow, ctx, on_step, checkpointer) if workflow.steps else None
+        self._runner = (
+            _GraphBuilder(workflow, ctx, on_step).build(checkpointer, thread_id)
+            if workflow.steps
+            else None
+        )
+
+    @property
+    def _executor(self) -> runner.Runner:
+        if self._runner is None:
+            raise WorkflowNotRunnable(_NO_STEPS)
+        return self._runner
 
     async def start(
         self, inputs: dict[str, Any], memory: dict[str, Any] | None = None
@@ -649,53 +638,36 @@ class WorkflowRun:
         self, approved: bool, note: str = "", values: dict[str, Any] | None = None
     ) -> RunOutcome:
         answer = {"approved": approved, "note": note, "values": values}
-        return await self._drive(Command(resume={**answer, "call_id": await self._call_id()}))
+        return await self._drive(await self._executor.answer(answer))
 
     async def wake(self) -> RunOutcome:
         """Go on with a run paused at a wait step whose time came or whose file appeared, or at
         an ask step no one answered in time (decision 0033)."""
-        return await self._drive(Command(resume={"woke": True, "call_id": await self._call_id()}))
-
-    async def _call_id(self) -> Any:
-        """What the pause being answered names: an agent's call, or a called task's pause.
-        Resuming replays earlier answers by position, and neither may take one for another."""
-        state = await self._compiled.aget_state(self.config)
-        asked = [i.value for t in state.tasks for i in t.interrupts if isinstance(i.value, dict)]
-        return asked[0].get("call_id") if asked else None
+        return await self._drive(await self._executor.answer({"woke": True}))
 
     async def settled(self) -> RunOutcome | None:
         """Where this run stands, without taking it further: None when it never started;
         "failed" when it stopped part way, for resume() to go on with."""
-        if self._graph is None:
+        if self._runner is None:
             return None
-        state = await self._graph.aget_state(self.config)
-        if not state.values:
+        state = await self._runner.position()
+        if not state.data:
             return None
         # A step that failed on an answer still holds the pause it answered.
-        if state.next and any(t.error or not t.interrupts for t in state.tasks):
-            stopped = state.next[0].removeprefix("step__") if len(state.next) == 1 else None
-            return RunOutcome("failed", step_id=stopped, values=state.values.get("values", {}))
+        if state.failed:
+            stopped = state.pending[0].removeprefix("step__") if len(state.pending) == 1 else None
+            return RunOutcome("failed", step_id=stopped, values=state.data.get("values", {}))
         return await self._outcome(state)
 
     async def checkpoint_id(self) -> str:
-        state = await self._compiled.aget_state(self.config)
-        return str(state.config["configurable"]["checkpoint_id"])
+        return await self._executor.checkpoint_id()
 
     async def retry_from(self, step_id: str) -> RunOutcome:
-        """Re-run from an earlier step, discarding what came after it --
-        inside a loop, from that step's most recent pass."""
-        target = f"step__{step_id}"
-        async for snapshot in self._compiled.aget_state_history(self.config):
-            if snapshot.next == (target,):
-                config = {**snapshot.config, "recursion_limit": self.config["recursion_limit"]}
-                return await self._drive(None, config)
-        raise WorkflowNotRunnable(f"step {step_id!r} hasn't been reached in this run")
-
-    @property
-    def _compiled(self) -> Any:
-        if self._graph is None:
-            raise WorkflowNotRunnable(_NO_STEPS)
-        return self._graph
+        """Fork before the step's most recent pass, including inside a loop."""
+        point = await self._executor.latest(f"step__{step_id}")
+        if point is None:
+            raise WorkflowNotRunnable(f"step {step_id!r} hasn't been reached in this run")
+        return await self._drive(None, point)
 
     async def _emit(self, record: StepRecord) -> None:
         result = self.on_step(record)
@@ -714,12 +686,13 @@ class WorkflowRun:
         about = {"step": placed.step.title if placed else failure.step_id, "message": str(failure)}
         workflow = self.workflow.model_copy(update={"steps": steps, "after_failure": []})
         ctx = replace(self.ctx, ask_permission=False, adds_steps=False)
-        graph = _GraphBuilder(workflow, ctx, self.on_step, unattended=True).build(InMemorySaver())
-        config = {"configurable": {"thread_id": "after-failure"},
-                  "recursion_limit": _supersteps(steps) + 10}  # fmt: skip
+        cleanup = _GraphBuilder(workflow, ctx, self.on_step, unattended=True).build(
+            runner.transient_store(), "after-failure"
+        )
         try:
-            await graph.ainvoke({"values": {**values, FAILURE: about}, "loops": {},
-                                 "attempts": {}}, config)  # fmt: skip
+            await cleanup.execute(
+                {"values": {**values, FAILURE: about}, "loops": {}, "attempts": {}}
+            )
         except StepFailed:
             pass
         except Exception:
@@ -739,15 +712,15 @@ class WorkflowRun:
         node: str,
         status: StepStatus,
         error: str | None,
-        config: dict[str, Any] | None = None,
+        point: runner.RetryPoint | None = None,
     ) -> None:
         """Record the loops around a stopped (or resuming) step as stopped
         (or running) at that pass, so a loop's own row says where it is."""
         around = self._loops_around(node)
         if not around:
             return
-        state = await self._compiled.aget_state(config or self.config)
-        loops = (state.values or {}).get("loops") or {}
+        state = await self._executor.position(point)
+        loops = (state.data or {}).get("loops") or {}
         for depth, loop_id in enumerate(around):
             loop = loops.get(loop_id)
             if loop is None:
@@ -763,36 +736,38 @@ class WorkflowRun:
                 )
             )
 
-    async def _drive(self, payload: Any, config: dict[str, Any] | None = None) -> RunOutcome:
-        graph = self._compiled
-        if payload is None or isinstance(payload, Command):
-            state = await graph.aget_state(config or self.config)
-            for node in state.next:
-                await self._mark_loops(node, "running", None, config)
+    async def _drive(
+        self, payload: dict[str, Any] | runner.Answer | None, point: runner.RetryPoint | None = None
+    ) -> RunOutcome:
+        executor = self._executor
+        if payload is None or isinstance(payload, runner.Answer):
+            state = await executor.position(point)
+            for node in state.pending:
+                await self._mark_loops(node, "running", None, point)
         try:
-            await graph.ainvoke(payload, config or self.config)
+            await executor.execute(payload, point)
         except StepFailed as exc:
             await self._mark_loops(f"step__{exc.step_id}", "failed", str(exc))
-            state = await graph.aget_state(self.config)
-            values = state.values.get("values", {})
+            state = await executor.position()
+            values = state.data.get("values", {})
             await self._after_failure(values, exc)
             return RunOutcome("failed", step_id=exc.step_id, error=str(exc), values=values,
                               declined=exc.declined)  # fmt: skip
-        return await self._outcome(await graph.aget_state(self.config))
+        return await self._outcome(await executor.position())
 
-    async def _outcome(self, state: Any) -> RunOutcome:
-        values = state.values.get("values", {})
-        request = RunState.from_checkpoint(state).waiting
+    async def _outcome(self, state: runner.Position) -> RunOutcome:
+        values = state.data.get("values", {})
+        request = state.waiting
         if request is not None:
             await self._mark_loops(f"step__{request.get('step_id')}", "waiting", None)
             return RunOutcome(
                 "waiting", step_id=request.get("step_id"), request=request, values=values
             )
-        attempts = (state.values.get("attempts") or {}).values()
+        attempts = (state.data.get("attempts") or {}).values()
         return RunOutcome(
             "completed",
             values=values,
             ended=any(a.get("route") == ENDED for a in attempts),
-            remembered=state.values.get("remembered") or {},
+            remembered=state.data.get("remembered") or {},
             results=given_results(self.workflow, values),
         )
