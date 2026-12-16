@@ -69,6 +69,7 @@ from ..config import Settings
 from ..conversation import ChatSessionLG, ThreadMetaStore
 from ..runtime import (
     LLMClient,
+    ToolMetadata,
     empty_hooks_config,
     env_resolve_secret_for_display,
     load_custom_providers,
@@ -544,6 +545,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         )
         existed = await cursor.fetchone() is not None
         await checkpointer.adelete_thread(thread_id)
+        await asyncio.to_thread(ToolMetadata.delete_effects, settings.state_dir, thread_id)
         thread_files.delete(thread_id)
         ThreadMetaStore(settings.state_dir).delete(thread_id)
         sessions.pop(thread_id, None)

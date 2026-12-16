@@ -11,6 +11,23 @@ from pathlib import Path
 from typing import Any
 
 
+def _open(path: Path) -> sqlite3.Connection:
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS effects "
+        "(id TEXT PRIMARY KEY, thread TEXT NOT NULL, result TEXT)"
+    )
+    return db
+
+
+def delete_effects(state: Path, thread: str) -> None:
+    """Forget both pending calls and recorded replies when their chat is removed."""
+    path = state / "effects.sqlite"
+    if path.exists():
+        with closing(_open(path)) as db, db:
+            db.execute("DELETE FROM effects WHERE thread=?", (thread,))
+
+
 @dataclass(frozen=True)
 class Effect:
     path: Path
@@ -33,10 +50,10 @@ class Effect:
         key = hashlib.sha256(identity.encode()).hexdigest()
         state.mkdir(parents=True, exist_ok=True)
         path = state / "effects.sqlite"
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("CREATE TABLE IF NOT EXISTS effects (id TEXT PRIMARY KEY, result TEXT)")
+        with closing(_open(path)) as db, db:
             inserted = db.execute(
-                "INSERT INTO effects(id) VALUES (?) ON CONFLICT(id) DO NOTHING", (key,)
+                "INSERT INTO effects(id, thread) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
+                (key, thread),
             )
             (result,) = db.execute("SELECT result FROM effects WHERE id=?", (key,)).fetchone()
             return cls(path, key, inserted.rowcount == 1, result)

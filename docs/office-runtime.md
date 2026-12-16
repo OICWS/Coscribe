@@ -296,6 +296,7 @@ After approval, [dispatch](../office-agent/src/coscribe/runtime_lg/effects.py) c
 [the SQLite record](../office-agent/src/coscribe/runtime/effects.py) in `effects.sqlite`
 for non-READ tools. The primary key hashes the conversation or job thread, tool call ID,
 tool name and canonical JSON arguments. The database stores no raw arguments.
+A separate thread column lets chat deletion remove its pending intents and completed replies.
 Commit the intent before dispatch and the redacted tool reply after dispatch. No lock
 spans the call. A replay returns the reply, or reports an uncertain outcome when only an
 intent exists. This prevents a second dispatch but cannot prove a remote action succeeded.
