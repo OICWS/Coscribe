@@ -1,0 +1,23 @@
+{
+  "name": "RunPython",
+  "description": "Run a Python script and return its output. The ONLY tool that\n        executes arbitrary code. On Windows, when this computer passed\n        coscribe's isolation check, the script runs isolated: it can read the\n        workspace and the folders added to this conversation, and write in the\n        workspace and the read-write ones, but cannot delete, rename or move\n        files there, nor reach any other folder; use DeleteFile or MoveFile\n        for those. It has the network only if the user gave this conversation\n        full network access; fetch with the web tools otherwise. If the check\n        failed, the run is refused unless the user allowed it; unisolated, only\n        writes outside those folders are refused. A refused\n        write is named in the result's `blocked_write` -- then write inside the\n        workspace, or ask the user to add that folder. It runs with its working\n        directory set to the workspace root, so relative paths land there.\n\n        Runs against a dedicated Python environment (not the one\n        coscribe itself runs on) that already has openpyxl, python-docx,\n        python-pptx, pandas, pdfplumber, pypdf and reportlab available -- the same libraries\n        this package's own document/spreadsheet/presentation tools use, so\n        a script can read/write .xlsx/.docx/.pptx files the same way they\n        do, just with arbitrary Python logic (loops, pandas, multi-step\n        calculations) instead of one fixed tool call. Reach for this when a\n        task doesn't fit the built-in document/spreadsheet/presentation\n        tools' shape -- e.g. processing thousands of rows, or a multi-step\n        transformation those tools can't express in one call. Any other\n        package the script needs must be installed in that environment\n        first -- `import` a package that isn't there and the script fails\n        with the normal Python ModuleNotFoundError; then ask the user to\n        install it with InstallPackage and run the script again.\n\n        `description` is a short, plain-language summary of what the\n        script does (e.g. \"Sum the Revenue column in sales.xlsx and print\n        the total\") -- shown alongside the script text wherever this call\n        is presented for approval, so someone who doesn't read Python can\n        still tell what's about to run.\n\n        Args:\n            script: the complete Python source to run\n            description: one sentence, plain language, what this script does\n            timeout: seconds to wait for it (capped at 600); still running then, it moves to\n                the background and its outcome comes to you when it ends",
+  "parameters": {
+    "properties": {
+      "script": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "timeout": {
+        "default": 120.0,
+        "type": "number"
+      }
+    },
+    "required": [
+      "script",
+      "description"
+    ],
+    "type": "object"
+  }
+}
