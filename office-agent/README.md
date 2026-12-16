@@ -1255,6 +1255,10 @@ needed for the existing OpenAI-compatible configuration. To choose a different
 adapter, set `api_format` to `responses` or `azure`. For versioned Azure, set
 `base_url` to the resource endpoint, set `api_version` to the version used
 by your deployment, and use the deployment name as the model ID.
+`extra_headers` (a list of `{"name", "value"}`, Settings › Providers › Advanced) adds request
+headers; `{session_id}` in a value becomes an id fixed for the conversation, and a base URL under
+`https://opencode.ai/inference/go` gets OpenCode Go's `x-opencode-session` by itself. The values
+are plain text in the file, so a key doesn't belong there.
 `models` in the file are the models turned on for that provider and
 `default_model` the one a new conversation starts with; the composer's model
 pill offers exactly the models turned on, so the Providers page requires at
