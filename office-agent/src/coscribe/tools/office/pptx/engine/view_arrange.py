@@ -11,14 +11,16 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from coscribe_pptx.section_format import parse_section
+from pptx import Presentation
 
 from ...._file_locks import file_lock
 from .build import build_deck, page_files
 from .history import record_state
 from .panel_revision import revision
-from .view import NotBuiltFromPages, pages_folder
+from .view import NotBuiltFromPages, page_size, pages_folder
 from .view_comments import move_comments
 
 _NUMBER = re.compile(r"^\d+[-_ ]*")
@@ -75,9 +77,24 @@ def delete_slide(deck: Path, index: int, *, resource_root: Path, version: str | 
         if len(pages) == 1:
             raise ValueError("a deck keeps at least one slide")
         pages.remove(_existing(pages, index))
+        _keep_canvas(deck, [page for page in pages if isinstance(page, Path)])
         return min(index, len(pages) - 1)
 
     return _arrange(deck, resource_root, version, delete, template_pages=True)
+
+
+def _keep_canvas(deck: Path, remaining: list[Path]) -> None:
+    """When the last size source disappears, persist the inherited canvas in the candidate."""
+    if any(page.suffix.lower() == ".svg" for page in remaining):
+        return
+    size = page_size(Presentation(str(deck)))
+    if not size or any(ET.parse(page).getroot().get("data-page-size") for page in remaining):
+        return
+    first = remaining[0]
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
+    tree = ET.parse(first, parser=parser)
+    tree.getroot().set("data-page-size", size)
+    tree.write(first, encoding="utf-8")
 
 
 def _arrange(

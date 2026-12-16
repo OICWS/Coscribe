@@ -22,6 +22,8 @@ from coscribe.tools.office.pptx import (
     PresentationToolkit,
     SectionError,
     add_comment,
+    delete_slide,
+    insert_slide,
     read_comments,
     save_slide,
     slide_parts,
@@ -234,3 +236,21 @@ def test_last_svg_keeps_size_and_refuses_a_resize(tmp_path: Path, width: int, he
             resource_root=tmp_path,
         )
     assert deck.read_bytes() == before
+
+
+@pytest.mark.parametrize("width,height", [(960, 720), (1600, 900)])
+def test_deleting_last_size_source_keeps_inherited_canvas(
+    tmp_path: Path, width: int, height: int
+) -> None:
+    deck = _fixture(tmp_path, "mixed", width, height)
+    insert_slide(deck, 2, "<section/>", resource_root=tmp_path)
+    if width == 1600:
+        page = slide_parts(deck, 0, tmp_path)
+        save_slide(
+            deck, 0, source=page["source"], version=page["version"], resource_root=tmp_path
+        )
+    # Remove the two originals carrying a size, then the old unmarked section.
+    for index in (2, 0, 0):
+        delete_slide(deck, index, resource_root=tmp_path)
+        prs = Presentation(str(deck))
+        assert (prs.slide_width, prs.slide_height) == (width * 9525, height * 9525)
