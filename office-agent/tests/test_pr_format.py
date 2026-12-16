@@ -169,3 +169,25 @@ def test_the_documents_name_the_same_areas(fmt: ModuleType) -> None:
     listed = re.search(r"areas: ([^)]*)\)", claude)
     assert listed is not None
     assert tuple(a.strip() for a in re.sub(r"\s+", " ", listed.group(1)).split(",")) == fmt.AREAS
+
+
+def test_catalog_refresh_generates_a_valid_pull_request(
+    fmt: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import update_model_catalog as refresh
+
+    output = tmp_path / "body.md"
+    monkeypatch.setattr(refresh, "CATALOG_PATH", tmp_path / "catalog.json")
+    monkeypatch.setattr(refresh, "fetch", lambda: {"provider": {"models": {"new": {}}}})
+    monkeypatch.setattr(sys, "argv", ["update_model_catalog.py", "--pr-body", str(output)])
+    assert refresh.main() == 0
+    body = output.read_text(encoding="utf-8")
+    assert "### Added (1)\n- `provider/new`" in body
+    assert _run(
+        fmt,
+        monkeypatch,
+        body,
+        title="[runtime] Refresh the model catalog from models.dev",
+        branch="runtime/model-catalog-update",
+        author="github-actions[bot]",
+    ) == 0
