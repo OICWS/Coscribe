@@ -210,7 +210,8 @@ function SlideLayers({
           refresh={edits.saved}
         />
       )}
-      {!at.ui.commenting && !readOnly && (
+      {/* A new editor must not mount against a preview about to be replaced. Keep active typing mounted. */}
+      {!at.ui.commenting && !readOnly && (!at.refreshing || at.ui.editing?.index === at.ui.index) && (
         <SlideEditing {...at} refreshKey={refreshKey} onSaved={edits.saved} onProblem={edits.setProblem} />
       )}
       {children}
