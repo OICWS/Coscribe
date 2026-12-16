@@ -179,7 +179,16 @@ class DocxToolkit(WorkspaceToolkit):
         assert_wml_valid(document.element, "WriteDocument")
 
         def serialize(target: Path) -> None:
-            document.save(str(target))
+            if target == file_path:
+                document.save(str(target))
+            else:
+                # python-docx skips ZIP close on failure. Give it no disk handle
+                # to retain while Windows cleans up the scheduled report stage.
+                from io import BytesIO
+
+                package = BytesIO()
+                document.save(package)
+                target.write_bytes(package.getbuffer())
 
             if pending_comments:
                 comments_xml = _build_comments_xml(

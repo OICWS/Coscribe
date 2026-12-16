@@ -166,14 +166,27 @@ def test_partial_office_zip_preserves_report_and_previous_copy(
     second = report.read_bytes()
     assert first != second
 
+    streams = []
     original = ZipFile.writestr
 
     def interrupt(archive, *args, **kwargs):
+        if hasattr(archive.fp, "name"):
+            streams.append(archive.fp)
         original(archive, *args, **kwargs)
         raise OSError("disk full during ZIP write")
 
+    unlink = Path.unlink
+
+    def check_closed(path, *args, **kwargs):
+        if path.name.startswith(f".{report.name}.") and path.suffix == ".tmp":
+            assert all(stream.closed for stream in streams)
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", check_closed)
     monkeypatch.setattr(ZipFile, "writestr", interrupt)
     with pytest.raises(OSError, match="disk full during ZIP write"):
         run.run(tools[writer], path=report.name, content="Third")
+    assert not list(root.glob(f".{report.name}.*.tmp"))
+    assert not list(store.root.glob(f".{undo.name}.*.tmp"))
     assert report.read_bytes() == second
     assert undo.read_bytes() == first
