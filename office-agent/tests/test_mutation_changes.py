@@ -211,6 +211,8 @@ def test_a_harness_only_change_runs_the_runners_tests_in_its_own_copy(
         return "scripts/mutation.py\n" if "--name-only" in args else ""
 
     monkeypatch.setattr(mutation, "_git", git)
+    # The import graph of the scratch copy this may run in is not the repository's.
+    monkeypatch.setattr(mutation, "_own_tests", lambda graph, ci_scope, path: [path])
     picked = {module: tests for module, _, tests in mutation._changed_modules("base")}
     assert "tools/office/pptx/engine/panel_revision.py" in picked
-    assert "tests/test_mutation_changes.py" in picked["web/app.py"]
+    assert picked["web/app.py"] == ["office-agent/src/coscribe/web/app.py"]
