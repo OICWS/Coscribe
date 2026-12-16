@@ -121,7 +121,8 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     folder = pages_folder(deck)
     if folder is None:
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
-    entries = read_manifest(folder / MANIFEST)["pages"]
+    manifest = read_manifest(folder / MANIFEST)
+    entries = manifest["pages"]
     if not 0 <= index < len(entries):
         raise IndexError(f"no slide {index + 1}")
     page = folder / entries[index]["page"]
@@ -130,7 +131,11 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     text = page.read_text(encoding="utf-8")
     section = page.suffix.lower() != ".svg"
     prs = Presentation(str(deck))
-    root = section_drawing(text, page_size=page_size(prs)) if section else ET.fromstring(text)
+    root = (
+        section_drawing(text, page_size=page_size(prs), template=bool(manifest.get("template")))
+        if section
+        else ET.fromstring(text)
+    )
     _make_safe(root)
     expand_icons(root)
     if resource_root is not None:

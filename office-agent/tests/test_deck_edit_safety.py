@@ -227,3 +227,39 @@ def test_template_card_refuses_a_rebound_or_changed_template(tmp_path: Path) -> 
     with pytest.raises(SectionError):
         _edit(deck)
     assert _snapshot(tmp_path) == before
+
+
+def test_saved_template_preview_does_not_cover_the_logo(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx import slide_svg
+
+    _template(tmp_path / "t.pptx")
+    deck = _build(tmp_path, _page('data-template-slide="1"'))
+    _edit(deck)
+    preview = slide_svg(deck, 0, tmp_path)
+    assert 'fill="#1E2761"' in preview
+    assert "data:image/png;base64," in preview
+    assert '<rect width="100%" height="100%"' not in preview
+
+
+def test_agent_rebuilds_converted_template_with_the_same_artwork(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine.tool import build_engine_tools
+
+    _template(tmp_path / "t.pptx")
+    deck = _build(tmp_path, _page('data-template-slide="1"'))
+    _edit(deck)
+    (tool,) = build_engine_tools(tmp_path)
+    page = tmp_path / "pages/01.html"
+    for template, title in (("t.pptx", "Revised"), ("", "Final")):
+        page.write_text(
+            page.read_text(encoding="utf-8").replace("Edited", title).replace("Revised", title),
+            encoding="utf-8",
+        )
+        tool("pages", "deck.pptx", template=template)
+        slide = Presentation(deck).slides[0]
+        assert [s.name for s in slide.shapes] == ["panel", "logo", "title"]
+        assert slide.shapes[2].text == title
+    Presentation().save(tmp_path / "t.pptx")
+    before = deck.read_bytes()
+    with pytest.raises(SectionError):
+        tool("pages", "deck.pptx", template="t.pptx")
+    assert deck.read_bytes() == before

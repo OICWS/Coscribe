@@ -240,9 +240,20 @@ def _build_and_publish(
                 f"Cannot verify all parts of the older build of {out.name}"
             ) from error
 
-    files, sections = page_sources(pages_dir, template)
+    # Only a previously verified template can accompany card-generated sections.
+    record = previous.get("template")
+    files, sections = page_sources(pages_dir, None if record else template)
+    template_folder = panel_assets
+    if sections and record and panel_assets is None:
+        if template is not None and (
+            not isinstance(record, dict)
+            or not isinstance(record.get("source"), str)
+            or (pages_dir / record["source"]).resolve() != template.resolve()
+        ):
+            raise TemplateEdit("cannot switch templates on a converted deck")
+        template_folder = pages_dir
     template, template_record = _build_template(
-        pages_dir, candidate, template, panel_assets, resource_root, previous
+        pages_dir, candidate, template, template_folder, resource_root, previous
     )
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     source_texts, warnings = _source_texts(sources)

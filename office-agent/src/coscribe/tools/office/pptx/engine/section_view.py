@@ -47,7 +47,11 @@ class Part:
 
 
 def section_drawing(
-    text: str, parts: list[Part] | None = None, *, page_size: str | None = None
+    text: str,
+    parts: list[Part] | None = None,
+    *,
+    page_size: str | None = None,
+    template: bool = False,
 ) -> ET.Element:
     """The section `text` as an SVG element on its deck canvas, in the section's order.
     Charts and tables are left as their native markers and icons as `<use>`, for the caller to
@@ -68,11 +72,13 @@ def section_drawing(
             "font-family": section.font,
         },
     )
-    ET.SubElement(
-        root,
-        f"{_S}rect",
-        {"width": "100%", "height": "100%", "fill": f"#{section.background or 'FFFFFF'}"},
-    )
+    # The template underlay already paints the built slide background below the artwork.
+    if not template:
+        ET.SubElement(
+            root,
+            f"{_S}rect",
+            {"width": "100%", "height": "100%", "fill": f"#{section.background or 'FFFFFF'}"},
+        )
     report = PageReport("view")
     for elem, style in section.elements:
         before = len(root)

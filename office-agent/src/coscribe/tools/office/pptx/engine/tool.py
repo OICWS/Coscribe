@@ -113,7 +113,9 @@ def build_engine_tools(
         template_path = scope.resolve(template) if template else None
         if template_path is not None and not template_path.is_file():
             raise ValueError(f"Template does not exist: {template}")
-        if template_path is not None and not (folder.is_dir() and page_files(folder)):
+        if template_path is not None and not (
+            folder.is_dir() and page_files(folder, (".svg", ".html"))
+        ):
             return {"template": describe(template_path), "next": "write the pages, then build"}
         if not folder.is_dir():
             raise ValueError(f"Not a folder: {pages_dir}")
