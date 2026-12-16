@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.oicws/coscribe-mcp",
   "title": "Coscribe Office MCP",
-  "description": "Read PDFs, check PowerPoint files and build editable decks locally from SVG pages.",
+  "description": "Read PDFs, check decks and dashboards, and build editable PowerPoint or offline HTML files locally.",
   "repository": {"url": "https://github.com/OICWS/Coscribe", "source": "github"},
   "version": "0.1.0",
   "packages": [

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from reportlab.pdfgen.canvas import Canvas
 from starlette.testclient import TestClient
+
+_DASHBOARD = Path(__file__).resolve().parents[2] / "coscribe-dashboard/tests/sample"
 
 
 def _make_pdf(path: Path, *texts: str) -> None:
@@ -47,9 +50,17 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
     ):
         await session.initialize()
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert set(tools) == {"list_files", "read_pdf", "build_deck", "check_deck"}
+        assert set(tools) == {
+            "list_files",
+            "read_pdf",
+            "build_deck",
+            "check_deck",
+            "build_dashboard",
+            "check_dashboard",
+        }
         assert {name for name, tool in tools.items() if not tool.annotations.readOnlyHint} == {
-            "build_deck"
+            "build_deck",
+            "build_dashboard",
         }
         result = await session.call_tool(
             "read_pdf", {"path": "minutes.pdf", "start_page": 2, "page_count": 1}
@@ -75,6 +86,44 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
         assert broken.isError
         too_many = await session.call_tool("read_pdf", {"path": "minutes.pdf", "page_count": 21})
         assert too_many.isError
+
+
+@pytest.mark.anyio
+async def test_stdio_exports_only_within_the_shared_folder(tmp_path: Path) -> None:
+    root = tmp_path / "shared"
+    shutil.copytree(_DASHBOARD, root / "source")
+    shutil.copytree(_DASHBOARD, tmp_path / "private")
+    parameters = StdioServerParameters(
+        command=sys.executable, args=["-m", "coscribe_mcp.server", "--root", str(root)]
+    )
+    async with (
+        stdio_client(parameters) as (reader, writer),
+        ClientSession(reader, writer) as session,
+    ):
+        await session.initialize()
+        source = {"path": "source/sales.html"}
+        checked = await session.call_tool("check_dashboard", source)
+        assert not checked.isError, checked
+        report = {"ok": True, "datasets": {"orders": 2}, "figures": ["total"], "errors": []}
+        assert checked.structuredContent == report
+        assert not (root / "source/sales.offline.html").exists()
+        request = {**source, "output": "report.html"}
+        built = await session.call_tool("build_dashboard", request)
+        assert built.structuredContent == {**report, "path": "report.html"}
+        output = root / "report.html"
+        assert "北京" in output.read_text(encoding="utf-8")
+        output.write_bytes(b"later edit")
+        existing = await session.call_tool("build_dashboard", request)
+        assert not existing.structuredContent["ok"]
+        assert output.read_bytes() == b"later edit"
+
+        outside = {"path": "../private/sales.html"}
+        assert (await session.call_tool("check_dashboard", outside)).isError
+        denied = await session.call_tool("build_dashboard", {**outside, "output": "copy.html"})
+        assert denied.isError and not (root / "copy.html").exists()
+        for name in ("../escaped.html", "missing/file.html", "wrong.txt", "NUL.html"):
+            assert (await session.call_tool("build_dashboard", {**source, "output": name})).isError
+        assert not (tmp_path / "escaped.html").exists()
 
 
 def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: Path) -> None:
@@ -123,3 +172,7 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
         assert call("read_pdf", path="b.pdf")["pages"] == [
             {"page": 1, "text": "Two", "truncated": False, "cjk_radicals": False}
         ]
+        shutil.copytree(_DASHBOARD, tmp_path / "sales")
+        assert call("check_dashboard", path="sales/sales.html")["ok"]
+        names = {tool["name"] for tool in rpc("tools/list", {}).json()["result"]["tools"]}
+        assert "build_dashboard" not in names

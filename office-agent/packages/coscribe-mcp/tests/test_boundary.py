@@ -1,10 +1,12 @@
 """Contract checks on private fixtures. No network listener or user files."""
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
+from coscribe_mcp.dashboards import _run
 from coscribe_mcp.decks import _build
 from coscribe_mcp.http import authenticated_app
 from coscribe_mcp.server import create_server
@@ -61,6 +63,33 @@ def test_build_checks_the_resolved_parent_and_the_output_leaf(tmp_path: Path):
             _build(root, ".", output)
     assert not (tmp_path / "target.pptx").exists()
     assert not (tmp_path / "result.pptx").exists()
+
+
+@pytest.mark.parametrize(
+    "companion",
+    [
+        "sales.dashboard",
+        "sales.dashboard/datasets.json",
+        "sales.dashboard/data",
+        "sales.dashboard/data/orders.json",
+    ],
+)
+def test_dashboard_checks_implicit_inputs_before_reading(tmp_path: Path, companion: str):
+    sample = Path(__file__).resolve().parents[2] / "coscribe-dashboard/tests/sample"
+    root = shutil.copytree(sample, tmp_path / "shared")
+    member = root / companion
+    outside = member.rename(tmp_path / member.name)
+    try:
+        if outside.is_dir():
+            member.symlink_to(outside, target_is_directory=True)
+        else:
+            member.hardlink_to(outside)
+    except OSError:
+        pytest.skip("This filesystem cannot create the test link")
+    for output in (None, "report.html"):
+        with pytest.raises(ToolError, match="local Dashboard"):
+            _run(root, "sales.html", output)
+    assert not (root / "report.html").exists()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows junction and NTFS aliases")
