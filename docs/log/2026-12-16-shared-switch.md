@@ -19,4 +19,5 @@ different way each (#1378, "the frontend looks like one product", task 1).
 ## Not verified
 - Screenshots and the Playwright specs: the planner runs them. `slides-panels.spec.ts` now finds
   the header row by its switch role.
-- `components/workflow/StepWrite.tsx` keeps its box until #1106 replaces it.
+- "Allow replacing this file" (`components/workflow/StepWrite.tsx`) became a switch in #1521, in a
+  row of its own rather than a `ToggleRow`.
