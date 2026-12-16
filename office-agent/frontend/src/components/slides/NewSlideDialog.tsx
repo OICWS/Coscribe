@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SlideLayout } from "../../lib/slideLayouts";
+import { slideCanvas } from "../../lib/slides";
 import { parseSection } from "../../lib/slideSource";
 import { CloseIcon } from "../icons";
 import { drawSection } from "./sectionDom";
@@ -39,16 +40,18 @@ export function NewSlideDialog({ layouts, onPick, onClose }: { layouts: SlideLay
 }
 
 function LayoutPreview({ source }: { source: string }) {
+  const doc = useMemo(() => parseSection(source), [source]);
+  const { width, height } = slideCanvas(doc.documentElement.getAttribute("data-page-size"));
   const hostRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    drawSection(host.shadowRoot ?? host.attachShadow({ mode: "open" }), parseSection(source), []);
-  }, [source]);
-  const scale = PREVIEW_WIDTH / 1920;
+    drawSection(host.shadowRoot ?? host.attachShadow({ mode: "open" }), doc, []);
+  }, [doc]);
+  const scale = PREVIEW_WIDTH / width;
   return (
-    <span className="block overflow-hidden rounded-lg border border-[var(--border)] hover:border-[var(--accent)]" style={{ width: PREVIEW_WIDTH, height: 1080 * scale }}>
-      <span ref={hostRef} className="block origin-top-left" style={{ width: 1920, height: 1080, transform: `scale(${scale})` }} />
+    <span className="block overflow-hidden rounded-lg border border-[var(--border)] hover:border-[var(--accent)]" style={{ width: PREVIEW_WIDTH, height: height * scale }}>
+      <span ref={hostRef} className="block origin-top-left" style={{ width, height, transform: `scale(${scale})` }} />
     </span>
   );
 }

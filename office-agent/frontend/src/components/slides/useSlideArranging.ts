@@ -65,6 +65,7 @@ function lookOf(source: string) {
   const section = doc.documentElement;
   const text = styleOf(section, "color") ?? "#1F2937";
   return {
+    pageSize: section.getAttribute("data-page-size"),
     background: styleOf(section, "background") ?? "#FFFFFF",
     text,
     muted: text,

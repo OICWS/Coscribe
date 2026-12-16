@@ -35,7 +35,7 @@ even when the current route has no Stop button.
 | [Rename, duplicate and trash](../office-agent/src/coscribe/conversation/artifact_files.py) | Requester, source and destination, deck pages, Doc folder, canvas or dashboard data | Rename, duplicate and trash reserve the source and owned companions. Duplicate claims the destination. A failed recycle restores missing items from a private copy. | Reserve both trees and registry. Distinguish an independent work from a byte copy. Verify owned references and keep shared inputs intact. A Doc duplicate retains pictures with fresh review history. Report each unresolved removal. |
 | [Canvas placement](../office-agent/src/coscribe/conversation/design_canvas.py), [element edit, undo, redo and export](../office-agent/src/coscribe/web/routes/design.py) | Designer, canvas JSON, board HTML, shared parts and variables | Migrated. Layout compares the JSON digest. Element edits check the served page with shared parts. Undo and redo check the history revision and target. All reserve and atomically replace the file. Export returns bytes only. | Obtain write access for every changed page or shared part. Check selected element and base, stage layout and content as a group. Keep undo consistent and rebuild covers separately. |
 | [Design systems](../office-agent/src/coscribe/tools/design_systems.py) and [settings](../office-agent/src/coscribe/web/routes/settings/design_systems.py) | Library owner, definitions and asset files | Store replacement, asset creation and unlink are separate. Decks can refer to the same system. | Require library authority separately from workspace access. Version the definition and asset set, reserve duplicate names, retain referenced assets and invalidate only affected builds. |
-| [Dashboard](../office-agent/src/coscribe/conversation/dashboard.py) | Author, HTML and owned datasets | Migrated. Dashboard GET only renders. Write, Edit and MultiEdit use their session revisions and reserve HTML and files under .dashboard for atomic replacement. | Include referenced versions when building. Copy or remove only owned data. Recheck permission for each shared dataset without rewriting it. |
+| [Dashboard](../office-agent/src/coscribe/conversation/dashboard.py) | Author, HTML and owned datasets | Migrated. Dashboard GET only renders. Write, Edit and MultiEdit use their session revisions and reserve HTML and files under .dashboard for atomic replacement, checking the revision again just before the replacement ([test](../office-agent/tests/test_dashboard_stale_write.py)). | Include referenced versions when building. Copy or remove only owned data. Recheck permission for each shared dataset without rewriting it. |
 | [Upload and attachment views](../office-agent/src/coscribe/web/routes/files.py) | Uploader or viewer, original and conversation upload | Upload name selection precedes writing. DOCX, sheet and PDF views can generate temporary data. | Claim new names exclusively, check the selected workspace at publication and link an upload to its consumer. Preview, download and open leave input bytes intact. Expire only proven temporary data. |
 | [Conversation cleanup](../office-agent/src/coscribe/conversation/chat_files.py) | Person confirming removal, tracked locations and origins | Migrated. The dialog binds the candidate paths and content. Cleanup reserves the list and checks delete grants and the digest again before recycling. OS failures can still leave individual files. | Require proven ownership, current identity, unchanged revision, removal rights and no surviving reference. Reconcile partial results. A scan alone never authorizes disposal. |
 
@@ -98,11 +98,24 @@ and workbook edits.
 
 ## Remaining writers after the four route families in #1381
 
-The reservation covers the user files above. Private inspector notes, undo records and
-conversation metadata still have separate persistence because they are app state. The OS
-Recycle Bin offers no grouped rollback. Library design systems use their own settings store.
-Each of these private stores writes a temporary file beside the record and uses the shared
-Windows replace retry. Replacement is atomic per file. An edit and its undo history can
-still be interrupted between files.
-Dashboard datasets outside the owned folder follow their source writer. External Office saves
-and scripts do not take the process lock. These routes do not implement recovery receipts for those writers.
+The following boundaries remain on [main at fe8427c3](https://github.com/OICWS/Coscribe/tree/fe8427c3).
+
+- **Page and undo.** [#1471](https://github.com/OICWS/Coscribe/pull/1471) makes inspector notes, undo records, conversation metadata and
+  design library records individually replaceable. The [design route](../office-agent/src/coscribe/web/routes/design.py)
+  writes the edit through `commit_board_edit`, which puts its undo step down as pending before
+  the page; on reopen it
+  counts only if the page holds exactly what the edit wrote
+  ([test](../office-agent/tests/web/test_design_undo_interrupted.py)). The note that tells
+  coscribe of the edit is still written after the page, so a stop there loses only that note.
+- **Grouped removal.** [Artifact trash](../office-agent/src/coscribe/conversation/artifact_files.py)
+  copies the group, naming its members, and restores it on a caught failure. The OS recycles
+  each item separately. When a stopped process left a group partly recycled, the next start
+  (`ArtifactRegistry`) puts back each member that is gone and keeps a newer file of the same name
+  ([tests](../office-agent/tests/test_trash_recovery.py)). Only registered artifacts' folders are
+  checked, and a copy that lost a member is kept for a person.
+- **Other writers.** [#1480](https://github.com/OICWS/Coscribe/pull/1480) repairs interrupted Doc history and [#1487](https://github.com/OICWS/Coscribe/pull/1487) coordinates cooperating
+  processes even through aliases. External Office saves and arbitrary scripts can bypass
+  reservations. Dashboard data outside the owned folder follows its source writer.
+  [#1491](https://github.com/OICWS/Coscribe/pull/1491) checks chat access after revocation and [#1493](https://github.com/OICWS/Coscribe/pull/1493) preserves a pending Slides edit
+  across reorder. These tests establish access and draft behavior, without extending
+  recovery to external writers.

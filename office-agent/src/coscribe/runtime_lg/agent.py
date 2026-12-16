@@ -34,6 +34,7 @@ from .context_editing import clear_old_tool_results_middleware, message_text, no
 from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
+from .effects import RecordedEffects
 from .messages import pictures_as_user_message, starts_a_turn, steer_message
 from .token_limit import TokenLimitMiddleware
 from .tool_calls import answer_every_tool_call
@@ -253,14 +254,27 @@ class _RedactToolResultsMiddleware(AgentMiddleware):
     values are kept out of what the model reads. Outermost, so it also sees
     the error messages `_CatchToolErrorsMiddleware` makes."""
 
-    def __init__(self, redact: Callable[[str], str]) -> None:
+    def __init__(
+        self, redact: Callable[[str], str], receipts: RecordedEffects | None = None
+    ) -> None:
         self._redact = redact
+        self._receipts = receipts
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
-        return _redacted(handler(request), self._redact)
+        def dispatch(call: Any) -> Any:
+            return _redacted(handler(call), self._redact)
+
+        if self._receipts is not None:
+            return self._receipts.invoke(request, dispatch)
+        return dispatch(request)
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
-        return _redacted(await handler(request), self._redact)
+        async def dispatch(call: Any) -> Any:
+            return _redacted(await handler(call), self._redact)
+
+        if self._receipts is not None:
+            return await self._receipts.ainvoke(request, dispatch)
+        return await dispatch(request)
 
 
 def _every_call_answered(request: Any) -> Any:
@@ -487,12 +501,32 @@ def _edit_guard(
     return EditGuardMiddleware(resolve_file, writes, scripts, on_write, on_move, lookup, keep)
 
 
+def _dispatch(
+    tools: Sequence[Callable[..., Any] | BaseTool],
+    state: Path | None,
+    redact: Callable[[str], str] | None,
+) -> list[Any]:
+    # Ordered calls must release their successor even on a receipt hit. Only store
+    # the redacted tool result, after the approval gate and outside the edit guard.
+    middleware: list[Any] = [CallOrderMiddleware()]
+    if state is not None or redact is not None:
+        effects = {
+            tool_name(t): meta for t in tools
+            if (meta := get_tool_metadata(cast(Callable[..., Any], t))).risk_category != "READ"
+        }
+        receipts = RecordedEffects(state, effects) if state is not None and effects else None
+        middleware.append(_RedactToolResultsMiddleware(redact or (lambda s: s), receipts))
+    middleware.append(_CatchToolErrorsMiddleware(after=repeat_note(tools)))
+    return middleware
+
+
 def build_langgraph_agent(
     model: Any,
     tools: Sequence[Callable[..., Any] | BaseTool],
     instructions: str,
     *,
     checkpointer: Any = None,
+    effect_state: Path | None = None,
     extra_interrupt_tool_names: Iterable[str] = (),
     question_tool_names: Iterable[str] = (),
     max_turns: int | None = None,
@@ -601,16 +635,9 @@ def build_langgraph_agent(
         if get_tool_metadata(cast(Callable[..., Any], t)).requires_approval
     } | set(extra_interrupt_tool_names)
     question_tool_names_set = set(question_tool_names)
-    # _CatchToolErrorsMiddleware always runs, regardless of approval gating: every graph built
-    # here feeds a tool's own raised exception back to the model instead of crashing the turn.
-    # It is the outermost wrapper as the natural place for a catch-all; order doesn't change
-    # correctness (it re-raises GraphBubbleUp untouched either way).
-    middleware: list[Any] = [_CatchToolErrorsMiddleware(after=repeat_note(tools))]
-    middleware.append(CallOrderMiddleware())
+    middleware = _dispatch(tools, effect_state, redact)
     if resolve_file is not None:
         middleware.append(_edit_guard(resolve_file, tools, on_write, on_move))
-    if redact is not None:
-        middleware.insert(0, _RedactToolResultsMiddleware(redact))
     # Only for an Anthropic model: importing langchain_anthropic pulls in the
     # whole anthropic SDK, ~0.6s of every server start for people who never
     # use it. A model switch rebuilds this graph (ChatSessionLG.switch_model),

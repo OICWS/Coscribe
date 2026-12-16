@@ -25,7 +25,7 @@ from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._read_every_format import fold_office_readers
-from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
 from .document_files import OnMove, move_document, publish_text
@@ -40,11 +40,11 @@ _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 
-def _save_text(path: Path, text: str, encoding: str, previous: str) -> None:
+def _save_text(path: Path, text: str, encoding: str, previous: str, expected: bytes | None) -> None:
     if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
         parent.name.lower().endswith(".dashboard") for parent in path.parents
     ):
-        publish_text(path, text, encoding)
+        publish_text(path, text, encoding, expected=expected)
     elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
@@ -214,7 +214,9 @@ class FileToolkit:
 
     def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
-        _save_text(path, text, encoding, previous)
+        # The revision the caller just checked, so a program that replaced the file since is
+        # caught where the file is published.
+        _save_text(path, text, encoding, previous, self._revisions.get(path))
         self._revisions[path] = hashlib.sha256(data).digest()
 
     @property
@@ -356,7 +358,9 @@ class FileToolkit:
                 # A non-UTF-8 file can be replaced, but has no meaningful line diff.
                 pass
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        self._save(file_path, content, "utf-8", old_content)
+        save_with_undo(
+            file_path, data, lambda: self._save(file_path, content, "utf-8", old_content)
+        )
         added, removed = _line_diff_stat(old_content, content)
         return {
             "path": self._relative(file_path),

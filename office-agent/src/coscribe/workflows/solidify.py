@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langgraph.constants import TAG_NOSTREAM
 from pydantic import ValidationError
 
 from ..tool_titles import current_tool_name, is_browser_tool
@@ -33,6 +32,7 @@ from ..workflow_spec import (
     walk,
     workflow_error,
 )
+from . import graph_runner as runner
 from .catalog import describe_params, tool_description
 from .preflight import UNAVAILABLE_TOOLS
 
@@ -592,7 +592,7 @@ async def draft_workflow(
         # Untagged, a call made inside the chat's own graph (the
         # DraftWorkflow tool) streams into the chat as if the assistant
         # were typing the draft.
-        reply = await model.ainvoke(conversation, config={"tags": [TAG_NOSTREAM]})
+        reply = await runner.quiet_reply(model, conversation)
         text = _reply_text(reply)
         try:
             return _parse_reply(text, tools, name_hint, tasks)
@@ -708,7 +708,7 @@ async def revise_workflow(
     ]
     problem = ""
     for _attempt in range(MAX_ATTEMPTS):
-        reply = await model.ainvoke(conversation, config={"tags": [TAG_NOSTREAM]})
+        reply = await runner.quiet_reply(model, conversation)
         text = _reply_text(reply)
         try:
             return _keep_marks(workflow, _parse_revision(text, tools, name, tasks))

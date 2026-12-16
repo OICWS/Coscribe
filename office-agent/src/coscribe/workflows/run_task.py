@@ -10,8 +10,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Protocol
 
+from ..config import Settings
+from ..tools import ScheduledRun, ScheduledTrigger
 from ..workflow_spec import (
     MAX_TASK_DEPTH,
     RunTaskStep,
@@ -21,6 +24,8 @@ from ..workflow_spec import (
     task_results,
 )
 from . import graph_runner as runner
+from . import step_write
+from .agent_step import SavedWrite
 from .step_work import StepContext, StepFailed, StepRecord, now_text, preview
 
 
@@ -59,6 +64,22 @@ class TaskSource:
     keeps: bool = True
     path: str = ""
     chain: tuple[str, ...] = field(default_factory=tuple)
+
+    def edit_write(
+        self,
+        settings: Settings,
+        task_id: str,
+        step_id: str,
+        version: int,
+        path: str | None,
+        overwrite: bool,
+    ) -> None:
+        step_write.edit_write(self.store, settings, task_id, step_id, version, path, overwrite)
+
+    def write_check(
+        self, settings: Settings, task: ScheduledTrigger, run: ScheduledRun, workspace: Path
+    ) -> SavedWrite:
+        return step_write.write_check(self.store, settings, task, run, workspace)
 
     def load(self, step_id: str, task_id: str) -> CalledTask:
         if task_id in self.chain:
@@ -149,7 +170,7 @@ class TaskSteps:
             await self.builder.emit(replace(record, step_id=f"{step.id}/{record.step_id}",
                                             iteration=[*it, *record.iteration]))  # fmt: skip
 
-        inner = replace(ctx, approval_mode=task.approval_mode, adds_steps=False,
+        inner = replace(ctx, approval_mode=task.approval_mode, adds_steps=False, saved_write=None,
                         tasks=ctx.tasks.below(step.id, task.task_id))  # fmt: skip
         run = self.make_run(task.workflow, inner, self.builder.checkpointer, thread, on_step)
         outcome = await _alone(run.settled())

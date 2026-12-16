@@ -1,3 +1,4 @@
+import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
@@ -76,6 +77,7 @@ export function SlideEditor({
   onExit: () => void;
 }) {
   const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem);
+  const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
   const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0]);
@@ -111,7 +113,7 @@ export function SlideEditor({
       onInput={() => recordTyping(slide, nodes, text.typing, table.editing)}
     >
       <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
-        <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ width: 1920, height: 1080, transform: `scale(${zoom})` }} />
+        <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ ...canvas, transform: `scale(${zoom})` }} />
       </div>
       <div
         ref={layerRef}
@@ -335,6 +337,7 @@ function EditorBar({
   onMore: () => void;
 }) {
   const { format, actions } = useFormatting(slide.doc, at, text.typing === at, text.stop, slide.change);
+  const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const colours = slide.doc ? sourceColours(writeSection(slide.doc)) : [];
   const [x, y, w, h] = box;
   return (
@@ -343,14 +346,14 @@ function EditorBar({
         x={x * zoom}
         y={y * zoom}
         bottom={(y + h) * zoom}
-        width={1920 * zoom}
+        width={canvas.width * zoom}
         text={format}
         colours={colours}
         actions={{
           ...actions,
           comment: () => {
             const el = slide.doc && elementsOf(slide.doc)[at];
-            const box: CommentStart["box"] = [x / 1920, y / 1080, w / 1920, h / 1080];
+            const box: CommentStart["box"] = [x / canvas.width, y / canvas.height, w / canvas.width, h / canvas.height];
             onComment({ x: box[0] + box[2] / 2, y: box[1] + box[3] / 2, element: el ? labelOf(el) : "", box });
           },
           more: onMore,

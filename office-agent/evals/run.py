@@ -33,6 +33,7 @@ from typing import Any
 
 from .docx_checks import check_document
 from .pptx_checks import check_deck
+from .preservation import preservation
 from .prices import cost
 from .tasks import Task, discover
 from .xlsx_checks import check_workbook
@@ -430,6 +431,7 @@ def check_task(task: Task, task_out: Path) -> dict[str, Any]:
     if output is None:
         report: dict[str, Any] = {
             "output": None,
+            **preservation(task, None),
             "opens": {"ok": False, "error": f"no {task.kind} file produced"},
         }
     else:
@@ -548,12 +550,21 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
         "facts": f"{facts.get('found', 0)}/{facts.get('total', 0)}",
         "inventions": (report.get("inventions") or {}).get("count"),
         **_kind_columns(result.get("kind", "pptx"), report),
+        "preservation": report.get("preservation", {}).get("score"),
+        "model_calls": result.get("model_calls"),
         "seconds": result["wall_seconds"],
         "tool_calls": result["tool_call_count"],
         "input_tokens": result["input_tokens"],
         "cached_tokens": result["cached_tokens"],
         "output_tokens": result["output_tokens"],
-        "cost": result["cost"],
+        "cost": result["cost"]
+        if result["cost"] is not None
+        else cost(
+            result.get("model", ""),
+            result["input_tokens"],
+            result["cached_tokens"],
+            result["output_tokens"],
+        ),
     }
 
 
@@ -571,7 +582,17 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
     (out / "summary.json").write_text(
         json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    head = ["task", "status", "opens", *SUMMARY_COLUMNS[kind], "seconds", "tool_calls", "cost"]
+    head = [
+        "task",
+        "status",
+        "opens",
+        *SUMMARY_COLUMNS[kind],
+        "preservation",
+        "model_calls",
+        "seconds",
+        "tool_calls",
+        "cost",
+    ]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for row in rows:
         cells = [

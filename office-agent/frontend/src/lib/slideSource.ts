@@ -1,8 +1,9 @@
+import { slideCanvas } from "./slides";
 /** A slide section's source (decision 0015) as the editor changes it: parsed as XML, changed in
  * place, written back whole. The server checks every save, so these only keep the source in the
  * section language's shape. */
 
-/** x, y, width, height in canvas px (1920 × 1080). */
+/** x, y, width, height in section canvas px. */
 export type Box = [number, number, number, number];
 
 const BOX_NAMES = ["left", "top", "width", "height"] as const;
@@ -250,7 +251,8 @@ export function newElement(doc: Document, insert: Insert, colour: string): Eleme
     [w, h] = [Math.round(insert.width * scale), Math.round(insert.height * scale)];
   }
   if (insert.kind === "shape" && insert.shape === "line") h = 1;
-  const box = freeSpot(doc, [Math.round((1920 - w) / 2), Math.round((1080 - h) / 2), w, h]);
+  const { width, height } = slideCanvas(doc.documentElement.getAttribute("data-page-size"));
+  const box = freeSpot(doc, [Math.round((width - w) / 2), Math.round((height - h) / 2), w, h]);
   const style = withBox(new Map(), box);
   const el = doc.createElement({ text: "p", table: "table", shape: "x-shape", picture: "img", container: STACK }[insert.kind]);
   if (insert.kind === "text") el.textContent = "Text";

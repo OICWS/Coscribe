@@ -7,22 +7,25 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
 
 ## Roles
 
-- **Maintainer**: decides anything labelled `needs-maintainer`, merges frontend PRs, and is the only
+- **Maintainer**: decides anything labelled `needs-maintainer`, reviews frontend PRs, and is the only
   one who raises the limits of decision 0009 and adds `loosening-approved`.
 - **Planner**: keeps the Plan issue in order, triages new issues, accepts results, merges accepted
-  backend PRs. Does not write the fix for a PR that fails acceptance.
+  PRs (frontend ones once the maintainer has looked at them, see "Merge" below). Does not write the fix for a PR that fails acceptance.
 - **Executor**: claims issues and does the work. Never merges.
 
 Roles say who decides and who merges, not who may think. Any session may investigate, propose a
 design, split a task or open an issue (see "Changing the plan").
 
 Today: the maintainer is Collins; the planner is the coordinator session (Claude); the executors are
-**Codex** (label `codex`: the main executor since 2026-12-13, backend and frontend work alike, and
-the architecture work under #1381 and #1384; one Codex session may split it among its own
-sub-agents) and **Duet** (a Claude Code session, label `duet`: finishes the PRs it has open and
-takes the tasks the planner hands it). Work that needs a real model API key or a browser (a
+**Codex** (label `codex`: the main executor since 2026-12-13, backend work, the logic of frontend
+work, and the architecture work under #1381 and #1384; one Codex session may split it among its own
+sub-agents) and **Duet** (a Claude Code session, label `duet`: frontend work with visual design,
+that is new or restyled controls, layout and how a screen looks, since 2026-12-16, plus the tasks
+the planner hands it). A frontend task that needs both is split: Codex's PR does the logic with
+existing components, Duet's PR does the look. Work that needs a real model API key or a browser (a
 live-model check, an end-to-end run, screenshots) goes to the planner's own threads, not to Duet,
-which cannot run those parts. Since Codex writes most of the code, the planner's reading
+which cannot run those parts: for a Duet frontend PR the planner runs the E2E suite, takes the
+light and dark screenshots and adds them to the PR before accepting it. Since Codex writes most of the code, the planner's reading
 of the diff (rule 3 below) is the review by the other model family. Change this line, not the
 rules, when it changes.
 
@@ -214,8 +217,10 @@ session must act on also changes a field they will see: a status, a label, a blo
    merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
    Keep the required checks and independent review. This advisory run never merges.
 5. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
-   A PR that touches `office-agent/frontend/src/` is merged by the maintainer and shows screenshots
-   in its description (CI enforces it, #1343). Nobody pushes to `main` or enables auto-merge.
+   A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
+   enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
+   results to the planner; that hand-over is the approval, so the planner merges an accepted
+   frontend PR like any other (decision 0078). Nobody pushes to `main` or enables auto-merge.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
    the plan" allows. Closing an issue as done says in one line where it shipped and where any
    leftover is recorded.

@@ -6,7 +6,7 @@ import { boxOnSlide, elementsOf, hexColour, parseStyle, styleText, type Box } fr
  * in a shadow root, so neither the app's styles nor the slide's reach the other. */
 
 const SHEET = `
-.slide { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+.slide { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .box { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; }
 .box > * { margin: 0; padding: 0; overflow-wrap: break-word; }
 h1 { font-size: 64px; font-weight: 700; line-height: 1.15; }

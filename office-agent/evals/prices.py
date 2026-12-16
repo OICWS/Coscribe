@@ -12,6 +12,9 @@ PRICES_PER_MILLION = {
 
 def cost(model: str, input_tokens: int, cached_tokens: int, output_tokens: int) -> float | None:
     """The cost in the listed currency, or None for a model without a price here."""
+    # Go is a subscription. Report equivalent DeepSeek usage, not a second bill.
+    if model == "opencode:deepseek-v4.1-flash":
+        model = "deepseek-flash"
     price = PRICES_PER_MILLION.get(model.split(":", 1)[-1])
     if price is None:
         return None

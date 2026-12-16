@@ -447,13 +447,19 @@ def test_a_stop_ends_the_container_and_its_children(folders: tuple[Path, ...]) -
 
 
 @windows
-def test_the_self_test_passes_and_is_cached(tmp_path: Path) -> None:
+def test_the_self_test_passes_and_is_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The process memo is keyed by machine, not state directory. Start cold even if
+    # another test with the same interpreter already warmed this worker.
+    monkeypatch.setattr(isolation, "_tested", {})
     state = tmp_path / "state"
     try:
         result = self_test(state, Path(sys.executable), _runtime())
         assert result.ok, result
         cached = json.loads((state / "isolation-self-test.json").read_text(encoding="utf-8"))
         assert cached["result"]["ok"] is True
+        isolation._tested.clear()  # Read the file on the second call.
         assert self_test(state, Path(sys.executable), _runtime()) == result
         # Only the runtime folders stay granted; the test's own folders are revoked.
         assert {access for _path, access in FolderGrants(state).entries()} == {"read"}

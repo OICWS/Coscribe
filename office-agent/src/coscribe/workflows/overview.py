@@ -6,9 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langgraph.constants import TAG_NOSTREAM
 
 from ..workflow_spec import ChoiceStep, ParallelStep, Step, Workflow, child_lists
+from . import graph_runner as runner
 
 OVERVIEW_CHARS = 200
 # Enough for a long task's titles; past it the sentence would say no more.
@@ -71,12 +71,12 @@ def clean_overview(text: str) -> str:
 
 async def write_overview(model: Any, name: str, workflow: Workflow) -> str:
     """The sentence, or "" when the model gave nothing usable."""
-    reply = await model.ainvoke(
+    reply = await runner.quiet_reply(
+        model,
         [
             SystemMessage(content=OVERVIEW_INSTRUCTIONS),
             HumanMessage(content=overview_request(name, workflow)),
         ],
-        config={"tags": [TAG_NOSTREAM]},
     )
     content = reply.content
     if isinstance(content, list):

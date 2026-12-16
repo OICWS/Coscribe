@@ -246,10 +246,27 @@ def _move(
             known[source] = digest
 
 
-def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
-    """Replace a reserved document as a whole, including on a failed staged write."""
+def publish_text(
+    path: Path, text: str, encoding: str = "utf-8", *, expected: bytes | None = None
+) -> None:
+    """Replace a reserved document as a whole, including on a failed staged write. With
+    `expected`, the SHA-256 of the bytes the writer read, refuse if the file holds others."""
+
+    def stage(draft: Path) -> None:
+        draft.write_text(text, encoding=encoding)
+        # Another program does not take the reservation, so look again just before replacing.
+        if expected is not None and (not path.is_file() or _sha256(path) != expected):
+            raise ValueError(
+                f"{path.name} changed while it was being saved. Read it again and retry."
+            )
+
     with reserve_files(path):
-        write_atomically(path, lambda stage: stage.write_text(text, encoding=encoding))
+        write_atomically(path, stage)
+
+
+def _sha256(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
 
 
 def state_path(root: Path, path: Path) -> Path:

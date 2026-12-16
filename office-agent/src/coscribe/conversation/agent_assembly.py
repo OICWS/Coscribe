@@ -355,6 +355,7 @@ class AgentAssembly:
             defer_tools=defer,
             core_tool_names=core_names,
             take_steers=self._host._take_steers,
+            effect_state=self._host.settings.state_dir,
             redact=redactor(self._host.settings.state_dir),
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
             on_write=made.wrote,
