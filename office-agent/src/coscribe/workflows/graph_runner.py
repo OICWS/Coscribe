@@ -11,38 +11,56 @@ from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict, cast
 
 from langchain_core.runnables.config import var_child_runnable_config
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.config import get_config
-from langgraph.constants import TAG_NOSTREAM
-from langgraph.errors import GraphBubbleUp
-from langgraph.graph import END, START, StateGraph
-from langgraph.runtime import get_runtime
-from langgraph.types import Command, interrupt
 
 from .routing import Router, merge_state
 from .run_state import RunState
 
-Suspended = GraphBubbleUp
+
+@dataclass(frozen=True)
+class GraphDriver:
+    """The host installs its graph operations before using graph workflows."""
+
+    start: str
+    finish: str
+    graph: Callable[[Any], Any]
+    resume: Callable[[dict[str, Any]], Any]
+    transient: Callable[[], Any]
+    pause: Callable[[dict[str, Any]], Any]
+    attempt: Callable[[], str]
+    child: Callable[[str], str]
+    quiet: Callable[[Any, list[Any]], Awaitable[Any]]
+    suspended: type[BaseException]
+
+    def install(self) -> None:
+        global _driver, Suspended
+        _driver = self
+        Suspended = self.suspended
+
+
+_driver: GraphDriver | None = None
+Suspended: type[BaseException]
+
+
+def _host() -> GraphDriver:
+    if _driver is None:
+        raise RuntimeError("Graph workflows need a host executor")
+    return _driver
 
 
 async def quiet_reply(model: Any, messages: list[Any]) -> Any:
-    """Keep the original reply and usage metadata without streaming into the parent turn."""
-    return await model.ainvoke(messages, config={"tags": [TAG_NOSTREAM]})
+    return await _host().quiet(model, messages)
 
 
 def pause(request: dict[str, Any]) -> Any:
-    return interrupt(request)
+    return _host().pause(request)
 
 
 def attempt_id() -> str:
-    info = get_runtime().execution_info
-    assert info is not None
-    return str(info.task_id)
+    return _host().attempt()
 
 
 def child_thread(step: str) -> str:
-    caller = get_config()["configurable"]["thread_id"]
-    return f"{caller}~{step}~{attempt_id()}"
+    return _host().child(step)
 
 
 async def isolated(work: Awaitable[Any]) -> Any:
@@ -117,7 +135,7 @@ class Runner:
     async def execute(
         self, payload: dict[str, Any] | Answer | None, point: RetryPoint | None = None
     ) -> None:
-        data: Any = Command(resume=payload.value) if isinstance(payload, Answer) else payload
+        data: Any = _host().resume(payload.value) if isinstance(payload, Answer) else payload
         await self.compiled.ainvoke(data, point.config if point else self.config)
 
 
@@ -139,10 +157,9 @@ class StepState(TypedDict):
 
 
 class Plan:
-    finish = END
-
     def __init__(self) -> None:
-        self._graph = StateGraph(StepState)
+        self.finish = _host().finish
+        self._graph = _host().graph(StepState)
 
     def step(self, key: str, work: Callable[[StepState], Awaitable[dict[str, Any]]]) -> None:
         self._graph.add_node(key, cast(Any, work))
@@ -155,9 +172,9 @@ class Plan:
         self._graph.add_conditional_edges(key, cast(Any, route), destinations)
 
     def bind(self, entry: str, store: Any, thread: str, limit: int) -> Runner:
-        self._graph.add_edge(START, entry)
+        self._graph.add_edge(_host().start, entry)
         return Runner(self._graph.compile(checkpointer=store), thread, limit)
 
 
-def transient_store() -> InMemorySaver:
-    return InMemorySaver()
+def transient_store() -> Any:
+    return _host().transient()

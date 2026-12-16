@@ -287,4 +287,11 @@ still decides approvals, keeps pending arguments and displays the final segment.
 The same import count is **22** (conversation 6, workflows 9, runtime_lg 5, CLI 1, web 1).
 Chat still uses the existing graph and checkpoint format.
 
+After the workflow and checkpoint moves, **six** application files import LangGraph, all in
+`runtime_lg`. The [adapter](../office-agent/src/coscribe/runtime_lg/checkpoints.py) supplies
+graph operations when the host loads it and opens the existing SQLite path for both entry points.
+The workflow package retains routing and checkpoint interpretation. Hosts running graph workflows
+load the adapter first. The fixed PDF job requires neither a graph driver nor a checkpoint.
+[The import test](../office-agent/tests/test_graph_boundary.py) guards the boundary.
+
 **Stage 5 is open.** The next task is the Windows comparison harness (`architecture`, one day). Run identical concurrent work and worker-loss cases with in-process and separate Python owners. Record queue tail latency, peak private bytes and verified recovery. Collins must confirm the user-visible target and permitted regressions before a Rust trial. Packaged Windows validation and rollback evidence still precede any host choice.
