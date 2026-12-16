@@ -16,7 +16,7 @@ import os
 import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
@@ -96,6 +96,12 @@ def _still_allowed(folder: Path) -> bool:
 
 
 class WorkspaceScope:
+    @staticmethod
+    def inherit_extra_folders(child: Context) -> None:
+        """Share only the live revocation tracker with a delegated tool context."""
+        if (tracked := _TURN_FOLDERS.get()) is not None:
+            child.run(_TURN_FOLDERS.set, tracked)
+
     @staticmethod
     def grant_extra_folder(folders: list[Path], folder: Path) -> None:
         """Extend the live list and its revocation history together."""
