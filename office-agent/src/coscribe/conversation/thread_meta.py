@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
 from openai import OpenAIError
 
+from .. import tools
 from ..config import Settings
 from ..thread_paths import thread_file
 
@@ -34,13 +34,6 @@ class ThreadMetaStore:
     @property
     def _groups_path(self) -> Path:
         return self.root / "thread_groups.json"
-
-    @staticmethod
-    def _write(path: Path, data: Any) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
 
     def get(self, thread_id: str) -> dict[str, Any]:
         try:
@@ -68,7 +61,7 @@ class ThreadMetaStore:
         }:
             self._path(thread_id).unlink(missing_ok=True)
         else:
-            self._write(self._path(thread_id), meta)
+            tools.document_files.write_state_json(self._path(thread_id), meta, root=self.root)
         return meta
 
     def delete(self, thread_id: str) -> None:
@@ -99,7 +92,7 @@ class ThreadMetaStore:
         existing = next((g for g in groups if g.casefold() == name.casefold()), None)
         if existing is not None:
             return existing
-        self._write(self._groups_path, [*groups, name])
+        tools.document_files.write_state_json(self._groups_path, [*groups, name], root=self.root)
         return name
 
     def _members(self, group: str) -> list[str]:
@@ -120,7 +113,9 @@ class ThreadMetaStore:
         clash = next((g for g in groups if g != old and g.casefold() == new.casefold()), None)
         if clash is not None:
             raise ValueError(f"There's already a group called {clash!r}.")
-        self._write(self._groups_path, [new if g == old else g for g in groups])
+        tools.document_files.write_state_json(
+            self._groups_path, [new if g == old else g for g in groups], root=self.root
+        )
         for thread_id in self._members(old):
             self.update(thread_id, group=new)
         return new
@@ -130,7 +125,9 @@ class ThreadMetaStore:
         groups = self.groups()
         if name not in groups:
             raise KeyError(name)
-        self._write(self._groups_path, [g for g in groups if g != name])
+        tools.document_files.write_state_json(
+            self._groups_path, [g for g in groups if g != name], root=self.root
+        )
         for thread_id in self._members(name):
             self.update(thread_id, group=None)
 
@@ -157,7 +154,9 @@ class ThreadModelStore:
 
     def set(self, thread_id: str, model: str, effort: str) -> None:
         try:
-            ThreadMetaStore._write(self._path(thread_id), {"model": model, "effort": effort})
+            tools.document_files.write_state_json(
+                self._path(thread_id), {"model": model, "effort": effort}, root=self.root
+            )
         except OSError:
             # The switch itself worked; only a restart would lose it.
             logger.warning("Could not save the model of thread %r", thread_id)

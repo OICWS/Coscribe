@@ -25,7 +25,7 @@ permissions: `validate_mcp_config`, `load_mcp_server_configs`, `prepare_for_conn
 Discover (a GitHub repository's `marketplace.json`): `PluginSources`. A folder of the skills directory is a skill or a plugin in the Claude and Codex
 format (decision 0058); a plugin's skills carry its name in `SkillInfo.plugin`. Design
 systems (decision 0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
-`build_design_system_tools`. Folders, files and conversions: `document_files` (`move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
+`build_design_system_tools`. Folders, files and conversions: `document_files` (its `write_state_json` stages a private record beside its destination and uses Windows replace retry without reserving a document. `move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
 readers into `Read`, in `_read_every_format.py`, and hands a Word file's Edit and MultiEdit to the Word toolkit, in `_edit_every_format.py`),
 `build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The
 Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. For imported PowerPoint files, `ImportedSlides` reads the deck and applies revision-checked edits. The optional
