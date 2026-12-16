@@ -128,7 +128,7 @@ def compile_sources(
 ) -> CompileReport:
     if sections:
         compiled = compile_sections(
-            texts, candidate, resource_root=resource_root, sections_dir=assets
+            texts, candidate, resource_root=resource_root, sections_dir=assets, template=template
         )
     else:
         compiled = svg_compiler(

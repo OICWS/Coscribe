@@ -179,3 +179,51 @@ def test_undo_never_discards_an_unbuilt_page_or_restores_a_partial_snapshot(
     with pytest.raises(DeckChangedError if damage == "unbuilt" else SectionError):
         step_history(deck, -1, resource_root=tmp_path)
     assert _snapshot(tmp_path) == before
+
+
+def test_template_card_keeps_the_panel_and_logo_through_edit_and_undo(tmp_path: Path) -> None:
+    _template(tmp_path / "t.pptx")
+    rect = '<rect id="own" x="80" y="200" width="100" height="50" fill="#123456"/>'
+    deck = _build(tmp_path, _page('data-template-slide="1"', rect))
+    original = (tmp_path / "pages/01.svg").read_bytes()
+
+    def decorations() -> tuple[bytes, bytes, bytes]:
+        slide = Presentation(deck).slides[0]
+        panel, logo = slide.shapes[0], slide.shapes[1]
+        assert [panel.name, logo.name] == ["panel", "logo"]
+        return panel.element.xml.encode(), logo.element.xml.encode(), logo.image.blob
+
+    before = decorations()
+    page = slide_parts(deck, 0, tmp_path)
+    assert len(page["parts"]) == 2
+    assert page["underlay"].startswith("data:image/svg+xml;base64,")
+    source = page["source"].replace("第三季度汇报", "Edited").replace("#123456", "#654321")
+    save_slide(deck, 0, source=source, version=page["version"], resource_root=tmp_path)
+    assert decorations() == before
+    slide = Presentation(deck).slides[0]
+    assert slide.shapes[2].text == "Edited"
+    assert str(slide.shapes[3].fill.fore_color.rgb) == "654321"
+    step_history(deck, -1, resource_root=tmp_path)
+    assert decorations() == before
+    assert (tmp_path / "pages/01.svg").read_bytes() == original
+
+
+def test_template_card_refuses_a_rebound_or_changed_template(tmp_path: Path) -> None:
+    _template(tmp_path / "t.pptx")
+    deck = _build(tmp_path, _page('data-template-slide="1"'))
+    page = slide_parts(deck, 0, tmp_path)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        save_slide(
+            deck,
+            0,
+            version=page["version"],
+            resource_root=tmp_path,
+            source=page["source"].replace('data-template-slide="1"', 'data-template-slide="2"'),
+        )
+    assert _snapshot(tmp_path) == before
+    Presentation().save(tmp_path / "t.pptx")
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        _edit(deck)
+    assert _snapshot(tmp_path) == before

@@ -207,11 +207,8 @@ def _build_template(
     panel_assets: Path | None,
     root: Path | None,
     previous: dict[str, Any],
-    sections: bool,
 ) -> tuple[Path | None, Any]:
     if panel_assets is not None and (record := previous.get("template")):
-        if sections:
-            raise ValueError("a deck with sections is not built on a template")
         return _panel_template(record, panel_assets, root, candidate), record
     if template is not None:
         return _template_copy(template, folder, candidate)
@@ -245,7 +242,7 @@ def _build_and_publish(
 
     files, sections = page_sources(pages_dir, template)
     template, template_record = _build_template(
-        pages_dir, candidate, template, panel_assets, resource_root, previous, sections
+        pages_dir, candidate, template, panel_assets, resource_root, previous
     )
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     source_texts, warnings = _source_texts(sources)

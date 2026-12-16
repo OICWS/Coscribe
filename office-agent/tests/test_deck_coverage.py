@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from coscribe_pptx.section_format import TemplateEdit
 from PIL import Image
 from pptx import Presentation
 from pptx.opc.constants import CONTENT_TYPE as CT
@@ -201,9 +200,7 @@ def test_middle_slide_edit(tmp_path: Path, kind: str, route: str, width: int, he
             # exception, a changed file or a lost sidecar comment still fails CI.
             assert deck.read_bytes() == original
             assert _inventory(deck, kind) == before
-            if kind == "template":
-                assert isinstance(exc, TemplateEdit)
-            elif kind == "external":
+            if kind == "external":
                 assert isinstance(exc, DeckChangedError)
             else:
                 raise
@@ -246,9 +243,7 @@ def test_deleting_last_size_source_keeps_inherited_canvas(
     insert_slide(deck, 2, "<section/>", resource_root=tmp_path)
     if width == 1600:
         page = slide_parts(deck, 0, tmp_path)
-        save_slide(
-            deck, 0, source=page["source"], version=page["version"], resource_root=tmp_path
-        )
+        save_slide(deck, 0, source=page["source"], version=page["version"], resource_root=tmp_path)
     # Remove the two originals carrying a size, then the old unmarked section.
     for index in (2, 0, 0):
         delete_slide(deck, index, resource_root=tmp_path)

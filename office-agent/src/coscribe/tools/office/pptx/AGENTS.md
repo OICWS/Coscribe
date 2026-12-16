@@ -24,6 +24,9 @@ a deck.
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
+- Card edits keep the template selector on the section. The panel and logo come from the
+  verified template on rebuild and a read-only underlay in the editor. See
+  `tests/test_deck_edit_safety.py` and the three template cells in `tests/test_deck_coverage.py`.
 - Bind slide uploads to the page index and version. `AddSlideImage` and panel insertions use
   the same validated picture record in `engine/view_edit.py`. Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
   local pictures consumed by the build. Check retained inputs on edit and the target on undo.

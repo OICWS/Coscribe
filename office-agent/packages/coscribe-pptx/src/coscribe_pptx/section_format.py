@@ -65,7 +65,14 @@ _STYLES = {
     "cell": {"text-align", "color", "background", "font-weight", "width"},
 }
 _ATTRIBUTES = {
-    "section": {"id", "style", "data-transition", "data-page-size"},
+    "section": {
+        "id",
+        "style",
+        "data-transition",
+        "data-page-size",
+        "data-template-slide",
+        "data-layout",
+    },
     "text": {"data-build-in", "id", "style", "data-text-style"},
     "x-shape": {"data-build-in", "id", "style", "data-shape", "data-direction"},
     "img": {"data-build-in", "id", "style", "src", "alt"},
@@ -217,6 +224,7 @@ class Section:
     elements: list[tuple[ET.Element, Style]] = field(default_factory=list)
     nodes: list[Node] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    template_binding: dict[str, str] = field(default_factory=dict)
     transition: str | None = None
     page_size: tuple[int, int] | None = None
 
@@ -252,6 +260,9 @@ def parse_section(text: str) -> Section:
         raise SectionError("unsupported section page size")
     style = read_style(root, "section")
     section = Section(
+        template_binding={
+            k: root.attrib[k] for k in ("data-template-slide", "data-layout") if k in root.attrib
+        },
         background=style.colour("background"),
         font=style.values.get("font-family", DEFAULT_FONT),
         colour=style.colour("color", "000000") or "000000",

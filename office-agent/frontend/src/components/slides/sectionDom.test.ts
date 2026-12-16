@@ -240,3 +240,14 @@ it("writes the sources it produced for the server to judge", () => {
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(produced));
 });
+
+it("draws the template behind the editable objects without saving it as an object", () => {
+  const root = document.createElement("div").attachShadow({ mode: "open" });
+  const doc = parseSection('<section data-template-slide="1"><p>Own text</p></section>');
+  const layer = "data:image/svg+xml;base64,PHN2Zy8+";
+  const nodes = drawSection(root, doc, [], null, layer);
+  expect(root.querySelector<HTMLElement>(".slide")!.style.backgroundImage).toContain(layer);
+  expect(nodes).toHaveLength(1);
+  expect(writeSection(doc)).toContain('data-template-slide="1"');
+  expect(writeSection(doc)).not.toContain(layer);
+});

@@ -80,7 +80,7 @@ export function SlideEditor({
   const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
-  const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0]);
+  const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0], slide.underlay);
   const text = useTextEditing(slide.doc, nodes, slide.change);
   const table = useTableEditing(slide.doc, nodes, slide.change, tableAt);
   const startTyping = (at: number, point?: { x: number; y: number }) =>
@@ -602,15 +602,15 @@ function editKey(e: KeyboardEvent): EditKey | null {
 }
 
 /** The section drawn into a shadow root on the host; its nodes, for moving them while dragged. */
-function useSectionDom(doc: Document | null, parts: SlideParts["parts"], drawn: number, editing: number | null) {
+function useSectionDom(doc: Document | null, parts: SlideParts["parts"], drawn: number, editing: number | null, underlay?: string) {
   const hostRef = useRef<HTMLDivElement>(null);
   const nodes = useRef<(HTMLElement | null)[]>([]);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host || !doc) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
-    nodes.current = drawSection(root, doc, parts, editing);
-  }, [doc, parts, drawn, editing]);
+    nodes.current = drawSection(root, doc, parts, editing, underlay);
+  }, [doc, parts, drawn, editing, underlay]);
   return { hostRef, nodes };
 }
 
@@ -625,7 +625,7 @@ function useEditedSlide(
   onSaved: (saved: SavedSlide) => void,
   onProblem: (message: string | null) => void,
 ) {
-  const [loaded, setLoaded] = useState<{ doc: Document; parts: SlideParts["parts"]; drawn: number } | null>(null);
+  const [loaded, setLoaded] = useState<{ doc: Document; parts: SlideParts["parts"]; drawn: number; underlay?: string } | null>(null);
   const [reads, setReads] = useState(0);
   // A later preview can include a different author’s save. Advance only on our own reply.
   const version = useRef(pageVersion);
@@ -645,7 +645,7 @@ function useEditedSlide(
         dirty.current = false;
         version.current = read.version;
         const doc = parseSection(read.source);
-        setLoaded({ doc, parts: withReadLayouts(read.parts, doc), drawn: 0 });
+        setLoaded({ doc, underlay: read.underlay, parts: withReadLayouts(read.parts, doc), drawn: 0 });
       },
       (e: unknown) => live && requested === generation.current && onProblem(e instanceof Error ? e.message : String(e)),
     );
@@ -667,7 +667,7 @@ function useEditedSlide(
     // Where a container puts what it holds is the server's layout: the slide is read again.
     const laidOut = hadStack || hasStack(loaded.doc);
     dirty.current ||= redraw || laidOut;
-    setLoaded({ doc: loaded.doc, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
+    setLoaded({ ...loaded, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
     queue.current = queue.current.then(async () => {
       if (invalid.current) return;
       await saveSlideSource(threadId, path, index, source, version.current).then(
@@ -691,7 +691,7 @@ function useEditedSlide(
     });
   };
   const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
-  return { record, upload, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
+  return { record, upload, underlay: loaded?.underlay, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
 }
 
 function useBoundUpload(
