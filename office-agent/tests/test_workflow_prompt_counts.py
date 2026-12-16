@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from coscribe.workflows import WorkflowRun
 from tests.test_workflow_agent_runner import Env, _agent, _calls, _says
 
@@ -101,3 +103,59 @@ async def test_explicit_saved_step_grant_skips_only_the_second_prompt(tmp_path: 
         assert outcome.status == "completed"
     assert counts == [1, 0]
     assert env.ran == ["read in.txt", "write out.txt"] * 2
+
+
+@pytest.mark.parametrize(
+    "suffix,writer",
+    [
+        ("md", "Write"), ("csv", "Write"), ("docx", "WriteDocument"),
+        ("xlsx", "WriteCells"), ("pptx", "WritePresentation"), ("log", "Write"),
+    ],
+)
+async def test_report_permission_counts_and_exact_undo(
+    tmp_path: Path, suffix: str, writer: str
+) -> None:
+    from coscribe.config import Settings
+    from coscribe.tools import ScheduledTriggerStore, create_trigger
+    from coscribe.workflows import TaskSource
+    from tests.test_office_revision_checks import _cells, _conversation
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "reports")
+    path = root / f"report.{suffix}"
+    settings = Settings(state_dir=tmp_path / "state", workspace_root=root)
+    store = ScheduledTriggerStore(settings.state_dir)
+    step = _agent(tools=["Read"])
+    task = create_trigger(
+        store, name="Report", kind="manual", at="", prompt="",
+        workflow={"version": 2, "steps": [step]},
+    )
+    source = TaskSource(store)
+    counts = []
+    for value in ("first", "second"):
+        args = {"blocks": _cells(value)} if writer == "WriteCells" else {"content": value}
+        calls = [_calls(("Read", {"path": path.name}))] if path.exists() else []
+        calls += [_calls((writer, {"path": path.name, **args, "overwrite": True})), _says("Done")]
+        env = Env(tmp_path, calls)
+        env.tools = [tools["Read"], tools[writer]]
+        run = env.run([step])
+        if value == "second":
+            before = path.read_bytes()
+            if suffix == "log":
+                with pytest.raises(ValueError):
+                    source.edit_write(settings, task.trigger_id, "sort", 1, str(path), True)
+            else:
+                source.edit_write(settings, task.trigger_id, "sort", 1, str(path), True)
+        live, started, _ = store.start_run(task.trigger_id, "manual")
+        run.ctx.saved_write = source.write_check(settings, live, started, root)
+        outcome = await run.start({})
+        count = 0
+        while outcome.status == "waiting":
+            count += 1
+            outcome = await run.answer(True)
+        assert outcome.status == "completed"
+        counts.append(count)
+    assert counts == [1, int(suffix == "log")]
+    assert path.read_bytes() != before
+    if suffix != "log":
+        assert (store.root / f"{task.trigger_id}.previous.{suffix}").read_bytes() == before

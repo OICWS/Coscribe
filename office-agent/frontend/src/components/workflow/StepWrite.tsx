@@ -23,8 +23,8 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
     setBusy(true);
     const result = await checkReach(task.trigger_id, file);
     setBusy(false);
-    if ("error" in result || result.inside !== "workspace" || !result.path.toLowerCase().endsWith(".txt")) {
-      setError("Choose a .txt file inside this workspace.");
+    if ("error" in result || result.inside !== "workspace" || !/\.(txt|md|csv|docx|xlsx|pptx)$/i.test(result.path)) {
+      setError("Choose a .txt, .md, .csv, .docx, .xlsx or .pptx file inside this workspace.");
       return;
     }
     setError("");
@@ -45,7 +45,7 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
     <section aria-label="Future runs" className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--card-bg)] p-4 text-sm">
       <h3 className="font-medium">Allow this step on future runs</h3>
       <p className="text-[13px] text-[var(--muted)]">
-        Save permission for one step to write one text report. Changing the workflow or its folder access requires a new approval.
+        Save permission for one step to write one report (.txt, .md, .csv, .docx, .xlsx or .pptx). Changing the workflow or its folder access requires a new approval.
       </p>
       {saved || checked ? (
         <>
