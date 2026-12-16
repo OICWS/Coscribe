@@ -44,6 +44,12 @@ jobs:
           uv run --python 3.11 --no-project --isolated --with "${dashboard[0]}" --with pytest \
             python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-dashboard/pyproject.toml \
             packages/coscribe-dashboard/tests
+      - name: Open a Dashboard export offline in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          dashboard=(dist/coscribe_dashboard-*.whl)
+          uv run --python 3.11 --no-project --isolated --with "${dashboard[0]}" --with playwright \
+            python -I packages/coscribe-dashboard/tests/check_offline.py
       - name: Build and check a presentation using the PowerPoint wheel alone
         run: |
           pptx=(dist/coscribe_pptx-*.whl)

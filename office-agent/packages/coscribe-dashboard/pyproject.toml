@@ -11,5 +11,8 @@ requires-python = ">=3.11.5"
 license = "MIT"
 dependencies = []
 
+[project.scripts]
+coscribe-dashboard = "coscribe_dashboard.cli:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/coscribe_dashboard"]

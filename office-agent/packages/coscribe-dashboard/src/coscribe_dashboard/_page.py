@@ -67,10 +67,36 @@ def _rows(raw: Any, dataset: str) -> list[dict[str, Any]]:
 def read_dashboard_data(page: Path) -> dict[str, Any]:
     """The datasets and figures the page shows, each dataset with its rows; empty when the page has
     no folder yet."""
+    return _read_data(page, complete=False, limit=MAX_DATA_BYTES)
+
+
+def _check_columns(name: str, info: dict[str, Any], raw: Any, rows: list[dict[str, Any]]) -> None:
+    # An object row carries its own names. A positional table carries them in its header.
+    header = raw["columns"] if isinstance(raw, dict) else list(rows[0]) if rows else []
+    columns = info.get("columns", header)
+    if not isinstance(columns, list) or any(
+        not isinstance(c, str) or not c.strip() for c in columns
+    ):
+        raise DashboardDataError(f"Dataset {name} needs a list of named columns")
+    keys = set(columns)
+    if (
+        len(keys) != len(columns)
+        or (isinstance(raw, dict) and header != columns)
+        or any(row.keys() != keys for row in rows)
+    ):
+        raise DashboardDataError(f"data/{name}.json rows must match the dataset columns")
+
+
+def _read_data(page: Path, *, complete: bool, limit: int) -> dict[str, Any]:
     folder = dashboard_folder(page)
     index = folder / "datasets.json"
     if not index.is_file():
+        if complete:
+            raise DashboardDataError(f"Missing {folder.name}/datasets.json")
         return {"datasets": {}, "figures": {}}
+    total = index.stat().st_size
+    if complete and total > limit:
+        raise DashboardDataError("The dashboard's data is larger than 8 MB")
     try:
         manifest = json.loads(index.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -81,7 +107,6 @@ def read_dashboard_data(page: Path) -> dict[str, Any]:
     figures = manifest.get("figures") or {}
     if not isinstance(declared, dict) or not isinstance(figures, dict):
         raise DashboardDataError("datasets and figures are objects keyed by their id")
-    total = index.stat().st_size
     datasets: dict[str, Any] = {}
     for name, info in declared.items():
         data = folder / "data" / f"{name}.json"
@@ -90,14 +115,17 @@ def read_dashboard_data(page: Path) -> dict[str, Any]:
         rows: list[dict[str, Any]] = []
         if data.is_file():
             total += data.stat().st_size
-            if total > MAX_DATA_BYTES:
+            if total > limit:
                 raise DashboardDataError("The dashboard's data is larger than 8 MB")
             try:
-                rows = _rows(json.loads(data.read_text(encoding="utf-8")), name)
+                raw = json.loads(data.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
-                if isinstance(exc, DashboardDataError):
-                    raise
                 raise DashboardDataError(f"data/{name}.json is not valid JSON: {exc}") from exc
+            rows = _rows(raw, name)
+            if complete:
+                _check_columns(name, info, raw, rows)
+        elif complete:
+            raise DashboardDataError(f"Missing data/{name}.json")
         datasets[name] = {**info, "rows": rows}
     return {"datasets": datasets, "figures": figures}
 
@@ -122,7 +150,12 @@ def render_dashboard(page: Path, body: bytes) -> bytes:
         payload: dict[str, Any] = read_dashboard_data(page)
     except DashboardDataError as exc:
         payload = {"datasets": {}, "figures": {}, "error": str(exc)}
-    data = _json_script("coscribe", payload)
+    return _render(body, payload)
+
+
+def _render(body: bytes, payload: dict[str, Any], prefix: bytes = b"") -> bytes:
+    """Embed precisely the data that the caller read and checked."""
+    data = prefix + _json_script("coscribe", payload)
     if _LIBRARY_TAG.search(body):
         # The vendored file holds no "</", so it goes in as it is.
         library = (_VENDOR / "d3.min.js").read_bytes()
