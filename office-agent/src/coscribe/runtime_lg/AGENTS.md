@@ -1,7 +1,7 @@
 # runtime_lg: the agent loop (LangChain/LangGraph), its middleware and the MCP connectors
 
 ## Purpose
-Owns building the agent graph from the tool factories and their risk metadata (`agent.py`), the
+`effects.py` checks durable tool receipts after approval and stores the redacted reply. Owns building the agent graph from the tool factories and their risk metadata (`agent.py`), the
 deferred tool list (`tool_deferral.py`, the words its search matches on `search_words.py`), the chat model for a `provider:model` string and how hard
 it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_review.py` and the office rules it reviews by `review_rules.py`,
 `exec_policy.py`), delegated sub-agents, foreground handoff and their ready-made roles (`subagents.py`, `subagent_kinds.py`), the host shared with Code (`delegate_runner.py`) and the graph adapter (`delegate_graph.py`, `delegate_progress.py`), ReviewWork's report in CheckDocument's shape (`review_report.py`), one streamed pass of a sub-agent or an agent step, which fails on a model gone quiet and tells the conversation's record of how the run went (`agent_stream.py`), the runner a workflow's agent step runs through
