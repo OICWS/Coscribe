@@ -113,9 +113,7 @@ def build_engine_tools(
         template_path = scope.resolve(template) if template else None
         if template_path is not None and not template_path.is_file():
             raise ValueError(f"Template does not exist: {template}")
-        if template_path is not None and not (
-            folder.is_dir() and page_files(folder, (".svg", ".html"))
-        ):
+        if template_path and not _has_pages(folder):
             return {"template": describe(template_path), "next": "write the pages, then build"}
         if not folder.is_dir():
             raise ValueError(f"Not a folder: {pages_dir}")
@@ -142,6 +140,10 @@ def build_engine_tools(
         return {**result, "next": _AFTER_A_CLEAN_BUILD} if clean else result
 
     return mark_office_tools([_as_tool(build_pptx_from_pages)], scope)
+
+
+def _has_pages(folder: Path) -> bool:
+    return folder.is_dir() and bool(page_files(folder, (".svg", ".html")))
 
 
 def _refuse_pages_away_from(out: Path, folder: Path, scope: WorkspaceScope, pages_dir: str) -> None:
