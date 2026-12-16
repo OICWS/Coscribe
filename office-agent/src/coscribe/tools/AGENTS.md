@@ -37,6 +37,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
+- On Windows, `reserve_files` holds a named mutex per resolved path until publication finishes. A busy Doc save must conflict before recovering history.
 - `_document_commit.py` reserves file moves, dashboard and design writes, conversation cleanup and conversion publication through `document_files` and owns publication for Doc block saves and the approved PDF insert, including PDF recovery under the [commit contract](../../../../docs/document-lifecycle.md).
 - Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
   (`docs/decisions/0001-fixed-cached-tool-list.md`, `tests/test_tool_schema_snapshot.py`).
