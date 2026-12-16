@@ -228,7 +228,7 @@ test("the permission menu offers Bypass only after it is allowed in Settings", a
     await waitForConnected(page);
     await page.getByRole("textbox", { name: "Type / for commands" }).fill("Hello");
     await page.keyboard.press("Enter");
-    await expect(page.getByText("OK", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("chat-log").getByText("OK", { exact: true })).toBeVisible();
     const pill = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^(Auto|Manual|Accept edits|Plan|Bypass permissions)$/ });
     await pill.click();
     const menu = page.getByRole("menu", { name: "Permission mode" });
