@@ -561,6 +561,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
   catalog (`docs/log/2026-11-21-model-effort-levels.md`). Responses, versioned Azure OpenAI,
   manual model entry and model tests are implemented (`docs/log/2026-11-27-custom-provider-protocols.md`).
   Open items include custom Anthropic Messages and pasting a vendor's Codex or Claude Code setup.
+  Custom providers send extra request headers, OpenCode Go its session header by itself
+  (`docs/log/2026-12-16-provider-extra-headers.md`); open: an OpenCode Go catalog entry once its
+  base URL and models are checked live.
 
 - **Audit of 2026-11-10** (`docs/log/2026-11-10-audit-small-fixes.md` fixed five defects). Open:
   steps and time per task in the agentic evaluation. The app now opens with no provider and the
@@ -616,6 +619,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
 
 - Settings > Providers in the desktop app, and a key for one of the 12 new presets added end to
   end (no account for them here).
+
+- OpenCode Go with a real key, in a chat and in the Code module: no 400 `MissingSessionID`, and
+  Codex's Responses requests accepted (`docs/log/2026-12-16-provider-extra-headers.md`).
 
 - The notices for made files on Windows: Open and Show in folder starting Excel and Explorer,
   and Copy putting a picture on the clipboard in the desktop app.

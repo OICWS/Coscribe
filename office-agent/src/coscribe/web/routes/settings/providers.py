@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -16,10 +18,12 @@ from fastapi import (
 
 from ....config import Settings
 from ....runtime import (
+    HEADER_PREFIX,
     delete_secret,
     env_delete_secret_if_ref,
     env_value_for_storage,
     harden_file_permissions,
+    request_headers,
     resolve_secret,
     store_secret,
 )
@@ -32,6 +36,7 @@ from ...provider_catalog import (
     model_row,
 )
 from ...schemas import (
+    ProviderHeader,
     ProviderModelsRequest,
     ProviderTestRequest,
     ProviderTestResult,
@@ -165,6 +170,69 @@ def _protocol_to_save(payload: ProviderUpdate, existing: dict[str, Any]) -> dict
     return options
 
 
+# RFC 9110's token characters.
+_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+# Coscribe sets these itself; a second copy would replace the key or break the request.
+_RESERVED_HEADERS = frozenset(
+    {
+        "api-key",
+        "authorization",
+        "connection",
+        "content-length",
+        "content-type",
+        "cookie",
+        "host",
+        "transfer-encoding",
+    }
+)
+_MAX_HEADERS = 20
+
+
+def _headers_to_save(
+    headers: list[ProviderHeader] | None, existing: dict[str, Any]
+) -> list[dict[str, str]] | str:
+    """The extra request headers providers.json keeps (the saved ones when `headers` is None),
+    or why they can't be saved."""
+    if headers is None:
+        return list(existing.get("extra_headers") or [])
+    if len(headers) > _MAX_HEADERS:
+        return f"Add at most {_MAX_HEADERS} extra request headers."
+    saved: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for header in headers:
+        name, value = header.name.strip(), header.value.strip()
+        if not _HEADER_NAME.match(name):
+            return f"Enter a valid header name instead of {name!r}."
+        if name.lower() in _RESERVED_HEADERS:
+            return f"Coscribe sets {name} itself; remove it from the extra headers."
+        if name.lower() in seen:
+            return f"The header {name} is listed twice."
+        if any(c in value for c in "\r\n\0"):
+            return f"The value of {name} must be on one line."
+        seen.add(name.lower())
+        saved.append({"name": name, "value": value})
+    return saved
+
+
+def _header_settings(headers: list[dict[str, str]]) -> dict[str, str]:
+    """`headers` as the runtime settings carry them (see load_custom_providers)."""
+    return {HEADER_PREFIX + h["name"]: h["value"] for h in headers}
+
+
+def _request_headers(
+    payload: ProviderModelsRequest, providers_config_path: Path | None
+) -> dict[str, str] | str:
+    """The settings for the payload's extra headers (the saved ones when it has none), or why
+    they can't be used."""
+    saved: dict[str, Any] = {}
+    if payload.extra_headers is None and providers_config_path is not None:
+        saved = _read_providers_raw(providers_config_path)["providers"].get(
+            payload.name.strip(), {}
+        )
+    headers = _headers_to_save(payload.extra_headers, saved)
+    return headers if isinstance(headers, str) else _header_settings(headers)
+
+
 def _saved_key(entry: dict[str, Any]) -> str:
     try:
         return resolve_secret(entry.get("api_key")) or ""
@@ -194,16 +262,18 @@ async def _test_provider(
             api_key = _saved_key(saved)
     if not api_key:
         return ProviderTestResult(error="Enter the API key for this URL.")
+    headers = _request_headers(payload, providers_config_path)
+    if isinstance(headers, str):
+        return ProviderTestResult(error=headers)
     config = {
         "base_url": base_url,
         "api_key": api_key,
         "api_version": api_version,
+        **headers,
     }
     if payload.api_format is not None:
         config["api_format"] = payload.api_format
-    return ProviderTestResult(
-        error=await check_provider_connection(config, model)
-    )
+    return ProviderTestResult(error=await check_provider_connection(config, model))
 
 
 def _models_target(
@@ -214,10 +284,14 @@ def _models_target(
     name = payload.name.strip()
     api_key = payload.api_key.strip()
     builtin = _builtin_provider(name)
+    extra: dict[str, str] = {}
     if builtin is not None:
         url = _BUILTIN_MODEL_LISTS[builtin["key"]]
         api_key = api_key or os.environ.get(builtin["api_key_env"], "")
     else:
+        headers = _request_headers(payload, providers_config_path)
+        if isinstance(headers, str):
+            return headers
         if payload.api_format == "azure":
             return "Add the Azure deployment name manually."
         base_url = payload.base_url.strip()
@@ -227,9 +301,11 @@ def _models_target(
         if not api_key and providers_config_path is not None:
             stored = _read_providers_raw(providers_config_path)["providers"].get(name, {})
             api_key = _saved_key(stored)
+        # One id per listing: no conversation asked for it.
+        extra = request_headers({"base_url": base_url, **headers}, uuid.uuid4().hex)
     if not api_key:
         return "Enter the API key first."
-    return url, _list_headers(name.lower(), api_key)
+    return url, {**extra, **_list_headers(name.lower(), api_key)}
 
 
 async def list_provider_models(url: str, headers: dict[str, str]) -> dict[str, Any]:
@@ -288,6 +364,9 @@ def _save_custom_provider(
     options = _protocol_to_save(payload, existing)
     if isinstance(options, str):
         return options
+    headers = _headers_to_save(payload.extra_headers, existing)
+    if isinstance(headers, str):
+        return headers
     keys = _custom_key(name, payload, existing)
     if isinstance(keys, str):
         return keys
@@ -304,6 +383,9 @@ def _save_custom_provider(
         "default_model": models[1],
         **options,
     }
+    if headers:
+        # Plain values, not secrets: the form says a key doesn't belong here.
+        entry["extra_headers"] = headers
 
     raw["providers"][name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)

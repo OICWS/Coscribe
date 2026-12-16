@@ -332,6 +332,7 @@ export interface ProviderInfo {
   builtin: boolean;
   api_format?: ProviderFormat;
   api_version?: string;
+  extra_headers?: { name: string; value: string }[];
   /** The models turned on, the default one first. */
   models: ModelRow[];
 }
