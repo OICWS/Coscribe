@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from ..._doc_marker import version_from_digest
 from ..._doc_marker import version_of as version_of
-from ..._document_commit import CommitFiles, SingleFileCommit
+from ..._document_commit import CommitFiles, ReservationBusy, SingleFileCommit, reserve_files
 from ..._file_locks import file_lock, write_atomically
 from .blocks import BlocksRefused, Delete, Edit, Insert, Replace, apply_edits, read_doc
 
@@ -138,21 +138,32 @@ class _BlockSave(SingleFileCommit):
 
 def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]:
     """Publish the named blocks with both history snapshots, or leave the draft unsaved."""
+    path = path.resolve()
+    save = _BlockSave(path, version, edits)
+    try:
+        # Keep the existing in-process order. Cross-process contention is a
+        # stale edit, including while recovering an interrupted history index.
+        with file_lock(path), file_lock(save.folder), reserve_files(path):
+            return _publish_blocks(save, version)
+    except ReservationBusy as exc:
+        raise DocFileChanged from exc
+
+
+def _publish_blocks(save: _BlockSave, version: str) -> dict[str, Any]:
     from .history import prune, recover_index
 
-    save = _BlockSave(path, version, edits)
-    with file_lock(path), file_lock(save.folder):
-        try:
-            recover_index(path)
-            save.capture()
-            # The commit checks the complete captured hash again before publishing.
-            if version_from_digest(save.evidence["base"]["source"]) != version:
-                raise DocFileChanged
-            saved = save.commit(save.resolve())
-        except ValueError as exc:
-            if str(exc) == save.changed:
-                raise DocFileChanged from exc
-            raise
-        with suppress(OSError):
-            prune(save.folder, save.kept)
-        return saved
+    path = save.path
+    try:
+        recover_index(path)
+        save.capture()
+        # The commit checks the complete captured hash again before publishing.
+        if version_from_digest(save.evidence["base"]["source"]) != version:
+            raise DocFileChanged
+        saved = save.commit(save.resolve())
+    except ValueError as exc:
+        if str(exc) == save.changed:
+            raise DocFileChanged from exc
+        raise
+    with suppress(OSError):
+        prune(save.folder, save.kept)
+    return saved

@@ -37,11 +37,11 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
+- On Windows, `reserve_files` holds a named mutex per resolved path until publication finishes. A busy Doc save must conflict before recovering history.
 - `_document_commit.py` reserves file moves, dashboard and design writes, conversation cleanup and conversion publication through `document_files` and owns publication for Doc block saves and the approved PDF insert, including PDF recovery under the [commit contract](../../../../docs/document-lifecycle.md).
 - Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
   (`docs/decisions/0001-fixed-cached-tool-list.md`, `tests/test_tool_schema_snapshot.py`).
-- Every tool carries a risk tier (`READ`, `WRITE_LOCAL`, `EXEC`, `EXTERNAL`) through
-  `tool_metadata`; approvals read it.
+- Approvals read every tool’s risk tier (`READ`, `WRITE_LOCAL`, `EXEC`, `EXTERNAL`) from `tool_metadata`.
 - Recover interrupted panel saves via `_panel_commit.py` and `_document_commit.py` (see `tests/test_slide_recovery.py`).
 - Share XLSX and PPTX digests across reads, guarded writes (including page rebuilds) and confirmed script outputs for one reader. Delegates and reviewers have separate observations. Compare under the same file lock as the save. See `tests/test_office_revision_checks.py`.
 - File tools are scoped to the workspace root; the folder guard in `exec/script_guard.py` is not a
