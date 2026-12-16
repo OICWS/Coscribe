@@ -79,6 +79,9 @@ def test_bad_manifest(page: Path, field: str, value: object, message: str) -> No
         ('<span data-figure="missing"></span>', "missing"),
         ('<div data-source="missing"></div>', "missing"),
         ('<script src="https://example.org/d3.js"></script>', "offline"),
+        ('<style>body { background: url("https://example.org/chart.png") }</style>', "offline"),
+        ('<style>@import "theme.css";</style>', "offline"),
+        ('<div style="background-image: URL(chart.png)"></div>', "offline"),
     ],
 )
 def test_bad_page(page: Path, markup: str, message: str) -> None:
@@ -99,6 +102,16 @@ def test_bad_columns(page: Path, rows: object, message: str) -> None:
         json.dumps(rows), encoding="utf-8"
     )
     _rejected(page, message)
+
+
+def test_embedded_css_and_local_paint_references_are_available_offline(page: Path) -> None:
+    styles = (
+        b'<style>/* url(ignored) */ .plot { fill: url(#pattern) }'
+        b'.key::after { content: "url(text)" }</style>'
+        b'<div style="background: url(data:image/png;base64,AAAA)"></div>'
+    )
+    page.write_bytes(page.read_bytes().replace(b"</body>", styles + b"</body>"))
+    assert _run("build", page)["ok"]
 
 
 def test_unavailable_rows_and_size_of_all_inputs(page: Path) -> None:

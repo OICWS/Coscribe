@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -18,14 +19,43 @@ _OFFLINE = (
 )
 
 
+# Skip comments and quoted strings (e.g. generated content). Match just the introducer
+# so a quoted URL is consumed as a single string on the next iteration.
+_CSS_TOKEN = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"""
+    r"""(?P<resource>\burl\(|@import(?=\s*["']))""",
+    re.I | re.S,
+)
+_EMBEDDED = re.compile(r"""\s*(?:["']\s*)?(?:data:|#)""", re.I)
+
+
 class _Bindings(HTMLParser):
     def __init__(self, data: dict[str, Any], errors: list[str]) -> None:
         super().__init__()
         self.data = data
         self.errors = errors
+        self.in_style = False
+
+    def _check_css(self, css: str) -> None:
+        for token in _CSS_TOKEN.finditer(css):
+            if token["resource"] and not _EMBEDDED.match(css, token.end()):
+                self.errors.append("Embed CSS resources to use the page offline")
+                break
+
+    def handle_data(self, data: str) -> None:
+        if self.in_style:
+            self._check_css(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "style":
+            self.in_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "style":
+            self.in_style = True
         for key, value in attrs:
+            if key == "style" and value:
+                self._check_css(value)
             if key == "data-figure" and value not in self.data["figures"]:
                 self.errors.append(f"Unknown data-figure: {value}")
             if key == "data-source" and value not in self.data["datasets"]:
