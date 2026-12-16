@@ -4,6 +4,7 @@ the vendored Gemini provider. Not imported by cli.py/web/coordinator.py yet
 
 from typing import TYPE_CHECKING
 
+from . import interactive as chat_turn
 from .agent import build_langgraph_agent, tool_name
 from .audit import AuditLog, AutoApproveReason, record_decision, redact_secrets
 from .audit import Decision as AuditDecision
@@ -62,7 +63,8 @@ from .subagents import (
     select_reviewer_tools,
     subagent_report,
 )
-from .tool_calls import answer_every_tool_call, stopped_turn_messages
+from .tool_calls import answer_every_tool_call
+from .tool_calls import stopped_turn_messages as stopped_turn_messages
 from .tool_deferral import (
     SEARCH_TOOLS_NAME,
     bound_tool_names,
@@ -98,7 +100,7 @@ __all__ = [
     "language_note",
     "last_conversation_context",
     "unwrap_use_tool_call",
-    "stopped_turn_messages",
+    "chat_turn",
     "answer_every_tool_call",
     "is_steer",
     "SUBAGENT_MAX_STEPS",

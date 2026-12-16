@@ -11,10 +11,9 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
-from langchain_core.messages import AIMessageChunk
 from langchain_core.utils.json import parse_partial_json
 
-from ..runtime_lg import unwrap_use_tool_call
+from ..runtime_lg import chat_turn, unwrap_use_tool_call
 from ..tool_titles import current_tool_name
 from ..tools import WorkspaceScope
 from ..tools.office.doc import read_doc
@@ -122,7 +121,7 @@ class DocDrafts:
 
     async def update(
         self,
-        message: AIMessageChunk,
+        message: chat_turn.DraftCalls,
         scope: Callable[[], WorkspaceScope],
         *,
         force: bool = False,

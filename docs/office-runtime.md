@@ -278,4 +278,13 @@ Return portable files and a scoped report of performed, skipped and outstanding 
 | 3 · Complete for the assigned callers | #1460 [scheduled agent step](../office-agent/tests/test_workflow_agent_step.py) and #1467 [sub-agents and Code](../office-agent/tests/test_subagent_tasks.py) separate host decisions from graph execution. Existing checkpoints retain their executor. |
 | 4 · Complete for one path | #1469 [selected pages, interrupted check and missing page](../office-agent/tests/test_pdf_job.py) passed in the [clean job without LangGraph](https://github.com/OICWS/Coscribe/actions/runs/49553409851/job/152585238053). Only new manual runs of the fixed PDF checks qualify. |
 
+### Interactive turns on 2026-12-16
+
+Stage 3 now includes [interactive chat](../office-agent/src/coscribe/runtime_lg/interactive.py).
+The bound plan keeps the model-call limit and compaction threshold. Each input or answer
+has a run ID. Pauses retain their own interrupt IDs across reconnects. The conversation
+still decides approvals, keeps pending arguments and displays the final segment.
+The same import count is **22** (conversation 6, workflows 9, runtime_lg 5, CLI 1, web 1).
+Chat still uses the existing graph and checkpoint format.
+
 **Stage 5 is open.** The next task is the Windows comparison harness (`architecture`, one day). Run identical concurrent work and worker-loss cases with in-process and separate Python owners. Record queue tail latency, peak private bytes and verified recovery. Collins must confirm the user-visible target and permitted regressions before a Rust trial. Packaged Windows validation and rollback evidence still precede any host choice.
