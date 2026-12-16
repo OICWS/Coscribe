@@ -108,7 +108,8 @@ test("a step allowed to write text can still request a Word report grant", async
     await report.fill("summary.txt");
     await expect(card.getByText("Review permission")).toBeDisabled();
     await report.fill("summary.docx");
-    await card.getByLabel("Workflow step").selectOption("summary");
+    await card.getByLabel("Workflow step").click();
+    await page.getByRole("menuitemradio", { name: "Write the report" }).click();
     await card.getByText("Review permission").click();
     await card.getByText("Save workflow permission").click();
     await expect(card.getByText("Remove permission")).toBeVisible();
