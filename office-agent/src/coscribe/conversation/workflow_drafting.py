@@ -14,16 +14,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Protocol, cast
 
-from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
-from langgraph.prebuilt import InjectedState
 
 from ..config import Settings
 from ..coordinator import CORE_TOOL_NAMES
 from ..runtime import get_tool_metadata, tool_metadata
 from ..runtime_lg import (
-    CheckpointConversations,
     WorkflowAgentRunner,
+    chat_turn,
     keeps_tool_list_fixed,
     serialize_history_for_ws_lg,
     tool_name,
@@ -67,7 +65,7 @@ def _draft_from(messages: list[Any], draft_id: str) -> dict[str, Any]:
     conversation itself is where drafts live, so one survives a restart."""
     for message in reversed(messages):
         # A conversation saved before the rename (decision 0063) still holds the old ids.
-        if not isinstance(message, ToolMessage) or current_tool_name(message.name or "") not in {
+        if not chat_turn.is_result(message) or current_tool_name(message.name or "") not in {
             "DraftWorkflow",
             "ReviseWorkflow",
         }:
@@ -134,9 +132,7 @@ class WorkflowDrafting:
         self._host = host
 
     def _build_draft_workflow_tool(self) -> BaseTool:
-        async def draft_workflow_tool(
-            state: Annotated[dict[str, Any], InjectedState], name: str = ""
-        ) -> str:
+        async def draft_workflow_tool(state: chat_turn.LiveTurn, name: str = "") -> str:
             # The graph's live state, not the checkpoint: mid-turn the
             # checkpoint doesn't hold this turn's tool calls yet.
             history = serialize_history_for_ws_lg(list(state.get("messages", [])))
@@ -187,7 +183,7 @@ class WorkflowDrafting:
 
     def _build_revise_workflow_tool(self) -> BaseTool:
         async def revise_workflow_tool(
-            state: Annotated[dict[str, Any], InjectedState],
+            state: chat_turn.LiveTurn,
             request: str,
             task_id: str = "",
             draft_id: str = "",
@@ -247,7 +243,7 @@ class WorkflowDrafting:
 
     def _build_test_workflow_tool(self) -> BaseTool:
         async def test_workflow_tool(
-            state: Annotated[dict[str, Any], InjectedState],
+            state: chat_turn.LiveTurn,
             tool_call_id: Annotated[str, InjectedToolCallId],
             draft_id: str = "",
             task_id: str = "",
@@ -447,12 +443,10 @@ class WorkflowDrafting:
             raise DraftFailed("This is already a workflow run.")
         if self._host._turn_lock.locked():
             raise DraftFailed("Wait for the current reply to finish first.")
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        if state.next:
+        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        if state.paused:
             raise DraftFailed("Resolve the pending approval first.")
-        history = (
-            CheckpointConversations.from_snapshot(state).visible(self._host.history_scope()).entries
-        )
+        history = state.transcript.visible(self._host.history_scope()).entries
         return await draft_workflow(
             self._host.model,
             history,

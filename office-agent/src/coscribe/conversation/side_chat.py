@@ -8,10 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from langgraph.constants import TAG_NOSTREAM
-
-from ..runtime_lg import extract_text
+from ..runtime_lg import chat_turn
 
 # The transcript keeps its newest part under this many characters: a side question is nearly
 # always about what just happened, and the whole of a long conversation would not fit a model.
@@ -37,14 +34,10 @@ def recent_part(transcript: str, limit: int = TRANSCRIPT_CHARS) -> str:
     return "[Earlier messages left out]\n" + (tail[start + 1 :] if start >= 0 else tail)
 
 
-def side_prompt(transcript: str, messages: Sequence[Mapping[str, str]]) -> list[BaseMessage]:
-    prompt: list[BaseMessage] = [
-        SystemMessage(content=SIDE_INSTRUCTIONS.format(transcript=recent_part(transcript)))
-    ]
-    for message in messages[-MAX_SIDE_MESSAGES:]:
-        cls = HumanMessage if message["role"] == "user" else AIMessage
-        prompt.append(cls(content=message["text"]))
-    return prompt
+def side_prompt(transcript: str, messages: Sequence[Mapping[str, str]]) -> list[Any]:
+    return chat_turn.dialogue(
+        SIDE_INSTRUCTIONS.format(transcript=recent_part(transcript)), messages[-MAX_SIDE_MESSAGES:]
+    )
 
 
 async def answer_side_question(
@@ -52,5 +45,4 @@ async def answer_side_question(
 ) -> str:
     """`messages` is the side chat so far (`role` "user" or "assistant", and `text`), ending
     with the person's question."""
-    reply = await model.ainvoke(side_prompt(transcript, messages), config={"tags": [TAG_NOSTREAM]})
-    return extract_text(reply.content).strip()
+    return (await chat_turn.side_reply(model, side_prompt(transcript, messages))).strip()

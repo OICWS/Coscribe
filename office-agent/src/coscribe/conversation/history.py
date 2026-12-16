@@ -12,20 +12,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from langchain_core.messages import HumanMessage, RemoveMessage, SystemMessage, ToolMessage
-from langchain_core.messages.utils import count_tokens_approximately
-from langgraph.graph import END
-from langgraph.graph.message import REMOVE_ALL_MESSAGES
-
 from ..runtime import COMPACT_INSTRUCTIONS
 from ..runtime_lg import (
     CheckpointConversations,
-    answer_every_tool_call,
     chat_turn,
     is_steer,
     serialize_history_for_ws_lg,
 )
-from ..runtime_lg import extract_text as _extract_text
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
 from ..tools import TaskToolkit, WorkspaceScope
@@ -51,7 +44,7 @@ _COMPACT_NOTE_PREFIX = "[Earlier conversation compacted to save context.]"
 
 
 def _is_compaction_summary(message: Any) -> bool:
-    return isinstance(message, HumanMessage) and (
+    return chat_turn.is_human(message) and (
         str(message.content).startswith(_COMPACT_NOTE_PREFIX)
         or message.additional_kwargs.get("lc_source") == "summarization"
     )
@@ -177,33 +170,27 @@ class ConversationHistory:
         what the client displays. Read checkpoints individually because LangGraph eagerly
         consumes each history request while SQLite holds the shared saver lock.
         """
-        current_state = await self._host.lg_agent.aget_state(
-            self._history_boundary_config or self._host.config
+        current_state = await chat_turn.history_page(
+            self._host.lg_agent, self._history_boundary_config or self._host.config
         )
-        epoch = CheckpointConversations.from_snapshot(current_state).messages
+        epoch = current_state.transcript.messages
         if not epoch or not _is_compaction_summary(epoch[0]):
             return []
         if self._history_boundary_config is None or self._history_known_message_ids is None:
-            self._history_boundary_config = current_state.config
+            self._history_boundary_config = current_state.cursor
             self._history_known_message_ids = {m.id for m in epoch}
 
         older: list[Any] = []
         found_config: dict[str, Any] | None = None
         boundary = self._history_boundary_config
         while True:
-            # LangGraph consumes the entire requested history before yielding a snapshot.
-            # Limit each read so SQLite releases its shared lock between checkpoints.
-            snapshots = [
-                snapshot
-                async for snapshot in self._host.lg_agent.aget_state_history(
-                    self._host.config, before=boundary, limit=1
-                )
-            ]
-            if not snapshots:
+            snapshot = await chat_turn.previous_page(
+                self._host.lg_agent, self._host.config, boundary
+            )
+            if snapshot is None:
                 break
-            snapshot = snapshots[0]
-            boundary = snapshot.config
-            snapshot_messages = CheckpointConversations.from_snapshot(snapshot).messages
+            boundary = snapshot.cursor
+            snapshot_messages = snapshot.transcript.messages
             snapshot_ids = {m.id for m in snapshot_messages}
             # Edits and rewinds remove IDs too; only crossing the summary's own
             # checkpoint boundary may reveal archived conversation messages.
@@ -214,7 +201,7 @@ class ConversationHistory:
                 older = [
                     m for m in snapshot_messages if m.id not in self._history_known_message_ids
                 ]
-                found_config = snapshot.config
+                found_config = snapshot.cursor
                 break
 
         if found_config is not None:
@@ -235,12 +222,12 @@ class ConversationHistory:
         The graph injects the system prompt on each call, so it need not be restored.
         Check pending approvals in case a fresh process has not resumed its interrupt.
         """
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = CheckpointConversations.from_snapshot(state).messages
+        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        messages = state.transcript.messages
         if len(messages) < 4:
             await websocket.send_json({"type": "error", "message": "Nothing much to compact yet."})
             return
-        if state.next:
+        if state.paused:
             await websocket.send_json(
                 {
                     "type": "error",
@@ -254,13 +241,12 @@ class ConversationHistory:
             {"event": "PreCompact", "thread_id": self._host.thread_id, "agent_name": "coordinator"},
         )
         start = time.perf_counter()
-        summary_message = await self._host.model.ainvoke(
-            [
-                SystemMessage(content=COMPACT_INSTRUCTIONS),
-                HumanMessage(content=_render_transcript_lg(messages)),
-            ]
+        summary = (
+            await chat_turn.summarize(
+                self._host.model, COMPACT_INSTRUCTIONS, _render_transcript_lg(messages)
+            )
+            or "(no summary)"
         )
-        summary = _extract_text(summary_message.content) or "(no summary)"
         note = f"{_COMPACT_NOTE_PREFIX}\n\n{summary}"
         tasks = TaskToolkit(self._host.thread_id, self._host.settings.state_dir).open_tasks_note()
         if tasks:
@@ -273,29 +259,9 @@ class ConversationHistory:
             )
             if first_user:
                 title_path.write_text(first_user[:200], encoding="utf-8")
-        tokens_saved = max(
-            0,
-            count_tokens_approximately(messages)
-            - count_tokens_approximately([HumanMessage(content=note)]),
+        tokens_saved, after = await chat_turn.compact_history(
+            self._host.lg_agent, self._host.config, messages, note
         )
-        await self._host.lg_agent.aupdate_state(
-            self._host.config,
-            {
-                "messages": [
-                    RemoveMessage(id=REMOVE_ALL_MESSAGES),
-                    HumanMessage(
-                        content=note,
-                        response_metadata=CheckpointConversations.summary_metadata(messages),
-                        additional_kwargs={
-                            "lc_source": "summarization",
-                            "coscribe_compaction": {"tokens_saved": tokens_saved},
-                        },
-                    ),
-                ]
-            },
-        )
-        after_state = await self._host.lg_agent.aget_state(self._host.config)
-        after = len(CheckpointConversations.from_snapshot(after_state).messages)
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         await self._host._run_observational_hooks(
             "PostCompact",
@@ -340,15 +306,13 @@ class ConversationHistory:
         ChatSessionLG's own _turn_lock is unheld, so a /clear racing
         resume_after_reconnect for the lock could in principle win it
         first."""
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        if state.next:
+        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        if state.paused:
             await websocket.send_json(
                 {"type": "error", "message": "Resolve the pending approval before clearing."}
             )
             return
-        await self._host.lg_agent.aupdate_state(
-            self._host.config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)]}
-        )
+        await chat_turn.remove_history(self._host.lg_agent, self._host.config)
         await websocket.send_json({"type": "cleared"})
 
     async def export_markdown(self) -> str:
@@ -405,9 +369,9 @@ class ConversationHistory:
         message -- an edit is not a special kind of turn, just one that
         starts from a rewound history."""
         await close_orphaned_tool_calls(self._host.lg_agent, self._host.config)
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = CheckpointConversations.from_snapshot(state).messages
-        if state.next:
+        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        messages = state.transcript.messages
+        if state.paused:
             await websocket.send_json(
                 {"type": "error", "message": "Resolve the pending approval before editing."}
             )
@@ -416,7 +380,7 @@ class ConversationHistory:
         human_positions = [
             i
             for i, m in enumerate(messages)
-            if isinstance(m, HumanMessage)
+            if chat_turn.is_human(m)
             and not is_steer(m)
             and m.additional_kwargs.get("lc_source") != "summarization"
             and not str(m.content).startswith(_COMPACT_NOTE_PREFIX)
@@ -427,10 +391,7 @@ class ConversationHistory:
             )
             return
         to_remove = messages[human_positions[index] :]
-        if to_remove:
-            await self._host.lg_agent.aupdate_state(
-                self._host.config, {"messages": [RemoveMessage(id=m.id) for m in to_remove]}
-            )
+        await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
 
         await self._host._handle_user_message_locked(text, websocket, images=images)
 
@@ -454,9 +415,9 @@ class ConversationHistory:
         approval check, index range check), just without the rerun step
         at the end."""
         await close_orphaned_tool_calls(self._host.lg_agent, self._host.config)
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        messages = CheckpointConversations.from_snapshot(state).messages
-        if state.next:
+        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        messages = state.transcript.messages
+        if state.paused:
             await websocket.send_json(
                 {"type": "error", "message": "Resolve the pending approval before rewinding."}
             )
@@ -465,7 +426,7 @@ class ConversationHistory:
         human_positions = [
             i
             for i, m in enumerate(messages)
-            if isinstance(m, HumanMessage)
+            if chat_turn.is_human(m)
             and not is_steer(m)
             and m.additional_kwargs.get("lc_source") != "summarization"
             and not str(m.content).startswith(_COMPACT_NOTE_PREFIX)
@@ -477,10 +438,7 @@ class ConversationHistory:
             return
 
         to_remove = messages[human_positions[index] :]
-        if to_remove:
-            await self._host.lg_agent.aupdate_state(
-                self._host.config, {"messages": [RemoveMessage(id=m.id) for m in to_remove]}
-            )
+        await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
         await websocket.send_json({"type": "rewound", "index": index})
 
     async def fork_into(self, thread_id: str) -> str | None:
@@ -489,26 +447,15 @@ class ConversationHistory:
         for the person, or None once copied."""
         if self._host._turn_lock.locked():
             return "Wait for this reply to finish before forking."
-        state = await self._host.lg_agent.aget_state(self._host.config)
-        if state.next:
+        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        if state.paused:
             return "Resolve the pending approval before forking."
-        messages = CheckpointConversations.from_snapshot(state).messages
+        messages = state.transcript.messages
         if not messages:
             return "There is nothing to fork yet."
         # A call stopped mid-run has no answer; the copy must not start with a broken history.
         inherited = CheckpointConversations.fork_outputs(
             messages, self._host.settings.state_dir, self._host.thread_id
         )
-        copied, _ = answer_every_tool_call(inherited)
-        copied = [
-            message.model_copy(
-                update={"response_metadata": {**message.response_metadata, FORKED_ACTIVITY: True}}
-            )
-            if isinstance(message, (HumanMessage, ToolMessage))
-            else message
-            for message in copied
-        ]
-        config = {"configurable": {"thread_id": thread_id}}
-        await self._host.lg_agent.aupdate_state(config, {"messages": copied}, as_node="tools")
-        await self._host.lg_agent.aupdate_state(config, None, as_node=END)
+        await chat_turn.fork_history(self._host.lg_agent, thread_id, inherited, FORKED_ACTIVITY)
         return None
