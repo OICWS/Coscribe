@@ -59,9 +59,10 @@ except ToolError as exc:
             ],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
             timeout=60,
         )
+        assert child.returncode == 0, child.stderr
         attempts.append(child.stdout)
         publish(*args)
 

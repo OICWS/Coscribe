@@ -1,6 +1,6 @@
 # 0070: The planner merges accepted backend pull requests
 
-Status: accepted (2026-12-11, maintainer). Narrows 0006; changed by 0071 (status comments, task-card difficulty).
+Status: accepted (2026-12-11, maintainer). Narrows 0006; changed by 0071 (status comments, task-card difficulty); frontend merges changed by 0078.
 
 ## Context
 0006 wrote "the maintainer merges; sessions never merge". On 2026-12-11 the maintainer split the

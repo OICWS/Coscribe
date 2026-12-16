@@ -10,6 +10,7 @@ provider files (`provider_config.py`), named environments and each chat’s appl
 approval, tool or route: those are `runtime_lg`, `tools` and `web`.
 
 ## Public interface
+`ToolMetadata.claim_effect` reserves an approved non-read call in `effects.py`. Only the owner records completion. `ToolMetadata.delete_effects` clears one deleted chat.
 Secrets: `store_secret`, `resolve_secret`, `delete_secret`, `harden_file_permissions`,
 `env_value_for_storage`, `env_resolve_secret_for_display`, `env_delete_secret_if_ref`,
 `resolve_env_keyring_refs`; the secret store: `SecretStore`, `SessionEnvironments`, `SecretError`,

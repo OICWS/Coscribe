@@ -70,9 +70,18 @@ test("a deleted session shows it is being deleted, then leaves; a failed delete 
   const first = await startThread(page, "del-a");
   const second = await startThread(page, "del-b");
   try {
+    // Reply titles and update timestamps can coincide. Name the two routed sessions explicitly.
+    for (const id of [first, second]) {
+      const result = await page.request.post(`/api/threads/${id}/rename`, { data: { title: id } });
+      expect(result.ok()).toBe(true);
+    }
+    await page.reload();
+    await waitForConnected(page);
     await page.getByTitle("Pin navigation open").click();
     const rows = page.getByTestId("thread-row");
-    await expect(rows.first()).toBeVisible();
+    const row = (id: string) => rows.filter({ hasText: id });
+    await expect(row(first)).toBeVisible();
+    await expect(row(second)).toBeVisible();
     const before = await rows.count();
 
     // Held until the row has shown that it is being deleted.
@@ -85,20 +94,19 @@ test("a deleted session shows it is being deleted, then leaves; a failed delete 
     await page.route(`**/api/threads/${second}`, (route) =>
       route.request().method() === "DELETE" ? route.fulfill({ status: 500, json: { error: "x" } }) : route.continue(),
     );
-    const deleteRow = async (index: number) => {
-      await rows.nth(index).click({ button: "right" });
+    const deleteRow = async (id: string) => {
+      await row(id).click({ button: "right" });
       await page.getByRole("menuitem", { name: "Delete" }).click();
       await page.getByRole("button", { name: "Delete", exact: true }).click();
     };
 
-    // The newest row is `second`, the one after it `first`.
-    await deleteRow(1);
+    await deleteRow(first);
     await expect(page.locator('[data-deleting="true"]')).toHaveText(/Deleting…/);
     release();
     await expect(rows).toHaveCount(before - 1);
 
-    await deleteRow(0);
-    await expect(rows.first()).toContainText("Not deleted");
+    await deleteRow(second);
+    await expect(row(second)).toContainText("Not deleted");
     await expect(rows).toHaveCount(before - 1);
   } finally {
     for (const id of [first, second]) await request.delete(`/api/threads/${id}`);

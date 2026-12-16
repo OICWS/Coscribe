@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Refresh the catalog
-        run: python office-agent/scripts/update_model_catalog.py --summary "$RUNNER_TEMP/changes.md"
+        run: python office-agent/scripts/update_model_catalog.py --pr-body "$RUNNER_TEMP/body.md"
       - name: Check the web search table against its sources
         run: python office-agent/scripts/check_web_search_sources.py --summary "$RUNNER_TEMP/web_search.md"
       - name: Open or update the web search issue
@@ -81,16 +81,6 @@ jobs:
           git checkout -B "$BRANCH"
           git commit -qam "[runtime] Refresh the model catalog from models.dev"
           git push --force origin "$BRANCH"
-          {
-            echo "Touches: \`office-agent/src/coscribe/runtime/models/catalog.json\` only (generated)."
-            echo
-            echo "Issue: none: the scheduled refresh of decision 0055's catalog."
-            echo
-            echo "## What changed in models.dev"
-            cat "$RUNNER_TEMP/changes.md"
-            echo
-            echo "Check the removed models and the changed capabilities before merging; a wrong row is corrected in \`office-agent/src/coscribe/runtime/models/overrides.json\`."
-          } > "$RUNNER_TEMP/body.md"
           number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
           if [ -n "$number" ]; then
             gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"

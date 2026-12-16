@@ -1,3 +1,4 @@
+import { StepWrite } from "./StepWrite";
 import type { ReactNode } from "react";
 import { patchScheduledTask } from "../../lib/rest";
 import { describeSchedule } from "../../lib/scheduleLabels";
@@ -103,6 +104,7 @@ export function TaskSettingsTab({
             changed={JSON.stringify([task.environment, task.permissions?.folders])}
             onChanged={onChanged}
           />
+          <StepWrite key={JSON.stringify([task.trigger_id, task.version, task.environment, task.permissions])} task={task} />
           <WorkflowPermissions
             workflow={workflow}
             triggerId={task.trigger_id}

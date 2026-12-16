@@ -98,11 +98,21 @@ and workbook edits.
 
 ## Remaining writers after the four route families in #1381
 
-The reservation covers the user files above. Private inspector notes, undo records and
-conversation metadata still have separate persistence because they are app state. The OS
-Recycle Bin offers no grouped rollback. Library design systems use their own settings store.
-Each of these private stores writes a temporary file beside the record and uses the shared
-Windows replace retry. Replacement is atomic per file. An edit and its undo history can
-still be interrupted between files.
-Dashboard datasets outside the owned folder follow their source writer. External Office saves
-and scripts do not take the process lock. These routes do not implement recovery receipts for those writers.
+The following boundaries remain on [main at fe8427c3](https://github.com/OICWS/Coscribe/tree/fe8427c3).
+
+- **Page and undo.** [#1471](https://github.com/OICWS/Coscribe/pull/1471) makes inspector notes, undo records, conversation metadata and
+  design library records individually replaceable. The [design route](../office-agent/src/coscribe/web/routes/design.py)
+  still writes the page before recording the edit and calling `keep_for_undo`. An exit
+  between calls can leave the new page without its undo step.
+- **Grouped removal.** [Artifact trash](../office-agent/src/coscribe/conversation/artifact_files.py)
+  copies the group, naming its members, and restores it on a caught failure. The OS recycles
+  each item separately. When a stopped process left a group partly recycled, the next start
+  (`ArtifactRegistry`) puts back each member that is gone and keeps a newer file of the same name
+  ([tests](../office-agent/tests/test_trash_recovery.py)). Only registered artifacts' folders are
+  checked, and a copy that lost a member is kept for a person.
+- **Other writers.** [#1480](https://github.com/OICWS/Coscribe/pull/1480) repairs interrupted Doc history and [#1487](https://github.com/OICWS/Coscribe/pull/1487) coordinates cooperating
+  processes even through aliases. External Office saves and arbitrary scripts can bypass
+  reservations. Dashboard data outside the owned folder follows its source writer.
+  [#1491](https://github.com/OICWS/Coscribe/pull/1491) checks chat access after revocation and [#1493](https://github.com/OICWS/Coscribe/pull/1493) preserves a pending Slides edit
+  across reorder. These tests establish access and draft behavior, without extending
+  recovery to external writers.

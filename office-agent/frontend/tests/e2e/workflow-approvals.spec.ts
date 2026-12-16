@@ -40,3 +40,46 @@ test("the rule on a scheduled agent request stays with the action in both detail
     await page.request.delete(`/api/scheduled-tasks/${task.trigger_id}`);
   }
 });
+
+test("an explicit saved step permission can be reviewed and removed", async ({ page }) => {
+  const created = await page.request.post("/api/scheduled-tasks", {
+    data: {
+      name: "Weekly sales review", kind: "manual", at: "",
+      workflow: {
+        version: 2,
+        steps: [{
+          id: "summary", kind: "agent", title: "Write the weekly summary",
+          goal: '[[stub-tool Write {"path":"summary.txt","content":"Sales summary"}]] [[stub-say Done.]]',
+          tools: ["Read"],
+        }],
+      },
+    },
+  });
+  const task = await created.json();
+  const base = `/api/scheduled-tasks/${task.trigger_id}`;
+  try {
+    await page.goto(`/?view=scheduled&task=${task.trigger_id}`);
+    await page.getByRole("tab", { name: "Settings" }).click();
+    const card = page.getByRole("region", { name: "Future runs" });
+    await card.getByLabel("Report in this workspace").fill("summary.txt");
+    await card.getByLabel("Allow replacing this file").check();
+    await card.getByText("Review permission").click();
+    await expect(card).toContainText("summary.txt");
+    await card.getByText("Save workflow permission").click();
+    await expect(card.getByText("Remove permission")).toBeVisible();
+    const started = await page.request.post(base + "/run", { data: {} });
+    const { run } = await started.json();
+    await expect.poll(async () => {
+      const tasks = await (await page.request.get("/api/scheduled-tasks")).json();
+      const saved = tasks.find((item: { trigger_id: string }) => item.trigger_id === task.trigger_id);
+      return saved.runs.find((item: { run_id: string }) => item.run_id === run.run_id)?.status;
+    }).toBe("completed");
+    await page.reload();
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await card.getByText("Remove permission").click();
+    await expect(card.getByText("Review permission")).toBeVisible();
+    expect((await (await page.request.get(base + "/reach")).json()).step_write).toBeUndefined();
+  } finally {
+    await page.request.delete(base);
+  }
+});

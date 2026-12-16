@@ -25,8 +25,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from langgraph.checkpoint.memory import InMemorySaver
-
 from ..tool_titles import is_browser_tool
 from ..tools import browser_run
 from ..workflow_spec import (
@@ -42,6 +40,7 @@ from ..workflow_spec import (
     failure_policy,
     walk,
 )
+from . import graph_runner as runner
 from .engine import StepContext, StepRecord, WorkflowNotRunnable, WorkflowRun
 from .step_work import preview
 
@@ -243,7 +242,9 @@ async def run_test(
                                   record=None, keeps=False)  # fmt: skip
     ctx = replace(ctx, max_retry_wait=min(ctx.max_retry_wait, _TEST_RETRY_WAIT_SECONDS),
                   waits=False, tasks=tasks)  # fmt: skip
-    run = WorkflowRun(workflow, ctx, InMemorySaver(), f"test-{uuid.uuid4().hex[:8]}", record_step)
+    run = WorkflowRun(
+        workflow, ctx, runner.transient_store(), f"test-{uuid.uuid4().hex[:8]}", record_step
+    )
     started = time.monotonic()
     # Whole seconds: some file systems keep coarse modification times.
     started_at = int(time.time())

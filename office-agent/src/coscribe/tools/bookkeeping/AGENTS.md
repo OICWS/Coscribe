@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns the tools that keep the model's own state, and the stores behind them: the task list and
-plan drafts (`tasks.py`), scheduled tasks, their runs and triggers (`scheduled_tasks.py`,
+plan drafts (`tasks.py`), scheduled tasks, their runs and triggers (`scheduled_tasks.py`, `scheduled_trigger.py`,
 `scheduled_run.py`, `schedule_rule.py`), sub-agent
 runs (`subagent_tasks.py`), background commands (`background_tasks.py`), self-wakes and signals
 (`selfwake.py`), messages between conversations (`conversations.py`), questions, plan choices and

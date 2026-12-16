@@ -423,6 +423,15 @@ says so, and checks what comes out -- for the repeatable, auditable work
 (month-end reconciliations, report roll-ups) a free-form agent is too
 variable for.
 
+Under **Settings → Allow this step on future runs**, choose a bounded agent
+step and a workspace `.txt` report. Review the resolved file and whether the
+step may replace it, then save. **Remove permission** returns to prompting.
+Approving one call in a run never changes these settings. A task may have
+one such permission. The normal read-before-edit rule still applies. Before
+allowing a replacement, Coscribe keeps one previous UTF-8 copy in the state
+folder at `scheduled_tasks/<task id>.previous.txt`. A later replacement
+updates that copy. Deleting the task removes it.
+
 | Step | Model? | What it does |
 |---|---|---|
 | `tool` | no | Calls one built-in tool with fixed arguments; `{{name}}` references fill in earlier values. |
