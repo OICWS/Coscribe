@@ -25,12 +25,13 @@ from ...conversation import (
     PageWrittenSince,
     board_edit_file,
     canvas_folder,
-    edit_board_element,
     export_board,
+    intend_undo,
     is_canvas,
     is_dashboard,
     keep_for_undo,
     place_on_canvas,
+    plan_board_edit,
     read_canvas,
     read_dashboard_data,
     redo_board_edit,
@@ -205,8 +206,7 @@ async def _put_element(state: AppState, thread_id: str, body: ElementEdit) -> JS
         with tools.document_files.reserve_files(page.parent, page, written):
             if board_edit_file(page, body.element)[0] != written:
                 raise BoardElementChanged("The selected part changed")
-            before = written.read_text(encoding="utf-8")
-            said = edit_board_element(
+            _, before, after, said = plan_board_edit(
                 page,
                 body.element,
                 body.tag,
@@ -215,6 +215,9 @@ async def _put_element(state: AppState, thread_id: str, body: ElementEdit) -> JS
                 text_before=body.text_before,
                 revision=body.revision,
             )
+            # The step goes first, so a stop between the edit and its undo leaves neither alone.
+            intend_undo(written, before, after, said, state.settings.state_dir)
+            tools.document_files.publish_text(written, after)
             remember_board_edit(written, said, state.settings.state_dir)
             keep_for_undo(written, before, said, state.settings.state_dir)
 

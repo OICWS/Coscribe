@@ -6,6 +6,12 @@ file it wrote (a page or a part, both in the canvas folder) and keeps that file'
 before it. A step is taken back (or done again) only while every file the panel wrote is still
 exactly what it last wrote: once coscribe (or anything else) has written one since, its work would
 be lost, so the panel refuses and drops the steps. A new edit drops the steps there were to redo.
+
+An edit's step is written before the edit (`intend_undo`), as pending with a hash of the source the
+edit writes, and kept after it (`keep_for_undo`). If the app stops in between, the pending step
+counts once its file holds exactly that source and is dropped otherwise: an edit is never left
+without its undo, and neither an edit that never landed nor a later change by anything else is
+taken back by it.
 """
 
 from __future__ import annotations
@@ -43,25 +49,60 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _read(record: Path) -> tuple[list[Step], list[Step], dict[str, str]]:
+def _read(
+    record: Path, folder: Path, *, pending: bool = True
+) -> tuple[list[Step], list[Step], dict[str, str]]:
     """The steps to undo (each the source before it), to redo (each the source it undid), and a
-    hash of what the panel last wrote into each file."""
+    hash of what the panel last wrote into each file of `folder`. With `pending`, an edit whose
+    step was written but not kept counts if its file holds exactly what the edit wrote."""
     try:
         kept = json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [], [], {}
     if not isinstance(kept, dict) or not isinstance(kept.get("now"), dict):
         return [], [], {}
-    return list(kept.get("undo") or []), list(kept.get("redo") or []), dict(kept["now"])
+    undo, redo, now = list(kept.get("undo") or []), list(kept.get("redo") or []), dict(kept["now"])
+    step = kept.get("pending")
+    if pending and isinstance(step, dict) and _holds(folder / str(step.get("file")), step):
+        undo, now = _with_step(folder, undo, now, step["file"], step["source"], step["said"])
+        now[step["file"]] = step["after"]
+        redo = []
+    return undo, redo, now
+
+
+def _holds(file: Path, step: dict[str, str]) -> bool:
+    try:
+        return _digest(file.read_text(encoding="utf-8")) == step.get("after")
+    except OSError:
+        return False
+
+
+def _with_step(
+    folder: Path, undo: list[Step], now: dict[str, str], name: str, before: str, said: str
+) -> tuple[list[Step], dict[str, str]]:
+    """The steps once an edit of `name` from `before` is added: without the earlier ones when a
+    file the panel wrote was changed by something else first."""
+    others = {other: digest for other, digest in now.items() if other != name}
+    unchanged = now.get(name, _digest(before)) == _digest(before)
+    if not unchanged or (others and not _untouched(folder, others)):
+        undo, now = [], {}
+    return [*undo, {"file": name, "source": before, "said": said}], dict(now)
 
 
 def _write(
-    state_dir: Path, record: Path, undo: list[Step], redo: list[Step], now: dict[str, str]
+    state_dir: Path,
+    record: Path,
+    undo: list[Step],
+    redo: list[Step],
+    now: dict[str, str],
+    pending: dict[str, str] | None = None,
 ) -> None:
-    if not undo and not redo:
+    if not undo and not redo and pending is None:
         record.unlink(missing_ok=True)
         return
-    kept = {"undo": undo[-_KEPT:], "redo": redo[-_KEPT:], "now": now}
+    kept: dict[str, object] = {"undo": undo[-_KEPT:], "redo": redo[-_KEPT:], "now": now}
+    if pending is not None:
+        kept["pending"] = pending
     tools.document_files.write_state_json(record, kept, root=state_dir)
 
 
@@ -75,19 +116,24 @@ def _untouched(folder: Path, now: dict[str, str]) -> bool:
     return bool(now)
 
 
+def intend_undo(written: Path, before: str, after: str, said: str, state_dir: Path) -> None:
+    """Called before an edit writes `after` into a page or part over `before`: its step, pending
+    until `keep_for_undo` keeps it."""
+    record = _record(written, state_dir)
+    undo, redo, now = _read(record, written.parent)
+    step = {"file": written.name, "source": before, "said": said, "after": _digest(after)}
+    _write(state_dir, record, undo, redo, now, step)
+
+
 def keep_for_undo(written: Path, before: str, said: str, state_dir: Path) -> None:
     """Called after an edit was written into a page or part: keep its source from before it."""
     record = _record(written, state_dir)
-    undo, _, now = _read(record)
+    # The pending step is this edit's own, which is added here once.
+    undo, _, now = _read(record, written.parent, pending=False)
     # The file was just written by this edit, so its last state is the source from before it.
-    others = {name: digest for name, digest in now.items() if name != written.name}
-    unchanged = now.get(written.name, _digest(before)) == _digest(before)
-    if not unchanged or (others and not _untouched(written.parent, others)):
-        undo, now = [], {}
+    undo, now = _with_step(written.parent, undo, now, written.name, before, said)
     now[written.name] = _digest(written.read_text(encoding="utf-8"))
-    _write(
-        state_dir, record, [*undo, {"file": written.name, "source": before, "said": said}], [], now
-    )
+    _write(state_dir, record, undo, [], now)
 
 
 def steps_left(
@@ -95,7 +141,7 @@ def steps_left(
 ) -> dict[str, int | str]:
     """How many steps can be undone and redone on the page's canvas as it is now: none once
     something other than the panel has written one of the files it wrote."""
-    undo, redo, now = _read(_record(page, state_dir))
+    undo, redo, now = _read(_record(page, state_dir), page.parent)
     if not _untouched(page.parent, now):
         undo, redo = [], []
     result: dict[str, int | str] = {"undo": len(undo), "redo": len(redo)}
@@ -111,7 +157,7 @@ def history_revision(page: Path, state_dir: Path) -> str:
 
 def _step(page: Path, state_dir: Path, *, redo: bool) -> dict[str, int]:
     record = _record(page, state_dir)
-    undo_steps, redo_steps, now = _read(record)
+    undo_steps, redo_steps, now = _read(record, page.parent)
     taking, giving = (redo_steps, undo_steps) if redo else (undo_steps, redo_steps)
     if not taking:
         raise NothingToUndo("There is no step from the panel to take on this canvas")

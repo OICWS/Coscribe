@@ -212,6 +212,25 @@ def edit_board_element(
     """Write one element's change into the page (or the part it is in, `board_edit_file`) and say
     what changed, in a line for coscribe. An empty style value removes that property from the
     element's own style."""
+    file, _, source, said = plan_board_edit(
+        page, path, tag, style=style, text=text, text_before=text_before, revision=revision
+    )
+    tools.document_files.publish_text(file, source)
+    return said
+
+
+def plan_board_edit(
+    page: Path,
+    path: str,
+    tag: str,
+    *,
+    style: dict[str, str] | None = None,
+    text: str | None = None,
+    text_before: str | None = None,
+    revision: str | None = None,
+) -> tuple[Path, str, str, str]:
+    """What `edit_board_element` would write, without writing it: the file, its source before and
+    after, and the line for coscribe."""
     if canvas_of_page(page) is None:
         raise BoardEditError("Only an artboard's page is edited from the canvas")
     style = style or {}
@@ -232,6 +251,7 @@ def edit_board_element(
         raise BoardElementChanged(
             "The page changed since the element was picked; pick it again"
         ) from None
+    before = source
     element = _locate(source, indexes, fragment=file is not page)
     if element.tag != tag.lower():
         raise BoardElementChanged("The page changed since the element was picked; pick it again")
@@ -258,8 +278,7 @@ def edit_board_element(
             source[: element.start_end] + html.escape(text, quote=False) + source[element.end :]
         )
         said.append(f"text to {text[:60]!r}")
-    tools.document_files.publish_text(file, source)
-    return f"<{tag}> {_collapsed(inner)[:40]!r}: {'; '.join(said)}"
+    return file, before, source, f"<{tag}> {_collapsed(inner)[:40]!r}: {'; '.join(said)}"
 
 
 def _record(canvas: Path, state_dir: Path) -> Path:
