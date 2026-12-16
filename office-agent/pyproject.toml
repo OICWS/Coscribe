@@ -59,6 +59,7 @@ dependencies = [
     "mammoth>=1.7.0",
     "markdownify>=0.13.0",
     "pdfplumber>=0.11.0",
+    "coscribe-dashboard",
     # Coscribe's PDF engine (packages/coscribe-pdf): page text for ReadPdf, Grep and the
     # deck checker, shared with the standalone MCP server so the two read PDFs the same way.
     "coscribe-pdf",
@@ -188,9 +189,15 @@ packages = ["src/coscribe"]
 # 0069). The app uses them from this checkout, so it and the packages cannot drift; the MCP
 # adapter is a member for `uv build` and its own CI, never a dependency of the app.
 [tool.uv.workspace]
-members = ["packages/coscribe-pdf", "packages/coscribe-pptx", "packages/coscribe-mcp"]
+members = [
+    "packages/coscribe-dashboard",
+    "packages/coscribe-pdf",
+    "packages/coscribe-pptx",
+    "packages/coscribe-mcp",
+]
 
 [tool.uv.sources]
+coscribe-dashboard = { workspace = true }
 coscribe-pdf = { workspace = true }
 coscribe-pptx = { workspace = true }
 
@@ -277,14 +284,14 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_pdf", "coscribe_pptx"]
+root_packages = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
 [[tool.importlinter.contracts]]
 name = "Office engines import neither the app nor a transport"
 type = "forbidden"
-source_modules = ["coscribe_pdf", "coscribe_pptx"]
+source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx"]
 forbidden_modules = [
     "coscribe", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
     "langchain", "langchain_core", "langgraph",

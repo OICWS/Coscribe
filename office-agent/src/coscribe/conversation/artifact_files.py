@@ -14,9 +14,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from coscribe_dashboard import dashboard_folder, is_dashboard
+
 from .. import tools
 from ..tools import copy_deck, deck_files, doc_side_folder
-from .dashboard import dashboard_folder, is_dashboard
 from .design_canvas import CANVAS_SUFFIX, canvas_folder, is_canvas
 
 _log = logging.getLogger(__name__)

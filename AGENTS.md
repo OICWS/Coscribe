@@ -20,7 +20,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | `office-agent/src/coscribe/code_runtime/` | The code module: Codex, driven as a second agent runtime |
 | `office-agent/src/coscribe/workflows/` | Scheduled workflows |
 | `office-agent/src/coscribe/runtime/` | Shared pieces: secrets, types, hooks, provider config, the bundled model catalog (`runtime/models/`) |
-| `office-agent/packages/` | Standalone engines (`coscribe-pdf`, `coscribe-pptx`) and the MCP adapter `coscribe-mcp` (decision 0069) |
+| `office-agent/packages/` | Standalone engines (`coscribe-pdf`, `coscribe-pptx`, `coscribe-dashboard`) and the MCP adapter `coscribe-mcp` (decision 0069) |
 | `office-agent/frontend/` | React + TypeScript UI, built into `web/static/` |
 | `office-agent-desktop/` | Electron shell: starts the server as a sidecar, the built-in browser panel |
 | `office-agent/evals/` | Evaluations that call a real model and cost money: read its `AGENTS.md` before running one |

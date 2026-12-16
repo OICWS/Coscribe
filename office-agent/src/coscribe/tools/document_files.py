@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from coscribe_dashboard import dashboard_folder, is_dashboard
+
 from ._doc_marker import is_doc
 from ._document_commit import reserve_files as reserve_files
 from ._file_locks import file_lock, write_atomically
@@ -24,24 +26,6 @@ from ._workspace import WorkspaceScope
 
 OnMove = Callable[[Path, Path], None]
 _CHANGED = "The document changed during the move. Refresh the file and try again."
-
-
-_NAME = rb"name\s*=\s*[\"']coscribe[\"']"
-_CONTENT = rb"content\s*=\s*[\"']dashboard[\"']"
-_MARKER = re.compile(
-    rb"<meta\s+(?:" + _NAME + rb"\s+" + _CONTENT + rb"|" + _CONTENT + rb"\s+" + _NAME + rb")",
-    re.IGNORECASE,
-)
-# The marker belongs in the head; a page is not read further to find it.
-_HEAD_BYTES = 8192
-
-
-def is_dashboard(page: bytes) -> bool:
-    return _MARKER.search(page[:_HEAD_BYTES]) is not None
-
-
-def dashboard_folder(page: Path) -> Path:
-    return page.with_name(f"{page.stem}.dashboard")
 
 
 def _snapshot(path: Path) -> dict[str, bytes | None] | None:
@@ -114,7 +98,7 @@ def _sides(source: Path, target: Path) -> tuple[Path, Path] | None:
             return source.with_suffix(".doc"), target.with_suffix(".doc")
     if source.suffix.lower() in (".html", ".htm") and dashboard_folder(source).is_dir():
         with source.open("rb") as stream:
-            if is_dashboard(stream.read(_HEAD_BYTES)):
+            if is_dashboard(stream.read(8192)):
                 return dashboard_folder(source), dashboard_folder(target)
     if source.name.lower().endswith(".design.json") and source.with_suffix("").is_dir():
         return source.with_suffix(""), target.with_suffix("")

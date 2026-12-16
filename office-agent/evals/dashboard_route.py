@@ -199,7 +199,7 @@ _TYPED = re.compile(r"(?<![\w#.-])\d[\d,]{2,}(?:\.\d+)?%?|(?<![\w#.-])\d+\.\d+%?
 
 def page_report(page: Path) -> dict[str, Any]:
     """A dashboard page as the app reads it, before it is drawn."""
-    from coscribe.conversation.dashboard import DashboardDataError, read_dashboard_data
+    from coscribe_dashboard import DashboardDataError, read_dashboard_data
 
     source = page.read_text(encoding="utf-8", errors="replace")
     try:
@@ -261,7 +261,8 @@ const fs = require('fs'); const {chromium} = require('playwright');
 
 def draw(page: Path, shot: Path) -> dict[str, Any]:
     """The served page drawn in Chromium under the app's own sandbox policy."""
-    from coscribe.conversation.dashboard import render_dashboard
+    from coscribe_dashboard import render_dashboard
+
     from coscribe.web.routes.design import _POLICY
 
     served = page.with_suffix(".served.html")

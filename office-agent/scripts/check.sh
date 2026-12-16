@@ -33,7 +33,7 @@ ruff check --preview --select PLW1514 src tests packages
 
 echo "== mypy =="
 # The engines and the MCP adapter in packages/ (decision 0069) are checked with the app's rules.
-mypy src packages/coscribe-pdf/src packages/coscribe-pptx/src packages/coscribe-mcp/src
+mypy src packages/coscribe-dashboard/src packages/coscribe-pdf/src packages/coscribe-pptx/src packages/coscribe-mcp/src
 
 echo "== import boundaries =="
 lint-imports

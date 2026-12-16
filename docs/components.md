@@ -42,6 +42,7 @@ for interfaces, consumer examples and checks. A guide can be an enclosing card.
 | `frontend.slides` | `office-agent/frontend/src/components/slides` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `frontend.workflow` | `office-agent/frontend/src/components/workflow` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |
 | `desktop` | `office-agent-desktop` | ui | @OICWS | [README.md](../office-agent-desktop/README.md) |
+| `coscribe-dashboard` | `office-agent/packages/coscribe-dashboard` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-dashboard/README.md) |
 | `coscribe-pdf` | `office-agent/packages/coscribe-pdf` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-pdf/README.md) |
 | `coscribe-pptx` | `office-agent/packages/coscribe-pptx` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-pptx/README.md) |
 | `coscribe-mcp` | `office-agent/packages/coscribe-mcp` | adapter | @OICWS | [README.md](../office-agent/packages/coscribe-mcp/README.md) |

@@ -4,8 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-
-from coscribe.conversation.dashboard import (
+from coscribe_dashboard import (
     DashboardDataError,
     is_dashboard,
     read_dashboard_data,

@@ -8,6 +8,7 @@ import hashlib
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
+from coscribe_dashboard import DashboardDataError, is_dashboard, read_dashboard_data
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
@@ -17,7 +18,6 @@ from ...conversation import (
     BoardEditError,
     BoardElementChanged,
     CanvasError,
-    DashboardDataError,
     NoBrowser,
     NothingToUndo,
     NotSquare,
@@ -28,11 +28,9 @@ from ...conversation import (
     commit_board_edit,
     export_board,
     is_canvas,
-    is_dashboard,
     place_on_canvas,
     plan_board_edit,
     read_canvas,
-    read_dashboard_data,
     redo_board_edit,
     served_page,
     steps_left,

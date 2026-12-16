@@ -203,7 +203,7 @@ covers = [
 [[doc]]
 path = "office-agent/src/coscribe/builtin_skills/dashboard/SKILL.md"
 covers = [
-  "office-agent/src/coscribe/conversation/dashboard",
+  "office-agent/packages/coscribe-dashboard/src/",
   "office-agent/src/coscribe/conversation/page_tools.py",
   "office-agent/src/coscribe/conversation/page_shot.py",
 ]
