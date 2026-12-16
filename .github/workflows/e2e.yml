@@ -1,18 +1,19 @@
 name: E2E
 
-# The Playwright specs in office-agent/frontend/tests/e2e/ run against the real server and a
-# stub model (scripts/stub_llm.py, which answers "OK" to everything), so a UI regression
-# shows up the next morning instead of when someone happens to use that screen. It runs
-# nightly and by hand (and on a pull request that changes this file, so the workflow proves itself), and it is not a required check: a red run
-# is read in the morning. No model key is used.
+# Run the real server with a stub model on UI and server changes, nightly and on demand.
+# The merger checks the result on matching PRs. No model key is needed.
 "on":
   schedule:
     - cron: "31 21 * * *"
   workflow_dispatch:
-  # A change to this file or to a spec, so neither first runs at night: a red night costs a day.
   pull_request:
     paths:
       - ".github/workflows/e2e.yml"
+      - "office-agent/frontend/src/**"
+      - "office-agent/src/coscribe/web/**"
+      - "office-agent/src/coscribe/conversation/**"
+      - "office-agent/src/coscribe/workflows/**"
+      - "office-agent/src/coscribe/tools/office/**"
       - "office-agent/frontend/tests/e2e/**"
       - "office-agent/scripts/stub_llm.py"
 
