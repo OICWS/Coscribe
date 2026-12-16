@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { list, object, word, type Settings } from "./interactiveData";
+import { Checkbox } from "../Checkbox";
 
 type ListItem = { label: string; detail: string; time: string; status: string };
 
@@ -31,8 +32,8 @@ export function StepList({ kind, items }: { kind: string; items: ListItem[] }) {
     ) : <>
       <ol className={`visual-steps${kind === "timeline" ? " visual-timeline" : ""}`}>{items.map((item, i) => (
         <li key={i}>
-          {kind === "checklist" ? <label><input type="checkbox" checked={!!checked[i]}
-            onChange={(event) => setChecked({ ...checked, [i]: event.currentTarget.checked })} />{item.label}</label>
+          {kind === "checklist" ? <label><Checkbox checked={!!checked[i]}
+            onChange={(on) => setChecked({ ...checked, [i]: on })} />{item.label}</label>
             : <strong>{item.time && `${item.time} · `}{item.label}</strong>}
           {item.status && <span className="visual-step-status">{item.status}</span>}
           {item.detail && <p>{item.detail}</p>}

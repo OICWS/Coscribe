@@ -3,6 +3,7 @@ import { getOwnFiles, type OwnFile } from "../../lib/rest";
 import { threadLabel } from "../../lib/threadStatus";
 import type { ThreadSummary } from "../../types/session";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ToggleRow } from "../ToggleSwitch";
 
 const TRASH_FILES_KEY = "coscribe.deleteChatFiles";
 
@@ -63,19 +64,12 @@ export function DeleteChatsDialog({
             <span className="mt-3 block text-xs">Files in your folders are kept.</span>
           ) : (
             <span className="mt-3 block text-[var(--fg)]">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={trashFiles}
-                  onChange={(e) => choose(e.target.checked)}
-                />
-                <span>
-                  Also move {count === 1 ? "the file" : `the ${count} files`} {many ? "these chats" : "this chat"}{" "}
-                  created or uploaded to the Recycle Bin
-                </span>
-              </label>
-              <details className="mt-1.5 pl-6 text-xs text-[var(--muted)]">
+              <ToggleRow
+                label={`Also move ${count === 1 ? "the file" : `the ${count} files`} ${many ? "these chats" : "this chat"} created or uploaded to the Recycle Bin`}
+                on={trashFiles}
+                onChange={choose}
+              />
+              <details className="mt-1.5 text-xs text-[var(--muted)]">
                 <summary className="cursor-pointer">Show {count === 1 ? "file" : "files"}</summary>
                 <ul className="mt-1 max-h-32 overflow-y-auto">
                   {files.map((f) => (

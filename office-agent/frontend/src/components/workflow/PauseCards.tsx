@@ -4,6 +4,7 @@ import { untilWords } from "./pauseWords";
 import type { WorkflowAskField, WorkflowPause } from "../../types/wire.gen";
 import type { StepRecord } from "../../types/workflow";
 import { InputValueControl } from "./InputValueControl";
+import { Checkbox } from "../Checkbox";
 
 // What a run shows at a step that paused it (decision 0033): the values an ask step waits for, or
 // what a wait step waits for, with a way to go on early.
@@ -44,13 +45,9 @@ function PickList({
             key={item.index}
             className="flex items-center gap-2.5 border-b border-[var(--border)] px-2.5 py-1.5 text-sm last:border-b-0"
           >
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-[var(--accent)]"
+            <Checkbox
               checked={value.includes(item.index)}
-              onChange={(e) =>
-                onChange(e.target.checked ? [...value, item.index] : value.filter((i) => i !== item.index))
-              }
+              onChange={(on) => onChange(on ? [...value, item.index] : value.filter((i) => i !== item.index))}
             />
             <span className="min-w-0 truncate">{item.label}</span>
           </label>

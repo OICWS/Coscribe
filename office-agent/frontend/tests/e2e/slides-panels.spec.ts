@@ -85,11 +85,11 @@ test("table: a cell is typed into, and rows, columns and the header are set from
   });
 
   await test.step("the header toggle turns the header cells on and off", async () => {
-    const header = panel.getByRole("checkbox", { name: "Header row" });
+    const header = panel.getByRole("switch", { name: "Header row" });
     const headers = async () => (await describeSource(page, pageSource(name, PANELS))).table.headers;
     await expect(header).toBeChecked();
     expect(await headers()).toBe(3);
-    // Not `uncheck()`: the box is controlled, and shows the new state once the editor publishes it.
+    // The switch is controlled: it shows the new state once the editor publishes it.
     await header.click();
     await expect(header).not.toBeChecked();
     await expect.poll(headers).toBe(0);

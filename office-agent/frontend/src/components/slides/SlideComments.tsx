@@ -16,6 +16,7 @@ import {
 } from "../../lib/slideComments";
 import type { SlideInfo } from "../../lib/slides";
 import { ArrowUpIcon, CheckIcon, TrashIcon } from "../icons";
+import { ToggleRow } from "../ToggleSwitch";
 
 /** While a sent comment waits for coscribe's answer, the panel looks for it this often. */
 const ANSWER_POLL_MS = 5000;
@@ -301,10 +302,7 @@ function NewComment({
       />
       <div className="flex items-center gap-2 pt-1.5">
         {canSend && (
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--fg)]">
-            <input type="checkbox" checked={send} className="h-4 w-4 accent-[var(--accent)]" onChange={(e) => setSend(e.target.checked)} />
-            Send to Coscribe
-          </label>
+          <ToggleRow className="items-center text-sm text-[var(--fg)]" label="Send to Coscribe" on={send} onChange={setSend} />
         )}
         <div className="flex-1" />
         <button

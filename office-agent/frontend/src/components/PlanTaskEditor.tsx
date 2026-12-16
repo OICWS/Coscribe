@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { DraftStep } from "../lib/planTaskDraft";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "./icons";
+import { Checkbox } from "./Checkbox";
 
 const ICON_BUTTON =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-30 disabled:hover:bg-transparent";
@@ -36,12 +37,10 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
       <ol className="flex flex-col gap-1">
         {steps.map((step, index) => (
           <li key={step.key} className="group flex items-center gap-1.5 rounded-lg px-1 py-0.5 hover:bg-[var(--card-bg)]">
-            <input
-              type="checkbox"
-              aria-label={`Do step ${index + 1}`}
-              className="h-4 w-4 shrink-0 accent-[var(--primary)]"
+            <Checkbox
+              label={`Do step ${index + 1}`}
               checked={step.included}
-              onChange={(event) => change(step.key, { included: event.target.checked })}
+              onChange={(included) => change(step.key, { included })}
             />
             <input
               ref={(el) => {
