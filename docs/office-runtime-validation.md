@@ -182,6 +182,11 @@ Rust), resampling whole blocks 10,000 times with seed 1384 for a percentile 95%
 interval. The Windows artifact holds the raw JSON lines, including a partial trial
 on failure. A timing miss is a decision result. Incorrect work fails the job.
 
+The [2026-12-16 trial](log/2026-12-16-runtime-owner-trial.md) missed the delivery,
+win-count and interval requirements. The recommendation to Collins is to keep Python.
+Another paired run requires selecting `rust_trial` on manual dispatch. Ordinary checks
+compile the trial binary and run the original Python modes.
+
 ### Packaged Windows tests
 
 1. **Correctness first.** On clean packaged Windows installations repeat both PDF targets,
