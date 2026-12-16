@@ -1,13 +1,24 @@
 """A local MCP build and a panel edit compete for one pages folder (#1261)."""
 
-import subprocess
+import asyncio
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 from coscribe_pptx import build
-from coscribe_pptx.manifest import MANIFEST, package_digest, read_manifest, source_hash
+from coscribe_pptx.manifest import (
+    MANIFEST,
+    archive_digest,
+    package_digest,
+    read_manifest,
+    slide_hashes,
+    source_hash,
+)
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.types import TextContent
 from pptx import Presentation
 
 from coscribe.tools.office.pptx import DeckChangedError, save_slide, slide_parts
@@ -16,54 +27,62 @@ from coscribe.tools.office.pptx.engine import panel_revision
 from .test_deck_edit import _deck
 from .test_deck_engine_template import _page
 
-_ADAPTER = Path(__file__).resolve().parents[1] / "packages" / "coscribe-mcp" / "src"
+_PACKAGES = Path(__file__).resolve().parents[1] / "packages"
 
 
-def _consistent(deck: Path) -> None:
+def _consistent(deck: Path, title: str) -> None:
     pages = deck.parent / "pages"
     record = read_manifest(pages / MANIFEST)
     assert record["deck"] == str(deck.resolve())
     assert record["package"] == package_digest(deck)
+    assert record["archive"] == archive_digest(deck, record["package"])
     (page,) = record["pages"]
+    assert slide_hashes(deck) == [page["slide"]]
     assert source_hash((pages / page["page"]).read_text(encoding="utf-8")) == page["source"]
-    assert len(Presentation(deck).slides) == 1
+    (slide,) = Presentation(deck).slides
+    assert title in [shape.text for shape in slide.shapes if shape.has_text_frame]
+
+
+async def _compete_over_stdio(root: Path) -> None:
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "coscribe_mcp.server", "--root", str(root)],
+        env={"PYTHONPATH": os.pathsep.join(str(p) for p in _PACKAGES.glob("*/src"))},
+    )
+    async with (
+        asyncio.timeout(60),
+        stdio_client(server) as (reader, writer),
+        ClientSession(reader, writer) as session,
+    ):
+        await session.initialize()
+        for output, refusal in (("../outside.pptx", "relative"), ("deck.pptx", "deck conflict")):
+            result = await session.call_tool("build_deck", {"pages": "pages", "output": output})
+            assert result.isError, result
+            assert any(
+                isinstance(item, TextContent) and refusal in item.text.lower()
+                for item in result.content
+            ), result
 
 
 def test_panel_holds_the_claim_through_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    deck = _deck(tmp_path, ("01-title.svg", _page()))
-    slide = slide_parts(deck, 0, tmp_path)
+    root = tmp_path / "shared"
+    outside = tmp_path / "outside.pptx"
+    outside.write_bytes(b"unrelated")
+    deck = _deck(root, ("01-title.svg", _page()))
+    slide = slide_parts(deck, 0, root)
     publish = panel_revision._publish
+    files = [deck, root / "pages" / MANIFEST, root / "pages/01-title.svg"]
+    base = {file: file.read_bytes() for file in files}
     attempts = []
 
     def race(*args: Any) -> None:
         # A separate stdio host starts just after the panel's last comparison.
-        child = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                """
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from coscribe_mcp.decks import _build
-from mcp.server.fastmcp.exceptions import ToolError
-try:
-    _build(Path(sys.argv[2]), 'pages', 'deck.pptx')
-except ToolError as exc:
-    print(str(exc))
-""",
-                str(_ADAPTER),
-                str(tmp_path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-        assert child.returncode == 0, child.stderr
-        attempts.append(child.stdout)
+        asyncio.run(_compete_over_stdio(root))
+        assert outside.read_bytes() == b"unrelated"
+        assert {file: file.read_bytes() for file in files} == base
+        attempts.append(True)
         publish(*args)
 
     monkeypatch.setattr(panel_revision, "_publish", race)
@@ -72,17 +91,17 @@ except ToolError as exc:
         0,
         source=slide["source"].replace("第三季度汇报", "Edited"),
         version=slide["version"],
-        resource_root=tmp_path,
+        resource_root=root,
     )
-    assert len(attempts) == 1 and "conflict" in attempts[0].lower()
-    assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
-    _consistent(deck)
+    assert attempts == [True]
+    assert "Edited" in slide_parts(deck, 0, root)["source"]
+    _consistent(deck, "Edited")
 
 
 def test_local_build_excludes_the_panel_and_keeps_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.syspath_prepend(str(_ADAPTER))
+    monkeypatch.syspath_prepend(str(_PACKAGES / "coscribe-mcp" / "src"))
     from coscribe_mcp.decks import _build
     from mcp.server.fastmcp.exceptions import ToolError
 
@@ -109,4 +128,4 @@ def test_local_build_excludes_the_panel_and_keeps_scope(
     assert _build(tmp_path, "pages", deck.name)["ok"]
     assert attempts == [True]
     assert slide_parts(deck, 0, tmp_path)["source"] == slide["source"]
-    _consistent(deck)
+    _consistent(deck, "第三季度汇报")
