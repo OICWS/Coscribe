@@ -575,3 +575,80 @@ def test_only_the_approved_chat_publishes_a_same_named_report(
             assert restored["tool_name"] == "Write"
             assert restored["arguments"] == proposals[1]
             assert report.read_bytes() == proposals[0]["content"].replace("\n", os.linesep).encode()
+
+
+def test_refused_word_review_survives_restart_until_explicit_reapply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docx import Document
+
+    from coscribe.coordinator import build_coordinator_agent
+
+    from .helpers import _settings
+
+    settings = _settings(tmp_path)
+    peer = {tool.__name__: tool for tool in build_coordinator_agent(settings, "b").tools}
+    path = tmp_path / "workspace" / "report.docx"
+    path.parent.mkdir(exist_ok=True)
+    doc = Document()
+    doc.add_paragraph("Original target")
+    doc.add_paragraph("Another paragraph")
+    doc.save(path)
+    name = {"path": path.name}
+    review = {"op": "comment", "on": "Original target", "text": "A — check the total €42"}
+    args = {**name, "operations": [review]}
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[_tool_call("read", "ReadDocumentReview", name)]),
+            AIMessage(content="", tool_calls=[_tool_call("edit", "EditDocumentReview", args)]),
+            AIMessage(content="Stopped"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/a") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "Review the report"})
+            approval = _receive_until(ws, "approval_required")[-1]
+            assert approval["arguments"] == args
+            peer["ReadDocumentReview"](path.name)
+            peer["EditDocumentReview"](
+                path.name, [{"op": "comment", "on": "Another paragraph", "text": "B"}]
+            )
+            saved = path.read_bytes()
+            ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
+            _receive_until(ws, "tasks_changed")
+            assert path.read_bytes() == saved
+
+    # Start with no model responses. Only the reopened chat can supply the proposal.
+    fresh = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, fresh) as client:
+        with client.websocket_connect("/ws/b") as other:
+            assert review["text"] not in str(_receive_until(other, "history"))
+        with client.websocket_connect("/ws/a") as ws:
+            entries = _receive_until(ws, "history")[-1]["entries"]
+            (refused,) = [e for e in entries if e.get("tool_name") == "EditDocumentReview"]
+            assert "Read it again" in str(refused["result"])
+            recovered = refused["arguments"]
+            assert recovered == args
+            fresh.responses.extend(
+                [
+                    AIMessage(
+                        content="", tool_calls=[_tool_call("again", "ReadDocumentReview", name)]
+                    ),
+                    AIMessage(
+                        content="",
+                        tool_calls=[_tool_call("apply", "EditDocumentReview", recovered)],
+                    ),
+                    AIMessage(content="Done"),
+                ]
+            )
+            ws.send_json({"type": "user_message", "text": "Read again and apply my review"})
+            approval = _receive_until(ws, "approval_required")[-1]
+            assert approval["arguments"] == args
+            assert path.read_bytes() == saved
+            ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
+            _receive_until(ws, "tasks_changed")
+
+    assert [p.text for p in Document(path).paragraphs] == ["Original target", "Another paragraph"]
+    comments = peer["ReadDocumentReview"](path.name)["comments"]
+    assert [c["text"] for c in comments] == ["B", review["text"]]
