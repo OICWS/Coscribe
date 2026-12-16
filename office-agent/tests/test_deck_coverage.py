@@ -272,3 +272,27 @@ def test_deleting_last_size_source_keeps_inherited_canvas(
         delete_slide(deck, index, resource_root=tmp_path)
         prs = Presentation(str(deck))
         assert (prs.slide_width, prs.slide_height) == (width * 9525, height * 9525)
+
+
+@pytest.mark.parametrize("width,height", [(960, 720), (1600, 900), (1920, 1080)])
+def test_template_card_preserves_physical_canvas(tmp_path: Path, width: int, height: int) -> None:
+    from base64 import b64decode
+
+    deck = _fixture(tmp_path, "template", width, height)
+    page = slide_parts(deck, 1, tmp_path, bind_objects=True)
+    layer = b64decode(page["underlay"].split(",")[1]).decode()
+    assert f'viewBox="0 0 {width * 3 // 2} {height * 3 // 2}"' in layer
+    save_slide(
+        deck,
+        1,
+        source=page["source"].replace("Before", "After"),
+        version=page["version"],
+        resource_root=tmp_path,
+        removed_ids=[],
+    )
+    prs = Presentation(deck)
+    assert (prs.slide_width, prs.slide_height) == (width * 9525, height * 9525)
+    band = next(s for s in prs.slides[1].shapes if s.name == "band")
+    assert (band.left, band.top, band.width, band.height) == tuple(
+        v * 9525 for v in (50, 160, 330, 30)
+    )

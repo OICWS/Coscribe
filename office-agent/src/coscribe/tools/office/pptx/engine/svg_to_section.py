@@ -33,7 +33,13 @@ from coscribe_pptx.compiler import (
     convert_element,
 )
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import CANVAS, PAGE_SIZES, SectionError, TemplateEdit
+from coscribe_pptx.section_format import (
+    CANVAS,
+    PAGE_SIZES,
+    TEMPLATE_SIZES,
+    SectionError,
+    TemplateEdit,
+)
 from lxml import etree
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -98,7 +104,11 @@ def convert_page(
     if not template and (root.get("data-template-slide") or root.get("data-layout")):
         raise TemplateEdit("a slide built on a template stays an SVG page")
     width, height = _size(root)
-    scale = 1.5 if (width, height) in PAGE_SIZES.values() else CANVAS[0] / width
+    sizes = TEMPLATE_SIZES if template else PAGE_SIZES
+    marked = (width, height) in sizes.values()
+    if template and not marked and (width, height) != (1280, 720):
+        raise TemplateEdit("unsupported template canvas")
+    scale = 1.5 if marked else CANVAS[0] / width
     page = _prepared(root)
     defs = [c for c in page if _local(c) == "defs"]
     ctx = _context(page, width, height, svg_dir, resource_root)
@@ -107,7 +117,7 @@ def convert_page(
     for child in list(page):
         out.element(child)
     attrs = f' style="background:#{background}"' if background else ""
-    if (width, height) in PAGE_SIZES.values():
+    if marked:
         attrs += f' data-page-size="{width:g}x{height:g}"'
     if template:
         for key in ("data-template-slide", "data-layout"):

@@ -21,6 +21,9 @@ CANVAS = (1920, 1080)
 # Section coordinates are 144 dpi. The physical deck size is in 96 dpi page pixels.
 PAGE_SIZES = {"960x720": (960, 720), "1600x900": (1600, 900)}
 
+# A full-HD SVG without a template uses legacy section coordinates instead.
+TEMPLATE_SIZES = {**PAGE_SIZES, "1920x1080": CANVAS}
+
 
 def section_canvas(size: tuple[int, int]) -> tuple[int, int]:
     return size[0] * 3 // 2, size[1] * 3 // 2
@@ -256,7 +259,7 @@ def parse_section(text: str) -> Section:
     if local(root) != "section":
         raise SectionError("the file must hold one <section> element")
     _check_attributes(root, "section")
-    if "data-page-size" in root.attrib and root.get("data-page-size") not in PAGE_SIZES:
+    if "data-page-size" in root.attrib and root.get("data-page-size") not in TEMPLATE_SIZES:
         raise SectionError("unsupported section page size")
     style = read_style(root, "section")
     section = Section(
@@ -266,7 +269,7 @@ def parse_section(text: str) -> Section:
         background=style.colour("background"),
         font=style.values.get("font-family", DEFAULT_FONT),
         colour=style.colour("color", "000000") or "000000",
-        page_size=PAGE_SIZES.get(root.get("data-page-size", "")),
+        page_size=TEMPLATE_SIZES.get(root.get("data-page-size", "")),
         transition=_named(root, "data-transition", TRANSITIONS),
     )
     try:

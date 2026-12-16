@@ -18,7 +18,7 @@ from xml.etree import ElementTree as ET
 from coscribe_pptx.compiler import EMU_PER_PX, SVG_NS
 from coscribe_pptx.icons import expand_icons
 from coscribe_pptx.native import native_kind
-from coscribe_pptx.section_format import PAGE_SIZES
+from coscribe_pptx.section_format import PAGE_SIZES, TEMPLATE_SIZES
 from coscribe_pptx.template import canvas
 from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
 from pptx import Presentation
@@ -67,10 +67,11 @@ def read_deck(deck: Path) -> dict[str, Any]:
             return _read_deck(deck, folder)
 
 
-def page_size(prs: Any) -> str | None:
+def page_size(prs: Any, *, template: bool = False) -> str | None:
     """Only non-default section sizes need an explicit marker."""
     size = canvas(prs)
-    return next((key for key, page in PAGE_SIZES.items() if page == size), None)
+    sizes = TEMPLATE_SIZES if template else PAGE_SIZES
+    return next((key for key, page in sizes.items() if page == size), None)
 
 
 def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
@@ -80,7 +81,7 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     pages = [folder / entry["page"] for entry in entries]
     version = deck_version(deck, folder, pages, log)
     prs = Presentation(str(deck))
-    size = page_size(prs)
+    size = page_size(prs, template=bool(manifest.get("template")))
     changed = not matches_build(deck, folder, displayed=manifest)
     slides = []
     for entry, slide in zip(entries, prs.slides, strict=False):
@@ -133,7 +134,11 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     section = page.suffix.lower() != ".svg"
     prs = Presentation(str(deck))
     root = (
-        section_drawing(text, page_size=page_size(prs), template=bool(manifest.get("template")))
+        section_drawing(
+            text,
+            page_size=page_size(prs, template=bool(manifest.get("template"))),
+            template=bool(manifest.get("template")),
+        )
         if section
         else ET.fromstring(text)
     )

@@ -21,7 +21,7 @@ from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import parse_font_fam
 from coscribe_pptx.compiler import SVG_NS, PageReport
 from coscribe_pptx.section_format import (
     CANVAS,
-    PAGE_SIZES,
+    TEMPLATE_SIZES,
     SectionError,
     parse_section,
     section_canvas,
@@ -61,7 +61,7 @@ def section_drawing(
     `parts`, when given, gets one entry per element of the section (its `<aside>` aside): what
     kind it is and the drawing's elements that draw it, for the editor to place one by one."""
     section = parse_section(text)
-    size = section.page_size or PAGE_SIZES.get(page_size or "")
+    size = section.page_size or TEMPLATE_SIZES.get(page_size or "")
     width, height = section_canvas(size) if size else CANVAS
     root = ET.Element(
         f"{_S}svg",

@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import PAGE_SIZES, SectionError, TemplateEdit, parse_section
+from coscribe_pptx.section_format import TEMPLATE_SIZES, SectionError, TemplateEdit, parse_section
 from coscribe_pptx.text_box import EMU_PER_PX
 from PIL import Image
 from pptx import Presentation
@@ -73,13 +73,13 @@ def slide_parts(
 def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
     source = page.read_text(encoding="utf-8")
     if page.suffix.lower() == ".svg":
-        source, _ = convert_page(source, svg_dir=page.parent, resource_root=resource_root, template=template)
+        source, _ = convert_page(
+            source, svg_dir=page.parent, resource_root=resource_root, template=template
+        )
     return source
 
 
-def _slide_parts(
-    deck: Path, index: int, resource_root: Path, bind_objects: bool
-) -> dict[str, Any]:
+def _slide_parts(deck: Path, index: int, resource_root: Path, bind_objects: bool) -> dict[str, Any]:
     page, base, identity, manifest = _page(deck, index)
     folder = page.parent
     prs = Presentation(str(deck))
@@ -87,7 +87,7 @@ def _slide_parts(
     source = _editor_source(page, resource_root, template)
     if bind_objects:
         source, ids = object_ids.identify(source, identity)
-    if page.suffix.lower() != ".svg" and (size := page_size(prs)):
+    if page.suffix.lower() != ".svg" and (size := page_size(prs, template=template)):
         if not parse_section(source).page_size:
             root = ET.fromstring(source)
             root.set("data-page-size", size)
@@ -138,7 +138,12 @@ def _slide_parts(
 
 
 def save_slide(
-    deck: Path, index: int, *, source: str, version: str, resource_root: Path,
+    deck: Path,
+    index: int,
+    *,
+    source: str,
+    version: str,
+    resource_root: Path,
     removed_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Write `source` as slide `index`'s section and build the deck again. Raises SectionError
@@ -160,12 +165,14 @@ def save_slide(
                 raise TemplateEdit("an edit cannot change the template binding")
         # The card edits named objects. Internal importers may still replace a whole section.
         if removed_ids is not None:
-            _, ids = object_ids.identify(_editor_source(page, resource_root, bool(manifest.get("template"))), identity)
+            _, ids = object_ids.identify(
+                _editor_source(page, resource_root, bool(manifest.get("template"))), identity
+            )
             if not object_ids.matches(source, ids, removed_ids):
                 raise SlideChanged(page.name)
         with revision(deck, folder, base, template_pages=True) as (work, candidate):
-            expected = page_size(Presentation(str(deck)))
-            if section.page_size != PAGE_SIZES.get(expected or ""):
+            expected = page_size(Presentation(str(deck)), template=bool(manifest.get("template")))
+            if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
             # The pages as they are before the change, so it can be undone even when no build was
             # recorded since they were written.

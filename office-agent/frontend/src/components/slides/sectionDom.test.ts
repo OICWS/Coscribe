@@ -40,6 +40,7 @@ describe("the ten layouts", () => {
   it.each([
     ["960x720", 1440, 1080],
     ["1600x900", 2400, 1350],
+    ["1920x1080", 2880, 1620],
   ] as const)("fits every new layout on %s", (pageSize, width, height) => {
     const look = { ...LOOK, pageSize };
     for (const { source, name } of slideLayouts(look)) {
