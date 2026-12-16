@@ -139,6 +139,9 @@ export function taskCardPlaces(items: LogItem[]): Record<string, TaskCardEntry> 
     if (item.kind === "approval" || !isTaskTool(item.toolName)) {
       const started = startedTaskId(item);
       if (started && active && !bound[active]?.includes(started)) {
+        // A later turn can start work without repeating TaskList/TaskUpdate.
+        // Give the link a home in this turn, leaving the earlier snapshot frozen.
+        if (changes.at(-1)?.turn !== turn) changes.push({ id: item.id, tasks, turn });
         bound = { ...bound, [active]: [...(bound[active] ?? []), started] };
       }
       continue;
@@ -187,7 +190,7 @@ export function foldTaskCard(entries: TranscriptEntry[], places: Record<string, 
     };
     for (const item of entry.items) {
       if (item.kind !== "tool" || !isTaskTool(item.toolName)) run.push(item);
-      else if (places[item.id]) {
+      if (places[item.id]) {
         flush();
         out.push(places[item.id]);
       }

@@ -18,8 +18,10 @@ from fastapi import (
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from ...conversation import ChatFiles
+from ...runtime import Environments
 from ...tools import (
     PresentationToolkit,
+    SpreadsheetToolkit,
     WorkspaceScope,
     pdf_page_count,
     render_pdf_page,
@@ -121,14 +123,63 @@ async def _spreadsheet_response(
     return JSONResponse(preview, headers={"Cache-Control": "no-store"})
 
 
-def _file_scope(state: AppState, thread_id: str) -> WorkspaceScope:
+def _file_scope(state: AppState, thread_id: str, *, include_grants: bool = False) -> WorkspaceScope:
     if not thread_id:
         return WorkspaceScope(state.settings.workspace_root)
     current = state.get_session(thread_id).workspace_scope()
+    if include_grants:
+        grants = Environments(state.settings.state_dir).thread_folders(thread_id)
+        current = WorkspaceScope(
+            current.root,
+            extra_readable=[*current.extra_readable, *grants],
+            extra_writable=[
+                *current.extra_writable,
+                *(p for p, access in grants.items() if access != "read"),
+            ],
+        )
     scope = state.thread_files.review_scope(thread_id, current)
     if scope is None:
         raise HTTPException(403, "This run's workspace is unavailable.")
+    if include_grants and scope is not current:
+        # Run review filters the original folders against today's task. Restore
+        # write access only where both the live session and that filter agree.
+        return WorkspaceScope(
+            scope.root,
+            extra_readable=scope.extra_readable,
+            extra_writable=[p for p in current.extra_writable if p in scope.extra_readable],
+        )
     return scope
+
+
+def _cell_routes(router: APIRouter, state: AppState) -> None:
+    async def cells(thread_id: str, path: str, apply: tuple[str, str] | None) -> JSONResponse:
+        drafts = SpreadsheetToolkit.drafts(state.settings.state_dir, thread_id)
+        try:
+            result = await asyncio.to_thread(
+                drafts.recover,
+                _file_scope(state, thread_id, include_grants=True),
+                path,
+                apply=apply,
+            )
+        except (FileNotFoundError, PermissionError):
+            return JSONResponse({"error": "No cell draft for this workbook."}, status_code=404)
+        except drafts.Changed:
+            return JSONResponse(
+                {"error": "Read the current workbook and draft again."}, status_code=409
+            )
+        except Exception:
+            return JSONResponse({"error": "Could not recover this cell edit."}, status_code=422)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    async def review_cells(thread_id: str, path: str) -> JSONResponse:
+        return await cells(thread_id, path, None)
+
+    async def apply_cells(thread_id: str, draft_id: str, path: str, version: str) -> JSONResponse:
+        return await cells(thread_id, path, (draft_id, version))
+
+    base = "/api/threads/{thread_id}/cell-drafts"
+    router.add_api_route(base + "/review", review_cells, methods=["POST"])
+    router.add_api_route(base + "/{draft_id}/apply", apply_cells, methods=["POST"])
 
 
 def router(state: AppState) -> APIRouter:
@@ -137,6 +188,8 @@ def router(state: AppState) -> APIRouter:
     _scope = partial(_file_scope, state)
 
     add_word_preview_routes(router, _scope, settings.state_dir)
+
+    _cell_routes(router, state)
 
     @router.post("/api/upload")
     async def upload_file(

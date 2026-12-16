@@ -10,7 +10,6 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from langchain_core.messages.ai import UsageMetadata
 from langchain_core.tools import BaseTool
 
 from ..code_runtime import code_service
@@ -29,6 +28,7 @@ from ..runtime_lg import (
     build_review_work_tool,
     build_search_tools_tool,
     build_use_tool_tool,
+    chat_turn,
     keeps_tool_list_fixed,
     resolve_chat_model,
     select_reviewer_tools,
@@ -87,7 +87,7 @@ class AssemblyHost(Protocol):
     _custom_providers: dict[str, dict[str, str]]
     _context_window_client: LLMClient
     _context_window: int | None
-    _last_usage_metadata: UsageMetadata | None
+    _last_usage_metadata: chat_turn.UsageMetadata | None
     _base_tools: list[Callable[..., Any] | BaseTool]
     _extra_tools: list[Callable[..., Any] | BaseTool]
     # Read by SaveOffer at the end of a turn.
@@ -340,15 +340,18 @@ class AgentAssembly:
                 t for t in lg_tools if tool_name(t) in core_names or tool_name(t) not in held
             ]
         made = MadeFiles(self._host.settings.state_dir, self._host.thread_id)
-        return build_langgraph_agent(
+        plan = chat_turn.ChatPlan(
+            build_instructions(self._host._instructions, defer_tools=defer),
+            self._max_turns(),
+            auto_compact_tokens,
+        )
+        return plan.bind(
+            build_langgraph_agent,
             model,
             lg_tools,
-            build_instructions(self._host._instructions, defer_tools=defer),
             checkpointer=self._host._checkpointer,
             extra_interrupt_tool_names=extra_interrupt_names,
             question_tool_names=QUESTION_TOOL_NAMES | TASK_DRAFT_TOOL_NAMES,
-            max_turns=self._max_turns(),
-            auto_compact_tokens=auto_compact_tokens,
             defer_tools=defer,
             core_tool_names=core_names,
             take_steers=self._host._take_steers,

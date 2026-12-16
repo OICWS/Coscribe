@@ -864,3 +864,37 @@ async def test_codex_is_not_downloaded_twice_and_stops_once_idle(
 
 async def _never(request: ApprovalRequest) -> bool:
     return False
+
+
+@real
+def test_locked_overwrite_preserves_both_docs_across_volumes(tmp_path: Path) -> None:
+    """A real sharing denial after companion publication, then the same authorized move."""
+    from tempfile import TemporaryDirectory
+
+    from coscribe.tools.files import FileToolkit
+
+    from .test_file_move import _doc, _snapshot
+
+    # The hosted runner keeps the checkout and the user profile on different volumes.
+    candidates = [Path.cwd(), Path.home(), Path(os.environ["LOCALAPPDATA"])]
+    other = next((p for p in candidates if p.stat().st_dev != tmp_path.stat().st_dev), None)
+    assert other is not None, "Windows move check requires two distinct writable volumes"
+    with TemporaryDirectory(dir=other) as destination:
+        folder = Path(destination).resolve()
+        source = tmp_path / "report.md"
+        target = folder / source.name
+        _doc(source, "new report")
+        _doc(target, "previous report")
+        assert source.stat().st_dev != target.stat().st_dev
+        before, previous = _snapshot(tmp_path), _snapshot(folder)
+        files = FileToolkit(tmp_path, extra_writable=[folder])
+        with target.open("rb"), pytest.raises(PermissionError) as denied:
+            files.move_file(source.name, str(target), overwrite=True)
+        assert denied.value.winerror in (5, 32)
+        assert Path(denied.value.filename) == target
+        assert _snapshot(tmp_path) == before
+        assert _snapshot(folder) == previous
+
+        files.move_file(source.name, str(target), overwrite=True)
+        assert not _snapshot(tmp_path)
+        assert _snapshot(folder) == before

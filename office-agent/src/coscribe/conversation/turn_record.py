@@ -8,14 +8,14 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
+from ..runtime_lg import chat_turn, redact_secrets
 
-from ..runtime_lg import redact_secrets
+observed = chat_turn.observed
 
 # An error's first lines name what went wrong; the rest is usually the content it choked on.
 _ERROR_CHARS = 300
@@ -73,7 +73,7 @@ class TurnRecorder:
 
     def count(self, mode: str, chunk: Any) -> None:
         """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
-        count_event(self, mode, chunk)
+        chat_turn.count_event(self, mode, chunk)
 
     def failed(self, error: BaseException) -> None:
         self._error = error
@@ -107,35 +107,3 @@ def run_recorder(state_dir: str | Path, thread_id: str) -> Callable[[dict[str, A
     """What a sub-agent's run or a workflow agent step's pass is given to keep its line: the
     runtime says what the run is, the conversation which conversation it belongs to."""
     return lambda head: TurnRecorder(state_dir, thread_id=thread_id, **head)
-
-
-async def observed(stream: Any, recorder: TurnRecorder | None) -> AsyncIterator[Any]:
-    """A run's events, unchanged, counted into `recorder` as they pass."""
-    try:
-        async for mode, chunk in stream:
-            if recorder is not None:
-                count_event(recorder, mode, chunk)
-            yield mode, chunk
-    except Exception as error:
-        if recorder is not None:
-            recorder.failed(error)
-        raise
-
-
-def count_event(recorder: TurnRecorder, mode: str, chunk: Any) -> None:
-    """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
-    if mode == "updates":
-        # The model node's update is one finished response; pieces of it arrive as "messages".
-        update = chunk.get("model") if isinstance(chunk, dict) else None
-        messages = update.get("messages") if isinstance(update, dict) else None
-        for message in messages or []:
-            if isinstance(message, AIMessage):
-                recorder.model_call()
-        return
-    message = chunk[0]
-    if isinstance(message, AIMessageChunk):
-        recorder.usage(message.usage_metadata)
-    elif isinstance(message, ToolMessage):
-        recorder.tool(
-            message.name or "", is_error=message.status == "error", result=message.content
-        )

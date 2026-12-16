@@ -70,3 +70,103 @@ def test_stale_menu_rename_cannot_rebind_the_new_owner_of_an_old_path(tmp_path: 
     with pytest.raises(OSError, match="binding changed"):
         registry.moved(source, source.with_name("stale.md"), artifact=identity)
     assert registry.entries() == before
+
+
+def _exit_during_rename(root: Path, cut: str) -> None:
+    import os
+    import shutil
+    from unittest.mock import patch
+
+    from coscribe.conversation import rename_file
+    from coscribe.conversation.artifact_tools import artifact_mover
+
+    source = root / "workspace" / "plan.md"
+    move = shutil.move
+
+    def publish(src, dst):
+        move(src, dst)
+        if cut == "companion" and Path(dst).name == "archive.doc":
+            os._exit(73)
+
+    def stop(*args, **kwargs):
+        os._exit(73)
+
+    bind = artifact_mover(root / "state")
+    with patch.object(shutil, "move", publish), patch.object(ArtifactRegistry, "_save", stop):
+        rename_file(source, "archive", bind)
+
+
+@pytest.mark.parametrize("cut", ["companion", "registry", "external"])
+def test_reopen_interrupted_doc_rename(
+    tmp_path: Path, cut: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    import multiprocessing
+
+    from coscribe.tools.office.doc import read_doc_asset
+
+    _, source, identity = _registered(tmp_path)
+    target = source.with_name("archive.md")
+    source.write_bytes(b"---\ncoscribe: doc\n---\n\n![Plot](plan.doc/assets/plot.png)")
+    picture = source.with_suffix(".doc") / "assets" / "plot.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(b"original")
+    before = {p: p.read_bytes() for p in source.parent.rglob("*") if p.is_file()}
+    writer = multiprocessing.get_context("spawn").Process(
+        target=_exit_during_rename, args=(tmp_path, cut)
+    )
+    writer.start()
+    writer.join(60)
+    if writer.is_alive():
+        writer.kill()
+        writer.join()
+    assert writer.exitcode == 73
+    if cut == "external":
+        target.write_bytes(b"peer edit")
+        ArtifactRegistry(tmp_path / "state")
+        assert "recovery needs review" in caplog.text
+        assert (tmp_path / "state/doc-rename.json").exists()
+        assert target.read_bytes() == b"peer edit"
+        return
+    registry = ArtifactRegistry(tmp_path / "state")
+    assert registry.get(identity)["location"] == str(source)
+    assert not target.exists() and not target.with_suffix(".doc").exists()
+    assert {p: p.read_bytes() for p in source.parent.rglob("*") if p.is_file()} == before
+    assert read_doc_asset(source, "plan.doc/assets/plot.png") == (b"original", "image/png")
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_doc_receipt_is_retired_after_confirmation_or_complete_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locked: bool
+) -> None:
+    from coscribe.conversation import rename_file
+    from coscribe.tools.office.doc import read_doc_asset
+
+    registry, source, identity = _registered(tmp_path)
+    target = source.with_name("archive.md")
+    source.write_bytes(b"---\ncoscribe: doc\n---\n\n![Plot](plan.doc/assets/plot.png)")
+    picture = source.with_suffix(".doc") / "assets" / "plot.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(b"original")
+    marker = tmp_path / "state/doc-rename.json"
+    save = registry._save
+
+    def confirm(entries):
+        assert marker.is_file()
+        if locked:
+            raise PermissionError("registration locked")
+        save(entries)
+
+    monkeypatch.setattr(registry, "_save", confirm)
+    if locked:
+        with pytest.raises(OSError, match="registration locked"):
+            rename_file(source, "archive", registry.mover(identity))
+        kept, gone = source, target
+    else:
+        rename_file(source, "archive", registry.mover(identity))
+        kept, gone = target, source
+    assert not marker.exists()
+    assert not gone.exists() and not gone.with_suffix(".doc").exists()
+    assert ArtifactRegistry(tmp_path / "state").get(identity)["location"] == str(kept)
+    link = f"{kept.stem}.doc/assets/plot.png"
+    assert link.encode() in kept.read_bytes()
+    assert read_doc_asset(kept, link) == (b"original", "image/png")

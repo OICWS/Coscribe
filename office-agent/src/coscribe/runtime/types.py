@@ -73,6 +73,10 @@ class ToolMetadata:
         default=None, repr=False, compare=False
     )
 
+    keep_conflict: Callable[[Path, bytes, dict[str, Any]], None] | None = field(
+        default=None, repr=False, compare=False
+    )
+
     @property
     def requires_approval(self) -> bool:
         return self.risk_category in _CATEGORIES_REQUIRING_APPROVAL

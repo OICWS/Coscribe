@@ -244,17 +244,47 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    [Attachment references](log/2026-12-15-attachment-query.md) resolve against current
    grants. Replay withholds turns with inaccessible inputs, including their tool results.
    Run review requires its current owner and folders. Execution still owns the original snapshot.
-3. **Move decisions next.** Extend the [agent runner boundary](../office-agent/src/coscribe/workflows/agent_step.py).
+3. **Move decisions next (scheduled agent, Agent and Code complete).** Extend the [agent runner boundary](../office-agent/src/coscribe/workflows/agent_step.py).
    Pass a versioned plan, step input, limits and attempt reference. Return proposals, pause
    requests, usage and typed outputs. Only the host accepts an answer or an effect. Keep
    model integrations, planning, Office logic and graph execution in Python. Move direct
    graph, message and checkpoint dependencies behind adapters one consumer at a time.
-4. **Prove one independent path.** In a clean environment with LangGraph absent, admit a
+   [Scheduled agent steps](log/2026-12-15-scheduled-agent-contract.md) now use a v1 request.
+   The host checks the attempt, call and output fields. The adapter resumes existing graph
+   checkpoints under the original key and converts host decisions to graph commands.
+   [Agent and Code](log/2026-12-15-delegate-attempts.md) identify a live attempt by its
+   task ID. A shared host checks proposals and final reports, owns the task record and
+   attributes stops. Only the graph adapter reads child checkpoints or resumes interruptions.
+4. **Prove one independent path (fixed manual PDF checks complete).** In a clean environment with LangGraph absent, admit a
    fixed read, check and report job through the same owner. Reopen an existing PDF, check
    the requested pages and return a report. Match complete and interrupted results with
    the graph path on separate copies. Run old paused jobs with a compatible executor.
+   [The PDF proof](log/2026-12-15-independent-pdf.md) admits only new manual runs of the
+   exact saved page checks. The scheduled store, step functions, outcome handling and
+   report are shared. Scheduled dispatch and existing paused jobs keep their graph executor.
 5. **Choose a host last.** Compare an in-process Python owner, a separate Python owner and
    a Rust owner with identical Python workers. Only after the [Windows gates](office-runtime-validation.md)
    consider moving admission, scheduling, leases, process control and recovery to Rust.
    Route new jobs once by persisted owner. Stop new admissions to roll back. Drain or
    reconcile existing work with its recorded owner and retain compatible readers.
+
+### Delivery audit on 2026-12-15
+
+[Main at 804df844](https://github.com/OICWS/Coscribe/tree/804df844) has **25 application files importing LangGraph directly**. Counting each tracked Python file under `office-agent/src/coscribe` once by its import statements gives conversation 10, workflows 9, runtime_lg 4, CLI 1 and web 1. The initial audit counted 26. This measures direct imports, not the number of jobs that can run independently.
+
+| Stage | Shipped scope and evidence |
+| --- | --- |
+| 2 · Complete for the three queries | #1423 [scheduled status and pauses](../office-agent/tests/web/test_scheduled_run_query.py), #1429 [transcripts and tool results](../office-agent/tests/test_transcript_query.py), #1439 [attachment references, deletion and permissions](../office-agent/tests/test_attachment_query.py). Checkpoint reads remain behind the adapters. |
+| 3 · Complete for the assigned callers | #1460 [scheduled agent step](../office-agent/tests/test_workflow_agent_step.py) and #1467 [sub-agents and Code](../office-agent/tests/test_subagent_tasks.py) separate host decisions from graph execution. Existing checkpoints retain their executor. |
+| 4 · Complete for one path | #1469 [selected pages, interrupted check and missing page](../office-agent/tests/test_pdf_job.py) passed in the [clean job without LangGraph](https://github.com/OICWS/Coscribe/actions/runs/49553409851/job/152585238053). Only new manual runs of the fixed PDF checks qualify. |
+
+### Interactive turns on 2026-12-16
+
+Stage 3 now includes [interactive chat](../office-agent/src/coscribe/runtime_lg/interactive.py).
+The bound plan keeps the model-call limit and compaction threshold. Each input or answer
+has a run ID. Pauses retain their own interrupt IDs across reconnects. The conversation
+still decides approvals, keeps pending arguments and displays the final segment.
+The same import count is **22** (conversation 6, workflows 9, runtime_lg 5, CLI 1, web 1).
+Chat still uses the existing graph and checkpoint format.
+
+**Stage 5 is open.** The next task is the Windows comparison harness (`architecture`, one day). Run identical concurrent work and worker-loss cases with in-process and separate Python owners. Record queue tail latency, peak private bytes and verified recovery. Collins must confirm the user-visible target and permitted regressions before a Rust trial. Packaged Windows validation and rollback evidence still precede any host choice.

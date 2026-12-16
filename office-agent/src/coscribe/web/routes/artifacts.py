@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -139,7 +138,7 @@ def _file_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
         if found is None:
             return _missing()
         try:
-            bind = partial(registry.moved, artifact=artifact)
+            bind = registry.mover(artifact)
             await asyncio.to_thread(rename_file, Path(found[0]["location"]), body.name, bind)
         except (ArtifactFileError, OSError) as error:
             return _refused(error)

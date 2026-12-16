@@ -11,19 +11,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import uuid
 import zipfile
 from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ..runtime import tool_metadata
-from ._file_locks import file_lock, replace_with_retry
+from ._file_locks import file_lock, write_atomically
 from ._workspace import WorkspaceScope
+from .document_files import state_path, write_state_json
 
 SYSTEM_FILE = "system.json"
 # An id comes from a URL, so it must never name a path outside the library.
@@ -237,7 +238,11 @@ class DesignSystemStore:
         self.root = Path(state_dir) / "design_systems"
 
     def _path(self, system_id: str) -> Path | None:
-        return self.root / system_id / SYSTEM_FILE if _SAFE_ID.fullmatch(system_id) else None
+        if not _SAFE_ID.fullmatch(system_id):
+            return None
+        path = self.root / system_id / SYSTEM_FILE
+        state_path(self.root.parent, path)
+        return path
 
     def _read(self, path: Path) -> dict[str, Any] | None:
         try:
@@ -247,10 +252,7 @@ class DesignSystemStore:
         return data if isinstance(data, dict) else None
 
     def _write(self, path: Path, data: dict[str, Any]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        replace_with_retry(tmp, path)
+        write_state_json(path, data, root=self.root.parent, indent=2)
 
     def list_systems(self) -> list[dict[str, Any]]:
         """Id, name, first colors and last change of each system, newest change first."""
@@ -343,10 +345,17 @@ class DesignSystemStore:
         current = self._read(path) if path is not None else None
         if path is None or current is None:
             return None
+        # Library assets are flat. Check the entire source before creating the copy.
+        folder = state_path(self.root.parent, path.parent / ASSETS_FOLDER)
+        assets = [state_path(folder, item) for item in folder.iterdir()] if folder.is_dir() else []
         made = self.create(name)
         target = self.root / made["id"]
-        if (path.parent / ASSETS_FOLDER).is_dir():
-            shutil.copytree(path.parent / ASSETS_FOLDER, target / ASSETS_FOLDER)
+        if assets:
+            copies = state_path(self.root.parent, target / ASSETS_FOLDER)
+            copies.mkdir()
+            for source in assets:
+                destination = state_path(copies, copies / source.name)
+                write_atomically(destination, partial(shutil.copy2, source))
         system = {
             **current,
             "name": _text(name, "the name", _MAX_NAME),
@@ -386,9 +395,12 @@ class DesignSystemStore:
                 "width": width,
                 "height": height,
             }
-            folder = path.parent / ASSETS_FOLDER
+            folder = state_path(self.root.parent, path.parent / ASSETS_FOLDER)
+            picture = folder / f"{asset_id}.{kind}"
+            if not picture.resolve().is_relative_to(folder):
+                raise DesignSystemError("Invalid asset location")
             folder.mkdir(exist_ok=True)
-            (folder / f"{asset_id}.{kind}").write_bytes(data)
+            write_atomically(picture, lambda tmp: tmp.write_bytes(data))
             self._write(path, {**current, "assets": [*assets, asset], "updated_at": _now()})
         return asset
 

@@ -1,8 +1,11 @@
 """Block saves must agree with the Doc and the history the editor can restore."""
 
 import json
+import multiprocessing
 import os
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -182,3 +185,134 @@ def test_external_doc_text_is_refused_before_staging_lg(
         latest = client.get(url, params={"path": path.name}).json()
         assert client.put(url, json=_draft(latest["version"], "Updated.")).status_code == 200
         assert b"Updated." in path.read_bytes() and b"Outside addition." in path.read_bytes()
+
+
+def _interrupt_picture_save(path: Path, pixels: bytes, after: bool) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools import add_doc_asset, read_doc_file, save_doc_edits
+
+    current = read_doc_file(path)
+    src = add_doc_asset(path, "plot.png", pixels)["src"]
+    assert src != "plan.doc/assets/plot.png"
+    edits = _draft(current["version"], "Second.")["edits"]
+    edits.append(
+        {
+            "op": "replace",
+            "index": 1,
+            "expected": current["blocks"][1]["text"],
+            "text": f"![Plot]({src})",
+        }
+    )
+    replace = os.replace
+
+    def publish(source: Path, target: Path) -> None:
+        if Path(target) == path and not after:
+            os._exit(73)
+        replace(source, target)
+        if Path(target) == path:
+            os._exit(73)
+
+    with patch.object(os, "replace", publish):
+        save_doc_edits(path, current["version"], edits)
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before-body", "after-body"])
+def test_interrupted_doc_opens_with_matching_body_and_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: bool
+) -> None:
+    path = _workspace(tmp_path)
+    old = (path.with_suffix(".doc") / "assets" / "plot.png").read_bytes()
+    replacement = BytesIO()
+    Image.new("RGB", (4, 3), "gold").save(replacement, "PNG")
+    new = replacement.getvalue()
+    writer = multiprocessing.get_context("spawn").Process(
+        target=_interrupt_picture_save, args=(path, new, after)
+    )
+    writer.start()
+    writer.join(90)
+    if writer.is_alive():
+        writer.kill()
+        writer.join()
+    assert writer.exitcode == 73
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        url = _URL.format("t_one")
+        opened = client.get(url, params={"path": path.name})
+        assert opened.status_code == 200
+        paragraph, picture = opened.json()["blocks"]
+        assert paragraph["text"] == ("Second." if after else "First.")
+        src = picture["text"].removeprefix("![Plot](").removesuffix(")")
+        image = client.get(url.replace("blocks", "asset"), params={"path": path.name, "src": src})
+        assert image.status_code == 200
+        assert image.content == (new if after else old)
+        with Image.open(BytesIO(image.content)) as decoded:
+            decoded.load()
+
+
+@pytest.mark.parametrize("failure", ["full", "rollback"])
+def test_failed_group_reopens_previous_doc_and_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    import errno
+
+    from coscribe.tools import add_doc_asset
+
+    path = _workspace(tmp_path)
+    folder = path.with_suffix(".doc")
+    index = folder / "versions/index.json"
+    original = (folder / "assets/plot.png").read_bytes()
+    gold = BytesIO()
+    Image.new("RGB", (4, 3), "gold").save(gold, "PNG")
+    src = add_doc_asset(path, "plot.png", gold.getvalue())["src"]
+    url = _URL.format("t_one")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        previous = client.get(url, params={"path": path.name}).json()
+        draft = _draft(previous["version"], "Second.")
+        draft["edits"].append(
+            {
+                "op": "replace",
+                "index": 1,
+                "expected": previous["blocks"][1]["text"],
+                "text": f"![Plot]({src})",
+            }
+        )
+        old_index = index.read_bytes()
+        write, replace = Path.write_bytes, os.replace
+        faults = []
+
+        def stage(file: Path, data: bytes) -> int:
+            if failure == "full" and file.parent == path.parent and b"Second." in data:
+                faults.append("full")
+                raise OSError(errno.ENOSPC, "disk full")
+            return write(file, data)
+
+        def publish(source: Path, destination: Path) -> None:
+            if failure == "rollback":
+                if Path(destination) == path:
+                    faults.append("body")
+                    raise PermissionError("body locked")
+                if Path(destination) == index and Path(source).read_bytes() == old_index:
+                    faults.append("rollback")
+                    raise PermissionError("index locked")
+            replace(source, destination)
+
+        with monkeypatch.context() as fault:
+            fault.setattr(Path, "write_bytes", stage)
+            fault.setattr(os, "replace", publish)
+            failed = client.put(url, json=draft)
+        # replace_with_retry repeats each locked replace on Windows. Check that
+        # both stages failed in order independently of the OS retry count.
+        stages = [stage for stage, _ in groupby(faults)]
+        assert stages == (["full"] if failure == "full" else ["body", "rollback"])
+        assert failed.status_code == 422
+        assert path.read_bytes() == _DOC
+        reopened = client.get(url, params={"path": path.name})
+        assert reopened.json() == previous
+        assert index.read_bytes() == old_index
+        assert (index.parent / f"{previous['version']}.md").read_bytes() == _DOC
+        assert (folder / "assets/plot.png").read_bytes() == original
+        assert "retry" in failed.json()["error"].lower()
+        assert client.put(url, json=draft).status_code == 200
+        assert src in path.read_text(encoding="utf-8")
+        assert (path.parent / src).read_bytes() == gold.getvalue()

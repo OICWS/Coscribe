@@ -8,7 +8,7 @@ import logging
 import re
 from typing import Any
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from ..workflow_spec import OutputField
 
@@ -110,3 +110,14 @@ def _add_usage(usage: dict[str, int] | None, reply: Any) -> None:
     usage["tokens"] = usage.get("tokens", 0) + int(reported.get("total_tokens") or 0)
     cached = (reported.get("input_token_details") or {}).get("cache_read")
     usage["cached_tokens"] = usage.get("cached_tokens", 0) + int(cached or 0)
+
+
+async def extract_report(model: Any, text: str, description: str, fields: list[OutputField]) -> Any:
+    messages = [
+        SystemMessage(
+            "Read the report and return exactly the requested fields. Say stopped "
+            "if the report says the task was not finished, whatever else it gives."
+        ),
+        HumanMessage(f"The report:\n\n{text}\n\nReturn: {description}"),
+    ]
+    return await ask_model(model, messages, fields)

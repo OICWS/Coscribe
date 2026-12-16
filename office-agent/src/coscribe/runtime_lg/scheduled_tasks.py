@@ -43,6 +43,7 @@ from ..workflows import (
     TaskSource,
     WorkflowNotRunnable,
     WorkflowRun,
+    drive_scheduled,
     heals_to_revise,
     output_files,
     parse_workflow,
@@ -549,33 +550,30 @@ async def execute_run(
     run = trigger.find_run(run_id) if trigger is not None else None
     if trigger is None or run is None:
         return None
-    try:
+
+    session: Any = None
+
+    async def execute() -> tuple[str, str | None]:
+        nonlocal session
         with _running(run_id):
             session = await get_session(run.thread_id)
             if trigger.workflow is not None:
                 inputs = run.inputs or {}
                 memory = store.memory.values(trigger_id)
-                status, error = await _run_workflow(
+                return await _run_workflow(
                     store, trigger, run, session, lambda wf: wf.start(inputs, memory)
                 )
             else:
-                status, error = await _run_in_session(
+                return await _run_in_session(
                     trigger, run, store.read_notes(trigger_id), session
                 )
-    except asyncio.CancelledError:
-        store.finish_run(trigger_id, run_id, "stopped")
-        raise
-    except Exception as exc:  # noqa: BLE001 -- recorded on the run, not swallowed
-        logger.exception(
-            "scheduled_tasks: run %s of trigger %s (%r) failed", run_id, trigger_id, trigger.name
-        )
-        status, error = "failed", str(exc)
-    updated = store.finish_run(trigger_id, run_id, status, error)
-    if status == "needs_approval" and trigger.workflow is None:
+
+    updated = await drive_scheduled(store, trigger, run, execute)
+    if updated and updated.status == "needs_approval" and trigger.workflow is None:
         # Only after finish_run: resolving the approval re-records the run
         # (see ApprovalResumer._record_resumed_run_status).
         session.offer_pending_approval_to_live_tab()
-    return updated.find_run(run_id) if updated is not None else None
+    return updated
 
 
 async def poll_due_scheduled_tasks(

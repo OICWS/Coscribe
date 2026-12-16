@@ -9,13 +9,14 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.notification import get_notification_metadata
 
 from ..code_runtime import DelegateFailures
-from ..tools import SubAgentTask
+from .delegate_runner import DelegateUsage
 from .messages import tool_result_value
 
 
 class DelegateProgress:
-    def __init__(self, task: SubAgentTask, redact: Callable[[str], str]) -> None:
-        self.task = task
+    def __init__(self, key: str, redact: Callable[[str], str]) -> None:
+        self.key = key
+        self.usage = DelegateUsage()
         self.redact = redact
         self.failures = DelegateFailures()
         self._seen: set[str] = set()
@@ -32,7 +33,7 @@ class DelegateProgress:
                 elif isinstance(message, AIMessage) and self._record(message):
                     changed = True
         if self.failures.reason:
-            raise RuntimeError(f"Task {self.task.task_id}: {self.redact(self.failures.reason)}")
+            raise RuntimeError(f"Task {self.key}: {self.redact(self.failures.reason)}")
         return changed
 
     def _record(self, message: AIMessage) -> bool:
@@ -45,10 +46,10 @@ class DelegateProgress:
         self._seen.add(key)
         usage = message.usage_metadata
         if usage:
-            self.task.tokens += usage["total_tokens"]
+            self.usage.tokens += usage["total_tokens"]
         for call in message.tool_calls:
-            self.task.tool_uses += 1
-            self.task.last_tool = {"tool_name": call["name"], "arguments": call["args"]}
+            self.usage.tool_uses += 1
+            self.usage.last_tool = {"tool_name": call["name"], "arguments": call["args"]}
             self._pending[str(call.get("id"))] = call["name"], call["args"]
         return True
 

@@ -18,6 +18,7 @@ from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     MessagingStore,
     ScheduledTriggerStore,
+    SpreadsheetToolkit,
     WakeStore,
     WorkspaceScope,
     parse_run_thread_id,
@@ -109,6 +110,7 @@ class ThreadFiles:
         )
         self.workspace_sidecar_path(thread_id).unlink(missing_ok=True)
         self.title_sidecar_path(thread_id).unlink(missing_ok=True)
+        SpreadsheetToolkit.drafts(self._settings.state_dir, thread_id).db.unlink(missing_ok=True)
         self.doc_drafts_path(thread_id).unlink(missing_ok=True)
         Environments(self._settings.state_dir).forget_thread(thread_id)
         WakeStore(self._settings.state_dir).cancel_for_thread(thread_id)
