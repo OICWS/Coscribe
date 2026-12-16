@@ -10,6 +10,8 @@ import { fieldClass, secondaryButtonClass } from "../settings";
 import { normalizeSite, patternBase, reachesPattern } from "../../lib/workspaceSites";
 import type { NetworkDraft, SitesMode } from "./drafts";
 import { EnvironmentRow } from "./EnvironmentPages";
+import { Checkbox } from "../Checkbox";
+import { ToggleRow } from "../ToggleSwitch";
 
 const smallButton = `${secondaryButtonClass} !h-8 !px-2.5 text-[13px]`;
 const cell = "border-b border-[var(--border)] py-2 align-middle";
@@ -280,10 +282,7 @@ export function SitesSection({ network, secrets, chosen }: { network: NetworkDra
         </>
       )}
       {network.mode === "any" && (
-        <label className="flex items-center gap-2.5 text-[13px]">
-          <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={network.scriptsOnline} onChange={(e) => network.setScriptsOnline(e.target.checked)} />
-          Scripts may reach the internet too
-        </label>
+        <ToggleRow className="items-center text-[13px]" label="Scripts may reach the internet too" on={network.scriptsOnline} onChange={network.setScriptsOnline} />
       )}
       <UnreachableSecrets network={network} secrets={secrets} chosen={chosen} />
     </Section>
@@ -306,7 +305,7 @@ export function SecretsSection({ secrets, chosen, onChange }: { secrets: SecretI
         <div className="flex flex-col gap-1.5">
           {secrets.map((secret) => (
             <label key={secret.name} className="flex cursor-pointer items-center gap-2.5 py-0.5 text-[13px]">
-              <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--primary)]" checked={chosen.has(secret.name)} onChange={(e) => toggle(secret.name, e.target.checked)} />
+              <Checkbox checked={chosen.has(secret.name)} onChange={(on) => toggle(secret.name, on)} />
               <span className="min-w-0 flex-1 truncate font-mono text-xs">{secret.name}</span>
               <span className="min-w-0 truncate text-[var(--muted)]">{secret.hosts.join(", ")}</span>
             </label>

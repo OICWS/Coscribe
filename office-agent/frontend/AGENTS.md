@@ -54,8 +54,11 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 
 ## Controls
 Use the shared control; a screen that draws its own looks like another product.
-- On/off: `ToggleSwitch` (`components/ToggleSwitch.tsx`), in Settings inside a `SettingRow`
-  (`components/settings/SettingRow.tsx`). Not a raw `<input type="checkbox">`.
+- On/off: `ToggleSwitch` (`components/ToggleSwitch.tsx`), not a raw `<input type="checkbox">`.
+  In Settings it sits in a `SettingRow` (`components/settings/SettingRow.tsx`); elsewhere, with
+  its words beside it, in a `ToggleRow` (same file as the switch). Where a table column or a
+  property grid's row already names it, the switch stands alone with `label` set.
+- Picking items from a list: `Checkbox` (`components/Checkbox.tsx`).
 - Buttons: `primaryButton` and `secondaryButton` (`lib/formStyles.ts`) in panels and forms;
   `primaryButtonClass` and `secondaryButtonClass` (`SettingRow.tsx`) in Settings and its dialogs.
 - Text fields: `inputClass` or `controlClass` (`lib/formStyles.ts`); `fieldClass` in Settings.

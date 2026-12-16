@@ -8,6 +8,7 @@ import { ValuesHint } from "./editorParts";
 import { AddRowButton, AutoTextarea, FieldLabel, RemoveButton } from "./fields";
 import { InputValueControl } from "./InputValueControl";
 import { SelectMenu } from "../SelectMenu";
+import { ToggleSwitch } from "../ToggleSwitch";
 
 // The full editor for the steps that pause a run (decision 0033).
 
@@ -105,15 +106,13 @@ function FieldRow({
           onChange={(value) => onChange({ ...field, default: value })}
         />
       )}
-      <label className="flex justify-center">
-        <input
-          type="checkbox"
-          aria-label={`${field.name || `Value ${index + 1}`} may be left blank`}
-          className="h-4 w-4 accent-[var(--accent)]"
-          checked={field.required === false}
-          onChange={(e) => onChange({ ...field, required: !e.target.checked })}
+      <div className="flex justify-center">
+        <ToggleSwitch
+          label={`${field.name || `Value ${index + 1}`} may be left blank`}
+          on={field.required === false}
+          onClick={() => onChange({ ...field, required: field.required === false })}
         />
-      </label>
+      </div>
       <RemoveButton label={`Remove value ${field.name || index + 1}`} onClick={onRemove} />
       {field.type === "choice" && (
         <div className="col-span-full pl-1">

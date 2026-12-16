@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowUpIcon } from "../icons";
+import { ToggleRow } from "../ToggleSwitch";
 
 const QUICK = ["Make it shorter", "Make it simpler", "Fix spelling and grammar"];
 
@@ -73,10 +74,7 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
       />
       <div className="mt-2 flex items-center gap-2">
         {canSend && (
-          <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-            <input type="checkbox" checked={send} onChange={(e) => setSend(e.target.checked)} />
-            Send to coscribe
-          </label>
+          <ToggleRow className="items-center text-xs text-[var(--muted)]" label="Send to coscribe" on={send} onChange={setSend} />
         )}
         <div className="flex-1" />
         <button type="button" className="rounded-md px-2 py-1 text-xs hover:bg-[var(--card-bg)]" onClick={onClose}>

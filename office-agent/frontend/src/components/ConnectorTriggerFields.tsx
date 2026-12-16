@@ -9,6 +9,7 @@ import type { Workflow } from "../types/workflow";
 import { InputsFromItem, PerHour } from "./ItemInputs";
 import { SelectMenu } from "./SelectMenu";
 import { ArgControl } from "./workflow";
+import { ToggleRow } from "./ToggleSwitch";
 
 // A task that starts when something new shows up in a connector (decision 0039): which tool to
 // ask, with what, and which of the workflow's inputs each new item fills in.
@@ -58,18 +59,13 @@ function ConnectorPicker({
 
 function UnmarkedNotice({ form, onChange }: { form: ScheduleForm; onChange: (form: ScheduleForm) => void }) {
   return (
-    <label className="flex items-start gap-2 rounded-md border border-[var(--border)] p-2.5 text-[13px]">
-      <input
-        type="checkbox"
-        className="mt-0.5"
-        checked={form.trustUnmarked}
-        onChange={(e) => onChange({ ...form, trustUnmarked: e.target.checked })}
-      />
-      <span>
-        Its connector doesn't say this tool only reads, so it could change something each time it's asked.{" "}
-        <span className="font-medium">It only reads: ask it every few minutes.</span>
-      </span>
-    </label>
+    <ToggleRow
+      className="items-start rounded-md border border-[var(--border)] p-2.5 text-[13px]"
+      label="It only reads: ask it every few minutes."
+      hint="Its connector doesn't say this tool only reads, so it could change something each time it's asked."
+      on={form.trustUnmarked}
+      onChange={(trustUnmarked) => onChange({ ...form, trustUnmarked })}
+    />
   );
 }
 

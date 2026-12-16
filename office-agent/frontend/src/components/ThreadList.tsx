@@ -42,6 +42,7 @@ import { BatchBar, MoveToGroupItem } from "./BatchBar";
 import { ExportItems, FailedTurnDialog } from "./FailedTurnDialog";
 import { itemClass, menuClass } from "./menuStyle";
 import { ThreadStatusIcon } from "./ThreadStatusIcon";
+import { Checkbox } from "./Checkbox";
 
 const COLLAPSED_KEY = "coscribe.collapsedGroups";
 // A type of our own, not text/plain, so the composer and other drop
@@ -274,10 +275,8 @@ function ThreadRow({
       }}
     >
       {selecting && (
-        <input
-          type="checkbox"
-          aria-label={`Select ${title}`}
-          className="h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
+        <Checkbox
+          label={`Select ${title}`}
           checked={selected}
           onChange={onToggleSelect}
           onClick={(e) => e.stopPropagation()}

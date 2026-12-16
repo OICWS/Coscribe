@@ -13,6 +13,7 @@ import { CloseIcon, ExpandIcon } from "../icons";
 import { AutoTextarea, FieldLabel } from "./fields";
 import { InputValueControl } from "./InputValueControl";
 import { SelectMenu } from "../SelectMenu";
+import { ToggleRow } from "../ToggleSwitch";
 
 function ListField({ id, value, onChange }: { id: string; value: string[]; onChange: (next: string[]) => void }) {
   return (
@@ -60,13 +61,7 @@ function FieldControl({ field, onChange }: { field: QuickField; onChange: (value
   if (field.kind === "lock") {
     const on = field.value === true;
     return (
-      <label className="flex cursor-pointer items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-0.5" checked={on} disabled={on} onChange={() => onChange(true)} />
-        <span>
-          {field.label}
-          {field.hint && <span className="block text-xs text-[var(--muted)]">{field.hint}</span>}
-        </span>
-      </label>
+      <ToggleRow label={field.label} hint={field.hint} on={on} disabled={on} onChange={() => onChange(true)} />
     );
   }
   return (
@@ -319,15 +314,11 @@ export function InputQuickPanel({
           onChange={(value) => setDraft({ ...draft, default: value === "" ? null : value })}
         />
       </div>
-      <label className="flex cursor-pointer items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-0.5"
-          checked={draft.required === false}
-          onChange={(e) => setDraft({ ...draft, required: !e.target.checked })}
-        />
-        <span>May be left blank</span>
-      </label>
+      <ToggleRow
+        label="May be left blank"
+        on={draft.required === false}
+        onChange={(blank) => setDraft({ ...draft, required: !blank })}
+      />
     </QuickSheet>
   );
 }
