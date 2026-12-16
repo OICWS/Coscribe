@@ -16,7 +16,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from coscribe import tools
-from coscribe.web.routes import design as design_routes
+from coscribe.conversation import board_undo
 
 from .helpers import FakeToolCallingChatModel, _client_lg
 
@@ -73,7 +73,7 @@ def test_a_stop_between_the_edit_and_its_undo_leaves_neither_alone(
             if stop == "before the edit":
                 patch.setattr(tools.document_files, "publish_text", stopped)
             else:
-                patch.setattr(design_routes, "remember_board_edit", stopped)
+                patch.setattr(board_undo, "remember_board_edit", stopped)
             client.put(ELEMENT, json=_edit(page, "blue"))
 
         if stop == "before the edit":
@@ -101,7 +101,7 @@ def test_a_change_after_the_stopped_edit_is_not_taken_back(
             raise Stopped("after the edit")
 
         with monkeypatch.context() as patch, pytest.raises(Stopped):
-            patch.setattr(design_routes, "remember_board_edit", stopped)
+            patch.setattr(board_undo, "remember_board_edit", stopped)
             client.put(ELEMENT, json=_edit(page, "red"))
         page.write_text("<p>written by someone else</p>", encoding="utf-8")
 

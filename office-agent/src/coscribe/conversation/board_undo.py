@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 
 from .. import tools
-from .board_edits import BoardEditError, note_board_undo
+from .board_edits import BoardEditError, note_board_undo, remember_board_edit
 from .design_canvas import canvas_of_page
 
 _FOLDER = "design_undo"
@@ -123,6 +123,15 @@ def intend_undo(written: Path, before: str, after: str, said: str, state_dir: Pa
     undo, redo, now = _read(record, written.parent)
     step = {"file": written.name, "source": before, "said": said, "after": _digest(after)}
     _write(state_dir, record, undo, redo, now, step)
+
+
+def commit_board_edit(written: Path, before: str, after: str, said: str, state_dir: Path) -> None:
+    """Write an edit `plan_board_edit` planned, with its undo step and the note for coscribe. The
+    step goes first, so a stop between the edit and its undo leaves neither alone."""
+    intend_undo(written, before, after, said, state_dir)
+    tools.document_files.publish_text(written, after)
+    remember_board_edit(written, said, state_dir)
+    keep_for_undo(written, before, said, state_dir)
 
 
 def keep_for_undo(written: Path, before: str, said: str, state_dir: Path) -> None:

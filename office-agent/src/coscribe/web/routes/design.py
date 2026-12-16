@@ -25,17 +25,15 @@ from ...conversation import (
     PageWrittenSince,
     board_edit_file,
     canvas_folder,
+    commit_board_edit,
     export_board,
-    intend_undo,
     is_canvas,
     is_dashboard,
-    keep_for_undo,
     place_on_canvas,
     plan_board_edit,
     read_canvas,
     read_dashboard_data,
     redo_board_edit,
-    remember_board_edit,
     served_page,
     steps_left,
     undo_board_edit,
@@ -215,11 +213,7 @@ async def _put_element(state: AppState, thread_id: str, body: ElementEdit) -> JS
                 text_before=body.text_before,
                 revision=body.revision,
             )
-            # The step goes first, so a stop between the edit and its undo leaves neither alone.
-            intend_undo(written, before, after, said, state.settings.state_dir)
-            tools.document_files.publish_text(written, after)
-            remember_board_edit(written, said, state.settings.state_dir)
-            keep_for_undo(written, before, said, state.settings.state_dir)
+            commit_board_edit(written, before, after, said, state.settings.state_dir)
 
     try:
         await asyncio.to_thread(commit)

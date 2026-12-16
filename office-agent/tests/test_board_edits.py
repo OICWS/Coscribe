@@ -8,13 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from coscribe.conversation import (
-    BoardEditError,
+from coscribe.conversation import BoardEditError, user_edits
+from coscribe.conversation.board_edits import (
+    board_edits_since_told,
     edit_board_element,
     remember_board_edit,
-    user_edits,
 )
-from coscribe.conversation.board_edits import board_edits_since_told
 from coscribe.conversation.user_edits import design_edits_note
 from coscribe.tools import WorkspaceScope
 
