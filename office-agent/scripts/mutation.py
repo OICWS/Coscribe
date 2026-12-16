@@ -157,6 +157,27 @@ def _toml_list(items: list[str]) -> str:
     return "[" + ", ".join(json.dumps(item) for item in items) + "]"
 
 
+_TABLE_HEADER = re.compile(r"^\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$")
+
+
+def _without_mutmut_tables(config: str) -> str:
+    """Drop every `[tool.mutmut]` table (and its subtables) from a pyproject.toml.
+
+    The runner's own tests run inside a scratch copy whose pyproject.toml already holds the
+    section this script wrote, and TOML refuses a table declared twice.
+    """
+    kept: list[str] = []
+    skipping = False
+    for line in config.splitlines(keepends=True):
+        header = _TABLE_HEADER.match(line)
+        if header:
+            name = header.group(1).replace(" ", "")
+            skipping = name == "tool.mutmut" or name.startswith("tool.mutmut.")
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
+
+
 def _prepare(work: Path, key: str) -> None:
     _prepare_module(work, *MODULES[key])
 
@@ -195,7 +216,7 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
         "src",
         *(folder for folder in extras if (work / folder).is_dir()),
     ]
-    config = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    config = _without_mutmut_tables((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     # `also_copy = ["src"]` puts the whole package next to the mutated file; without it the
     # package would hold only that file and every other import would fail.
     config += (
@@ -369,6 +390,14 @@ def _changed_modules(base: str) -> list[tuple[str, list[str], list[str]]]:
             "tools/office/pptx/engine/panel_revision.py",
             ["x_deck_version__mutmut_"],
             ["tests/test_local_deck_publish.py"],
+        ))
+        # web/app.py's own tests include this script's tests, which then run inside the
+        # scratch copy this script made.
+        app = f"office-agent/{PACKAGE}/web/app.py"
+        picked.append((
+            "web/app.py",
+            ["x__configured_models__mutmut_"],
+            _own_tests(graph, ci_scope, app),
         ))
     return picked
 

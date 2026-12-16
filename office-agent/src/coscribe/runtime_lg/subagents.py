@@ -565,6 +565,7 @@ def build_review_work_tool(
             reviewer_tools,
             REVIEWER_INSTRUCTIONS,
             max_turns=_REVIEWER_MAX_MODEL_CALLS,
+            effect_state=state_dir,
             redact=redactor(state_dir),
         )
         prompt_text = (

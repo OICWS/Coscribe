@@ -108,10 +108,11 @@ The following boundaries remain on [main at fe8427c3](https://github.com/OICWS/C
   ([test](../office-agent/tests/web/test_design_undo_interrupted.py)). The note that tells
   coscribe of the edit is still written after the page, so a stop there loses only that note.
 - **Grouped removal.** [Artifact trash](../office-agent/src/coscribe/conversation/artifact_files.py)
-  copies the group and can restore it on a caught failure. The OS recycles each item
-  separately. A stopped process cannot run that handler. [#1479](https://github.com/OICWS/Coscribe/pull/1479) covers a registered Doc
-  rename in one folder and [#1481](https://github.com/OICWS/Coscribe/pull/1481) covers a locked cross-volume overwrite. Neither recovers
-  a partially recycled group.
+  copies the group, naming its members, and restores it on a caught failure. The OS recycles
+  each item separately. When a stopped process left a group partly recycled, the next start
+  (`ArtifactRegistry`) puts back each member that is gone and keeps a newer file of the same name
+  ([tests](../office-agent/tests/test_trash_recovery.py)). Only registered artifacts' folders are
+  checked, and a copy that lost a member is kept for a person.
 - **Other writers.** [#1480](https://github.com/OICWS/Coscribe/pull/1480) repairs interrupted Doc history and [#1487](https://github.com/OICWS/Coscribe/pull/1487) coordinates cooperating
   processes even through aliases. External Office saves and arbitrary scripts can bypass
   reservations. Dashboard data outside the owned folder follows its source writer.

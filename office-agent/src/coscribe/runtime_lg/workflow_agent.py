@@ -225,6 +225,7 @@ class WorkflowAgentRunner:
             max_tokens=None if request.max_tokens is None else (request.max_tokens, _GO_ON),
             defer_tools=self.defer_tools,
             core_tool_names=core_names,
+            effect_state=self.state_dir,
             redact=redactor(self.state_dir),
         )
 

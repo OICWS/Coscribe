@@ -287,4 +287,25 @@ still decides approvals, keeps pending arguments and displays the final segment.
 The same import count is **22** (conversation 6, workflows 9, runtime_lg 5, CLI 1, web 1).
 Chat still uses the existing graph and checkpoint format.
 
+After the workflow and checkpoint moves, **six** application files import LangGraph, all in
+`runtime_lg`. The [adapter](../office-agent/src/coscribe/runtime_lg/checkpoints.py) supplies
+graph operations when the host loads it and opens the existing SQLite path for both entry points.
+The workflow package retains routing and checkpoint interpretation. Hosts running graph workflows
+load the adapter first. The fixed PDF job requires neither a graph driver nor a checkpoint.
+[The import test](../office-agent/tests/test_graph_boundary.py) guards the boundary.
+
 **Stage 5 is open.** The next task is the Windows comparison harness (`architecture`, one day). Run identical concurrent work and worker-loss cases with in-process and separate Python owners. Record queue tail latency, peak private bytes and verified recovery. Collins must confirm the user-visible target and permitted regressions before a Rust trial. Packaged Windows validation and rollback evidence still precede any host choice.
+
+### Approved tool effects
+
+The host supplies its private state directory to chat, workflow and delegated agents.
+After approval, [dispatch](../office-agent/src/coscribe/runtime_lg/effects.py) consults
+[the SQLite record](../office-agent/src/coscribe/runtime/effects.py) in `effects.sqlite`
+for non-READ tools. The primary key hashes the conversation or job thread, tool call ID,
+tool name and canonical JSON arguments. The database stores no raw arguments.
+A separate thread column lets chat deletion remove its pending intents and completed replies.
+Commit the intent before dispatch and the redacted tool reply after dispatch. No lock
+spans the call. A replay returns the reply, or reports an uncertain outcome when only an
+intent exists. This prevents a second dispatch but cannot prove a remote action succeeded.
+The approved PDF and Doc panel commit paths run outside ToolNode. They keep their existing
+document operation IDs and receipts under 0076 and 0077 without a second reservation.
