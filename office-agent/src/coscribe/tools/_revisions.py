@@ -136,18 +136,34 @@ def _save_report(path: Path, write: Callable[[], Any]) -> Any:
     class SavedElsewhere(Exception):
         pass
 
+    previous = path.read_bytes()
+    failure: Exception | None = None
     result: Any = None
 
     def publish() -> None:
-        nonlocal result
-        result = write()
+        nonlocal result, failure
+        try:
+            result = write()
+        except Exception as exc:
+            # Excel can publish before updating caches. Commit the staged undo
+            # unless the report is demonstrably intact, then surface the same error.
+            try:
+                unchanged = path.read_bytes() == previous
+            except OSError:
+                unchanged = False
+            if unchanged:
+                raise
+            failure = exc
+            return
         if isinstance(result, dict) and result.get("saved_as_copy"):
             raise SavedElsewhere
 
     try:
-        save_with_undo(path, path.read_bytes(), publish)
+        save_with_undo(path, previous, publish)
     except SavedElsewhere:
         pass
+    if failure is not None:
+        raise failure
     return result
 
 

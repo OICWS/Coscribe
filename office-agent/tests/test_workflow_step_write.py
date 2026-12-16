@@ -190,3 +190,34 @@ def test_partial_office_zip_preserves_report_and_previous_copy(
     assert not list(store.root.glob(f".{undo.name}.*.tmp"))
     assert report.read_bytes() == second
     assert undo.read_bytes() == first
+
+
+def test_published_workbook_keeps_undo_when_recalculation_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextvars import copy_context
+
+    from openpyxl import load_workbook
+
+    from coscribe.tools.office.xlsx import build
+    from tests.test_office_revision_checks import _cells, _conversation
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "reports")
+    report = root / "weekly.xlsx"
+    store = ScheduledTriggerStore(tmp_path / "state")
+    store.root.mkdir(parents=True, exist_ok=True)
+    tools["WriteCells"](path=report.name, blocks=_cells("First"), overwrite=True)
+    original = report.read_bytes()
+    run = copy_context()
+    run.run(store.reserve_report_undo, "sales", report, True)
+
+    def fail(target: Path) -> None:
+        assert target == report
+        raise OSError("formula cache failed")
+
+    monkeypatch.setattr(build, "recalculate", fail)
+    with pytest.raises(OSError, match="formula cache failed"):
+        run.run(tools["WriteCells"], path=report.name, blocks=_cells("Second"), overwrite=True)
+    assert load_workbook(report).active["A1"].value == "Second"
+    assert (store.root / "sales.previous.xlsx").read_bytes() == original
