@@ -35,3 +35,52 @@ class FailedTrial(TestCase):
         self.assertEqual(row["peak_private_mib"], 1)
         self.assertIn("TimeoutError: worker stalled", row["error"])
         self.assertNotIn("checks", row)
+
+
+class PairedScores(TestCase):
+    @staticmethod
+    def rows():
+        return [
+            {
+                "trial": trial,
+                "owner": owner,
+                "pages": pages,
+                "reports": 24,
+                "owner_survived": True,
+                "delivery_p95_ms": delay,
+                "delivery_ms": [delay] * 24,
+                "queue_ms": [20 if owner == "python" else 21] * 24,
+                "peak_private_mib": 100 if owner == "python" else 116,
+                "recovery_ms": 100 if owner == "python" else 110,
+            }
+            for pages in (2, 32)
+            for trial in range(1, 19)
+            for owner, delay in (("python", 50), ("rust", 45))
+        ]
+
+    def test_all_confirmed_limits_count_and_pairs_survive_reordering(self):
+        from scripts.owner_trial import score
+
+        rows = self.rows()
+        result = score(rows[::-1])
+        self.assertEqual(result["wins"], 18)
+        self.assertEqual(result["interval_ms"], [5, 5])
+        self.assertTrue(all(result["criteria"].values()))
+        for row in rows:
+            if row["owner"] == "rust":
+                row["peak_private_mib"] = 117
+                row["delivery_p95_ms"] = 51
+                row["delivery_ms"] = [51] * 24
+        failed = score(rows)["criteria"]
+        for metric in ("wins", "interval", "long_ms", "long_percent", "memory"):
+            self.assertFalse(failed[metric])
+
+    def test_a_missing_or_failed_trial_cannot_be_scored(self):
+        from scripts.owner_trial import score
+
+        rows = self.rows()
+        with self.assertRaises(ValueError):
+            score(rows[1:])
+        rows[0]["error"] = "timeout"
+        with self.assertRaises(ValueError):
+            score(rows)

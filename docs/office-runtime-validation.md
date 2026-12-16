@@ -154,10 +154,9 @@ Both must reject the ninth job, withhold cancelled and revoked results and permi
 one delivery in the SQLite test store. These checks exercise the comparison harness,
 not production authorization or packaged recovery. Do not use these two pairs to pick a host.
 
-### Decision criteria pending Collins's confirmation
+### Decision criteria confirmed by Collins on 2026-12-16
 
-Before any Rust run, confirm the following proposed thresholds or replace them in this
-section. The user-visible target is less waiting for a verified result under load.
+The user-visible target is less waiting for a verified result under load.
 For eight simultaneous 32-page reads, require at least **10% and 5 ms** less p95
 dispatch-to-verified-delivery time against isolated Python, a win in at least 14 of 18
 paired blocks and a 95% paired interval excluding zero. Require the same report and
@@ -165,6 +164,23 @@ recovery outcomes in every case. Allow at most 5% slower short-document p95 and
 queue p95, 10% slower verified recovery and 16 MiB more sampled group private memory.
 Reject any incorrect, duplicated or unauthorized result, leaked worker or failed rollback.
 Keep raw failed trials. The packaged checks below remain necessary regardless of speed.
+
+### One paired trial
+
+Pass `--rust-trial ./runtime_owner.exe` to the same driver after compiling
+`scripts/runtime_owner.rs` with Rust 2021 and `-O`. Both separate supervisors spawn
+the identical Python worker with the same framed pipes, two FIFO lanes, capacity
+eight and a lease per batch, lane and job. The shared driver retains SQLite delivery
+checks, sampling, timing and verification. The default command after the trial
+checks rollback to both original Python modes. No application binary changes.
+
+For each size, alternate which owner goes first across 18 blocks. Pool the 432 timed
+deliveries per size per owner for nearest-rank p95. Pool both sizes for queue and
+recovery p95, and take the highest sampled group memory. Count wins on the 32-page
+within-block p95s. Bootstrap the median of the 18 paired differences (Python minus
+Rust), resampling whole blocks 10,000 times with seed 1384 for a percentile 95%
+interval. The Windows artifact holds the raw JSON lines, including a partial trial
+on failure. A timing miss is a decision result. Incorrect work fails the job.
 
 ### Packaged Windows tests
 
