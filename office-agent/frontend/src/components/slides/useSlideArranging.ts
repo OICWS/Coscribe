@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { arrangeSlides, type Arrange } from "../../lib/slideEditing";
-import { slideLayouts, type SlideLayout } from "../../lib/slideLayouts";
+import { defaultInk, slideLayouts, type SlideLayout } from "../../lib/slideLayouts";
 import { accentOf, parseSection, styleOf } from "../../lib/slideSource";
 import type { MenuEntry } from "./SlideMenu";
 
@@ -11,6 +11,7 @@ export function useSlideArranging({
   threadId,
   path,
   version,
+  backgroundAt,
   loadSource,
   onDone,
   onProblem,
@@ -18,6 +19,7 @@ export function useSlideArranging({
   threadId: string;
   path: string;
   version: string | null;
+  backgroundAt: (index: number) => string | null | undefined;
   loadSource: (index: number) => Promise<string>;
   onDone: (index: number) => void;
   onProblem: (message: string | null) => void;
@@ -35,7 +37,7 @@ export function useSlideArranging({
   };
   const openNew = (after: number) => {
     if (!version) return;
-    void loadSource(Math.max(after, 0)).then((source) => setDialog({ after, layouts: slideLayouts(lookOf(source)), version }), fail);
+    void loadSource(Math.max(after, 0)).then((source) => setDialog({ after, layouts: slideLayouts(lookOf(source, backgroundAt(Math.max(after, 0)))), version }), fail);
   };
 
   const menuEntries = (index: number, count: number): MenuEntry[] => [
@@ -60,13 +62,14 @@ export function useSlideArranging({
 }
 
 /** The look a new slide takes from the slide it follows. */
-function lookOf(source: string) {
+export function lookOf(source: string, inherited?: string | null) {
   const doc = parseSection(source);
   const section = doc.documentElement;
-  const text = styleOf(section, "color") ?? "#1F2937";
+  const background = styleOf(section, "background") ?? inherited ?? "#FFFFFF";
+  const text = styleOf(section, "color") ?? defaultInk(background, "#1F2937");
   return {
+    background,
     pageSize: section.getAttribute("data-page-size"),
-    background: styleOf(section, "background") ?? "#FFFFFF",
     text,
     muted: text,
     accent: accentOf(doc),

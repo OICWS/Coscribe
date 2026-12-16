@@ -269,9 +269,9 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
 
     async def get_parts(thread_id: str, index: int, path: str) -> Any:
         found = _deck_file(state, thread_id, path)
-        return (
-            _no_deck(path) if found is None else await _run(slide_parts, found[0], index, found[1])
-        )
+        if found is None:
+            return _no_deck(path)
+        return await _run(lambda: slide_parts(found[0], index, found[1], bind_objects=True))
 
     async def put_source(thread_id: str, index: int, body: SlideSave) -> Any:
         found = _deck_file(state, thread_id, body.path, write=True)
@@ -280,7 +280,12 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         deck, root = found
         return await _run(
             lambda: save_slide(
-                deck, index, source=body.source, version=body.version, resource_root=root
+                deck,
+                index,
+                source=body.source,
+                version=body.version,
+                resource_root=root,
+                removed_ids=body.removed_ids,
             )
         )
 

@@ -1811,6 +1811,14 @@
             "title": "Path",
             "type": "string"
           },
+          "removed_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 400,
+            "title": "Removed Ids",
+            "type": "array"
+          },
           "source": {
             "maxLength": 400000,
             "minLength": 1,

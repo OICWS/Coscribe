@@ -8,6 +8,7 @@ from coscribe_pptx._ooxml_validate import assert_wml_valid
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
+from ..._revisions import write_report_package
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
 from ._edit_text import edit_paragraph_text
@@ -176,16 +177,29 @@ class DocxToolkit(WorkspaceToolkit):
             _new_comment_anchor(paragraph_element, str(index))
 
         assert_wml_valid(document.element, "WriteDocument")
-        document.save(str(file_path))
 
-        if pending_comments:
-            comments_xml = _build_comments_xml(
-                [
-                    (str(index), comment_author, text)
-                    for index, (_, text) in enumerate(pending_comments)
-                ]
-            )
-            _write_comments_part(file_path, comments_xml)
+        def serialize(target: Path) -> None:
+            if target == file_path:
+                document.save(str(target))
+            else:
+                # python-docx skips ZIP close on failure. Give it no disk handle
+                # to retain while Windows cleans up the scheduled report stage.
+                from io import BytesIO
+
+                package = BytesIO()
+                document.save(package)
+                target.write_bytes(package.getbuffer())
+
+            if pending_comments:
+                comments_xml = _build_comments_xml(
+                    [
+                        (str(index), comment_author, text)
+                        for index, (_, text) in enumerate(pending_comments)
+                    ]
+                )
+                _write_comments_part(target, comments_xml)
+
+        write_report_package(file_path, serialize)
 
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)

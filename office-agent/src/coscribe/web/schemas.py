@@ -147,6 +147,7 @@ class SlideCommentState(BaseModel):
 
 
 class SlideSave(BaseModel):
+    removed_ids: list[str] = Field(default_factory=list, max_length=400)
     path: str
     source: str = Field(min_length=1, max_length=400_000)
     # The slide's version as the editor read it: a save over a newer file is refused.

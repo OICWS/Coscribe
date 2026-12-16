@@ -3,6 +3,7 @@ import { parseSection, writeSection, type Box } from "./slideSource";
 import type { DesignSystem } from "./slideText";
 
 export interface SlidePart {
+  object_id?: string;
   kind: "text" | "drawing" | "stack" | "refused";
   box: Box | null;
   /** An SVG data URI of the element alone, `PICTURE_MARGIN` px past its box; null for text. */
@@ -74,12 +75,12 @@ export async function getSlideParts(threadId: string, path: string, index: numbe
   return read;
 }
 
-export const saveSlideSource = async (threadId: string, path: string, index: number, source: string, version: string) =>
+export const saveSlideSource = async (threadId: string, path: string, index: number, source: string, version: string, removed: string[] = []) =>
   json<SavedSlide>(
     await fetch(url(threadId, index, "source"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, source, version }),
+      body: JSON.stringify({ path, source, version, removed_ids: removed }),
     }),
   );
 
