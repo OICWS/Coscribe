@@ -101,7 +101,9 @@ class PairedTrial(Trial):
         self.driver = psutil.Process()
         self.existing = set(self.driver.children(recursive=True))
         script = str(Path(__file__).resolve())
-        command = [str(self.binary.resolve())] if self.binary else [sys.executable, script, "--owner"]
+        command = (
+            [str(self.binary.resolve())] if self.binary else [sys.executable, script, "--owner"]
+        )
         self.supervisor = launch([*command, sys.executable, script, "--worker", str(self.path)])
 
         def receive() -> None:

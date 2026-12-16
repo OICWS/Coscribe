@@ -79,8 +79,33 @@ class PairedScores(TestCase):
         from scripts.owner_trial import score
 
         rows = self.rows()
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as failure:
             score(rows[1:])
+        self.assertEqual("incomplete pairs", str(failure.exception))
         rows[0]["error"] = "timeout"
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as failure:
             score(rows)
+        self.assertEqual("incomplete pairs", str(failure.exception))
+
+
+class OwnerExit(TestCase):
+    def test_windows_poll_break_only_recovers_the_injected_exit(self):
+        from unittest.mock import Mock
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            trial = Trial(False, db, Path("sample.pdf"), 32)
+            trial.channel = Mock()
+            trial.channel.poll.side_effect = BrokenPipeError("pipe ended")
+            trial.process = Mock(exitcode=73)
+            with (
+                patch.object(trial, "close"),
+                patch.object(trial, "start") as restart,
+                patch("scripts.measure_runtime_owners.private_bytes", return_value=0),
+            ):
+                self.assertEqual(trial.burst(1, die=True), 0)
+                with self.assertRaises(BrokenPipeError):
+                    trial.burst(1)
+                trial.process.exitcode = 1
+                with self.assertRaisesRegex(RuntimeError, "unexpected owner exit"):
+                    trial.burst(1, die=True)
+                restart.assert_called_once()

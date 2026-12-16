@@ -69,9 +69,9 @@ def owner(channel: Connection, separate: bool) -> None:
                     pipe.send((path, n, die))
             results = []
             for i, (pipe, task) in enumerate(lanes[:admitted]):
-                if not pipe.poll(30):
-                    raise TimeoutError("worker stalled")
                 try:
+                    if not pipe.poll(30):
+                        raise TimeoutError("worker stalled")
                     results.extend(pipe.recv())
                 except (EOFError, BrokenPipeError):
                     task.join(5)
@@ -150,13 +150,15 @@ class Trial:
     def exchange(self, count: int, die: bool) -> Any:
         self.channel.send((self.path, count, die))
         deadline = time.monotonic() + 45
-        while True:
-            self.peak = max(self.peak, private_bytes())
-            if self.channel.poll(0.005):
-                break
-            if time.monotonic() >= deadline:
-                raise TimeoutError("worker did not respond")
+        # Windows may report the injected exit at poll (WinError 109)
+        # before recv. Require the same exit code at either point.
         try:
+            while True:
+                self.peak = max(self.peak, private_bytes())
+                if self.channel.poll(0.005):
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("worker did not respond")
             return self.channel.recv()
         except (EOFError, BrokenPipeError):
             if not die or self.separate:
