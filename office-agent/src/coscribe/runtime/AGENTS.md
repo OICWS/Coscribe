@@ -17,8 +17,7 @@ Secrets: `store_secret`, `resolve_secret`, `delete_secret`, `harden_file_permiss
 `KeychainUnavailable`, `keychain_available`, `MIN_VALUE`, `host_allowed`, `placeholders_in`,
 `substitute`, `redactor` (and `SecretStore.blank_also` for keys kept elsewhere). Environments: `Environments`, `EnvironmentRefused`, `DEFAULT_ENVIRONMENT`. Network: `NetworkAccess`, `NetworkGuard`, `NetworkError`. Hooks: `empty_hooks_config`, `load_hooks_config`,
 `run_hook`. Types: `Agent`, `ToolMetadata`, `tool_metadata`, `get_tool_metadata`, `current_agent` (which agent a tool call runs for; set by the sub-agent runner, and to `SAVED_STEP` for a saved workflow's tool step); `ToolMetadata.observed_revision` lets the guard query the reader’s last snapshot without seeing the mutable store. `ToolMetadata.standing_note` is a note a tool's result carries that compaction and the clearing of old results put back. Other:
-`LLMClient`, `load_custom_providers`, `request_headers` (a custom provider's extra headers, kept
-in its settings under `HEADER_PREFIX`, with OpenCode Go's session header added), `COMPACT_INSTRUCTIONS`; the proxy setting (`proxy.py`):
+`LLMClient`, `load_custom_providers`, `request_headers` (a custom provider's extra headers, kept in its settings under `HEADER_PREFIX`, with OpenCode Go's session header added), `COMPACT_INSTRUCTIONS`; the proxy setting (`proxy.py`):
 `configured_proxy`, `ProxySetting`, `ProxyError`, `PROXY_MODES`, `PROXY_ENV_VARS`, `DEFAULT_BYPASS`,
 `parse_address`, `proxy_url`, `proxy_env`, `try_connection`, `without_credentials`, and where `.env`
 lives and is loaded (`dotenv_file.py`): `dotenv_path`, `app_data_dir`, `prepare_env`.

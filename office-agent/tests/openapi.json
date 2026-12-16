@@ -68,7 +68,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -83,7 +82,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -103,7 +101,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -139,7 +136,6 @@
             "anyOf": [
               {
                 "contentMediaType": "application/octet-stream",
-                "format": "binary",
                 "type": "string"
               },
               {
@@ -197,7 +193,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -222,7 +217,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1102,6 +1096,24 @@
         "title": "PluginSourceAdd",
         "type": "object"
       },
+      "ProviderHeader": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "ProviderHeader",
+        "type": "object"
+      },
       "ProviderModelsRequest": {
         "properties": {
           "api_format": {
@@ -1129,6 +1141,20 @@
             "default": "",
             "title": "Base Url",
             "type": "string"
+          },
+          "extra_headers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHeader"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Headers"
           },
           "name": {
             "default": "",
@@ -1171,6 +1197,20 @@
             "default": "",
             "title": "Base Url",
             "type": "string"
+          },
+          "extra_headers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHeader"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Headers"
           },
           "model": {
             "title": "Model",
@@ -1250,6 +1290,20 @@
             "default": "",
             "title": "Default Model",
             "type": "string"
+          },
+          "extra_headers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHeader"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Headers"
           },
           "models": {
             "default": [],
