@@ -262,10 +262,12 @@ Return portable files and a scoped report of performed, skipped and outstanding 
    [The PDF proof](log/2026-12-15-independent-pdf.md) admits only new manual runs of the
    exact saved page checks. The scheduled store, step functions, outcome handling and
    report are shared. Scheduled dispatch and existing paused jobs keep their graph executor.
-5. **Choose a host last.** Compare an in-process Python owner, a separate Python owner and
-   a Rust owner with identical Python workers. Only after the [Windows gates](office-runtime-validation.md)
-   consider moving admission, scheduling, leases, process control and recovery to Rust.
-   Route new jobs once by persisted owner. Stop new admissions to roll back. Drain or
+5. **Choose a host last, in Python.** The paired Windows trial put a Rust owner in front of
+   the same Python workers as isolated Python and missed every requirement for faster
+   delivery, so the owner stays in Python ([decision 0079](decisions/0079-the-office-runtime-host-stays-in-python.md)).
+   Only a measured, compute-heavy component with a stable interface may move to Rust, on its
+   own evidence. Choose between the in-process and a separate Python owner after the
+   [Windows gates](office-runtime-validation.md). Route new jobs once by persisted owner. Stop new admissions to roll back. Drain or
    reconcile existing work with its recorded owner and retain compatible readers.
 
 ### Delivery audit on 2026-12-15
@@ -287,4 +289,4 @@ still decides approvals, keeps pending arguments and displays the final segment.
 The same import count is **22** (conversation 6, workflows 9, runtime_lg 5, CLI 1, web 1).
 Chat still uses the existing graph and checkpoint format.
 
-**Stage 5 is open.** The next task is the Windows comparison harness (`architecture`, one day). Run identical concurrent work and worker-loss cases with in-process and separate Python owners. Record queue tail latency, peak private bytes and verified recovery. Collins must confirm the user-visible target and permitted regressions before a Rust trial. Packaged Windows validation and rollback evidence still precede any host choice.
+**Stage 5: the host language is settled.** The [Rust trial](log/2026-12-16-runtime-owner-trial.md) ended on 2026-12-16 ([decision 0079](decisions/0079-the-office-runtime-host-stays-in-python.md)): the owner stays in Python and no host rewrite is planned. Packaged Windows validation and rollback evidence still precede moving the product from the in-process owner to a separate Python owner. The next runtime work is #1488.
