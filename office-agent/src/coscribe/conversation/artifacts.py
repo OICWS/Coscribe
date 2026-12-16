@@ -29,6 +29,7 @@ from .. import tools
 from ..runtime import ToolMetadata
 from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
+from .artifact_files import recover_trash
 from .dashboard import is_dashboard
 from .design_canvas import canvas_name, in_canvas_folder, is_canvas
 
@@ -91,6 +92,10 @@ def _move_entry(
     return matches[0]
 
 
+_trash_checked: set[Path] = set()
+_trash_checked_lock = threading.Lock()
+
+
 class ArtifactRegistry:
     """The artifacts coscribe made: one JSON file under the state dir, each entry the file's
     location, the folders its conversation worked in (to open it again in a new one) and the
@@ -107,6 +112,21 @@ class ArtifactRegistry:
         except OSError as error:
             # Keep the evidence and fence another rename without blocking unrelated chats.
             logging.getLogger(__name__).warning("%s", error)
+        self._recover_trash()
+
+    def _recover_trash(self) -> None:
+        # Only a stopped process leaves a group half recycled, so once per process is enough.
+        state = self._path.parent.resolve()
+        with _trash_checked_lock:
+            if state in _trash_checked:
+                return
+            _trash_checked.add(state)
+        places = {e.get("location") for e in self.entries()}
+        for folder in sorted({Path(p).parent for p in places if isinstance(p, str)}):
+            try:
+                recover_trash(folder)
+            except OSError as error:
+                logging.getLogger(__name__).warning("Cannot finish a delete: %s", error)
 
     def _registered_path(self, artifact: str) -> Path | None:
         entry = _unique_entry(self.entries(strict=True), artifact)
