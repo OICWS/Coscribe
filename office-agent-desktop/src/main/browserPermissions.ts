@@ -170,7 +170,7 @@ export function siteLevel(host: string, browserSites: unknown): SiteLevel {
   let best: [string, SiteLevel] | null = null;
   for (const [key, level] of Object.entries(browserSites as Record<string, unknown>)) {
     const listed = normalizeSite(key);
-    if (!listed || !covers(listed, site) || (level !== "allow" && level !== "off")) continue;
+    if (!listed || !covers(listed, site) || (level !== "allow" && level !== "off" && level !== "ask")) continue;
     if (!best || listed.length > best[0].length) best = [listed, level];
   }
   return best ? best[1] : "ask";

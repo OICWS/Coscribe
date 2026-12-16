@@ -302,3 +302,126 @@ def test_using_a_folder_from_default_gives_the_conversation_its_own_workspace(
         environments.for_thread("t2")["folders"] == environments.get(DEFAULT_ENVIRONMENT)["folders"]
     )
     assert str(tmp_path / "shared") not in environments.for_thread("t2")["folders"]
+
+
+def test_revoking_then_expanding_does_not_restore_access_until_apply(tmp_path: Path):
+    first, second, extra = tmp_path / "first", tmp_path / "second", tmp_path / "extra"
+    for folder in (first, second, extra):
+        folder.mkdir()
+    envs = Environments(tmp_path)
+    chats = {"a", "b"}
+    initial = {"folders": [str(first), str(extra)], "secrets": ["KEY"], "unisolated": True}
+    env = envs.create({"name": "Shared", **initial}, {"KEY"})["id"]
+    for chat in chats:
+        envs.assign(chat, env)
+    envs.update(
+        env,
+        {
+            "folders": [str(second)],
+            "scripts": False,
+            "commands": False,
+            "unisolated": False,
+            "secrets": [],
+            "network": {"mode": "none"},
+        },
+        set(),
+        chats=chats,
+    )
+    envs.update(
+        env,
+        {
+            **initial,
+            "folders": [str(second), str(extra)],
+            "scripts": True,
+            "commands": True,
+            "network": {"mode": "full"},
+        },
+        {"KEY"},
+        chats=chats,
+    )
+    for chat in chats:
+        old = Environments(tmp_path).for_thread(chat)
+        assert old["folders"] == [str(first)]
+        assert not old["scripts"] and not old["commands"] and not old["unisolated"]
+        assert not old["secrets"] and old["network"]["mode"] == "none"
+    envs.assign("a", env)
+    assert envs.for_thread("a")["scripts"]
+    assert not envs.for_thread("b")["scripts"]
+
+
+def test_explicit_login_grant_leaves_unrelated_folder_change_pending(tmp_path: Path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    envs = Environments(tmp_path)
+    env = envs.create({"name": "Shared", "folders": [str(first)]}, set())["id"]
+    for chat in ("a", "b"):
+        envs.assign(chat, env)
+    envs.update(env, {"folders": [str(second)]}, set(), chats={"a", "b"})
+    envs.give_secret("a", "LOGIN")
+    assert SessionEnvironments(tmp_path).get("a")["secrets"] == ["LOGIN"]
+    assert SessionEnvironments(tmp_path).get("b")["secrets"] == []
+    assert envs.for_thread("a")["folders"] == [str(first)]
+    assert envs.get(env)["folders"] == [str(second)]
+
+
+def test_explicit_browser_grant_survives_restart_without_applying_other_changes(tmp_path: Path):
+    from coscribe.runtime import NetworkGuard
+
+    envs = Environments(tmp_path)
+    limited = {"mode": "limited", "domains": ["example.com"]}
+    env = envs.create({"name": "Shared", "network": limited}, set())["id"]
+    for chat in ("a", "b"):
+        envs.assign(chat, env)
+    envs.update(
+        env, {"folders": [str(tmp_path)], "network": {"mode": "full"}}, set(), chats={"a", "b"}
+    )
+    envs.set_browser_level("a", "docs.example.com", "allow")
+    assert NetworkGuard(tmp_path, "a").browser_levels() == {"docs.example.com": "allow"}
+    assert NetworkGuard(tmp_path, "b").browser_levels() == {}
+    assert Environments(tmp_path).for_thread("a")["folders"] == []
+    with pytest.raises(EnvironmentRefused):
+        envs.set_browser_level("a", "unrelated.org", "allow")
+    envs.set_browser_level("a", "docs.example.com", "ask")
+    assert NetworkGuard(tmp_path, "a").browser_levels() == {}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_workspace_intersects_inherited_browser_rules(tmp_path: Path, reverse: bool):
+    envs = Environments(tmp_path)
+    parent = {"example.com": "allow"}
+    exception = {"example.com": "off", "docs.example.com": "allow"}
+    old, new = (parent, exception) if reverse else (exception, parent)
+    env = envs.create({"name": "Shared", "network": {"mode": "full", "browser": old}}, set())["id"]
+    envs.assign("chat", env)
+    envs.update(env, {"network": {"mode": "full", "browser": new}}, set(), chats={"chat"})
+    assert Environments(tmp_path).for_thread("chat")["network"]["browser"] == exception
+
+
+def test_narrowed_domain_keeps_inherited_browser_restriction(tmp_path: Path):
+    envs = Environments(tmp_path)
+    rules = {"example.com": "off"}
+    env = envs.create({"name": "Shared", "network": {"mode": "full", "browser": rules}}, set())[
+        "id"
+    ]
+    envs.assign("chat", env)
+    limited = {"mode": "limited", "domains": ["docs.example.com"], "browser": rules}
+    envs.update(env, {"network": limited}, set(), chats={"chat"})
+    assert envs.for_thread("chat")["network"]["browser"] == {"docs.example.com": "off"}
+
+
+def test_pending_workspace_keeps_ask_under_blocked_parent(tmp_path: Path):
+    from coscribe.runtime import NetworkGuard
+
+    envs = Environments(tmp_path)
+    env = envs.create({"name": "Shared", "network": {"mode": "full"}}, set())["id"]
+    envs.assign("chat", env)
+    rules = {"example.com": "off", "docs.example.com": "allow"}
+    saved = {"mode": "full", "browser": rules}
+    envs.update(env, {"network": saved}, set(), chats={"chat"})
+    expected = {"example.com": "off", "docs.example.com": "ask"}
+    assert NetworkGuard(tmp_path, "chat").browser_levels() == expected
+    envs.set_browser_level("chat", "other.org", "allow")
+    assert NetworkGuard(tmp_path, "chat").browser_levels() == {**expected, "other.org": "allow"}
+    envs.assign("chat", env)
+    assert NetworkGuard(tmp_path, "chat").browser_levels()["docs.example.com"] == "allow"

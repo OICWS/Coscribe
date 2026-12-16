@@ -61,7 +61,7 @@ test("a secret is added, kept write-only, given to a conversation and deleted", 
     await dialog.getByRole("checkbox", { name: new RegExp(name) }).check();
     await dialog.getByRole("button", { name: "Back" }).click();
     await expect(dialog.getByRole("button", { name: /^Secrets/ })).toContainText(name);
-    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByRole("button", { name: "Update workspace" }).click();
     await expect(dialog).toHaveCount(0);
 
     const saved = await environmentNamed(request, envName);

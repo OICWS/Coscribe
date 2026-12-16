@@ -33,6 +33,7 @@ from ...runtime import tool_metadata
 from .._files_written import snapshot_workspace, with_files_written
 from .._output_truncation import truncate_script_output
 from .._revisions import Revisions, ScriptOutputs
+from .._workspace import WorkspaceScope
 from . import _office_outputs
 from .capabilities import require_capability
 from .env_allowlist import child_env
@@ -72,6 +73,8 @@ def _run_python_script(
     require_capability(state_dir, "scripts", detachable.thread_id if detachable else None)
     timeout = min(max(timeout, 1.0), _MAX_TIMEOUT)
     python = venv_python(ensure_script_env(state_dir))
+    extra_writable = WorkspaceScope.allowed_extra_folders(extra_writable)
+    extra_readable = WorkspaceScope.allowed_extra_folders(extra_readable)
     isolation = for_scripts(
         state_dir,
         writable=[workspace_root, *extra_writable],

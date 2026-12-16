@@ -128,7 +128,7 @@ class ThreadFiles:
         if tasks.is_file():
             shutil.copyfile(tasks, thread_file(state_dir, target, ".tasks.json", quoted=True))
         environments = Environments(state_dir)
-        environments.assign(target, environments.for_thread(source)["id"])
+        environments.assign(target, environments.environment_of(source), copy_from=source)
         self.title_sidecar_path(target).write_text(title[:200], encoding="utf-8")
 
     def run_folders(self, thread_id: str) -> list[str]:

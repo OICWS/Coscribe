@@ -1,6 +1,4 @@
-"""Named environments (#588): listed and edited from the environment picker below the message
-box. An edit that changes folders reaches the open conversations using the environment at once,
-so it waits until none of them is running a turn."""
+"""Save a shared workspace independently from the revision each chat uses."""
 
 from __future__ import annotations
 
@@ -15,7 +13,7 @@ from fastapi.responses import JSONResponse
 
 from ....conversation import ChatSessionLG, join_library
 from ....runtime import DEFAULT_ENVIRONMENT, EnvironmentRefused, Environments, SecretStore
-from ....runtime_lg import AuditLog, record_decision
+from ....runtime_lg import AuditLog, CheckpointConversations, record_decision
 from ....tools import SCHEDULED_THREAD_PREFIX, ScheduledTriggerStore
 from ...state import AppState
 
@@ -215,20 +213,28 @@ def router(state: AppState) -> APIRouter:
         before = environments.get(env_id)
         if before is None:
             return _refused("No such environment.", 404)
+        # Default chats have no assignment row. Include closed chats from before this feature.
+        if env_id == DEFAULT_ENVIRONMENT:
+            reader = CheckpointConversations(state.checkpointer_holder["checkpointer"])
+            existing = set(await reader.thread_ids())
+        else:
+            existing = set(environments.assignments())
         sessions = _open_sessions(state, {env_id})
-        if "folders" in payload and any(s.turn_running for s in sessions):
-            return _refused(
-                "A conversation using this environment is replying. Save once it has finished.",
-                409,
-            )
+        existing.update(s.thread_id for s in sessions)
         try:
-            env = environments.update(env_id, payload, SecretStore(state_dir).names())
+            env = environments.update(
+                env_id,
+                payload,
+                SecretStore(state_dir).names(),
+                chats={t for t in existing if not t.startswith(SCHEDULED_THREAD_PREFIX)},
+            )
         except EnvironmentRefused as exc:
             return _refused(exc.reason)
         _audit(state_dir, env_id, before, env)
         await to_thread(join_library, state.settings, env["folders"][1:])
-        problem = await _move_folders(state_dir, sessions)
-        return {**env, "warning": problem} if problem else env
+        for session in sessions:
+            await session.workspace_saved(_TabSink(session))
+        return env
 
     async def delete_environment(env_id: str) -> Any:
         environments = Environments(state_dir)

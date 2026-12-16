@@ -211,7 +211,7 @@ def test_write_file_lands_in_the_environments_main_folder_not_the_global_default
     assert not (tmp_path / "workspace" / "note.txt").exists()
 
 
-def test_editing_an_environment_moves_its_live_conversations_but_not_mid_turn(
+def test_saving_while_busy_keeps_the_turn_in_its_original_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before, after = tmp_path / "before", tmp_path / "after"
@@ -231,18 +231,68 @@ def test_editing_an_environment_moves_its_live_conversations_but_not_mid_turn(
             approval = ws.receive_json()
             assert approval["type"] == "approval_required"
             mid_turn = client.put(f"/api/environments/{env_id}", json={"folders": [str(after)]})
+            unchanged = _receive_until(ws, "state")[-1]
             switch_mid_turn = _switch(ws, "default")
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             _receive_until(ws, "tasks_changed")
-            between = client.put(f"/api/environments/{env_id}", json={"folders": [str(after)]})
-            moved = _receive_until(ws, "state")[-1]
-
-    assert mid_turn.status_code == 409
+    assert mid_turn.status_code == 200
     assert switch_mid_turn["type"] == "error"
     assert (before / "note.txt").read_text() == "hi"
-    assert between.status_code == 200
-    assert moved["environment"] == env_id
-    assert moved["workspace_root"] == str(after)
+    assert unchanged["workspace_root"] == str(before)
+    assert unchanged["workspace_update"]["folder"] == str(after)
+
+
+def test_save_and_apply_one_chat_across_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    first, second = tmp_path / "A", tmp_path / "B"
+    first.mkdir()
+    second.mkdir()
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        env = _environment(client, "Shared", first)
+        with client.websocket_connect("/ws/t_a") as a, client.websocket_connect("/ws/t_b") as b:
+            for chat in (a, b):
+                _receive_until(chat, "history")
+                assert _switch(chat, env)["workspace_root"] == str(first)
+            assert client.put(
+                f"/api/environments/{env}", json={"folders": [str(second)]}
+            ).is_success
+            pending = _receive_until(a, "state")[-1]["workspace_update"]
+            assert pending["applied"] != pending["saved"]
+            assert _receive_until(b, "state")[-1]["workspace_root"] == str(first)
+            with client.websocket_connect("/ws/t_new") as fresh:
+                _receive_until(fresh, "history")
+                assert _switch(fresh, env)["workspace_root"] == str(second)
+            # The saved folder disappears after the preview. Neither chat moves.
+            second.rmdir()
+            apply = {"type": "set_environment", "environment": env, "revision": pending["saved"]}
+            a.send_json(apply)
+            assert a.receive_json()["type"] == "error"
+            second.mkdir()
+            a.send_json(apply)
+            applied = a.receive_json()
+            assert applied["workspace_root"] == str(second)
+            assert applied["workspace_update"] is None
+
+    for thread, root, other in (("t_a", second, first), ("t_b", first, second)):
+        name = f"{thread}.txt"
+        call = _tool_call("call_1", "Write", {"path": name, "content": thread})
+        writer = FakeToolCallingChatModel(
+            responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+        )
+        with _client_lg(tmp_path, monkeypatch, writer) as reopened:
+            with reopened.websocket_connect(f"/ws/{thread}") as chat:
+                state = chat.receive_json()
+                assert state["workspace_root"] == str(root)
+                assert bool(state["workspace_update"]) == (thread == "t_b")
+                _receive_until(chat, "history")
+                chat.send_json({"type": "user_message", "text": "write the file"})
+                approval = _receive_until(chat, "approval_required")[-1]
+                chat.send_json(
+                    {"type": "approval_response", "id": approval["id"], "approved": True}
+                )
+                _receive_until(chat, "tasks_changed")
+        assert (root / name).read_text() == thread
+        assert not (other / name).exists()
 
 
 def test_deleting_an_environment_moves_its_conversations_to_default(
