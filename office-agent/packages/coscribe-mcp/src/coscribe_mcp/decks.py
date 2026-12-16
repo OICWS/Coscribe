@@ -10,7 +10,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .workspace import local_entry, relative_path, scoped_file, scoped_path
+from .workspace import local_entry, scoped_file, scoped_output, scoped_path
 
 EXTENSIONS = frozenset({".pptx"})
 
@@ -21,12 +21,9 @@ def _report(root: Path, result: coscribe_pptx.BuildReport) -> dict[str, Any]:
 
 def _build(root: Path, pages: str, output: str) -> dict[str, Any]:
     folder = scoped_path(root, pages)
-    target = relative_path(output)
-    if not folder.is_dir() or target.suffix.lower() != ".pptx":
-        raise ToolError("Choose a pages folder and a .pptx output.")
-    out = scoped_path(root, str(target.parent)) / target.name
-    if out.is_symlink() or (out.exists() and (not out.is_file() or not local_entry(out))):
-        raise ToolError("Choose a regular output file.")
+    if not folder.is_dir():
+        raise ToolError("Choose a pages folder.")
+    out = scoped_output(root, output, ".pptx")
     # The engine opens page files and its build record before resolving image resources.
     for item in folder.iterdir():
         if item.suffix.lower() in {".svg", ".html"} or item.name.casefold() == MANIFEST:

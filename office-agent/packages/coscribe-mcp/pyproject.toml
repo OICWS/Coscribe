@@ -12,6 +12,7 @@ license = "MIT"
 dependencies = [
     # The engine releases with this adapter; a pin keeps a published adapter on the engine
     # it was tested with.
+    "coscribe-dashboard==0.1.0",
     "coscribe-pdf==0.1.0",
     "coscribe-pptx==0.1.0",
     "anyio>=4",
@@ -29,6 +30,7 @@ coscribe-mcp = "coscribe_mcp.server:main"
 packages = ["src/coscribe_mcp"]
 
 [tool.uv.sources]
+coscribe-dashboard = { workspace = true }
 coscribe-pdf = { workspace = true }
 coscribe-pptx = { workspace = true }
 

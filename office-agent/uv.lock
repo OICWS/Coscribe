@@ -615,6 +615,7 @@ version = "0.1.0"
 source = { editable = "packages/coscribe-mcp" }
 dependencies = [
     { name = "anyio" },
+    { name = "coscribe-dashboard" },
     { name = "coscribe-pdf" },
     { name = "coscribe-pptx" },
     { name = "mcp" },
@@ -627,6 +628,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "anyio", specifier = ">=4" },
+    { name = "coscribe-dashboard", editable = "packages/coscribe-dashboard" },
     { name = "coscribe-pdf", editable = "packages/coscribe-pdf" },
     { name = "coscribe-pptx", editable = "packages/coscribe-pptx" },
     { name = "mcp", specifier = ">=1.30,<2" },

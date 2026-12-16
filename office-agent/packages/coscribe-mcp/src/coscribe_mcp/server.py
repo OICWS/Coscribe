@@ -12,11 +12,11 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import decks, pdf
+from . import dashboards, decks, pdf
 from .workspace import local_entry, scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
-_ENGINES = (pdf, decks)
+_ENGINES = (pdf, decks, dashboards)
 SUPPORTED = frozenset().union(*(engine.EXTENSIONS for engine in _ENGINES))
 
 
@@ -40,6 +40,7 @@ def create_server(root: Path, *, writable: bool = False) -> FastMCP:
         engine.register(server, root)
     if writable:
         decks.register_build(server, root)
+        dashboards.register_build(server, root)
     return server
 
 

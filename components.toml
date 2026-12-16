@@ -383,6 +383,7 @@ owner = ["@OICWS"]
 guide = "office-agent/packages/coscribe-dashboard/README.md"
 interface = "office-agent/packages/coscribe-dashboard/src/coscribe_dashboard/__init__.py"
 consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/dashboards.py",
   "office-agent/src/coscribe/conversation/page_tools.py",
   "office-agent/src/coscribe/tools/document_files.py",
   "office-agent/src/coscribe/web/routes/design.py",
@@ -445,6 +446,6 @@ consumers = [
 
 [[component.checks]]
 cwd = "office-agent"
-run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-dashboard --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-pptx --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
 tests = ["packages/coscribe-mcp/tests/test_*.py"]
 requires = "uv. The stdio test launches a separate Python process. Verify built wheels with .github/workflows/mcp-wheel.yml."

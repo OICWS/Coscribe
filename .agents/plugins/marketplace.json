@@ -6,5 +6,10 @@
     "source": {"source": "local", "path": "./plugins/pptx-pages"},
     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
     "category": "Productivity"
+  }, {
+    "name": "dashboard",
+    "source": {"source": "local", "path": "./plugins/dashboard"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Productivity"
   }]
 }
