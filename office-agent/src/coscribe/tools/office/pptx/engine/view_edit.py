@@ -27,6 +27,7 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
+from . import object_ids
 from .build import _refuse_if_changed, build_deck, page_files
 from .history import read_log, record_state, slide_id
 from .panel_revision import deck_version, revision
@@ -55,7 +56,9 @@ class SlideChanged(Exception):
     """The slide's file is not the one the edit started from."""
 
 
-def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
+def slide_parts(
+    deck: Path, index: int, resource_root: Path, *, bind_objects: bool = False
+) -> dict[str, Any]:
     """Slide `index` (from 0) for the editor: its section source, the version a save must name,
     and per element of the section, in document order with a container before what it holds, its
     box (canvas px, where the layout put it) and, for all but text, a picture of it alone (an SVG
@@ -63,18 +66,26 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
     px from the top of the slide), or null for text with no line."""
     with file_lock(deck):
-        return _slide_parts(deck, index, resource_root)
+        return _slide_parts(deck, index, resource_root, bind_objects)
 
 
-def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
+def _editor_source(page: Path, resource_root: Path) -> str:
+    source = page.read_text(encoding="utf-8")
+    if page.suffix.lower() == ".svg":
+        source, _ = convert_page(source, svg_dir=page.parent, resource_root=resource_root)
+    return source
+
+
+def _slide_parts(
+    deck: Path, index: int, resource_root: Path, bind_objects: bool
+) -> dict[str, Any]:
     page, base, identity = _page(deck, index)
     folder = page.parent
-    text = page.read_text(encoding="utf-8")
     prs = Presentation(str(deck))
-    source = text
-    if page.suffix.lower() == ".svg":
-        source, _ = convert_page(text, svg_dir=page.parent, resource_root=resource_root)
-    elif size := page_size(prs):
+    source = _editor_source(page, resource_root)
+    if bind_objects:
+        source, ids = object_ids.identify(source, identity)
+    if page.suffix.lower() != ".svg" and (size := page_size(prs)):
         if not parse_section(source).page_size:
             root = ET.fromstring(source)
             root.set("data-page-size", size)
@@ -92,7 +103,7 @@ def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     defs = [child for child in root if child.tag == f"{{{SVG_NS}}}defs"]
     section = parse_section(source)
     parts = []
-    for node in section.nodes:
+    for position, node in enumerate(section.nodes):
         part = found[node.index] if node.index is not None else None
         box = list(node.box) if node.box is not None else None
         picture = None
@@ -103,6 +114,10 @@ def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
         if part is not None and part.kind == "text":
             entry["baseline"] = _first_baseline(part.drawn)
         # A container with no card of its own draws nothing.
+        if bind_objects:
+            if kind == "refused":
+                raise object_ids.UnsupportedObject()
+            entry["object_id"] = ids[position]
         parts.append(entry)
     return {
         "name": page.name,
@@ -115,7 +130,8 @@ def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
 
 
 def save_slide(
-    deck: Path, index: int, *, source: str, version: str, resource_root: Path
+    deck: Path, index: int, *, source: str, version: str, resource_root: Path,
+    removed_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Write `source` as slide `index`'s section and build the deck again. Raises SectionError
     for a section the language refuses, SlideChanged and DeckChangedError as the module says.
@@ -127,6 +143,11 @@ def save_slide(
     with file_lock(deck):
         page, base, identity = _page(deck, index, version)
         folder = page.parent
+        # The card edits named objects. Internal importers may still replace a whole section.
+        if removed_ids is not None:
+            _, ids = object_ids.identify(_editor_source(page, resource_root), identity)
+            if not object_ids.matches(source, ids, removed_ids):
+                raise SlideChanged(page.name)
         with revision(deck, folder, base) as (work, candidate):
             expected = page_size(Presentation(str(deck)))
             if section.page_size != PAGE_SIZES.get(expected or ""):
