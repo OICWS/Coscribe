@@ -61,9 +61,10 @@ yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 ## Use Coscribe from another agent
 
-The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) gives any MCP
-client Coscribe's PDF reader, the same engine the app uses, over local stdio or authenticated
-Streamable HTTP. More of Coscribe's office engines follow one at a time.
+The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) lets other
+agents read PDFs, check presentations and validate Dashboard sources. Over local stdio they can
+also build editable PowerPoint decks and export a Dashboard as one offline HTML file. Coscribe
+adds a live Dashboard panel that shows the sources behind each figure.
 
 ## What makes it different
 

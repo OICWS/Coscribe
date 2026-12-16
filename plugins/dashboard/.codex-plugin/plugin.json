@@ -1,0 +1,5 @@
+{
+  "name": "dashboard",
+  "version": "0.1.0",
+  "description": "Check a Dashboard and build a single offline HTML file with traceable figures using Coscribe MCP."
+}

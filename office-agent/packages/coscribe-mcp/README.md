@@ -4,7 +4,8 @@ Coscribe's office engines as tools for any MCP client (Claude Code, Codex, OpenC
 It runs without the Coscribe desktop app, its web server or an AI provider account.
 
 The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
-return the same result. The engines are [PDF](../coscribe-pdf/) and [PPTX Pages](../coscribe-pptx/).
+return the same result. The engines are [PDF](../coscribe-pdf/), [PPTX Pages](../coscribe-pptx/)
+and [Dashboard](../coscribe-dashboard/).
 
 ## What you get, and what the Coscribe app adds
 
@@ -19,19 +20,20 @@ beside the conversation.
 
 ## Install and configure
 
-Use Python 3.11.5 or later. One installation includes the PDF and PowerPoint
+Use Python 3.11.5 or later. One installation includes the PDF, PowerPoint and Dashboard
 engines. After 0.1.0 is published on PyPI, install the pinned release with
 `uv tool install coscribe-mcp==0.1.0`. To run it once, use
 `uvx coscribe-mcp@0.1.0 --root /path/to/shared-documents`.
 
 Before publication, run these commands from the repository root to build
-and install the three matching packages locally.
+and install the four matching packages locally.
 
 ```sh
 uv build office-agent/packages/coscribe-pdf --out-dir dist
 uv build office-agent/packages/coscribe-pptx --out-dir dist
+uv build office-agent/packages/coscribe-dashboard --out-dir dist
 uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl --with dist/coscribe_pptx-0.1.0-py3-none-any.whl
+uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl --with dist/coscribe_pptx-0.1.0-py3-none-any.whl --with dist/coscribe_dashboard-0.1.0-py3-none-any.whl
 ```
 
 The MCP client launches the installed `coscribe-mcp` command. Use its absolute path if the
@@ -115,6 +117,22 @@ take paths inside the shared folder (decision 0069).
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
+| `check_dashboard` | Check a Dashboard source page and its datasets without writing a file. |
+| `build_dashboard` (local stdio only) | Check a Dashboard and export it as one offline HTML file. |
+
+### Dashboard plugin
+
+In Claude Code run `/plugin marketplace add OICWS/Coscribe` and
+`/plugin install dashboard@coscribe`. In Codex install Dashboard from this repository's
+`.agents/plugins/marketplace.json`. Both install the same [guide](../../../plugins/dashboard/skills/dashboard/SKILL.md).
+Configure the server's shared folder separately.
+
+Copy [sales.html and sales.dashboard](../coscribe-dashboard/tests/sample/) into that
+folder. Ask the agent to check `sales.html`, report the order count, then export
+`report.html` over local stdio. The result contains both orders and the total of 42,
+including the underlying data needed offline. Use a new output name for each export.
+Keep the source files for edits. The Coscribe app adds a live Dashboard panel where you
+can see each figure's sources as you work.
 
 ### PPTX Pages plugin
 

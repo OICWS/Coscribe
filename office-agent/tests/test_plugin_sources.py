@@ -114,12 +114,21 @@ def test_an_answer_not_in_the_api_shape_is_refused_in_plain_words(tmp_path: Path
 
 
 @pytest.mark.parametrize(
-    "market", [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"]
+    ("market", "manifest"),
+    [
+        (".agents/plugins/marketplace.json", ".codex-plugin/plugin.json"),
+        (".claude-plugin/marketplace.json", ".claude-plugin/plugin.json"),
+    ],
 )
-def test_install_pptx_pages_from_repository(tmp_path: Path, market: str) -> None:
+@pytest.mark.parametrize(("plugin", "tool"), [("pptx-pages", "deck"), ("dashboard", "dashboard")])
+def test_install_from_repository(
+    tmp_path: Path, market: str, manifest: str, plugin: str, tool: str
+) -> None:
     root = Path(__file__).resolve().parents[2]
     repo = {market: (root / market).read_bytes()}
-    for path in (root / "plugins/pptx-pages").rglob("*"):
+    folder = root / "plugins" / plugin
+    assert json.loads((folder / manifest).read_bytes())["name"] == plugin
+    for path in folder.rglob("*"):
         if path.is_file():
             repo[path.relative_to(root).as_posix()] = path.read_bytes()
     files = fake_github()
@@ -133,6 +142,6 @@ def test_install_pptx_pages_from_repository(tmp_path: Path, market: str) -> None
     sources = PluginSources(tmp_path, fetch=files.__getitem__)
     sources.add("acme/plugins")
     target = tmp_path / "skills"
-    assert sources.install(target, "gh:acme:plugins:pptx-pages") == ["pptx-pages"]
+    assert sources.install(target, f"gh:acme:plugins:{plugin}") == [plugin]
     guide = next(target.rglob("SKILL.md")).read_text(encoding="utf-8")
-    assert "build_deck" in guide and "check_deck" in guide
+    assert f"build_{tool}" in guide and f"check_{tool}" in guide

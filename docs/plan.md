@@ -161,11 +161,12 @@ Verify that a live model declares the required write tool when it delegates a fi
       for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
       work without the app. The [MCP adapter and plugin](log/2026-12-15-pptx-mcp.md) shipped
       (#1433); release waits on #1275.
-   2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
-      source; the output is one file, the cheapest to split. In progress: tasks D1-D3 in #1261.
+   2. **Dashboard** exports one offline HTML file with sources for each figure. The
+      [MCP tools and plugin](log/2026-12-16-dashboard-mcp.md) use the same engine as the
+      [command line](log/2026-12-16-dashboard-cli.md). The planner's live client check remains (#1261).
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
-      animation on a person's own template without breaking it; the largest split. Starts after its
-      design note (#1261, D4) is read.
+      animation on a person's own template without breaking it. Phase 1 follows the Dashboard
+      live client check and the reviewed design note (#1261, D4).
    Not now: Word and Excel (Claude's own skills cover most of it; the tracked-change core is
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
@@ -569,6 +570,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
   catalog (`docs/log/2026-11-21-model-effort-levels.md`). Responses, versioned Azure OpenAI,
   manual model entry and model tests are implemented (`docs/log/2026-11-27-custom-provider-protocols.md`).
   Open items include custom Anthropic Messages and pasting a vendor's Codex or Claude Code setup.
+  Custom providers send extra request headers, OpenCode Go its session header by itself
+  (`docs/log/2026-12-16-provider-extra-headers.md`); open: an OpenCode Go catalog entry once its
+  base URL and models are checked live.
 
 - **Audit of 2026-11-10** (`docs/log/2026-11-10-audit-small-fixes.md` fixed five defects). Open:
   steps and time per task in the agentic evaluation. The app now opens with no provider and the
@@ -624,6 +628,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
 
 - Settings > Providers in the desktop app, and a key for one of the 12 new presets added end to
   end (no account for them here).
+
+- OpenCode Go with a real key, in a chat and in the Code module: no 400 `MissingSessionID`, and
+  Codex's Responses requests accepted (`docs/log/2026-12-16-provider-extra-headers.md`).
 
 - The notices for made files on Windows: Open and Show in folder starting Excel and Explorer,
   and Copy putting a picture on the clipboard in the desktop app.

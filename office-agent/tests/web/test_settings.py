@@ -1587,3 +1587,53 @@ def test_provider_check_names_the_step_a_model_fails(
     monkeypatch.setattr(provider_checks, "resolve_chat_model", lambda _model, _config: fake)
     error = asyncio.run(provider_checks.check_provider_connection({}, "test-model"))
     assert error is not None and expected in error
+
+
+def test_a_custom_providers_extra_headers_are_checked_saved_and_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.runtime import load_custom_providers
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    seen: list[httpx.Request] = []
+    listed = httpx.Response(200, json={"data": [{"id": "kimi-k2"}]})
+    monkeypatch.setattr(
+        settings_provider_routes.httpx, "AsyncClient", _models_transport(seen, listed)
+    )
+    go = {
+        "name": "go",
+        "base_url": "https://opencode.ai/inference/go/v1",
+        "api_key": "sk-go",
+        "default_model": "kimi-k2",
+    }
+    team = [{"name": "X-Team", "value": " finance "}]
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+
+        def rejected(headers: list[dict[str, str]]) -> str:
+            response = client.post("/api/providers", json={**go, "extra_headers": headers})
+            return response.json()["rejected"].get("go", "")
+
+        assert "Authorization itself" in rejected([{"name": "Authorization", "value": "x"}])
+        assert "valid header name" in rejected([{"name": "X Team", "value": "x"}])
+        assert "one line" in rejected([{"name": "X-Team", "value": "a\r\nHost: evil"}])
+        assert "English letters" in rejected([{"name": "X-Team", "value": "财务"}])
+        assert "twice" in rejected([*team, {"name": "x-team", "value": "b"}])
+        assert client.get("/api/providers").json().get("go") is None
+
+        assert rejected(team) == ""
+        info = client.get("/api/providers").json()["go"]
+        # A save that leaves the headers out keeps them.
+        assert rejected(None) == ""  # type: ignore[arg-type]
+        kept = load_custom_providers(tmp_path / "providers.json")["go"]
+        client.post("/api/providers/models", json={"name": "go", "base_url": go["base_url"]})
+        assert rejected([]) == ""
+        cleared = load_custom_providers(tmp_path / "providers.json")["go"]
+
+    assert info["extra_headers"] == [{"name": "X-Team", "value": "finance"}]
+    assert kept["header:X-Team"] == "finance"
+    assert not any(key.startswith("header:") for key in cleared)
+    request = seen[0]
+    assert request.headers["x-team"] == "finance"
+    assert len(request.headers["x-opencode-session"]) == 32
+    assert request.headers["authorization"] == "Bearer sk-go"

@@ -405,6 +405,7 @@ interface ProviderConnection {
   api_key: string;
   api_format?: ProviderFormat;
   api_version?: string;
+  extra_headers?: { name: string; value: string }[]; // left out: the saved ones
 }
 export const addProvider = (connection: ProviderConnection, models: string[], defaultModel: string) =>
   postJson<ProviderUpdateResult>("/api/providers", {

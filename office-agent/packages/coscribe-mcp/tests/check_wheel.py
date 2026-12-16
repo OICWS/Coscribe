@@ -24,7 +24,7 @@ async def check() -> None:
     installed = metadata(package["identifier"])
     assert installed["Version"] == package["version"] == manifest["version"]
     assert f"mcp-name: {manifest['name']}" in str(installed.get_payload())
-    for engine in ("coscribe-pdf", "coscribe-pptx"):
+    for engine in ("coscribe-dashboard", "coscribe-pdf", "coscribe-pptx"):
         assert version(engine) == package["version"]
         assert f"{engine}=={package['version']}" in installed.get_all("Requires-Dist")
     command = shutil.which("coscribe-mcp")
@@ -39,7 +39,14 @@ async def check() -> None:
         ):
             await session.initialize()
             tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-            assert set(tools) == {"list_files", "read_pdf", "build_deck", "check_deck"}, tools
+            assert set(tools) == {
+                "list_files",
+                "read_pdf",
+                "build_deck",
+                "check_deck",
+                "build_dashboard",
+                "check_dashboard",
+            }, tools
             for document in ("README.md", "CHANGELOG.md"):
                 text = (PACKAGE / document).read_text(encoding="utf-8")
                 for name, tool in tools.items():
@@ -74,7 +81,18 @@ async def check() -> None:
                 assert not result.isError and result.structuredContent["ok"], result
                 assert result.structuredContent["slides"] == 1
                 assert result.structuredContent["path"] == "q1.pptx"
-    print("Read PDF page 2, built and checked a one-slide presentation over stdio.")
+            sample = PACKAGE.parent / "coscribe-dashboard/tests/sample"
+            shutil.copytree(sample, Path(directory) / "sales")
+            source = {"path": "sales/sales.html"}
+            checked = await session.call_tool("check_dashboard", source)
+            assert not checked.isError and checked.structuredContent["ok"], checked
+            built = await session.call_tool("build_dashboard", {**source, "output": "sales.html"})
+            assert not built.isError and built.structuredContent == {
+                **checked.structuredContent,
+                "path": "sales.html",
+            }, built
+            assert "window.coscribe=" in Path(directory, "sales.html").read_text(encoding="utf-8")
+    print("Read PDF page 2, built and checked a presentation and a Dashboard over stdio.")
 
 
 if __name__ == "__main__":

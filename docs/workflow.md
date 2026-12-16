@@ -29,6 +29,12 @@ light and dark screenshots and adds them to the PR before accepting it. Since Co
 of the diff (rule 3 below) is the review by the other model family. Change this line, not the
 rules, when it changes.
 
+**dots** (label `dots`, since 2026-12-17) is an always-on OpenAI agent with a Linux computer and a
+browser. It is not an executor: it tests the web app as a user would, watches competitors, collects
+real test files and chases flaky tests, and reports in one long-lived issue, the dots report issue.
+It writes nothing else on GitHub and never addresses an executor; what it finds reaches the work
+only through the planner ("Reports from dots" below).
+
 ## Where each kind of information lives
 
 | What | Where | Kept current by |
@@ -184,12 +190,44 @@ follow-ups are new commits on it; small changes in one area share one PR); at mo
 issues a day in the repository, each with evidence ("Changing the plan"); no throwaway PRs or
 branches to try CI, no closing and reopening; only the comments a person needs.
 
+## Reports from dots
+
+dots posts one `[dots] Daily report` comment a day in the dots report issue (label `dots`, a
+sub-issue of #1341), and a separate `[dots] Urgent` comment at once for data loss, a security
+problem or a broken `main`. That issue's body is dots's standing brief: its jobs, the report
+format and its limits. The planner owns the body and edits it to steer dots.
+
+dots may change no field, so nothing signals an urgent comment: the planner looks for new
+`[dots] Urgent` comments whenever it checks the open PRs, and at least every four hours while it
+works, and handles one at once like a daily finding.
+
+Once a day the planner reads every dots comment since its own last `[Planner] Triaged` comment
+there and settles each finding (`F1`, `F2`, ...) one way:
+
+| Finding | Planner's action |
+|---|---|
+| Already tracked | Add the new evidence to that issue or PR in a `[Planner]` comment if it adds something |
+| A bug or user problem with the evidence the report format asks for | Reproduce it if the report leaves doubt; then an issue from the template, owner label and status as for any task, within the five a day ("Changing the plan") |
+| A choice for the maintainer | That issue with `needs-maintainer` |
+| Evidence missing or unclear | Ask in the triage comment; dots answers in its next report |
+| A competitor change or an idea | A line in `docs/plan.md`, a comment on the research issue it bears on, or nothing |
+| A real test file | Added to the eval line by the planner's eval thread once its licence and content were checked |
+| Not worth acting on | Dropped, with the reason in one line |
+
+Then the planner posts one `[Planner] Triaged through <date>` comment in the dots report issue: one
+line per finding with where it went (`F2 -> #1600`, `F3 duplicate of #1588`, `F4 needs: the
+output file`, `F5 dropped: by design`), then what dots should look at next. That comment is the
+mark the next triage starts from and dots's only feedback; dots reads it before it starts its next
+day. A finding is copied into the issue it lands in with a link back, so its executor never needs
+to read the dots report issue.
+
 ## Comments
 
 A comment is for something that happens once: a review finding, an acceptance result, a question
 that needs an answer, or a handover when a session stops mid-task (what is done, what is next, the
-branch). Start it with the author's prefix: `[Planner]`, `[Duet]`, `[Codex]`. No progress reports:
-status and the PR already show progress. Nobody is notified reliably, so anything a person or
+branch). Start it with the author's prefix: `[Planner]`, `[Duet]`, `[Codex]`, `[dots]`. No progress
+reports: status and the PR already show progress. dots's daily reports are the one exception, and
+only in the dots report issue. Nobody is notified reliably, so anything a person or
 session must act on also changes a field they will see: a status, a label, a blocked-by.
 
 ## Decisions

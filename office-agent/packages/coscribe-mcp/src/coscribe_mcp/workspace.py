@@ -62,3 +62,17 @@ def scoped_file(root: Path, path: str, extensions: frozenset[str]) -> Path:
     if size > _MAX_FILE_BYTES:
         raise ToolError("The file exceeds the 64 MiB read limit.")
     return file
+
+
+def scoped_output(root: Path, path: str, extension: str) -> Path:
+    """Resolve the existing parent without following a link at the output name."""
+    target = relative_path(path)
+    if target.suffix.lower() != extension:
+        raise ToolError(f"Choose an output ending in {extension}.")
+    parent = scoped_path(root, str(target.parent))
+    if not parent.is_dir():
+        raise ToolError("Choose an existing output directory.")
+    out = parent / target.name
+    if out.is_symlink() or (out.exists() and (not out.is_file() or not local_entry(out))):
+        raise ToolError("Choose a regular output file.")
+    return out

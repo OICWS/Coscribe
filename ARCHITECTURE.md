@@ -45,7 +45,7 @@ tools, and repeat work on a schedule. It needs only a model API key.
   hand-written runtime whose own provider adapters kept producing bugs.
 - **Models.** Anthropic, OpenAI and Gemini directly. Custom providers support
   OpenAI-compatible Chat Completions, Responses and versioned Azure OpenAI
-  deployments. Settings › Providers offers
+  deployments, with optional extra request headers. Settings › Providers offers
   presets for the common ones (DeepSeek, Kimi, GLM, Qwen, OpenRouter, local
   runners and more, `web/provider_catalog.py`). The web context-window indicator uses bundled
   model metadata and a conservative estimate when needed, so it can render offline.
