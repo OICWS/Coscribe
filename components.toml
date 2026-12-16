@@ -199,6 +199,7 @@ card = "office-agent/src/coscribe/runtime/AGENTS.md"
 protected_modules = [
     "coscribe.runtime.compaction",
     "coscribe.runtime.dotenv_file",
+    "coscribe.runtime.effects",
     "coscribe.runtime.environments",
     "coscribe.runtime.hooks",
     "coscribe.runtime.llm_client",
