@@ -63,3 +63,49 @@ def test_acknowledging_one_object_keeps_the_other_private_draft(tmp_path: Path) 
     assert not store_draft(db, deck, second)
     assert read_drafts(db, deck) == [first.model_dump(mode="json", exclude={"path"})]
     assert read_drafts(db, tmp_path / "other.pptx") == []
+
+
+def test_reorder_wins_and_the_other_panels_text_can_be_copied_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from uuid import uuid4
+
+    from ..test_deck_arrange import _deck
+    from .test_thread_slides import _PATH, _URL, _disk, _read
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    _deck(root)
+    drafts = f"{_URL}/drafts"
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        order = _read(client)
+        cover = client.get(f"{_URL}/0/parts", params=_PATH).json()
+        assert cover["version"] == order["slides"][0]["version"]
+        pending = cover["source"].replace("第三季度经营回顾", "Pending title")
+        assert "Pending title" in pending
+        draft = {
+            "id": str(uuid4()),
+            "sequence": 1,
+            "version": cover["version"],
+            "edits": [{"index": 0, "text": pending}],
+        }
+        assert client.put(drafts, json={**_PATH, **draft}).json() == {"accepted": True}
+
+        move = {**_PATH, "version": order["version"], "action": "move", "index": 0, "to": 1}
+        assert client.post(f"{_URL}/arrange", json=move).status_code == 200
+        committed = _disk(root)
+        save = {**_PATH, "source": pending, "version": cover["version"]}
+        conflict = client.put(f"{_URL}/0/source", json=save)
+        assert conflict.status_code == 409 and conflict.json()["changed"] == "slide"
+        assert _disk(root) == committed
+        assert client.get(drafts, params=_PATH).json() == [draft]
+
+    with _client_lg(tmp_path, monkeypatch, model) as reopened:
+        slides = _read(reopened)["slides"]
+        assert [s["slide_id"] for s in slides] == [s["slide_id"] for s in order["slides"][::-1]]
+        (recovered,) = reopened.get(drafts, params=_PATH).json()
+        # The panel can download this exact text, but cannot offer Apply on the new first slide.
+        assert recovered["edits"][0]["text"] == pending
+        assert recovered["version"] == cover["version"] != slides[0]["version"]
+        assert _disk(root) == committed
