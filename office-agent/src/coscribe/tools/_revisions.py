@@ -122,6 +122,15 @@ def _checked(
     return checked
 
 
+def write_report_package(path: Path, serialize: Callable[[Path], None]) -> None:
+    """Finish the scheduled Word or PowerPoint ZIP before replacing the live report."""
+    binding = report_undo.get()
+    if binding and binding[0] == path:
+        write_atomically(path, serialize)
+    else:
+        serialize(path)
+
+
 def _save_report(path: Path, write: Callable[[], Any]) -> Any:
     """Stage exact package bytes under the writer lock. A fallback copy left the target alone."""
     class SavedElsewhere(Exception):

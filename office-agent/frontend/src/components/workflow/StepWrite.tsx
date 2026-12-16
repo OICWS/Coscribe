@@ -5,9 +5,15 @@ import type { ScheduledTask } from "../../types/settings";
 
 const field = "min-w-0 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-sm text-[var(--fg)]";
 
+const writers = new Map([
+  ["txt", "Write"], ["md", "Write"], ["csv", "Write"],
+  ["docx", "WriteDocument"], ["xlsx", "WriteCells"], ["pptx", "WritePresentation"],
+]);
+
 export function StepWrite({ task }: { task: ScheduledTask }) {
-  const steps = task.workflow?.steps.filter((step) =>
-    step.kind === "agent" && step.autonomy === "bounded" && !step.irreversible && !step.tools.includes("Write"),
+  const steps = task.workflow?.steps.filter((step) => step.kind === "agent").filter((step) =>
+    step.autonomy === "bounded" && !step.irreversible &&
+      Array.from(writers.values()).some((writer) => !step.tools.includes(writer)),
   ) ?? [];
   const { reach, reload } = useTaskReach(task.trigger_id);
   const [step, setStep] = useState(steps[0]?.id ?? "");
@@ -18,6 +24,9 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
   const [error, setError] = useState("");
   if (!reach || !steps.length) return null;
   const saved = reach.step_write;
+  const writer = writers.get(file.trim().split(".").pop()?.toLowerCase() ?? "");
+  const alreadyAllowed = (tools: string[]) => !!writer && tools.includes(writer);
+  const selected = steps.find((s) => s.id === step);
 
   const review = async () => {
     setBusy(true);
@@ -67,7 +76,7 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
         <fieldset disabled={busy} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1">Workflow step
             <select className={field} value={step} onChange={(e) => setStep(e.target.value)}>
-              {steps.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+              {steps.map((s) => <option key={s.id} value={s.id} disabled={alreadyAllowed(s.tools)}>{s.title}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1">Report in this workspace
@@ -77,7 +86,7 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
             <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
             Allow replacing this file
           </label>
-          <button type="button" className={secondaryButton + " self-start"} disabled={!file.trim()} onClick={review}>Review permission</button>
+          <button type="button" className={secondaryButton + " self-start"} disabled={!file.trim() || !selected || alreadyAllowed(selected.tools)} onClick={review}>Review permission</button>
         </fieldset>
       )}
       {error && <p role="alert" className="text-[var(--error)]">{error}</p>}

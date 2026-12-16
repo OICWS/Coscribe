@@ -139,3 +139,41 @@ def test_windows_identity_uses_the_process_sid(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("USERDOMAIN", "changed")
     monkeypatch.setenv("USERPROFILE", "changed")
     assert step_write._account() == identity
+
+
+@pytest.mark.parametrize(
+    ("suffix", "writer"), [("docx", "WriteDocument"), ("pptx", "WritePresentation")]
+)
+def test_partial_office_zip_preserves_report_and_previous_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str, writer: str
+) -> None:
+    from contextvars import copy_context
+    from zipfile import ZipFile
+
+    from tests.test_office_revision_checks import _conversation
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "reports")
+    report = root / f"weekly.{suffix}"
+    store = ScheduledTriggerStore(tmp_path / "state")
+    store.root.mkdir(parents=True, exist_ok=True)
+    undo = store.root / f"sales.previous.{suffix}"
+    tools[writer](path=report.name, content="First")
+    first = report.read_bytes()
+    run = copy_context()
+    run.run(store.reserve_report_undo, "sales", report, True)
+    run.run(tools[writer], path=report.name, content="Second")
+    second = report.read_bytes()
+    assert first != second
+
+    original = ZipFile.writestr
+
+    def interrupt(archive, *args, **kwargs):
+        original(archive, *args, **kwargs)
+        raise OSError("disk full during ZIP write")
+
+    monkeypatch.setattr(ZipFile, "writestr", interrupt)
+    with pytest.raises(OSError, match="disk full during ZIP write"):
+        run.run(tools[writer], path=report.name, content="Third")
+    assert report.read_bytes() == second
+    assert undo.read_bytes() == first
