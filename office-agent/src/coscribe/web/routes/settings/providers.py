@@ -209,6 +209,9 @@ def _headers_to_save(
             return f"The header {name} is listed twice."
         if any(c in value for c in "\r\n\0"):
             return f"The value of {name} must be on one line."
+        # HTTP clients send header values as ASCII; anything else fails at the first request.
+        if not value.isascii() or not value.isprintable():
+            return f"The value of {name} can use only English letters, digits and symbols."
         seen.add(name.lower())
         saved.append({"name": name, "value": value})
     return saved

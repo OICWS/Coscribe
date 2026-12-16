@@ -1617,6 +1617,7 @@ def test_a_custom_providers_extra_headers_are_checked_saved_and_sent(
         assert "Authorization itself" in rejected([{"name": "Authorization", "value": "x"}])
         assert "valid header name" in rejected([{"name": "X Team", "value": "x"}])
         assert "one line" in rejected([{"name": "X-Team", "value": "a\r\nHost: evil"}])
+        assert "English letters" in rejected([{"name": "X-Team", "value": "财务"}])
         assert "twice" in rejected([*team, {"name": "x-team", "value": "b"}])
         assert client.get("/api/providers").json().get("go") is None
 
