@@ -7,7 +7,7 @@ could not take back.
 ## Shipped
 
 - `conversation/board_edits.py` gains `plan_board_edit` (what an edit would write, without writing
-  it); `edit_board_element` is that plan and the write.
+  it); `commit_board_edit` writes it with its undo step.
 - `conversation/board_undo.py` gains `intend_undo`: the step is written as pending, with a hash of
   what the edit writes, before the page. Reading the history counts a pending step only when its
   file holds exactly that source; otherwise it is dropped, so an edit that never landed or a later

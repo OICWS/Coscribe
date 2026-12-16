@@ -199,26 +199,6 @@ def _with_style(start_tag: str, style: dict[str, str]) -> str:
     return start_tag[:close].rstrip() + attribute + start_tag[close:]
 
 
-def edit_board_element(
-    page: Path,
-    path: str,
-    tag: str,
-    *,
-    style: dict[str, str] | None = None,
-    text: str | None = None,
-    text_before: str | None = None,
-    revision: str | None = None,
-) -> str:
-    """Write one element's change into the page (or the part it is in, `board_edit_file`) and say
-    what changed, in a line for coscribe. An empty style value removes that property from the
-    element's own style."""
-    file, _, source, said = plan_board_edit(
-        page, path, tag, style=style, text=text, text_before=text_before, revision=revision
-    )
-    tools.document_files.publish_text(file, source)
-    return said
-
-
 def plan_board_edit(
     page: Path,
     path: str,
@@ -229,8 +209,10 @@ def plan_board_edit(
     text_before: str | None = None,
     revision: str | None = None,
 ) -> tuple[Path, str, str, str]:
-    """What `edit_board_element` would write, without writing it: the file, its source before and
-    after, and the line for coscribe."""
+    """One element's change, without writing it: the file it goes into (the page, or the part it is
+    in, `board_edit_file`), its source before and after, and what changed in a line for coscribe.
+    An empty style value removes that property from the element's own style. `commit_board_edit`
+    writes it."""
     if canvas_of_page(page) is None:
         raise BoardEditError("Only an artboard's page is edited from the canvas")
     style = style or {}
