@@ -10,12 +10,14 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from ._doc_marker import is_doc
 from ._document_commit import reserve_files as reserve_files
-from ._file_locks import write_atomically
+from ._file_locks import file_lock, write_atomically
 from ._move_doc import rewrite_doc
 from ._presentation_record import MANIFEST, _free_name, pages_folder, read_manifest, write_manifest
 from ._workspace import WorkspaceScope
@@ -73,9 +75,11 @@ def _discard(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def _retire(path: Path, rollback: ExitStack, backups: list[Path]) -> None:
+def _retire(
+    path: Path, rollback: ExitStack, backups: list[Path], saved: Path | None = None
+) -> None:
     if path.exists():
-        backup = path.replace(path.with_name(f".coscribe-{uuid4().hex}.bak"))
+        backup = path.replace(saved or path.with_name(f".coscribe-{uuid4().hex}.bak"))
         rollback.callback(backup.replace, path)
         backups.append(backup)
 
@@ -84,6 +88,7 @@ def _publish(
     staged: dict[Path, Path | None],
     retire: list[Path],
     confirm: Callable[[], None],
+    saved: dict[Path, Path] | None = None,
 ) -> None:
     backups: list[Path] = []
     with ExitStack() as rollback:
@@ -96,7 +101,7 @@ def _publish(
                 if _snapshot(path) != expected:
                     raise OSError("Could not verify the moved file")
         for path in retire:
-            _retire(path, rollback, backups)
+            _retire(path, rollback, backups, saved.get(path) if saved else None)
         confirm()
         rollback.pop_all()
     for backup in backups:
@@ -226,7 +231,17 @@ def _move(
 
         # A renamed Doc can have new image URLs. Carry forward only our own verified bytes.
         revision = _snapshot(body) if known and source in known else None
-        _publish(staged, retire, confirm)
+        if (
+            isinstance(on_move, RegisteredMove)
+            and source.parent == target.parent
+            and source != target
+            and source.suffix.lower() == target.suffix.lower() == ".md"
+            and sides == (source.with_suffix(".doc"), target.with_suffix(".doc"))
+            and all(before[path] is None for path in staged)
+        ):
+            _publish_rename(on_move, source, target, staged, Path(work))
+        else:
+            _publish(staged, retire, confirm)
         if known is not None and revision and (digest := revision["."]) is not None:
             known[source] = digest
 
@@ -259,3 +274,145 @@ def write_state_json(path: Path, data: object, *, root: Path, indent: int | None
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, ensure_ascii=False, indent=indent)
     write_atomically(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
+
+
+@dataclass
+class RegisteredMove:
+    """A registry-bound rename can record its intent outside the user's files."""
+
+    state: Path
+    identity: Callable[[Path], str | None]
+    confirm: OnMove
+
+    def __call__(self, source: Path, target: Path) -> None:
+        self.confirm(source, target)
+
+
+def _stamp(path: Path) -> list[Any] | None:
+    """Include file identity so equal bytes at a reused name do not authorize removal."""
+    snapshot = _snapshot(path)
+    if snapshot is None:
+        return None
+    info = path.stat()
+    return [
+        info.st_dev,
+        info.st_ino,
+        {k: v.hex() if v is not None else None for k, v in snapshot.items()},
+    ]
+
+
+def _doc_pair(body: Path) -> tuple[Path, Path]:
+    return body, body.with_suffix(".doc")
+
+
+def _publish_rename(
+    binding: RegisteredMove,
+    source: Path,
+    target: Path,
+    staged: dict[Path, Path | None],
+    work: Path,
+) -> None:
+    marker = binding.state / "doc-rename.json"
+    with file_lock(marker):
+        if marker.exists():
+            raise OSError("An earlier Doc rename needs recovery")
+        identity = binding.identity(source)
+        if identity is None:
+            _publish(staged, list(_doc_pair(source)), lambda: binding(source, target))
+            return
+        backups = {p: p.with_name(f".coscribe-{uuid4().hex}.bak") for p in _doc_pair(source)}
+        record = {
+            "id": identity,
+            "source": source.name,
+            "target": target.name,
+            "work": work.name,
+            "backups": [p.name for p in backups.values()],
+            "before": [_stamp(p) for p in backups],
+            "after": [_stamp(work / name) for name in ("body", "side")],
+        }
+        write_state_json(marker, record, root=binding.state)
+        try:
+            _publish(staged, list(backups), lambda: binding(source, target), backups)
+        except OSError:
+            if all(not p.exists() for p in backups.values()) and not any(
+                p.exists() for p in staged
+            ):
+                marker.unlink()
+            raise
+        marker.unlink()
+
+
+def recover_doc_rename(state: Path, lookup: Callable[[str], Path | None]) -> None:
+    """Use the registered location as the commit point. Check every member before repair."""
+    marker = state / "doc-rename.json"
+    with file_lock(marker):
+        if not marker.exists():
+            return
+        try:
+            record = json.loads(marker.read_bytes())
+            current = lookup(record["id"])
+            if current is None:
+                raise ValueError("missing registration")
+            source, target = (current.with_name(record[k]) for k in ("source", "target"))
+            if (
+                current not in (source, target)
+                or source == target
+                or any(p.suffix.lower() != ".md" for p in (source, target))
+            ):
+                raise ValueError("changed registration")
+            originals, published = _doc_pair(source), _doc_pair(target)
+            work = current.with_name(record["work"])
+            backups = [current.with_name(name) for name in record["backups"]]
+            if (
+                not work.name.startswith(".coscribe-move-")
+                or work.resolve() != current.parent.resolve() / work.name
+                or any(not re.fullmatch(r"[.]coscribe-[0-9a-f]{32}[.]bak", p.name) for p in backups)
+            ):
+                raise ValueError("invalid rename receipt")
+            with reserve_files(source.parent, *originals, *published):
+                restore, discard = _repair_plan(record, current, source, target, work, backups)
+                for backup, old in reversed(restore):
+                    backup.replace(old)
+                for path in discard:
+                    _discard(path)
+                if work.exists():
+                    work.rmdir()
+                marker.unlink()
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise OSError("Doc rename recovery needs review. Keep both versions.") from exc
+
+
+def _repair_plan(
+    record: dict[str, Any], current: Path, source: Path, target: Path,
+    work: Path, backups: list[Path]
+) -> tuple[list[tuple[Path, Path]], list[Path]]:
+    """Do not repair the first member until the entire group has been verified."""
+    originals, published = _doc_pair(source), _doc_pair(target)
+    restore = []
+    discard = []
+    for old, new, backup, before, after, stage in zip(
+        originals,
+        published,
+        backups,
+        record["before"],
+        record["after"],
+        (work / "body", work / "side"),
+        strict=True,
+    ):
+        live, saved = _stamp(old), _stamp(backup)
+        if current == source:
+            if live is None and saved == before:
+                restore.append((backup, old))
+            elif live != before or saved is not None:
+                raise ValueError("original changed")
+            for path in (new, stage):
+                if (stamp := _stamp(path)) is not None:
+                    if stamp != after:
+                        raise ValueError("replacement changed")
+                    discard.append(path)
+        else:
+            if live is not None or _stamp(new) != after or saved not in (None, before):
+                raise ValueError("confirmed group changed")
+            if saved is not None:
+                discard.append(backup)
+    return restore, discard
