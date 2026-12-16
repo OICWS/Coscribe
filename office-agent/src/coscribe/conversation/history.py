@@ -21,6 +21,7 @@ from ..runtime import COMPACT_INSTRUCTIONS
 from ..runtime_lg import (
     CheckpointConversations,
     answer_every_tool_call,
+    chat_turn,
     is_steer,
     serialize_history_for_ws_lg,
 )
@@ -56,36 +57,7 @@ def _is_compaction_summary(message: Any) -> bool:
     )
 
 
-async def close_orphaned_tool_calls(agent: Any, config: dict[str, Any]) -> bool:
-    """Give every tool call that never got a ToolMessage (a turn cancelled
-    mid-tool: Stop, a dropped socket, a killed process) a placeholder one,
-    and end the graph there. Every OpenAI-compatible provider rejects the
-    whole history with a 400 otherwise, and a leftover pending "tools"
-    node would re-run the cancelled call on the next resume.
-
-    Skipped while an approval/question interrupt is pending: that tool
-    call is legitimately unanswered and gets resumed, not patched.
-    Rewrites the whole message list rather than appending, since a thread
-    already corrupted by this bug has a newer HumanMessage after the
-    orphan and the placeholder has to sit directly after its AIMessage.
-
-    Also runs when leftover tasks exist but nothing needs a placeholder:
-    aget_state folds in the pending writes of a tool that finished inside
-    a superstep that never committed, but a fresh input restarts from the
-    last *committed* checkpoint and drops those writes -- so the model
-    would still see the orphan unless they're committed here."""
-    state = await agent.aget_state(config)
-    if not state.values or any(task.interrupts for task in state.tasks):
-        return False
-    messages = CheckpointConversations.from_snapshot(state).messages
-    rebuilt, patched = answer_every_tool_call(messages)
-    if not patched and not state.tasks:
-        return False
-    await agent.aupdate_state(
-        config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *rebuilt]}, as_node="tools"
-    )
-    await agent.aupdate_state(config, None, as_node=END)
-    return True
+close_orphaned_tool_calls = chat_turn.close_orphaned_tool_calls
 
 
 class HistoryHost(Protocol):
