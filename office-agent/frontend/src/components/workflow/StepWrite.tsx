@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { primaryButton, secondaryButton } from "../../lib/formStyles";
+import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { checkReach, editStepWrite, useTaskReach } from "../../lib/taskReach";
 import type { ScheduledTask } from "../../types/settings";
-
-const field = "min-w-0 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-sm text-[var(--fg)]";
+import { SelectMenu } from "../SelectMenu";
+import { ToggleSwitch } from "../ToggleSwitch";
 
 const writers = new Map([
   ["txt", "Write"], ["md", "Write"], ["csv", "Write"],
@@ -51,7 +51,7 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
     reload();
   };
   return (
-    <section aria-label="Future runs" className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--card-bg)] p-4 text-sm">
+    <section aria-label="Future runs" className="space-y-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
       <h3 className="font-medium">Allow this step on future runs</h3>
       <p className="text-[13px] text-[var(--muted)]">
         Save permission for one step to write one report (.txt, .md, .csv, .docx, .xlsx or .pptx). Changing the workflow or its folder access requires a new approval.
@@ -74,22 +74,31 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
         </>
       ) : (
         <fieldset disabled={busy} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1">Workflow step
-            <select className={field} value={step} onChange={(e) => setStep(e.target.value)}>
-              {steps.map((s) => <option key={s.id} value={s.id} disabled={alreadyAllowed(s.tools)}>{s.title}</option>)}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="step-write-step">Workflow step</label>
+            <SelectMenu
+              id="step-write-step"
+              variant="field"
+              value={step}
+              disabled={busy}
+              options={steps.map((s) => ({ value: s.id, label: s.title, disabled: alreadyAllowed(s.tools) }))}
+              onChange={setStep}
+            />
+          </div>
           <label className="flex flex-col gap-1">Report in this workspace
-            <input className={field} placeholder="Reports/summary.txt" value={file} onChange={(e) => setFile(e.target.value)} />
+            <input className={inputClass} placeholder="Reports/summary.txt" value={file} onChange={(e) => setFile(e.target.value)} />
           </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
-            Allow replacing this file
-          </label>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span>Allow replacing this file</span>
+              <span className="text-[13px] text-[var(--muted)]">Coscribe keeps one previous copy in local task data. When off, replacing it still asks.</span>
+            </div>
+            <ToggleSwitch label="Allow replacing this file" on={overwrite} onClick={() => setOverwrite(!overwrite)} />
+          </div>
           <button type="button" className={secondaryButton + " self-start"} disabled={!file.trim() || !selected || alreadyAllowed(selected.tools)} onClick={review}>Review permission</button>
         </fieldset>
       )}
-      {error && <p role="alert" className="text-[var(--error)]">{error}</p>}
+      {error && <p role="alert" className="text-[13px] text-[var(--danger)]">{error}</p>}
     </section>
   );
 }
