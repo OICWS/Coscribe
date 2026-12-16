@@ -14,7 +14,7 @@ from pydantic import BaseModel, StrictBool
 from ...runtime import DEFAULT_ENVIRONMENT, Environments
 from ...runtime_lg import AuditLog, record_decision
 from ...tools import ScheduledTriggerStore
-from ...workflows import edit_write
+from ...workflows import TaskSource
 from ..state import AppState
 
 
@@ -146,8 +146,7 @@ def reach_routes(router: APIRouter, state: AppState) -> None:
     async def set_write(trigger_id: str, payload: StepWriteEdit) -> JSONResponse:
         store = ScheduledTriggerStore(settings.state_dir)
         try:
-            edit_write(
-                store,
+            TaskSource(store).edit_write(
                 settings,
                 trigger_id,
                 payload.step,

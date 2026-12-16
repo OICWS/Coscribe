@@ -63,7 +63,7 @@ async def test_replay_preserves_each_prompt_reason_in_a_mixed_batch(tmp_path: Pa
 async def test_explicit_saved_step_grant_skips_only_the_second_prompt(tmp_path: Path) -> None:
     from coscribe.config import Settings
     from coscribe.tools import ScheduledTriggerStore, create_trigger
-    from coscribe.workflows import edit_write, write_check
+    from coscribe.workflows import TaskSource
 
     step = _agent(tools=["Read"])
     script = [
@@ -87,9 +87,11 @@ async def test_explicit_saved_step_grant_skips_only_the_second_prompt(tmp_path: 
     counts = []
     for run in (first, second):
         if run is second:
-            edit_write(store, settings, task.trigger_id, "sort", 1, str(tmp_path / "out.txt"), True)
+            TaskSource(store).edit_write(
+                settings, task.trigger_id, "sort", 1, str(tmp_path / "out.txt"), True
+            )
         live, started, _ = store.start_run(task.trigger_id, "manual")
-        run.ctx.saved_write = write_check(store, settings, live, started, tmp_path)
+        run.ctx.saved_write = TaskSource(store).write_check(settings, live, started, tmp_path)
         outcome = await run.start({})
         count = 0
         while outcome.status == "waiting":

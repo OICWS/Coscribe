@@ -7,7 +7,7 @@ import pytest
 from coscribe.config import Settings
 from coscribe.tools import ScheduledTriggerStore, create_trigger
 from coscribe.workflow_spec import AgentStep
-from coscribe.workflows import AgentCall, edit_write, step_write, write_check
+from coscribe.workflows import AgentCall, TaskSource, step_write
 from tests.test_workflow_agent_runner import _agent
 
 
@@ -24,9 +24,11 @@ def saved(tmp_path: Path):
         prompt="",
         workflow={"version": 2, "steps": [step.model_dump(mode="json")]},
     )
-    edit_write(store, settings, task.trigger_id, step.id, 1, str(tmp_path / "out.txt"), True)
+    TaskSource(store).edit_write(
+        settings, task.trigger_id, step.id, 1, str(tmp_path / "out.txt"), True
+    )
     live, run, _ = store.start_run(task.trigger_id, "manual")
-    check = write_check(store, settings, live, run, tmp_path)
+    check = TaskSource(store).write_check(settings, live, run, tmp_path)
     call = AgentCall("call", "Write", {"path": "out.txt", "content": "report"}, "WRITE_LOCAL")
     assert check(step, call)
     return check, step, call, settings, store, task.trigger_id
@@ -66,7 +68,7 @@ def test_revoking_the_grant_applies_to_running_tasks(saved, tmp_path: Path):
     (tmp_path / "out.txt").write_text("previous", encoding="utf-8")
     assert check(step, call)
     assert not (store.root / f"{task_id}.previous.txt").exists()
-    edit_write(store, settings, task_id, step.id, 1, None, False)
+    TaskSource(store).edit_write(settings, task_id, step.id, 1, None, False)
     assert not check(step, call)
 
 
@@ -94,7 +96,7 @@ async def test_failed_write_preserves_the_last_successful_undo(tmp_path: Path):
     report = tmp_path / "out.txt"
     report.write_bytes(b"first")
     undo = store.root / f"{task.trigger_id}.previous.txt"
-    edit_write(store, settings, task.trigger_id, "sort", 1, str(report), True)
+    TaskSource(store).edit_write(settings, task.trigger_id, "sort", 1, str(report), True)
     for read_first, content in [(True, "second"), (False, "refused")]:
         script = [_calls(("Read", {"path": "out.txt"}))] if read_first else []
         script += [_calls(("Write", {"path": "out.txt", "content": content})), _says("Done.")]
@@ -102,7 +104,7 @@ async def test_failed_write_preserves_the_last_successful_undo(tmp_path: Path):
         env.tools = [t for t in build_file_tools(tmp_path) if t.__name__ in ("Read", "Write")]
         run = env.run([step])
         live, started, _ = store.start_run(task.trigger_id, "manual")
-        run.ctx.saved_write = write_check(store, settings, live, started, tmp_path)
+        run.ctx.saved_write = TaskSource(store).write_check(settings, live, started, tmp_path)
         assert (await run.start({})).status == "completed"
         assert report.read_bytes() == b"second"
         assert undo.read_bytes() == b"first"
@@ -118,12 +120,16 @@ def test_runs_in_the_same_clock_tick_use_only_their_own_grant(
     tick = task.step_write["after"]
     monkeypatch.setattr(scheduled_tasks, "_now_iso", lambda: tick)
     live, started, _ = store.start_run(task_id, "manual")
-    assert write_check(store, settings, live, started, tmp_path)(step, call)
+    assert TaskSource(store).write_check(settings, live, started, tmp_path)(step, call)
     restored = store.load(task_id)
-    assert write_check(store, settings, restored, restored.runs[-1], tmp_path)(step, call)
-    edit_write(store, settings, task_id, step.id, 1, str(tmp_path / "out.txt"), True)
+    assert TaskSource(store).write_check(settings, restored, restored.runs[-1], tmp_path)(
+        step, call
+    )
+    TaskSource(store).edit_write(settings, task_id, step.id, 1, str(tmp_path / "out.txt"), True)
     current = store.load(task_id)
-    assert not write_check(store, settings, current, current.runs[-1], tmp_path)(step, call)
+    assert not TaskSource(store).write_check(settings, current, current.runs[-1], tmp_path)(
+        step, call
+    )
 
 
 @pytest.mark.skipif(step_write.os.name != "nt", reason="Windows process token")

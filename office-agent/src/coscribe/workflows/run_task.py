@@ -12,6 +12,7 @@ import asyncio
 import contextvars
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Protocol
 
 from langchain_core.runnables.config import var_child_runnable_config
@@ -20,6 +21,8 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 
+from ..config import Settings
+from ..tools import ScheduledRun, ScheduledTrigger
 from ..workflow_spec import (
     MAX_TASK_DEPTH,
     RunTaskStep,
@@ -28,6 +31,8 @@ from ..workflow_spec import (
     render_value,
     task_results,
 )
+from . import step_write
+from .agent_step import SavedWrite
 from .step_work import StepContext, StepFailed, StepRecord, now_text, preview
 
 
@@ -66,6 +71,22 @@ class TaskSource:
     keeps: bool = True
     path: str = ""
     chain: tuple[str, ...] = field(default_factory=tuple)
+
+    def edit_write(
+        self,
+        settings: Settings,
+        task_id: str,
+        step_id: str,
+        version: int,
+        path: str | None,
+        overwrite: bool,
+    ) -> None:
+        step_write.edit_write(self.store, settings, task_id, step_id, version, path, overwrite)
+
+    def write_check(
+        self, settings: Settings, task: ScheduledTrigger, run: ScheduledRun, workspace: Path
+    ) -> SavedWrite:
+        return step_write.write_check(self.store, settings, task, run, workspace)
 
     def load(self, step_id: str, task_id: str) -> CalledTask:
         if task_id in self.chain:

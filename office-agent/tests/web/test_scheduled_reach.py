@@ -121,7 +121,7 @@ def test_step_write_failures_do_not_return_private_exception_details(
     def unavailable(*_args: object) -> None:
         raise OSError("private task storage details")
 
-    monkeypatch.setattr(task_reach, "edit_write", unavailable)
+    monkeypatch.setattr(task_reach.TaskSource, "edit_write", unavailable)
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
         response = client.put(
             f"/api/scheduled-tasks/{_task(client)}/step-write",
