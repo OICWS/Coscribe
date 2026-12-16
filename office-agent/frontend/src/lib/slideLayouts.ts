@@ -21,8 +21,9 @@ export interface SlideLayout {
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 function luminance(hex: string) {
+  const colour = hex.length === 4 ? hex.replace(/[0-9a-f]/gi, "$&$&") : hex;
   const [r, g, b] = [1, 3, 5].map((start) => {
-    const c = parseInt(hex.slice(start, start + 2), 16) / 255;
+    const c = parseInt(colour.slice(start, start + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;

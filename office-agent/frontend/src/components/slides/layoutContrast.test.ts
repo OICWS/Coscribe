@@ -29,3 +29,10 @@ it("retains explicit colours over an inherited dark background", () => {
   const look = lookOf('<section style="color:#223344;background:#FEFEFE"/>', "#132B42");
   expect(look).toMatchObject({ text: "#223344", muted: "#223344", background: "#FEFEFE" });
 });
+
+it("keeps the legible accent on a shorthand black section", () => {
+  const look = lookOf('<section style="background:#000;color:#FFF"><x-shape style="background:#5EE4CE"/></section>');
+  const section = slideLayouts(look).find((layout) => layout.name === "Section")!;
+  const label = parseSection(section.source).querySelector("p")!;
+  expect(styleOf(label, "color")).toBe("#5EE4CE");
+});
