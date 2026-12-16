@@ -3,6 +3,8 @@ recycle bin. A deck is more than its .pptx, so these go through the files that b
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 import re
 import shutil
@@ -16,6 +18,8 @@ from .. import tools
 from ..tools import copy_deck, deck_files, doc_side_folder
 from .dashboard import dashboard_folder, is_dashboard
 from .design_canvas import CANVAS_SUFFIX, canvas_folder, is_canvas
+
+_log = logging.getLogger(__name__)
 
 
 class ArtifactFileError(Exception):
@@ -204,10 +208,18 @@ def _retry_readonly(remove: Callable[..., Any], name: str, error: Any) -> None:
     remove(name)
 
 
+_TRASH_PREFIX = ".coscribe-trash-"
+_TRASH_GROUP = "group.json"
+
+
 def _trash_group(files: list[Path], send: Callable[[str], None]) -> None:
     # The OS recycles each item separately. Keep a private rollback copy until the
-    # last call succeeds, since the bin does not offer a portable restore API.
-    backup = Path(tempfile.mkdtemp(prefix=".coscribe-trash-", dir=files[0].parent))
+    # last call succeeds, since the bin does not offer a portable restore API. The copy
+    # names its members first, so a restart can put back a group a stop left half recycled
+    # (`recover_trash`).
+    backup = Path(tempfile.mkdtemp(prefix=_TRASH_PREFIX, dir=files[0].parent))
+    members = [os.path.relpath(original, files[0].parent) for original in files]
+    (backup / _TRASH_GROUP).write_text(json.dumps(members), encoding="utf-8")
     saved: dict[Path, Path] = {}
     try:
         for i, original in enumerate(files):
@@ -227,3 +239,48 @@ def _trash_group(files: list[Path], send: Callable[[str], None]) -> None:
         shutil.rmtree(backup, onerror=_retry_readonly)
         raise
     shutil.rmtree(backup, onerror=_retry_readonly)
+
+
+def recover_trash(folder: Path) -> None:
+    """Put back what a stop left half recycled in `folder`. Each member of a group that is gone
+    returns from its copy, unless something newer now has its name; the original is then in the
+    recycle bin. A member that is still there is left as it is."""
+    backups = [b for b in folder.glob(_TRASH_PREFIX + "*") if b.is_dir() and not b.is_symlink()]
+    if not backups:
+        return
+    # The same reservation as `trash_file`, so a delete still under way is never undone.
+    with tools.document_files.reserve_files(folder):
+        for backup in sorted(backups):
+            targets = _trash_members(backup, folder)
+            if targets is None:
+                # Left by a stop before anything was sent, or by an older version: the files
+                # are all still in place, and the copy is kept for a person to look at.
+                _log.warning("Kept an unrecognized trash copy: %s", backup)
+                continue
+            missing = False
+            for index, target in enumerate(targets):
+                copy = backup / str(index)
+                if target.exists() or target.is_symlink():
+                    continue
+                if copy.exists() or copy.is_symlink():
+                    copy.rename(target)
+                else:
+                    missing = True
+            if missing:
+                _log.warning("Kept a partial trash copy: %s", backup)
+            else:
+                shutil.rmtree(backup, onerror=_retry_readonly)
+
+
+def _trash_members(backup: Path, folder: Path) -> list[Path] | None:
+    try:
+        names = json.loads((backup / _TRASH_GROUP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        return None
+    targets = [folder / name for name in names]
+    # Every member sits beside the file it belongs to; anything else is not ours to write.
+    if any(t.parent != folder or t.name in ("", ".", "..") for t in targets):
+        return None
+    return targets

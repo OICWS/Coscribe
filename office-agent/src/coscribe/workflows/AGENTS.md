@@ -9,7 +9,7 @@ that fires a run or its stored history (`runtime_lg/scheduled_tasks.py`), the ro
 `StepContext.run_agent`, which `conversation` supplies; without one `preflight` refuses it.
 
 ## Public interface
-`PdfCheck` (new manual runs of one exact read-only workflow), `drive_scheduled` (both executors finish through the scheduled store). Graph features require LangGraph. `BranchStep`, `ChoiceStep`, `LoopStep`, `Workflow`, `parse_workflow`, `walk`, `workflow_error` (the definition, re-exported from `workflow_spec`, where it lives);
+`PdfCheck` (new manual runs of one exact read-only workflow), `drive_scheduled` (both executors finish through the scheduled store). Graph features require a host to install a `WorkflowRun.GraphDriver` (the runtime_lg adapter does this when loaded). `BranchStep`, `ChoiceStep`, `LoopStep`, `Workflow`, `parse_workflow`, `walk`, `workflow_error` (the definition, re-exported from `workflow_spec`, where it lives);
 `AgentCall`, `AgentDecision`, `AgentOutput`, `AgentReply`, `AgentRequest`, `AgentRunner` (what an agent runner takes and returns), `SUB_AGENT_TOOL` (the tool a high or full step's agent starts a sub-agent with, decision 0051);
 `RunState` (read status and the pending question without advancing a run), `RunOutcome`, `StepContext`, `StepRecord`, `WorkflowNotRunnable`, `WorkflowRun` (a run);
 `brings_outside_content`, `granted_by`, `sites_in`, `summarize`, `untrusted_agent_steps`, `called_permissions`, `allowed_to_run` (permissions); `TaskSource` (where a run finds the tasks its steps run and reads or edits step write grants through `write_check` and `edit_write`), `callable_tasks` (what the drafter is told it can run); `describe_params`, `tool_description`

@@ -350,6 +350,7 @@ def test_get_threads_endpoint_strips_mode_note_and_sorts_by_recency_lg(
 def test_delete_thread_endpoint_removes_checkpoints_and_tasks_sidecar_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from coscribe.runtime import ToolMetadata
     from coscribe.tools import TaskToolkit, WakeRequest, WakeStore
 
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="hi")])
@@ -372,7 +373,13 @@ def test_delete_thread_endpoint_removes_checkpoints_and_tasks_sidecar_lg(
                     thread_id, thread_id, "event", "remind me", "2026-01-01", event_key="ready"
                 )
             )
+        writer = ToolMetadata(risk_category="WRITE_LOCAL")
+        state = tmp_path / "state"
+        for thread in ("t_del1", "other"):
+            writer.claim_effect(state, thread, "call", "Write", {}).complete(thread)
         response = client.delete("/api/threads/t_del1")
+        assert writer.claim_effect(state, "t_del1", "call", "Write", {}).acquired
+        assert writer.claim_effect(state, "other", "call", "Write", {}).result == "other"
         assert [wake.thread_id for wake in wakes.list_pending()] == ["other"]
 
         assert response.status_code == 200

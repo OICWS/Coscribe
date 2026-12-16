@@ -56,7 +56,6 @@ from dotenv import dotenv_values, load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, WebSocketException
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 
@@ -69,6 +68,7 @@ from ..config import Settings
 from ..conversation import ChatSessionLG, ThreadMetaStore
 from ..runtime import (
     LLMClient,
+    ToolMetadata,
     empty_hooks_config,
     env_resolve_secret_for_display,
     load_custom_providers,
@@ -81,6 +81,7 @@ from ..runtime import (
     dotenv_path as _dotenv_path,
 )
 from ..runtime_lg import (
+    CheckpointConversations,
     LoopbackCallback,
     McpOAuth,
     poll_due_scheduled_tasks,
@@ -277,7 +278,7 @@ def _make_lifespan(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         remove_stale_code_sidecars(settings.state_dir)
-        async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
             mcp_connect_task: asyncio.Task[Any] | None = None
             sweep: asyncio.Task[Any] | None = None
             try:
@@ -544,6 +545,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         )
         existed = await cursor.fetchone() is not None
         await checkpointer.adelete_thread(thread_id)
+        await asyncio.to_thread(ToolMetadata.delete_effects, settings.state_dir, thread_id)
         thread_files.delete(thread_id)
         ThreadMetaStore(settings.state_dir).delete(thread_id)
         sessions.pop(thread_id, None)

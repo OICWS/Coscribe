@@ -652,3 +652,40 @@ def test_refused_word_review_survives_restart_until_explicit_reapply(
     assert [p.text for p in Document(path).paragraphs] == ["Original target", "Another paragraph"]
     comments = peer["ReadDocumentReview"](path.name)["comments"]
     assert [c["text"] for c in comments] == ["B", review["text"]]
+
+
+def test_turn_keeps_the_tool_list_fixed_and_shows_the_run_python_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typing import Any
+
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
+    class Capture(FakeToolCallingChatModel):
+        bindings: list[list[dict[str, Any]]] = []
+
+        def bind_tools(self, tools: Any, **kwargs: Any) -> Any:
+            self.bindings.append([convert_to_openai_tool(t)["function"] for t in tools])
+            return self
+
+    search = _tool_call("search", "ToolSearch", {"query": "RunPython"})
+    model = Capture(
+        responses=[
+            AIMessage(content="", tool_calls=[search]),
+            AIMessage(content="Ready"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/eval") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "Find RunPython to check a spreadsheet."})
+            _receive_until(ws, "tasks_changed")
+
+    before, after = model.bindings
+    assert before == after
+    assert "RunPython" not in {tool["name"] for tool in before}
+    # The next model call receives the deferred schema as a tool result, not a new binding.
+    result = model.received[1][-1]
+    assert result.type == "tool" and isinstance(result.content, str)
+    expected = Path(__file__).parent / "fixtures" / "run_python.json"
+    assert json.loads(result.content)[0] == json.loads(expected.read_text(encoding="utf-8"))
