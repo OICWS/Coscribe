@@ -247,3 +247,68 @@ def test_interrupted_doc_opens_with_matching_body_and_picture(
         assert image.content == (new if after else old)
         with Image.open(BytesIO(image.content)) as decoded:
             decoded.load()
+
+
+@pytest.mark.parametrize("failure", ["full", "rollback"])
+def test_failed_group_reopens_previous_doc_and_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    import errno
+
+    from coscribe.tools import add_doc_asset
+
+    path = _workspace(tmp_path)
+    folder = path.with_suffix(".doc")
+    index = folder / "versions/index.json"
+    original = (folder / "assets/plot.png").read_bytes()
+    gold = BytesIO()
+    Image.new("RGB", (4, 3), "gold").save(gold, "PNG")
+    src = add_doc_asset(path, "plot.png", gold.getvalue())["src"]
+    url = _URL.format("t_one")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        previous = client.get(url, params={"path": path.name}).json()
+        draft = _draft(previous["version"], "Second.")
+        draft["edits"].append(
+            {
+                "op": "replace",
+                "index": 1,
+                "expected": previous["blocks"][1]["text"],
+                "text": f"![Plot]({src})",
+            }
+        )
+        old_index = index.read_bytes()
+        write, replace = Path.write_bytes, os.replace
+        faults = []
+
+        def stage(file: Path, data: bytes) -> int:
+            if failure == "full" and file.parent == path.parent and b"Second." in data:
+                faults.append("full")
+                raise OSError(errno.ENOSPC, "disk full")
+            return write(file, data)
+
+        def publish(source: Path, destination: Path) -> None:
+            if failure == "rollback":
+                if Path(destination) == path:
+                    faults.append("body")
+                    raise PermissionError("body locked")
+                if Path(destination) == index and Path(source).read_bytes() == old_index:
+                    faults.append("rollback")
+                    raise PermissionError("index locked")
+            replace(source, destination)
+
+        with monkeypatch.context() as fault:
+            fault.setattr(Path, "write_bytes", stage)
+            fault.setattr(os, "replace", publish)
+            failed = client.put(url, json=draft)
+        assert faults == (["full"] if failure == "full" else ["body", "rollback"])
+        assert failed.status_code == 422
+        assert path.read_bytes() == _DOC
+        reopened = client.get(url, params={"path": path.name})
+        assert reopened.json() == previous
+        assert index.read_bytes() == old_index
+        assert (index.parent / f"{previous['version']}.md").read_bytes() == _DOC
+        assert (folder / "assets/plot.png").read_bytes() == original
+        assert "retry" in failed.json()["error"].lower()
+        assert client.put(url, json=draft).status_code == 200
+        assert src in path.read_text(encoding="utf-8")
+        assert (path.parent / src).read_bytes() == gold.getvalue()

@@ -5,6 +5,7 @@ it; the person's own saves since a version are one step."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -62,10 +63,37 @@ def plan_versions(folder: Path, before: bytes, after: bytes) -> tuple[dict[Path,
     return outputs, {entry["version"] for entry in entries}
 
 
+def recover_index(path: Path) -> None:
+    """Called under the history lock before observing or extending a previous save."""
+    folder = _folder(path)
+    intent = folder / ".block-save.json"
+    if not intent.is_file():
+        return
+    record = json.loads(intent.read_bytes())
+    if record.get("verified") or "previous_index" not in record:
+        return
+    # Only undo this particular attempted index over the exact original body.
+    # Never replace a later external edit or an index already rolled back.
+    if hashlib.sha256(path.read_bytes()).hexdigest() != record["base"]["source"]:
+        return
+    index = folder / "index.json"
+    if (
+        not index.is_file()
+        or hashlib.sha256(index.read_bytes()).hexdigest() != record["history"]["index.json"]
+    ):
+        return
+    previous = record["previous_index"]
+    if previous is None:
+        index.unlink()
+    else:
+        _write_atomically(index, previous.encode("utf-8"))
+
+
 def _keep(path: Path, data: bytes, source: str) -> str:
     version = version_of(data)
     folder = _folder(path)
     with file_lock(folder):
+        recover_index(path)
         entries = _entries(folder)
         if not _append(entries, version, source):
             return version
