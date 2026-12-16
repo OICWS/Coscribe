@@ -414,3 +414,20 @@ async def test_an_old_attempt_cannot_complete_the_current_step(tmp_path: Path) -
     assert outcome.status == "failed"
     assert outcome.error == "The agent replied for a different step attempt."
     assert not outcome.values
+
+
+@pytest.mark.parametrize("executor", ["langgraph", "python"])
+async def test_read_step_delivers_the_same_typed_fields(tmp_path: Path, executor: str) -> None:
+    from tests.test_workflow_agent_runner import Env, _calls, _says
+
+    env = Env(
+        tmp_path, [_calls(("Read", {"path": "in.txt"})), _says('{"outcome": "done", "urgent": 3}')]
+    )
+    env.executor = executor
+    result = await env.run([_agent(tools=["Read"], fields=URGENT)]).start({})
+    assert result.status == "completed"
+    assert result.values["sorted"] == {"urgent": 3}
+    assert env.ran == ["read in.txt"]
+    assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
+        executor == "python"
+    )

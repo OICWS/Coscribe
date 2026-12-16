@@ -311,3 +311,22 @@ spans the call. A replay returns the reply, or reports an uncertain outcome when
 intent exists. This prevents a second dispatch but cannot prove a remote action succeeded.
 The approved PDF and Doc panel commit paths run outside ToolNode. They keep their existing
 document operation IDs and receipts under 0076 and 0077 without a second reservation.
+
+### Scheduled read steps
+
+Set `COSCRIBE_WORKFLOW_AGENT_EXECUTOR=python` to opt in on new scheduled attempts.
+The default is `langgraph`. [The selector](../office-agent/src/coscribe/runtime_lg/python_step.py)
+requires a bounded allowlist, typed output and no delegation or automatic review.
+Only available, directly bound Read, Glob, Grep and FileInfo tools are advertised.
+Permissions narrow execution without changing schemas. No deferred lookup, edit guards,
+steering or compaction run on this surface. Steps needing those capabilities stay on
+the existing executor. An unexpected tool outside this surface fails closed.
+
+A graph checkpoint pins a graph attempt. A private atomic journal under
+`workflow_agents` pins a Python attempt by hashed key. It saves the plan fingerprint,
+messages, pending decisions and terminal reply. The ordered results identify the next
+call. The runner checks authority again before dispatch and shares the existing tool
+error, redaction and receipt middleware. Read calls have no side effects to reserve.
+The outer workflow owns typed output acceptance and retries. Switching back to
+`langgraph` affects new attempts only. Keep the Python runner installed until existing
+attempts finish. Live parity and any default change remain separate decisions.

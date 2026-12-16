@@ -427,6 +427,9 @@ class WorkflowDrafting:
             checkpointer=host.checkpointer,
             tools=tools,
             resolve_model=resolve_model,
+            executor=(
+                host.settings.workflow_agent_executor if host.is_workflow_run() else "langgraph"
+            ),
             defer_tools=host.settings.defer_tools,
             core_tool_names=CORE_TOOL_NAMES,
             fixed_tool_names=frozenset(tool_name(t) for t in host._base_tools),

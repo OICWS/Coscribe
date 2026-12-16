@@ -1583,3 +1583,45 @@ def test_scheduler_stop_cancels_runs_still_in_flight(tmp_path: Path) -> None:
     task = asyncio.run(_run())
 
     assert task.cancelled()
+
+
+def test_scheduled_python_read_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.txt").write_text("one two three", encoding="utf-8")
+    read = _tool_call("read", "Read", {"path": "notes.txt"})
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="", tool_calls=[read]),
+            AIMessage(content='{"outcome":"done","words":3}'),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, model, workflow_agent_executor="python") as client:
+        created = client.post(
+            "/api/scheduled-tasks",
+            json={
+                "name": "Count words",
+                "kind": "manual",
+                "at": "",
+                "workflow": {
+                    "version": 2,
+                    "steps": [
+                        {
+                            "id": "count",
+                            "kind": "agent",
+                            "title": "Count words",
+                            "goal": "Count the words in notes.txt",
+                            "tools": ["Read"],
+                            "fields": [{"name": "words", "type": "number"}],
+                            "save_as": "counted",
+                        }
+                    ],
+                },
+            },
+        )
+        key = created.json()["trigger_id"]
+        run = client.post(f"/api/scheduled-tasks/{key}/run", json={}).json()["run"]
+        result = _wait_for_run_status(client, key, run["run_id"])
+        assert result["status"] == "completed", result
+        assert "one two three" in str(model.received[1][-1].content)
+        assert list((tmp_path / "state/workflow_agents").glob("*.python.json"))

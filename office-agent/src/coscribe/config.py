@@ -237,6 +237,9 @@ class Settings(BaseSettings):
     never archives. A conversation that is open in the server, so one with a turn or background
     work running, is left alone."""
 
+    workflow_agent_executor: Literal["langgraph", "python"] = "langgraph"
+    """Executor preference for new bounded, typed, scheduled read steps only."""
+
     defer_tools: bool = True
     """When True, only `coordinator.CORE_TOOL_NAMES` stay bound to the
     top-level conversation's model by default -- everything else (most
