@@ -33,6 +33,8 @@ the server and the conversation reach them through `coscribe.tools`.
   newer file refuses it (`DocFileChanged`).
 - Block saves bind the pictures, install both snapshots and the history index under the
   document and version locks, then publish the body. The route has no further history write.
+  If rollback fails, the pending receipt carries the prior index. Opening or retrying
+  can restore it only over the attempted index with the original body.
 - A Doc's versions and comments, and later its pictures, live in `name.doc/` beside it, so they
   travel with it; a comment is anchored to its block's text (and which copy of it), so it follows
   the block when blocks are added or removed, and is `detached` when the text is gone; the record of what the person changed lives in the state folder.

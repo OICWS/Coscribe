@@ -62,6 +62,10 @@ test("an item lists the background task it started, and opens it", async ({ page
   const started = log.getByRole("button", { name: /^Background task · / });
   await expect(started).toBeVisible({ timeout: 60_000 });
   await expect(started).toHaveText(/· (running|done)$/, { timeout: 60_000 });
+  // The earlier snapshot stays in place. Only the new card owns the link.
+  const steps = log.getByText("Crunch the numbers", { exact: true });
+  await expect(steps).toHaveCount(2);
+  await expect(steps.last().locator("..").getByRole("button", { name: /^Background task · / })).toBeVisible();
   await started.click();
   await expect(page.getByText("Crunch").last()).toBeVisible();
 });

@@ -1,0 +1,330 @@
+"""The interactive runner. Bind limits once per model, then stream one pass per
+input or answer. The conversation owns policy, hooks, draft previews and display."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.messages.ai import UsageMetadata as UsageMetadata
+from langgraph.constants import TAG_NOSTREAM
+from langgraph.graph import END
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
+from langgraph.types import Command
+
+from ..workflows import AgentCall
+from .agent_stream import RunRecord
+from .conversation_source import CheckpointConversations
+from .messages import extract_text, tool_result_value
+from .tool_calls import answer_every_tool_call, stopped_turn_messages
+from .tool_deferral import unwrap_use_tool_call
+
+
+@dataclass(frozen=True)
+class ChatPlan:
+    instructions: str
+    max_steps: int | None
+    compact_tokens: int
+    version: int = 1
+
+    def bind(self, build: Callable[..., Any], model: Any, tools: Any, **options: Any) -> Any:
+        return build(
+            model,
+            tools,
+            self.instructions,
+            max_turns=self.max_steps,
+            auto_compact_tokens=self.compact_tokens,
+            **options,
+        )
+
+
+@dataclass(frozen=True)
+class ChatInput:
+    content: str | list[str | dict[Any, Any]]
+    notice: bool
+    root: Path
+    sent_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+
+
+@dataclass(frozen=True)
+class ChatAnswer:
+    decisions: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ChatPause:
+    key: str
+    requests: list[dict[str, Any]]
+
+
+async def chat_pauses(agent: Any, config: dict[str, Any]) -> list[ChatPause] | None:
+    state = await agent.aget_state(config)
+    if not state.next:
+        return None
+    return [
+        ChatPause(i.id, i.value.get("action_requests", []))
+        for task in state.tasks
+        for i in task.interrupts
+    ]
+
+
+async def chat_title(model: Any, instructions: str, text: str) -> str:
+    reply = await model.ainvoke(
+        [SystemMessage(content=instructions), HumanMessage(content=text)],
+        config={"tags": [TAG_NOSTREAM]},
+    )
+    return extract_text(reply.content)
+
+
+@dataclass(frozen=True)
+class DraftCalls:
+    tool_call_chunks: list[Any]
+
+
+@dataclass(frozen=True)
+class ChatUpdate:
+    calls: list[AgentCall]
+    compacted: dict[str, Any] | None
+    draft: DraftCalls | None
+
+
+@dataclass(frozen=True)
+class ChatResult:
+    name: str
+    call_id: str
+    value: Any
+    error: bool
+
+
+@dataclass(frozen=True)
+class ChatDelta:
+    text: str
+    ends_turn: bool
+    result: ChatResult | None = None
+    draft: DraftCalls | None = None
+
+
+def _update(chunk: Any, draft: DraftCalls | None, risks: dict[str, str]) -> ChatUpdate:
+    calls = []
+    compacted = None
+    if isinstance(chunk, dict):
+        for node, data in chunk.items():
+            if not isinstance(data, dict):
+                continue
+            messages = data.get("messages") or []
+            automatic = node == "_CompactMiddleware.before_model"
+            if automatic:
+                for message in messages[1:2]:
+                    compacted = getattr(message, "additional_kwargs", {}).get("coscribe_compaction")
+            # The compacted tail replays old calls. Only model updates propose new ones.
+            if node == "model":
+                for message in messages:
+                    if isinstance(message, AIMessage):
+                        for call in message.tool_calls:
+                            name = call["name"]
+                            calls.append(
+                                AgentCall(
+                                    call["id"] or "", name, call["args"], risks.get(name, "unknown")
+                                )
+                            )
+    return ChatUpdate(calls, compacted, draft)
+
+
+class ChatPass:
+    """One stream up to a pause, Stop or completion. Flush the last segment even
+    on cooperative Stop. Resumed passes answer the checkpoint's interrupt IDs."""
+
+    def __init__(
+        self,
+        agent: Any,
+        config: dict[str, Any],
+        risks: dict[str, str],
+        request: ChatInput | ChatAnswer,
+        attempt: UUID,
+    ) -> None:
+        self.agent = agent
+        self.config = config
+        self.risks = risks
+        self.request = request
+        self.attempt = attempt
+        self.segment: AIMessageChunk | None = None
+        self.seen: set[str] = set()
+
+    def finish_segment(self) -> tuple[list[AgentCall], UsageMetadata | None]:
+        segment, self.segment = self.segment, None
+        if segment is None:
+            return [], None
+        calls = []
+        for call in segment.tool_calls:
+            key = call["id"]
+            if key is not None and key not in self.seen:
+                name, args = unwrap_use_tool_call(call["name"], call["args"])
+                calls.append(AgentCall(key, name, args, self.risks.get(name, "unknown")))
+                self.seen.add(key)
+        return calls, segment.usage_metadata
+
+    async def events(self, record: RunRecord | None) -> AsyncGenerator[ChatUpdate | ChatDelta]:
+        request = self.request
+        if isinstance(request, ChatInput):
+            await close_orphaned_tool_calls(self.agent, self.config)
+            message = HumanMessage(
+                request.content,
+                additional_kwargs={"notice": request.notice, "sent_at": request.sent_at},
+                response_metadata={"coscribe_root": str(request.root.resolve())},
+            )
+            data: Any = {"messages": [message]}
+        else:
+            data = Command(resume=request.decisions)
+        source = self.agent.astream(
+            data,
+            config={"run_id": self.attempt, **self.config},
+            stream_mode=["messages", "updates"],
+        )
+        pending: AIMessageChunk | None = None
+        try:
+            async for mode, chunk in _shown(observed(source, record)):
+                if mode == "updates":
+                    yield _update(
+                        chunk, DraftCalls(pending.tool_call_chunks) if pending else None, self.risks
+                    )
+                    continue
+                part = chunk[0]
+                ends = bool(part.response_metadata.get("ends_turn"))
+                if isinstance(part, ToolMessage):
+                    pending = None
+                    yield ChatDelta(
+                        "",
+                        ends,
+                        ChatResult(
+                            part.name or "",
+                            part.tool_call_id,
+                            tool_result_value(part.content),
+                            part.status == "error",
+                        ),
+                    )
+                    continue
+                draft = None
+                if isinstance(part, AIMessageChunk):
+                    if part.tool_call_chunks:
+                        pending = part if pending is None else pending + part
+                        draft = DraftCalls(pending.tool_call_chunks)
+                    self.segment = part if self.segment is None else self.segment + part
+                yield ChatDelta(
+                    extract_text(part.content) if isinstance(part, AIMessage) else "",
+                    ends,
+                    draft=draft,
+                )
+        finally:
+            await source.aclose()
+
+
+async def _without_summaries(stream: Any) -> Any:
+    """The run's events without the automatic compaction's own model call: its summary goes
+    into the history, not to the person as a reply."""
+    async for mode, chunk in stream:
+        if mode == "messages" and chunk[1].get("lc_source") == "summarization":
+            continue
+        yield mode, chunk
+
+
+async def _shown(stream: Any) -> Any:
+    """`_without_summaries`, with a paragraph break between two replies that no tool call
+    separates (the model going on after the plan check), so they don't run together."""
+    spoke, last_id = False, None
+    async for mode, chunk in _without_summaries(stream):
+        message = chunk[0] if mode == "messages" else None
+        if isinstance(message, ToolMessage):
+            spoke = False
+        elif isinstance(message, AIMessage) and extract_text(message.content):
+            if spoke and message.id != last_id:
+                yield mode, (AIMessageChunk(content="\n\n", id=message.id), chunk[1])
+            spoke, last_id = True, message.id
+        yield mode, chunk
+
+
+async def close_orphaned_tool_calls(agent: Any, config: dict[str, Any]) -> bool:
+    """Give every tool call that never got a ToolMessage (a turn cancelled
+    mid-tool: Stop, a dropped socket, a killed process) a placeholder one,
+    and end the graph there. Every OpenAI-compatible provider rejects the
+    whole history with a 400 otherwise, and a leftover pending "tools"
+    node would re-run the cancelled call on the next resume.
+
+    Skipped while an approval/question interrupt is pending: that tool
+    call is legitimately unanswered and gets resumed, not patched.
+    Rewrites the whole message list rather than appending, since a thread
+    already corrupted by this bug has a newer HumanMessage after the
+    orphan and the placeholder has to sit directly after its AIMessage.
+
+    Also runs when leftover tasks exist but nothing needs a placeholder:
+    aget_state folds in the pending writes of a tool that finished inside
+    a superstep that never committed, but a fresh input restarts from the
+    last *committed* checkpoint and drops those writes -- so the model
+    would still see the orphan unless they're committed here."""
+    state = await agent.aget_state(config)
+    if not state.values or any(task.interrupts for task in state.tasks):
+        return False
+    messages = CheckpointConversations.from_snapshot(state).messages
+    rebuilt, patched = answer_every_tool_call(messages)
+    if not patched and not state.tasks:
+        return False
+    await agent.aupdate_state(
+        config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *rebuilt]}, as_node="tools"
+    )
+    await agent.aupdate_state(config, None, as_node=END)
+    return True
+
+
+async def save_stopped_chat(
+    agent: Any, config: dict[str, Any], text: str, running: list[str]
+) -> None:
+    await close_orphaned_tool_calls(agent, config)
+    state = await agent.aget_state(config)
+    if not state.values or any(task.interrupts for task in state.tasks):
+        return
+    added = stopped_turn_messages(list(state.values.get("messages", [])), text, running)
+    await agent.aupdate_state(config, {"messages": added}, as_node="tools")
+    await agent.aupdate_state(config, None, as_node=END)
+
+
+async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any]:
+    """A run's events, unchanged, counted into `recorder` as they pass."""
+    try:
+        async for mode, chunk in stream:
+            if recorder is not None:
+                recorder.count(mode, chunk)
+            yield mode, chunk
+    except Exception as error:
+        if recorder is not None:
+            recorder.failed(error)
+        raise
+
+
+def count_event(recorder: Any, mode: str, chunk: Any) -> None:
+    """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
+    if mode == "updates":
+        # The model node's update is one finished response; pieces of it arrive as "messages".
+        update = chunk.get("model") if isinstance(chunk, dict) else None
+        messages = update.get("messages") if isinstance(update, dict) else None
+        for message in messages or []:
+            if isinstance(message, AIMessage):
+                recorder.model_call()
+        return
+    message = chunk[0]
+    if isinstance(message, AIMessageChunk):
+        recorder.usage(message.usage_metadata)
+    elif isinstance(message, ToolMessage):
+        recorder.tool(
+            message.name or "", is_error=message.status == "error", result=message.content
+        )
