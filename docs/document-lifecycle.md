@@ -203,6 +203,15 @@ loss, disk corruption or an untested network filesystem.
 
 ## Drafts, access and storage
 
+For an inline `WriteCells` revision conflict the local API retains a private draft with the
+original SHA-256. After restart, POST `/api/threads/{thread_id}/cell-drafts/review` with
+query parameter `path` to see the current workbook, its `version` and the proposed blocks.
+To accept a specific draft, POST `/api/threads/{thread_id}/cell-drafts/{id}/apply` with
+`path` and that `version`. Both operations require current write access. A 409 requires
+a fresh review. Reading alone never writes the workbook. A CSV reference requires separate
+review of its source and cannot be replayed here.
+
+
 The [Doc editor](log/2026-12-15-doc-recovery-drafts.md) retains pending block edits in
 private application state, keyed by thread, scoped path and editor. The original
 version gates explicit application. A newer file leaves the changes available for copying.
@@ -278,3 +287,16 @@ Record cold open, edit to visible, peak memory, storage growth and recovery time
 from model, render and converter time. On Windows include sharing violations, independent
 Office reopen without repair and representative large documents. Keep the previous path
 until parity and rollback have been demonstrated. Record untested limits in the delivery PR.
+
+### Delivery evidence on 2026-12-15
+
+Audited [main at 804df844](https://github.com/OICWS/Coscribe/tree/804df844). The four original reproductions have regression coverage. **Keep #1381 open.** A guarded operation does not establish recovery for every writer.
+
+| Stage | Merged evidence | Remaining boundary and smallest next task |
+| --- | --- | --- |
+| 1 · Initial writers | #1356 guards competing XLSX and PPTX edits. #1459 covers confirmed Python and Node output, including Word review. See [revision races](../office-agent/tests/test_office_revision_checks.py). #1413, #1404 and #1426 cover reuse, failed moves and outdated selections. #1445 and #1465 extend the checks to external edits and Word review. | The original cases are covered. [Move faults](../office-agent/tests/test_file_move.py) simulate volume and lock errors. Verify one locked overwrite between two real Windows volumes, retaining both file groups (`data-loss`, half a day with a Windows runner). |
+| 2 · Approved PDF insertion | #1411 and #1412 cover the [legacy receipt, late attempt and changed grant](../office-agent/tests/test_approved_pdf.py), [stop and retry](../office-agent/tests/web/test_scheduled_pdf.py) and [worker death around replacement](../office-agent/tests/web/test_pdf_commit_recovery.py). | Complete for one approved insertion. Other scheduled writers do not inherit this guarantee. No additional PDF migration is needed for this stage. |
+| 3 · Grouped publication | #1418 and #1464 cover [Doc body, history and images](../office-agent/tests/web/test_doc_commit.py). #1426 covers [move and registry rollback](../office-agent/tests/test_move_registry.py). #1427 covers [interrupted Slides publication](../office-agent/tests/test_slide_recovery.py). #1455 reserves copy and trash. #1466 excludes [concurrent local MCP and panel writes](../office-agent/tests/test_local_deck_publish.py). | Move rollback while the process lives does not establish recovery after exit. First interrupt one Doc rename after companion publication but before registry confirmation. Reopen and check both names, references, registry and a later external change (`data-loss`, one day). Cross-process aliases, disk full and failed rollback still need evidence for the grouped path. |
+| 4 · Drafts and hosts | #1431 and #1462 cover [Doc drafts](../office-agent/tests/web/test_doc.py), #1442 covers [Slides restart and late acknowledgement](../office-agent/tests/web/test_slide_drafts.py), #1435 binds pictures to a page and #1463 covers [reapplying refused cells](../office-agent/tests/web/test_cell_drafts.py). #1434 migrates design, dashboard, cleanup and conversion. #1456 and #1466 cover standalone setup and local publishing. | Reorder with a pending Slides edit and cross-session revocation remain in #1264. Start with one pending edit and a reorder after #1447 (`data-loss`, half a day). #1471 is still under review. Local deck exclusion does not cover every standalone writer. |
+
+The first missing recovery proof is the stage 3 rename. A later Windows check should reopen a representative large document in Office without repair and record cold open, visible edit, peak memory, storage and recovery separately. This audit does not claim that platform validation.

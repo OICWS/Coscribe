@@ -18,8 +18,9 @@ from ..workflow_spec import (
     parse_workflow,
     walk,
 )
-from .pause_steps import NO_ANSWER
 from .remember_steps import NOTHING_TO_DO
+
+NO_ANSWER = "No one answered: went on with the defaults"
 
 
 def _seconds(started: str | None, finished: str | None) -> float | None:

@@ -5,7 +5,14 @@ gave them, so the model fixes a review's findings and the person opens them the 
 from __future__ import annotations
 
 import json
+import posixpath
+from collections.abc import Sequence
 from typing import Any
+
+from langchain_core.messages import AIMessage, ToolMessage
+
+from ..tool_titles import current_tool_name, original_tool_id
+from .messages import extract_text, starts_a_turn
 
 _PLACES = ("page", "slide", "sheet", "cell", "part")
 
@@ -87,3 +94,78 @@ def _usable(key: str, value: Any) -> bool:
     if key in ("page", "slide"):
         return isinstance(value, int) and not isinstance(value, bool) and value > 0
     return isinstance(value, str) and bool(value.strip())
+
+
+def _review_key(file_path: str) -> str:
+    path = file_path.strip().replace("\\", "/")
+    return posixpath.normpath(path) if path else ""
+
+
+def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
+    """The file each finished ReviewWork call since the user's last
+    request checked ("" for none), oldest first."""
+    start = next(
+        (i + 1 for i in range(len(messages) - 1, -1, -1) if starts_a_turn(messages[i])),
+        0,
+    )
+    turn = messages[start:]
+    calls = {
+        call["id"]: call["args"]
+        for message in turn
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    }
+    return [
+        _review_key(str(calls.get(message.tool_call_id, {}).get("file_path", "")))
+        for message in turn
+        if isinstance(message, ToolMessage)
+        and current_tool_name(message.name or "") == "ReviewWork"
+    ]
+
+
+# What the work observed: script output and what was read or searched.
+# Bookkeeping tools (tasks, tool search, skills) show nothing about the data.
+_EVIDENCE_EXCLUDED = frozenset({"search_tools", "use_tool", "read_skill_file"})
+_EVIDENCE_EXTRA = frozenset({"list_files", "get_file_info", "web_search", "read_web_page"})
+_EVIDENCE_CHARS = 24_000
+_EVIDENCE_MIN_ENTRY_CHARS = 300
+
+
+def _is_evidence(name: str) -> bool:
+    name = original_tool_id(name)
+    if name in _EVIDENCE_EXCLUDED:
+        return False
+    return name in _EVIDENCE_EXTRA or name.startswith(("read_", "search_", "run_"))
+
+
+def evidence_log(messages: Sequence[Any]) -> str:
+    """The conversation's tool results that observed something, oldest
+    first, each labelled with what was run or read and clipped so the
+    whole log fits in `_EVIDENCE_CHARS`. Empty when nothing was observed.
+
+    An invented finding in a deliverable reads as plausibly as a real one;
+    only a record of what the work actually saw tells them apart."""
+    calls: dict[str | None, Any] = {
+        call["id"]: call
+        for message in messages
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    }
+    entries: list[tuple[str, str]] = []
+    for message in messages:
+        if not isinstance(message, ToolMessage) or not _is_evidence(message.name or ""):
+            continue
+        args = calls.get(message.tool_call_id, {}).get("args", {})
+        label = next(
+            (str(args[key]) for key in ("description", "path", "query", "url") if args.get(key)),
+            "",
+        )
+        body = extract_text(message.content) or str(message.content)
+        entries.append((f"{message.name}({label[:120]})", body))
+    if not entries:
+        return ""
+    per_entry = max(_EVIDENCE_CHARS // len(entries), _EVIDENCE_MIN_ENTRY_CHARS)
+    return "\n\n".join(
+        f"[{index}] {head}\n{body if len(body) <= per_entry else body[:per_entry] + ' [...]'}"
+        for index, (head, body) in enumerate(entries, 1)
+    )

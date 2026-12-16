@@ -40,15 +40,11 @@ import uuid
 from asyncio import Future
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Any, cast
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_core.messages.ai import UsageMetadata
 from langchain_core.tools import BaseTool
-from langgraph.constants import TAG_NOSTREAM
 
 from ..config import Settings
 from ..coordinator import build_coordinator_agent, conversation_context
@@ -67,6 +63,7 @@ from ..runtime_lg import (
     SubAgentHost,
     Verdict,
     artifact_note,
+    chat_turn,
     context_note,
     current_date_note,
     for_conversation,
@@ -123,15 +120,6 @@ from .user_edits import user_edits_note
 from .workflow_drafting import WorkflowDrafting
 
 logger = logging.getLogger(__name__)
-
-
-def _message(content: Any, notice: bool, root: Path) -> HumanMessage:
-    """A user message's marks: whether it is a notice, and when it was sent, for the chat to show
-    (providers are sent only the content)."""
-    marks = {"notice": notice, "sent_at": datetime.now(UTC).isoformat(timespec="seconds")}
-    return HumanMessage(
-        content, additional_kwargs=marks, response_metadata={"coscribe_root": str(root.resolve())}
-    )
 
 
 # Tests construct the channel by this name.
@@ -246,7 +234,7 @@ class ChatSessionLG(PermissionModes):
         self._stop_requested = False
         # The last model segment's usage_metadata (turn_stream's _capture_segment_usage), read
         # once after the whole turn, so not reset per turn. None until a segment reports it.
-        self._last_usage_metadata: UsageMetadata | None = None
+        self._last_usage_metadata: chat_turn.UsageMetadata | None = None
         # The socket starts each "user_message" as a task without awaiting it, so a turn
         # waiting on an approval can't freeze the socket. Without this lock a second message
         # would start a concurrent turn on the same agent and checkpointed thread, racing on
@@ -445,17 +433,14 @@ class ChatSessionLG(PermissionModes):
                 )
             if not first_user.strip():
                 return
-            reply = await self._assembly.side_model().ainvoke(
-                [
-                    SystemMessage(content=TITLE_INSTRUCTIONS),
-                    HumanMessage(
-                        content=f"User: {first_user[:1500]}"
-                        + (f"\n\nAssistant: {last_reply[:1500]}" if last_reply else "")
-                    ),
-                ],
-                config={"tags": [TAG_NOSTREAM]},
+            title = clean_title(
+                await chat_turn.chat_title(
+                    self._assembly.side_model(),
+                    TITLE_INSTRUCTIONS,
+                    f"User: {first_user[:1500]}"
+                    + (f"\n\nAssistant: {last_reply[:1500]}" if last_reply else ""),
+                )
             )
-            title = clean_title(_extract_text(reply.content))
             if not title or self._title_path().exists():
                 return
             self._title_path().parent.mkdir(parents=True, exist_ok=True)
@@ -883,7 +868,9 @@ class ChatSessionLG(PermissionModes):
     def _turn_streamer(self) -> TurnStreamer:
         return TurnStreamer(self)
 
-    async def _stream_turn(self, turn_input: Any, websocket: EventSink) -> str:
+    async def _stream_turn(
+        self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
+    ) -> str:
         return await self._turn_streamer.stream_turn(turn_input, websocket)
 
     async def _send_tool_started(
@@ -1176,7 +1163,7 @@ class ChatSessionLG(PermissionModes):
         if images:
             content = [{"type": "text", "text": model_input}]
             content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
-        turn_input = {"messages": [_message(content, notice, self.workspace_root)]}
+        turn_input = chat_turn.ChatInput(content, notice, self.workspace_root)
 
         # Reset for this turn (see _stream_turn's docstring): a stale entry from a previous
         # turn would pop for the wrong call.

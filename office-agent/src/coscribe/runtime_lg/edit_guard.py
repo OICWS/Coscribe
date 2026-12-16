@@ -44,8 +44,10 @@ class EditGuardMiddleware(AgentMiddleware):
         on_write: Callable[[Path, bool], None] | None = None,
         on_move: Callable[[Path, Path], None] | None = None,
         observed: Callable[[Path], bytes | None] | None = None,
+        keep: dict[str, Callable[[Path, bytes, dict[str, Any]], None]] | None = None,
     ) -> None:
         super().__init__()
+        self._keep = keep or {}
         self._resolve = resolve
         self._writes = frozenset(write_tools)
         self._scripts = frozenset(script_tools)
@@ -80,14 +82,26 @@ class EditGuardMiddleware(AgentMiddleware):
             status="error",
         )
 
-    def _stale(self, name: str, path: Path | None) -> bool:
+    def _stale(self, name: str, path: Path | None, request: Any) -> bool:
         if path is None or name not in self._writes:
             return False
         if self._observed and (path.suffix.lower() != ".docx" or path not in self._seen):
             known = self._observed(path)
             if known is not None:
-                return _digest(path) != known.hex()
-        return path in self._seen and _digest(path) not in (None, self._seen[path])
+                if _digest(path) == known.hex():
+                    return False
+                self._keep_proposal(name, path, known, request)
+                return True
+        if path in self._seen and _digest(path) not in (None, self._seen[path]):
+            self._keep_proposal(name, path, bytes.fromhex(self._seen[path]), request)
+            return True
+        return False
+
+    def _keep_proposal(self, name: str, path: Path, base: bytes, request: Any) -> None:
+        if keep := self._keep.get(name):
+            call = request.tool_call
+            _, arguments = unwrap_use_tool_call(call["name"], call["args"])
+            keep(path, base, arguments)
 
     def _remember(self, name: str, path: Path | None, result: Any) -> None:
         if path is None or name in self._scripts or getattr(result, "status", None) == "error":
@@ -103,7 +117,7 @@ class EditGuardMiddleware(AgentMiddleware):
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         name, path, given = self._target(request)
-        if self._stale(name, path):
+        if self._stale(name, path, request):
             return self._refusal(request, given)
         before = self._made.before(request) if self._made is not None else None
         result = handler(request)
@@ -114,7 +128,7 @@ class EditGuardMiddleware(AgentMiddleware):
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
         name, path, given = self._target(request)
-        if self._stale(name, path):
+        if self._stale(name, path, request):
             return self._refusal(request, given)
         before = self._made.before(request) if self._made is not None else None
         result = await handler(request)

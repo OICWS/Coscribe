@@ -7,10 +7,13 @@ import asyncio
 from pathlib import Path
 from typing import Any, Protocol
 
-from langgraph.types import Command
-
 from ..config import Settings
-from ..runtime_lg import EXEC_POLICY_TOOL_NAMES, AutoApproveReason, ExecPolicy
+from ..runtime_lg import (
+    EXEC_POLICY_TOOL_NAMES,
+    AutoApproveReason,
+    ExecPolicy,
+    chat_turn,
+)
 from ..tool_titles import current_tool_name
 from ..tools import (
     QUESTION_TOOL_NAMES,
@@ -21,7 +24,6 @@ from ..tools import (
 )
 from .approvals import can_resolve_approvals
 from .events import EventSink
-from .history import close_orphaned_tool_calls
 from .turn_lock import TurnLock
 from .turn_text import usage_event
 
@@ -106,27 +108,21 @@ class ApprovalResumer:
         agent = host.lg_agent
         config = host.config
         latest_text: str | None = None
-        state = await agent.aget_state(config)
-        while state.next:
+        while (pauses := await chat_turn.chat_pauses(agent, config)) is not None:
             if not can_resolve_approvals(websocket) and not all(
                 self.decidable_unattended(_under_current_name(request))
-                for task in state.tasks
-                for interrupt in task.interrupts
-                for request in interrupt.value.get("action_requests", [])
+                for pause in pauses
+                for request in pause.requests
             ):
                 break
             resume_map: dict[str, Any] = {}
-            for task in state.tasks:
-                for interrupt in task.interrupts:
-                    action_requests = interrupt.value.get("action_requests", [])
-                    decisions = [
-                        await host._decide_action_request(_under_current_name(request), websocket)
-                        for request in action_requests
-                    ]
-                    resume_map[interrupt.id] = {"decisions": decisions}
-
-            latest_text = await host._stream_turn(Command(resume=resume_map), websocket)
-            state = await agent.aget_state(config)
+            for pause in pauses:
+                decisions = [
+                    await host._decide_action_request(_under_current_name(request), websocket)
+                    for request in pause.requests
+                ]
+                resume_map[pause.key] = {"decisions": decisions}
+            latest_text = await host._stream_turn(chat_turn.ChatAnswer(resume_map), websocket)
         return latest_text
 
     async def resume_after_reconnect(self, websocket: EventSink) -> None:
@@ -148,9 +144,8 @@ class ApprovalResumer:
             # A turn hard-cancelled mid-tool also leaves state.next set, but with no
             # interrupt to redeliver; resuming it would re-run that tool, possibly minutes
             # of work the user just stopped.
-            await close_orphaned_tool_calls(host.lg_agent, host.config)
-            state = await host.lg_agent.aget_state(host.config)
-            if not state.next:
+            await chat_turn.close_orphaned_tool_calls(host.lg_agent, host.config)
+            if await chat_turn.chat_pauses(host.lg_agent, host.config) is None:
                 return
             # state.next is truthy, so the resolve loop runs at least once; `or ""` only
             # satisfies the type checker.
@@ -176,7 +171,6 @@ class ApprovalResumer:
         run = trigger.find_run(run_id) if trigger is not None else None
         if run is None or run.status != "needs_approval":
             return
-        state = await host.lg_agent.aget_state(host.config)
-        if any(task.interrupts for task in state.tasks):
+        if await chat_turn.chat_pauses(host.lg_agent, host.config):
             return
         store.finish_run(trigger_id, run_id, "stopped" if host._stop_requested else "completed")

@@ -25,6 +25,7 @@ from typing import Any
 
 from langchain_core.messages import BaseMessage
 
+from .. import tools
 from ..runtime import ToolMetadata
 from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
@@ -79,6 +80,17 @@ def _unique_entry(entries: list[dict[str, Any]], artifact: str) -> dict[str, Any
     return matches[0] if matches else None
 
 
+def _move_entry(
+    entries: list[dict[str, Any]], source: Path, artifact: str | None
+) -> dict[str, Any] | None:
+    matches = [e for e in entries if Path(e["location"]) == source]
+    if not matches and artifact is None:
+        return None
+    if len(matches) != 1 or _unique_entry(entries, artifact or matches[0]["id"]) is not matches[0]:
+        raise OSError("The artifact binding changed")
+    return matches[0]
+
+
 class ArtifactRegistry:
     """The artifacts coscribe made: one JSON file under the state dir, each entry the file's
     location, the folders its conversation worked in (to open it again in a new one) and the
@@ -90,6 +102,27 @@ class ArtifactRegistry:
 
     def __init__(self, state_dir: str | Path) -> None:
         self._path = Path(state_dir) / "artifacts.json"
+        try:
+            tools.document_files.recover_doc_rename(self._path.parent, self._registered_path)
+        except OSError as error:
+            # Keep the evidence and fence another rename without blocking unrelated chats.
+            logging.getLogger(__name__).warning("%s", error)
+
+    def _registered_path(self, artifact: str) -> Path | None:
+        entry = _unique_entry(self.entries(strict=True), artifact)
+        return Path(entry["location"]) if entry else None
+
+    def mover(self, artifact: str | None = None) -> tools.document_files.RegisteredMove:
+        def identity(source: Path) -> str | None:
+            rows = self.entries(strict=True)
+            entry = _move_entry(rows, source, artifact)
+            return str(entry["id"]) if entry else None
+
+        return tools.document_files.RegisteredMove(
+            self._path.parent,
+            identity,
+            lambda source, target: self.moved(source, target, artifact=artifact),
+        )
 
     def entries(self, *, strict: bool = False) -> list[dict[str, Any]]:
         try:
@@ -163,17 +196,12 @@ class ArtifactRegistry:
         """Commit the binding last, while the file move can still roll back."""
         with self._lock:
             entries = self.entries(strict=True)
-            at_source = [e for e in entries if Path(e["location"]) == source]
             if source != target and any(Path(e["location"]) == target for e in entries):
                 raise OSError("Another artifact is registered at this destination")
-            if not at_source and artifact is None:
+            entry = _move_entry(entries, source, artifact)
+            if entry is None:
                 return
-            if (
-                len(at_source) != 1
-                or _unique_entry(entries, artifact or at_source[0]["id"]) is not at_source[0]
-            ):
-                raise OSError("The artifact binding changed")
-            at_source[0]["location"] = str(target)
+            entry["location"] = str(target)
             self._save(entries)
 
     def remove(self, artifact: str) -> None:

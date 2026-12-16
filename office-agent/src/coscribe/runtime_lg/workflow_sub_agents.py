@@ -20,17 +20,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
+from langchain.tools import InjectedState
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.prebuilt import InjectedState
-from langgraph.types import Command
 
 from ..runtime import redactor, tool_metadata
 from ..tool_titles import current_tool_name
 from ..workflows import SUB_AGENT_TOOL, AgentCall, AgentRequest
 from .agent import build_langgraph_agent, tool_name
-from .agent_stream import RunRecord, stream_turn
+from .agent_stream import RunRecord
+from .delegate_graph import drive_graph
 from .messages import extract_text
 from .subagent_kinds import subagent_role
 from .subagents import LIMIT_MESSAGE_PREFIX, SUBAGENT_MAX_STEPS, wrap_up
@@ -202,7 +201,6 @@ class SubAgents:
             self.chat_model,
             selected,
             system,
-            checkpointer=InMemorySaver(),
             extra_interrupt_tool_names=names,
             max_turns=SUBAGENT_MAX_STEPS,
             max_tokens=None if cap is None else (cap, self.go_on),
@@ -221,16 +219,9 @@ class SubAgents:
         state: Any = None
         stopped = False
         try:
-            while True:
-                await stream_turn(agent, turn, config, _ignore, self.model_stall_seconds,
-                                  set(), recorder)  # fmt: skip
-                state = await agent.aget_state(config)
-                if not state.next:
-                    break
-                resume = await self._decisions(state)
-                if not resume:
-                    raise RuntimeError("the sub-agent stopped partway with nothing to resume")
-                turn = Command(resume=resume)
+            state = await drive_graph(
+                agent, turn, config, _ignore, self.model_stall_seconds, recorder, self._decisions
+            )
         except asyncio.CancelledError:
             stopped = True
             raise

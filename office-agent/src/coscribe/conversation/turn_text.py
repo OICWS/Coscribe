@@ -9,11 +9,10 @@ import unicodedata
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from langchain_core.messages.ai import UsageMetadata
-
 from ..config import Settings
 from ..runtime_lg import (
     MODE_NOTES,
+    chat_turn,
     extract_text,
     is_steer,
     strip_mode_note,
@@ -69,8 +68,8 @@ def build_instructions(agent_instructions: str | None, *, defer_tools: bool) -> 
     return "\n\n".join([agent_instructions, *notes])
 
 
-def usage_event(usage: UsageMetadata) -> dict[str, Any]:
-    """Build the "usage" WS event from a response's UsageMetadata,
+def usage_event(usage: chat_turn.UsageMetadata) -> dict[str, Any]:
+    """Build the "usage" WS event from a response's chat_turn.UsageMetadata,
     including prompt-cache stats when the provider reports them --
     real, user-reported gap: the token counter only ever showed
     total_tokens, with no way to tell whether prompt caching was

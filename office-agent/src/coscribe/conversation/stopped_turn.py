@@ -8,11 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Protocol
 
-from langgraph.graph import END
-
-from ..runtime_lg import stopped_turn_messages
+from ..runtime_lg import chat_turn
 from ..tools import BackgroundTaskStore, SubAgentTaskStore
-from .history import close_orphaned_tool_calls
 
 
 class StoppedTurnHost(Protocol):
@@ -48,12 +45,5 @@ async def keep_stopped_turn(host: StoppedTurnHost, text: str, *, keep: bool = Tr
     # A conversation being deleted must not be written back.
     if not keep:
         return shown
-    agent, config = host.lg_agent, host.config
-    await close_orphaned_tool_calls(agent, config)
-    state = await agent.aget_state(config)
-    if not state.values or any(task.interrupts for task in state.tasks):
-        return shown
-    added = stopped_turn_messages(list(state.values.get("messages", [])), text, running)
-    await agent.aupdate_state(config, {"messages": added}, as_node="tools")
-    await agent.aupdate_state(config, None, as_node=END)
+    await chat_turn.save_stopped_chat(host.lg_agent, host.config, text, running)
     return shown
