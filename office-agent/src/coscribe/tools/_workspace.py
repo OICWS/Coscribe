@@ -20,7 +20,6 @@ from contextvars import Context, ContextVar
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
-from .exec import suggested_folder
 
 _OFFICE_LOCK_REFUSAL = (
     "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
@@ -96,6 +95,11 @@ def _still_allowed(folder: Path) -> bool:
 
 
 class WorkspaceScope:
+    @staticmethod
+    def allowed_extra_folders(folders: Sequence[Path]) -> list[Path]:
+        """Only narrow a tool's cached grants when launching a new script."""
+        return [folder for folder in folders if _still_allowed(_scope_folder(folder))]
+
     @staticmethod
     def inherit_extra_folders(child: Context) -> None:
         """Share only the live revocation tracker with a delegated tool context."""
@@ -199,6 +203,8 @@ class WorkspaceScope:
                 return _without_office_lock_file(resolved, delete)
         verb = "written to" if write else "read"
         message = f"Path cannot be {verb} -- outside any allowed directory: {path}"
+        from .exec import suggested_folder
+
         folder = suggested_folder(str(resolved))
         if folder is None:
             raise PermissionError(message)

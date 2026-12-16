@@ -168,3 +168,38 @@ def test_workspace_operation_preserves_unrelated_files(tmp_path: Path, operation
         scope.resolve(str(other), write=operation == "write")
     assert other.read_text() == "keep"
     assert note.read_text() == ("after" if operation == "write" else "before")
+
+
+@pytest.mark.parametrize("language", ["python", "node"])
+def test_cached_script_tools_drop_revoked_grants_on_next_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    from coscribe.tools.exec import node_scripts, scripts
+
+    root, removed, kept = (tmp_path / name for name in ("work", "removed", "kept"))
+    folders = [removed, kept]
+    if language == "python":
+        runner, build = scripts, scripts.build_script_tools
+        monkeypatch.setattr(scripts, "ensure_script_env", lambda state: state)
+    else:
+        runner, build = node_scripts, node_scripts.build_node_script_tools
+        monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state)
+    monkeypatch.setattr(runner, "require_capability", lambda *args: None)
+    grants = []
+
+    class Captured(Exception):
+        pass
+
+    def capture(state, *, writable, readable, **kwargs):
+        grants.append((list(writable), list(readable)))
+        raise Captured
+
+    monkeypatch.setattr(runner, "for_scripts", capture)
+    run = build(root, tmp_path, extra_writable=folders, extra_readable=folders)[0]
+    with WorkspaceScope.track_extra_folders(folders):
+        with pytest.raises(Captured):
+            run("", "check")
+        folders.remove(removed)
+        with pytest.raises(Captured):
+            run("", "check")
+    assert grants == [([root, removed, kept], [removed, kept]), ([root, kept], [kept])]
