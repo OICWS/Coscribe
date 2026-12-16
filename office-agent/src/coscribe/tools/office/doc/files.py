@@ -103,6 +103,12 @@ class _BlockSave(SingleFileCommit):
                 _write_atomically(file, json.dumps({**record, "verified": True}).encode())
         else:
             self.folder.mkdir(parents=True, exist_ok=True)
+            # The old snapshot files survive until confirmation. Retain their small
+            # index in the intent in case replacing it during rollback fails too.
+            index = self.folder / "index.json"
+            record["previous_index"] = (
+                index.read_bytes().decode("utf-8") if index.exists() else None
+            )
             _write_atomically(file, json.dumps(record).encode())
 
     def resolve(self) -> CommitFiles:
@@ -132,11 +138,12 @@ class _BlockSave(SingleFileCommit):
 
 def save_doc_edits(path: Path, version: str, edits: list[Any]) -> dict[str, Any]:
     """Publish the named blocks with both history snapshots, or leave the draft unsaved."""
-    from .history import prune
+    from .history import prune, recover_index
 
     save = _BlockSave(path, version, edits)
     with file_lock(path), file_lock(save.folder):
         try:
+            recover_index(path)
             save.capture()
             # The commit checks the complete captured hash again before publishing.
             if version_from_digest(save.evidence["base"]["source"]) != version:

@@ -22,7 +22,35 @@ permissions:
   contents: read
 
 jobs:
+  pdf-without-langgraph:
+    needs: test
+    if: >-
+      needs.test.outputs.scope != 'docs' &&
+      (needs.test.outputs.tests == '' || contains(needs.test.outputs.tests, 'test_pdf_job.py'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.7"
+      - name: Run the fixed PDF job without a graph executor
+        env:
+          PYTHONPATH: src
+        run: |
+          uv sync --frozen --no-dev --no-install-project --no-install-package langchain \
+            --no-install-package langgraph --no-install-package langgraph-prebuilt \
+            --no-install-package langgraph-checkpoint --no-install-package langgraph-checkpoint-sqlite \
+            --no-install-package langgraph-sdk
+          .venv/bin/python -c 'from importlib.util import find_spec; assert find_spec("langgraph") is None'
+          .venv/bin/python tests/test_pdf_job.py
+
   test:
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      tests: ${{ steps.scope.outputs.tests }}
     runs-on: ubuntu-latest
     steps:
       # The whole history: the changed-lines coverage compares with main.

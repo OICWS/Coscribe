@@ -5,6 +5,7 @@ versions the editor kept, and its comments (decision 0025). A Word file has its 
 from __future__ import annotations
 
 import asyncio
+import errno
 import getpass
 import sqlite3
 from collections.abc import Callable
@@ -111,6 +112,14 @@ def _save_route(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"error": _CHANGED, "changed": True}, status_code=409)
         except DocBlocksRefused as refused:
             return JSONResponse({"error": refused.args[0]}, status_code=400)
+        except OSError as error:
+            action = "Free some disk space" if error.errno == errno.ENOSPC else "Check file access"
+            return JSONResponse(
+                {
+                    "error": f"Save unconfirmed. {action}, reopen the Doc and retry your draft."
+                },
+                status_code=422,
+            )
         except Exception:
             return JSONResponse({"error": _UNREADABLE}, status_code=422)
         return JSONResponse(saved)

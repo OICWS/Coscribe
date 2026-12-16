@@ -18,7 +18,7 @@ _MAX_LISTED = 50
 
 def artifact_mover(state_dir: str | Path) -> Callable[[Path, Path], None]:
     """The file tool commits registered moves against the same registry as ListArtifacts."""
-    return ArtifactRegistry(state_dir).moved
+    return ArtifactRegistry(state_dir).mover()
 
 
 def build_artifact_tools(
