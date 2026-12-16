@@ -208,6 +208,7 @@ protected_modules = [
     "coscribe.runtime.secret_store",
     "coscribe.runtime.secrets",
     "coscribe.runtime.types",
+    "coscribe.runtime.workspace_revision",
 ]
 
 [[component]]

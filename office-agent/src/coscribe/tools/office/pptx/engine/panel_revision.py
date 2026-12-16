@@ -26,9 +26,13 @@ def deck_version(deck: Path, folder: Path, pages: list[Path], log: dict[str, Any
     # recording what the agent was told is independent of which actions are available.
     with deck.open("rb") as stream:
         package = hashlib.file_digest(stream, "sha256").hexdigest()
-    sources = state_digest(folder, [*pages, folder / MANIFEST])
+    sources = state_digest(folder, [*pages, folder / MANIFEST], comments=False)
     key = [str(deck.resolve()), str(folder.resolve()), package, sources, log["at"], log["states"]]
-    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
+    content = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
+    comments = folder / COMMENTS
+    discussion = hashlib.sha256(comments.read_bytes()).hexdigest() if comments.is_file() else ""
+    # Two SHA-256 hex digests fit the 128-character wire limit. Pages use the first.
+    return content + discussion
 
 
 def _check_template(manifest: dict[str, Any], template_pages: bool) -> None:

@@ -3,7 +3,10 @@ it keeps in its side folder, and what the person changed since coscribe was told
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -144,6 +147,7 @@ def test_a_version_with_windows_line_endings_is_put_back_byte_for_byte(tmp_path:
     assert restored["version"] == first
     assert path.read_bytes() == SOURCE.replace("\n", "\r\n").encode("utf-8")
 
+
 def test_a_restore_over_a_newer_file_or_to_a_forgotten_version_is_refused(tmp_path: Path) -> None:
     path = _doc(tmp_path)
     held = remember_doc_version(path, "seen")
@@ -238,3 +242,72 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
     assert attempts == 2
     assert saved == read_doc_file(path)
     assert saved["blocks"][0]["text"] == "# Final"
+
+
+def _alias_edit(text: str) -> list[dict[str, Any]]:
+    return [{"op": "replace", "index": 0, "expected": "First.", "text": text}]
+
+
+def _save_before_replace(path: Path, version: str, ready: Any, release: Any) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools import _document_commit, save_doc_edits
+
+    replace = _document_commit.replace_with_retry
+
+    def publish(source: Path, target: Path) -> None:
+        if target == path:
+            ready.set()
+            assert release.wait(60), "second writer never returned"
+        replace(source, target)
+
+    with patch.object(_document_commit, "replace_with_retry", publish):
+        save_doc_edits(path, version, _alias_edit("Winner."))
+
+
+def _assert_one_save(path: Path, alias: Path) -> None:
+    import multiprocessing
+
+    from coscribe.tools import DocFileChanged, read_doc_file, save_doc_edits
+
+    assert str(path) != str(alias) and alias.samefile(path)
+    original = path.read_bytes()
+    version = read_doc_file(path)["version"]
+    context = multiprocessing.get_context("spawn")
+    ready, release = context.Event(), context.Event()
+    writer = context.Process(target=_save_before_replace, args=(path, version, ready, release))
+    writer.start()
+    try:
+        # Past the last version check, with the old body and staged history still live.
+        assert ready.wait(60)
+        with pytest.raises(DocFileChanged):
+            save_doc_edits(alias, version, _alias_edit("Loser."))
+        assert path.read_bytes() == original
+    finally:
+        release.set()
+        writer.join(60)
+        if writer.is_alive():
+            writer.kill()
+            writer.join()
+    assert writer.exitcode == 0
+    assert path.read_bytes() == original.replace(b"First.", b"Winner.")
+    folder = path.with_suffix(".doc") / "versions"
+    saved = read_doc_file(path)["version"]
+    assert (folder / f"{version}.md").read_bytes() == original
+    assert (folder / f"{saved}.md").read_bytes() == path.read_bytes()
+    assert [r["version"] for r in json.loads((folder / "index.json").read_bytes())] == [
+        version,
+        saved,
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Windows exercises a real junction")
+def test_doc_save_conflicts_through_a_directory_symlink(tmp_path: Path) -> None:
+    folder = tmp_path / "reports"
+    folder.mkdir()
+    path = folder / "plan.md"
+    path.write_bytes(b"---\ncoscribe: doc\n---\n\nFirst.\n")
+    link = tmp_path / "alternate"
+    link.symlink_to(folder, target_is_directory=True)
+    _assert_one_save(path, link / path.name)
+    assert read_doc_file(link / path.name)["blocks"][0]["text"] == "Winner."

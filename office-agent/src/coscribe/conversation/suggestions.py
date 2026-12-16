@@ -5,10 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from langgraph.constants import TAG_NOSTREAM
-
-from ..runtime_lg import extract_text
+from ..runtime_lg import chat_turn
 from .events import EventSink
 
 SUGGESTION_INSTRUCTIONS = (
@@ -38,13 +35,11 @@ async def offer_next_prompt(
     """One short model call outside the agent graph, so the agent's tools and prompt stay as
     they are. A failure, or a tab that went away, only means no suggestion."""
     with contextlib.suppress(Exception):
-        reply = await model.ainvoke(
-            [
-                SystemMessage(content=SUGGESTION_INSTRUCTIONS),
-                HumanMessage(content=f"User: {user_text[:1500]}\n\nAssistant: {reply_text[:2500]}"),
-            ],
-            config={"tags": [TAG_NOSTREAM]},
+        reply = await chat_turn.side_text(
+            model,
+            SUGGESTION_INSTRUCTIONS,
+            f"User: {user_text[:1500]}\n\nAssistant: {reply_text[:2500]}",
         )
-        suggestion = clean_suggestion(extract_text(reply.content))
+        suggestion = clean_suggestion(reply)
         if suggestion:
             await websocket.send_json({"type": "prompt_suggestion", "text": suggestion})

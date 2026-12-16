@@ -5,7 +5,7 @@ Owns where secret values live (`secrets.py`: the OS keychain behind `keyring` wi
 fallback for provider keys; `secret_store.py`: the global Settings > Secrets, the per-session
 choice of which may be used, and the `redactor` that blanks a value in output), lifecycle hooks
 (`hooks.py`), the risk metadata every tool carries and the agent definition (`types.py`), custom
-provider files (`provider_config.py`), named environments and which conversation uses which (`environments.py`), a conversation's network setting (`network_access.py`), the proxy setting (`proxy.py`), the `/compact` prompt
+provider files (`provider_config.py`), named environments and each chat’s applied settings (`environments.py`, `workspace_revision.py`), a conversation's network setting (`network_access.py`), the proxy setting (`proxy.py`), the `/compact` prompt
 (`compaction.py`) and a context-window lookup (`llm_client.py`). Does not own any agent loop,
 approval, tool or route: those are `runtime_lg`, `tools` and `web`.
 
@@ -22,6 +22,11 @@ Secrets: `store_secret`, `resolve_secret`, `delete_secret`, `harden_file_permiss
 lives and is loaded (`dotenv_file.py`): `dotenv_path`, `app_data_dir`, `prepare_env`.
 Callers import these from `coscribe.runtime`, not from a submodule; tests may still reach into
 a submodule for a private name or to patch it.
+
+A shared update retains existing chats’ main folders. Only the settings that differ from
+the saved workspace need a per-chat copy. Restrictions narrow those copies on write.
+Use `for_thread` for effective access and `get` for the shared definition. Commit a new
+assignment only after the session can use it.
 
 ## Depends on
 No other coscribe package.

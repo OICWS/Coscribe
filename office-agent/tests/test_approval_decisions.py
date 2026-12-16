@@ -1809,3 +1809,44 @@ def test_a_request_paused_under_a_tool_s_old_id_is_decided_under_its_new_one() -
     asyncio.run(ApprovalResumer(host).resolve_pending_approvals(SimpleNamespace()))  # type: ignore[arg-type]
 
     assert decided == ["CreateScheduledTask"]
+
+
+async def test_resumed_approval_rechecks_prebuilt_tools_after_revocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from coscribe.needs_permission import NeedsPermission
+    from coscribe.tools import WorkspaceScope
+
+    session = _session(tmp_path, monkeypatch)
+    extra = tmp_path / "extra"
+    session.extra_folders.append(extra)
+    tool = WorkspaceScope(session.workspace_root, extra_writable=session.extra_folders)
+    path = str(extra / "file.txt")
+    assert tool.resolve(path, write=True) == Path(path).resolve()
+    action = {"name": "Write", "args": {"path": path, "content": "hi"}}
+    interrupt = SimpleNamespace(id="i", value={"action_requests": [action]})
+    paused = SimpleNamespace(
+        next=("tools",), values={}, tasks=[SimpleNamespace(interrupts=[interrupt])]
+    )
+    done = SimpleNamespace(next=(), tasks=[])
+    session.lg_agent = SimpleNamespace(
+        aget_state=AsyncMock(side_effect=[paused, paused, paused, done])
+    )
+
+    async def decide(*args: Any) -> dict[str, str]:
+        session.extra_folders.clear()
+        return {"type": "approve"}
+
+    async def resume(*args: Any) -> str:
+        for write in (False, True):
+            with pytest.raises((PermissionError, NeedsPermission)):
+                tool.resolve(path, write=write)
+        return "revoked"
+
+    monkeypatch.setattr(session, "_decide_action_request", decide)
+    monkeypatch.setattr(session, "_stream_turn", resume)
+    socket = _Socket(True)
+    await session.resume_after_reconnect(socket)
+    assert any(event.get("text") == "revoked" for event in socket.sent)

@@ -80,25 +80,46 @@ class SessionReconfigurer:
         async with self._host._turn_lock:
             return await self._apply_folders(paths, websocket)
 
-    async def set_environment(self, env_id: str, websocket: EventSink) -> bool:
+    async def set_environment(
+        self, env_id: str, websocket: EventSink, revision: str | None = None
+    ) -> bool:
         """Moves the conversation to another environment and into its folders. Only between
         turns: a running turn keeps the environment it started with."""
         host = self._host
         environments = Environments(host.settings.state_dir)
-        env = environments.get(env_id)
-        if env is None:
-            await websocket.send_json({"type": "error", "message": "That environment is gone."})
-            return False
         refusal = "Wait for the reply to finish, then switch environments."
         if not await self._wait_idle(websocket, refusal):
             return False
         async with host._turn_lock:
-            previous = environments.environment_of(host.thread_id)
-            environments.assign(host.thread_id, env_id)
-            if await self._apply_folders(env["folders"], websocket):
-                return True
-            environments.assign(host.thread_id, previous)
-            return False
+            env = environments.get(env_id)
+            if env is None:
+                await websocket.send_json({"type": "error", "message": "That environment is gone."})
+                return False
+            if revision and (
+                env_id != environments.environment_of(host.thread_id)
+                or not environments.matches(env_id, revision)
+            ):
+                await host.send_state(websocket)
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "message": "Workspace changed again. Review the latest update.",
+                    }
+                )
+                return False
+            return await self._apply_folders(
+                env["folders"],
+                websocket,
+                commit=lambda: environments.assign(host.thread_id, env_id, expected=env),
+            )
+
+    async def workspace_saved(self, websocket: EventSink) -> None:
+        """Only drop revoked grants. A save never moves a live chat."""
+        before = list(self._host.extra_folders)
+        self._drop_gone_folders()
+        if self._host.extra_folders != before:
+            self.folders_changed()
+        await self._host.send_state(websocket)
 
     async def add_folder(self, path: str, websocket: EventSink) -> bool:
         """One more folder, keeping the ones there are -- the default workspace stays the
@@ -118,7 +139,9 @@ class SessionReconfigurer:
             await host.send_state(websocket)
         return True
 
-    async def _apply_folders(self, paths: list[str], websocket: EventSink) -> bool:
+    async def _apply_folders(
+        self, paths: list[str], websocket: EventSink, *, commit: Callable[[], None] | None = None
+    ) -> bool:
         host = self._host
         chosen: list[Path] = []
         for raw in paths:
@@ -135,7 +158,7 @@ class SessionReconfigurer:
         host.workspace_root = chosen[0] if chosen else Path(host.settings.workspace_root)
         host.extra_folders = chosen[1:]
         host._workspace_explicit = bool(chosen)
-        failed = self._rebuild()
+        failed = self._rebuild(commit)
         if failed is not None:
             host.workspace_root, host.extra_folders, host._workspace_explicit = previous
             await websocket.send_json(
@@ -147,7 +170,7 @@ class SessionReconfigurer:
         await host.send_state(websocket)
         return True
 
-    def _rebuild(self) -> str | None:
+    def _rebuild(self, commit: Callable[[], None] | None = None) -> str | None:
         """Builds the tools and the agent again; on a failure leaves the session as it was and
         returns why."""
         host = self._host
@@ -157,6 +180,8 @@ class SessionReconfigurer:
             host._instructions = agent.instructions or ""
             host._base_tools = list(agent.tools)
             lg_agent, risks = host._build_lg_agent_with_risks()
+            if commit:
+                commit()
         except Exception as exc:  # noqa: BLE001 -- a bad folder must not corrupt session state
             host._instructions, host._base_tools = previous
             return str(exc)
@@ -192,7 +217,7 @@ class SessionReconfigurer:
             return
         stored = Environments(host.settings.state_dir).for_thread(host.thread_id)["folders"]
         kept = {str(Path(f)) for f in stored[1:]}
-        host.extra_folders = [f for f in host.extra_folders if str(Path(f)) in kept]
+        host.extra_folders[:] = [f for f in host.extra_folders if str(Path(f)) in kept]
 
     async def set_enabled_skills(
         self, skill_names: set[str], websocket: EventSink, *, announce: bool = True

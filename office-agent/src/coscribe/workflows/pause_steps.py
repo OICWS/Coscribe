@@ -13,9 +13,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from langgraph.errors import GraphBubbleUp
-from langgraph.types import interrupt
-
 from ..workflow_spec import (
     RELATIVE_DATES,
     ApprovalStep,
@@ -30,6 +27,7 @@ from ..workflow_spec import (
     resolve,
     resolve_date,
 )
+from . import graph_runner as runner
 from .report import NO_ANSWER
 from .step_work import StepContext, StepFailed, StepRecord, checks_of, now_text, preview
 
@@ -172,8 +170,8 @@ class Pauses:
         """Wait for an answer; the step shows as waiting only when the run really stops here,
         not when the resume replays the answer."""
         try:
-            answer = interrupt({"step_id": step.id, "title": step.title, **request})
-        except GraphBubbleUp:
+            answer = runner.pause({"step_id": step.id, "title": step.title, **request})
+        except runner.Suspended:
             await self.builder.emit(record)
             raise
         return answer if isinstance(answer, dict) else {}

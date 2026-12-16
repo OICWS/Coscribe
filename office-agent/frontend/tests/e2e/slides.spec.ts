@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { settled, trackSlideRequests } from "./slides-helpers";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 // The Slides panel against the real server: every step checks the files on disk or the slides
@@ -135,15 +136,21 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     }
   });
 
+  trackSlideRequests(page);
   await test.step("a comment is added and kept in the deck's comments", async () => {
     await page.getByRole("button", { name: "Comment", exact: true }).click();
     await page.getByLabel("Click to comment").click({ position: { x: 300, y: 200 } });
     await page.getByRole("textbox", { name: "Comment" }).fill("Check the title");
+    const assistant = page.waitForResponse("**/comments/*/replies");
     await page.getByRole("button", { name: "Post comment" }).click();
+    expect((await assistant).ok()).toBe(true);
     await expect.poll(async () => (await api(page, `/slides/comments?path=${name}.pptx`)).length).toBe(1);
     const [comment] = await api(page, `/slides/comments?path=${name}.pptx`);
     expect(comment).toMatchObject({ text: "Check the title", slide: "01-cover", resolved: false });
     expect(JSON.parse(readFileSync(join(pages(name), "comments.json"), "utf-8")).comments).toHaveLength(1);
+    // The disk write precedes the refreshed deck revision.
+    await expect(page.getByLabel(/^Comment by .*Check the title/)).toBeVisible();
+    await settled(page);
     await page.getByRole("button", { name: "Comment", exact: true }).click();
   });
 
@@ -245,6 +252,8 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     const zoomMenu = page.getByRole("button", { name: /^Zoom \d+%/ });
     await zoomMenu.click();
     await menuItem("Undo").click();
+    // The disk changes before the panel installs its new revision and closes the old menu.
+    await expect(thumbnail(4)).toBeVisible();
     await expect.poll(async () => (await slideNames()).length).toBe(4);
     expect(sources(name)).toEqual(await slideNames());
     await expect(thumbnail(4)).toBeVisible();

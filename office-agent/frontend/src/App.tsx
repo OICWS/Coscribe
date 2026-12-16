@@ -65,7 +65,6 @@ import { ThreadHeader } from "./components/ThreadHeader";
 import {
   answerWorkflowStep,
   getScheduledTasks,
-  getThreads,
   investigateWorkflowRun,
   retryWorkflowRun,
   stopWorkflowRun,
@@ -75,6 +74,7 @@ import {
 } from "./lib/rest";
 import { useRunningBackgroundTasks } from "./lib/useRunningBackgroundTasks";
 import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
+import { useThreadList } from "./lib/useThreadList";
 import { shortLabel } from "./lib/threadStatus";
 import {
   goToThread,
@@ -94,7 +94,7 @@ import { recordKey, workflowProgress, workflowRunLabel } from "./lib/workflowPro
 import { connect, resolveThreadId, type AgentSocket, type ConnectionStatus } from "./lib/ws";
 import { cardAnswers } from "./components/folderActions";
 import { chatReducer, initialChatState, TASK_DRAFT_SAVED_PREFIX, type LogItem } from "./state/reducer";
-import type { ApprovalScope, ThreadSummary } from "./types/session";
+import type { ApprovalScope } from "./types/session";
 import type { ScheduledRun, ScheduledTask } from "./types/settings";
 import type { StepRecord, Workflow } from "./types/workflow";
 
@@ -206,21 +206,7 @@ function App() {
   }, []);
   const [commands, refreshCommands] = useSlashCommands(state.turnTick);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
-  const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
-  const [threadsUnavailable, setThreadsUnavailable] = useState(false);
-  const threadRequest = useRef(0);
-  const refreshThreads = useCallback(() => {
-    const request = ++threadRequest.current;
-    getThreads()
-      .then((list) => {
-        if (threadRequest.current !== request) return;
-        setThreads(list);
-        setThreadsUnavailable(false);
-      })
-      .catch(() => {
-        if (threadRequest.current === request) setThreadsUnavailable(true);
-      });
-  }, []);
+  const { threads, setThreads, unavailable: threadsUnavailable, refresh: refreshThreads } = useThreadList();
   const renameThreadLocally = useCallback((id: string, title: string) => {
     setThreads((prev) => prev?.map((t) => (t.thread_id === id ? { ...t, preview: title } : t)) ?? prev);
   }, []);
@@ -705,7 +691,7 @@ function App() {
     socketRef.current?.send({ type: "load_older_messages" });
   };
 
-  const onSetEnvironment = (environment: string) => socketRef.current?.send({ type: "set_environment", environment });
+  const onSetEnvironment = (environment: string, revision?: string) => socketRef.current?.send({ type: "set_environment", environment, revision });
   const onBrowserPanelCapture = (capture: BrowserCapture) => setPendingBrowserCapture(capture);
   const onPptxShapePicked = (capture: PptxShapeCapture) => setPendingPptxCapture(capture);
 
@@ -802,7 +788,7 @@ function App() {
         )
       }
       environmentPicker={
-        <EnvironmentPicker current={state.environment} disabled={state.turnInFlight} onPick={onSetEnvironment} />
+        <EnvironmentPicker current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />
       }
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}

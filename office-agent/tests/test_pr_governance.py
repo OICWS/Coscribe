@@ -213,3 +213,19 @@ def test_advisory_job_uses_only_base_code() -> None:
     assert checkout["with"]["persist-credentials"] is False
     assert "python -m scripts.pr_governance" in step["run"]
     assert "pull_request_target" not in workflow["on"]
+
+
+def test_e2e_runs_for_source_only_pulls() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_bytes())
+    paths = workflow["on"]["pull_request"]["paths"]
+    assert {
+        "office-agent/frontend/src/**",
+        "office-agent/src/coscribe/web/**",
+        "office-agent/src/coscribe/conversation/**",
+        "office-agent/src/coscribe/workflows/**",
+        "office-agent/src/coscribe/tools/office/**",
+        "office-agent/frontend/tests/e2e/**",
+        "office-agent/scripts/stub_llm.py",
+        ".github/workflows/e2e.yml",
+    } <= set(paths)
+    assert "if" not in workflow["jobs"]["playwright"]

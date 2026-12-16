@@ -124,8 +124,12 @@ stateDiagram-v2
     Verified --> SavedWithPendingPreview
 ```
 
-The present [path lock](../office-agent/src/coscribe/tools/_file_locks.py) is process-local.
-It cannot exclude a second app instance. The first implementation may have a single
+The [thread lock](../office-agent/src/coscribe/tools/_file_locks.py) is process-local.
+[Commit reservations](../office-agent/src/coscribe/tools/_document_commit.py) also claim the
+resolved, case-normalized name with a Windows named mutex. Doc block saves take it before
+history recovery. This covers case variants, existing short names and junctions. It does
+not unify hard links or coordinate applications that skip the reservation.
+The first implementation may have a single
 publisher per participating local installation. Require an exclusive OS-backed ownership
 check before accepting writes. A second instance must route through that owner or stay
 read-only. A timeout alone cannot fence a paused owner. Recovery acquires the same exclusion

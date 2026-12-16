@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import threading
 from abc import ABC, abstractmethod
@@ -19,15 +21,85 @@ from typing import Any
 from ._file_locks import file_lock, replace_with_retry, write_atomically
 
 
+class ReservationBusy(OSError):
+    def __init__(self) -> None:
+        super().__init__("Document revision conflict. Refresh the file and try again.")
+
+
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _create = _kernel.CreateMutexW
+    _create.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    _create.restype = wintypes.HANDLE
+    _wait = _kernel.WaitForSingleObject
+    _wait.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    _wait.restype = wintypes.DWORD
+    _release = _kernel.ReleaseMutex
+    _release.argtypes = [wintypes.HANDLE]
+    _close = _kernel.CloseHandle
+    _close.argtypes = [wintypes.HANDLE]
+
+
+@contextmanager
+def _process_slot(path: Path) -> Iterator[None]:
+    """Lock the resolved name, which survives atomic replacement of the file.
+    No marker in the user's directory. Process death releases the reservation.
+    """
+    name = "Coscribe.Document." + hashlib.sha256(os.fsencode(os.path.normcase(path))).hexdigest()
+    if sys.platform == "win32":
+        handle = _create(None, False, "Global\\" + name)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            status = _wait(handle, 0)
+            if status == 258:  # WAIT_TIMEOUT
+                raise ReservationBusy
+            if status not in (0, 128):  # WAIT_OBJECT_0 or WAIT_ABANDONED
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                yield
+            finally:
+                _release(handle)
+        finally:
+            _close(handle)
+    elif sys.platform == "linux":
+        # Linux CI: an abstract socket also reserves a name until its owner exits.
+        import socket
+
+        with socket.socket(socket.AF_UNIX) as slot:
+            try:
+                slot.bind("\0" + name)
+            except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    raise ReservationBusy from exc
+                raise
+            yield
+    else:
+        yield
+
+
+_held = threading.local()
+
+
 @contextmanager
 def reserve_files(*paths: Path) -> Iterator[None]:
     """Claim the same locks as the editors without waiting behind a stale multi-path request."""
+    # Nested commits keep the outer reservation until history cleanup finishes.
+    if not hasattr(_held, "paths"):
+        _held.paths = set()
     with ExitStack() as held:
         for path in sorted({p.resolve() for p in paths}):
             lock = file_lock(path)
             if not lock.acquire(blocking=False):
-                raise OSError("Document revision conflict. Refresh the file and try again.")
+                raise ReservationBusy
             held.callback(lock.release)
+            if path not in _held.paths:
+                held.enter_context(_process_slot(path))
+                _held.paths.add(path)
+                held.callback(_held.paths.remove, path)
         yield
 
 
@@ -163,7 +235,7 @@ class SingleFileCommit(ABC):
 
     def reconcile(self) -> dict[str, Any]:
         files = self.resolve()
-        with file_lock(files.target):
+        with file_lock(files.target), reserve_files(files.target):
             return self._confirm(files)
 
     def _confirm(self, files: CommitFiles) -> dict[str, Any]:
@@ -188,7 +260,7 @@ class SingleFileCommit(ABC):
         return dict(report)
 
     def commit(self, files: CommitFiles) -> dict[str, Any]:
-        with file_lock(files.target):
+        with file_lock(files.target), reserve_files(files.target):
             if self.resolve() != files:
                 raise ValueError(self.changed)
             if "expected" in self.evidence:

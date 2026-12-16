@@ -67,3 +67,43 @@ async def test_interactive_pass_keeps_the_attempt_and_answers_each_pause(tmp_pat
     assert reply.text == "done"
     assert resumed.finish_segment()[1]["total_tokens"] == 3
     assert "run_id" not in config
+
+
+@pytest.mark.asyncio
+async def test_side_calls_keep_roles_and_never_appear_as_the_turn_reply() -> None:
+    from langgraph.constants import TAG_NOSTREAM
+
+    from coscribe.conversation.side_chat import answer_side_question
+
+    class Model:
+        async def ainvoke(self, messages, *, config):
+            assert config == {"tags": [TAG_NOSTREAM]}
+            assert [m.type for m in messages] == ["system", "human", "ai", "human"]
+            assert [m.content for m in messages[1:]] == ["first", "answer", "again"]
+            return AIMessage(content=" recorded ")
+
+    answer = await answer_side_question(
+        Model(),
+        "the conversation",
+        [
+            {"role": "user", "text": "first"},
+            {"role": "assistant", "text": "answer"},
+            {"role": "user", "text": "again"},
+        ],
+    )
+    assert answer == "recorded"
+
+
+@pytest.mark.asyncio
+async def test_empty_rewind_is_not_clear_and_a_failed_clear_stays_failed() -> None:
+    from unittest.mock import AsyncMock
+
+    from langgraph.graph.message import REMOVE_ALL_MESSAGES
+
+    agent = SimpleNamespace(aupdate_state=AsyncMock(side_effect=OSError("store unavailable")))
+    chat = runtime_lg.chat_turn
+    await chat.remove_history(agent, {}, [])
+    agent.aupdate_state.assert_not_awaited()
+    with pytest.raises(OSError, match="store unavailable"):
+        await chat.remove_history(agent, {})
+    assert agent.aupdate_state.await_args.args[1]["messages"][0].id == REMOVE_ALL_MESSAGES

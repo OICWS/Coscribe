@@ -60,7 +60,7 @@ Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
 `src/components/chatlog/helpers.test.ts`, `src/lib/messageActions.test.ts` (which sent messages a rewind would leave changes after), `src/lib/reactions.test.ts` (the model's emoji on a message, out of the tool rows),
 `src/components/onboarding/steps.test.ts` (which Getting started steps the server's answers tick), `src/components/settings/searchIndex.test.ts` (every Settings row can be searched), `src/components/slides/sectionDom.test.ts` (jsdom, for that
 file only). `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`)
-runs against a live `coscribe-web` and `npm run dev` (nightly in `.github/workflows/e2e.yml` with
+runs against a live `coscribe-web` and `npm run dev` (nightly and on matching UI and backend PRs in `.github/workflows/e2e.yml` with
 a stub model, not a required check; `slides.spec.ts` builds a deck into the server's workspace
 (`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `office-agent/tests/test_wire_ts.py` covers the generator.
 

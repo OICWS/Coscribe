@@ -27,9 +27,9 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from .build import build_deck, page_files
-from .history import read_log, record_state
-from .panel_revision import revision
+from .build import _refuse_if_changed, build_deck, page_files
+from .history import read_log, record_state, slide_id
+from .panel_revision import deck_version, revision
 from .section_view import Part, section_drawing
 from .svg_to_section import convert_page
 from .view import (
@@ -67,7 +67,8 @@ def slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
 
 
 def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
-    folder, page = _page(deck, index)
+    page, base, identity = _page(deck, index)
+    folder = page.parent
     text = page.read_text(encoding="utf-8")
     prs = Presentation(str(deck))
     source = text
@@ -106,7 +107,8 @@ def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     return {
         "name": page.name,
         "kind": "section" if page.suffix.lower() == ".html" else "page",
-        "version": page_version(page, text, read_log(folder)),
+        "slide_id": identity,
+        "version": page_version(base, identity),
         "source": source,
         "parts": parts,
     }
@@ -123,11 +125,9 @@ def save_slide(
         raise SectionError("the slide is too large")
     section = parse_section(source)
     with file_lock(deck):
-        folder, page = _page(deck, index)
-        with revision(deck, folder) as (work, candidate):
-            text = (work / page.name).read_text(encoding="utf-8")
-            if page_version(page, text, read_log(work)) != version:
-                raise SlideChanged(page.name)
+        page, base, identity = _page(deck, index, version)
+        folder = page.parent
+        with revision(deck, folder, base) as (work, candidate):
             expected = page_size(Presentation(str(deck)))
             if section.page_size != PAGE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
@@ -142,13 +142,11 @@ def save_slide(
             report = build_deck(
                 work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
             )
-            saved_version = page_version(
-                folder / target.name, target.read_text(encoding="utf-8"), read_log(work)
-            )
+        _, saved_base, identity = _page(deck, index)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
         "name": target.name,
-        "version": saved_version,
+        "version": page_version(saved_base, identity),
         "problems": built.errors if built else [],
     }
 
@@ -192,10 +190,8 @@ def add_slide_asset(
         data = png.getvalue()
         picture = validated_picture(data)
     with file_lock(deck):
-        folder, page = _page(deck, index)
-        if page_version(page, page.read_text(encoding="utf-8"), read_log(folder)) != version:
-            raise SlideChanged(page.name)
-        return _store_asset(folder, name, data, picture)
+        page, _, _ = _page(deck, index, version)
+        return _store_asset(page.parent, name, data, picture)
 
 
 def _store_asset(folder: Path, name: str, data: bytes, record: dict[str, Any]) -> dict[str, Any]:
@@ -219,17 +215,28 @@ def _store_asset(folder: Path, name: str, data: bytes, record: dict[str, Any]) -
     return {"src": f"assets/{target.name}", **record}
 
 
-def _page(deck: Path, index: int) -> tuple[Path, Path]:
+def _page(deck: Path, index: int, expected: str | None = None) -> tuple[Path, str, str]:
     folder = pages_folder(deck)
     if folder is None:
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
     record = read_manifest(folder / MANIFEST)
     if record.get("template"):
         raise TemplateEdit("template")
-    entries = record["pages"]
-    if not 0 <= index < len(entries):
+    pages = [folder / entry["page"] for entry in record["pages"]]
+    base = deck_version(deck, folder, pages, read_log(folder))
+    if not 0 <= index < len(pages):
+        # A fresh request for a nonexistent index is still a 404. A stale selection
+        # can disappear after a deletion, which is an edit conflict instead.
+        if expected is not None and expected.partition(".")[0] != base[:64]:
+            raise SlideChanged(deck.name)
         raise IndexError(f"no slide {index + 1}")
-    return folder, folder / entries[index]["page"]
+    page = pages[index]
+    identity = slide_id(record, page.stem)
+    if expected is not None and page_version(base, identity) != expected:
+        # Keep the more specific warning for changes made in PowerPoint.
+        _refuse_if_changed(deck, record, folder)
+        raise SlideChanged(page.name)
+    return page, base, identity
 
 
 def _first_baseline(drawn: list[ET.Element]) -> float | None:

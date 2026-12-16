@@ -13,11 +13,8 @@ import contextlib
 from pathlib import Path
 from typing import Any, Protocol
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langgraph.constants import TAG_NOSTREAM
-
 from ..config import Settings
-from ..runtime_lg import CheckpointConversations, extract_text
+from ..runtime_lg import CheckpointConversations, chat_turn
 from ..thread_paths import thread_file
 from ..tools import parse_run_thread_id
 from .activity import (
@@ -41,15 +38,15 @@ OFFER_INSTRUCTIONS = (
 MAX_NAME_CHARS = 60
 
 
-def this_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
+def this_turn(messages: list[Any]) -> list[Any]:
     """The messages since the person's last one: what the turn that just ended did."""
     for index in range(len(messages) - 1, -1, -1):
-        if isinstance(messages[index], HumanMessage):
+        if chat_turn.is_human(messages[index]):
             return messages[index + 1 :]
     return messages
 
 
-def changing_steps(messages: list[BaseMessage], catalog: dict[str, Any]) -> list[str]:
+def changing_steps(messages: list[Any], catalog: dict[str, Any]) -> list[str]:
     """The succeeded calls that changed something (wrote a file, sent something out, or a script
     that left files), each as the tool's name and the path it worked on. Reading and looking
     around don't count: a job worth saving makes something."""
@@ -121,16 +118,12 @@ class SaveOffer:
             if len(steps) < MIN_STEPS:
                 return
             taken = [c for c in _succeeded_calls(turn) if c["name"] not in _UNLISTED_TOOLS]
-            reply = await self._side_model().ainvoke(
-                [
-                    SystemMessage(content=OFFER_INSTRUCTIONS),
-                    HumanMessage(
-                        content=f"Request: {user_text[:1500]}\n\nSteps:\n" + "\n".join(steps[:30])
-                    ),
-                ],
-                config={"tags": [TAG_NOSTREAM]},
+            reply = await chat_turn.side_text(
+                self._side_model(),
+                OFFER_INSTRUCTIONS,
+                f"Request: {user_text[:1500]}\n\nSteps:\n" + "\n".join(steps[:30]),
             )
-            name = clean_name(extract_text(reply.content))
+            name = clean_name(reply)
             if not name:
                 return
             self._marker().parent.mkdir(parents=True, exist_ok=True)

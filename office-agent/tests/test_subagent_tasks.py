@@ -8,6 +8,7 @@ session's approval policy.
 import asyncio
 import functools
 import time
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,15 +24,18 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Tool
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 from coscribe.conversation.turn_record import run_recorder, turns_path
+from coscribe.needs_permission import NeedsPermission
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.selfwake import poll_due_wakes
 from coscribe.runtime_lg.subagent_kinds import subagent_role
 from coscribe.runtime_lg.subagents import (
     SubAgentHost,
+    _child_context,
     build_delegation_tools,
     for_subagents,
     subagent_report,
 )
+from coscribe.tools import WorkspaceScope
 from coscribe.tools.bookkeeping import subagent_tasks
 from coscribe.tools.bookkeeping.selfwake import WakeRequest, WakeStore
 from coscribe.tools.bookkeeping.subagent_tasks import (
@@ -41,6 +45,27 @@ from coscribe.tools.bookkeeping.subagent_tasks import (
     get_subagent_transcript,
     stop_subagent_task,
 )
+
+
+def test_delegate_shares_folder_revocations_but_not_the_parent_stream(tmp_path: Path):
+    extra = tmp_path / "extra"
+    folders = [extra]
+    scope = WorkspaceScope(tmp_path / "main", extra_writable=folders)
+    stream = ContextVar("parent_stream")
+    token = stream.set(object())
+    try:
+        with WorkspaceScope.track_extra_folders(folders):
+            child = _child_context("worker")
+            assert stream not in child
+            assert child.run(scope.resolve, str(extra), write=True) == extra.resolve()
+    finally:
+        stream.reset(token)
+
+    # A background delegate can outlive the parent's turn.
+    folders.clear()
+    for write in (False, True):
+        with pytest.raises((PermissionError, NeedsPermission)):
+            child.run(scope.resolve, str(extra), write=write)
 
 
 class FakeToolCallingChatModel(BaseChatModel):

@@ -248,6 +248,7 @@ def test_plan_mode_toggle_updates_state(tmp_path: Path, monkeypatch: pytest.Monk
                 ],
                 "workspace_root": str(tmp_path / "workspace"),
                 "workspace_explicit": False,
+                "workspace_update": None,
                 "folders": [],
                 "environment": "default",
                 "connector_tools": [],

@@ -213,7 +213,9 @@ def router(state: AppState) -> APIRouter:
                     # internal locking against concurrent callers.
                     await session.switch_model(data["model"], websocket, data.get("effort"))
                 elif message_type == "set_environment":
-                    await session.set_environment(str(data.get("environment", "")), websocket)
+                    await session.set_environment(
+                        str(data.get("environment", "")), websocket, data.get("revision")
+                    )
                 elif message_type == "add_folder":
                     if await session.add_folder(str(data.get("folder", "")), websocket):
                         _write_workspace_sidecar(thread_id, [str(f) for f in session.folders])

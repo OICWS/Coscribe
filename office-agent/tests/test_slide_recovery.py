@@ -28,8 +28,10 @@ _CUTS = (
 )
 
 
-def _writer(root: Path, cut: str) -> None:
+def _writer(root: Path, cut: str, renamed: bool) -> None:
     deck = _deck(root, ("01-title.svg", _page()))
+    if renamed:
+        deck = deck.rename(root / "renamed.pptx")
     replace, unlink = os.replace, Path.unlink
 
     def install(src, dst):
@@ -58,8 +60,8 @@ def _writer(root: Path, cut: str) -> None:
         _edit(deck)
 
 
-def _interrupt(root: Path, cut: str) -> Path:
-    writer = multiprocessing.get_context("spawn").Process(target=_writer, args=(root, cut))
+def _interrupt(root: Path, cut: str, *, renamed: bool = False) -> Path:
+    writer = multiprocessing.get_context("spawn").Process(target=_writer, args=(root, cut, renamed))
     writer.start()
     writer.join(90)
     if writer.is_alive():
@@ -67,7 +69,7 @@ def _interrupt(root: Path, cut: str) -> Path:
         writer.join()
         pytest.fail(f"Writer did not reach {cut}")
     assert writer.exitcode == 73, f"Writer missed {cut}"
-    return root / "deck.pptx"
+    return root / ("renamed.pptx" if renamed else "deck.pptx")
 
 
 def _assert_consistent(deck: Path) -> str:
@@ -154,3 +156,10 @@ def test_interrupted_snapshot_rollback_can_reopen_again(tmp_path: Path) -> None:
     with patch.object(shutil, "rmtree", stop_after_one_file), pytest.raises(SystemExit):
         read_deck(deck)
     assert _assert_consistent(deck) == "第三季度汇报"
+
+
+def test_recover_first_edit_after_external_rename(tmp_path: Path) -> None:
+    deck = _interrupt(tmp_path, "pages/01-title.svg", renamed=True)
+    assert _assert_consistent(deck) == "第三季度汇报"
+    manifest = json.loads((tmp_path / "pages" / "build.json").read_bytes())
+    assert Path(manifest["deck"]).name == "deck.pptx"

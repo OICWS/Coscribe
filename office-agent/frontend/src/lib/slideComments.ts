@@ -60,8 +60,20 @@ export const addComment = async (
   comment: { path: string; slide: string; x: number; y: number; element: string; text: string; sent: boolean },
 ) => json<SlideComment>(await post(base(threadId), comment));
 
-export const replyToComment = async (threadId: string, path: string, id: string, text: string, fromCoscribe = false) =>
-  json<CommentReply>(await post(`${base(threadId)}/${encodeURIComponent(id)}/replies`, { path, text, from_coscribe: fromCoscribe }));
+// An assistant reply is posted by the conversation after its turn finishes, potentially
+// in a different window from the slide editor. No comment text crosses this channel.
+export const replyChannel = (threadId: string, path: string) =>
+  new BroadcastChannel(JSON.stringify(["slide-reply", threadId, path]));
+
+export const replyToComment = async (threadId: string, path: string, id: string, text: string, fromCoscribe = false) => {
+  const reply = await json<CommentReply>(await post(`${base(threadId)}/${encodeURIComponent(id)}/replies`, { path, text, from_coscribe: fromCoscribe }));
+  if (fromCoscribe) {
+    const channel = replyChannel(threadId, path);
+    channel.postMessage(id);
+    channel.close();
+  }
+  return reply;
+};
 
 export const resolveComment = async (threadId: string, path: string, id: string, resolved: boolean) =>
   json<{ resolved: boolean }>(await post(`${base(threadId)}/${encodeURIComponent(id)}`, { path, resolved }));
