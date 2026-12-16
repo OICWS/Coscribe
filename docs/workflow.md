@@ -217,7 +217,7 @@ session must act on also changes a field they will see: a status, a label, a blo
    A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
    enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
    results to the planner; that hand-over is the approval, so the planner merges an accepted
-   frontend PR like any other (maintainer, 2026-12-16). Nobody pushes to `main` or enables auto-merge.
+   frontend PR like any other (decision 0078). Nobody pushes to `main` or enables auto-merge.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
    the plan" allows. Closing an issue as done says in one line where it shipped and where any
    leftover is recorded.
