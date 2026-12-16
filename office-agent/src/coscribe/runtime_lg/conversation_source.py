@@ -22,6 +22,7 @@ from ..tools import (
     load_builtin_skills,
     load_skills,
 )
+from .checkpoints import open_checkpointer
 from .messages import (
     extract_text,
     serialize_history_for_ws_lg,
@@ -212,6 +213,8 @@ class Transcript:
 
 
 class CheckpointConversations:
+    open = staticmethod(open_checkpointer)
+
     def __init__(
         self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None
     ) -> None:

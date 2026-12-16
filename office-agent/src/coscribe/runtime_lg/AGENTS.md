@@ -1,7 +1,7 @@
 # runtime_lg: the agent loop (LangChain/LangGraph), its middleware and the MCP connectors
 
 ## Purpose
-Owns building the agent graph from the tool factories and their risk metadata (`agent.py`), the
+`effects.py` checks durable tool receipts after approval and stores the redacted reply. Owns building the agent graph from the tool factories and their risk metadata (`agent.py`), the
 deferred tool list (`tool_deferral.py`, the words its search matches on `search_words.py`), the chat model for a `provider:model` string and how hard
 it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_review.py` and the office rules it reviews by `review_rules.py`,
 `exec_policy.py`), delegated sub-agents, foreground handoff and their ready-made roles (`subagents.py`, `subagent_kinds.py`), the host shared with Code (`delegate_runner.py`) and the graph adapter (`delegate_graph.py`, `delegate_progress.py`), ReviewWork's report in CheckDocument's shape (`review_report.py`), one streamed pass of a sub-agent or an agent step, which fails on a model gone quiet and tells the conversation's record of how the run went (`agent_stream.py`), the runner a workflow's agent step runs through
@@ -18,7 +18,7 @@ prompt (`coordinator.py`).
 Agent and tools: `build_langgraph_agent`, `tool_name`, `SubAgentHost`, `SUBAGENT_MAX_STEPS`, `build_delegation_tools`, `build_review_work_tool`, `select_reviewer_tools`, `subagent_report`, `WorkflowAgentRunner`.
 Approvals: `AuditDecision`, `AuditLog`, `AuditReason`, `AutoApproveReason`, `record_decision`, `redact_secrets`, `Verdict`, `STAGE_ONE_TOKENS`, `review_action`, `recent_user_requests`, `ExecPolicy`, `EXEC_POLICY_TOOL_NAMES`, `load_exec_policy`, `CODE_APPROVAL_RISKS`. Models: `resolve_chat_model`, `for_conversation`, `keeps_tool_list_fixed`, `without_thinking`.
 Connectors: `connect_mcp_tools_lg`, `connect_one_mcp_server_lg`, `McpServerConnection` (loaded on first use: eager import costs 250 to 360 ms at startup). Sign-in: `McpOAuth`, `LoopbackCallback`, `NeedsSignIn`, `CallbackPortBusy`, `APP_REDIRECT_URI`, `SIGN_IN_TIMEOUT_SECONDS`. Deferral: `SEARCH_TOOLS_NAME`, `bound_tool_names`, `build_search_tools_tool`, `build_use_tool_tool`, `unwrap_use_tool_call`. Code tasks: `CODE_TASK_TOOL`, `CODE_COMMAND_TOOL`, `CodeTaskContext`, `build_code_task_tool`.
-Runs: `execute_run`, `start_investigation`, `continue_workflow_run`, `fire_trigger_now`, `stop_run`, `poll_due_scheduled_tasks`, `reconcile_interrupted_runs`, `poll_due_wakes`, `SilentSocket`.
+Runs: `execute_run`, `start_investigation`, `continue_workflow_run`, `fire_trigger_now`, `stop_run`, `poll_due_scheduled_tasks`, `reconcile_interrupted_runs`, `poll_due_wakes`, `SilentSocket`. `CheckpointConversations.open` opens existing CLI and web SQLite stores. `checkpoints.py` supplies the host graph operations to workflows.
 Skills and messages: `CheckpointConversations` (stored and live transcripts, scoped attachment references, tool outcomes and sidebar previews), `SkillSaveProposal`, `propose_skill_save_lg`, `write_skill_lg`, `extract_text`, `is_steer`, `render_transcript_lg`, `serialize_history_for_ws_lg`, `strip_mode_note`, `split_attached_files`, `tool_result_value`, `context_note`, `current_date_note`, `language_note`, `artifact_note`, `last_conversation_context`, `MODE_NOTES`, `answer_every_tool_call`, `chat_turn` (interactive plan, streaming, pauses, usage, title, Stop, side calls, history paging and mutations in `interactive.py`).
 Callers import these from `coscribe.runtime_lg`, not a submodule.
 

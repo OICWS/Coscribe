@@ -209,6 +209,7 @@ class SubAgents:
             and given_all
             and any(n not in self.core_tool_names for n in names),
             core_tool_names=self.core_tool_names,
+            effect_state=self.state_dir,
             redact=redactor(self.state_dir),
         )
         config = {"configurable": {"thread_id": f"{self.request.key}-sub-{call_id}"}}
