@@ -82,6 +82,11 @@ def test_bad_manifest(page: Path, field: str, value: object, message: str) -> No
         ('<style>body { background: url("https://example.org/chart.png") }</style>', "offline"),
         ('<style>@import "theme.css";</style>', "offline"),
         ('<div style="background-image: URL(chart.png)"></div>', "offline"),
+        (
+            '<img srcset="data:image/png;base64,AAAA 1x, https://example.org/chart.png 2x">',
+            "offline",
+        ),
+        ('<source srcset="data:image/png;base64,AAAA, chart.png 640w">', "offline"),
     ],
 )
 def test_bad_page(page: Path, markup: str, message: str) -> None:
@@ -106,11 +111,17 @@ def test_bad_columns(page: Path, rows: object, message: str) -> None:
 
 def test_embedded_css_and_local_paint_references_are_available_offline(page: Path) -> None:
     styles = (
-        b'<style>/* url(ignored) */ .plot { fill: url(#pattern) }'
+        b"<style>/* url(ignored) */ .plot { fill: url(#pattern) }"
         b'.key::after { content: "url(text)" }</style>'
         b'<div style="background: url(data:image/png;base64,AAAA)"></div>'
     )
     page.write_bytes(page.read_bytes().replace(b"</body>", styles + b"</body>"))
+    assert _run("build", page)["ok"]
+
+
+def test_embedded_srcset_candidates_keep_their_data_commas(page: Path) -> None:
+    image = b'<img srcset="data:image/png;base64,AAAA 1x, data:image/png;base64,BBBB 2x">'
+    page.write_bytes(page.read_bytes().replace(b"</body>", image + b"</body>"))
     assert _run("build", page)["ok"]
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -27,6 +28,25 @@ _CSS_TOKEN = re.compile(
     re.I | re.S,
 )
 _EMBEDDED = re.compile(r"""\s*(?:["']\s*)?(?:data:|#)""", re.I)
+
+
+_CANDIDATE = re.compile(r"[^, \t\n\f\r][^ \t\n\f\r]*")
+_SRCSETS = {"srcset", "imagesrcset"}
+
+
+def _srcset_urls(value: str) -> Iterator[str]:
+    # A data URL contains commas. Only a trailing comma on a URL token, or the
+    # comma after a width/density descriptor, starts the next candidate.
+    start = 0
+    while candidate := _CANDIDATE.search(value, start):
+        url = candidate.group()
+        yield url.rstrip(",")
+        start = candidate.end()
+        if not url.endswith(","):
+            separator = value.find(",", start)
+            if separator < 0:
+                return
+            start = separator + 1
 
 
 class _Bindings(HTMLParser):
@@ -61,12 +81,15 @@ class _Bindings(HTMLParser):
             if key == "data-source" and value not in self.data["datasets"]:
                 self.errors.append(f"Unknown data-source: {value}")
             resource = (
-                key in {"src", "poster", "srcset"}
+                key in {"src", "poster"}
+                or key in _SRCSETS
                 or (key in {"href", "xlink:href"} and tag in {"link", "image", "use"})
                 or (key == "data" and tag == "object")
             )
-            if resource and value and not value.strip().startswith(("data:", "#")):
-                self.errors.append(f"Embed the {tag} {key} to use the page offline")
+            if resource and value:
+                urls = _srcset_urls(value) if key in _SRCSETS else (value.strip(),)
+                if any(not url.lower().startswith(("data:", "#")) for url in urls):
+                    self.errors.append(f"Embed the {tag} {key} to use the page offline")
 
 
 def _errors(body: str, data: dict[str, Any]) -> list[str]:
