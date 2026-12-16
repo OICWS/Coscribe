@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 import shutil
 import tempfile
@@ -233,3 +235,27 @@ def publish_text(path: Path, text: str, encoding: str = "utf-8") -> None:
     """Replace a reserved document as a whole, including on a failed staged write."""
     with reserve_files(path):
         write_atomically(path, lambda stage: stage.write_text(text, encoding=encoding))
+
+
+def state_path(root: Path, path: Path) -> Path:
+    """Keep private records under the configured directory, without redirected children."""
+    # Check containment lexically before consulting the filesystem, then
+    # reject redirection within the app tree as well as escapes from it.
+    relative = path.relative_to(root)
+    if not relative.parts or ".." in relative.parts:
+        raise ValueError("Invalid app state path")
+    base = root.resolve()
+    target = base / relative
+    resolved = os.path.realpath(target)
+    # A trailing separator excludes siblings whose names share the root's prefix.
+    if not resolved.startswith(os.path.join(str(base), "")) or Path(resolved) != target:
+        raise ValueError("Invalid app state path")
+    return Path(resolved)
+
+
+def write_state_json(path: Path, data: object, *, root: Path, indent: int | None = None) -> None:
+    """Replace one private app record without reserving a user document."""
+    path = state_path(root, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(data, ensure_ascii=False, indent=indent)
+    write_atomically(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
