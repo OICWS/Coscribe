@@ -20,8 +20,9 @@ See [`README.md`](README.md). Then check your setup works:
    so you don't repeat or collide with someone's work.
 2. **Check the claim** in [the workflow](docs/workflow.md#starting-a-task) and name
    the area in the PR description. Areas: *runtime* (`runtime_lg/`, `runtime/`), *tools*
-   (`tools/`), *server* (`web/`), *code module* (`code_runtime/`), *frontend*
-   (`office-agent/frontend/`), *desktop* (`office-agent-desktop/`), *docs*.
+   (`tools/`), *server* (`web/`), *workflows* (`workflows/`), *code* (`code_runtime/`),
+   *secrets*, *frontend* (`office-agent/frontend/`), *desktop* (`office-agent-desktop/`), *docs*,
+   *ci* and *evals*.
    Stay inside one area per change and record unrelated findings in Follow-ups.
    Open an issue before a change that is over about 200 lines, touches a hot file
    or an invariant path. Use `Closes #N` for the task delivered, `Part of #N` with what
@@ -37,7 +38,8 @@ See [`README.md`](README.md). Then check your setup works:
 4. **Run the checks:** `cd office-agent && bash scripts/check.sh --fast` before
    pushing; CI runs `bash scripts/check.sh` (frontend `tsc -b` and build, oxlint,
    ruff, mypy, pytest), on a pull request with only the tests its change can reach
-   (decision 0059) and on `main` with all of them. Touching
+   (decision 0059) and on `main` with all of them. A change to the UI, the server, conversations,
+   workflows or the Office tools also runs the Playwright specs (`E2E`) against a stub model. Touching
    the UI also means looking at it in the running app, not only compiling it, and showing
    screenshots in the PR description (`Screenshots: none (<why>)` when nothing is visible; the
    `PR text` check fails a frontend change without one).
@@ -57,8 +59,8 @@ See [`README.md`](README.md). Then check your setup works:
 
 `main` is protected: every change, including the maintainer's and doc-only
 ones, is a pull request whose `test` check passes, squash-merged by whoever
-[`docs/workflow.md`](docs/workflow.md) says merges it (the maintainer, or the
-planner for an accepted PR that does not touch the frontend). Branch `<area>/<slug>`, open a draft PR on your first push that
+[`docs/workflow.md`](docs/workflow.md) says merges it: the planner, and for a frontend PR only
+once the maintainer has looked at it (decision 0078). Branch `<area>/<slug>`, open a draft PR on your first push that
 says what you are changing and which hot files it touches, and update it with
 `git merge origin/main`. The full rules are in
 [`office-agent/CLAUDE.md`](office-agent/CLAUDE.md).

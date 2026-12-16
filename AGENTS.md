@@ -35,6 +35,7 @@ fix the stale one in your PR.
 | `office-agent/packages/` | Standalone engines and adapters that the app and plugins share |
 | `office-agent/frontend/` | React + TypeScript UI |
 | `office-agent-desktop/` | Electron shell |
+| `plugins/` | The plugins Claude and Codex install from this repository (`.claude-plugin/` and `.agents/plugins/` list them) |
 | `office-agent/evals/` | Evaluations that call a real model |
 | `office-agent/tests/` | pytest; Playwright specs in `office-agent/frontend/tests/e2e/` |
 | `docs/` | Workflow, plan, decisions, log, component map |

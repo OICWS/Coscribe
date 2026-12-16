@@ -94,6 +94,11 @@ coscribe runs on your own computer.
   names and text only: never a variable that loads code, picks a program or routes traffic
   (`PATH`, the proxies and certificates, `PYTHON*`, `NODE_*` and the like), and a
   `{{secret:NAME}}` in it stays as written. The file tools refuse to write these files.
+- **The standalone MCP server** (`coscribe-mcp`) reaches only the folder given as `--root`,
+  and refuses a path that leaves it, a link or a hard-linked file. Building a deck or exporting a
+  Dashboard writes into that folder, and only over local stdio, where the client that started the
+  server controls it. Over HTTP it listens on 127.0.0.1, only reads, and needs the bearer token
+  set in `COSCRIBE_MCP_TOKEN`; anyone with that token reads the whole folder.
 - **Skills and connectors from elsewhere** run with the access you give them;
   read what you add.
 
