@@ -5,18 +5,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from coscribe.conversation import (
-    BoardEditError,
-    edit_board_element,
+from coscribe.conversation import BoardEditError, user_edits
+from coscribe.conversation.board_edits import (
+    board_edits_since_told,
+    plan_board_edit,
     remember_board_edit,
-    user_edits,
 )
-from coscribe.conversation.board_edits import board_edits_since_told
 from coscribe.conversation.user_edits import design_edits_note
-from coscribe.tools import WorkspaceScope
+from coscribe.tools import WorkspaceScope, document_files
 
 PAGE = """<!doctype html>
 <html><head>
@@ -31,6 +31,13 @@ PAGE = """<!doctype html>
   </div>
 </body></html>
 """
+
+
+def edit_board_element(page: Path, path: str, tag: str, **change: Any) -> str:
+    """The change written into its file, as the panel's route does without the undo record."""
+    file, _, after, said = plan_board_edit(page, path, tag, **change)
+    document_files.publish_text(file, after)
+    return said
 
 
 def _page(tmp_path: Path, source: str = PAGE) -> Path:

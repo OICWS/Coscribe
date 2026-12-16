@@ -102,8 +102,11 @@ The following boundaries remain on [main at fe8427c3](https://github.com/OICWS/C
 
 - **Page and undo.** [#1471](https://github.com/OICWS/Coscribe/pull/1471) makes inspector notes, undo records, conversation metadata and
   design library records individually replaceable. The [design route](../office-agent/src/coscribe/web/routes/design.py)
-  still writes the page before recording the edit and calling `keep_for_undo`. An exit
-  between calls can leave the new page without its undo step.
+  writes the edit through `commit_board_edit`, which puts its undo step down as pending before
+  the page; on reopen it
+  counts only if the page holds exactly what the edit wrote
+  ([test](../office-agent/tests/web/test_design_undo_interrupted.py)). The note that tells
+  coscribe of the edit is still written after the page, so a stop there loses only that note.
 - **Grouped removal.** [Artifact trash](../office-agent/src/coscribe/conversation/artifact_files.py)
   copies the group, naming its members, and restores it on a caught failure. The OS recycles
   each item separately. When a stopped process left a group partly recycled, the next start
