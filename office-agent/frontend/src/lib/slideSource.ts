@@ -28,6 +28,16 @@ export function nameNewObjects(element: Element) {
   if (element.localName === STACK) for (const child of Array.from(element.children)) nameNewObjects(child);
 }
 
+/** Run inside the save queue. A rejected request leaves its deletions outstanding. */
+export async function saveObjects<T>(
+  acknowledged: { current: string[] }, ids: string[], send: (removed: string[]) => Promise<T>,
+): Promise<T> {
+  const kept = new Set(ids);
+  const saved = await send(acknowledged.current.filter((id) => !kept.has(id)));
+  acknowledged.current = ids;
+  return saved;
+}
+
 export function removedObjects(before: string[], doc: Document) {
   const kept = new Set(elementsOf(doc).map((el) => el.id));
   return before.filter((id) => !kept.has(id));

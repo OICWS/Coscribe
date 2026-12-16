@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NORMAL_LINE_HEIGHT, drawSection, textNode, withReadLayouts, writeTextBack } from "./sectionDom";
 import { windowPath } from "./useTypingWindow";
 import { slideLayouts, type SlideLook } from "../../lib/slideLayouts";
-import { boxOf, elementsOf, nameNewObjects, newElement, parseSection, removedObjects, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
+import { boxOf, elementsOf, nameNewObjects, newElement, parseSection, removedObjects, saveObjects, retag, setNotes, writeSection, type Insert } from "../../lib/slideSource";
 
 const LOOK: SlideLook = { background: "#FFFFFF", text: "#1F2937", muted: "#4B5563", accent: "#C2410C", font: "Calibri" };
 const INSERTS: Insert[] = [
@@ -236,4 +236,13 @@ it("duplicates a whole stack with independent IDs and names the deleted original
   expect(ids.slice(2)).toEqual([expect.stringMatching(/^new-[a-f0-9]{32}$/), expect.stringMatching(/^new-[a-f0-9]{32}$/)]);
   original.remove();
   expect(removedObjects(ids, doc)).toEqual(["group", "title"]);
+});
+
+it("resends a failed deletion on the next edit until a save acknowledges it", async () => {
+  const acknowledged = { current: ["title", "subtitle"] };
+  const send = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue("ok");
+  await expect(saveObjects(acknowledged, ["title"], send)).rejects.toThrow("offline");
+  await saveObjects(acknowledged, ["title"], send);
+  await saveObjects(acknowledged, ["title"], send);
+  expect(send.mock.calls).toEqual([[["subtitle"]], [["subtitle"]], [[]]]);
 });

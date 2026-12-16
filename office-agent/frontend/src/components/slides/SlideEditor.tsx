@@ -3,7 +3,7 @@ import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, typ
 import { siblingOf, type Drop } from "../../lib/slideStacks";
 import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
 import type { CommentStart } from "./SlideComments";
-import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, removedObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
+import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, saveObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
 import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
@@ -627,6 +627,7 @@ function useEditedSlide(
   const [reads, setReads] = useState(0);
   // A later preview can include a different author’s save. Advance only on our own reply.
   const version = useRef(pageVersion);
+  const acknowledged = useRef<string[]>([]);
   const writer = useMemo(() => slideWriter(threadId, path, onProblem), [threadId, path, onProblem]);
   const record = (text: string) => writer(version.current, { index, text });
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -643,6 +644,7 @@ function useEditedSlide(
         dirty.current = false;
         version.current = read.version;
         const doc = parseSection(read.source);
+        acknowledged.current = elementsOf(doc).map((el) => el.id);
         setLoaded({ doc, parts: withReadLayouts(read.parts, doc), drawn: 0 });
       },
       (e: unknown) => live && requested === generation.current && onProblem(e instanceof Error ? e.message : String(e)),
@@ -660,9 +662,8 @@ function useEditedSlide(
     const revision = ++generation.current;
     const hadStack = hasStack(loaded.doc);
     const elements = elementsOf(loaded.doc);
-    const before = elements.map((el) => el.id);
     edit(elements);
-    const removed = removedObjects(before, loaded.doc);
+    const ids = elementsOf(loaded.doc).map((el) => el.id);
     const source = writeSection(loaded.doc);
     const acknowledge = record(source);
     // Where a container puts what it holds is the server's layout: the slide is read again.
@@ -671,7 +672,9 @@ function useEditedSlide(
     setLoaded({ doc: loaded.doc, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
     queue.current = queue.current.then(async () => {
       if (invalid.current) return;
-      await saveSlideSource(threadId, path, index, source, version.current, removed).then(
+      await saveObjects(acknowledged, ids, (removed) =>
+        saveSlideSource(threadId, path, index, source, version.current, removed),
+      ).then(
         (saved) => {
           acknowledge();
           version.current = saved.version;
