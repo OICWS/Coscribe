@@ -7,10 +7,10 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
 
 ## Roles
 
-- **Maintainer**: decides anything labelled `needs-maintainer`, merges frontend PRs, and is the only
+- **Maintainer**: decides anything labelled `needs-maintainer`, reviews frontend PRs, and is the only
   one who raises the limits of decision 0009 and adds `loosening-approved`.
 - **Planner**: keeps the Plan issue in order, triages new issues, accepts results, merges accepted
-  backend PRs. Does not write the fix for a PR that fails acceptance.
+  PRs (frontend ones once the maintainer has looked at them, see "Merge" below). Does not write the fix for a PR that fails acceptance.
 - **Executor**: claims issues and does the work. Never merges.
 
 Roles say who decides and who merges, not who may think. Any session may investigate, propose a
@@ -214,8 +214,10 @@ session must act on also changes a field they will see: a status, a label, a blo
    merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
    Keep the required checks and independent review. This advisory run never merges.
 5. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
-   A PR that touches `office-agent/frontend/src/` is merged by the maintainer and shows screenshots
-   in its description (CI enforces it, #1343). Nobody pushes to `main` or enables auto-merge.
+   A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
+   enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
+   results to the planner; that hand-over is the approval, so the planner merges an accepted
+   frontend PR like any other (maintainer, 2026-12-16). Nobody pushes to `main` or enables auto-merge.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
    the plan" allows. Closing an issue as done says in one line where it shipped and where any
    leftover is recorded.
