@@ -209,10 +209,16 @@ def _build_template(
     previous: dict[str, Any],
     sections: bool,
 ) -> tuple[Path | None, Any]:
-    if panel_assets is not None and (record := previous.get("template")):
-        if sections:
-            raise ValueError("a deck with sections is not built on a template")
-        return _panel_template(record, panel_assets, root, candidate), record
+    record = previous.get("template")
+    if record and (panel_assets is not None or sections):
+        assets = panel_assets or folder
+        if template is not None and (
+            not isinstance(record, dict)
+            or not isinstance(record.get("source"), str)
+            or (assets / record["source"]).resolve() != template.resolve()
+        ):
+            raise TemplateEdit("cannot switch templates on a converted deck")
+        return _panel_template(record, assets, root, candidate), record
     if template is not None:
         return _template_copy(template, folder, candidate)
     return None, None
@@ -243,7 +249,9 @@ def _build_and_publish(
                 f"Cannot verify all parts of the older build of {out.name}"
             ) from error
 
-    files, sections = page_sources(pages_dir, template)
+    # Only a previously verified template can accompany card-generated sections.
+    record = previous.get("template")
+    files, sections = page_sources(pages_dir, None if record else template)
     template, template_record = _build_template(
         pages_dir, candidate, template, panel_assets, resource_root, previous, sections
     )

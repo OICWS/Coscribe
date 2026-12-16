@@ -21,6 +21,9 @@ CANVAS = (1920, 1080)
 # Section coordinates are 144 dpi. The physical deck size is in 96 dpi page pixels.
 PAGE_SIZES = {"960x720": (960, 720), "1600x900": (1600, 900)}
 
+# A full-HD SVG without a template uses legacy section coordinates instead.
+TEMPLATE_SIZES = {**PAGE_SIZES, "1920x1080": CANVAS}
+
 
 def section_canvas(size: tuple[int, int]) -> tuple[int, int]:
     return size[0] * 3 // 2, size[1] * 3 // 2
@@ -65,7 +68,14 @@ _STYLES = {
     "cell": {"text-align", "color", "background", "font-weight", "width"},
 }
 _ATTRIBUTES = {
-    "section": {"id", "style", "data-transition", "data-page-size"},
+    "section": {
+        "id",
+        "style",
+        "data-transition",
+        "data-page-size",
+        "data-template-slide",
+        "data-layout",
+    },
     "text": {"data-build-in", "id", "style", "data-text-style"},
     "x-shape": {"data-build-in", "id", "style", "data-shape", "data-direction"},
     "img": {"data-build-in", "id", "style", "src", "alt"},
@@ -217,6 +227,7 @@ class Section:
     elements: list[tuple[ET.Element, Style]] = field(default_factory=list)
     nodes: list[Node] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    template_binding: dict[str, str] = field(default_factory=dict)
     transition: str | None = None
     page_size: tuple[int, int] | None = None
 
@@ -248,14 +259,17 @@ def parse_section(text: str) -> Section:
     if local(root) != "section":
         raise SectionError("the file must hold one <section> element")
     _check_attributes(root, "section")
-    if "data-page-size" in root.attrib and root.get("data-page-size") not in PAGE_SIZES:
+    if "data-page-size" in root.attrib and root.get("data-page-size") not in TEMPLATE_SIZES:
         raise SectionError("unsupported section page size")
     style = read_style(root, "section")
     section = Section(
+        template_binding={
+            k: root.attrib[k] for k in ("data-template-slide", "data-layout") if k in root.attrib
+        },
         background=style.colour("background"),
         font=style.values.get("font-family", DEFAULT_FONT),
         colour=style.colour("color", "000000") or "000000",
-        page_size=PAGE_SIZES.get(root.get("data-page-size", "")),
+        page_size=TEMPLATE_SIZES.get(root.get("data-page-size", "")),
         transition=_named(root, "data-transition", TRANSITIONS),
     )
     try:

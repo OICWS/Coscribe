@@ -40,6 +40,7 @@ const SLIDE_HEIGHT = 1080;
 export function slideCanvas(size?: string | null) {
   if (size === "960x720") return { width: 1440, height: 1080 };
   if (size === "1600x900") return { width: 2400, height: 1350 };
+  if (size === "1920x1080") return { width: 2880, height: 1620 };
   return { width: SLIDE_WIDTH, height: SLIDE_HEIGHT };
 }
 

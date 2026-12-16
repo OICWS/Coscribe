@@ -40,6 +40,7 @@ describe("the ten layouts", () => {
   it.each([
     ["960x720", 1440, 1080],
     ["1600x900", 2400, 1350],
+    ["1920x1080", 2880, 1620],
   ] as const)("fits every new layout on %s", (pageSize, width, height) => {
     const look = { ...LOOK, pageSize };
     for (const { source, name } of slideLayouts(look)) {
@@ -239,6 +240,17 @@ it("writes the sources it produced for the server to judge", () => {
   expect(Object.keys(produced).length).toBeGreaterThan(20);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(produced));
+});
+
+it("draws the template behind the editable objects without saving it as an object", () => {
+  const root = document.createElement("div").attachShadow({ mode: "open" });
+  const doc = parseSection('<section data-template-slide="1"><p>Own text</p></section>');
+  const layer = "data:image/svg+xml;base64,PHN2Zy8+";
+  const nodes = drawSection(root, doc, [], null, layer);
+  expect(root.querySelector<HTMLElement>(".slide")!.style.backgroundImage).toContain(layer);
+  expect(nodes).toHaveLength(1);
+  expect(writeSection(doc)).toContain('data-template-slide="1"');
+  expect(writeSection(doc)).not.toContain(layer);
 });
 
 it("duplicates a whole stack with independent IDs and names the deleted originals", () => {

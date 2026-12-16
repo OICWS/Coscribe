@@ -22,6 +22,8 @@ export interface SlideParts {
   version: string;
   source: string;
   parts: SlidePart[];
+  /** Inherited template artwork, never part of the editable source. */
+  underlay?: string;
 }
 
 export interface SavedSlide {

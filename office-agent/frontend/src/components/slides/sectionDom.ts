@@ -27,7 +27,7 @@ export const NORMAL_LINE_HEIGHT = 1.32;
 const JUSTIFY: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
 
 /** Draws `doc` into `root` and returns each element's node, in the section's order. */
-export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[], editing: number | null = null): (HTMLElement | null)[] {
+export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[], editing: number | null = null, underlay?: string): (HTMLElement | null)[] {
   const sheet = document.createElement("style");
   sheet.textContent = SHEET;
   const slide = document.createElement("div");
@@ -35,6 +35,10 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
   const section = parseStyle(doc.documentElement.getAttribute("style") ?? "");
   applyStyle(slide, new Map([...section].filter(([name]) => ["background", "font-family", "color"].includes(name))));
   if (!section.has("background")) slide.style.background = "#ffffff";
+  if (underlay) {
+    slide.style.backgroundImage = `url("${underlay}")`;
+    slide.style.backgroundSize = "100% 100%";
+  }
   const nodes = elementsOf(doc).map((el, i) => {
     const node = drawElement(el, parts[i], i === editing);
     if (node) slide.append(node);

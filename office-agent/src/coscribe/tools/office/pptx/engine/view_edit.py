@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import PAGE_SIZES, SectionError, TemplateEdit, parse_section
+from coscribe_pptx.section_format import TEMPLATE_SIZES, SectionError, TemplateEdit, parse_section
 from coscribe_pptx.text_box import EMU_PER_PX
 from PIL import Image
 from pptx import Presentation
@@ -42,6 +42,7 @@ from .view import (
     page_version,
     pages_folder,
 )
+from .view_template import template_shapes, underlay
 
 _ASSET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "WEBP": ".webp"}
 _LEGACY_RASTERS = {"BMP", "TIFF"}
@@ -69,23 +70,24 @@ def slide_parts(
         return _slide_parts(deck, index, resource_root, bind_objects)
 
 
-def _editor_source(page: Path, resource_root: Path) -> str:
+def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
     source = page.read_text(encoding="utf-8")
     if page.suffix.lower() == ".svg":
-        source, _ = convert_page(source, svg_dir=page.parent, resource_root=resource_root)
+        source, _ = convert_page(
+            source, svg_dir=page.parent, resource_root=resource_root, template=template
+        )
     return source
 
 
-def _slide_parts(
-    deck: Path, index: int, resource_root: Path, bind_objects: bool
-) -> dict[str, Any]:
-    page, base, identity = _page(deck, index)
+def _slide_parts(deck: Path, index: int, resource_root: Path, bind_objects: bool) -> dict[str, Any]:
+    page, base, identity, manifest = _page(deck, index)
     folder = page.parent
     prs = Presentation(str(deck))
-    source = _editor_source(page, resource_root)
+    template = bool(manifest.get("template"))
+    source = _editor_source(page, resource_root, template)
     if bind_objects:
         source, ids = object_ids.identify(source, identity)
-    if page.suffix.lower() != ".svg" and (size := page_size(prs)):
+    if page.suffix.lower() != ".svg" and (size := page_size(prs, template=template)):
         if not parse_section(source).page_size:
             root = ET.fromstring(source)
             root.set("data-page-size", size)
@@ -97,9 +99,14 @@ def _slide_parts(
     expand_icons(root)
     _inline_images(root, folder, resource_root.resolve())
     slides = prs.slides
+    backdrop = None
     if index < len(slides):
-        # A section is never built on a template, so no shape came from a template slide.
-        _draw_natives(root, slides[index], EMU_PER_PX, [])
+        copied = template_shapes(slides[index], manifest["pages"][index].get("template_shapes", 0))
+        _draw_natives(root, slides[index], EMU_PER_PX, copied)
+        if template:
+            layer = underlay(slides[index], copied, EMU_PER_PX)
+            svg = f'<svg xmlns="{SVG_NS}" viewBox="{root.attrib["viewBox"]}">{layer}</svg>'
+            backdrop = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
     defs = [child for child in root if child.tag == f"{{{SVG_NS}}}defs"]
     section = parse_section(source)
     parts = []
@@ -126,11 +133,17 @@ def _slide_parts(
         "version": page_version(base, identity),
         "source": source,
         "parts": parts,
+        **({"underlay": backdrop} if backdrop else {}),
     }
 
 
 def save_slide(
-    deck: Path, index: int, *, source: str, version: str, resource_root: Path,
+    deck: Path,
+    index: int,
+    *,
+    source: str,
+    version: str,
+    resource_root: Path,
     removed_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Write `source` as slide `index`'s section and build the deck again. Raises SectionError
@@ -141,16 +154,25 @@ def save_slide(
         raise SectionError("the slide is too large")
     section = parse_section(source)
     with file_lock(deck):
-        page, base, identity = _page(deck, index, version)
+        page, base, identity, manifest = _page(deck, index, version)
         folder = page.parent
+        if manifest.get("template") or section.template_binding:
+            old = ET.fromstring(page.read_bytes())
+            if any(
+                old.get(k) != section.template_binding.get(k)
+                for k in ("data-template-slide", "data-layout")
+            ):
+                raise TemplateEdit("an edit cannot change the template binding")
         # The card edits named objects. Internal importers may still replace a whole section.
         if removed_ids is not None:
-            _, ids = object_ids.identify(_editor_source(page, resource_root), identity)
+            _, ids = object_ids.identify(
+                _editor_source(page, resource_root, bool(manifest.get("template"))), identity
+            )
             if not object_ids.matches(source, ids, removed_ids):
                 raise SlideChanged(page.name)
-        with revision(deck, folder, base) as (work, candidate):
-            expected = page_size(Presentation(str(deck)))
-            if section.page_size != PAGE_SIZES.get(expected or ""):
+        with revision(deck, folder, base, template_pages=True) as (work, candidate):
+            expected = page_size(Presentation(str(deck)), template=bool(manifest.get("template")))
+            if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
             # The pages as they are before the change, so it can be undone even when no build was
             # recorded since they were written.
@@ -163,7 +185,7 @@ def save_slide(
             report = build_deck(
                 work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
             )
-        _, saved_base, identity = _page(deck, index)
+        _, saved_base, identity, _ = _page(deck, index)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
         "name": target.name,
@@ -211,7 +233,7 @@ def add_slide_asset(
         data = png.getvalue()
         picture = validated_picture(data)
     with file_lock(deck):
-        page, _, _ = _page(deck, index, version)
+        page, _, _, _ = _page(deck, index, version)
         return _store_asset(page.parent, name, data, picture)
 
 
@@ -236,12 +258,14 @@ def _store_asset(folder: Path, name: str, data: bytes, record: dict[str, Any]) -
     return {"src": f"assets/{target.name}", **record}
 
 
-def _page(deck: Path, index: int, expected: str | None = None) -> tuple[Path, str, str]:
+def _page(
+    deck: Path, index: int, expected: str | None = None
+) -> tuple[Path, str, str, dict[str, Any]]:
     folder = pages_folder(deck)
     if folder is None:
         raise NotBuiltFromPages(f"{deck.name} was not built from pages")
     record = read_manifest(folder / MANIFEST)
-    if record.get("template"):
+    if record.get("template") and not isinstance(record["template"], dict):
         raise TemplateEdit("template")
     pages = [folder / entry["page"] for entry in record["pages"]]
     base = deck_version(deck, folder, pages, read_log(folder))
@@ -257,7 +281,7 @@ def _page(deck: Path, index: int, expected: str | None = None) -> tuple[Path, st
         # Keep the more specific warning for changes made in PowerPoint.
         _refuse_if_changed(deck, record, folder)
         raise SlideChanged(page.name)
-    return page, base, identity
+    return page, base, identity, record
 
 
 def _first_baseline(drawn: list[ET.Element]) -> float | None:

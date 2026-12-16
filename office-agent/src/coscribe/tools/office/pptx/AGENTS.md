@@ -24,6 +24,7 @@ a deck.
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
+- Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - Bind slide uploads to the page index and version. `AddSlideImage` and panel insertions use
   the same validated picture record in `engine/view_edit.py`. Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
   local pictures consumed by the build. Check retained inputs on edit and the target on undo.

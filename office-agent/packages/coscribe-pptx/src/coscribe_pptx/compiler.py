@@ -205,15 +205,10 @@ def _canvas(root: ET.Element, report: PageReport) -> tuple[int, int]:
     return int(w), int(h)
 
 
-def _compile_page(
-    prs: Any,
-    root: ET.Element,
-    report: PageReport,
-    resource_root: Path | None,
-    svg_dir: Path | None,
-    examples: list[Example],
-    scale: float,
-) -> None:
+def start_slide(
+    prs: Any, root: ET.Element, report: PageReport, examples: list[Example]
+) -> tuple[Any, list[Any]]:
+    """Create the slide and its non-editable template layer for either source format."""
     example = _example(root, examples, report)
     try:
         chosen = example.layout if example else layout(prs, root.get("data-layout"))
@@ -231,6 +226,19 @@ def _compile_page(
             f"{', '.join(example.dropped)} (a chart, SmartArt, media or a link to a slide "
             "cannot be copied; draw it on the page if the deck needs it)"
         )
+    return slide, copied
+
+
+def _compile_page(
+    prs: Any,
+    root: ET.Element,
+    report: PageReport,
+    resource_root: Path | None,
+    svg_dir: Path | None,
+    examples: list[Example],
+    scale: float,
+) -> None:
+    slide, copied = start_slide(prs, root, report, examples)
     report.errors.extend(expand_icons(root))
     try:
         geometry_properties.materialize_inline_geometry_properties(root)
