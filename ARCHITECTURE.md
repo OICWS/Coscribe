@@ -232,8 +232,10 @@ investigation of the run in a new conversation (which exists now), then the
 repair comes back as a fixed branch and a test case for the user to save, so
 a workflow hardens as it runs. The code module never runs inside a workflow
 (0005). `workflows` imports no agent runtime: an agent step runs through a
-runner `conversation` injects, a sub-agent whose every call stops at the
-approval layer. A bounded step waits for calls beyond its declared tools,
+runner `conversation` injects. Every call goes through the approval layer.
+LangGraph remains the default. With `COSCRIBE_WORKFLOW_AGENT_EXECUTOR=python`,
+[new scheduled L2 read steps](docs/office-runtime.md#scheduled-read-steps)
+with typed output can use the Python loop. The enclosing workflow keeps its graph. A bounded step waits for calls beyond its declared tools,
 folders and sites. One exception is an exact workspace text report explicitly
 allowed in the saved task's settings (#1106). The runner rechecks that grant on
 each write. A high or full step runs under the task's approval mode. The step editor edits workflows; a read-only canvas

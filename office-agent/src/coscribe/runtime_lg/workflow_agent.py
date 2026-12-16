@@ -108,6 +108,7 @@ class WorkflowAgentRunner:
     # Auto mode's reviewer on a call, weighed against what the step was saved to do
     # (`AgentRequest.review_as`); None when it gave no verdict.
     review: Callable[[AgentCall, str], Awaitable[Verdict | None]] | None = None
+    executor: str = "langgraph"
 
     def __post_init__(self) -> None:
         self._tools = workflow_agent_tools(self.tools)
@@ -130,6 +131,11 @@ class WorkflowAgentRunner:
 
     async def _run(self, request: AgentRequest) -> AgentReply:
         model_string, chat_model = self.resolve_model(request.model)
+        from .python_step import python_runner
+
+        selected = await python_runner(self, request, model_string, chat_model)
+        if selected is not None:
+            return await selected(request)
         agent = self._build(request, model_string, chat_model)
         config = {"configurable": {"thread_id": request.key}}
         answers = _Answers(self.state_dir, request.key)
