@@ -13,6 +13,7 @@ from typing import Annotated, Any, TypedDict, cast
 from langchain_core.runnables.config import var_child_runnable_config
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.config import get_config
+from langgraph.constants import TAG_NOSTREAM
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import get_runtime
@@ -22,6 +23,11 @@ from .routing import Router, merge_state
 from .run_state import RunState
 
 Suspended = GraphBubbleUp
+
+
+async def quiet_reply(model: Any, messages: list[Any]) -> Any:
+    """Keep the original reply and usage metadata without streaming into the parent turn."""
+    return await model.ainvoke(messages, config={"tags": [TAG_NOSTREAM]})
 
 
 def pause(request: dict[str, Any]) -> Any:

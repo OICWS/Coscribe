@@ -151,8 +151,12 @@ Text the model reads (files, pages, messages from other conversations) is covere
   `workflows` imports no agent runtime (import contract, `pyproject.toml`); an agent step
   (decision 0028) runs through a runner `conversation` injects (`runtime_lg/workflow_agent.py`,
   `tests/test_workflow_agent_runner.py`), where every call it makes is decided: a bounded one
-  that calls outside its tools, folders or sites stops for a person
-  (`permissions.outside_declared`), and one that reads outside content may only make READ calls
+  that calls outside its tools, folders or sites stops for a person. The only extra
+  permission is an explicit task settings edit for one top-level step and one workspace
+  text report. `workflows/step_write.py` checks the local account, task and step version,
+  workspace grants, resolved file and overwrite policy on each future run. A denial,
+  a hook veto or a mandatory confirmation takes priority. See `tests/test_workflow_step_write.py`.
+  A step that reads outside content may only make READ calls
   unless marked trusted (`workflows/agent_step.py`, `tests/test_workflow_agent_step.py`). A
   failed step's message counts as outside content, and the steps after a failed run never wait
   for a person: what would ask is refused (decision 0032, `tests/test_workflow_failures.py`). A

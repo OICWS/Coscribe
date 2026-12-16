@@ -409,6 +409,7 @@ class _GraphBuilder:
             read_only=step.id in self.read_only,
             approval_mode=self.ctx.approval_mode,
             allow_bypass=self.ctx.allow_bypass,
+            saved_write=self.ctx.saved_write,
             workspace=str(self.ctx.workspace_root),
             make_model=self.ctx.make_model,
             ask=ask,
@@ -685,7 +686,7 @@ class WorkflowRun:
         placed = self._placed.get(failure.step_id or "")
         about = {"step": placed.step.title if placed else failure.step_id, "message": str(failure)}
         workflow = self.workflow.model_copy(update={"steps": steps, "after_failure": []})
-        ctx = replace(self.ctx, ask_permission=False, adds_steps=False)
+        ctx = replace(self.ctx, ask_permission=False, adds_steps=False, saved_write=None)
         cleanup = _GraphBuilder(workflow, ctx, self.on_step, unattended=True).build(
             runner.transient_store(), "after-failure"
         )

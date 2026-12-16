@@ -222,6 +222,7 @@ PUT /api/scheduled-tasks/{trigger_id}
 PUT /api/scheduled-tasks/{trigger_id}/memory/{name}
 PUT /api/scheduled-tasks/{trigger_id}/notes
 PUT /api/scheduled-tasks/{trigger_id}/overview
+PUT /api/scheduled-tasks/{trigger_id}/step-write
 PUT /api/secrets/{name}
 PUT /api/settings/proxy
 PUT /api/threads/{thread_id}/canvas

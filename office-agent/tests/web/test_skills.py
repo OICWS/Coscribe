@@ -166,6 +166,7 @@ def test_get_skill_files_unknown_skill_name_404s(
         response = client.get("/api/skills/no-such-skill/files")
 
     assert response.status_code == 404
+    assert response.json() == {"error": "Skill not found. Refresh your installed skills."}
 
 
 def test_get_skill_file_content_returns_the_real_text(
@@ -230,6 +231,7 @@ def test_get_skill_file_content_unknown_skill_name_404s(
         response = client.get("/api/skills/no-such-skill/files/SKILL.md")
 
     assert response.status_code == 404
+    assert response.json() == {"error": "Skill not found. Refresh your installed skills."}
 
 
 def test_upload_skill_md_appears_in_get_skills_without_a_restart(

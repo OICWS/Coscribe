@@ -221,4 +221,9 @@ def test_lookup_and_copy_require_a_registered_asset(tmp_path: Path) -> None:
     target = workspace / copy["path"]
     assert target.resolve().is_relative_to(workspace.resolve())
     assert target.read_bytes() == original[0].read_bytes()
+    # A registered picture can disappear after the library was read.
+    original[0].rename(tmp_path / "moved.png")
+    assert store.asset_file(system, asset["id"]) is None
+    assert store.copy_assets(system, workspace) == []
+    assert target.read_bytes() == (tmp_path / "moved.png").read_bytes()
     assert other.read_bytes() == before
