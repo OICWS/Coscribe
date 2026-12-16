@@ -103,7 +103,7 @@ class ParallelSteps:
         self, step: ParallelStep, values: dict[str, Any], it: list[int], base: str
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         # A lane reads names it doesn't hold, so a plan for it can't be checked (decision 0042).
-        ctx = replace(self.builder.ctx, adds_steps=False)
+        ctx = replace(self.builder.ctx, adds_steps=False, saved_write=None)
         browser = asyncio.Lock()
         lane_ids = {p.step.id for lane in step.lanes for p in walk(lane.steps)}
 

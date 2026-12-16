@@ -28,7 +28,7 @@ from ..workflow_spec import (
     render_text,
     render_value,
 )
-from .agent_step import AgentRunner
+from .agent_step import AgentRunner, SavedWrite
 from .connector_value import connector_value as _connector_value
 from .model_step import ask_model, field_problems
 
@@ -155,6 +155,7 @@ class StepContext:
     step_tokens: int = STEP_TOKENS
     budget: RunBudget | None = None
     file_scope: Callable[[], WorkspaceScope] | None = None
+    saved_write: SavedWrite | None = None
 
 
 def preview(value: Any, depth: int = 0) -> Any:

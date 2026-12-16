@@ -47,6 +47,7 @@ from .section_format import (
     BUILD_INS,
     CANVAS,
     MIN_READABLE_PX,
+    PAGE_SIZES,
     SHAPES,
     TEXT_TAGS,
     Section,
@@ -57,6 +58,7 @@ from .section_format import (
     label,
     local,
     parse_section,
+    section_canvas,
     shadow_of,
     text_element,
 )
@@ -82,6 +84,24 @@ _BUILD_MS = 500
 Planned = tuple[str, Any]
 
 
+def _page_size(sections: Sequence[tuple[str, str]]) -> tuple[int, int]:
+    """An unmarked section inherits the deck size. Converted sections retain it
+    even when the last SVG is edited. Keep the legacy full-HD mapping."""
+    for name, text in sections:
+        try:
+            root = ET.fromstring(text)
+            if name.lower().endswith(".svg"):
+                box = (root.get("viewBox") or "").replace(",", " ").split()
+                x, y, w, h = map(float, box)
+                if x == y == 0 and (w, h) in PAGE_SIZES.values():
+                    return int(w), int(h)
+            elif size := PAGE_SIZES.get(root.get("data-page-size", "")):
+                return size
+        except (ET.ParseError, ValueError):
+            continue  # The per-page compiler reports malformed sources.
+    return PAGE_CANVAS
+
+
 def compile_sections(
     sections: Sequence[tuple[str, str]],
     out: Path,
@@ -96,14 +116,22 @@ def compile_sections(
     have errors, so a preview can show what the repair has to fix."""
     prs = Presentation()
     apply_cjk_font_fix(prs)
-    prs.slide_width, prs.slide_height = (Emu(v * EMU_PER_PX) for v in CANVAS)
+    size = _page_size(sections)
+    canvas = section_canvas(size)
+    prs.slide_width, prs.slide_height = (Emu(v * SVG_EMU_PER_PX) for v in size)
     folder = sections_dir or resource_root
     reports = []
     for name, text in sections:
         if name.lower().endswith(".svg"):
             reports.append(
                 add_page(
-                    prs, name, text, PAGE_CANVAS, resource_root, folder, section_canvas=CANVAS
+                    prs,
+                    name,
+                    text,
+                    size,
+                    resource_root,
+                    folder,
+                    section_canvas=CANVAS if size == PAGE_CANVAS else None,
                 )[0]
             )
             continue
@@ -117,7 +145,9 @@ def compile_sections(
         except SectionError as e:
             report.errors.append(str(e))
             continue
-        _compile(slide, section, report, resource_root, folder)
+        if section.page_size and section.page_size != size:
+            report.errors.append("section canvas differs from the deck")
+        _compile(slide, section, report, resource_root, folder, canvas)
     out.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(out, lambda tmp: prs.save(str(tmp)))
     return CompileReport(out, reports)
@@ -139,12 +169,13 @@ def _compile(
     report: PageReport,
     resource_root: Path | None,
     folder: Path | None,
+    canvas: tuple[int, int],
 ) -> None:
     if len(section.elements) > _MAX_ELEMENTS:
         report.errors.append(
             f"{len(section.elements)} elements: a slide holds {_MAX_ELEMENTS} at most"
         )
-    drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {CANVAS[0]} {CANVAS[1]}")
+    drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
     planned: list[Planned] = []
     build_ins: list[str | None] = []
     for elem, style in section.elements:
@@ -154,7 +185,7 @@ def _compile(
             report.errors.append(str(e))
             continue
         build_ins.append(BUILD_INS.get(elem.get("data-build-in", "")))
-    ctx = _context(drawing, report, resource_root, folder)
+    ctx = _context(drawing, report, resource_root, folder, canvas)
     shapes, builds = [], []
     for (kind, item), build in zip(planned, build_ins, strict=True):
         if kind == "text":
@@ -418,7 +449,11 @@ def _svg(tag: str, attrs: dict[str, str], **geometry: float) -> ET.Element:
 
 
 def _context(
-    drawing: ET.Element, report: PageReport, resource_root: Path | None, folder: Path | None
+    drawing: ET.Element,
+    report: PageReport,
+    resource_root: Path | None,
+    folder: Path | None,
+    canvas: tuple[int, int],
 ) -> ConvertContext:
     """The checks and preparation the SVG pages get, run over every drawn element at once."""
     report.errors.extend(expand_icons(drawing))
@@ -443,8 +478,8 @@ def _context(
         inherited_styles=utils._extract_inheritable_styles(drawing),
         scale_x=_SCALE,
         scale_y=_SCALE,
-        viewport_width=float(CANVAS[0]),
-        viewport_height=float(CANVAS[1]),
+        viewport_width=float(canvas[0]),
+        viewport_height=float(canvas[1]),
         # As for the pages: an unmapped relationship then points nowhere instead of elsewhere.
         rel_id_counter=1000,
     )

@@ -224,6 +224,9 @@ async def _run_workflow(
     # A run may stop for an answer; a test in a conversation just fails.
     ctx.ask_permission = True
     ctx.file_scope = session.workspace_scope
+    ctx.tasks = _task_source(store, trigger, run)
+    if trigger.step_write:
+        ctx.saved_write = ctx.tasks.write_check(session.settings, trigger, run, ctx.workspace_root)
     insert = await approved_insert(store, trigger, run, workflow, ctx)
     if insert:
         _INSERTS[run.run_id] = insert
@@ -232,7 +235,6 @@ async def _run_workflow(
         store.record_evidence(trigger.trigger_id, run.run_id, file_inputs=file_inputs)
     ctx.approval_mode = trigger.approval_mode
     ctx.allow_bypass = lambda: session.settings.allow_bypass_mode
-    ctx.tasks = _task_source(store, trigger, run)
     ctx.budget = _budget(store, trigger, run)
     workflow_run = WorkflowRun(
         workflow,
@@ -561,9 +563,7 @@ async def execute_run(
                     store, trigger, run, session, lambda wf: wf.start(inputs, memory)
                 )
             else:
-                return await _run_in_session(
-                    trigger, run, store.read_notes(trigger_id), session
-                )
+                return await _run_in_session(trigger, run, store.read_notes(trigger_id), session)
 
     updated = await drive_scheduled(store, trigger, run, execute)
     if updated and updated.status == "needs_approval" and trigger.workflow is None:

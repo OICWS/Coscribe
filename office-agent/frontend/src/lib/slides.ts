@@ -4,6 +4,7 @@ import type { SlideHistory } from "./slideEditing";
 
 /** A deck built from pages, as the server reads it (`GET /api/threads/{id}/slides`). */
 export interface SlideInfo {
+  pageSize?: string;
   name: string;
   /** Generated page identity and source at the time the preview was read. */
   version?: string | null;
@@ -33,9 +34,15 @@ export interface SlideDeck {
   slides: SlideInfo[];
 }
 
-/** The slide's own size in the panel's units: 100% zoom draws it 1920 pixels wide. */
-export const SLIDE_WIDTH = 1920;
-export const SLIDE_HEIGHT = 1080;
+/** Section coordinates use 144 pixels per inch. Unmarked slides retain the default. */
+const SLIDE_WIDTH = 1920;
+const SLIDE_HEIGHT = 1080;
+export function slideCanvas(size?: string | null) {
+  if (size === "960x720") return { width: 1440, height: 1080 };
+  if (size === "1600x900") return { width: 2400, height: 1350 };
+  return { width: SLIDE_WIDTH, height: SLIDE_HEIGHT };
+}
+
 export const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2];
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2;
@@ -64,8 +71,9 @@ export function slideImageUrl(threadId: string, path: string, index: number, ver
 }
 
 /** The zoom that fits a slide inside `width` × `height`. */
-export function fitZoom(width: number, height: number): number {
-  const zoom = Math.min(width / SLIDE_WIDTH, height / SLIDE_HEIGHT);
+export function fitZoom(width: number, height: number, size?: string): number {
+  const canvas = slideCanvas(size);
+  const zoom = Math.min(width / canvas.width, height / canvas.height);
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
 }
 

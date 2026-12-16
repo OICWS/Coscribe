@@ -37,6 +37,22 @@ const edited = (html: string) => {
 describe("the ten layouts", () => {
   const layouts = slideLayouts(LOOK);
 
+  it.each([
+    ["960x720", 1440, 1080],
+    ["1600x900", 2400, 1350],
+  ] as const)("fits every new layout on %s", (pageSize, width, height) => {
+    const look = { ...LOOK, pageSize };
+    for (const { source, name } of slideLayouts(look)) {
+      const doc = parseSection(source);
+      for (const el of elementsOf(doc)) {
+        const [x, y, w, h] = boxOf(el)!;
+        expect(x + w, name).toBeLessThanOrEqual(width);
+        expect(y + h, name).toBeLessThanOrEqual(height);
+        if (el.localName === "table") expect(x * 2 + w).toBe(width);
+      }
+    }
+  });
+
   it("are ten, each a section the editor can read", () => {
     expect(layouts.map((l) => l.name)).toHaveLength(10);
     for (const layout of layouts) {

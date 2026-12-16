@@ -110,6 +110,11 @@ and with a Rust host. Give the last two the same Python worker, workload, receip
 permissions, admission limits and crash points. Use a recorded input corpus and alternate
 all six orders on the same machine. Retain every trial, including timeouts and failures.
 
+**Answered on 2026-12-16: no.** The [paired trial](#one-paired-trial) missed every
+requirement for faster delivery, so Collins ended the Rust trial and the owner stays in Python
+([decision 0079](decisions/0079-the-office-runtime-host-stays-in-python.md)). Only a measured,
+compute-heavy component with a stable interface may move to Rust, on its own evidence.
+
 The [initial Linux comparison](https://github.com/OICWS/Coscribe/issues/1384) used a
 minimal relay. Both separate processes survived all 24 worker exits. The Rust relay
 used about 6 MiB less warm proportional memory than the Python relay, with lower p95
@@ -183,9 +188,10 @@ interval. The Windows artifact holds the raw JSON lines, including a partial tri
 on failure. A timing miss is a decision result. Incorrect work fails the job.
 
 The [2026-12-16 trial](log/2026-12-16-runtime-owner-trial.md) missed the delivery,
-win-count and interval requirements. The recommendation to Collins is to keep Python.
-Another paired run requires selecting `rust_trial` on manual dispatch. Ordinary checks
-compile the trial binary and run the original Python modes.
+win-count and interval requirements. Collins accepted the recommendation to keep Python
+and ended the trial; no further paired run is planned. The manual `rust_trial` input stays
+only to reproduce this result. Ordinary checks compile the trial binary and run the original
+Python modes.
 
 ### Packaged Windows tests
 
@@ -206,11 +212,10 @@ compile the trial binary and run the original Python modes.
    interrupted update, crash diagnostics with redaction, old receipt reading, rollback
    and uninstall with user documents intact. Record payload size, additional build steps
    and time to diagnose and restore a failed job from supported logs.
-4. **Before choosing.** Agree a user-visible improvement and acceptable regressions
-   before the Windows comparison. Require a repeatable advantage over isolated Python
-   on that measure as well as correctness, operability and a demonstrated rollback.
-   If isolation accounts for the benefit, retain Python. Continue reducing framework
-   coupling independently.
+4. **Before switching owners.** Agree a user-visible improvement and acceptable regressions
+   before moving the product from the in-process owner to a separate Python owner. Require a
+   repeatable advantage on that measure as well as correctness, operability and a
+   demonstrated rollback. Continue reducing framework coupling independently.
 5. **Roll back by owner.** Halt new assignment to the candidate on any violated invariant.
    Preserve current owners, operation IDs, grants to recheck and evidence. Drain live jobs
    or reconcile them exclusively before transferring ownership. Incompatible state stays

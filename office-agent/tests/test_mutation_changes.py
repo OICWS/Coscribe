@@ -163,3 +163,56 @@ def test_a_mutmut_run_past_its_budget_is_stopped_with_its_workers(
     result = mutation._mutmut(tmp_path, "run", timeout=0.5)
     # The forked worker holds the output pipe: had it lived, this would wait for its sleep.
     assert result.returncode is None and time.monotonic() - started < 30
+
+
+def test_mcp_child_can_resolve_the_adapter_in_the_mutant_tree(
+    mutation: ModuleType, tmp_path: Path
+) -> None:
+    import tomllib
+
+    mutation._prepare_module(
+        tmp_path, "tools/office/pptx/engine/panel_revision.py", ["tests/test_local_deck_publish.py"]
+    )
+    config = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "packages" in config["tool"]["mutmut"]["also_copy"]
+    assert (tmp_path / "packages/coscribe-mcp/src/coscribe_mcp/decks.py").is_file()
+
+
+def test_a_mutmut_table_already_in_the_project_is_replaced(
+    mutation: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tomllib
+
+    # The runner's own tests run inside a scratch copy whose pyproject.toml already has one.
+    root = tmp_path / "root"
+    for folder in ("src", "tests"):
+        (root / folder).mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n\n'
+        '[tool.mutmut]\nsource_paths = ["src/coscribe/old.py"]\n\n'
+        "[tool.mutmut.extra]\nkept = false\n\n"
+        "[tool.ruff]\nline-length = 100\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mutation, "ROOT", root)
+    work = tmp_path / "work"
+    mutation._prepare_module(work, "web/app.py", ["tests/test_web_routes.py"])
+    config = tomllib.loads((work / "pyproject.toml").read_text(encoding="utf-8"))
+    assert config["tool"]["mutmut"]["source_paths"] == ["src/coscribe/web/app.py"]
+    assert "extra" not in config["tool"]["mutmut"]
+    assert config["tool"]["ruff"] == {"line-length": 100}
+    assert config["project"]["name"] == "x"
+
+
+def test_a_harness_only_change_runs_the_runners_tests_in_its_own_copy(
+    mutation: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def git(*args: str) -> str:
+        return "scripts/mutation.py\n" if "--name-only" in args else ""
+
+    monkeypatch.setattr(mutation, "_git", git)
+    # The import graph of the scratch copy this may run in is not the repository's.
+    monkeypatch.setattr(mutation, "_own_tests", lambda graph, ci_scope, path: [path])
+    picked = {module: tests for module, _, tests in mutation._changed_modules("base")}
+    assert "tools/office/pptx/engine/panel_revision.py" in picked
+    assert picked["web/app.py"] == ["office-agent/src/coscribe/web/app.py"]

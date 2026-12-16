@@ -7,12 +7,13 @@ import hashlib
 import inspect
 import os
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
-from ._file_locks import file_lock
+from ._file_locks import file_lock, write_atomically
 
 if TYPE_CHECKING:
     from ._workspace import WorkspaceScope
@@ -20,6 +21,26 @@ if TYPE_CHECKING:
 Revisions = dict[str, dict[Path, bytes]]
 _SCOPE_ATTR = "_office_revision_scope"
 OFFICE_SUFFIXES = {".pptx", ".xlsx", ".docx"}
+
+
+# WorkflowAgentRunner gives each pass a fresh context. Only an approved report
+# path in that pass can update this task's undo copy.
+report_undo: ContextVar[tuple[Path, Path] | None] = ContextVar("report_undo", default=None)
+
+
+def save_with_undo(path: Path, previous: bytes | None, save: Callable[[], None]) -> None:
+    """Called under the resolved file lock, after the tool validates the revision."""
+    binding = report_undo.get()
+    if previous is None or binding is None or binding[0] != path:
+        save()
+        return
+
+    def stage(candidate: Path) -> None:
+        previous.decode("utf-8")
+        candidate.write_bytes(previous)
+        save()  # A failed save discards the candidate and preserves the last undo.
+
+    write_atomically(binding[1], stage)
 
 
 def observations(by_agent: Revisions) -> dict[Path, bytes]:

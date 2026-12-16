@@ -18,6 +18,7 @@ name: Windows more checks
       - "office-agent/tests/test_windows_real.py"
       - "office-agent/tests/test_doc_files.py"
       - "office-agent/src/coscribe/tools/_document_commit.py"
+      - "office-agent/src/coscribe/tools/document_files.py"
       - "office-agent/src/coscribe/tools/office/doc/files.py"
       - "office-agent/src/coscribe/tools/exec/script_env.py"
       - "office-agent/src/coscribe/code_runtime/launch.py"

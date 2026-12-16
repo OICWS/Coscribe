@@ -1,4 +1,5 @@
 {
+ "unchanged": {"may_change": ["Budget!D1:D7", "Budget!A8:D8"]},
  "facts": [
   "Variance",
   "Total"

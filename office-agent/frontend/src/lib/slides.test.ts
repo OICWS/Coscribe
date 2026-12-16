@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { fitZoom, stepZoom, transitionLabel, zoomLabel } from "./slides";
 
 describe("slide zoom", () => {
+  it("fits both non-default page sizes in section coordinates", () => {
+    expect(fitZoom(720, 600, "960x720")).toBe(0.5);
+    expect(fitZoom(1200, 675, "1600x900")).toBe(0.5);
+  });
+
   it("fits the slide by its tighter side", () => {
     expect(fitZoom(960, 1000)).toBeCloseTo(0.5);
     expect(fitZoom(4000, 540)).toBeCloseTo(0.5);

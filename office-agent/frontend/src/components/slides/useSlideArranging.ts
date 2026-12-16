@@ -69,6 +69,7 @@ export function lookOf(source: string, inherited?: string | null) {
   const text = styleOf(section, "color") ?? defaultInk(background, "#1F2937");
   return {
     background,
+    pageSize: section.getAttribute("data-page-size"),
     text,
     muted: text,
     accent: accentOf(doc),

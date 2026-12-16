@@ -26,7 +26,9 @@ async def test_the_transcript_is_the_user_and_assistant_text_of_a_real_checkpoin
                 {"messages": [HumanMessage(content="Where are the totals?")]},
                 {"configurable": {"thread_id": thread}},
             )
-        source = CheckpointConversations(checkpointer)
+
+    async with CheckpointConversations.open(tmp_path / "cp.db") as reopened:
+        source = CheckpointConversations(reopened)
 
         ids = await source.thread_ids()
         transcript = await source.transcript("b")

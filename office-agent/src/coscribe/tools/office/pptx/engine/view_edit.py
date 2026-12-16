@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import SectionError, TemplateEdit, parse_section
+from coscribe_pptx.section_format import PAGE_SIZES, SectionError, TemplateEdit, parse_section
 from coscribe_pptx.text_box import EMU_PER_PX
 from PIL import Image
 from pptx import Presentation
@@ -37,6 +37,7 @@ from .view import (
     _draw_natives,
     _inline_images,
     _make_safe,
+    page_size,
     page_version,
     pages_folder,
 )
@@ -69,16 +70,22 @@ def _slide_parts(deck: Path, index: int, resource_root: Path) -> dict[str, Any]:
     page, base, identity = _page(deck, index)
     folder = page.parent
     text = page.read_text(encoding="utf-8")
+    prs = Presentation(str(deck))
     source = text
     if page.suffix.lower() == ".svg":
         source, _ = convert_page(text, svg_dir=page.parent, resource_root=resource_root)
+    elif size := page_size(prs):
+        if not parse_section(source).page_size:
+            root = ET.fromstring(source)
+            root.set("data-page-size", size)
+            source = ET.tostring(root, encoding="unicode")
     ET.register_namespace("", SVG_NS)
     found: list[Part] = []
     root = section_drawing(source, found)
     _make_safe(root)
     expand_icons(root)
     _inline_images(root, folder, resource_root.resolve())
-    slides = Presentation(str(deck)).slides
+    slides = prs.slides
     if index < len(slides):
         # A section is never built on a template, so no shape came from a template slide.
         _draw_natives(root, slides[index], EMU_PER_PX, [])
@@ -116,11 +123,14 @@ def save_slide(
     longer fits its box, ...): its advice to the model on style is not for the user."""
     if len(source) > _MAX_SOURCE:
         raise SectionError("the slide is too large")
-    parse_section(source)
+    section = parse_section(source)
     with file_lock(deck):
         page, base, identity = _page(deck, index, version)
         folder = page.parent
         with revision(deck, folder, base) as (work, candidate):
+            expected = page_size(Presentation(str(deck)))
+            if section.page_size != PAGE_SIZES.get(expected or ""):
+                raise SectionError("an edit cannot change the deck size")
             # The pages as they are before the change, so it can be undone even when no build was
             # recorded since they were written.
             record_state(work, page_files(work, (".svg", ".html")), "coscribe")

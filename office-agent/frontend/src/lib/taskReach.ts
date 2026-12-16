@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 /** What a scheduled task can reach (decision 0048): its workspace's folders, Settings' Allowed
  * folders and the folders allowed for this task only. */
 export interface TaskReach {
+  step_write?: { step: string; path: string; overwrite: boolean };
   workspace: { id: string; name: string; folders: string[] };
   allowed: { path: string; permission: "read" | "write" | "delete" }[];
   task: string[];
@@ -61,3 +62,9 @@ export function useTaskReach(taskId: string, changed = ""): { reach: TaskReach |
   }, [taskId, version, changed]);
   return { reach, reload: useCallback(() => setVersion((v) => v + 1), []) };
 }
+
+export const editStepWrite = (
+  taskId: string, version: number, step: string, path: string | null, overwrite: boolean,
+) => call<TaskReach>(`${taskUrl(taskId)}/step-write`, {
+  method: "PUT", body: JSON.stringify({ version, step, path, overwrite }),
+});
