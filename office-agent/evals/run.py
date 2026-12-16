@@ -241,8 +241,9 @@ def _build_session(
         workspace_root=workspace,
         connector_directory=_catalog(settings) if connectors else None,
     )
-    # A scheduled run's tier: every gated call goes ahead, nobody is asked.
-    session.run_approval_mode = "skip"
+    # The disposable eval container isolates scripts. Keep other calls at the normal auto tier.
+    session.run_approval_mode = "auto"
+    session.preapproved_tools = frozenset({"RunPython", "RunNode"})
     return session
 
 

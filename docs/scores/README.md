@@ -6,6 +6,12 @@ runs use DeepSeek V4.1 Flash with reasoning effort `low`, through `office-agent/
 is graded by the benchmark's own checker. How to run them, and what a run costs:
 [`office-agent/evals/README.md`](../../office-agent/evals/README.md).
 
+**Script availability (#1517).** The earlier Linux scores below were measured without
+script execution. The unattended reviewer refused `RunPython` and `RunNode` when it
+needed a person. New Office eval runs preapprove those two tools in a disposable
+container. Record script availability with new results before comparing them with
+the earlier scores. The product keeps its own approval and isolation rules.
+
 Every score here is on **dev tasks**: the half of each benchmark we look at while fixing things
 (`office-agent/evals/external_splits.json`). A dev score can rise from tuning to those very
 tasks. The held-out half runs once, when a version is frozen, and is reported beside it.

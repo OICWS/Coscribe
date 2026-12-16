@@ -9,6 +9,13 @@ and is not part of CI; only its deterministic parts are tested (`tests/test_eval
 
 ## Run
 
+**Run model-driven Office evaluations only in a disposable container.** The harness
+preapproves `RunPython` and `RunNode`. Their scripts run as the container user on Linux.
+A fresh workspace alone does not isolate a script. Mount no personal files, credentials
+or host control sockets. Provide model access through a scoped relay where possible.
+The product's approval rules are unchanged. The scripted-user suite keeps its own
+approval prompts.
+
 ```bash
 cd office-agent
 export DEEPSEEK_API_KEY=...            # the default model is deepseek:deepseek-flash
@@ -78,8 +85,10 @@ output / reasoning tokens, cost, every tool call by name, tool errors, the agent
 `summary.md` / `summary.json` for the whole run.
 
 How a session is built: `ChatSessionLG` with the configured model and the built-in skills, in a
-throwaway workspace, `run_approval_mode = "skip"` (a scheduled run's tier: every gated call goes
-ahead and nobody is asked). A question the agent puts to the user is answered with "decide it
+throwaway workspace with `run_approval_mode = "auto"`. Only the two script tools above
+have explicit preapproval. Check each task's `state/audit.jsonl` for the tool name,
+decision and reason. Compare approved calls with `result.json` tool calls and errors
+to distinguish refusal from execution failure. A question the agent puts to the user is answered with "decide it
 yourself" and counted. Usage comes from the model's own responses, not from the UI events.
 
 ## Checks (`pptx_checks.py`)

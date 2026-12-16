@@ -388,3 +388,21 @@ def test_a_wordeval_prediction_is_kept_and_laid_out_for_the_windows_evaluator(tm
     assert (tmp_path / "preds" / "atomic" / "case-atomic-1" / "pred.docx").read_bytes() == b"out"
     with pytest.raises(ValueError, match="not empty"):
         collect(run, tmp_path / "preds")
+
+
+@pytest.mark.asyncio
+async def test_unattended_eval_approves_only_the_two_script_tools(tmp_path: Path):
+    from coscribe.conversation.approvals import AuditLog
+    from evals import run
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    session = run._build_session(tmp_path, workspace, run.DEFAULT_MODEL, "sb-test", window=64000)
+    recorder = run.Recorder(session=session)
+    for name in ("RunPython", "RunNode"):
+        decision = await session._approvals._decide_gated_request(
+            name, {"script": "1 + 1"}, recorder, AuditLog(session.settings.state_dir)
+        )
+        assert decision == {"type": "approve"}
+    assert session.preapproved_tools == {"RunPython", "RunNode"}
+    assert session._effective_run_approval_mode() == "auto"
