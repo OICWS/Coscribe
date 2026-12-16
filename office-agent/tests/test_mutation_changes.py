@@ -163,3 +163,16 @@ def test_a_mutmut_run_past_its_budget_is_stopped_with_its_workers(
     result = mutation._mutmut(tmp_path, "run", timeout=0.5)
     # The forked worker holds the output pipe: had it lived, this would wait for its sleep.
     assert result.returncode is None and time.monotonic() - started < 30
+
+
+def test_mcp_child_can_resolve_the_adapter_in_the_mutant_tree(
+    mutation: ModuleType, tmp_path: Path
+) -> None:
+    import tomllib
+
+    mutation._prepare_module(
+        tmp_path, "tools/office/pptx/engine/panel_revision.py", ["tests/test_local_deck_publish.py"]
+    )
+    config = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "packages" in config["tool"]["mutmut"]["also_copy"]
+    assert (tmp_path / "packages/coscribe-mcp/src/coscribe_mcp/decks.py").is_file()

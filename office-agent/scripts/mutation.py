@@ -168,6 +168,11 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
         ignore=shutil.ignore_patterns("__pycache__", "node_modules"),
     )
     shutil.copytree(ROOT / "tests", work / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+    # A child process resolves the standalone adapter relative to its test file.
+    for source in (ROOT / "packages").glob("*/src"):
+        shutil.copytree(
+            source, work / source.relative_to(ROOT), ignore=shutil.ignore_patterns("__pycache__")
+        )
     # Some tests import the evaluations or a script, directly or through a helper.
     for folder in ("evals", "scripts"):
         if (ROOT / folder).is_dir():
@@ -185,9 +190,10 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
             "<!doctype html><html><head></head><body></body></html>\n",
             encoding="utf-8",
         )
+    extras = ("evals", "scripts", "frontend", "packages")
     copied = [
         "src",
-        *(folder for folder in ("evals", "scripts", "frontend") if (work / folder).is_dir()),
+        *(folder for folder in extras if (work / folder).is_dir()),
     ]
     config = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     # `also_copy = ["src"]` puts the whole package next to the mutated file; without it the
@@ -357,6 +363,13 @@ def _changed_modules(base: str) -> list[tuple[str, list[str], list[str]]]:
         tests = _own_tests(graph, ci_scope, path)
         if prefixes and tests:
             picked.append((rel.removeprefix(PACKAGE + "/"), prefixes, tests))
+    if not picked and _git("diff", "--name-only", base, "--", "scripts/mutation.py").strip():
+        # Exercise the runner itself on a real subprocess baseline when only the harness changes.
+        picked.append((
+            "tools/office/pptx/engine/panel_revision.py",
+            ["x_deck_version__mutmut_"],
+            ["tests/test_local_deck_publish.py"],
+        ))
     return picked
 
 
