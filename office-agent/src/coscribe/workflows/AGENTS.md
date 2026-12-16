@@ -1,7 +1,7 @@
 # workflows: fixed lists of low-autonomy steps
 
 ## Purpose
-Owns scheduled outcomes (`scheduled.py`), the independent fixed page check (`pdf_check.py`) and how a graph workflow runs (`engine.py`, and what a step does when it fails, decision 0032; `step_work.py` what a tool, script, model or check step does; `model_step.py` gets a model to return a step's
+Owns scheduled outcomes (`scheduled.py`), the independent fixed page check (`pdf_check.py`) and how a graph workflow runs (`engine.py` for routes and policy, `graph_runner.py` for compiled plans, attempt IDs, pauses and checkpoint execution, and what a step does when it fails, decision 0032; `step_work.py` what a tool, script, model or check step does; `model_step.py` gets a model to return a step's
 fields; `agent_step.py` runs an agent step through an injected runner; `report.py` a run's report, decision 0030; `healing.py` the agent that heals a failed browser step when the task's autonomy allows it; `heal_revision.py` the revision a run's heals propose; `run_task.py` a step that runs another task, decision 0035; `parallel.py` a step that runs lanes at the same time, decision 0036; `overview.py` the sentence the simple view opens a task with, decision 0037; `added_steps.py` the steps a run adds when a step fails, decision 0042; `budget.py` the tokens a run's models use before a person is asked, decision 0043; `routing.py` which way a run goes from a node), what it may touch (`permissions.py`), the tool parameters its editor needs (`catalog.py`), drafting one from a
 conversation (`solidify.py`) and a one-off test run (`testing.py`). Does not own the schedule
 that fires a run or its stored history (`runtime_lg/scheduled_tasks.py`), the routes
