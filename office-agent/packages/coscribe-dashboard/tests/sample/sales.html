@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="coscribe" content="dashboard">
+  <title>Sales</title>
+  <script data-coscribe-lib="d3"></script>
+</head>
+<body>
+  <h1>Sales</h1>
+  <div data-figure="total"></div>
+  <div data-source="orders"></div>
+  <script>
+    const { datasets, figures } = window.coscribe;
+    d3.select("[data-figure]").text(figures.total.value);
+    d3.select("[data-source]").selectAll("p").data(datasets.orders.rows).join("p")
+      .text(row => row.city + " " + row.amount);
+  </script>
+</body>
+</html>

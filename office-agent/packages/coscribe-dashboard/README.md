@@ -1,31 +1,48 @@
 # coscribe-dashboard
 
-Read an HTML dashboard and its companion folder with Python 3.11.5 or later.
-The engine uses only the standard library. It does not start a server or write to the source.
+Turn an HTML dashboard and its companion data into one offline page. The engine runs
+on Python 3.11.5 or later with only the standard library.
 
-```python
-from pathlib import Path
-from coscribe_dashboard import is_dashboard, render_dashboard
+## Check and export
 
-page = Path("sales.html")
-body = page.read_bytes()
-if is_dashboard(body):
-    Path("sales.offline.html").write_bytes(render_dashboard(page, body))
+From `office-agent`, try the [sample](tests/sample/sales.html) without installing the app.
+
+```sh
+uv run --no-project --with ./packages/coscribe-dashboard coscribe-dashboard check packages/coscribe-dashboard/tests/sample/sales.html
+uv run --no-project --with ./packages/coscribe-dashboard coscribe-dashboard build packages/coscribe-dashboard/tests/sample/sales.html -o report.html
 ```
 
-Put `<meta name="coscribe" content="dashboard">` within the first 8192 bytes of the page.
-`dashboard_folder(page)` gives the sibling folder, here `sales.dashboard/`.
-Its `datasets.json` maps dataset IDs under `datasets` and figure IDs under `figures`.
-For each dataset, `data/<id>.json` contains an array of objects or an object with
-`columns` and equal-width `rows`. The data limit is 8 MiB.
+Both commands print JSON. Exit 0 means the checks passed, 1 means the report contains
+errors, and 2 means invalid command syntax. The report gives row counts by dataset and the
+figure IDs. A successful build adds `path`. Without `-o`, `build sales.html` creates
+`sales.offline.html` beside the source. Choose a new output name each time. Existing files
+are never replaced.
 
-`read_dashboard_data(page)` returns the figures and datasets with rows as objects.
-An unfinished page can lack the folder or some rows. Malformed data raises
-`DashboardDataError`. For the live preview, `render_dashboard(page, body)` instead puts
-the error in `window.coscribe.error`. It sets `window.coscribe` before the page's scripts,
-inlines [d3](src/coscribe_dashboard/_vendor/d3.LICENSE) where the page asks for
-`<script data-coscribe-lib="d3"></script>`, and adds source details for elements
-marked with `data-figure` or `data-source`.
+## Source files
 
-From `office-agent`, run `uv build packages/coscribe-dashboard` to build the wheel.
-The standalone install workflow runs the package tests against that wheel.
+- Put `<meta name="coscribe" content="dashboard">` within the first 8192 bytes of the UTF-8
+  page. Use inline scripts and styles and embed images. Request d3 with
+  `<script data-coscribe-lib="d3"></script>`. The export embeds the library and a policy
+  that blocks network resources. The checker does not execute your scripts.
+- In [sales.dashboard/datasets.json](tests/sample/sales.dashboard/datasets.json), give
+  every dataset a `source` and an ISO date or timestamp in `updated`. Each figure needs
+  a nonempty `from` list of existing dataset IDs. Mark elements with `data-figure` or
+  `data-source` to show where their data came from.
+- Each `data/<id>.json` holds an array of objects or an object with `columns` and equal-width
+  `rows`. Use distinct column names. Object keys must match the declared columns, or the
+  first row when no columns are declared. A table's column order must match its declaration.
+  The page, manifest and declared data files together may use up to 8 MiB.
+
+## Python
+
+`check_dashboard(page)` and `build_dashboard(page, output)` take `Path` objects and return
+the same reports as the commands. A build embeds the data it checked.
+
+For a live preview, `is_dashboard(body)` recognizes the marker and `dashboard_folder(page)`
+locates the data. `read_dashboard_data(page)` accepts an unfinished page with missing files
+and raises `DashboardDataError` on malformed data. `render_dashboard(page, body)` puts
+the datasets and figures or the read error in `window.coscribe` before the page's scripts.
+
+Run `uv build packages/coscribe-dashboard` to build the wheel from `office-agent`.
+The wheel includes [d3 and its licence](src/coscribe_dashboard/_vendor/d3.LICENSE).
+The standalone install workflow tests the commands and opens the export in Chrome offline.
