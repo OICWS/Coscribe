@@ -1,4 +1,4 @@
-"""One person's permission for one bounded step to write one workspace text report."""
+"""One person's permission for one bounded step to write one workspace report."""
 
 from __future__ import annotations
 
@@ -15,6 +15,11 @@ from ..runtime import Environments
 from ..tools import ScheduledRun, ScheduledTrigger, ScheduledTriggerStore, WorkspaceScope
 from ..workflow_spec import AgentStep, parse_workflow
 from .agent_step import AgentCall, SavedWrite
+
+_WRITERS = {
+    ".txt": "Write", ".md": "Write", ".csv": "Write",
+    ".docx": "WriteDocument", ".xlsx": "WriteCells", ".pptx": "WritePresentation",
+}
 
 
 def _account() -> str:
@@ -36,7 +41,7 @@ def _binding(
     settings: Settings, task: ScheduledTrigger, step: AgentStep, path: str, overwrite: bool
 ) -> dict[str, Any]:
     env = Environments(settings.state_dir).get(task.environment)
-    if not env or step.autonomy != "bounded" or step.irreversible or "Write" in step.tools:
+    if not env or step.autonomy != "bounded" or step.irreversible:
         raise ValueError("Choose a bounded step that still asks before writing.")
     folders = env["folders"]
     root = Path(folders[0] if folders else settings.workspace_root).resolve()
@@ -44,10 +49,11 @@ def _binding(
         raise ValueError("The workflow workspace is unavailable.")
     scope = WorkspaceScope(root)
     target = scope.resolve(path, write=True)
-    if target.suffix.lower() != ".txt" or not target.parent.is_dir():
-        raise ValueError("Choose a .txt report in an existing workspace folder.")
+    writer = _WRITERS.get(target.suffix.lower())
+    if not writer or writer in step.tools or not target.parent.is_dir():
+        raise ValueError("Choose a supported report in an existing workspace folder.")
     if target.exists() and (not target.is_file() or target.stat().st_nlink != 1):
-        raise ValueError("Choose a regular text file.")
+        raise ValueError("Choose a regular file.")
     return {
         "account": _account(),
         "task": task.trigger_id,
@@ -102,9 +108,10 @@ def write_check(
     grant = task.step_write
 
     def allowed(step: AgentStep, call: AgentCall) -> bool:
-        if not grant or call.tool != "Write" or call.risk != "WRITE_LOCAL":
+        if not grant or call.risk != "WRITE_LOCAL":
             return False
-        path, overwrite = call.args.get("path"), call.args.get("overwrite", True)
+        path = call.args.get("path")
+        overwrite = call.args.get("overwrite", call.tool != "WriteCells")
         if not isinstance(path, str) or not isinstance(overwrite, bool):
             return False
         try:
@@ -124,10 +131,14 @@ def write_check(
             if run.workspace_id != live.environment:
                 return False
             target = Path(binding["path"])
-            if overwrite:
-                if target.exists():
+            if call.tool != _WRITERS.get(target.suffix.lower()):
+                return False
+            if target.exists():
+                if not overwrite:
+                    return False
+                if call.tool == "Write":
                     target.read_text(encoding="utf-8")
-                store.reserve_report_undo(task.trigger_id, target)
+            store.reserve_report_undo(task.trigger_id, target, overwrite)
             return True
         except (OSError, RuntimeError, ValueError, KeyError):
             return False

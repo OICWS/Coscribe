@@ -25,7 +25,7 @@ OFFICE_SUFFIXES = {".pptx", ".xlsx", ".docx"}
 
 # WorkflowAgentRunner gives each pass a fresh context. Only an approved report
 # path in that pass can update this task's undo copy.
-report_undo: ContextVar[tuple[Path, Path] | None] = ContextVar("report_undo", default=None)
+report_undo: ContextVar[tuple[Path, Path | None] | None] = ContextVar("report_undo", default=None)
 
 
 def save_with_undo(path: Path, previous: bytes | None, save: Callable[[], None]) -> None:
@@ -35,8 +35,12 @@ def save_with_undo(path: Path, previous: bytes | None, save: Callable[[], None])
         save()
         return
 
+    if binding[1] is None:
+        raise FileExistsError("This report permission only allows creating a new file.")
+
     def stage(candidate: Path) -> None:
-        previous.decode("utf-8")
+        if path.suffix.lower() not in OFFICE_SUFFIXES:
+            previous.decode("utf-8")
         candidate.write_bytes(previous)
         save()  # A failed save discards the candidate and preserves the last undo.
 
@@ -101,7 +105,11 @@ def _checked(
                 if keep is not None:
                     keep(path, revisions[path], arguments)
                 raise ValueError(f"{name} changed since this conversation read it. Read it again.")
-            result = tool(*args, **kwargs)
+            binding = report_undo.get() if write else None
+            if binding and binding[0] == path and path.is_file():
+                result = _save_report(path, lambda: tool(*args, **kwargs))
+            else:
+                result = tool(*args, **kwargs)
             # With no pages the engine only describes the input template.
             if tool.__name__ == "BuildPresentation" and "path" not in result:
                 return result
@@ -112,6 +120,51 @@ def _checked(
             return result
 
     return checked
+
+
+def write_report_package(path: Path, serialize: Callable[[Path], None]) -> None:
+    """Finish the scheduled Word or PowerPoint ZIP before replacing the live report."""
+    binding = report_undo.get()
+    if binding and binding[0] == path:
+        write_atomically(path, serialize)
+    else:
+        serialize(path)
+
+
+def _save_report(path: Path, write: Callable[[], Any]) -> Any:
+    """Stage exact package bytes under the writer lock. A fallback copy left the target alone."""
+    class SavedElsewhere(Exception):
+        pass
+
+    previous = path.read_bytes()
+    failure: Exception | None = None
+    result: Any = None
+
+    def publish() -> None:
+        nonlocal result, failure
+        try:
+            result = write()
+        except Exception as exc:
+            # Excel can publish before updating caches. Commit the staged undo
+            # unless the report is demonstrably intact, then surface the same error.
+            try:
+                unchanged = path.read_bytes() == previous
+            except OSError:
+                unchanged = False
+            if unchanged:
+                raise
+            failure = exc
+            return
+        if isinstance(result, dict) and result.get("saved_as_copy"):
+            raise SavedElsewhere
+
+    try:
+        save_with_undo(path, previous, publish)
+    except SavedElsewhere:
+        pass
+    if failure is not None:
+        raise failure
+    return result
 
 
 def _label(digest: bytes) -> str:

@@ -17,6 +17,7 @@ from coscribe_pptx.theme import (
 
 from ..._file_locks import locked_by_path
 from ..._pptx_text import replace_text
+from ..._revisions import write_report_package
 from ..._svg_slide import add_svg_slide
 from ..._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf, render_thumbnail
 from ...pptx_templates import load_builtin_templates as _load_builtin_templates
@@ -197,7 +198,7 @@ class TemplateToolsMixin(ToolkitBase):
                 sb.add_table_slide(prs, title, table_blocks[0].rows)
             else:
                 sb.add_bullet_slide(prs, title, blocks)
-        prs.save(str(file_path))
+        write_report_package(file_path, lambda target: prs.save(str(target)))
 
         return {
             "path": self._scope.relative(file_path),

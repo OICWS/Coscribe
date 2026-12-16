@@ -139,3 +139,85 @@ def test_windows_identity_uses_the_process_sid(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("USERDOMAIN", "changed")
     monkeypatch.setenv("USERPROFILE", "changed")
     assert step_write._account() == identity
+
+
+@pytest.mark.parametrize(
+    ("suffix", "writer"), [("docx", "WriteDocument"), ("pptx", "WritePresentation")]
+)
+def test_partial_office_zip_preserves_report_and_previous_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str, writer: str
+) -> None:
+    from contextvars import copy_context
+    from zipfile import ZipFile
+
+    from tests.test_office_revision_checks import _conversation
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "reports")
+    report = root / f"weekly.{suffix}"
+    store = ScheduledTriggerStore(tmp_path / "state")
+    store.root.mkdir(parents=True, exist_ok=True)
+    undo = store.root / f"sales.previous.{suffix}"
+    tools[writer](path=report.name, content="First")
+    first = report.read_bytes()
+    run = copy_context()
+    run.run(store.reserve_report_undo, "sales", report, True)
+    run.run(tools[writer], path=report.name, content="Second")
+    second = report.read_bytes()
+    assert first != second
+
+    streams = []
+    original = ZipFile.writestr
+
+    def interrupt(archive, *args, **kwargs):
+        if hasattr(archive.fp, "name"):
+            streams.append(archive.fp)
+        original(archive, *args, **kwargs)
+        raise OSError("disk full during ZIP write")
+
+    unlink = Path.unlink
+
+    def check_closed(path, *args, **kwargs):
+        if path.name.startswith(f".{report.name}.") and path.suffix == ".tmp":
+            assert all(stream.closed for stream in streams)
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", check_closed)
+    monkeypatch.setattr(ZipFile, "writestr", interrupt)
+    with pytest.raises(OSError, match="disk full during ZIP write"):
+        run.run(tools[writer], path=report.name, content="Third")
+    assert not list(root.glob(f".{report.name}.*.tmp"))
+    assert not list(store.root.glob(f".{undo.name}.*.tmp"))
+    assert report.read_bytes() == second
+    assert undo.read_bytes() == first
+
+
+def test_published_workbook_keeps_undo_when_recalculation_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextvars import copy_context
+
+    from openpyxl import load_workbook
+
+    from coscribe.tools.office.xlsx import build
+    from tests.test_office_revision_checks import _cells, _conversation
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "reports")
+    report = root / "weekly.xlsx"
+    store = ScheduledTriggerStore(tmp_path / "state")
+    store.root.mkdir(parents=True, exist_ok=True)
+    tools["WriteCells"](path=report.name, blocks=_cells("First"), overwrite=True)
+    original = report.read_bytes()
+    run = copy_context()
+    run.run(store.reserve_report_undo, "sales", report, True)
+
+    def fail(target: Path) -> None:
+        assert target == report
+        raise OSError("formula cache failed")
+
+    monkeypatch.setattr(build, "recalculate", fail)
+    with pytest.raises(OSError, match="formula cache failed"):
+        run.run(tools["WriteCells"], path=report.name, blocks=_cells("Second"), overwrite=True)
+    assert load_workbook(report).active["A1"].value == "Second"
+    assert (store.root / "sales.previous.xlsx").read_bytes() == original

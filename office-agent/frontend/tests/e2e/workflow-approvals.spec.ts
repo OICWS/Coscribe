@@ -83,3 +83,36 @@ test("an explicit saved step permission can be reviewed and removed", async ({ p
     await page.request.delete(base);
   }
 });
+
+test("a step allowed to write text can still request a Word report grant", async ({ page }) => {
+  const created = await page.request.post("/api/scheduled-tasks", {
+    data: {
+      name: "Weekly report", kind: "manual", at: "",
+      workflow: {
+        version: 2,
+        steps: [{
+          id: "summary", kind: "agent", title: "Write the report",
+          goal: "Prepare a Word report", tools: ["Read", "Write"],
+        }],
+      },
+    },
+  });
+  const task = await created.json();
+  const base = `/api/scheduled-tasks/${task.trigger_id}`;
+  try {
+    await page.goto(`/?view=scheduled&task=${task.trigger_id}`);
+    await page.getByRole("tab", { name: "Settings" }).click();
+    const card = page.getByRole("region", { name: "Future runs" });
+    const report = card.getByLabel("Report in this workspace");
+    await report.fill("summary.txt");
+    await expect(card.getByText("Review permission")).toBeDisabled();
+    await report.fill("summary.docx");
+    await card.getByLabel("Workflow step").selectOption("summary");
+    await card.getByText("Review permission").click();
+    await card.getByText("Save workflow permission").click();
+    await expect(card.getByText("Remove permission")).toBeVisible();
+    expect((await (await page.request.get(base + "/reach")).json()).step_write.step).toBe("summary");
+  } finally {
+    await page.request.delete(base);
+  }
+});

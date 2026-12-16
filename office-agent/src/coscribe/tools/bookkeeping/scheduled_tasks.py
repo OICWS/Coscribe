@@ -116,9 +116,10 @@ class ScheduledTriggerStore:
             )
             self._save(trigger)
 
-    def reserve_report_undo(self, trigger_id: str, report: Path) -> None:
+    def reserve_report_undo(self, trigger_id: str, report: Path, overwrite: bool) -> None:
         """Bind the destination only. Approval must never rotate a retained copy."""
-        report_undo.set((report, trigger_file(self.root, trigger_id, ".previous.txt")))
+        copy = trigger_file(self.root, trigger_id, ".previous" + report.suffix.lower())
+        report_undo.set((report, copy if overwrite else None))
 
     def edit_step_write(
         self, trigger_id: str, edit: Callable[[ScheduledTrigger], dict[str, Any] | None]
@@ -186,7 +187,9 @@ class ScheduledTriggerStore:
             path = trigger_file(self.root, trigger_id, ".json")
             path.unlink(missing_ok=True)
             trigger_file(self.root, trigger_id, ".notes.md").unlink(missing_ok=True)
-            trigger_file(self.root, trigger_id, ".previous.txt").unlink(missing_ok=True)
+            for extension in ("txt", "md", "csv", "docx", "xlsx", "pptx"):
+                copy = trigger_file(self.root, trigger_id, f".previous.{extension}")
+                copy.unlink(missing_ok=True)
             self.memory.delete(trigger_id)
             self.folders.forget(trigger_id)
             self.connector_items.forget(trigger_id)
