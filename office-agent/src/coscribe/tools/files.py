@@ -25,7 +25,7 @@ from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._read_every_format import fold_office_readers
-from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations
+from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
 from .document_files import OnMove, move_document, publish_text
@@ -356,7 +356,9 @@ class FileToolkit:
                 # A non-UTF-8 file can be replaced, but has no meaningful line diff.
                 pass
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        self._save(file_path, content, "utf-8", old_content)
+        save_with_undo(
+            file_path, data, lambda: self._save(file_path, content, "utf-8", old_content)
+        )
         added, removed = _line_diff_stat(old_content, content)
         return {
             "path": self._relative(file_path),

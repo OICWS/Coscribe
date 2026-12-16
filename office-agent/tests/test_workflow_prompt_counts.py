@@ -58,3 +58,46 @@ async def test_replay_preserves_each_prompt_reason_in_a_mixed_batch(tmp_path: Pa
     assert outcome.status == "completed"
     human = [entry for entry in env.audit() if entry["reason"] == "human"]
     assert [entry["asked_because"] for entry in human] == expected
+
+
+async def test_explicit_saved_step_grant_skips_only_the_second_prompt(tmp_path: Path) -> None:
+    from coscribe.config import Settings
+    from coscribe.tools import ScheduledTriggerStore, create_trigger
+    from coscribe.workflows import TaskSource
+
+    step = _agent(tools=["Read"])
+    script = [
+        _calls(("Read", {"path": "in.txt"})),
+        _calls(("Write", {"path": "out.txt", "content": "three urgent mails"})),
+        _says("Wrote the summary."),
+    ]
+    env = Env(tmp_path, script * 2)
+    settings = Settings(state_dir=tmp_path / "state", workspace_root=tmp_path)
+    store = ScheduledTriggerStore(settings.state_dir)
+    task = create_trigger(
+        store,
+        name="Sort",
+        kind="manual",
+        at="",
+        prompt="",
+        workflow={"version": 2, "steps": [step]},
+    )
+    first = env.run([step], mode="manual")
+    second = WorkflowRun(first.workflow, first.ctx, env.checkpointer, "run-2", env.records.append)
+    counts = []
+    for run in (first, second):
+        if run is second:
+            TaskSource(store).edit_write(
+                settings, task.trigger_id, "sort", 1, str(tmp_path / "out.txt"), True
+            )
+        live, started, _ = store.start_run(task.trigger_id, "manual")
+        run.ctx.saved_write = TaskSource(store).write_check(settings, live, started, tmp_path)
+        outcome = await run.start({})
+        count = 0
+        while outcome.status == "waiting":
+            count += 1
+            outcome = await run.answer(True)
+        counts.append(count)
+        assert outcome.status == "completed"
+    assert counts == [1, 0]
+    assert env.ran == ["read in.txt", "write out.txt"] * 2
