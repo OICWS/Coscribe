@@ -176,3 +176,41 @@ def test_mcp_child_can_resolve_the_adapter_in_the_mutant_tree(
     config = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
     assert "packages" in config["tool"]["mutmut"]["also_copy"]
     assert (tmp_path / "packages/coscribe-mcp/src/coscribe_mcp/decks.py").is_file()
+
+
+def test_a_mutmut_table_already_in_the_project_is_replaced(
+    mutation: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tomllib
+
+    # The runner's own tests run inside a scratch copy whose pyproject.toml already has one.
+    root = tmp_path / "root"
+    for folder in ("src", "tests"):
+        (root / folder).mkdir(parents=True)
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n\n'
+        '[tool.mutmut]\nsource_paths = ["src/coscribe/old.py"]\n\n'
+        "[tool.mutmut.extra]\nkept = false\n\n"
+        "[tool.ruff]\nline-length = 100\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mutation, "ROOT", root)
+    work = tmp_path / "work"
+    mutation._prepare_module(work, "web/app.py", ["tests/test_web_routes.py"])
+    config = tomllib.loads((work / "pyproject.toml").read_text(encoding="utf-8"))
+    assert config["tool"]["mutmut"]["source_paths"] == ["src/coscribe/web/app.py"]
+    assert "extra" not in config["tool"]["mutmut"]
+    assert config["tool"]["ruff"] == {"line-length": 100}
+    assert config["project"]["name"] == "x"
+
+
+def test_a_harness_only_change_runs_the_runners_tests_in_its_own_copy(
+    mutation: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def git(*args: str) -> str:
+        return "scripts/mutation.py\n" if "--name-only" in args else ""
+
+    monkeypatch.setattr(mutation, "_git", git)
+    picked = {module: tests for module, _, tests in mutation._changed_modules("base")}
+    assert "tools/office/pptx/engine/panel_revision.py" in picked
+    assert "tests/test_mutation_changes.py" in picked["web/app.py"]
