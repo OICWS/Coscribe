@@ -16,7 +16,7 @@ from coscribe_pptx.section_format import parse_section
 
 from ...._file_locks import file_lock
 from .build import build_deck, page_files
-from .history import record_state
+from .history import arrange_ids, record_state
 from .panel_revision import revision
 from .view import NotBuiltFromPages, pages_folder
 from .view_comments import move_comments
@@ -100,6 +100,7 @@ def _arrange(
             if len(pages) > _MAX_SLIDES:
                 raise ValueError(f"a deck holds {_MAX_SLIDES} slides at most")
             renamed = _write(work, pages, before)
+            arrange_ids(work, renamed)
             move_comments(candidate, renamed)
             build_deck(
                 work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"

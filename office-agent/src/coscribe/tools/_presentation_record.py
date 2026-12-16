@@ -35,6 +35,8 @@ def pages_folder(deck: Path) -> Path | None:
     """The folder next to `deck` whose build wrote it, whether or not it changed since. A deck
     renamed outside coscribe (in Explorer, by a script) is found again by its contents when a
     folder's recorded deck is gone and its last build wrote this entire package."""
+    from ._panel_commit import recover_panel
+
     target = deck.resolve()
     orphans: list[tuple[Path, dict[str, Any]]] = []
     for folder in deck.parent.iterdir():
@@ -42,8 +44,6 @@ def pages_folder(deck: Path) -> Path | None:
         if not manifest:
             continue
         if Path(manifest["deck"]) == target:
-            from ._panel_commit import recover_panel
-
             recover_panel(deck, folder)
             return folder
         if not Path(manifest["deck"]).exists():
@@ -62,7 +62,8 @@ def pages_folder(deck: Path) -> Path | None:
     ]
     if len(matches) != 1:
         return None
-    _point_record_at(matches[0], deck)
+    # Recovery may restore interrupted writes, but discovery never relinks a manifest.
+    recover_panel(deck, matches[0])
     return matches[0]
 
 

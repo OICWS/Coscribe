@@ -100,8 +100,14 @@ def test_a_save_writes_the_section_and_builds_the_deck(tmp_path: Path) -> None:
     assert [s["kind"] for s in view["slides"]] == ["section", "section"]
     assert view["slides"][0]["transition"] == "fade" and not view["changed"]
 
+    package = deck.read_bytes()
     again = save_slide(deck, 0, source=moved, version=saved["version"], resource_root=tmp_path)
-    assert again["version"] == saved["version"]
+    # Rebuilding identical source can change ZIP timestamps. The version covers
+    # the actual package and must match what a new editor would read.
+    current = slide_parts(deck, 0, tmp_path)
+    assert current["source"] == moved
+    assert again["version"] == current["version"]
+    assert (again["version"] == saved["version"]) == (deck.read_bytes() == package)
     with pytest.raises(SlideChanged):
         save_slide(deck, 0, source=moved, version=read["version"], resource_root=tmp_path)
 

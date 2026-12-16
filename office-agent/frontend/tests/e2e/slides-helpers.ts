@@ -35,7 +35,7 @@ export async function openSectionDeck(page: Page, name: string) {
 const inflight = new WeakMap<Page, { open: Set<Request>; last: number }>();
 
 /** Follows the Slides requests in flight, for `settled`. */
-function trackSlideRequests(page: Page) {
+export function trackSlideRequests(page: Page) {
   const state = { open: new Set<Request>(), last: Date.now() };
   inflight.set(page, state);
   const end = (r: Request) => {

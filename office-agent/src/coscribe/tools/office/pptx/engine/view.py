@@ -25,7 +25,7 @@ from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
 from .build import _source_hash, matches_build
-from .history import COMMENTS, actions, read_log
+from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
 from .section_view import section_drawing
 from .view_native import native_drawings
@@ -47,11 +47,11 @@ class NotBuiltFromPages(ValueError):
     """The .pptx was not written by a build of a pages folder next to it."""
 
 
-def page_version(page: Path, text: str, log: dict[str, Any]) -> str:
-    # Inserting another copy can reuse both the previous copy's name and its text.
-    at = log["at"]
-    built = log["states"][at].get("digest") if at >= 0 else None
-    return _source_hash(f"{page.resolve()}\0{built}\0{text}")
+def page_version(base: str, identity: str) -> str:
+    """The card round-trips both values in its existing opaque version field."""
+    # A page edit carries no comments. It snapshots the latest ones under lock.
+    # History and arrangement can replace them, so they still require the full base.
+    return f"{base[:64]}.{identity}"
 
 
 def read_deck(deck: Path) -> dict[str, Any]:
@@ -66,22 +66,25 @@ def read_deck(deck: Path) -> dict[str, Any]:
 
 
 def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
-    entries = read_manifest(folder / MANIFEST)["pages"]
+    manifest = read_manifest(folder / MANIFEST)
+    entries = manifest["pages"]
     log = read_log(folder)
     pages = [folder / entry["page"] for entry in entries]
     version = deck_version(deck, folder, pages, log)
     prs = Presentation(str(deck))
-    changed = not matches_build(deck, folder, displayed=entries)
+    changed = not matches_build(deck, folder, displayed=manifest)
     slides = []
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
         text = page.read_text(encoding="utf-8") if page.is_file() else None
         if text is None or _source_hash(text) != entry["source"]:
             changed = True
+        identity = slide_id(manifest, page.stem)
         slides.append(
             {
                 "name": entry["page"],
-                "version": page_version(page, text, log) if text is not None else None,
+                "slide_id": identity,
+                "version": page_version(version, identity) if text is not None else None,
                 "kind": "page" if page.suffix.lower() == ".svg" else "section",
                 "notes": _notes(slide),
                 "transition": _transition(slide),

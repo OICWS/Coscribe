@@ -38,8 +38,11 @@ a deck.
   Compare package contents and slide hashes with the last build. Never adopt the current
   file as proof for an older record. See `tests/test_deck_package.py` (#1408).
 - Slides panel edits, arrangement and history changes use `engine/panel_revision.py` under
-  the deck lock. Check the preview version for order and history, or the selected page
-  version for a save. Only publish a candidate that preserves all slides and passes the compiler
+  the deck lock. Preview and editor reads leave healthy builds untouched, including a
+  renamed deck. The opaque page version carries the full deck revision and a deck-local
+  slide ID. Move IDs with pages and restore them with history. Check both fields on saves
+  and uploads, and the deck revision on order and history operations.
+  Only publish a candidate that preserves all slides and passes the compiler
   and schema checks. Recover interrupted groups via tools/_panel_commit.py (test_slide_recovery.py).
 
 ## Tests

@@ -230,6 +230,7 @@ def test_comments_are_kept_beside_the_pages(tmp_path: Path) -> None:
     )
 
     deck = _deck(tmp_path, COVER, CARDS)
+    before = read_deck(deck)
     first = add_comment(
         deck, slide="01", x=0.2, y=1.4, element="Title", text=" 换个标题 ", author="ana", sent=True
     )
@@ -237,6 +238,9 @@ def test_comments_are_kept_beside_the_pages(tmp_path: Path) -> None:
         deck, slide="02", x=0.5, y=0.5, element="Shape", text="ok", author="ana", sent=False
     )
     reply_to_comment(deck, first["id"], text="Changed it.", author="coscribe")
+    after = read_deck(deck)
+    assert after["version"] != before["version"]
+    assert after["slides"][0]["version"] == before["slides"][0]["version"]
     resolve_comment(deck, first["id"], True)
     delete_comment(deck, second["id"])
 

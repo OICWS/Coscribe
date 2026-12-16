@@ -371,6 +371,60 @@ test("switching pages while a picture uploads cannot paste it onto either page",
   for (const i of [0, 1]) expect((await partsOf(page, name, i))?.source).not.toContain("late.png");
 });
 
+test("replying from the active editor refreshes its revision before the next save", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name);
+  const toggle = page.getByRole("button", { name: "Comment", exact: true });
+  await toggle.click();
+  await page.getByLabel("Click to comment").click({ position: { x: 300, y: 200 } });
+  await page.getByRole("textbox", { name: "Comment" }).fill("Check this heading");
+  // Hold the assistant's reply until the turn and the first refresh are over.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const replyRequest = page.waitForRequest("**/comments/*/replies");
+  await page.route("**/comments/*/replies", async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  await page.getByRole("button", { name: "Post comment" }).click();
+  const pin = page.getByLabel(/^Comment by .*Check this heading/);
+  await expect(pin).toBeVisible();
+  await replyRequest;
+  await toggle.click();
+  await expect.poll(() => page.getByLabel("Edit the slide").count()).toBe(1);
+  await clickSlide(page, 260, 175, { dbl: true });
+  const typing = page.locator('[contenteditable="true"]');
+  await expect(typing).toBeFocused();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Still typing");
+  const updated = page.waitForResponse(r => r.url().includes("/slides?path=") && r.ok());
+  release();
+  await updated;
+  await settled(page);
+  await expect(typing).toBeFocused();
+  await expect(typing).toHaveText("Still typing");
+  await page.keyboard.type(" after reply");
+  await clickSlide(page, 610, 200);
+  await expect.poll(() => pageSource(name, PANELS)).toContain("Still typing after reply");
+  await settled(page);
+  const title = page.getByText("Still typing after reply", { exact: true });
+  await expect(title).toBeVisible();
+  await pin.click();
+  const reply = page.getByRole("textbox", { name: "Reply" });
+  await reply.fill("Updating the heading now");
+  const refreshed = page.waitForResponse((response) =>
+    response.url().includes("/slides?path=") && response.ok());
+  await reply.press("Enter");
+  await refreshed;
+  await expect(title).toBeVisible();
+  await page.keyboard.press("Escape");
+  await clickSlide(page, 610, 200);
+  const panel = await showProperties(page);
+  const save = page.waitForResponse("**/slides/0/source");
+  await setNumber(panel, "Size", 44);
+  expect((await save).status()).toBe(200);
+  await expect.poll(() => pageSource(name, PANELS)).toContain("font-size:44px");
+});
 for (const scenario of ["panel closes", "save reply is lost"]) {
   test(`private slide draft survives when the ${scenario}`, async ({ page }) => {
     const name = freshDeckName();
