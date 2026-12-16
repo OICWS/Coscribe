@@ -1,6 +1,6 @@
 """The slide section language (decision 0015): what a section may contain, read into boxes.
 
-A section is one `<section>` of well-formed XHTML on a 1920 x 1080 canvas. Every top-level element
+A section is XHTML on a canvas (default 1920 x 1080). Every top-level element
 is positioned by `left`, `top`, `width` and `height` in px, so one element is one PowerPoint
 shape. The set of elements, attributes and styles is closed: the app draws sections in its own
 page, so anything that could run code or fetch from elsewhere is refused here, before a section
@@ -18,6 +18,14 @@ from .section_layout import Laid, LayoutError, expand_stacks
 from .text_layout import Font, Paragraph, Run, text_height
 
 CANVAS = (1920, 1080)
+# Section coordinates are 144 dpi. The physical deck size is in 96 dpi page pixels.
+PAGE_SIZES = {"960x720": (960, 720), "1600x900": (1600, 900)}
+
+
+def section_canvas(size: tuple[int, int]) -> tuple[int, int]:
+    return size[0] * 3 // 2, size[1] * 3 // 2
+
+
 DEFAULT_FONT = "Microsoft YaHei, Arial"
 TEXT_TAGS = frozenset({"h1", "h2", "h3", "p", "ul", "ol"})
 OTHER_TAGS = frozenset({"x-shape", "img", "svg", "table", "x-chart", "x-icon", "aside"})
@@ -57,7 +65,7 @@ _STYLES = {
     "cell": {"text-align", "color", "background", "font-weight", "width"},
 }
 _ATTRIBUTES = {
-    "section": {"id", "style", "data-transition"},
+    "section": {"id", "style", "data-transition", "data-page-size"},
     "text": {"data-build-in", "id", "style", "data-text-style"},
     "x-shape": {"data-build-in", "id", "style", "data-shape", "data-direction"},
     "img": {"data-build-in", "id", "style", "src", "alt"},
@@ -210,6 +218,7 @@ class Section:
     nodes: list[Node] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     transition: str | None = None
+    page_size: tuple[int, int] | None = None
 
 
 def colour(raw: str, where: str) -> str:
@@ -239,11 +248,14 @@ def parse_section(text: str) -> Section:
     if local(root) != "section":
         raise SectionError("the file must hold one <section> element")
     _check_attributes(root, "section")
+    if "data-page-size" in root.attrib and root.get("data-page-size") not in PAGE_SIZES:
+        raise SectionError("unsupported section page size")
     style = read_style(root, "section")
     section = Section(
         background=style.colour("background"),
         font=style.values.get("font-family", DEFAULT_FONT),
         colour=style.colour("color", "000000") or "000000",
+        page_size=PAGE_SIZES.get(root.get("data-page-size", "")),
         transition=_named(root, "data-transition", TRANSITIONS),
     )
     try:

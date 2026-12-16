@@ -381,6 +381,15 @@ test("replying from the active editor refreshes its revision before the next sav
   // Hold the assistant's reply until the turn and the first refresh are over.
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  // The completed turn requests a new deck before the assistant's reply is stored.
+  // Hold that refresh so a fast server cannot hide a stale editor mount.
+  let showDeck!: () => void;
+  const preview = new Promise<void>((resolve) => { showDeck = resolve; });
+  const refresh = page.waitForRequest("**/slides?path=*");
+  await page.route("**/slides?path=*", async route => {
+    await preview;
+    await route.continue();
+  });
   const replyRequest = page.waitForRequest("**/comments/*/replies");
   await page.route("**/comments/*/replies", async route => {
     await gate;
@@ -389,8 +398,11 @@ test("replying from the active editor refreshes its revision before the next sav
   await page.getByRole("button", { name: "Post comment" }).click();
   const pin = page.getByLabel(/^Comment by .*Check this heading/);
   await expect(pin).toBeVisible();
-  await replyRequest;
+  await Promise.all([replyRequest, refresh]);
   await toggle.click();
+  await expect(page.getByLabel("Click to comment")).toHaveCount(0);
+  expect(await page.getByLabel("Edit the slide").count()).toBe(0);
+  showDeck();
   await expect.poll(() => page.getByLabel("Edit the slide").count()).toBe(1);
   await clickSlide(page, 260, 175, { dbl: true });
   const typing = page.locator('[contenteditable="true"]');

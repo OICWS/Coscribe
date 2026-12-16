@@ -45,7 +45,8 @@ To revise a deck built this way, identify its original PPTX and list the current
 A slide the user saved in the app can now have an `.html` section instead of an `.svg` page. Read
 the files that exist now. Edit each slide in its current format (load the **Slides** skill for
 HTML sections, and keep their embedded SVG for drawings). Mixed SVG and HTML slides share
-one source folder. Build back to the same PPTX path and preserve the other source files.
+one source folder. Keep any `data-page-size` marker on a section when editing it.
+Build back to the same PPTX path and preserve the other source files.
 Finish the source edits and rebuild before making any PPTX-only changes. Use the existing
 slide history for undo. If the user asks for a separate version, use a separate output name
 and copy the source folder so both decks stay editable.

@@ -10,6 +10,7 @@ from pptx import Presentation
 
 from coscribe.tools.office.pptx import (
     DeckChangedError,
+    SectionError,
     add_comment,
     delete_slide,
     duplicate_slide,
@@ -83,3 +84,18 @@ def test_the_last_slide_stays_and_a_deck_changed_outside_is_left_alone(tmp_path:
     with pytest.raises(DeckChangedError):
         insert_slide(deck, 0, NEW, resource_root=tmp_path)
     assert _names(deck) == ["01-cover.svg"]
+
+
+def test_insert_cannot_resize_an_unmarked_deck(tmp_path: Path) -> None:
+    folder = tmp_path / "pages"
+    folder.mkdir()
+    original = folder / "01-first.html"
+    original.write_text("<section/>", encoding="utf-8")
+    deck = tmp_path / "deck.pptx"
+    assert build_deck(folder, deck, resource_root=tmp_path).ok
+    before = deck.read_bytes()
+    with pytest.raises(SectionError, match="cannot change the deck size"):
+        insert_slide(deck, 0, '<section data-page-size="1600x900"/>', resource_root=tmp_path)
+    assert deck.read_bytes() == before
+    assert list(folder.glob("*.html")) == [original]
+    assert original.read_text(encoding="utf-8") == "<section/>"

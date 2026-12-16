@@ -33,7 +33,7 @@ from coscribe_pptx.compiler import (
     convert_element,
 )
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import CANVAS, SectionError, TemplateEdit
+from coscribe_pptx.section_format import CANVAS, PAGE_SIZES, SectionError, TemplateEdit
 from lxml import etree
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -93,15 +93,18 @@ def convert_page(
     root = ET.fromstring(svg_text)
     if root.get("data-template-slide") or root.get("data-layout"):
         raise TemplateEdit("a slide built on a template stays an SVG page")
-    scale = _scale(root)
+    width, height = _size(root)
+    scale = 1.5 if (width, height) in PAGE_SIZES.values() else CANVAS[0] / width
     page = _prepared(root)
     defs = [c for c in page if _local(c) == "defs"]
-    ctx = _context(page, scale, svg_dir, resource_root)
+    ctx = _context(page, width, height, svg_dir, resource_root)
     out = _Writer(scale, ctx)
     background = _background(page)
     for child in list(page):
         out.element(child)
     attrs = f' style="background:#{background}"' if background else ""
+    if (width, height) in PAGE_SIZES.values():
+        attrs += f' data-page-size="{width:g}x{height:g}"'
     parts = [f"<section{attrs}>"]
     if defs:
         parts.append(_defs_holder(defs))
@@ -113,14 +116,15 @@ def convert_page(
     return "\n".join(parts), out.kept
 
 
-def _scale(root: ET.Element) -> float:
+def _size(root: ET.Element) -> tuple[float, float]:
     view = [float(v) for v in (root.get("viewBox") or "").replace(",", " ").split()]
     if len(view) != 4 or view[2] <= 0:
         raise SectionError('the page needs viewBox="0 0 W H"')
-    scale = CANVAS[0] / view[2]
-    if abs(view[3] * scale - CANVAS[1]) > 0.5:
-        raise SectionError("only a 16:9 page converts to a section")
-    return scale
+    if (view[2], view[3]) not in PAGE_SIZES.values() and abs(
+        view[3] * CANVAS[0] / view[2] - CANVAS[1]
+    ) > 0.5:
+        raise SectionError("unsupported page size for section conversion")
+    return view[2], view[3]
 
 
 def _prepared(root: ET.Element) -> ET.Element:
@@ -135,7 +139,7 @@ def _prepared(root: ET.Element) -> ET.Element:
 
 
 def _context(
-    page: ET.Element, scale: float, svg_dir: Path | None, resource_root: Path | None
+    page: ET.Element, width: float, height: float, svg_dir: Path | None, resource_root: Path | None
 ) -> ConvertContext:
     defs, _duplicates = utils.project_definition_index(page)
     return ConvertContext(
@@ -144,8 +148,8 @@ def _context(
         svg_dir=svg_dir,
         resource_root=resource_root,
         inherited_styles=utils._extract_inheritable_styles(page),
-        viewport_width=CANVAS[0] / scale,
-        viewport_height=CANVAS[1] / scale,
+        viewport_width=width,
+        viewport_height=height,
         rel_id_counter=1000,
     )
 
