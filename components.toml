@@ -2,7 +2,7 @@
 # generated block of `.github/CODEOWNERS` come from it (`python office-agent/scripts/gen_components.py`);
 # `tests/test_components_map.py` fails when they are stale or the map disagrees with the tree.
 #
-# layer: the import layer from the root AGENTS.md; a component imports only from layers below.
+# layer: the import layer from [tool.importlinter] in office-agent/pyproject.toml; a component imports only from layers below.
 # owner: a GitHub login or team that reviews changes here.
 # core: part of the core whose size 0009 budgets (`quality/budgets.json`, `scripts/ratchet.py`):
 #       the runtime, the conversation, the server, approvals and secrets. Growth goes into the

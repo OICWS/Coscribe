@@ -46,6 +46,11 @@ def render_doc(components: list[dict[str, object]]) -> str:
         "Generated from `components.toml`. Run `python office-agent/scripts/slice.py <path>`",
         "for interfaces, consumer examples and checks. A guide can be an enclosing card.",
         "",
+        "Consumer examples and test suggestions are starting points; direct TypeScript imports",
+        "include types and re-exports. A `gap:` line needs the full relevant suites and a check of",
+        "the mapping. Exit 1 means an invalid or unmapped path; exit 3 means the 15-file or",
+        "150k-token reading budget was exceeded: split the reading or explain the size.",
+        "",
         "| Component | Path | Layer | Owner | Card or guide |",
         "|---|---|---|---|---|",
     ]

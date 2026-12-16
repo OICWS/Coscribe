@@ -70,7 +70,8 @@ An executor claims a scoped task with one owner label and status `In progress`.
 Read the fields again after claiming. If another owner or PR claims the same work, pause
 the overlap and let the planner reconcile it. A label cannot reserve work atomically.
 Open the PR early (draft is fine) with `Closes #N` and a
-`Touches:` line. The owner label and the status are the claim, because every session posts as the
+`Touches:` line. A change over about 200 lines, or one that touches a hot file or an invariant
+path, starts from an issue; a smaller one writes `none: <why>` under `## Issue`. The owner label and the status are the claim, because every session posts as the
 same GitHub account. A claim with no PR after two days may be taken back by the planner.
 
 Close only the task the PR delivers. For an intermediate change, use `Part of #N` and
@@ -174,6 +175,14 @@ A plan is a hypothesis; code is the evidence. When the work shows the plan is wr
   decide which goes first.
 - **An architecture choice** a later session would otherwise reopen: a decision record in the PR
   that makes it. A choice between options for the maintainer: `needs-maintainer` on the issue.
+
+## Pace
+
+A burst of AI-made issues and PRs got the maintainer's account suspended (2026-11), and every
+session posts as that account, so across all sessions: one PR per goal (fixes, review answers and
+follow-ups are new commits on it; small changes in one area share one PR); at most five new
+issues a day in the repository, each with evidence ("Changing the plan"); no throwaway PRs or
+branches to try CI, no closing and reopening; only the comments a person needs.
 
 ## Comments
 

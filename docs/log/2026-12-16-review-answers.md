@@ -1,4 +1,4 @@
-# Executors answer each review finding in its thread (shipped)
+# AGENTS.md keeps only general rules; executors answer each review finding (shipped)
 
 Why: the maintainer noticed that the planner answers and resolves each Codex finding it fixes,
 while executors fix findings silently, so nobody can tell which finding a commit answered. He
@@ -10,11 +10,14 @@ also asked that the product name be written Coscribe in prose.
   the planner. Before acceptance every thread, outdated ones included, is resolved or answered.
 - `AGENTS.md` and `office-agent/CLAUDE.md` write the product name as Coscribe; package names,
   paths and commands keep `coscribe`.
-- A review of `AGENTS.md` as the one guide every session reads (there are no skills): the layer
-  list now matches the import-linter contract, repo-relative paths are written from the root,
-  the no-signature-lines rule of `office-agent/CLAUDE.md` is stated where sessions read it first
-  (a cloud session's defaults add a `Co-Authored-By` trailer), and acceptance of a Codex-written
-  PR names the planner's reading of the diff, as `docs/workflow.md` already did.
+- `AGENTS.md` keeps only what holds for every change (invariants, the checks before a push, how
+  sessions work together) and a map of where each kind of guidance lives; the details moved to
+  the narrowest document that owns them: the layer list to `office-agent/pyproject.toml`, the
+  sandbox wording to `ARCHITECTURE.md`, the issue-first and pace rules to `docs/workflow.md`,
+  the `Loosened:` and Windows-job rules to `office-agent/CLAUDE.md`, the `slice.py` output guide
+  to `docs/components.md` (its generator), and the project's direction to `docs/plan.md`.
+- `AGENTS.md` states the no-signature-lines rule up front, since a cloud session adds a
+  `Co-Authored-By` trailer by default.
 
 ## Not verified
 - Nothing to run: a process change.
