@@ -76,7 +76,8 @@ An executor claims a scoped task with one owner label and status `In progress`.
 Read the fields again after claiming. If another owner or PR claims the same work, pause
 the overlap and let the planner reconcile it. A label cannot reserve work atomically.
 Open the PR early (draft is fine) with `Closes #N` and a
-`Touches:` line. The owner label and the status are the claim, because every session posts as the
+`Touches:` line. A change over about 200 lines, or one that touches a hot file or an invariant
+path, starts from an issue; a smaller one writes `none: <why>` under `## Issue`. The owner label and the status are the claim, because every session posts as the
 same GitHub account. A claim with no PR after two days may be taken back by the planner.
 
 Close only the task the PR delivers. For an intermediate change, use `Part of #N` and
@@ -181,6 +182,14 @@ A plan is a hypothesis; code is the evidence. When the work shows the plan is wr
 - **An architecture choice** a later session would otherwise reopen: a decision record in the PR
   that makes it. A choice between options for the maintainer: `needs-maintainer` on the issue.
 
+## Pace
+
+A burst of AI-made issues and PRs got the maintainer's account suspended (2026-11), and every
+session posts as that account, so across all sessions: one PR per goal (fixes, review answers and
+follow-ups are new commits on it; small changes in one area share one PR); at most five new
+issues a day in the repository, each with evidence ("Changing the plan"); no throwaway PRs or
+branches to try CI, no closing and reopening; only the comments a person needs.
+
 ## Reports from dots
 
 dots posts one `[dots] Daily report` comment a day in the dots report issue (label `dots`, a
@@ -235,6 +244,11 @@ session must act on also changes a field they will see: a status, a label, a blo
    the reason in a PR comment from the planner; the executor makes the fix. Codex also writes code,
    so for a Codex-written PR the planner's acceptance reads the diff, not only the checks. A diff
    that goes beyond the issue's done-when is sent back to be split, whatever its quality.
+   **Answering review findings.** The executor answers every inline finding (Codex's or the
+   planner's) in its own review thread: what was changed and the commit, then Resolve
+   conversation. A finding not fixed gets a reply saying why and stays open for the planner to
+   decide. Then comment `@codex review` again. Before the PR is handed in for acceptance, every
+   review thread, outdated ones included, is resolved or carries its answer.
    For PRs matching the [E2E paths](../.github/workflows/e2e.yml), including changes only in
    `office-agent/frontend/src/`, the merger checks that **E2E / playwright** passed on the
    current head before merging. A missing run needs investigation. Branch protection does

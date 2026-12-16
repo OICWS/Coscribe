@@ -9,6 +9,14 @@ lines.
 
 Last reviewed: 2026-12-16.
 
+## Direction
+
+Set by the maintainer (2026-11-25): Coscribe's value is its office capabilities, not only the
+full app. (1) Raise and prove office output quality with measurable evaluations
+(`office-agent/evals/`). (2) Package the strongest capabilities one at a time as standalone
+plugins for other agent platforms, sharing one engine with the app (decision 0069). Prefer work
+that serves these. The order of work is the sub-issue order of the Plan issue, #1341.
+
 Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
 
 Track gaps in path discovery under #1378. Verify each new consumer or test mapping against

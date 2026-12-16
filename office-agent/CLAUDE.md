@@ -6,7 +6,7 @@ deliberately short; it's a map, not the content.
 
 ## Where the real context lives
 
-- `README.md` -- what coscribe is, setup, feature docs.
+- `README.md` -- what Coscribe is, setup, feature docs.
 - `../ARCHITECTURE.md` -- why the runtime is built the way it is.
 - `../docs/plan.md` -- what is open now; `../docs/decisions/` -- why the
   load-bearing decisions were made; `../docs/log/` -- what shipped, one file
@@ -170,6 +170,11 @@ Nothing is pushed to `main` directly.
   session's GitHub integration adds to a description are removed by that check before it reads
   it (`scripts/strip_footer.py`; `strip-footer.yml` does the same for issues, comments and
   reviews).
+- A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
+  size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
+  in `pyproject.toml`) says why on a `Loosened:` line and waits for the maintainer's
+  `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
+  that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
 - **Never enable auto-merge or push to `main`.** An executor never merges; who merges an accepted
   PR is in `docs/workflow.md`, once its checks and `main`'s latest run are green.
@@ -181,6 +186,9 @@ cached read -- if the branch state looks wrong, cross-check with
 `git ls-remote origin main` (a live query) before trusting `fetch`.
 
 ## Test discipline
+
+What a script could check on Windows goes into the Windows job in CI rather than into a person's
+"Not verified"; the maintainer tests the app by using it and reports what is wrong.
 
 Tests of the web server live in `tests/web/test_<domain>.py` (chat, threads,
 connectors, settings, skills, scheduled, subagents, internal; chat and threads are split
