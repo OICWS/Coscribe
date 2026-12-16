@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from coscribe_pptx.section_format import parse_section
+from coscribe_pptx.section_format import PAGE_SIZES, SectionError, parse_section
 from pptx import Presentation
 
 from ...._file_locks import file_lock
@@ -34,13 +34,16 @@ def insert_slide(
     deck: Path, after: int, source: str, *, resource_root: Path, version: str | None = None
 ) -> int:
     """Adds the section `source` as a slide after slide `after` (-1: first). Returns its index."""
-    parse_section(source)
-    return _arrange(
-        deck,
-        resource_root,
-        version,
-        lambda pages: _put(pages, after + 1, ("slide", ".html", source)),
-    )
+    section = parse_section(source)
+
+    def insert(pages: list[Path | New]) -> int:
+        if section.page_size is not None:
+            expected = page_size(Presentation(str(deck)))
+            if section.page_size != PAGE_SIZES.get(expected or ""):
+                raise SectionError("an insert cannot change the deck size")
+        return _put(pages, after + 1, ("slide", ".html", source))
+
+    return _arrange(deck, resource_root, version, insert)
 
 
 def duplicate_slide(
