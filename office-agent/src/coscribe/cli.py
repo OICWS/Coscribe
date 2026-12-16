@@ -57,7 +57,6 @@ import uuid
 from typing import Any
 
 import typer
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import ValidationError
 
 from .config import Settings
@@ -70,7 +69,7 @@ from .runtime import (
     prepare_env,
     run_hook,
 )
-from .runtime_lg import poll_due_scheduled_tasks, poll_due_wakes
+from .runtime_lg import CheckpointConversations, poll_due_scheduled_tasks, poll_due_wakes
 from .tools import (
     PLAN_CHOICE_AUTO,
     PLAN_CHOICE_MANUAL,
@@ -348,7 +347,7 @@ async def _chat_async(
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
             session = ChatSessionLG(
                 thread_id=thread_id,
                 settings=settings,
@@ -451,7 +450,7 @@ async def _check_wakes_async(settings: Any) -> None:
     checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
 
             async def _get_session(thread_id: str) -> ChatSessionLG:
                 return ChatSessionLG(

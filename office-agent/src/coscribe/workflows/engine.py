@@ -593,6 +593,8 @@ class _GraphBuilder:
 class WorkflowRun:
     """One run of a workflow, on its own checkpoint thread."""
 
+    GraphDriver = runner.GraphDriver
+
     def __init__(
         self,
         workflow: Workflow,
