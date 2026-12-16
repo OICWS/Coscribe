@@ -188,8 +188,12 @@ sub-issue of #1341), and a separate `[dots] Urgent` comment at once for data los
 problem or a broken `main`. That issue's body is dots's standing brief: its jobs, the report
 format and its limits. The planner owns the body and edits it to steer dots.
 
-Once a day, and on any urgent comment, the planner reads every dots comment since its own last
-`[Planner] Triaged` comment there and settles each finding (`F1`, `F2`, ...) one way:
+dots may change no field, so nothing signals an urgent comment: the planner looks for new
+`[dots] Urgent` comments whenever it checks the open PRs, and at least every four hours while it
+works, and handles one at once like a daily finding.
+
+Once a day the planner reads every dots comment since its own last `[Planner] Triaged` comment
+there and settles each finding (`F1`, `F2`, ...) one way:
 
 | Finding | Planner's action |
 |---|---|
