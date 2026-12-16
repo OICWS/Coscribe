@@ -5,6 +5,7 @@ import multiprocessing
 import os
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -300,7 +301,10 @@ def test_failed_group_reopens_previous_doc_and_history(
             fault.setattr(Path, "write_bytes", stage)
             fault.setattr(os, "replace", publish)
             failed = client.put(url, json=draft)
-        assert faults == (["full"] if failure == "full" else ["body", "rollback"])
+        # replace_with_retry repeats each locked replace on Windows. Check that
+        # both stages failed in order independently of the OS retry count.
+        stages = [stage for stage, _ in groupby(faults)]
+        assert stages == (["full"] if failure == "full" else ["body", "rollback"])
         assert failed.status_code == 422
         assert path.read_bytes() == _DOC
         reopened = client.get(url, params={"path": path.name})
