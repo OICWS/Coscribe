@@ -7,7 +7,7 @@ index of the older history); why things are the way they are lives in
 PR that changes the picture, and take a line out when its work is done; keep it under about 150
 lines.
 
-Last reviewed: 2026-12-10.
+Last reviewed: 2026-12-16.
 
 Prune this file to direction and uncommitted ideas: it is about 600 lines against its 150-line aim, and assigned work now lives in issues (`docs/workflow.md`, decision 0071).
 
@@ -15,7 +15,8 @@ Track gaps in path discovery under #1378. Verify each new consumer or test mappi
 a real change. Keep the full relevant suites when only a component guide is known.
 
 Check the [Activity page](log/2026-12-15-settings-activity.md) in the Windows desktop
-app, including opening the original log from the download.
+app, including opening the original log from the download. Log rotation and shared reason labels
+are not on the page yet (#1421).
 
 Verify the read-only Excel grid (#1073) in the Windows desktop app, opening the preview while
 Microsoft Excel has the workbook open.
@@ -45,11 +46,18 @@ The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-fil
 [Doc block saves](log/2026-12-15-doc-block-commit.md) publish history before the body.
 [Doc recovery drafts](log/2026-12-15-doc-recovery-drafts.md) survive panel closure and restart.
 The [remaining route adapters](log/2026-12-15-route-reservations.md) reserve user files.
-Extend recovery to interrupted grouped saves separately.
+Interrupted grouped saves now recover for a Doc rename (#1479), Doc history (#1480), Doc text and
+pictures (#1464), a Slides panel save (#1427), a trash (#1509) and a board edit's undo (#1508); a
+cross-volume move stopped after publication is checked on Windows (#1512) and a stale dashboard
+write is refused (#1511). Open: the Windows Office reopen of a large document in the
+[stage plan](document-lifecycle.md); a stopped cross-volume move is reported only when the move is
+repeated, and it leaves an empty `.coscribe-move-*` folder at the destination (#1512); a dataset
+created at a new name while coscribe writes there is not checked (#1511).
 
 Shared workspace sessions and conversation files (#1188) shipped
-(`docs/log/2026-12-02-workspace-conversations.md`). Next, claim implicit output names atomically, detect stale Office edits where an editor can preserve the pending
-change, and offer an independent copy of selected files with their sources and origins.
+(`docs/log/2026-12-02-workspace-conversations.md`). Stale Office edits are refused with the
+pending change kept (#1356, #1463, #1465, #1502). Next, claim implicit output names atomically, and
+offer an independent copy of selected files with their sources and origins.
 
 Scheduled workflow file history and the workspace filter (#1188) shipped
 (`docs/log/2026-12-02-scheduled-run-files.md`). Verify opening This run and its file previews in
@@ -89,9 +97,11 @@ Verify that a live model declares the required write tool when it delegates a fi
    Next for [Office job recovery](office-runtime.md) (#1384),
    retain old receipts and the shared claim (#1381) when extending to called tasks and lanes
    (#1106, #843). [Transcript and tool outcome reads](log/2026-12-15-transcript-query.md)
-   now agree. Next cover attachment references, deletion and a fixed workflow without LangGraph. Keep standalone tools (#1261) independent.
-   [Validate on Windows](office-runtime-validation.md) before choosing a host or enabling
-   delegated mutations. No host migration or release is scheduled by the design.
+   now agree, [attachment references](log/2026-12-15-attachment-query.md) resolve against current
+   access (#1439) and [fixed PDF checks](log/2026-12-15-independent-pdf.md) run without LangGraph
+   (#1469). Next cover deletion. Keep standalone tools (#1261) independent. The host stays in
+   Python ([decision 0079](decisions/0079-the-office-runtime-host-stays-in-python.md), #1506);
+   [validate on Windows](office-runtime-validation.md) before enabling delegated mutations.
 
 3. **How turns go, measured in real use** (#867, decision 0045). Done: one line per turn in
    `turns.jsonl`, without the conversation's words (`docs/log/2026-11-10-turn-trace.md`), and
@@ -120,8 +130,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    `docs/log/2026-11-19-workspace-settings-trust.md`. D part 2 (an accepted `mcp.json` connects
    for that workspace's conversations) is in `docs/log/2026-11-19-workspace-connectors.md`, part 3
    (`settings.json`'s permissions decide gated calls) in `docs/log/2026-11-19-workspace-permissions.md`.
-   Recheck the Python dependency update (#1390) on Windows after the workspace path fix
-   (#1396) reaches main. Keep the existing containment property and its generated cases.
+   The Python dependency update (#1390) merged after the workspace path fix (#1397). Keep the
+   existing containment property and its generated cases.
    A workspace reaches only the Allowed folders it picks (decision 0053); the server is in
    `docs/log/2026-11-19-allowed-folders-per-workspace.md`, the dialog's picker in
    `docs/log/2026-11-19-workspace-folder-picker.md`. `settings.json`'s env reaches scripts and commands in `docs/log/2026-11-21-workspace-settings-env.md`.
@@ -139,7 +149,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    its engine can be split out. Order, one at a time, judging the response before the next:
    1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
       for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
-      work without the app. Next under #1280 come the MCP adapter and plugin.
+      work without the app. The [MCP adapter and plugin](log/2026-12-15-pptx-mcp.md) shipped
+      (#1433); release waits on #1275.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
       source; the output is one file, the cheapest to split.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
@@ -149,7 +160,8 @@ Verify that a live model declares the required write tool when it delegates a fi
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
    as the smallest engine (#1261, #1273). The PPTX Pages plugin and local build and check tools followed (#1280).
-   Open for the server: a real client run, PyPI and Registry publication (#1275), and per-user
+   Open for the server: a real client run, PyPI and Registry publication (#1275, release checks
+   [prepared](log/2026-12-15-mcp-release-preparation.md) by #1456), and per-user
    authorization before any writable HTTP tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
@@ -186,7 +198,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   number as not new. The maintainer chose (2026-12-11, #1340) to stop here and come back when the
   frame has about 1,000 lines of room left: first change `loosened.py` that way, then move these.
 - **Revision checks beyond the first Office writers** (#1264, #1381). File moves
-  [carry the document group](log/2026-12-15-document-moves.md). Extend protection to Word, page and manifest groups, and future MCP writes (#1261). Keep pending
+  [carry the document group](log/2026-12-15-document-moves.md). Word review edits are checked inside
+the writer lock ([#1465](log/2026-12-15-word-review-revision.md)). Extend protection to page and
+manifest groups, and future MCP writes (#1261). Keep pending
   drafts independent across delegated work. An unrelated change seen by a workspace
   scan never establishes who saved it.
 
@@ -247,8 +261,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   box are led by the files sent as results, each marked "Result" (a file sent untouched too), and
   a Grep match in the chat opens its file at the slide, page, cell or Word paragraph. Dollar
   amounts in a reply stay text rather than becoming math.
-  Later: a stale-write check on Office edits (with #1188), notices for background imports and
-  exports.
+  A stale PowerPoint or Excel edit is refused across conversations (#1356). Later: notices for
+  background imports and exports.
 
 - **Fewer confirmations in Auto mode and workflows** (#1106, design agreed 2026-11-27): the
   goal is as few asks as safety allows, with an opt-in to skip them all. Shipped: every card says
@@ -403,9 +417,9 @@ Verify that a live model declares the required write tool when it delegates a fi
   page's words in `components/workflow/plainSteps.ts` could be reused. The homepage demo words them itself
   (`site/demo/demo.js`, `WORDS`) until then.
 - **Seen in the real runs behind the promo demo** (`docs/log/2026-11-24-promo-page-refresh.md`,
-  desktop app on Windows): two dollar amounts in a reply are drawn as maths (`$13,375,000 revenue,
-  $4,798,139` turns into italic run-together text), and clicking a .docx output card opened no
-  panel, where a .pptx and a .md card did.
+  desktop app on Windows): clicking a .docx output card opened no panel, where a .pptx and a .md
+  card did. Dollar amounts stay text since #1327; the .docx card is one card for every kind since
+  #1405 and has not been rechecked on Windows.
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
@@ -578,7 +592,10 @@ Verify that a live model declares the required write tool when it delegates a fi
   (decided 2026-11-21: the conversation menu exports, a skill can recap or template). Side chat
   shipped (`docs/log/2026-11-21-side-chat.md`).
 
-- Read the CodeQL alerts and the first `audit.yml` run.
+- Read the CodeQL alerts and the first `audit.yml` run. #1449 and #1490 propose a disposition per
+  alert, each pending Collins's comparison with the named test and a rescan.
+- Confirm that foreground L3 delegation is complete, and whether adding steps when nothing failed
+  is scoped separately (#1446).
 - Moving `script-env` and `node-env` off the system drive (a "Change location…" in Settings,
   suggested on #1002) is not wanted (decided 2026-11-21); they stay under the state directory.
 - A workflow run's pages stay open when it ends, so the person can check them (decided
@@ -639,6 +656,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 - **LibreOffice installation status.** If installation finishes during a status read, Settings
   can stop polling with both `working` and `found` false. Test that interleaving on the settings
   route. [A removal test passed only on rerun](https://github.com/OICWS/Coscribe/actions/runs/49062814885/job/150918152935).
+- Two Windows CI failures seen once on PRs that did not touch them: the LibreOffice install's
+  rename of its unpack folder (WinError 5, #1467) and an Edge timeout in
+  `test_edge_draws_a_page_and_reports_its_overlapping_text` (#1487).
 - `slash-menu.spec.ts` "/clear archives the conversation" failed twice on the maintainer's
   Windows machine: after Enter the page stayed on the old conversation
   (`docs/log/2026-11-22-windows-real-machine-check.md`).
