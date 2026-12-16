@@ -789,3 +789,45 @@ def test_a_powershell_script_is_shown_as_it_was_written(
 ) -> None:
     assert shell_script(command) == script
     assert not reads_only(command, str(tmp_path), tmp_path)
+
+
+def test_codex_reads_a_providers_extra_headers_from_its_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(launch_module, "configured_proxy", lambda: "")
+    providers = {
+        "go": {
+            "base_url": "https://opencode.ai/inference/go/v1",
+            "api_key": "sk-go",
+            "header:X-Team": "finance",
+        },
+        "deepseek": {"base_url": "https://api.deepseek.com/v1", "api_key": "sk-ds"},
+    }
+
+    spec = launch_spec(tmp_path / "codex", tmp_path, providers, None)
+    again = launch_spec(tmp_path / "codex", tmp_path, providers, None)
+
+    config = tomllib.loads(spec.config)["model_providers"]
+    assert config["coscribe_go"]["env_http_headers"] == {
+        "x-opencode-session": "COSCRIBE_CODEX_KEY_GO__H0",
+        "X-Team": "COSCRIBE_CODEX_KEY_GO__H1",
+    }
+    assert "env_http_headers" not in config["coscribe_deepseek"]
+    assert "http_headers" not in config["coscribe_go"]
+    session_id = spec.env["COSCRIBE_CODEX_KEY_GO__H0"]
+    assert len(session_id) == 32 and session_id not in spec.config
+    # One id per state folder, the same on every start.
+    assert again.env["COSCRIBE_CODEX_KEY_GO__H0"] == session_id
+    assert launch_spec(tmp_path / "codex", tmp_path / "other", providers, None).env[
+        "COSCRIBE_CODEX_KEY_GO__H0"
+    ] != session_id
+    assert spec.env["COSCRIBE_CODEX_KEY_GO__H1"] == "finance"
+    assert "finance" not in spec.config
+    # Under the key prefix, so the commands Codex runs don't get them and a change restarts it.
+    assert "COSCRIBE_CODEX_KEY_*" in tomllib.loads(spec.config)["shell_environment_policy"][
+        "exclude"
+    ]
+    changed = {**providers, "go": {**providers["go"], "header:X-Team": "sales"}}
+    assert launch_spec(tmp_path / "codex", tmp_path, changed, None).fingerprint() != (
+        spec.fingerprint()
+    )

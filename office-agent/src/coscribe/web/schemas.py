@@ -356,6 +356,12 @@ class TaskMemoryUpdate(BaseModel):
 ProviderFormat = Literal["chat_completions", "responses", "azure"]
 
 
+class ProviderHeader(BaseModel):
+    name: str
+    # "{session_id}" in it becomes the conversation's own id when a request goes out.
+    value: str
+
+
 class ProviderUpdate(BaseModel):
     name: str
     # Blank for a built-in (anthropic/openai/gemini) -- their SDKs don't take
@@ -367,6 +373,8 @@ class ProviderUpdate(BaseModel):
     models: list[str] = []
     api_format: ProviderFormat | None = None
     api_version: str | None = None
+    # None keeps the saved ones; [] removes them.
+    extra_headers: list[ProviderHeader] | None = None
 
 
 class ProviderModelsRequest(BaseModel):
@@ -375,6 +383,8 @@ class ProviderModelsRequest(BaseModel):
     # Blank uses the key already saved for `name`.
     api_key: str = ""
     api_format: ProviderFormat | None = None
+    # None uses the ones saved for `name`.
+    extra_headers: list[ProviderHeader] | None = None
 
 
 class ProviderTestRequest(ProviderModelsRequest):

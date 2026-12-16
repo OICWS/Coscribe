@@ -2,6 +2,8 @@ import { useState, type ChangeEvent } from "react";
 import type { ProviderCatalogEntry, ProviderFormat, ProviderInfo } from "../../../types/settings";
 import { ArrowLeftIcon, CheckIcon, ExternalLinkIcon } from "../../icons";
 import { fieldClass, primaryButtonClass, secondaryButtonClass } from "../SettingRow";
+import type { ProviderHeader } from "./catalog";
+import { ExtraHeaders } from "./ExtraHeaders";
 import { ProviderIcon } from "./ProviderIcon";
 import { providerKind } from "./kind";
 import { ModelsSection } from "./ModelsSection";
@@ -13,6 +15,8 @@ export interface ProviderForm {
   apiKey: string;
   apiFormat?: ProviderFormat;
   apiVersion?: string;
+  /** A custom provider's; a built-in one has none. */
+  extraHeaders?: ProviderHeader[];
   /** The models turned on, in the order they were turned on. */
   models: string[];
   defaultModel: string;
@@ -55,6 +59,7 @@ export function ProviderPage({
     apiKey: "",
     apiFormat: info ? info.api_format : "chat_completions",
     apiVersion: info?.api_version ?? "",
+    extraHeaders: builtin ? undefined : (info?.extra_headers ?? []),
     models: info ? info.models.map((m) => m.id) : entry?.default_model ? [entry.default_model] : [],
     defaultModel: info?.default_model || info?.models[0]?.id || entry?.default_model || "",
   });
@@ -101,6 +106,9 @@ export function ProviderPage({
         </div>
 
         <ProviderFields form={form} onChange={setForm} showName={isNewCustom} builtin={builtin} info={info} />
+        {form.extraHeaders && (
+          <ExtraHeaders baseUrl={form.baseUrl} headers={form.extraHeaders} onChange={(extraHeaders) => setForm((f) => ({ ...f, extraHeaders }))} />
+        )}
       </section>
 
       <ModelsSection form={form} providerTitle={title} saved={info?.models ?? []} listOnOpen={(form.apiFormat ?? "chat_completions") === "chat_completions" && Boolean(info?.masked_key)} onChange={setForm} />

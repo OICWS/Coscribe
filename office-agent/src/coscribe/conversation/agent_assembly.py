@@ -5,7 +5,8 @@ measures. The session keeps the live state; this reads it and builds from it."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Sequence
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -15,7 +16,15 @@ from langchain_core.tools import BaseTool
 from ..code_runtime import code_service
 from ..config import Settings, side_model_name
 from ..coordinator import CORE_TOOL_NAMES
-from ..runtime import Agent, LLMClient, SessionEnvironments, get_tool_metadata, redactor
+from ..runtime import (
+    HEADER_PREFIX,
+    Agent,
+    LLMClient,
+    SessionEnvironments,
+    get_tool_metadata,
+    redactor,
+    request_headers,
+)
 from ..runtime_lg import (
     CODE_APPROVAL_RISKS,
     CODE_TASK_TOOL,
@@ -66,6 +75,30 @@ from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
 from .turn_text import build_instructions
 from .workspace_folder import WorkspaceFolders, under_own_variables
+
+# Any fixed namespace keeps a conversation's id the same across restarts.
+_SESSION_NAMESPACE = uuid.UUID("5d3c3f86-6f1e-4c62-9a43-2f3c1b3f5a0e")
+
+
+def provider_session_id(thread_id: str) -> str:
+    """The id a conversation's requests name it by where a custom provider's header asks for one:
+    fixed for the conversation and random-looking, with nothing about the person in it."""
+    return uuid.uuid5(_SESSION_NAMESPACE, thread_id).hex
+
+
+def providers_for_session(
+    custom_providers: Mapping[str, Mapping[str, str]] | None, thread_id: str
+) -> dict[str, dict[str, str]]:
+    """`custom_providers` with every extra header written out, the preset ones included, and
+    "{session_id}" in them filled with the conversation's own id."""
+    session_id = provider_session_id(thread_id)
+    filled: dict[str, dict[str, str]] = {}
+    for name, config in (custom_providers or {}).items():
+        own = {key: value for key, value in config.items() if not key.startswith(HEADER_PREFIX)}
+        headers = request_headers(config, session_id)
+        filled[name] = own | {HEADER_PREFIX + header: value for header, value in headers.items()}
+    return filled
+
 
 # The model calls a scheduled run may make when its task can't be read for its own number.
 UNATTENDED_MAX_TURNS = 150
@@ -210,7 +243,10 @@ class AgentAssembly:
             return main
         if self._side is None or self._side[0] != name:
             try:
-                small = resolve_chat_model(name, self._host._custom_providers)
+                small = resolve_chat_model(
+                    name,
+                    providers_for_session(self._host._custom_providers, self._host.thread_id),
+                )
             except (ValueError, ImportError):
                 # A picked model that can't be built (a provider since removed) only costs more.
                 return main

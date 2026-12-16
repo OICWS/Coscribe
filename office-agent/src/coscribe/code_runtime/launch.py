@@ -18,12 +18,13 @@ import json
 import logging
 import os
 import re
+import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import __version__
-from ..runtime import configured_proxy, without_credentials
+from ..runtime import configured_proxy, request_headers, without_credentials
 from ..tools import sandbox_codex, sandbox_home, venv_python, write_codex_config
 from .client import AppServer
 from .install import CodexUnavailable, codex_path_dir
@@ -79,6 +80,34 @@ _KEY_ENV_PREFIX = "COSCRIBE_CODEX_KEY_"
 
 def _key_env(provider_id: str) -> str:
     return _KEY_ENV_PREFIX + provider_id.removeprefix("coscribe_").upper()
+
+
+def _header_envs(
+    provider_id: str, config: dict[str, str], session_id: str = ""
+) -> list[tuple[str, str, str]]:
+    """(header name, the variable Codex reads its value from, the value) for each extra header of
+    a custom provider. The values ride in the environment under the key prefix, so they stay out
+    of config.toml and out of the commands Codex runs."""
+    return [
+        (name, f"{_key_env(provider_id)}__H{n}", value)
+        for n, (name, value) in enumerate(request_headers(config, session_id).items())
+    ]
+
+
+def _provider_session_id(state_dir: Path) -> str:
+    """The code module's one id for "{session_id}" in a provider's headers: Codex's threads share
+    one app-server and its config, so the id is kept per state folder."""
+    path = Path(state_dir) / "codex" / "provider-session-id"
+    try:
+        saved = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        saved = ""
+    if re.fullmatch(r"[0-9a-f]{32}", saved):
+        return saved
+    fresh = uuid.uuid4().hex
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(fresh, encoding="utf-8")
+    return fresh
 
 
 def codex_model(model: str, custom_providers: dict[str, dict[str, str]]) -> CodexModel:
@@ -146,10 +175,12 @@ def config_toml(
         ]
     lines += ["", "[features]"]
     lines += [f"{feature} = false" for feature in DISABLED_FEATURES]
-    providers = {name: config["base_url"] for name, config in sorted(custom_providers.items())}
+    providers = {
+        name: (config["base_url"], config) for name, config in sorted(custom_providers.items())
+    }
     if openai_key:
-        providers["openai"] = _OPENAI_BASE_URL
-    for name, base_url in providers.items():
+        providers["openai"] = (_OPENAI_BASE_URL, {})
+    for name, (base_url, config) in providers.items():
         provider_id = _provider_id(name)
         key_env = "OPENAI_API_KEY" if name == "openai" else _key_env(provider_id)
         lines += [
@@ -160,6 +191,9 @@ def config_toml(
             f"env_key = {_toml_str(key_env)}",
             'wire_api = "responses"',
         ]
+        if headers := _header_envs(provider_id, config):
+            pairs = ", ".join(f"{_toml_str(h)} = {_toml_str(var)}" for h, var, _ in headers)
+            lines.append(f"env_http_headers = {{ {pairs} }}")
     return "\n".join(lines) + "\n"
 
 
@@ -208,7 +242,13 @@ def launch_spec(
     env = dict(os.environ)
     openai_key = bool(env.get("OPENAI_API_KEY"))
     for name, config in custom_providers.items():
-        env[_key_env(_provider_id(name))] = config["api_key"]
+        provider_id = _provider_id(name)
+        env[_key_env(provider_id)] = config["api_key"]
+        if _header_envs(provider_id, config):
+            session_id = _provider_session_id(state_dir)
+            env.update(
+                (var, value) for _, var, value in _header_envs(provider_id, config, session_id)
+            )
     home = codex_home(state_dir)
     env["CODEX_HOME"] = str(home)
     # Codex's commands get coscribe's script env first, so `python` is the

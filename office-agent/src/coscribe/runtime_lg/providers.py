@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from pydantic import SecretStr
+
+from ..runtime import request_headers
 
 
 def resolve_chat_model(
@@ -13,7 +16,9 @@ def resolve_chat_model(
 ) -> Any:
     """Return a LangChain BaseChatModel for a "provider:model" string.
 
-    Custom connections use the settings returned by load_custom_providers.
+    Custom connections use the settings returned by load_custom_providers, or by
+    `providers_for_session` for a conversation's own; a "{session_id}" still in a header gets an
+    id drawn for this model alone.
     """
     if not model:
         # No provider is added yet. A conversation still opens; the chat socket keeps a message
@@ -100,6 +105,8 @@ def resolve_chat_model(
 def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
     from langchain_openai import ChatOpenAI
 
+    # Sent as the client's own headers, never in a prompt or a tool's schema.
+    headers = request_headers(config, uuid.uuid4().hex) or None
     api_format = config.get("api_format")
     if api_format == "azure":
         from langchain_openai import AzureChatOpenAI
@@ -119,6 +126,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             # A redirect could forward Azure's custom API-key header to a different host.
             http_client=DefaultHttpxClient(follow_redirects=False),
             http_async_client=DefaultAsyncHttpxClient(follow_redirects=False),
+            default_headers=headers,
         )
     if api_format == "responses":
         return ChatOpenAI(
@@ -127,6 +135,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             api_key=SecretStr(config["api_key"]),
             use_responses_api=True,
             store=False,
+            default_headers=headers,
         )
     model_class = _deepseek_chat_model_class() if _is_deepseek(config["base_url"]) else ChatOpenAI
     return model_class(
@@ -144,6 +153,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
         # openai: -- see runtime_lg/README.md's "usage bar" section.
         stream_usage=True,
         use_responses_api=False if api_format == "chat_completions" else None,
+        default_headers=headers,
     )
 
 

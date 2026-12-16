@@ -200,6 +200,12 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
             shutil.copytree(
                 ROOT / folder, work / folder, ignore=shutil.ignore_patterns("__pycache__")
             )
+    # The command sandbox's Codex tag, which a test compares with the code module's version. A
+    # mutant's tests sit two folders below `work`, as office-agent's sit below the repository.
+    tag = ROOT.parent / "office-agent-sandbox" / "CODEX_TAG"
+    if tag.is_file():
+        (work / tag.parent.name).mkdir(parents=True, exist_ok=True)
+        shutil.copy(tag, work / tag.parent.name / tag.name)
     # Some tests read the frontend's sources (a connector's icon, a slide's script).
     if (ROOT / "frontend" / "src").is_dir():
         shutil.copytree(ROOT / "frontend" / "src", work / "frontend" / "src")

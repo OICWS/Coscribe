@@ -37,7 +37,8 @@ policy). Callers import these from `coscribe.code_runtime`, not a submodule. Tes
 - The commands Codex runs get no variable whose name holds KEY, SECRET or TOKEN, none of the
   keys `launch.py` adds, and the proxy without its user name or password; the conversation's
   variables are set over that (`config_toml`'s `[shell_environment_policy]`, issue #667).
-  Codex's own process keeps the full environment, since it reads its key and proxy there.
+  Codex's own process keeps the full environment, since it reads its key, proxy and a provider's
+  extra headers there (`env_http_headers` names the variables; no value is in `config.toml`).
 - A downloaded Codex member or wheel that does not match its pinned sha256 is not installed
   (`tests/test_code_runtime_install.py`).
 - A fixed workflow run never reaches this package (import contract, `docs/decisions/0005-code-is-a-second-runtime.md`).

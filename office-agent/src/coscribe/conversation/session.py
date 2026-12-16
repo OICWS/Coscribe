@@ -93,7 +93,13 @@ from ..tools import (
 from ..workflows import StepContext, WorkflowDraft
 from . import tool_hooks
 from .activity import query_activity
-from .agent_assembly import AgentAssembly, ConnectorDirectory, RebuiltOnUse, risks_of_gated_tools
+from .agent_assembly import (
+    AgentAssembly,
+    ConnectorDirectory,
+    RebuiltOnUse,
+    providers_for_session,
+    risks_of_gated_tools,
+)
 from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
@@ -335,9 +341,14 @@ class ChatSessionLG(PermissionModes):
         """The "provider:model" this conversation uses; empty while no provider is added."""
         return self._model_string
 
+    @property
+    def _session_providers(self) -> dict[str, dict[str, str]]:
+        """The custom providers, their headers filled in for this conversation."""
+        return providers_for_session(self._custom_providers, self.thread_id)
+
     def _conversation_model(self, model_string: str, effort: str) -> tuple[Any, _EffortFit]:
         """The model at `effort`, and (the level it runs as, the levels it offers)."""
-        chat_model = resolve_chat_model(model_string, self._custom_providers)
+        chat_model = resolve_chat_model(model_string, self._session_providers)
         model, runs_as, levels = for_conversation(
             chat_model, self.thread_id, effort, model_string, self._custom_providers
         )
@@ -457,7 +468,7 @@ class ChatSessionLG(PermissionModes):
         return _new_draft_id()
 
     def _resolve_model(self, model_string: str) -> Any:
-        return resolve_chat_model(model_string, self._custom_providers)
+        return resolve_chat_model(model_string, self._session_providers)
 
     def _build_draft_workflow_tool(self) -> BaseTool:
         return self._drafting._build_draft_workflow_tool()

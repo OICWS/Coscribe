@@ -178,6 +178,18 @@ def test_mcp_child_can_resolve_the_adapter_in_the_mutant_tree(
     assert (tmp_path / "packages/coscribe-mcp/src/coscribe_mcp/decks.py").is_file()
 
 
+def test_a_mutant_can_read_the_command_sandboxs_codex_tag(
+    mutation: ModuleType, tmp_path: Path
+) -> None:
+    mutation._prepare_module(tmp_path, "code_runtime/launch.py", ["tests/test_command_sandbox.py"])
+    # tests/test_command_sandbox.py reads it two folders above itself, in mutants/tests/.
+    copied = tmp_path / "mutants" / "tests" / "x.py"
+    tag = copied.parents[2] / "office-agent-sandbox" / "CODEX_TAG"
+    assert tag.read_text(encoding="utf-8") == (
+        mutation.ROOT.parent / "office-agent-sandbox" / "CODEX_TAG"
+    ).read_text(encoding="utf-8")
+
+
 def test_a_mutmut_table_already_in_the_project_is_replaced(
     mutation: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
