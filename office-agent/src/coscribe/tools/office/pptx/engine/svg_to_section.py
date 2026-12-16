@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from coscribe_pptx import native
 from coscribe_pptx._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
@@ -33,7 +33,13 @@ from coscribe_pptx.compiler import (
     convert_element,
 )
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import CANVAS, PAGE_SIZES, SectionError, TemplateEdit
+from coscribe_pptx.section_format import (
+    CANVAS,
+    PAGE_SIZES,
+    TEMPLATE_SIZES,
+    SectionError,
+    TemplateEdit,
+)
 from lxml import etree
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -86,15 +92,23 @@ class _Unsupported(Exception):
 
 
 def convert_page(
-    svg_text: str, *, svg_dir: Path | None = None, resource_root: Path | None = None
+    svg_text: str,
+    *,
+    svg_dir: Path | None = None,
+    resource_root: Path | None = None,
+    template: bool = False,
 ) -> tuple[str, list[str]]:
     """The section that compiles to the same slide as the SVG page `svg_text`, and the elements
     kept as drawings that a fuller conversion would have made editable."""
     root = ET.fromstring(svg_text)
-    if root.get("data-template-slide") or root.get("data-layout"):
+    if not template and (root.get("data-template-slide") or root.get("data-layout")):
         raise TemplateEdit("a slide built on a template stays an SVG page")
     width, height = _size(root)
-    scale = 1.5 if (width, height) in PAGE_SIZES.values() else CANVAS[0] / width
+    sizes = TEMPLATE_SIZES if template else PAGE_SIZES
+    marked = (width, height) in sizes.values()
+    if template and not marked and (width, height) != (1280, 720):
+        raise TemplateEdit("unsupported template canvas")
+    scale = 1.5 if marked else CANVAS[0] / width
     page = _prepared(root)
     defs = [c for c in page if _local(c) == "defs"]
     ctx = _context(page, width, height, svg_dir, resource_root)
@@ -103,8 +117,12 @@ def convert_page(
     for child in list(page):
         out.element(child)
     attrs = f' style="background:#{background}"' if background else ""
-    if (width, height) in PAGE_SIZES.values():
+    if marked:
         attrs += f' data-page-size="{width:g}x{height:g}"'
+    if template:
+        for key in ("data-template-slide", "data-layout"):
+            if key in root.attrib:
+                attrs += f" {key}={quoteattr(root.attrib[key])}"
     parts = [f"<section{attrs}>"]
     if defs:
         parts.append(_defs_holder(defs))

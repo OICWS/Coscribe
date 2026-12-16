@@ -39,6 +39,7 @@ from .compiler import (
     attach_relationships,
     convert_element,
     make_title_placeholder,
+    start_slide,
 )
 from .dashes import preset_dashes
 from .icons import expand_icons
@@ -62,7 +63,8 @@ from .section_format import (
     shadow_of,
     text_element,
 )
-from .template import layout
+from .template import Example, layout, open_template, renumber
+from .template import canvas as template_canvas
 from .text_box import EMU_PER_PX, TextBox, text_box_xml
 from .text_layout import text_height
 from .theme import apply_cjk_font_fix
@@ -108,17 +110,23 @@ def compile_sections(
     *,
     resource_root: Path | None = None,
     sections_dir: Path | None = None,
+    template: Path | None = None,
 ) -> CompileReport:
     """Write `out` from `(name, section_text)` pairs, one slide each, in order. A picture's
     path is resolved against `sections_dir`, the folder the sections are in. A name ending in
     .svg is an SVG page of the same deck (decision 0016: a slide becomes a section when it is
     first edited), compiled as `compile_pages` does. The deck is written even when sections
     have errors, so a preview can show what the repair has to fix."""
-    prs = Presentation()
-    apply_cjk_font_fix(prs)
-    size = _page_size(sections)
+    examples: list[Example] = []
+    if template is not None:
+        prs, examples = open_template(template)
+        size = template_canvas(prs)
+    else:
+        prs = Presentation()
+        apply_cjk_font_fix(prs)
+        size = _page_size(sections)
+        prs.slide_width, prs.slide_height = (Emu(v * SVG_EMU_PER_PX) for v in size)
     canvas = section_canvas(size)
-    prs.slide_width, prs.slide_height = (Emu(v * SVG_EMU_PER_PX) for v in size)
     folder = sections_dir or resource_root
     reports = []
     for name, text in sections:
@@ -131,23 +139,26 @@ def compile_sections(
                     size,
                     resource_root,
                     folder,
+                    examples,
                     section_canvas=CANVAS if size == PAGE_CANVAS else None,
                 )[0]
             )
             continue
         report = PageReport(name)
         reports.append(report)
-        slide = prs.slides.add_slide(layout(prs, None))
-        for placeholder in list(slide.placeholders):
-            placeholder.element.getparent().remove(placeholder.element)
         try:
             section = parse_section(text)
         except SectionError as e:
             report.errors.append(str(e))
+            prs.slides.add_slide(layout(prs, None))
             continue
+        slide, copied = start_slide(
+            prs, ET.Element("section", section.template_binding), report, examples
+        )
         if section.page_size and section.page_size != size:
             report.errors.append("section canvas differs from the deck")
         _compile(slide, section, report, resource_root, folder, canvas)
+        renumber(slide, copied)
     out.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(out, lambda tmp: prs.save(str(tmp)))
     return CompileReport(out, reports)
@@ -525,6 +536,8 @@ def _finish(slide: Any, section: Section, report: PageReport) -> None:
             f'<p:bg {NSDECL}><p:bgPr><a:solidFill><a:srgbClr val="{section.background}"/>'
             "</a:solidFill><a:effectLst/></p:bgPr></p:bg>"
         )
+        for previous in slide._element.cSld.findall("p:bg", _P):
+            slide._element.cSld.remove(previous)
         slide._element.cSld.insert(0, background)
     if sp_tree.xpath(f'.//p:sp[p:nvSpPr/p:cNvPr/@name="{TITLE_ID}"][p:txBody]'):
         make_title_placeholder(sp_tree, report)

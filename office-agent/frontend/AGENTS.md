@@ -52,6 +52,20 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - UI text is English only. Unused files and exports fail `knip` (`knip.json`).
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
 
+## Controls
+Use the shared control; a screen that draws its own looks like another product.
+- On/off: `ToggleSwitch` (`components/ToggleSwitch.tsx`), in Settings inside a `SettingRow`
+  (`components/settings/SettingRow.tsx`). Not a raw `<input type="checkbox">`.
+- Buttons: `primaryButton` and `secondaryButton` (`lib/formStyles.ts`) in panels and forms;
+  `primaryButtonClass` and `secondaryButtonClass` (`SettingRow.tsx`) in Settings and its dialogs.
+- Text fields: `inputClass` or `controlClass` (`lib/formStyles.ts`); `fieldClass` in Settings.
+- Choices: `SelectMenu` (`components/SelectMenu.tsx`), not a native `<select>`; two to four short
+  choices worth seeing at once: `SegmentedControl` (`components/settings/SegmentedControl.tsx`).
+- Dialogs: `ConfirmDialog` (`components/ConfirmDialog.tsx`) to confirm; `SettingsDialog`
+  (`components/settings/SettingsDialog.tsx`) for a setting of its own; any other dialog sits on
+  `DIALOG_BACKDROP_CLASS` (`lib/titleBar.ts`).
+- Menus: `menuClass` for the popup and `itemClass` for each item (`components/menuStyle.ts`).
+
 ## Tests
 Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
 `src/state/workflowTest.test.ts` covers streamed test records, parallel activity, loop passes and new-test reset; `src/state/reducer.test.ts`, `src/state/compaction.test.ts` (history and compaction lifecycle), `src/state/saveOffer.test.ts` (the save offer's state), `src/state/steerItems.test.ts` (notes sent mid-turn, attachments included),

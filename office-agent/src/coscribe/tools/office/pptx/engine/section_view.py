@@ -21,7 +21,7 @@ from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import parse_font_fam
 from coscribe_pptx.compiler import SVG_NS, PageReport
 from coscribe_pptx.section_format import (
     CANVAS,
-    PAGE_SIZES,
+    TEMPLATE_SIZES,
     SectionError,
     parse_section,
     section_canvas,
@@ -47,7 +47,11 @@ class Part:
 
 
 def section_drawing(
-    text: str, parts: list[Part] | None = None, *, page_size: str | None = None
+    text: str,
+    parts: list[Part] | None = None,
+    *,
+    page_size: str | None = None,
+    template: bool = False,
 ) -> ET.Element:
     """The section `text` as an SVG element on its deck canvas, in the section's order.
     Charts and tables are left as their native markers and icons as `<use>`, for the caller to
@@ -57,7 +61,7 @@ def section_drawing(
     `parts`, when given, gets one entry per element of the section (its `<aside>` aside): what
     kind it is and the drawing's elements that draw it, for the editor to place one by one."""
     section = parse_section(text)
-    size = section.page_size or PAGE_SIZES.get(page_size or "")
+    size = section.page_size or TEMPLATE_SIZES.get(page_size or "")
     width, height = section_canvas(size) if size else CANVAS
     root = ET.Element(
         f"{_S}svg",
@@ -68,11 +72,13 @@ def section_drawing(
             "font-family": section.font,
         },
     )
-    ET.SubElement(
-        root,
-        f"{_S}rect",
-        {"width": "100%", "height": "100%", "fill": f"#{section.background or 'FFFFFF'}"},
-    )
+    # The template underlay already paints the built slide background below the artwork.
+    if not template:
+        ET.SubElement(
+            root,
+            f"{_S}rect",
+            {"width": "100%", "height": "100%", "fill": f"#{section.background or 'FFFFFF'}"},
+        )
     report = PageReport("view")
     for elem, style in section.elements:
         before = len(root)

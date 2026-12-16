@@ -142,6 +142,7 @@ def _build(
         else:
             os.environ["COSCRIBE_AUTO_COMPACT_THRESHOLD"] = previous
     session.run_approval_mode = None
+    session.preapproved_tools = frozenset()  # This suite exercises the scripted user’s approvals.
     return session
 
 
