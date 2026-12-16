@@ -3,6 +3,7 @@ import { clearColumnWidths, columnCount, columnWidths, hasHeader, setColumnCount
 import { familyName, setSize, type DesignSystem } from "../../lib/slideText";
 import { ColourField, MenuField, NumberField, Row, Section } from "./PropertyRows";
 import type { EditorSelection } from "./SlideTextProperties";
+import { ToggleSwitch } from "../ToggleSwitch";
 
 const DEFAULT_FONT = "Microsoft YaHei, Arial";
 
@@ -25,12 +26,10 @@ export function TableProperties({ selection, design }: { selection: EditorSelect
           <NumberField label="Rows" value={tableRows(table).length} onCommit={(n) => edit((el) => setRowCount(el, n))} />
         </Row>
         <Row label="Header row">
-          <input
-            type="checkbox"
-            aria-label="Header row"
-            className="h-4 w-4"
-            checked={hasHeader(table)}
-            onChange={(e) => edit((el) => setHeader(el, e.target.checked, colours[0] ?? "#1F2937"))}
+          <ToggleSwitch
+            label="Header row"
+            on={hasHeader(table)}
+            onClick={() => edit((el) => setHeader(el, !hasHeader(table), colours[0] ?? "#1F2937"))}
           />
         </Row>
         <div className="text-sm text-[var(--muted)]">Column widths</div>

@@ -7,6 +7,7 @@ import { AddRowButton, AutoTextarea, RemoveButton } from "./fields";
 import { InputValueControl } from "./InputValueControl";
 import { SelectMenu } from "../SelectMenu";
 import { SectionHeading, VarToken } from "./parts";
+import { ToggleSwitch } from "../ToggleSwitch";
 
 interface Row extends WorkflowInput {
   /** The name this input had when editing began, to carry references over. */
@@ -164,15 +165,13 @@ export function InputsEditor({ inputs, onSave }: InputsEditorProps) {
                 value={row.default}
                 onChange={(value) => update(index, { default: value })}
               />
-              <label className="flex justify-center">
-                <input
-                  type="checkbox"
-                  aria-label={`Input ${row.name || index + 1} may be left blank`}
-                  className="h-4 w-4 accent-[var(--accent)]"
-                  checked={row.required === false}
-                  onChange={(e) => update(index, { required: !e.target.checked })}
+              <div className="flex justify-center">
+                <ToggleSwitch
+                  label={`Input ${row.name || index + 1} may be left blank`}
+                  on={row.required === false}
+                  onClick={() => update(index, { required: row.required === false })}
                 />
-              </label>
+              </div>
               <RemoveButton
                 label={`Remove input ${row.name || index + 1}`}
                 onClick={() => setRows(rows.filter((_, i) => i !== index))}
