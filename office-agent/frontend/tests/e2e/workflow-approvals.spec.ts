@@ -62,7 +62,8 @@ test("an explicit saved step permission can be reviewed and removed", async ({ p
     await page.getByRole("tab", { name: "Settings" }).click();
     const card = page.getByRole("region", { name: "Future runs" });
     await card.getByLabel("Report in this workspace").fill("summary.txt");
-    await card.getByLabel("Allow replacing this file").check();
+    await card.getByRole("switch", { name: "Allow replacing this file" }).click();
+    await expect(card.getByRole("switch", { name: "Allow replacing this file" })).toHaveAttribute("aria-checked", "true");
     await card.getByText("Review permission").click();
     await expect(card).toContainText("summary.txt");
     await card.getByText("Save workflow permission").click();
