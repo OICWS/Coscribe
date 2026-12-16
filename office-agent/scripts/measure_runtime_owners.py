@@ -28,6 +28,7 @@ from coscribe_pdf import page_texts
 
 CLOCK = time.perf_counter_ns
 CAPACITY = 8
+RESTARTED = object()
 SPAWN = mp.get_context("spawn")
 
 
@@ -68,9 +69,9 @@ def owner(channel: Connection, separate: bool) -> None:
                     pipe.send((path, n, die))
             results = []
             for i, (pipe, task) in enumerate(lanes[:admitted]):
-                if not pipe.poll(30):
-                    raise TimeoutError("worker stalled")
                 try:
+                    if not pipe.poll(30):
+                        raise TimeoutError("worker stalled")
                     results.extend(pipe.recv())
                 except (EOFError, BrokenPipeError):
                     task.join(5)
@@ -143,18 +144,22 @@ class Trial:
             if self.process.exitcode not in (0, 73):
                 raise RuntimeError(f"owner exit {self.process.exitcode}")
 
-    def burst(self, count: int, *, die: bool = False, timed: bool = False) -> int:
-        admitted = CLOCK()
+    def owner_alive(self) -> bool:
+        return bool(self.process.is_alive())
+
+    def exchange(self, count: int, die: bool) -> Any:
         self.channel.send((self.path, count, die))
         deadline = time.monotonic() + 45
-        while True:
-            self.peak = max(self.peak, private_bytes())
-            if self.channel.poll(0.005):
-                break
-            if time.monotonic() >= deadline:
-                raise TimeoutError("worker did not respond")
+        # Windows may report the injected exit at poll (WinError 109)
+        # before recv. Require the same exit code at either point.
         try:
-            results = self.channel.recv()
+            while True:
+                self.peak = max(self.peak, private_bytes())
+                if self.channel.poll(0.005):
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("worker did not respond")
+            return self.channel.recv()
         except (EOFError, BrokenPipeError):
             if not die or self.separate:
                 raise
@@ -163,9 +168,15 @@ class Trial:
                 raise RuntimeError("unexpected owner exit") from None
             self.close()
             self.start()
+            return RESTARTED
+
+    def burst(self, count: int, *, die: bool = False, timed: bool = False) -> int:
+        admitted = CLOCK()
+        results = self.exchange(count, die)
+        if results is RESTARTED:
             return 0
         if die:
-            if results is not None or not self.separate or not self.process.is_alive():
+            if results is not None or not self.separate or not self.owner_alive():
                 raise RuntimeError("unexpected delivery or loss of supervisor")
             return 0
         if len(results) != min(count, CAPACITY):
@@ -239,7 +250,7 @@ class Trial:
         }
 
 
-def record_trial(number: int, trial: Trial) -> None:
+def record_trial(number: int, trial: Trial) -> dict[str, Any]:
     """Flush partial measurements to the artifact before a failure reaches CI."""
     result: dict[str, Any] = {}
     try:
@@ -252,14 +263,16 @@ def record_trial(number: int, trial: Trial) -> None:
         result = {"error": traceback.format_exc()}
         raise
     finally:
-        print(json.dumps({"trial": number, **trial.samples(), **result}), flush=True)
+        row = {"trial": number, **trial.samples(), **result}
+        print(json.dumps(row), flush=True)
+    return row
 
 
 def p95(values: list[float]) -> float:
     return round(sorted(values)[math.ceil(len(values) * 0.95) - 1], 2)
 
 
-def main() -> None:
+def main(rust: Path | None = None) -> None:
     from reportlab.pdfgen.canvas import Canvas
 
     print(
@@ -271,6 +284,7 @@ def main() -> None:
             }
         )
     )
+    rows = []
     with tempfile.TemporaryDirectory() as folder:
         for pages in (2, 32):
             path = Path(folder) / f"sample-{pages}.pdf"
@@ -279,11 +293,25 @@ def main() -> None:
                 pdf.drawString(72, 720, f"Page {number}")
                 pdf.showPage()
             pdf.save()
+            if rust is not None:
+                from owner_trial import paired_blocks
+
+                rows.extend(paired_blocks(path, pages, rust))
+                continue
             for index, separate in enumerate((False, True, True, False)):
                 db = Path(folder) / f"{pages}-{index}.db"
                 with closing(sqlite3.connect(db)) as store:
                     record_trial(index + 1, Trial(separate, store, path, pages))
 
+    if rust is not None:
+        from owner_trial import score
+
+        print(json.dumps(score(rows)), flush=True)
+
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rust-trial", type=Path, metavar="EXECUTABLE")
+    main(parser.parse_args().rust_trial)

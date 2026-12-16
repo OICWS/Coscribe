@@ -122,6 +122,33 @@ def test_an_outside_name_requests_only_the_needed_access(
     assert f'"access": "{access}"' in str(caught.value)
 
 
+def test_running_tools_lose_removed_extra_folder_without_changing_root(tmp_path: Path):
+    extra = tmp_path / "extra"
+    folders = [extra]
+    scope = WorkspaceScope(tmp_path / "first", extra_writable=folders)
+    path = str(extra / "file.txt")
+    with WorkspaceScope.track_extra_folders(folders):
+        assert scope.resolve(path, write=True) == Path(path).resolve()
+        folders.clear()
+        with pytest.raises((PermissionError, NeedsPermission)):
+            scope.resolve(path, write=True)
+        assert scope.resolve("file.txt", write=True) == scope.root / "file.txt"
+
+
+def test_mid_turn_grant_and_revocation_cover_both_generations_of_tools(tmp_path: Path):
+    first, second = tmp_path / "original", tmp_path / "added"
+    folders = [first]
+    original = WorkspaceScope(tmp_path / "main", extra_writable=folders)
+    with WorkspaceScope.track_extra_folders(folders):
+        WorkspaceScope.grant_extra_folder(folders, second)
+        refreshed = WorkspaceScope(original.root, extra_writable=folders)
+        assert refreshed.resolve(str(second), write=True) == second.resolve()
+        folders.clear()
+        for scope, folder in [(original, first), (refreshed, first), (refreshed, second)]:
+            with pytest.raises((PermissionError, NeedsPermission)):
+                scope.resolve(str(folder), write=True)
+
+
 @pytest.mark.parametrize("operation", ["read", "write"])
 def test_workspace_operation_preserves_unrelated_files(tmp_path: Path, operation: str) -> None:
     root = tmp_path / "workspace"
@@ -141,3 +168,78 @@ def test_workspace_operation_preserves_unrelated_files(tmp_path: Path, operation
         scope.resolve(str(other), write=operation == "write")
     assert other.read_text() == "keep"
     assert note.read_text() == ("after" if operation == "write" else "before")
+
+
+@pytest.mark.parametrize("language", ["python", "node"])
+def test_cached_script_tools_drop_revoked_grants_on_next_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    from coscribe.tools.exec import node_scripts, scripts
+
+    root, removed, kept = (tmp_path / name for name in ("work", "removed", "kept"))
+    folders = [removed, kept]
+    if language == "python":
+        runner, build = scripts, scripts.build_script_tools
+        monkeypatch.setattr(scripts, "ensure_script_env", lambda state: state)
+    else:
+        runner, build = node_scripts, node_scripts.build_node_script_tools
+        monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state)
+    monkeypatch.setattr(runner, "require_capability", lambda *args: None)
+    grants = []
+
+    class Captured(Exception):
+        pass
+
+    def capture(state, *, writable, readable, **kwargs):
+        grants.append((list(writable), list(readable)))
+        raise Captured
+
+    monkeypatch.setattr(runner, "for_scripts", capture)
+    run = build(root, tmp_path, extra_writable=folders, extra_readable=folders)[0]
+    with WorkspaceScope.track_extra_folders(folders):
+        with pytest.raises(Captured):
+            run("", "check")
+        folders.remove(removed)
+        with pytest.raises(Captured):
+            run("", "check")
+    assert grants == [([root, removed, kept], [removed, kept]), ([root, kept], [kept])]
+
+
+async def test_cached_background_launches_drop_revoked_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.bookkeeping import background_tasks as background
+
+    root, removed, kept = (tmp_path / name for name in ("work", "removed", "kept"))
+    folders = [removed, kept]
+    tools = {
+        tool.__name__: tool
+        for tool in background.build_background_task_tools(
+            "thread", root, tmp_path, extra_writable=folders, extra_readable=folders
+        )
+    }
+    guards = []
+    grants = []
+
+    def prepare(language, script, state, write_roots, env):
+        guards.append(write_roots)
+        return [], env, tmp_path, []
+
+    async def contained(state, thread_id, root, argv, env, folders, *args):
+        grants.append(folders)
+        return {"task_id": "test"}
+
+    async def command(state, thread_id, root, folders, *args):
+        grants.append(folders)
+        raise PermissionError("captured")
+
+    monkeypatch.setattr(background, "_prepare_script", prepare)
+    monkeypatch.setattr(background, "_start_contained", contained)
+    monkeypatch.setattr(background, "start_command", command)
+    with WorkspaceScope.track_extra_folders(folders):
+        folders.remove(removed)
+        await tools["RunScriptInBackground"]("python", "", "check")
+        with pytest.raises(PermissionError, match="captured"):
+            await tools["RunCommandInBackground"]("check", "check")
+    assert grants == [{"writable": [root, kept], "readable": [kept]}] * 2
+    assert guards == [background.writable_roots(root, [kept])]

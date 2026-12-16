@@ -4,6 +4,7 @@ after the connection that started it went away."""
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any, Protocol
 
 from ..config import Settings
@@ -18,6 +19,7 @@ from ..tools import (
     QUESTION_TOOL_NAMES,
     TASK_DRAFT_TOOL_NAMES,
     ScheduledTriggerStore,
+    WorkspaceScope,
     parse_run_thread_id,
 )
 from .approvals import can_resolve_approvals
@@ -30,6 +32,7 @@ class ApprovalResumeHost(Protocol):
     """What resolving and resuming read and call on the session they belong to."""
 
     thread_id: str
+    extra_folders: list[Path]
     settings: Settings
     config: dict[str, Any]
     lg_agent: Any
@@ -146,7 +149,9 @@ class ApprovalResumer:
                 return
             # state.next is truthy, so the resolve loop runs at least once; `or ""` only
             # satisfies the type checker.
-            text = host._turn_streamer.reply(await self.resolve_pending_approvals(websocket) or "")
+            with WorkspaceScope.track_extra_folders(host.extra_folders):
+                resumed = await self.resolve_pending_approvals(websocket)
+            text = host._turn_streamer.reply(resumed or "")
             await self._record_resumed_run_status()
             await websocket.send_json({"type": "agent_message", "text": text})
             if host._last_usage_metadata is not None:

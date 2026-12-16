@@ -15,11 +15,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from langgraph.config import get_config
-from langgraph.errors import GraphBubbleUp
-from langgraph.runtime import get_runtime
-from langgraph.types import interrupt
-
 from ..tool_titles import is_browser_tool
 from ..workflow_spec import (
     AgentStep,
@@ -32,6 +27,7 @@ from ..workflow_spec import (
     step_output,
     walk,
 )
+from . import graph_runner as runner
 from .run_task import _alone, _Builder
 from .step_work import StepFailed, StepRecord, now_text, preview
 
@@ -83,17 +79,14 @@ class ParallelSteps:
         retrying = failed.get("route") == "retry"
         started = failed["started"] if retrying else now_text()
         tries = failed["tries"] + 1 if retrying else 1
-        info = get_runtime().execution_info
-        assert info is not None  # set for every node LangGraph runs
-        caller = get_config()["configurable"]["thread_id"]
         # One set of lane runs per pass of the step, kept across its pauses and tries.
         base = str(failed.get("thread") or "") if retrying else ""
-        base = base or f"{caller}~{step.id}~{info.task_id}"
+        base = base or runner.child_thread(step.id)
         await self.builder.emit(StepRecord(step.id, "running", started, iteration=it,
                                            attempts=tries))  # fmt: skip
         try:
             made, remembered = await self._lanes(step, state["values"], it, base)
-        except GraphBubbleUp:
+        except runner.Suspended:
             raise
         except (StepFailed, ValueError, KeyError, OSError) as exc:
             recovered = await self.builder.recover(step, state, it, started, tries, exc)
@@ -153,7 +146,7 @@ class ParallelSteps:
         while outcome.status == "waiting":
             request = outcome.request or {}
             key = f"{thread}@{await _alone(run.checkpoint_id())}"
-            answer = interrupt({**request, "call_id": key})
+            answer = runner.pause({**request, "call_id": key})
             if not isinstance(answer, dict) or answer.get("call_id") != key:
                 continue  # an answer to an earlier pause, replayed
             if answer.get("woke"):

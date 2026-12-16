@@ -11,7 +11,9 @@ interface EnvironmentPickerProps {
   current: string;
   /** While a turn runs: the turn keeps the environment it started with. */
   disabled: boolean;
-  onPick: (id: string) => void;
+  onPick: (id: string, revision?: string) => void;
+  update?: Record<string, string> | null;
+  folder?: string;
   /** A scheduled task's form: its runs use the environment, and the menu's Choose Environment…
    * stays with the conversation. */
   forTask?: boolean;
@@ -115,9 +117,11 @@ function useCloseOnOutsidePress(
 }
 
 /** Which environment this conversation uses: search, pick, edit one with its gear, or make a new
- * one. An edit applies to every conversation using that environment. */
-export function EnvironmentPicker({ current, disabled, onPick, forTask = false }: EnvironmentPickerProps) {
+ * one. Saved changes are offered to each chat. */
+export function EnvironmentPicker({ current, disabled, onPick, update, folder, forTask = false }: EnvironmentPickerProps) {
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState(false);
+  useEffect(() => setPreview(false), [current, update?.saved]);
   const [query, setQuery] = useState("");
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
@@ -125,7 +129,7 @@ export function EnvironmentPicker({ current, disabled, onPick, forTask = false }
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const roots = useMemo(() => [rootRef, menuRef], []);
-  useCloseOnOutsidePress(open, roots, useCallback(() => setOpen(false), []));
+  useCloseOnOutsidePress(open, roots, useCallback(() => { setOpen(false); setPreview(false); }, []));
 
   const reload = useCallback(() => {
     getEnvironments()
@@ -148,7 +152,7 @@ export function EnvironmentPicker({ current, disabled, onPick, forTask = false }
   const wrapMenu = (menu: ReactElement) => (placement ? createPortal(menu, document.body) : menu);
 
   return (
-    <div className="relative min-w-0 max-w-48" ref={rootRef}>
+    <div className="relative flex min-w-0 max-w-72" ref={rootRef}>
       <button
         type="button"
         disabled={disabled}
@@ -162,6 +166,7 @@ export function EnvironmentPicker({ current, disabled, onPick, forTask = false }
         aria-expanded={open}
         className="flex h-8 max-w-full items-center rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-50 disabled:hover:bg-transparent"
         onClick={() => {
+          setPreview(false);
           if (!open) {
             reload();
             // The task form scrolls and clips, so its menu is portaled out and opens downward.
@@ -173,6 +178,13 @@ export function EnvironmentPicker({ current, disabled, onPick, forTask = false }
       >
         <span className="truncate">{label}</span>
       </button>
+      {update && <>
+        <button type="button" aria-expanded={preview} onClick={() => { setOpen(false); setPreview(!preview); }}
+          className="shrink-0 rounded-lg px-2 text-xs font-medium text-[var(--fg)] hover:bg-[var(--card-bg)]">
+          Update available
+        </button>
+        {preview && <WorkspaceUpdate update={update} folder={folder} disabled={disabled} apply={() => onPick(current, update.saved)} />}
+      </>}
       {open &&
         wrapMenu(
           <EnvironmentMenu
@@ -201,6 +213,29 @@ export function EnvironmentPicker({ current, disabled, onPick, forTask = false }
           onClose={() => setEditing(undefined)}
         />
       )}
+    </div>
+  );
+}
+
+
+function WorkspaceUpdate({ update, folder, disabled, apply }: {
+  update: Record<string, string>;
+  folder?: string;
+  disabled: boolean;
+  apply: () => void;
+}) {
+  return (
+    <div role="region" aria-label="Workspace update" className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[85vw] rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow)]">
+      <p className="font-medium">Saved, not applied to this chat</p>
+      <dl className="my-3 space-y-2 break-all text-xs">
+        <div><dt className="text-[var(--muted)]">Current folder</dt><dd>{folder}</dd></div>
+        <div><dt className="text-[var(--muted)]">Saved folder</dt><dd>{update.folder}</dd></div>
+        <div><dt className="text-[var(--muted)]">Changes</dt><dd>{update.changes}</dd></div>
+      </dl>
+      <button type="button" disabled={disabled} onClick={() => apply()}
+        className="w-full rounded-lg bg-[var(--fg)] p-2 text-sm text-[var(--bg)] disabled:opacity-50">
+        {disabled ? "Wait for the reply to finish" : "Apply to current chat"}
+      </button>
     </div>
   );
 }

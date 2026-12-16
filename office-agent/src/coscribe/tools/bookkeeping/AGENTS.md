@@ -33,7 +33,7 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
 `tools` reach all of these through `coscribe.tools`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._file_locks`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
+`coscribe.runtime`, `coscribe.tools._file_locks`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
 
 ## Invariants
 - A store is a file under the state directory written through `_file_locks`; an id that comes

@@ -8,18 +8,10 @@ goes on from where it failed instead of doing again what it already did."""
 
 from __future__ import annotations
 
-import asyncio
-import contextvars
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
-
-from langchain_core.runnables.config import var_child_runnable_config
-from langgraph.config import get_config
-from langgraph.errors import GraphBubbleUp
-from langgraph.runtime import get_runtime
-from langgraph.types import interrupt
 
 from ..config import Settings
 from ..tools import ScheduledRun, ScheduledTrigger
@@ -31,6 +23,7 @@ from ..workflow_spec import (
     render_value,
     task_results,
 )
+from . import graph_runner as runner
 from . import step_write
 from .agent_step import SavedWrite
 from .step_work import StepContext, StepFailed, StepRecord, now_text, preview
@@ -114,16 +107,7 @@ class TaskSource:
             self.store.memory.keep(task_id, remembered, self.by)
 
 
-async def _alone(work: Awaitable[Any]) -> Any:
-    """`work` outside the caller's graph, which would otherwise take the called run's graph for
-    a part of its own; every other context (the run's session, its tools) carries over."""
-    context = contextvars.copy_context()
-    context.run(var_child_runnable_config.set, None)
-    return await asyncio.create_task(_awaited(work), context=context)
-
-
-async def _awaited(work: Awaitable[Any]) -> Any:
-    return await work
+_alone = runner.isolated
 
 
 class _Builder(Protocol):
@@ -150,13 +134,10 @@ class TaskSteps:
         retrying = failed.get("route") == "retry"
         started = failed["started"] if retrying else now_text()
         tries = failed["tries"] + 1 if retrying else 1
-        info = get_runtime().execution_info
-        assert info is not None  # set for every node LangGraph runs
-        caller = get_config()["configurable"]["thread_id"]
         # One called run per pass of the step: the same across its pauses and tries, a new one
         # when the caller is retried from an earlier step.
         thread = str(failed.get("thread") or "") if retrying else ""
-        thread = thread or f"{caller}~{step.id}~{info.task_id}"
+        thread = thread or runner.child_thread(step.id)
         await self.builder.emit(StepRecord(step.id, "running", started, iteration=it,
                                            attempts=tries))  # fmt: skip
         try:
@@ -164,7 +145,7 @@ class TaskSteps:
                 raise StepFailed("Running another task can't happen here")
             task = ctx.tasks.load(step.id, step.task)
             results = await self._called(step, task, values=state["values"], it=it, thread=thread)
-        except GraphBubbleUp:
+        except runner.Suspended:
             raise
         except (StepFailed, ValueError, KeyError, OSError) as exc:
             recovered = await self.builder.recover(step, state, it, started, tries, exc)
@@ -202,7 +183,7 @@ class TaskSteps:
             request = outcome.request or {}
             key = f"{thread}@{await _alone(run.checkpoint_id())}"
             inner_id = f"{step.id}/{request.get('step_id')}"
-            answer = interrupt({**request, "step_id": inner_id, "call_id": key,
+            answer = runner.pause({**request, "step_id": inner_id, "call_id": key,
                                 "task": task.name})  # fmt: skip
             if not isinstance(answer, dict) or answer.get("call_id") != key:
                 continue  # an answer to an earlier pause, replayed

@@ -4,7 +4,7 @@ commands below Settings › Capabilities, and the audited choice to run scripts 
 A conversation uses exactly one; one with none chosen uses Default, which can't be deleted.
 
 `environments.json` in the state folder holds every environment and which conversation uses
-which. Read at each call, so an edit applies to the next step of a running turn.
+which. Read at each call, including each chat's applied revision and any revocations.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any
 
 from .network_access import BROWSER_LEVELS, MODES, clean_network, normalize_domain, reaches
 from .secret_store import MAX_VARIABLE_VALUE, MAX_VARIABLES, NAME
+from .workspace_revision import restricted, revision
 
 DEFAULT_ID = "default"
 MAX_NAME = 60
@@ -198,9 +199,23 @@ class Environments:
             for t, folders in (granted.items() if isinstance(granted, dict) else [])
             if isinstance(folders, dict)
         }
-        return {"environments": envs, "threads": uses, "thread_folders": thread_folders}
+        applied = raw.get("applied", {})
+        return {
+            "environments": envs,
+            "threads": uses,
+            "thread_folders": thread_folders,
+            "applied": applied if isinstance(applied, dict) else {},
+        }
 
     def _write(self, data: dict[str, Any]) -> None:
+        # Persist every restriction so a subsequent expansion cannot restore old access.
+        for thread_id, old in list(data.setdefault("applied", {}).items()):
+            saved = data["environments"][data["threads"].get(thread_id, DEFAULT_ID)]
+            narrowed = restricted(old, saved)
+            if narrowed == saved:
+                del data["applied"][thread_id]
+            else:
+                data["applied"][thread_id] = narrowed
         self.state_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -230,7 +245,24 @@ class Environments:
     def for_thread(self, thread_id: str | None) -> dict[str, Any]:
         data = self._read()
         env_id = data["threads"].get(thread_id, DEFAULT_ID) if thread_id else DEFAULT_ID
-        return {"id": env_id, **data["environments"][env_id]}
+        return {"id": env_id, **data["applied"].get(thread_id, data["environments"][env_id])}
+
+    def matches(self, env_id: str, expected: str) -> bool:
+        saved = self.get(env_id)
+        return bool(saved and revision(saved) == expected)
+
+    def workspace_update(self, thread_id: str, fallback: Path) -> dict[str, str] | None:
+        data = self._read()
+        old = data["applied"].get(thread_id)
+        if not old:
+            return None
+        saved = data["environments"][data["threads"].get(thread_id, DEFAULT_ID)]
+        return {
+            "saved": revision(saved),
+            "applied": revision(old),
+            "folder": next(iter(saved["folders"]), str(fallback)),
+            "changes": ", ".join(k for k in saved if saved[k] != old[k]),
+        }
 
     def assignments(self) -> dict[str, str]:
         """Which environment each conversation chose; the others use Default."""
@@ -246,7 +278,9 @@ class Environments:
             self._write(data)
         return {"id": env_id, **env}
 
-    def update(self, env_id: str, fields: dict[str, Any], known: set[str]) -> dict[str, Any]:
+    def update(
+        self, env_id: str, fields: dict[str, Any], known: set[str], *, chats: set[str] | None = None
+    ) -> dict[str, Any]:
         with _LOCK:
             data = self._read()
             current = data["environments"].get(env_id)
@@ -254,6 +288,10 @@ class Environments:
                 raise KeyError(env_id)
             env = _clean(fields, current, known)
             self._check_unique(data, env["name"], env_id)
+            # Old files need no migration. Only save exceptions to the shared definition.
+            for chat in chats or ():
+                if data["threads"].get(chat, DEFAULT_ID) == env_id:
+                    data["applied"].setdefault(chat, current)
             data["environments"][env_id] = env
             self._write(data)
         return {"id": env_id, **env}
@@ -276,14 +314,27 @@ class Environments:
             moved = [t for t, e in data["threads"].items() if e == env_id]
             for thread_id in moved:
                 del data["threads"][thread_id]
+                data["applied"].pop(thread_id, None)
             self._write(data)
         return moved
 
-    def assign(self, thread_id: str, env_id: str) -> None:
+    def assign(
+        self,
+        thread_id: str,
+        env_id: str,
+        *,
+        expected: dict[str, Any] | None = None,
+        copy_from: str | None = None,
+    ) -> None:
         with _LOCK:
             data = self._read()
             if env_id not in data["environments"]:
                 raise KeyError(env_id)
+            if expected is not None and expected != {"id": env_id, **data["environments"][env_id]}:
+                raise EnvironmentRefused("The workspace has changed. Check the update again.")
+            data["applied"].pop(thread_id, None)
+            if copy_from in data["applied"]:
+                data["applied"][thread_id] = data["applied"][copy_from]
             if env_id == DEFAULT_ID:
                 data["threads"].pop(thread_id, None)
             else:
@@ -297,9 +348,15 @@ class Environments:
         with _LOCK:
             data = self._read()
             env_id = data["threads"].get(thread_id, DEFAULT_ID)
-            if env_id == DEFAULT_ID:
+            # Granting a folder from an older revision must not publish the old main
+            # folder back to the shared workspace, or silently adopt the pending changes.
+            applied = data["applied"].pop(thread_id, None)
+            if env_id == DEFAULT_ID or applied is not None:
                 env_id = f"env_{uuid.uuid4().hex[:12]}"
-                own = {**data["environments"][DEFAULT_ID], "name": self._free_name(data, name)}
+                own = {
+                    **(applied or data["environments"][DEFAULT_ID]),
+                    "name": self._free_name(data, name),
+                }
                 data["environments"][env_id] = own
                 data["threads"][thread_id] = env_id
             data["environments"][env_id]["folders"] = list(dict.fromkeys(folders))
@@ -364,12 +421,22 @@ class Environments:
         with _LOCK:
             data = self._read()
             env = data["environments"][data["threads"].get(thread_id, DEFAULT_ID)]
-            if not reaches(env["network"], site):
+            # A browser prompt explicitly changes one site, even when the chat
+            # has yet to adopt other settings. Never widen its reachable domains.
+            targets = [env]
+            if thread_id in data["applied"]:
+                targets.append(data["applied"][thread_id])
+            if any(not reaches(target["network"], site) for target in targets):
                 raise EnvironmentRefused(f"{site} is outside the sites {env['name']} may reach.")
-            levels = {**env["network"].get("browser", {}), site: level}
-            env["network"]["browser"] = {k: v for k, v in levels.items() if v != "ask"}
-            if not env["network"]["browser"]:
-                del env["network"]["browser"]
+            for target in targets:
+                network = target["network"]
+                levels = {**network.get("browser", {}), site: level}
+                # A pending revision can carry ask exceptions for unrelated sites.
+                if level == "ask":
+                    levels.pop(site)
+                network["browser"] = levels
+                if not network["browser"]:
+                    del network["browser"]
             self._write(data)
         return site
 
@@ -380,11 +447,15 @@ class Environments:
             data = self._read()
             env_id = str(data["threads"].get(thread_id, DEFAULT_ID))
             env = data["environments"][env_id]
-            if name in env["variables"]:
+            # This login was explicitly granted to this chat. Keep any unrelated
+            # revisions (in particular its original main folder) pending.
+            applied = data["applied"].get(thread_id, env)
+            if name in env["variables"] or name in applied["variables"]:
                 raise EnvironmentRefused(f"{name} is a variable of {env['name']}; rename one.")
-            if name not in env["secrets"]:
-                env["secrets"].append(name)
-                self._write(data)
+            for settings in (env, applied):
+                if name not in settings["secrets"]:
+                    settings["secrets"].append(name)
+            self._write(data)
         return env_id
 
     def import_browser_sites(self, hosts: list[str]) -> int:
@@ -411,7 +482,11 @@ class Environments:
             data = self._read()
             env = data["threads"].pop(thread_id, None)
             folders = data["thread_folders"].pop(thread_id, None)
-            if env is not None or folders is not None:
+            if (
+                data["applied"].pop(thread_id, None) is not None
+                or env is not None
+                or folders is not None
+            ):
                 self._write(data)
 
     def detach_secret(self, name: str) -> None:

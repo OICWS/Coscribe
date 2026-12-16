@@ -14,11 +14,12 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import Context, ContextVar
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
-from .exec import suggested_folder
 
 _OFFICE_LOCK_REFUSAL = (
     "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
@@ -79,7 +80,51 @@ def _without_office_lock_file(resolved: Path, delete: bool) -> Path:
     return resolved
 
 
+_TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path]] | None] = ContextVar(
+    "turn_folders", default=None
+)
+
+
+def _still_allowed(folder: Path) -> bool:
+    tracked = _TURN_FOLDERS.get()
+    return (
+        not tracked
+        or folder not in tracked[0]
+        or any(_scope_folder(path) == folder for path in tracked[1])
+    )
+
+
 class WorkspaceScope:
+    @staticmethod
+    def allowed_extra_folders(folders: Sequence[Path]) -> list[Path]:
+        """Only narrow a tool's cached grants when launching a new script."""
+        return [folder for folder in folders if _still_allowed(_scope_folder(folder))]
+
+    @staticmethod
+    def inherit_extra_folders(child: Context) -> None:
+        """Share only the live revocation tracker with a delegated tool context."""
+        if (tracked := _TURN_FOLDERS.get()) is not None:
+            child.run(_TURN_FOLDERS.set, tracked)
+
+    @staticmethod
+    def grant_extra_folder(folders: list[Path], folder: Path) -> None:
+        """Extend the live list and its revocation history together."""
+        tracked = _TURN_FOLDERS.get()
+        if tracked and tracked[1] is folders:
+            tracked[0].add(_scope_folder(folder))
+        folders.append(folder)
+
+    @staticmethod
+    @contextmanager
+    def track_extra_folders(folders: list[Path]) -> Iterator[None]:
+        """Already-built tools can lose grants during a turn. A later switch replaces
+        the list, so it cannot redirect a task which is still running in this context."""
+        token = _TURN_FOLDERS.set(({_scope_folder(f) for f in folders}, folders))
+        try:
+            yield
+        finally:
+            _TURN_FOLDERS.reset(token)
+
     def __init__(
         self,
         root: str | Path,
@@ -146,8 +191,10 @@ class WorkspaceScope:
             return _without_office_lock_file(resolved, delete)
         allowed = self._extra_writable if write else self._extra_readable
         for extra_root in allowed:
-            if self._under(resolved, extra_root):
-                if delete and not any(self._under(resolved, p) for p in self._extra_deletable):
+            if self._under(resolved, extra_root) and _still_allowed(extra_root):
+                if delete and not any(
+                    self._under(resolved, p) and _still_allowed(p) for p in self._extra_deletable
+                ):
                     raise PermissionError(
                         f"{path} is in a folder that allows reading and writing but no deleting, "
                         "moving or renaming. The user can allow those by adding the folder in "
@@ -156,6 +203,8 @@ class WorkspaceScope:
                 return _without_office_lock_file(resolved, delete)
         verb = "written to" if write else "read"
         message = f"Path cannot be {verb} -- outside any allowed directory: {path}"
+        from .exec import suggested_folder
+
         folder = suggested_folder(str(resolved))
         if folder is None:
             raise PermissionError(message)

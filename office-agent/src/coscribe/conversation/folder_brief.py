@@ -22,10 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from langgraph.constants import TAG_NOSTREAM
-
-from ..runtime_lg import extract_text
+from ..runtime_lg import chat_turn
 
 logger = logging.getLogger(__name__)
 
@@ -141,14 +138,10 @@ async def write_brief(model: Any, folder: Path, briefs: FolderBriefs) -> str:
     if listing.startswith("(top): 0 files") and "\n" not in listing:
         briefs.save(folder, "", signature)
         return ""
-    reply = await model.ainvoke(
-        [
-            SystemMessage(content=BRIEF_INSTRUCTIONS),
-            HumanMessage(content=f"Folder: {folder.name}\n{listing}"),
-        ],
-        config={"tags": [TAG_NOSTREAM]},
+    reply = await chat_turn.side_text(
+        model, BRIEF_INSTRUCTIONS, f"Folder: {folder.name}\n{listing}"
     )
-    brief = clean_brief(extract_text(reply.content))
+    brief = clean_brief(reply)
     briefs.save(folder, brief, signature)
     return brief
 

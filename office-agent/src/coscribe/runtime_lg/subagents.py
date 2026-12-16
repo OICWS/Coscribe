@@ -32,6 +32,7 @@ from ..tools import (
     Detachable,
     SubAgentTask,
     SubAgentTaskStore,
+    WorkspaceScope,
     register_subagent_run,
 )
 from .agent import build_langgraph_agent
@@ -261,6 +262,7 @@ def _child_context(task_id: str) -> contextvars.Context:
     # would stream the child's messages into the parent's own chat stream. The child's tools run
     # as the child (`current_agent`): they share the parent's callables.
     context = contextvars.Context()
+    WorkspaceScope.inherit_extra_folders(context)
     context.run(current_agent.set, f"subagent-{task_id}")
     return context
 

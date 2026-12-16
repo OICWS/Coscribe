@@ -761,7 +761,7 @@ export const deleteDesignAsset = (systemId: string, assetId: string) => sendForR
 export const getEnvironments = () => getJson<{ environments: Environment[] }>("/api/environments");
 export const createEnvironment = (fields: EnvironmentFields) =>
   sendForResult<Environment>("/api/environments", "POST", fields);
-export const updateEnvironment = (id: string, fields: EnvironmentFields) =>
+export const updateEnvironment = (id: string, fields: Partial<EnvironmentFields>) =>
   sendForResult<Environment & { warning?: string }>(`/api/environments/${encodeURIComponent(id)}`, "PUT", fields);
 export const deleteEnvironment = (id: string) =>
   sendForResult<{ moved: number }>(`/api/environments/${encodeURIComponent(id)}`, "DELETE", undefined);

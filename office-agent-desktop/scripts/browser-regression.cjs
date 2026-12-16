@@ -305,6 +305,11 @@ function download(wc, name, state = 'completed') {
   assert.equal(permissions.siteLevel('x.admin.example.com', levels), 'off');
   assert.equal(permissions.siteLevel('notexample.com', levels), 'ask');
   assert.equal(permissions.siteLevel('news.org', levels), 'ask');
+  const pendingLevels = { 'example.com': 'off', 'docs.example.com': 'ask' };
+  permissions.checkSite('docs.example.com', undefined, pendingLevels);
+  assert.equal(permissions.siteLevel('a.docs.example.com', pendingLevels), 'ask');
+  assert.equal(permissions.isAllowed('docs.example.com', 'a', pendingLevels), false);
+  assert.equal(permissions.siteLevel('admin.example.com', pendingLevels), 'off');
   assert.equal(permissions.siteLevel('example.com', undefined), 'ask');
   assert.throws(() => permissions.checkSite('admin.example.com', undefined, levels), /isn't used in the browser/);
   permissions.checkSite('example.com', ['example.com'], levels);

@@ -27,7 +27,7 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
 `coscribe.tools.exec`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._files_written`, `coscribe.tools._output_truncation`, `coscribe.tools._revisions`.
+`coscribe.runtime`, `coscribe.tools._files_written`, `coscribe.tools._output_truncation`, `coscribe.tools._revisions`, `coscribe.tools._workspace`.
 
 ## Invariants
 - A script or command started through `tools.exec` starts from `child_env`

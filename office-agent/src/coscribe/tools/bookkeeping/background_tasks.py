@@ -54,6 +54,7 @@ from typing import Any, Literal
 
 from ...runtime import tool_metadata
 from .._file_locks import read_text_with_retry, replace_with_retry
+from .._workspace import WorkspaceScope
 from ..exec import (
     RunningCommand,
     blocked_write,
@@ -605,11 +606,14 @@ def build_background_task_tools(
     root = Path(workspace_root)
     state = Path(state_dir)
     store = BackgroundTaskStore(state)
-    write_roots = writable_roots(root, [Path(p) for p in extra_writable])
-    folders = {
-        "writable": [root, *(Path(p) for p in extra_writable)],
-        "readable": [Path(p) for p in extra_readable],
-    }
+    writable = [Path(p) for p in extra_writable]
+    readable = [Path(p) for p in extra_readable]
+
+    def launch_folders() -> dict[str, list[Path]]:
+        return {
+            "writable": [root, *WorkspaceScope.allowed_extra_folders(writable)],
+            "readable": WorkspaceScope.allowed_extra_folders(readable),
+        }
 
     async def run_background_script(
         language: str, script: str, description: str, timeout_seconds: float = _DEFAULT_TIMEOUT
@@ -653,6 +657,8 @@ def build_background_task_tools(
         timeout = min(max(timeout_seconds, 1.0), _MAX_TIMEOUT)
 
         base_env = child_env(session_env() if session_env else None)
+        folders = launch_folders()
+        write_roots = writable_roots(root, folders["writable"][1:])
         argv, env, scratch_dir, runtime = await asyncio.to_thread(
             _prepare_script, language, script, state, write_roots, base_env
         )
@@ -705,7 +711,7 @@ def build_background_task_tools(
             raise ValueError("command must not be empty")
         timeout = min(max(timeout_seconds, 1.0), _MAX_TIMEOUT)
         env = child_env(session_env() if session_env else None)
-        proc = await start_command(state, thread_id, root, folders, command, env)
+        proc = await start_command(state, thread_id, root, launch_folders(), command, env)
         return _register(proc, "shell", description, None, timeout)
 
     def _register(

@@ -898,3 +898,42 @@ def test_locked_overwrite_preserves_both_docs_across_volumes(tmp_path: Path) -> 
         files.move_file(source.name, str(target), overwrite=True)
         assert not _snapshot(tmp_path)
         assert _snapshot(folder) == before
+
+
+def _short_name(path: Path) -> Path:
+    import ctypes
+
+    short = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), short, len(short))
+    assert 0 < length < len(short)
+    return path.with_name(Path(short.value).name)
+
+
+@real
+@pytest.mark.parametrize("kind", ["case", "short", "junction"])
+def test_two_processes_reserve_one_doc_through_aliases(tmp_path: Path, kind: str) -> None:
+    from tempfile import TemporaryDirectory
+
+    from .test_doc_files import _assert_one_save
+
+    # Short names can be disabled per volume. Try the system volume as well,
+    # never change the runner's 8.3 settings or silently use the long name.
+    for root in (tmp_path, Path.home()):
+        with TemporaryDirectory(dir=root) as work:
+            folder = Path(work) / "reports"
+            folder.mkdir()
+            path = folder / "Quarterly planning notes.md"
+            path.write_bytes(b"---\ncoscribe: doc\n---\n\nFirst.\n")
+            if kind == "short":
+                alias = _short_name(path)
+                if alias == path:
+                    continue
+            elif kind == "case":
+                alias = path.with_name(path.name.swapcase())
+            else:
+                link = Path(work) / "also-reports"
+                subprocess.run(["cmd", "/d", "/c", "mklink", "/J", link, folder], check=True)
+                alias = link / path.name
+            _assert_one_save(path, alias)
+            return
+    pytest.fail("No real 8.3 alias on either Windows volume")

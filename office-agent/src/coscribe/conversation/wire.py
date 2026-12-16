@@ -71,6 +71,7 @@ class StateEvent(TypedDict):
     folders: list[str]
     # The id of the environment this conversation uses ("default" for Default).
     environment: str
+    workspace_update: NotRequired[dict[str, str] | None]
     # The connected connectors' tool names.
     connector_tools: list[str]
     # Only on the state sent right after connecting, or after a Stop that found no turn:
@@ -724,6 +725,7 @@ class SetEnvironmentOut(TypedDict):
 
     type: Literal["set_environment"]
     environment: str
+    revision: NotRequired[str]
 
 
 class AddFolderOut(TypedDict):
