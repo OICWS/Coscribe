@@ -146,15 +146,18 @@ Verify that a live model declares the required write tool when it delegates a fi
    capabilities also ship as standalone plugins that install in Claude, Codex or another agent
    and name what Coscribe adds (live preview, slide-by-slide editing, render checks). A
    capability qualifies when those agents have nothing as good, its output is a plain file, and
-   its engine can be split out. Order, one at a time, judging the response before the next:
+   its engine can be split out. Order, one at a time; the next starts once the previous one passed
+   a live client check and the next one's design note was read, without waiting for public
+   response to a release (maintainer, 2026-12-16):
    1. **PPTX Pages** uses the [standalone compiler](log/2026-12-14-pptx-core.md)
       for SVG pages and HTML sections. The [folder builder and command line](log/2026-12-15-pptx-cli.md)
       work without the app. The [MCP adapter and plugin](log/2026-12-15-pptx-mcp.md) shipped
       (#1433); release waits on #1275.
    2. **Dashboard**: a filterable one-page HTML of real data where every figure shows its
-      source; the output is one file, the cheapest to split.
+      source; the output is one file, the cheapest to split. In progress: tasks D1-D3 in #1261.
    3. **Editing an existing deck** (PPTX Editing): slides, SmartArt, tables, formulas and
-      animation on a person's own template without breaking it; the largest split.
+      animation on a person's own template without breaking it; the largest split. Starts after its
+      design note (#1261, D4) is read.
    Not now: Word and Excel (Claude's own skills cover most of it; the tracked-change core is
    docx-mcp's). Not split: Design and Doc, which need Coscribe's canvas and editor.
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
