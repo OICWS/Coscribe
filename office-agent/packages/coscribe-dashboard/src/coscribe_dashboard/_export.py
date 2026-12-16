@@ -24,7 +24,7 @@ _OFFLINE = (
 # so a quoted URL is consumed as a single string on the next iteration.
 _CSS_TOKEN = re.compile(
     r"""/\*.*?(?:\*/|\Z)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"""
-    r"""(?P<resource>\burl\(|@import(?=\s*["']))""",
+    r"""(?P<resource>\burl\()|(?P<stylesheet>@import\b)""",
     re.I | re.S,
 )
 _EMBEDDED = re.compile(r"""\s*(?:["']\s*)?(?:data:|#)""", re.I)
@@ -32,6 +32,10 @@ _EMBEDDED = re.compile(r"""\s*(?:["']\s*)?(?:data:|#)""", re.I)
 
 _CANDIDATE = re.compile(r"[^, \t\n\f\r][^ \t\n\f\r]*")
 _SRCSETS = {"srcset", "imagesrcset"}
+# Only image and media elements may load data URLs under _OFFLINE. In particular,
+# scripts and styles must be inline, and objects have no permitted source.
+_MEDIA = {"img", "image", "feimage", "input", "audio", "video", "source", "track"}
+_HREF_RESOURCES = {"link", "image", "feimage", "use", "script"}
 
 
 def _srcset_urls(value: str) -> Iterator[str]:
@@ -49,6 +53,15 @@ def _srcset_urls(value: str) -> Iterator[str]:
             start = separator + 1
 
 
+def _offline_resource(tag: str, key: str, value: str) -> bool:
+    if tag == "use":
+        return value.strip().startswith("#")
+    if tag not in _MEDIA:
+        return False
+    urls = _srcset_urls(value) if key in _SRCSETS else (value.strip(),)
+    return all(url.lower().startswith("data:") for url in urls)
+
+
 class _Bindings(HTMLParser):
     def __init__(self, data: dict[str, Any], errors: list[str]) -> None:
         super().__init__()
@@ -58,6 +71,9 @@ class _Bindings(HTMLParser):
 
     def _check_css(self, css: str) -> None:
         for token in _CSS_TOKEN.finditer(css):
+            if token["stylesheet"]:
+                self.errors.append("Write CSS inline instead of using @import for an offline page")
+                break
             if token["resource"] and not _EMBEDDED.match(css, token.end()):
                 self.errors.append("Embed CSS resources to use the page offline")
                 break
@@ -83,13 +99,11 @@ class _Bindings(HTMLParser):
             resource = (
                 key in {"src", "poster"}
                 or key in _SRCSETS
-                or (key in {"href", "xlink:href"} and tag in {"link", "image", "use"})
+                or (key in {"href", "xlink:href"} and tag in _HREF_RESOURCES)
                 or (key == "data" and tag == "object")
             )
-            if resource and value:
-                urls = _srcset_urls(value) if key in _SRCSETS else (value.strip(),)
-                if any(not url.lower().startswith(("data:", "#")) for url in urls):
-                    self.errors.append(f"Embed the {tag} {key} to use the page offline")
+            if resource and value and not _offline_resource(tag, key, value):
+                self.errors.append(f"Remove the {tag} {key} or inline its content for offline use")
 
 
 def _errors(body: str, data: dict[str, Any]) -> list[str]:

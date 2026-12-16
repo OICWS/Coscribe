@@ -21,7 +21,9 @@ are never replaced.
 ## Source files
 
 - Put `<meta name="coscribe" content="dashboard">` within the first 8192 bytes of the UTF-8
-  page. Use inline scripts and styles and embed images. Request d3 with
+  page. Use inline scripts and styles. Embed images and media as data URLs. The checker
+  rejects linked stylesheets, CSS imports, script URLs and object sources, including data
+  URLs in those positions. Request d3 with
   `<script data-coscribe-lib="d3"></script>`. The export embeds the library and a policy
   that blocks network resources. The checker does not execute your scripts.
 - In [sales.dashboard/datasets.json](tests/sample/sales.dashboard/datasets.json), give

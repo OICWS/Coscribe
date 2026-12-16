@@ -78,6 +78,10 @@ def test_bad_manifest(page: Path, field: str, value: object, message: str) -> No
     [
         ('<span data-figure="missing"></span>', "missing"),
         ('<div data-source="missing"></div>', "missing"),
+        ('<link rel="stylesheet" href="data:text/css,body%7Bcolor:red%7D">', "offline"),
+        ('<script src="data:text/javascript,void(0)"></script>', "offline"),
+        ('<object data="data:text/plain,chart"></object>', "offline"),
+        ('<style>@import url(data:text/css,body%7Bcolor:red%7D);</style>', "offline"),
         ('<script src="https://example.org/d3.js"></script>', "offline"),
         ('<style>body { background: url("https://example.org/chart.png") }</style>', "offline"),
         ('<style>@import "theme.css";</style>', "offline"),
@@ -114,6 +118,7 @@ def test_embedded_css_and_local_paint_references_are_available_offline(page: Pat
         b"<style>/* url(ignored) */ .plot { fill: url(#pattern) }"
         b'.key::after { content: "url(text)" }</style>'
         b'<div style="background: url(data:image/png;base64,AAAA)"></div>'
+        b'<svg><use href="#pattern"/></svg>'
     )
     page.write_bytes(page.read_bytes().replace(b"</body>", styles + b"</body>"))
     assert _run("build", page)["ok"]
