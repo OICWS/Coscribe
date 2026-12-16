@@ -6,7 +6,7 @@ deliberately short; it's a map, not the content.
 
 ## Where the real context lives
 
-- `README.md` -- what coscribe is, setup, feature docs.
+- `README.md` -- what Coscribe is, setup, feature docs.
 - `../ARCHITECTURE.md` -- why the runtime is built the way it is.
 - `../docs/plan.md` -- what is open now; `../docs/decisions/` -- why the
   load-bearing decisions were made; `../docs/log/` -- what shipped, one file

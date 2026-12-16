@@ -197,6 +197,12 @@ session must act on also changes a field they will see: a status, a label, a blo
    the reason in a PR comment from the planner; the executor makes the fix. Codex also writes code,
    so for a Codex-written PR the planner's acceptance reads the diff, not only the checks. A diff
    that goes beyond the issue's done-when is sent back to be split, whatever its quality.
+   **Answering review findings.** The executor answers every inline finding (Codex's or the
+   planner's) in its own review thread: what was changed and the commit, then Resolve
+   conversation. A finding not fixed gets a reply saying why and stays open for the planner to
+   decide. Where a session's tools cannot reply in a thread or resolve it, it lists each finding
+   with the fix commit or the reason under `## Review answers` in the PR description instead.
+   Then comment `@codex review` again.
    For PRs matching the [E2E paths](../.github/workflows/e2e.yml), including changes only in
    `office-agent/frontend/src/`, the merger checks that **E2E / playwright** passed on the
    current head before merging. A missing run needs investigation. Branch protection does
