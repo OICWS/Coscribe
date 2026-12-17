@@ -11,7 +11,9 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
   one who raises the limits of decision 0009 and adds `loosening-approved`.
 - **Planner**: keeps the Plan issue in order, triages new issues, accepts results, merges accepted
   PRs (frontend ones once the maintainer has looked at them, see "Merge" below). Does not write the fix for a PR that fails acceptance.
-- **Executor**: claims issues and does the work. Never merges.
+- **Executor**: claims issues and does the work. Merges only as the merger below, never its own PR.
+- **Merger**: accepts and merges PRs by the merge checklist ("Review and merge"), except those the
+  checklist leaves to the planner (decision 0080).
 
 Roles say who decides and who merges, not who may think. Any session may investigate, propose a
 design, split a task or open an issue (see "Changing the plan").
@@ -25,7 +27,7 @@ the planner hands it). A frontend task that needs both is split: Codex's PR does
 existing components, Duet's PR does the look. Work that needs a real model API key or a browser (a
 live-model check, an end-to-end run, screenshots) goes to the planner's own threads, not to Duet,
 which cannot run those parts: for a Duet frontend PR the planner runs the E2E suite, takes the
-light and dark screenshots and adds them to the PR before accepting it. Since Codex writes most of the code, the planner's reading
+light and dark screenshots and adds them to the PR before accepting it. Duet is also the merger (since 2026-12-17); the planner merges only the PRs the merge checklist leaves to it, and keeps planning batches. Since Codex writes most of the code, the planner's reading
 of the diff (rule 3 below) is the review by the other model family. Change this line, not the
 rules, when it changes.
 
@@ -274,14 +276,36 @@ session must act on also changes a field they will see: a status, a label, a blo
    (use `--match-head-commit` with the CLI). A different head, tree, order or intervening
    merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
    Keep the required checks and independent review. This advisory run never merges.
-5. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order,
-   as soon as it is accepted, not at the end of its batch: the planner follows each batch PR's
-   GitHub activity and merges when CI turns green and Codex's review of the head is clean
-   (maintainer, 2026-12-17).
+5. **Merge**: an accepted PR is merged as soon as it is accepted, not at the end of its batch
+   (maintainer, 2026-12-17), by the merger, or by the planner for the PRs the checklist below
+   leaves to it. Whoever merges follows the PR's GitHub activity and merges when the last item
+   of the checklist turns true.
    A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
    enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
    results to the planner; that hand-over is the approval, so the planner merges an accepted
    frontend PR like any other (decision 0078). Nobody pushes to `main` or enables auto-merge.
+   **Merge checklist** (the merger works through it alone; each item on the PR's current head):
+   1. *Whose merge.* Leave the PR to the planner when it is your own, when it changes
+      `office-agent/frontend/src/`, or when its queue item in #1341 or its issue asks for a planner
+      check (a real model key, a browser, a live client check). Skip drafts.
+   2. *Checks.* Every required check's latest run on the head is green, and for E2E paths
+      **E2E / playwright** too (rule 3). Re-run a cancelled run once; a red one is the executor's
+      to fix.
+   3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
+      reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
+      the head (an inline comment's original_commit_id field says where it was made).
+   4. *Threads.* Every review thread, outdated ones included, is resolved or carries the
+      executor's answer; an unfixed finding the executor explained waits for the planner.
+   5. *Scope.* The diff stays inside the issue's done-when and the PR text checks pass. Read the
+      diff: this is the other model family's review of Codex's code (rule 3).
+   6. *Together.* When several PRs are ready at once, run the merge candidate for them in #1341
+      queue order (rule 4), or merge them locally on `main` and run the tests they touch.
+   7. *Merge.* Squash only: `gh api -X PUT repos/OICWS/Coscribe/pulls/N/merge -f
+      merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"`. A 409 means a new push:
+      start again at item 2. Then watch `main`'s next run; if it is red, rule "main is red" in
+      `office-agent/CLAUDE.md` applies.
+   A PR that fails an item gets one `[Duet]` comment naming the item and the fix; the executor
+   makes the fix.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
    the plan" allows. Closing an issue as done says in one line where it shipped and where any
    leftover is recorded.
