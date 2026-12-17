@@ -190,10 +190,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 - **The conversation list waits on a conversation being built** (#1451, part B; `docs/log/2026-12-15-thread-list-retry.md`). `_get_session` in `web/app.py` builds `ChatSessionLG`
   on the event loop, so `GET /api/threads` sent at page load waits for it and can pass the 5 s
   timeout on Windows. The frontend now retries (part A); the server side is still open.
-- **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
-  A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
-  user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
-  should read such a name as a file. For the maintainer: Accept Edits still runs `DeleteFile`
+- **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
+  For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
