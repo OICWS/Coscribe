@@ -11,6 +11,7 @@ from .editing import (
     edit_deck,
     validated_picture,
 )
+from .file_edit import edit_copy, inspect_file, read_picture
 from .inspection import MAX_DECK_BYTES, DeckSnapshot, ShapeSnapshot, SlideSnapshot, inspect_deck
 from .page_selection import PageProjection, inspect_page
 from .section_format import SectionError
@@ -28,6 +29,9 @@ __all__ = [
     "EditResult",
     "StaleRevision",
     "edit_deck",
+    "edit_copy",
+    "inspect_file",
+    "read_picture",
     "validated_picture",
     "MAX_DECK_BYTES",
     "TITLE_ID",

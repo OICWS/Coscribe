@@ -4,7 +4,7 @@ Coscribe's office engines as tools for any MCP client (Claude Code, Codex, OpenC
 It runs without the Coscribe desktop app, its web server or an AI provider account.
 
 The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
-return the same result. The engines are [PDF](../coscribe-pdf/), [PPTX Pages](../coscribe-pptx/)
+return the same result. The engines are [PDF](../coscribe-pdf/), [PowerPoint](../coscribe-pptx/)
 and [Dashboard](../coscribe-dashboard/).
 
 ## What you get, and what the Coscribe app adds
@@ -117,6 +117,8 @@ take paths inside the shared folder (decision 0069).
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
+| `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
+| `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |
 | `check_dashboard` | Check a Dashboard source page and its datasets without writing a file. |
 | `build_dashboard` (local stdio only) | Check a Dashboard and export it as one offline HTML file. |
 
@@ -147,6 +149,17 @@ In Claude Code run `/plugin marketplace add OICWS/Coscribe` and
 (`.agents/plugins/marketplace.json`) and install PPTX Pages. The plugin supplies the guide.
 The client controls the server and its folder grant. The Coscribe app adds the Slides panel,
 slide-by-slide editing and history.
+
+### PPTX Editing plugin
+
+In Claude Code install `pptx-editing@coscribe` from the same marketplace, or select
+PPTX Editing in Codex. Connect the local stdio server to a dedicated folder with
+an existing PPTX. The folder must support hard links for safe creation of new copies.
+
+For example, ask an outside agent to “Open board.pptx, change the editable title
+on slide 2 from March to April, and save board-april.pptx. Check the copy and leave
+the original alone.” The guide uses the IDs and revision from `inspect_deck` for
+`edit_deck`. Reinspect the source if it changes. Both tools are local only.
 
 PDF reads are bounded in size, and image-only pages have empty text. The HTTP
 transport uses an administrator token and a fixed server-side root. OAuth, per-user
