@@ -25,12 +25,12 @@ from ._structure import (
 from ._style import EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE, apply_house_style, document_language
 from ._tables import tables_in_two_pieces
 from ._unshown import unshown_objects
+from ._verified import ParagraphEdit
 from ._xml import (
     _apply_page_setup,
     _build_comments_xml,
     _ChangeIdCounter,
     _clear_body,
-    _locate_paragraph,
     _mark_body_deleted,
     _new_comment_anchor,
     _text_column_emu,
@@ -228,6 +228,13 @@ class DocxToolkit(WorkspaceToolkit):
     def _save_tracked_edit(self, file_path: Path, document: Any) -> dict[str, object]:
         assert_wml_valid(document.element, "tracked_docx_edit")
         document.save(str(file_path))
+        return self._preview(file_path)
+
+    def _save_text(self, edit: ParagraphEdit) -> dict[str, object]:
+        report = edit.commit(edit.files)
+        return {**report, **self._preview(edit.files.target)}
+
+    def _preview(self, file_path: Path) -> dict[str, object]:
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)
         return {
@@ -465,10 +472,8 @@ class DocxToolkit(WorkspaceToolkit):
                 "context_before is required -- it names the existing text to "
                 "insert after; context_after alone cannot locate an insertion point"
             )
-        file_path, document, host = self._open_for_tracked_edit(path)
-        para_id = _locate_paragraph(
-            host._document_element, context_before, "", context_after, ignore_case=ignore_case
-        )
+        edit = ParagraphEdit(self._check_editable(path), "InsertDocumentText")
+        host, para_id = edit.locate(context_before, "", context_after, ignore_case)
         result = host.insert_text(
             para_id,
             text,
@@ -478,7 +483,7 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
-        result.update(self._save_tracked_edit(file_path, document))
+        result.update(self._save_text(edit))
         return result
 
     @locked_by_path
@@ -492,10 +497,8 @@ class DocxToolkit(WorkspaceToolkit):
         author: str = "Coscribe",
         ignore_case: bool = False,
     ) -> dict[str, object]:
-        file_path, document, host = self._open_for_tracked_edit(path)
-        para_id = _locate_paragraph(
-            host._document_element, text, context_before, context_after, ignore_case=ignore_case
-        )
+        edit = ParagraphEdit(self._check_editable(path), "DeleteDocumentText")
+        host, para_id = edit.locate(text, context_before, context_after, ignore_case)
         result = host.delete_text(
             para_id,
             text,
@@ -505,7 +508,7 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
-        result.update(self._save_tracked_edit(file_path, document))
+        result.update(self._save_text(edit))
         return result
 
     @locked_by_path
@@ -520,10 +523,8 @@ class DocxToolkit(WorkspaceToolkit):
         author: str = "Coscribe",
         ignore_case: bool = False,
     ) -> dict[str, object]:
-        file_path, document, host = self._open_for_tracked_edit(path)
-        para_id = _locate_paragraph(
-            host._document_element, find, context_before, context_after, ignore_case=ignore_case
-        )
+        edit = ParagraphEdit(self._check_editable(path), "ReplaceDocumentText")
+        host, para_id = edit.locate(find, context_before, context_after, ignore_case)
         result = host.replace_text(
             para_id,
             find=find,
@@ -534,22 +535,19 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
-        result.update(self._save_tracked_edit(file_path, document))
+        result.update(self._save_text(edit))
         return result
 
     @locked_by_path
     def edit_docx_text(self, path: str, edits: list[dict[str, Any]]) -> dict[str, object]:
         """Edit and MultiEdit on a Word file: plain replacements inside paragraphs, saved once
         and only when every edit applies."""
-        from docx import Document
-
-        file_path = self._check_editable(path)
-        document = Document(str(file_path))
-        replacements, plain = edit_paragraph_text(document.element, edits)
+        edit = ParagraphEdit(self._check_editable(path), "Edit" if len(edits) == 1 else "MultiEdit")
+        replacements, plain = edit_paragraph_text(edit.document.element, edits, edit.targets)
         result: dict[str, object] = {"replacements": replacements}
         if plain:
             result["note"] = "old_text matched once Read's markdown marks were left out."
-        result.update(self._save_tracked_edit(file_path, document))
+        result.update(self._save_text(edit))
         return result
 
     @locked_by_path
