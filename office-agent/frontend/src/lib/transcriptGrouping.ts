@@ -3,7 +3,7 @@ import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
 import { runsInBackground, taskCardPlaces, type TaskCardEntry } from "./taskCard";
 import { originalToolId } from "./toolLabels";
-import { baseForm, presentTense } from "./toolVerbs";
+import { baseForm, presentTense, unsuccessfulWrite } from "./toolVerbs";
 
 type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
 type UserItem = Extract<LogItem, { kind: "user" }>;
@@ -568,16 +568,12 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
     : summarized;
   let parts: SummaryParts =
     item.kind === "approval" && item.status === "pending" ? { ...base, verb: baseForm(base.verb) } : base;
-  if (isFailure(item)) {
-    // "Failed to run" specifically for the command tools, matching the
-    // reference UI's own wording exactly -- every other tool keeps its
-    // normal verb ("Wrote ROADMAP.md", "Read a file", ...), just rendered
-    // in red (`failed: true` below) rather than rewritten per tool, since
-    // a bespoke failure verb for all ~35+ built-ins isn't worth it for a
-    // case the reference doesn't actually show.
+  if (item.kind === "approval" && item.status === "denied") {
+    parts = { ...parts, verb: unsuccessfulWrite(parts.verb, "denied") };
+  } else if (isFailure(item)) {
     parts = {
       ...parts,
-      verb: COMMAND_TOOL_NAMES.has(item.toolName) ? "Failed to run" : parts.verb,
+      verb: COMMAND_TOOL_NAMES.has(item.toolName) ? "Failed to run" : unsuccessfulWrite(parts.verb, "failed"),
       failed: true,
     };
   }
@@ -710,7 +706,11 @@ function categoryClause(category: Exclude<Category, "other">, items: ToolOrAppro
     const withPaths = [...paths].filter((key) => !key.startsWith("#"));
     if (category === "view" && !onlyFile && withPaths.length > 0) named = viewedNames(withPaths);
   }
-  const verb = running ? present : past;
+  // The count includes every attempted path, even a denied one that never ran.
+  const incompleteWrite = category === "write" && (
+    failedCount > 0 || items.some((item) => item.kind === "approval" && item.status === "denied")
+  );
+  const verb = running ? present : incompleteWrite ? "Tried to write" : past;
   const counted = `${verb} ${count} ${count === 1 ? noun : `${noun}s`}`;
   return {
     verb: onlyFile ? verb : counted,
