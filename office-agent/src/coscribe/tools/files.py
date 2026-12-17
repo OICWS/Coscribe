@@ -28,7 +28,7 @@ from ._read_every_format import fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
-from .document_files import OnMove, move_document, publish_text
+from .document_files import OnMove, interrupted_doc_moves, move_document, publish_text
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
 
@@ -244,8 +244,10 @@ class FileToolkit:
         matches = _glob_regex(f"**/{pattern}" if recursive else pattern).fullmatch
         depth = None if recursive or "**" in pattern else pattern.count("/") + 1
         found: list[tuple[float, str]] = []
+        warnings = []
         for folder, dirs, names in os.walk(base):
             here = Path(folder)
+            warnings.extend(interrupted_doc_moves(self._scope, here, dirs, names))
             level = len(here.relative_to(base).parts) + 1
             keep = depth is None or level < depth
             dirs[:] = sorted(d for d in dirs if d not in DEFAULT_IGNORES)
@@ -269,6 +271,7 @@ class FileToolkit:
             "files": results[:200],
             "truncated": len(results) > 200,
             "total_count": len(results),
+            **({"warnings": warnings} if warnings else {}),
         }
 
     def read_file(

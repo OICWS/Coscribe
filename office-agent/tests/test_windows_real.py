@@ -896,29 +896,6 @@ def test_locked_overwrite_preserves_both_docs_across_volumes(tmp_path: Path) -> 
         assert _snapshot(folder) == before
 
 
-# A child process that moves a Doc and ends without any cleanup at the moment the move would
-# start retiring the source, after every member was published at the destination.
-_STOP_BEFORE_RETIRE = """
-import os, sys
-from pathlib import Path
-from coscribe.tools import document_files
-from coscribe.tools.files import FileToolkit
-
-root, folder = Path(sys.argv[1]), Path(sys.argv[2])
-source = root / "report.md"
-retire = document_files._retire
-
-def stop(path, *args, **kwargs):
-    if path.name == source.name and os.path.samefile(path.parent, root):
-        os._exit(17)
-    return retire(path, *args, **kwargs)
-
-document_files._retire = stop
-FileToolkit(root, extra_writable=[folder]).move_file(source.name, str(folder / source.name))
-os._exit(0)
-"""
-
-
 def _other_volume(tmp_path: Path) -> Path:
     # The hosted runner keeps the checkout and the user profile on different volumes.
     candidates = [Path.cwd(), Path.home(), Path(os.environ["LOCALAPPDATA"])]
@@ -929,36 +906,15 @@ def _other_volume(tmp_path: Path) -> Path:
 
 @real
 def test_a_cross_volume_move_stopped_after_publication_keeps_both_docs(tmp_path: Path) -> None:
-    """The process ends between publishing the target and retiring the source: on reopen both
-    Docs are whole, and moving again reports the copy already at the destination."""
     from tempfile import TemporaryDirectory
 
-    from coscribe.tools.files import FileToolkit
-
-    from .test_file_move import _doc, _snapshot
+    from .test_file_move import _check_stopped_move
 
     with TemporaryDirectory(dir=_other_volume(tmp_path)) as destination:
         folder = Path(destination).resolve()
-        source = tmp_path / "report.md"
-        _doc(source, "report")
-        before = _snapshot(tmp_path)
-        assert source.stat().st_dev != folder.stat().st_dev
-        stopped = subprocess.run(
-            [sys.executable, "-c", _STOP_BEFORE_RETIRE, str(tmp_path), str(folder)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert stopped.returncode == 17, stopped.stderr
-
-        # Reopen: a new toolkit in this process, nothing carried over from the stopped one.
-        assert _snapshot(tmp_path) == before
-        assert _snapshot(folder) == before
-        files = FileToolkit(tmp_path, extra_writable=[folder])
-        with pytest.raises(FileExistsError, match="already exists"):
-            files.move_file(source.name, str(folder / source.name))
-        assert _snapshot(tmp_path) == before
-        assert _snapshot(folder) == before
+        assert tmp_path.stat().st_dev != folder.stat().st_dev
+        _check_stopped_move(tmp_path, folder)
+        assert not list(folder.glob(".coscribe-move-*"))
 
 
 def _short_name(path: Path) -> Path:
