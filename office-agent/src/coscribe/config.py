@@ -238,7 +238,7 @@ class Settings(BaseSettings):
     work running, is left alone."""
 
     workflow_agent_executor: Literal["langgraph", "python"] = "langgraph"
-    """Executor preference for new bounded, typed, scheduled read steps only."""
+    """Executor preference for new bounded scheduled read steps with a summary or typed fields."""
 
     defer_tools: bool = True
     """When True, only `coordinator.CORE_TOOL_NAMES` stay bound to the

@@ -76,7 +76,6 @@ async def python_runner(
         available = {name: t for name, t in available.items() if name in host.core_tool_names}
     eligible = (
         plan.tools
-        and plan.fields
         and not plan.sub_agents
         and plan.review_as is None
         and set(plan.tools) <= available.keys()

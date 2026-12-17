@@ -237,7 +237,7 @@ a workflow hardens as it runs. The code module never runs inside a workflow
 runner `conversation` injects. Every call goes through the approval layer.
 LangGraph remains the default. With `COSCRIBE_WORKFLOW_AGENT_EXECUTOR=python`,
 [new scheduled L2 read steps](docs/office-runtime.md#scheduled-read-steps)
-with typed output can use the Python loop. The enclosing workflow keeps its graph. A bounded step waits for calls beyond its declared tools,
+with a summary or typed output can use the Python loop. The enclosing workflow keeps its graph. A bounded step waits for calls beyond its declared tools,
 folders and sites. One exception is an exact workspace text report explicitly
 allowed in the saved task's settings (#1106). The runner rechecks that grant on
 each write. A high or full step runs under the task's approval mode. The step editor edits workflows; a read-only canvas

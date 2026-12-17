@@ -233,6 +233,44 @@ def test_a_column_of_formulas_is_sized_from_the_computed_values(tmp_path: Path) 
     assert float(sized["width"]) >= len("17636684145")
 
 
+def test_format_preserves_widths_then_only_written_column_widens(tmp_path: Path) -> None:
+    book = Workbook()
+    orders = book.active
+    assert orders is not None
+    orders.title = "Orders"
+    orders.append(["Budget", "Order", "Region", "Actual"])
+    for i, (budget, actual) in enumerate([(100, 130), (100, 80), (100, 100), (55, 56), (90, 88)]):
+        orders.append([budget, i, "West", actual])
+    orders.column_dimensions["B"].width = 22
+    # An outline without a custom width. openpyxl omits a falsy width on save.
+    orders.column_dimensions["C"].outlineLevel = 1
+    orders.column_dimensions["C"].width = 0
+    orders.column_dimensions["E"].width = 13  # Same value as the reader fallback, but explicit.
+    orders.freeze_panes = "B2"
+    orders.auto_filter.ref = "A1:D6"
+    checks = book.create_sheet("Checks")
+    checks["B1"] = "=SUM(Orders!D2:D6)"
+    checks.merge_cells("A3:B3")
+    book.save(tmp_path / FILE)
+    before = _cols(tmp_path)
+
+    op = {
+        "op": "conditional",
+        "sheet": "Orders",
+        "range": "A2:D6",
+        "rule": "formula",
+        "formula": "$D2>$A2",
+        "fill": "FFEE00",
+    }
+    _tools(tmp_path)["EditSpreadsheet"](path=FILE, ops=[op])
+    assert load_workbook(tmp_path / FILE)["Orders"].conditional_formatting
+    assert _cols(tmp_path) == before
+
+    _edit(tmp_path, path=FILE, sheet_name="Orders", start_cell="D2", content="123456789012")
+    assert [c for c in _cols(tmp_path) if c["min"] != "4"] == before
+    assert _width(tmp_path, "D") >= 12
+
+
 def test_writing_cells_widens_the_columns_it_wrote(tmp_path: Path) -> None:
     _book_with_cols(
         tmp_path,

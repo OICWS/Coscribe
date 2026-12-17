@@ -576,6 +576,8 @@ class _TitlingModel(FakeToolCallingChatModel):
     scripted reply nor depends on whether it comes before or after the
     turn's own call."""
 
+    title_reply: str = '"Q3 销售汇总"'
+
     def _generate(
         self,
         messages: list[BaseMessage],
@@ -586,7 +588,7 @@ class _TitlingModel(FakeToolCallingChatModel):
         if "Name this conversation" in str(messages[0].content):
             self.received.append(list(messages))
             return ChatResult(
-                generations=[ChatGeneration(message=AIMessage(content='"Q3 销售汇总"'))]
+                generations=[ChatGeneration(message=AIMessage(content=self.title_reply))]
             )
         return super()._generate(messages, stop, run_manager, **kwargs)
 
@@ -612,6 +614,31 @@ def test_a_conversation_is_named_from_its_first_message_lg(
     ]
     # Asked for before there is a reply, so a long first turn is not unnamed.
     assert title_request == "User: 帮我汇总一下第三季度的销售数据"
+
+
+@pytest.mark.parametrize(
+    ("goal", "narration"),
+    [
+        ("Prepare the monthly report", "I’ll list the working directory …"),
+        ("Answer questions about the PDF", "I can’t determine those answers because…"),
+    ],
+)
+def test_a_narrated_title_falls_back_to_the_users_goal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, goal: str, narration: str
+) -> None:
+    model = _TitlingModel(responses=[AIMessage(content="Done.")], title_reply=narration)
+    with _client_lg(tmp_path, monkeypatch, model, auto_title_threads=True) as client:
+        with client.websocket_connect("/ws/t_goal") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "user_message", "text": goal})
+            titled = _receive_until(ws, "thread_titled")[-1]
+            _receive_until(ws, "tasks_changed")
+        threads = client.get("/api/threads").json()
+
+    assert titled["title"] == goal
+    [thread] = [t for t in threads if t["thread_id"] == "t_goal"]
+    assert thread["preview"] == goal
 
 
 def test_deleting_a_conversation_lets_go_of_its_environment_lg(
