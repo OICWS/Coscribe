@@ -68,4 +68,7 @@ def read_doc_asset(path: Path, src: str) -> tuple[bytes, str] | None:
     file = folder / "assets" / name
     if media is None or not file.is_file():
         return None
+    # A link in the side folder must not turn a Doc export into an external file read.
+    if file.resolve() != path.parent.resolve() / folder.name / "assets" / name:
+        return None
     return file.read_bytes(), media

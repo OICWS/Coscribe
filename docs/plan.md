@@ -194,8 +194,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
-- **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
-  a picture as a one-line note and drops HTML and link definitions (blocks of kind `other`).
+- **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown`
+  drops HTML and link definitions (blocks of kind `other`).
   CheckDocument withholds the page count when the export loses that content.
 - **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
   two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).

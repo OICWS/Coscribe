@@ -215,3 +215,45 @@ def apply_markers(document: Any) -> None:
             and text.startswith(_BOXES)
         ):
             _boxed(paragraph)
+
+
+def _place_picture(run: Any, data: bytes, alt: str, available: int) -> None:
+    import io
+
+    from docx.image.exceptions import UnrecognizedImageError
+    from docx.shared import Inches
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+            if image.format == "WEBP":
+                png = io.BytesIO()
+                image.save(png, "PNG")
+                data = png.getvalue()
+        # The editor uses CSS pixels, independent of the image's print resolution.
+        cx = min(available, Inches(width / 96))
+        shape = run.add_picture(io.BytesIO(data), width=cx, height=round(cx * height / width))
+        shape._inline.docPr.set("descr", alt)
+    except (OSError, Image.DecompressionBombError, UnrecognizedImageError):
+        run.add_text(f"[Picture: {alt}]" if alt else "[Picture]")
+
+
+def apply_pictures(document: Any, pictures: dict[str, tuple[bytes, str]]) -> None:
+    """Only tokens issued for this export can insert bytes. No paths reach the writer."""
+    from docx.text.run import Run
+
+    section = document.sections[0]
+    available = section.page_width - section.left_margin - section.right_margin
+    for element in document.element.body.xpath(".//w:r[w:t[contains(., '§picture:')]]"):
+        run = Run(element, document)
+        pieces = re.split(r"(§picture:[a-f0-9]{32}§)", run.text)
+        if not any(piece in pictures for piece in pieces[1::2]):
+            continue
+        run.text = pieces[0]
+        for piece in pieces[1:]:
+            if piece in pictures:
+                data, alt = pictures[piece]
+                _place_picture(run, data, alt, available)
+            else:
+                run.add_text(piece)
