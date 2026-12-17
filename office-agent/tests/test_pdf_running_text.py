@@ -585,3 +585,45 @@ def test_a_label_placed_by_a_next_line_move_stays_centred(tmp_path: Path):
     [(text, x, y)] = pages[0]
     assert text == "Page 10" and y == 30
     assert abs((100 - x) - 0.556 * 9 / 2) < 0.05
+
+
+def test_copy_header_uses_original_pages_and_skips_the_cover(tmp_path: Path):
+    _book(tmp_path / "book.pdf", 3)
+    _cover(tmp_path / "cover.pdf", "Cover")
+    _tools(tmp_path)["EditPdf"](
+        path="book.pdf", ops=[{"op": "insert", "from": "cover.pdf", "at": 1, "renumber": False}]
+    )
+    _cover(tmp_path / "insert.pdf", "Contents")
+    report = _tools(tmp_path)["EditPdf"](
+        path="book.pdf",
+        ops=[
+            {"op": "insert", "from": "insert.pdf", "at": 2},
+            {"op": "insert", "from": "insert.pdf", "at": 4},
+            {"op": "copy_header"},
+        ],
+    )
+
+    pages = _lines(tmp_path / "book.pdf")
+    headers = [[line for line in page if line[2] > 800] for page in pages]
+    assert headers[0] == []
+    assert [word for word, _, _ in headers[2]] == ["Field Guide"]
+    assert headers[1] == headers[3] == headers[2]
+    assert report["running_text"][-1]["copied_to"] == [2, 4]
+    for i in (1, 3):
+        assert [word for word, _, y in pages[i] if 100 < y < 800] == ["Contents"]
+
+
+def test_copy_header_without_a_header_leaves_the_insert_alone(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "book.pdf"), pagesize=(595, 842))
+    for chapter in ("A", "B", "C"):
+        sheet.drawString(60, 806, chapter)
+        sheet.drawString(60, 500, "Shared body")
+        sheet.drawString(60, 30, "Shared footer")
+        sheet.showPage()
+    sheet.save()
+    _cover(tmp_path / "insert.pdf", "Contents")
+    edit = _tools(tmp_path)["EditPdf"]
+    insert = {"op": "insert", "from": "insert.pdf", "at": 2}
+    edit(path="book.pdf", ops=[insert], save_as="plain.pdf")
+    edit(path="book.pdf", ops=[insert, {"op": "copy_header"}], save_as="checked.pdf")
+    assert _lines(tmp_path / "checked.pdf") == _lines(tmp_path / "plain.pdf")

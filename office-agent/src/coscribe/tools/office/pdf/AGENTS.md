@@ -8,7 +8,7 @@ fonts used when
 writing (`fonts.py`) and `WritePdf`, which renders the shared markdown subset with
 `reportlab`, and `EditPdf` (`edit.py`), which puts pages in, takes them out or moves them with
 `pypdf`, keeps the file's properties and repairs ToUnicode maps that send CJK text to radicals,
-and its `running_text` op (`running_text.py`), which finds a header or page-number label in each
+and its `running_text` and `copy_header` ops (`running_text.py`), which finds a header or page-number label in each
 page's content stream, rewrites its number in the page's own font codes and copies it onto a page
 that lacks it, reading the page's fonts through `running_fonts.py`. Does not own the page-image conversion (`tools/pdf_pages.py`), Word, Excel or
 PowerPoint.
@@ -32,6 +32,8 @@ reaches them through `coscribe.tools.office.document_tools`.
   a position, compare the reader's observed revision under the source lock before editing.
 - For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
   checks the page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
+- `copy_header` looks for a repeated top line on original pages and copies it only to
+  pages inserted by this call. It uses the same content and resource copier as `running_text`.
 - `running_text` changes only the label's own text-showing ops and the line starts that place
   them, and moves the line start back before text placed after it in the same text object; a digit a font subset lacks comes from another subset of the same font, never from a
   different font, and a page it cannot change is named in the report, not drawn over.
