@@ -255,6 +255,9 @@ def apply_pictures(document: Any, pictures: dict[str, tuple[bytes, str]]) -> Non
         if cells := element.xpath("ancestor::w:tc[1]"):
             if cells[0].width:
                 width = max(1, min(width, cells[0].width - Twips(2 * CELL_MARGIN_TWIPS)))
+        paragraph = _paragraph(element.xpath("ancestor::w:p[1]")[0], document)
+        layout = paragraph.paragraph_format
+        width = max(1, width - (layout.left_indent or 0) - (layout.right_indent or 0))
         run.text = pieces[0]
         for piece in pieces[1:]:
             if piece in pictures:
