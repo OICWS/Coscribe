@@ -180,6 +180,13 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **A code PR's CI takes about 30 minutes** (`docs/log/2026-12-17-no-ci-wait.md`). The Windows
+  `pytest` job runs all ~5,850 tests in ~27 minutes whenever `scripts/ci_scope.py` falls back to
+  `full`, and it does for every change under `office-agent/packages/` (the plugin engines), which
+  the import graph does not place. Two Codex tasks follow: place the packages in the graph, and
+  split the Windows full run into parallel shards. Then `PR text / independent-review` requires
+  Codex's clean review on every code PR, so the merger can turn on GitHub auto-merge after
+  reading the diff (Collins chose all four, 2026-12-17).
 - **The conversation list waits on a conversation being built** (#1451, part B; `docs/log/2026-12-15-thread-list-retry.md`). `_get_session` in `web/app.py` builds `ChatSessionLG`
   on the event loop, so `GET /api/threads` sent at page load waits for it and can pass the 5 s
   timeout on Windows. The frontend now retries (part A); the server side is still open.

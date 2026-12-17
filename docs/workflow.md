@@ -124,6 +124,11 @@ problems is welcome; fixing all of them inside one task is not.
    the next independent item, and come back to it once the dependency is on `main`. Do not build
    on another unmerged branch: a review change there means redoing the work. Stop only when every
    item left depends on something unmerged; then say so in one `[Codex]` comment on #1341.
+9. **Do not wait for CI.** Once the PR is pushed and `@codex review` is commented, take the next
+   independent item; CI on a code PR takes about half an hour. Before starting each new item,
+   look at your open PRs: a red required check or a review finding on one is fixed first, as a new
+   commit on it. Locally run `bash scripts/check.sh --fast` and the tests for what you touched,
+   not the full suite: CI runs that.
 
 | Tier | When | What verification is enough |
 |---|---|---|
@@ -301,7 +306,9 @@ session must act on also changes a field they will see: a status, a label, a blo
    5. *Scope.* The diff stays inside the issue's done-when and the PR text checks pass. Read the
       diff: this is the other model family's review of Codex's code (rule 3).
    6. *Together.* When several PRs are ready at once, run the merge candidate for them in #1341
-      queue order (rule 4), or merge them locally on `main` and run the tests they touch.
+      queue order (rule 4), or merge them locally on `main` and run the tests they touch. A
+      single PR needs neither: its green CI on the head is the evidence, so do not run the suite
+      again locally.
    7. *Merge.* Squash only: `gh api -X PUT repos/OICWS/Coscribe/pulls/N/merge -f
       merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"`. A 409 means a new push:
       start again at item 2. Then watch `main`'s next run; if it is red, rule "main is red" in
