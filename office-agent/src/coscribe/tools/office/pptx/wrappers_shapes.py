@@ -109,8 +109,8 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
 def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     def edit_pptx_shape(
         path: str,
-        slide: int,
-        shape_index: str,
+        slide: int | None = None,
+        shape_index: str | None = None,
         left_in: Optional[float] = None,  # noqa: UP045
         top_in: Optional[float] = None,  # noqa: UP045
         width_in: Optional[float] = None,  # noqa: UP045
@@ -120,22 +120,19 @@ def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         fill_color_2: str = "",
         gradient_angle: Optional[float] = None,  # noqa: UP045
         text_color: str = "",
+        edits: str = "",
     ) -> dict[str, object]:
-        """Move, resize, rotate, and/or recolor an existing shape (its
-        fill and/or its text color) on an existing PowerPoint (.pptx)
-        file's slide, without touching its text *content* or any other
-        shape -- the tool for adjusting one element of an already-
-        designed deck (a real uploaded template, or one coscribe already
-        generated) rather than rebuilding the slide. A title/body
-        placeholder is a shape like any other here -- find it via
-        ListShapes and use text_color to recolor it.
-
-        Call ListShapes(path, slide) first to find the right
-        shape_index and confirm its current position/size/fill before
-        changing it.
+        """Move, resize, rotate or recolor shapes in an existing PowerPoint deck.
+        Use text_color for a title or body placeholder. Text content is preserved.
+        Call ListShapes(path, slide) first to confirm shape_index and geometry.
+        Use edits for several targets in one save.
 
         Args:
             path: path to an existing .pptx already in the workspace
+            edits: JSON array string for several targets in one save. Each entry
+                gives slide and the same edit fields as a single call. Pass only path
+                and edits. Any invalid entry cancels the batch. Example:
+                [{"slide":1,"shape_index":"0","rotation":45}]
             slide: 1-based slide index the shape is on
             shape_index: ListShapes's index, a member's path, or a name
             left_in: new horizontal position in inches from the slide's
@@ -180,6 +177,7 @@ def _shapes_tools_2(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
             fill_color_2=fill_color_2,
             gradient_angle=gradient_angle,
             text_color=text_color,
+            edits=edits,
         )
 
     def list_slide_options(

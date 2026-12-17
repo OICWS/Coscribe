@@ -22,6 +22,13 @@ speaker notes are not carried over to the copy), and MoveSlide(path, slide, new_
 
 ## Shapes: move, resize, recolor, delete; SmartArt
 
+For several text or shape changes in one deck, call EditSlideText or EditShape once per
+tool with just `path` and `edits`. Encode the list as a JSON string, with the usual single
+edit fields and a slide number in each entry. For example, EditSlideText accepts
+`[{"slide":1,"title":"Sales"},{"slide":2,"find":"May","replace":"June"}]`.
+Use the shape indices from ListShapes for EditShape. Entries run in order. A bad target
+cancels the batch. Check the returned entries for what was written.
+
 To move, resize, rotate, or recolor one existing shape on an existing .pptx (a real uploaded
 template, or a deck you already generated) without rebuilding the slide, call ListShapes(path,
 slide) first -- it lists every shape's index, type, position/size, rotation, a text preview, and
