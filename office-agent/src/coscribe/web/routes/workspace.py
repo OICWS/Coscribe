@@ -96,22 +96,22 @@ def _inside(root: Path, path: str) -> Path | None:
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
 
-    def folders(thread_id: str) -> list[Path]:
-        session = state.get_session(thread_id)
+    async def folders(thread_id: str) -> list[Path]:
+        session = await state.get_session(thread_id)
         return [
             Path(session.workspace_root).resolve(),
             *(Path(folder).resolve() for folder in session.extra_folders),
         ]
 
-    def root_of(thread_id: str, root: int) -> Path | None:
-        roots = folders(thread_id)
+    async def root_of(thread_id: str, root: int) -> Path | None:
+        roots = await folders(thread_id)
         if not 0 <= root < len(roots):
             return None
         allowed = state.thread_files.run_review_folders(thread_id, roots[0], roots[1:])
         return roots[root] if roots[root] in allowed else None
 
     async def get_roots(thread_id: str) -> dict[str, Any]:
-        roots = folders(thread_id)
+        roots = await folders(thread_id)
         allowed = state.thread_files.run_review_folders(thread_id, roots[0], roots[1:])
         # An open tab keeps its original index even when access to an earlier folder is revoked.
         return {"roots": [
@@ -121,7 +121,7 @@ def router(state: AppState) -> APIRouter:
         ]}
 
     async def get_listing(thread_id: str, root: int, path: str = "") -> Response | dict[str, Any]:
-        base = root_of(thread_id, root)
+        base = await root_of(thread_id, root)
         folder = _inside(base, path) if base else None
         if folder is None or not folder.is_dir():
             return JSONResponse({"error": f"No folder {path!r}"}, status_code=404)
@@ -131,13 +131,13 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse({"error": f"Couldn't read it: {exc.strerror}"}, status_code=403)
 
     async def get_search(thread_id: str, root: int, q: str) -> Response | dict[str, Any]:
-        base = root_of(thread_id, root)
+        base = await root_of(thread_id, root)
         if base is None:
             return JSONResponse({"error": "No such folder"}, status_code=404)
         return find_files(base, q) if q.strip() else {"entries": [], "truncated": False}
 
     async def get_raw(thread_id: str, root: int, path: str) -> Response:
-        base = root_of(thread_id, root)
+        base = await root_of(thread_id, root)
         file = _inside(base, path) if base else None
         if file is None or not file.is_file():
             return JSONResponse({"error": f"No file {path!r}"}, status_code=404)

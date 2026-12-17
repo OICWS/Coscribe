@@ -534,9 +534,12 @@ def test_word_version_subscription_sees_atomic_saves_without_converting(tmp_path
     source = tmp_path / "review.docx"
     source.write_bytes(b"first")
 
+    async def current() -> Path:
+        return source
+
     async def observe() -> None:
         async with asyncio.timeout(8):
-            events = word_preview._word_versions(source, lambda: source)
+            events = word_preview._word_versions(source, current)
             try:
                 initial = await anext(events)
                 first_version = word_preview.word_preview_version(source)
