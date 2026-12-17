@@ -74,6 +74,18 @@ def test_a_cell_takes_the_block_column_row_and_own_styles_in_that_order() -> Non
     assert block.cells[0][0].style == {"size": 10, "num": "0%", "bold": True, "color": "FF0000"}
 
 
+def test_a_single_cell_style_on_its_block_is_applied_and_checked(tmp_path: Path) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    label = {"sheet": "Data", "at": "A5", "rows": [["Total"]], "s": "label"}
+    result = write_cells(path, [label], {"label": {"bold": True}})
+    assert load_workbook(path)["Data"]["A5"].font.bold
+    assert "A5 Total (bold)" in result["saved_layout"]["Data"]
+    with pytest.raises(ValueError, match="no style named"):
+        parse_blocks([label])
+    with pytest.raises(ValueError, match="style"):
+        parse_blocks([{**label, "rows": [["Total", 10]]}])
+
+
 def test_formulas_are_normalised_and_a_formula_object_gets_its_equals_sign() -> None:
     (block,) = parse_blocks([{"sheet": "S", "rows": [["=XLOOKUP(1,A:A,B:B)", {"f": "A1*2"}]]}])
 
@@ -108,6 +120,20 @@ def test_an_iso_date_becomes_a_real_date_and_other_text_stays_text() -> None:
 def test_a_bad_block_is_refused_before_anything_is_written(blocks: list, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         parse_blocks(blocks)
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [("row_styles", [[{"s": "head"}]]), ("col_styles", [{"0": {"like": "C2"}}])],
+)
+def test_a_nested_style_refusal_shows_a_working_replacement(field: str, bad: list) -> None:
+    block = {"sheet": "Data", "at": "D2", "rows": [[42]], field: bad}
+    with pytest.raises(ValueError) as refused:
+        parse_blocks([block])
+    assert f"blocks[0].{field}[0]" in str(refused.value)
+    assert f'"{field}": [{{"bold": true}}]' in str(refused.value)
+    (fixed,) = parse_blocks([{**block, field: [{"bold": True}]}])
+    assert fixed.cells[0][0].style == {"bold": True}
 
 
 @pytest.mark.parametrize(
@@ -188,6 +214,33 @@ def test_cells_that_hold_something_else_are_not_overwritten_unless_asked(tmp_pat
     write_cells(path, block, overwrite=True)
 
     assert load_workbook(path)["Data"]["B2"].value == 1600
+
+
+def test_like_fits_a_new_column_to_its_neighbour_without_resizing_existing_ones(
+    tmp_path: Path,
+) -> None:
+    path = _table(tmp_path / "t.xlsx")
+    book = load_workbook(path)
+    sheet = book["Data"]
+    sheet.column_dimensions["B"].width = 18
+    sheet.column_dimensions["D"].width = 14
+    sheet["E7"] = "existing"
+    book.save(path)
+    result = write_cells(
+        path,
+        [
+            {"sheet": "Data", "at": "C1", "rows": [["Net"]], "like": "B1"},
+            {"sheet": "Data", "at": "C2", "rows": [["=B2*2"]], "like": "B2", "fill_down_to": 4},
+            {"sheet": "Data", "at": "D1", "rows": [["Old"]], "like": "C1"},
+            {"sheet": "Data", "at": "E1", "rows": [["Note"]], "like": "D1"},
+        ],
+    )
+    saved = load_workbook(path)["Data"]
+    assert saved.column_dimensions["C"].width == 18
+    assert saved.column_dimensions["D"].width == 14
+    assert "E" not in saved.column_dimensions
+    assert "C=18" in result["saved_layout"]["Data"]
+    assert "C1 Net (bold)" in result["saved_layout"]["Data"]
 
 
 def test_fill_down_moves_each_formula_with_its_row_and_like_copies_a_cells_look(
@@ -300,10 +353,34 @@ def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> No
     assert any("Sparkline" in lost for lost in report["lost_if_saved_over_original"])
 
 
+def test_one_cell_write_keeps_the_sparkline_in_the_guarded_copy(tmp_path: Path) -> None:
+    from lxml import etree
+
+    from coscribe.tools.office.xlsx import SpreadsheetToolkit
+
+    path = _with_sparklines(_table(tmp_path / "t.xlsx"))
+    before = path.read_bytes()
+    overview = SpreadsheetToolkit(tmp_path).read_xlsx(path.name)
+    assert "Sparkline Group extension" in overview and "guarded copy" in overview
+    assert path.read_bytes() == before
+    result = write_cells(path, [{"sheet": "Data", "at": "D2", "rows": [["=B2*2"]]}])
+    assert path.read_bytes() == before
+    assert result["saved_as_copy"]
+    assert result["formula_results"]["Data!D2"] == 3000
+    assert "D2 =B2*2" in result["saved_layout"]["Data"]
+    with zipfile.ZipFile(result["path"]) as z:
+        sheet = etree.fromstring(z.read("xl/worksheets/sheet1.xml"))
+    (sparkline,) = sheet.findall("./{*}extLst/{*}ext/{*}sparklineGroups//{*}sparkline")
+    assert sparkline.findtext("{*}f") == "Data!B2:B4"
+    assert sparkline.findtext("{*}sqref") == "C2"
+    assert result["retained_in_copy"] == ["Sparkline Group extension"]
+    assert result["lost_in_copy"] == []
+
+
 def test_the_objects_land_where_the_operations_say(tmp_path: Path) -> None:
     path = _table(tmp_path / "t.xlsx")
 
-    modify_workbook(
+    result = modify_workbook(
         path,
         [
             {"op": "add_sheet", "name": "Lists", "tab_color": "00B050"},
@@ -330,6 +407,7 @@ def test_the_objects_land_where_the_operations_say(tmp_path: Path) -> None:
     assert book.sheetnames == ["Data", "Lists"]
     assert len(sheet._charts) == 1 and sheet.freeze_panes == "A2"
     assert sheet.conditional_formatting and sheet.data_validations.dataValidation
+    assert 'C2:C4 list "Yes,No"' in result["saved_layout"]["Data"]
     assert sheet.page_setup.orientation == "landscape" and "Total" in book.defined_names
     assert sheet.column_dimensions["A"].width == 20
 

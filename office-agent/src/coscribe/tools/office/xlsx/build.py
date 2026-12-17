@@ -11,14 +11,15 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from .blocks import parse_blocks, parse_ops
+from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
 from .column_layout import explicit_width_starts, widen_after_recalc, widen_for_values
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
 from .findings import Written, check
 from .form_controls import SheetControls, carry, plan, put
-from .guard import copy_path, inventory, load_watching, losses
+from .guard import SPARKLINES, carry_sparklines, copy_path, inventory, load_watching, losses
+from .overview import sheet_layout
 
 _RESULTS_LISTED = 40
 
@@ -62,21 +63,28 @@ def _controls(path: Path) -> tuple[dict[str, SheetControls], list[str]]:
         return carry({name: archive.read(name) for name in archive.namelist()})
 
 
-def _put_controls(temporary: Path, workbook: Any, controls: dict[str, SheetControls]) -> None:
-    """The checkboxes openpyxl did not write, put back into the saved file."""
+def _put_features(
+    temporary: Path,
+    workbook: Any,
+    controls: dict[str, SheetControls],
+    sparkline_source: Path | None,
+) -> bool:
+    """Put features openpyxl did not write back in one pass. Report retained sparklines."""
     kept = {name: c for name, c in controls.items() if name in workbook.sheetnames and c.boxes}
-    if not kept:
-        return
+    if not kept and sparkline_source is None:
+        return False
     with zipfile.ZipFile(temporary) as archive:
         infos = archive.infolist()
         entries = {info.filename: archive.read(info.filename) for info in infos}
     for name, sheet_controls in kept.items():
         put(entries, name, sheet_controls)
+    restored = sparkline_source is not None and carry_sparklines(sparkline_source, entries)
     with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
         for info in infos:
             archive.writestr(info, entries.pop(info.filename))
         for name, data in entries.items():
             archive.writestr(name, data)
+    return restored
 
 
 def _place(temporary: Path, path: Path, existed: bool, lost: list[str]) -> Path:
@@ -106,16 +114,28 @@ def _widen(target: Path, formulas: dict[str, list[str]]) -> None:
 
 
 def _results(workbook: Any, values: Any, written: Written) -> dict[str, Any]:
-    """The computed value of each formula written, so a wrong one shows in this call."""
+    """Show the saved layout of a small edit alongside the computed values."""
     listed: dict[str, Any] = {}
+    layouts: dict[str, str] = {}
     total = 0
     for name, cells in written.cells.items():
+        if name not in workbook.sheetnames:
+            continue
+        sheet = workbook[name]
+        # sheet_layout walks a rectangle, which can be huge even for a sparse sheet.
+        if len(layouts) < 3 and len(cells) <= _RESULTS_LISTED and hasattr(sheet, "iter_cols"):
+            if sheet.max_row * sheet.max_column <= 4096:
+                layouts[name] = sheet_layout(sheet, after_write=True)
         for coordinate, _ in cells:
-            if name in workbook.sheetnames and _is_formula(workbook[name][coordinate]):
+            if _is_formula(sheet[coordinate]):
                 total += 1
                 if len(listed) < _RESULTS_LISTED:
                     listed[f"{name}!{coordinate}"] = values[name][coordinate].value
-    return {"formula_results": listed, "formulas_not_listed": total - len(listed)}
+    return {
+        "formula_results": listed,
+        "formulas_not_listed": total - len(listed),
+        "saved_layout": layouts,
+    }
 
 
 def _finish(
@@ -126,6 +146,8 @@ def _finish(
     deleted: bool,
     removed: Counter[str] | None = None,
     controls: tuple[dict[str, SheetControls], list[str]] | None = None,
+    *,
+    cell_edit: bool = False,
 ) -> dict[str, Any]:
     from openpyxl import load_workbook
 
@@ -134,7 +156,9 @@ def _finish(
     temporary = _save(workbook, path)
     try:
         carried, refused = controls if controls is not None else _controls(path)
-        _put_controls(temporary, workbook, carried)
+        # The openpyxl warning still goes to the guard, so the original is never replaced.
+        source = path if cell_edit and dropped == [SPARKLINES] else None
+        restored = _put_features(temporary, workbook, carried, source)
         lost = (
             []
             if before is None
@@ -156,6 +180,14 @@ def _finish(
         "path": str(target),
         "saved_as_copy": target != path,
         "lost_if_saved_over_original": lost,
+        **(
+            {
+                "retained_in_copy": [SPARKLINES],
+                "lost_in_copy": [item for item in lost if not item.startswith(SPARKLINES)],
+            }
+            if restored
+            else {}
+        ),
         "recalc": recalc,
         **_results(saved, values, written),
         "findings": check(saved, values, target, written),
@@ -163,12 +195,32 @@ def _finish(
     return report
 
 
-def _fit(workbook: Any, path: Path, written: Written) -> None:
+def _new_columns_like_left(workbook: Any, blocks: list[Block]) -> dict[str, set[int]]:
+    """Find new, single columns styled after their neighbour before conflicts creates cells."""
+    candidates: dict[str, set[int]] = {}
+    for block in blocks:
+        if (
+            block.sheet in workbook.sheetnames
+            and block.like == (block.row, block.col - 1)
+            and all(len(row) == 1 for row in block.cells)
+        ):
+            candidates.setdefault(block.sheet, set()).add(block.col)
+    for name, columns in candidates.items():
+        # _open's first row scan can materialise empty cells in a gap.
+        columns.difference_update(
+            cell.column
+            for cell in workbook[name]._cells.values()
+            if cell.value is not None or cell.has_style or cell.comment or cell.hyperlink
+        )
+    return candidates
+
+
+def _fit(workbook: Any, path: Path, written: Written, like_left: dict[str, set[int]]) -> None:
     """Widen only the columns just written to, so a user's own layout stays as it was."""
     for name, cells in written.cells.items():
         sheet = workbook[name]
         starts = explicit_width_starts(path, name) if path.exists() else set()
-        widen_for_values(sheet, None, [sheet[c] for c, _ in cells], starts)
+        widen_for_values(sheet, None, [sheet[c] for c, _ in cells], starts, like_left.get(name))
 
 
 def write_cells(
@@ -177,6 +229,7 @@ def write_cells(
     """`WriteCells`: blocks of cells with their styles, then recalculated and checked."""
     parsed = parse_blocks(blocks, styles)
     workbook, dropped, written = _open(path)
+    like_left = _new_columns_like_left(workbook, parsed)
     clashing = [] if overwrite else conflicts(workbook, parsed)
     if clashing:
         raise ValueError(
@@ -186,8 +239,8 @@ def write_cells(
     for block in parsed:
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
-    _fit(workbook, path, written)
-    return _finish(path, workbook, dropped, written, deleted=False)
+    _fit(workbook, path, written, like_left)
+    return _finish(path, workbook, dropped, written, deleted=False, cell_edit=True)
 
 
 def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:

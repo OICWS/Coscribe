@@ -32,6 +32,45 @@ _PART_KINDS = {
     "xl/threadedComments/": "threaded comments",
 }
 _EXTENSION = re.compile(rb"<(?:\w+:)?ext\s[^>]*uri=")
+SPARKLINES = "Sparkline Group extension"
+
+
+def carry_sparklines(source: Path, entries: dict[str, bytes]) -> bool:
+    """Keep standalone sparkline groups in the cell writer's copy, with no row or sheet moves.
+
+    Only carry complete, self-contained extension lists. A relationship would refer to the
+    original package. Leave mixed or unsupported lists to the existing loss report.
+    """
+    from lxml import etree
+
+    from .calc import sheet_parts
+
+    main = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    group = "{http://schemas.microsoft.com/office/spreadsheetml/2009/9/main}sparklineGroups"
+    rel = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    targets = sheet_parts(entries)
+    changed = {}
+    with zipfile.ZipFile(source) as archive:
+        index = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
+        for name, part in sheet_parts({key: archive.read(key) for key in index}).items():
+            if name not in targets:
+                continue
+            extensions = etree.fromstring(archive.read(part)).find(main + "extLst")
+            if extensions is None or not len(extensions):
+                continue
+            if any(
+                ext.tag != main + "ext" or len(ext) != 1 or ext[0].tag != group
+                for ext in extensions
+            ) or any(key.startswith(rel) for node in extensions.iter() for key in node.attrib):
+                return False
+            target = targets[name]
+            sheet = etree.fromstring(entries[target])
+            if sheet.find(main + "extLst") is not None:
+                return False
+            sheet.append(extensions)
+            changed[target] = etree.tostring(sheet, encoding="UTF-8")
+    entries.update(changed)
+    return bool(changed)
 
 
 def inventory(path: Path) -> Counter[str]:

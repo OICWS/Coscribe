@@ -174,6 +174,8 @@ def test_load_builtin_skills_bodies_reference_the_real_tool_names() -> None:
     assert "FillTemplate" in by_name["PPTX Slides"].body
     assert "WriteCells" in by_name["Excel Spreadsheets"].body
     assert "EditSpreadsheet" in by_name["Excel Spreadsheets"].body
+    _, read_file = build_skill_tools([by_name["Excel Spreadsheets"]])
+    assert "pie of pie" in read_file("Excel Spreadsheets", "authoring.md")
     assert "[TOC]" in by_name["Word Documents"].body
 
 

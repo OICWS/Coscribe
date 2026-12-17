@@ -204,7 +204,11 @@ def _cell_needed(sheet: Worksheet, spans: list[Span], cell: Any, value: Any) -> 
 
 
 def widen_for_values(
-    sheet: Worksheet, values: Any, cells: list[Any], width_starts: set[int]
+    sheet: Worksheet,
+    values: Any,
+    cells: list[Any],
+    width_starts: set[int],
+    like_left: set[int] | None = None,
 ) -> None:
     """Widen the columns of `cells` to show each value under the cell's number format. `values`
     is the same sheet loaded with the computed values, for formula cells; without it a formula
@@ -212,6 +216,11 @@ def widen_for_values(
     needed: dict[int, float] = {}
     merged = [tuple(merged.bounds) for merged in sheet.merged_cells.ranges]
     spans = sheet_spans(sheet, width_starts)
+    # Use the neighbour's width as a minimum only for a new column with no own layout.
+    for column in like_left or ():
+        left = _span_at(spans, column - 1)
+        if left and left.width and not left.look.get("hidden") and not _span_at(spans, column):
+            needed[column] = left.width
     for cell in cells:
         if cell.data_type == "f" and values is None:
             continue

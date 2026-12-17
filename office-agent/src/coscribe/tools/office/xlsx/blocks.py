@@ -148,7 +148,14 @@ def _per_index(raw: Any, size: int, named: dict[str, Any], where: str) -> list[d
     styles: list[dict[str, Any]] = [{} for _ in range(size)]
     for index, style in items:
         if 0 <= index < size:
-            styles[index] = _resolve(style, named, f"{where}[{index}]")
+            try:
+                styles[index] = _resolve(style, named, f"{where}[{index}]")
+            except ValueError as exc:
+                field = where.rsplit(".", 1)[-1]
+                raise ValueError(
+                    f'{exc}. Use one style per position, e.g. "{field}": [{{"bold": true}}]. '
+                    'Put "like" on the block and "s" on an individual cell.'
+                ) from None
     return styles
 
 
@@ -161,7 +168,11 @@ def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block
     row, col = split_cell(str(raw.get("at", "A1")))
     rows = [r if isinstance(r, list) else [r] for r in raw["rows"]]
     width = max((len(r) for r in rows), default=0)
-    base = _resolve(raw.get("style"), named, f"{where}.style")
+    # A cell's "s" is sometimes put one level up. Never silently discard it or
+    # spread a single cell's formatting across an entire table.
+    if "s" in raw and (len(rows) != 1 or width != 1 or "style" in raw):
+        raise ValueError(f'{where}: use "style" for a block and "s" on individual cells')
+    base = _resolve(raw.get("style", raw.get("s")), named, f"{where}.style")
     by_row = _per_index(raw.get("row_styles"), len(rows), named, f"{where}.row_styles")
     by_col = _per_index(raw.get("col_styles"), width, named, f"{where}.col_styles")
     cells = [

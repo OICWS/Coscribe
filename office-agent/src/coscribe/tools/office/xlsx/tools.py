@@ -36,7 +36,31 @@ _ROWS_NOTE = (
     "own sheet or below the data."
 )
 
-_NOTES = _CHART_NOTE + _ROWS_NOTE
+_EDIT_NOTE = (
+    "\n\nFor a small change to this workbook, use the table and Layout above. "
+    "If the Excel Spreadsheets skill is available and not yet loaded, call it now "
+    '(when deferred, UseTool(name="Skill", arguments={"name":"Excel Spreadsheets"})). '
+    "The skill gives the call signatures. Use one WriteCells call for all blocks. "
+    "It fits new columns, recalculates and checks the saved file. Use its saved layout "
+    "and feature report instead of inspecting the XML or running scripts."
+)
+
+_NOTES = _CHART_NOTE + _ROWS_NOTE + _EDIT_NOTE
+
+
+def _after_edit(report: dict[str, Any]) -> dict[str, Any]:
+    """Point to the final check while the agent has the actual output path and results."""
+    note = ""
+    if report.get("saved_as_copy"):
+        note = "Deliver this copy. Never replace the original or delete the copy. "
+        if report.get("retained_in_copy"):
+            note += "Features in retained_in_copy are preserved and need no repair. "
+    report["next_step"] = note + (
+        "Review the saved results above. If complete with no errors, call CheckDocument "
+        "directly on the returned path, then SendUserFile. Skip extra reads, scripts "
+        "and cosmetic rewrites."
+    )
+    return report
 
 
 def _excel(
@@ -191,8 +215,8 @@ def build_spreadsheet_tools(
             styles: named styles the blocks refer to
             overwrite: write over cells that hold something else
         """
-        return toolkit.write_xlsx_cells(
-            path=path, blocks=blocks, styles=styles, overwrite=overwrite
+        return _after_edit(
+            toolkit.write_xlsx_cells(path=path, blocks=blocks, styles=styles, overwrite=overwrite)
         )
 
     def modify_xlsx(path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
@@ -233,7 +257,7 @@ def build_spreadsheet_tools(
             path: the .xlsx file, relative to the workspace root
             ops: the operations, as described above
         """
-        return toolkit.modify_xlsx(path=path, ops=ops)
+        return _after_edit(toolkit.modify_xlsx(path=path, ops=ops))
 
     registered = _spreadsheet_read_tools(toolkit) + [
         _excel(recalc_xlsx, "RecalculateSpreadsheet", "WRITE_LOCAL"),
