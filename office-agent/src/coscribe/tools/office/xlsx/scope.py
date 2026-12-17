@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,7 +25,13 @@ class Scope:
         from datetime import date
 
         from openpyxl.utils import get_column_letter
+        from openpyxl.worksheet.cell_range import CellRange
 
+        anchors = {
+            (sheet, ref.partition(":")[0]): ref
+            for sheet, kind, ref in self.before
+            if kind == "merge"
+        }
         for block in blocks:
             name = block.sheet
             if (name, "sheet", "") not in self.before:
@@ -37,8 +44,12 @@ class Scope:
                     for r in range(i, (end or i) + 1):
                         address = f"{col}{r}"
                         self.requested.add((name, "cell", address))
-                        if cell.style or block.like or block.like_row or r != i:
+                        copied = block.like is not None or block.like_row is not None or r != i
+                        if cell.style or copied:
                             self.requested.add((name, "style", address))
+                            if ref := anchors.get((name, address)):
+                                sides = None if copied else cell.style.get("border", {})
+                                self._merge_edges(name, CellRange(ref), sides)
                         elif isinstance(cell.value, date):
                             self.allowed.add((name, "style", address))
                         if cell.note and r == i:
@@ -86,15 +97,20 @@ class Scope:
                 self._merge(sheet, area, op.get("undo", False))
 
     def _merge(self, sheet: str, area: Any, undo: bool) -> None:
-        from openpyxl.utils import get_column_letter
-
         for key in self.before:
             if key[0] == sheet and key[1] in ("cell", "style", "note", "link") and key[2] in area:
                 self.allowed.add(key)
         if not undo:
-            # openpyxl copies the anchor's borders to newly materialized edge cells.
-            for edge in (area.top, area.bottom, area.left, area.right):
-                for row, col in edge:
+            self._merge_edges(sheet, area)
+
+    def _merge_edges(self, sheet: str, area: Any, sides: Iterable[str] | None = None) -> None:
+        from openpyxl.utils import get_column_letter
+
+        # Reloading propagates the anchor's border to cells on the corresponding edge.
+        # Merging or copying a whole style can supply borders on all four sides.
+        for side in ("top", "bottom", "left", "right"):
+            if sides is None or side in sides:
+                for row, col in getattr(area, side):
                     if (row, col) != (area.min_row, area.min_col):
                         self.allowed.add((sheet, "style", f"{get_column_letter(col)}{row}"))
 

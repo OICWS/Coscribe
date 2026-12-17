@@ -182,6 +182,48 @@ def test_batch_targets_follow_a_sheet_rename(tmp_path: Path) -> None:
     assert load_workbook(path)["Data"].column_dimensions["B"].width == 24
 
 
+def test_border_on_existing_merge_only_allows_the_written_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openpyxl.styles import Border, Side
+
+    from coscribe.tools.office.xlsx import build
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    sheet = book.create_sheet("Title")
+    sheet["A1"] = "Report"
+    sheet.merge_cells("A1:B2")
+    book.save(path)
+    block = {
+        "sheet": "Title",
+        "at": "A1",
+        "rows": [["Report"]],
+        "style": {"border": {"bottom": "thin"}},
+    }
+    original = path.read_bytes()
+    save = build._save
+
+    def add_unrequested_top_border(workbook: Any, target: Path) -> Path:
+        anchor = workbook["Title"]["A1"]
+        anchor.border = anchor.border + Border(top=Side(style="thick"))
+        return save(workbook, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "_save", add_unrequested_top_border)
+        with pytest.raises(ValueError, match="collateral.*style Title!B1"):
+            tools["WriteCells"](path=path.name, blocks=[block], overwrite=True)
+    assert path.read_bytes() == original
+
+    receipt = tools["WriteCells"](path=path.name, blocks=[block], overwrite=True)["receipt"]
+    assert receipt["requested"] == ["style Title!A1"]
+    styles = [s for s in receipt["allowed_consequences"] if s.startswith("style ")]
+    assert styles == ["style Title!A2", "style Title!B2"]
+    saved = load_workbook(path)["Title"]
+    assert "A1:B2" in saved.merged_cells
+    assert saved["A2"].border.bottom.style == saved["B2"].border.bottom.style == "thin"
+
+
 def test_merge_reports_new_edge_borders_as_consequences(tmp_path: Path) -> None:
     from openpyxl.styles import Border, Side
 
