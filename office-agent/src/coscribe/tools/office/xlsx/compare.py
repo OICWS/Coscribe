@@ -154,6 +154,10 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
             node.getparent().remove(node)
         if caches:
             fields[sheet, "chart cache", key] = caches
+        # set_categories writes numRef even for labels. _text_categories corrects
+        # the cache type on save. Compare the category binding, including its formula.
+        for category in series.findall("{*}cat/{*}numRef"):
+            category.tag = category.tag.removesuffix("numRef") + "strRef"
         fields[sheet, "series", key] = _chart_fields(series)
         series.getparent().remove(series)
 

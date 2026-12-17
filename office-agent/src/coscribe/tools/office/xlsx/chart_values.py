@@ -30,7 +30,12 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
     for row in values[name].iter_rows(top, bottom, left, right):
         for cell in row:
             value = cell.value
-            if value is None and formulas[name][cell.coordinate].data_type != "f":
+            # openpyxl reads an evaluated empty <v/> as None with t="str".
+            # A formula with no cached result must still refuse publication.
+            if value == "" or (
+                value is None
+                and (cell.data_type == "str" or formulas[name][cell.coordinate].data_type != "f")
+            ):
                 points.append(None)
             elif isinstance(value, int | float) and not isinstance(value, bool):
                 points.append(value)

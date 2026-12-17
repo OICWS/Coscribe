@@ -187,3 +187,41 @@ def test_merge_reports_new_edge_borders_as_consequences(tmp_path: Path) -> None:
     styles = [s for s in receipt["allowed_consequences"] if s.startswith("style ")]
     assert styles == ["style Inputs!D2", "style Inputs!E1", "style Inputs!E2"]
     assert load_workbook(path)["Inputs"]["E2"].border.bottom.style == "thin"
+
+
+def test_recalculated_empty_text_is_a_gap_in_the_numeric_series(tmp_path: Path) -> None:
+    from xml.etree import ElementTree as ET
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    book["Summary"]["B2"] = '=IF(Inputs!B2>0,"",1)'
+    book["Summary"]["B3"] = "=Inputs!B3*2"
+    book.save(path)
+    chart = {"op": "chart", "sheet": "Summary", "kind": "column", "source": "A1:B3", "at": "E2"}
+    tools["EditSpreadsheet"](path=path.name, ops=[chart])
+    tools["RecalculateSpreadsheet"](path=path.name)
+    with ZipFile(path) as archive:
+        xml = ET.fromstring(archive.read("xl/charts/chart1.xml"))
+    cache = xml.find(".//{*}val/{*}numRef/{*}numCache")
+    assert cache.find("{*}ptCount").get("val") == "2"
+    (point,) = cache.findall("{*}pt")
+    assert point.get("idx") == "1" and float(point.findtext("{*}v")) == 60
+
+
+def test_imported_text_categories_keep_their_range_when_cached(tmp_path: Path) -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    sheet = book["Inputs"]
+    chart = BarChart()
+    chart.add_data(Reference(sheet, min_col=2, min_row=2, max_row=3))
+    chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=3))
+    ref = chart.series[0].cat.numRef.f
+    sheet.add_chart(chart, "E2")
+    book.save(path)
+    receipt = _write(tools)["receipt"]
+    assert receipt["requested"] == ["cell Inputs!B2"]
+    assert "chart cache Inputs!E2 #1" in receipt["allowed_consequences"]
+    saved = load_workbook(path)["Inputs"]._charts[0].series[0].cat.strRef
+    assert saved.f == ref and [p.v for p in saved.strCache.pt] == ["Food", "Travel"]
