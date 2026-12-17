@@ -54,7 +54,11 @@ def _register_list_files(server: FastMCP, root: Path) -> None:
         offset: Annotated[int, Field(ge=0)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 50,
     ) -> DirectoryEntries:
-        """List folders and the files Coscribe can read, one directory at a time."""
+        """List folders and the files Coscribe can read, one directory at a time.
+
+        Stay inside the shared folder. Dashboard HTML pages and their .dashboard folders
+        appear here. Use the host's file tools in that folder to read CSV and JSON sources.
+        """
         folder = scoped_path(root, path)
         if not folder.is_dir():
             raise ToolError("Choose a directory.")

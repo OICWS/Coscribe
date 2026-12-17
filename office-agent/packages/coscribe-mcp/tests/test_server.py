@@ -92,6 +92,7 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
 async def test_stdio_exports_only_within_the_shared_folder(tmp_path: Path) -> None:
     root = tmp_path / "shared"
     shutil.copytree(_DASHBOARD, root / "source")
+    (root / "source/orders.csv").write_text("city,amount\nParis,12\n", encoding="utf-8")
     shutil.copytree(_DASHBOARD, tmp_path / "private")
     parameters = StdioServerParameters(
         command=sys.executable, args=["-m", "coscribe_mcp.server", "--root", str(root)]
@@ -101,6 +102,19 @@ async def test_stdio_exports_only_within_the_shared_folder(tmp_path: Path) -> No
         ClientSession(reader, writer) as session,
     ):
         await session.initialize()
+        listed = await session.call_tool("list_files", {"path": "source"})
+        assert listed.structuredContent == {
+            "entries": [
+                {"name": "sales.dashboard", "directory": True},
+                {"name": "sales.html", "directory": False},
+            ],
+            "next_offset": None,
+        }
+        listing = next(
+            tool for tool in (await session.list_tools()).tools if tool.name == "list_files"
+        )
+        assert "host" in listing.description and "CSV" in listing.description
+        assert (await session.call_tool("list_files", {"path": ".."})).isError
         source = {"path": "source/sales.html"}
         checked = await session.call_tool("check_dashboard", source)
         assert not checked.isError, checked
