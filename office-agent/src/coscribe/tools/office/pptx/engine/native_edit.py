@@ -4,27 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import io
-import re
 import threading
-import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
-from zipfile import ZIP_DEFLATED, ZipFile
 
-from coscribe_pptx import MAX_DECK_BYTES, inspect_deck
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
-from lxml import etree
+from coscribe_pptx import MAX_DECK_BYTES, EditOperation, StaleRevision, edit_deck, inspect_deck
 from pptx import Presentation
-from pptx.dml.color import RGBColor
-from pptx.oxml.shapes.picture import CT_Picture
 
 from ...._file_locks import file_lock, write_atomically
 from .view import pages_folder
-from .view_edit import SlideChanged, validated_picture
-
-_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+from .view_edit import SlideChanged
 
 
 @dataclass
@@ -92,100 +83,6 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
     }
 
 
-def _xml(node: Any) -> bytes:
-    return bytes(etree.tostring(node, encoding="UTF-8", xml_declaration=True, standalone=True))
-
-
-def _picture(package: ZipFile, slide: Any, name: str, data: bytes, prs: Any) -> dict[str, bytes]:
-    record = validated_picture(data, native=True)
-    suffix = record["format"].lower()
-    width, height = record["width"], record["height"]
-    scale = min(prs.slide_width / width, prs.slide_height / height) * 0.4
-    w, h = max(1, round(width * scale)), max(1, round(height * scale))
-    part = PurePosixPath(name)
-    if part.parent != PurePosixPath("ppt/slides"):
-        raise ValueError("nonstandard slide location")
-    rels = str(part.parent / "_rels" / (part.name + ".rels"))
-    parser = etree.XMLParser(resolve_entities=False, no_network=True)
-    links = etree.fromstring(package.read(rels), parser)
-    types = etree.fromstring(package.read("[Content_Types].xml"), parser)
-    uid = uuid.uuid4().hex
-    media, rid = f"ppt/media/{uid}.{suffix}", f"rId{uid}"
-    etree.SubElement(
-        links,
-        f"{{{etree.QName(links).namespace}}}Relationship",
-        Id=rid,
-        Type=_REL,
-        Target="../" + media[4:],
-    )
-    etree.SubElement(
-        types,
-        f"{{{etree.QName(types).namespace}}}Override",
-        PartName="/" + media,
-        ContentType="image/" + suffix,
-    )
-    tree = slide.shapes._spTree
-    shape_id = max(int(n) for n in tree.xpath(".//p:cNvPr/@id")) + 1
-    factory: Any = CT_Picture.new_pic
-    pic = factory(
-        shape_id,
-        f"Picture {shape_id}",
-        "",
-        rid,
-        (prs.slide_width - w) // 2,
-        (prs.slide_height - h) // 2,
-        w,
-        h,
-    )
-    tree.insert_element_before(pic, "p:extLst")
-    return {media: data, rels: _xml(links), "[Content_Types].xml": _xml(types)}
-
-
-def _patch(data: bytes, slide_id: int, target: int, action: str, value: str, image: bytes) -> bytes:
-    prs: Any = Presentation(io.BytesIO(data))
-    # Presentation.slides renames the package parts in memory. Resolve the original relationship.
-    refs = [ref for ref in prs._element.sldIdLst if ref.id == slide_id]
-    if len(refs) != 1:
-        raise SlideChanged("slide")
-    part = prs.part.related_part(refs[0].rId)
-    slide, name = part.slide, str(part.partname).lstrip("/")
-    snapshot = inspect_deck(data, presentation=prs, slide_id=slide_id)
-    if snapshot.reason:
-        raise ValueError(snapshot.reason)
-    (page,) = snapshot.slides
-    out = io.BytesIO()
-    with ZipFile(io.BytesIO(data)) as package, ZipFile(out, "w", ZIP_DEFLATED) as result:
-        changes = {}
-        if action == "picture":
-            changes = _picture(package, slide, name, image, prs)
-        else:
-            item = next((obj for obj in page.objects if obj.id == target), None)
-            if not item or action not in item.actions:
-                raise ValueError("unsupported object")
-            shape = next(s for s in slide.shapes if s.shape_id == target)
-            if action == "text":
-                if len(value) > 10000 or "\n" in value or "\r" in value:
-                    raise ValueError("single line required")
-                shape._element.xpath("./p:txBody/a:p/a:r/a:t")[0].text = value
-            elif action == "fill":
-                if not re.fullmatch("#[0-9a-fA-F]{6}", value):
-                    raise ValueError("invalid colour")
-                shape.fill.solid()
-                colour: Any = RGBColor.from_string
-                shape.fill.fore_color.rgb = colour(value[1:].upper())
-            else:
-                slide.shapes._spTree.remove(shape._element)
-        assert_ooxml_valid(slide._element, "Imported slide")
-        changes[name] = _xml(slide._element)
-        for member in package.infolist():
-            if member.filename not in changes:
-                result.writestr(member, package.read(member))
-        for path, content in changes.items():
-            result.writestr(path, content)
-        result.comment = package.comment
-    return out.getvalue()
-
-
 def edit_native(
     deck: Path,
     owner: str,
@@ -211,14 +108,20 @@ def edit_native(
             if not past:
                 raise ValueError("no previous revision")
             new = past.pop()
+            Presentation(io.BytesIO(new))
             future.append(data)
         else:
-            new = _patch(data, slide_id, target, action, value, image)
+            op = EditOperation(
+                slide_id, action, None if action == "picture" else target, value, image
+            )
+            try:
+                new = edit_deck(data, version, [op]).data
+            except StaleRevision as exc:
+                raise SlideChanged(deck.name) from exc
             history.undo.append(data)
             history.redo.clear()
         if len(new) > MAX_DECK_BYTES:
             raise ValueError("presentation too large")
-        Presentation(io.BytesIO(new))
 
         def publish(tmp: Path) -> None:
             tmp.write_bytes(new)

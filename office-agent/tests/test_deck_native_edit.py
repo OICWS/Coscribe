@@ -212,3 +212,74 @@ def test_ambiguous_native_ids_cannot_target_an_edit(tmp_path: Path, duplicate: s
     with pytest.raises((SlideChanged, ValueError)):
         ImportedSlides.edit(deck, "thread", snapshot.revision, 256, 2, "delete")
     assert deck.read_bytes() == data
+
+
+def test_package_batch_preserves_every_untouched_member(tmp_path: Path) -> None:
+    from coscribe_pptx import EditOperation, edit_deck, inspect_deck
+
+    path = _deck(tmp_path)
+    before = path.read_bytes()
+    snapshot = inspect_deck(before)
+    sid = snapshot.slides[0].id
+    image = io.BytesIO()
+    Image.new("RGB", (30, 20), "red").save(image, "PNG")
+    picture = EditOperation(sid, "picture", image=image.getvalue())
+    result = edit_deck(
+        before,
+        snapshot.revision,
+        [
+            EditOperation(sid, "text", 2, "New"),
+            EditOperation(sid, "fill", 2, "#00AAFF"),
+            picture,
+            picture,
+        ],
+    )
+    assert path.read_bytes() == before
+    assert result.revision == hashlib.sha256(result.data).hexdigest()
+    assert result.affected == ((sid, 2), (sid, 3), (sid, 4))
+    with ZipFile(io.BytesIO(before)) as old, ZipFile(io.BytesIO(result.data)) as new:
+        added = set(new.namelist()) - set(old.namelist())
+        assert len(added) == 2 and all(name.startswith("ppt/media/") for name in added)
+        touched = {
+            "ppt/slides/slide1.xml",
+            "ppt/slides/_rels/slide1.xml.rels",
+            "[Content_Types].xml",
+        }
+        assert set(result.changed_members) == added | touched
+        for name in set(old.namelist()) - touched:
+            assert old.read(name) == new.read(name)
+    shapes = Presentation(io.BytesIO(result.data)).slides[0].shapes
+    assert shapes[0].text == "New" and str(shapes[0].fill.fore_color.rgb) == "00AAFF"
+    assert shapes[1].image.blob == shapes[2].image.blob == image.getvalue()
+
+
+def test_package_rejects_stale_or_invalid_batch(tmp_path: Path) -> None:
+    from coscribe_pptx import EditOperation, StaleRevision, edit_deck, inspect_deck
+
+    path = _deck(tmp_path)
+    data = path.read_bytes()
+    base = inspect_deck(data)
+    sid = base.slides[0].id
+    edit = EditOperation(sid, "text", 2, "New")
+    with pytest.raises(StaleRevision):
+        edit_deck(data, "wrong", [edit])
+    for bad in (
+        EditOperation(sid, "delete", 999),
+        EditOperation(sid, "fill", 2, "bad"),
+        EditOperation(sid, "picture", image=b"bad"),
+        EditOperation(sid, "unknown", 2),
+    ):
+        with pytest.raises(ValueError):
+            edit_deck(data, base.revision, [edit, bad])
+    with pytest.raises(ValueError):
+        edit_deck(data, base.revision, [EditOperation(sid, "delete", 2), edit])
+    assert path.read_bytes() == data
+
+
+def test_imported_card_rejects_mixed_text_and_picture_payload(tmp_path: Path) -> None:
+    deck = _deck(tmp_path)
+    before = deck.read_bytes()
+    with pytest.raises(ValueError, match="unsupported object"):
+        _edit(deck, "text", "After", image=b"unexpected")
+    assert deck.read_bytes() == before
+    assert not _read(deck)["undo"]

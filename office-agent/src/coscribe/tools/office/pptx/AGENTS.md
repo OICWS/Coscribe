@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns the PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx`
-folder builder, slide checks, imported deck inspection and manifest. The app owns source reading, history, editing, the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
+folder builder, slide checks, imported deck inspection, native patching and manifest. The app keeps the file lock, final revision check, publication and undo. The app owns source reading, history, editing, the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
 transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
 and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its reusable report and text geometry in `picture_reference.py`, its dashed boxes in
 `picture_dashes.py`, the width of its drawn lines in `picture_strokes.py`, one style for repeated shapes in

@@ -41,6 +41,25 @@ to each slide. A deck refusal leaves no edit targets. An object can allow some a
 give reasons for refusing others. The Slides panel uses these same checks. Inspection
 does not render the deck, write files or create history.
 
+## Edit an imported presentation in memory
+
+```python
+from coscribe_pptx import EditOperation, edit_deck
+
+data = Path("customer.pptx").read_bytes()
+base = inspect_deck(data)
+slide, label = next((s, o) for s in base.slides for o in s.objects if "text" in o.actions)
+result = edit_deck(data, base.revision, [EditOperation(slide.id, "text", label.id, "New title")])
+print(result.revision, result.affected, result.changed_members)
+```
+
+Choose the target from the inspected revision. Text takes one line, fill takes a hex colour
+such as `#225588`, and delete takes the shape ID alone. Use
+`EditOperation(slide.id, "picture", image=png_bytes)` to insert a picture. The batch
+returns bytes in `result.data` only after reopening the package. A stale revision raises
+`StaleRevision`. An unsupported target or invalid operation raises `ValueError`.
+The caller controls where to publish the result and must check for concurrent writes.
+
 ## Compile from strings
 
 Each
