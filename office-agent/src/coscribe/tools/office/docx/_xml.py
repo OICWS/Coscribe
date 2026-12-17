@@ -157,10 +157,9 @@ def _add_hyperlink(paragraph: Any, text: str, url: str) -> None:
     underline = OxmlElement("w:u")
     underline.set(qn("w:val"), "single")
     properties.extend([color, underline])
-    words = OxmlElement("w:t")
-    words.set(qn("xml:space"), "preserve")
-    words.text = text
-    run.extend([properties, words])
+    run.append(properties)
+    # Use the same Word break handling as an ordinary run.
+    run.text = text
     link.append(run)
     paragraph._p.append(link)
 

@@ -68,7 +68,9 @@ def _add_export_runs(paragraph: Any, text: str) -> None:
             if match[1] == "code":
                 paragraph.add_run(body)
             else:
-                _add_inline_runs(paragraph, body)
+                # LF ends a Markdown span. CR keeps the span intact and
+                # python-docx emits the same native Word break for either.
+                _add_inline_runs(paragraph, body.replace("\n", "\r"))
             return
     _add_inline_runs(paragraph, text)
 
