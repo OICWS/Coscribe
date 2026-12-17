@@ -18,6 +18,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
+from coscribe_pptx import convert_page
 from coscribe_pptx import validated_picture as validated_picture
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
@@ -35,7 +36,6 @@ from .build import _refuse_if_changed, build_deck, page_files
 from .history import read_log, record_state, slide_id
 from .panel_revision import deck_version, revision
 from .section_view import Part, section_drawing
-from .svg_to_section import convert_page
 from .view import (
     NotBuiltFromPages,
     _draw_natives,

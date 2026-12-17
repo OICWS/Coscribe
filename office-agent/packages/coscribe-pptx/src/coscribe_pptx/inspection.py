@@ -11,6 +11,8 @@ from zipfile import ZipFile
 
 from pptx import Presentation
 
+from .selection import SelectionNode, native_tree
+
 MAX_DECK_BYTES = 64 * 1024 * 1024
 
 
@@ -28,6 +30,7 @@ class SlideSnapshot:
     id: int
     objects: tuple[ShapeSnapshot, ...]
     actions: tuple[str, ...] = ("picture",)
+    tree: tuple[SelectionNode, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,11 @@ def _objects(slide: Any) -> tuple[ShapeSnapshot, ...]:
 
 
 def inspect_deck(
-    data: bytes, *, presentation: Any = None, slide_id: int | None = None
+    data: bytes,
+    *,
+    presentation: Any = None,
+    slide_id: int | None = None,
+    include_tree: bool = False,
 ) -> DeckSnapshot:
     """Inspect package bytes. A preview host may reuse its parse of the same data.
 
@@ -137,6 +144,9 @@ def inspect_deck(
         slides = [(n, s) for n, s in slides if n == slide_id]
     if not slides:
         return DeckSnapshot(revision, width, height, (), "No matching slide.")
-    return DeckSnapshot(
-        revision, width, height, tuple(SlideSnapshot(n, _objects(s)) for n, s in slides)
-    )
+    pages = []
+    for number, slide in slides:
+        objects = _objects(slide)
+        tree = native_tree(slide, {o.id: o.actions for o in objects}) if include_tree else ()
+        pages.append(SlideSnapshot(number, objects, tree=tree))
+    return DeckSnapshot(revision, width, height, tuple(pages))

@@ -22,6 +22,8 @@ Also covers `tools/` modules `presentations.py`, `pptx_templates.py`, `_pptx_*` 
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
+- Use the engine’s `convert_page` for SVG-to-section conversion. Its optional read-only
+  projection (`inspect_page`) records the emitted members for each source object.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For an imported deck, use `coscribe_pptx.inspect_deck` for the revision, IDs and available
   operations. Keep the preview, file lock, publication and conversation history in the app.

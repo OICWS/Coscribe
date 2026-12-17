@@ -19,6 +19,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx import convert_page
 from coscribe_pptx.build import (
     BuildReport,
     build_manifest,
@@ -55,7 +56,6 @@ from .history import assign_slide_ids, record_state
 from .picture_inputs import check_pictures, picture_inputs
 from .picture_sizes import smaller_than_picture
 from .source_text import source_text
-from .svg_to_section import convert_page
 
 __all__ = [
     "MANIFEST",
