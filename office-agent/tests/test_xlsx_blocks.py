@@ -1224,3 +1224,40 @@ def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -
     assert any("E2 and E8 overlap" in f for f in close["findings"])
     assert not any("overlap" in f for f in spaced["findings"])
     assert not any("overlap" in f for f in apart["findings"])
+
+
+@pytest.mark.parametrize("label", [None, "Travel & meals"])
+def test_write_cells_preserves_pie_of_pie_on_two_saves(tmp_path: Path, label: str | None) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = tmp_path / "pie.xlsx"
+    book = Workbook()
+    for row in [("Item", "Cost"), ("Pay", 70), ("Hotel", 20), ("Meals", 10)]:
+        book.active.append(row)
+    book.save(path)
+    op = {
+        "op": "chart",
+        "sheet": "Sheet",
+        "kind": "pie_of_pie",
+        "source": "A1:B4",
+        "at": "E2",
+        "split": 2,
+        "labels": True,
+    }
+    if label:
+        op["combined_label"] = label
+    tools = _block_tools(tmp_path)
+    tools["EditSpreadsheet"](path=path.name, ops=[op])
+    for value in (71, 72):
+        tools["WriteCells"](
+            path=path.name,
+            blocks=[{"sheet": "Sheet", "at": "B2", "rows": [[value]]}],
+            overwrite=True,
+        )
+        assert load_workbook(path).active["B2"].value == value
+        with zipfile.ZipFile(path) as archive:
+            (part,) = _charts(path)
+            (pie,) = ET.fromstring(archive.read(part)).findall(".//{*}ofPieChart")
+        assert pie.find("{*}serLines") is not None
+        assert pie.find("{*}splitPos").get("val") == "2"
+        assert pie.findtext(".//{*}dLbl/{*}tx/{*}rich/{*}p/{*}r/{*}t") == label
