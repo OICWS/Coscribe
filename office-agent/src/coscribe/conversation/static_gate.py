@@ -218,8 +218,7 @@ class StaticLayer:
         self.written: set[Path] = set()
 
     def _resolve(self, path: str) -> Path | None:
-        # Bookkeeping must never fail an approval: a path the scope can't resolve (Office's
-        # `~$deck.pptx` lock file reads as a user's home) is one this layer knows nothing of.
+        # A path the scope cannot resolve must never break approval bookkeeping.
         try:
             resolved: Path = self._decider._host.workspace_scope().resolve(path)
         except Exception:
@@ -244,7 +243,12 @@ class StaticLayer:
                 target = destination
         if current_tool_name(name) in (*WRITERS, "CopyFile", "MoveFile") and target:
             resolved = self._resolve(str(target))
-            if resolved is not None and not resolved.exists():
+            # A later Office lock at this name belongs to the Office process.
+            if (
+                resolved is not None
+                and not resolved.name.startswith("~$")
+                and not resolved.exists()
+            ):
                 self.written.add(resolved)
 
     def shadowed(self, program: str) -> bool:

@@ -48,15 +48,6 @@ def _scope_folder(value: str | Path) -> Path:
     return resolved
 
 
-def _expand_home(path: str) -> Path:
-    candidate = Path(path)
-    # A bare Office lock name is a workspace file, even on systems where
-    # expanduser would interpret it as the home directory of another user.
-    if len(candidate.parts) == 1 and candidate.name.startswith("~$"):
-        return candidate
-    return candidate.expanduser()
-
-
 def _is_office_lock_file(path: str) -> bool:
     # A trailing separator or `.` still names the same file.
     parts = [part for part in re.split(r"[\\/]", path) if part not in ("", ".")]
@@ -170,7 +161,11 @@ class WorkspaceScope:
             delete or write and (self.root / path.replace("\\", "/")).exists()
         ):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
-        candidate = _expand_home(path)
+        # Only a bare lock name is literal. Home expansion never grants access:
+        # both spellings go through the same resolution and root checks below.
+        candidate = Path(path)
+        if not (len(candidate.parts) == 1 and candidate.name.startswith("~$")):
+            candidate = candidate.expanduser()
         # The home folder can introduce components absent from the requested name.
         _check_path_parts(candidate)
         resolved = (
