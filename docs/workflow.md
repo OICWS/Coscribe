@@ -21,12 +21,12 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
 Roles say who decides and who merges, not who may think. Any session may investigate, propose a
 design, split a task or open an issue (see "Changing the plan").
 
-Today: the maintainer is Collins; the planner is **Duet** (since 2026-12-17, decision 0081); the overseer is the coordinator session (Claude); the executors are
+Today (maintainer, 2026-12-17, [#1341 comment](https://github.com/OICWS/Coscribe/issues/1341#issuecomment-7806580542)): the maintainer is Collins; the overseer is the coordinator session (Claude) and is also the planner for direction: it orders the sub-issues of #1341, turns dots's proposals into issues and accepts releases. **Duet** does the rest of the planner's work: it writes each Codex batch into #1341 from that order and hands the prompt to Codex ("Planning a batch"), and triages dots's findings ("Reports from dots"); the executors are
 **Codex** (label `codex`: the main executor since 2026-12-13, backend work, the logic of frontend
 work, and the architecture work under #1381 and #1384; one Codex session may split it among its own
 sub-agents) and **Duet** (a Claude Code session, label `duet`: frontend work with visual design,
 that is new or restyled controls, layout and how a screen looks, since 2026-12-16, plus the tasks
-it queues for itself as planner). A frontend task that needs both is split: Codex's PR does the logic with
+it queues for itself when it writes a batch). A frontend task that needs both is split: Codex's PR does the logic with
 existing components, Duet's PR does the look. Work that needs a real model API key or a browser (a
 live-model check, an end-to-end run, screenshots) goes to the overseer, not to Duet,
 which cannot run those parts: for a Duet frontend PR the overseer runs the E2E suite, takes the
@@ -35,8 +35,9 @@ of the diff (rule 3 below) is the review by the other model family. Change this 
 rules, when it changes.
 
 **dots** (label `dots`, since 2026-12-17) is an always-on OpenAI agent with a Linux computer and a
-browser. It is not an executor: it tests the web app as a user would, watches competitors, collects
-real test files and chases flaky tests, and reports only in its two long-lived issues (#1533, #1539).
+browser: researcher, experimenter and worker. It is not an executor: it tests the web app as a user would, runs the office
+evaluations (#1533 job 0), runs research experiments, watches competitors, collects real test files and chases flaky tests, and
+reports only in its two long-lived issues (#1533, #1539).
 It writes nothing else on GitHub and never addresses an executor; what it finds reaches the work
 only through the planner ("Reports from dots" below).
 
@@ -255,6 +256,10 @@ output file`, `F5 dropped: by design`), then what dots should look at next. That
 mark the next triage starts from and dots's only feedback; dots reads it before it starts its next
 day. A finding is copied into the issue it lands in with a link back, so its executor never needs
 to read the dots issues.
+
+Today Duet does this triage. A `[dots] Proposal` and the office evaluation results go to the
+overseer instead: it reads them, turns a proposal into an issue or drops it, and orders the work
+that follows ("Today" under "Roles").
 
 ## Comments
 
