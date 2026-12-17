@@ -52,7 +52,12 @@ directly for deferred tools, e.g.
 
 ## What verifies the edit
 
-The write has already saved, recalculated and checked the workbook. Compare `formula_results`
+For an existing XLSX, check the returned `receipt`. Its `requested` list names the actual
+changes and `allowed_consequences` lists derived updates such as chart caches. If the tool
+refuses a collateral change or an unverified value, the original is intact. Explain the
+named problem before trying a different edit.
+
+A successful write has already saved, recalculated and checked the workbook. Compare `formula_results`
 with the inputs. Review `recalc`, `findings` and `saved_layout` (including the saved header
 and final row label). Fix concrete errors before delivery. Report checks that did not run.
 Skip extra reads, scripts, scratch copies, cosmetic passes and separate recalculation.

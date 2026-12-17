@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ..._file_locks import locked_by_path
 from ..._workspace import WorkspaceScope
-from .build import modify_workbook, write_cells
-from .calc import recalculate
+from .build import modify_workbook, recalculate_workbook, write_cells
 from .chat_chart import ChartKind, read_chat_chart
 from .csv_blocks import expand_blocks
 from .guard import SPARKLINES, load_watching
@@ -115,9 +114,10 @@ class SpreadsheetToolkit:
     @locked_by_path
     def recalc_xlsx(self, path: str) -> dict[str, object]:
         file_path = self._check_readable(path)
-        result = recalculate(file_path)
+        result = recalculate_workbook(self._scope.resolve(path, write=True))
         return {
             "path": self._scope.relative(file_path),
+            **({"receipt": result["receipt"]} if "receipt" in result else {}),
             "status": result["status"],
             "skipped_reason": result.get("skipped_reason"),
             "total_formulas": result.get("total_formulas"),

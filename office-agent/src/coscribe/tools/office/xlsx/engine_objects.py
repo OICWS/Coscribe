@@ -62,9 +62,14 @@ def _cols(workbook: Workbook, op: dict[str, Any]) -> None:
     first, _, last = str(op["cols"]).partition(":")
     start, end = column_index_from_string(first), column_index_from_string(last or first)
     for index in range(start, end + 1):
-        dimension = sheet.column_dimensions[get_column_letter(index)]
+        letter = get_column_letter(index)
+        inherited = letter not in sheet.column_dimensions
+        dimension = sheet.column_dimensions[letter]
         if "width" in op:
             dimension.width = float(op["width"])
+        elif inherited:
+            # Omit openpyxl's synthetic width, as in restore_inherited_widths.
+            dimension.width = 0
         if "hidden" in op:
             dimension.hidden = bool(op["hidden"])
 
