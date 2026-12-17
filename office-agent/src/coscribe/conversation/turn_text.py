@@ -124,7 +124,8 @@ _SEARCH_TOOLS_NOTE = (
 TITLE_INSTRUCTIONS = (
     "Name this conversation for a sidebar: at most 6 words (or 14 characters "
     "in Chinese or Japanese), in the language the user wrote in, saying what "
-    "it's about. Reply with the title only -- no quotes, no ending punctuation."
+    "the user wants to accomplish. Omit your own actions and status. "
+    "Reply with the title only -- no quotes, no ending punctuation."
 )
 
 
@@ -140,6 +141,15 @@ _TOOL_CALL = re.compile(
     r"<\s*/?\s*(tool_calls?|function_calls?|invoke)\b|<[|｜][^>]*tool", re.IGNORECASE
 )
 _TAG = re.compile(r"<[|｜][^>]*[|｜]>|</?[A-Za-z][\w:-]*/?>")
+
+
+_NARRATION = re.compile(r"^I(?:['’]ll| will| can(?:['’]t|not| not))\b", re.IGNORECASE)
+
+
+def title_for_goal(suggestion: str, goal: str) -> str:
+    """Use a short user excerpt when the naming model answers the request itself."""
+    title = clean_title(suggestion)
+    return clean_title(goal) if _NARRATION.match(title) else title
 
 
 def clean_title(text: str) -> str:
