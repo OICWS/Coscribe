@@ -2,15 +2,13 @@
 
 ## Purpose
 Owns the PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx`
-folder builder, slide checks and manifest. The app owns source reading, history, editing, the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
+folder builder, slide checks, imported deck inspection and manifest. The app owns source reading, history, editing, the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
 transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
 and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its reusable report and text geometry in `picture_reference.py`, its dashed boxes in
 `picture_dashes.py`, the width of its drawn lines in `picture_strokes.py`, one style for repeated shapes in
 `picture_alike.py`, text centred in its box in `picture_align.py`; the build compares a page's text sizes with the picture it redraws in
 `engine/picture_sizes.py`).
-`presentations.py` and `pptx_templates.py` in `tools/`, and `_pptx_*` and `_svg_*`
-there, belong here too until they move. Does not own Word, Excel or PDF, or how the viewer draws
-a deck.
+Also covers `tools/` modules `presentations.py`, `pptx_templates.py`, `_pptx_*` and `_svg_*`.
 
 ## Public interface
 `NEW_DECK_INSTRUCTIONS`, `PresentationToolkit`, `build_legacy_presentation_tools` (the tools that still live in
@@ -25,6 +23,8 @@ a deck.
 
 ## Invariants
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
+- For an imported deck, use `coscribe_pptx.inspect_deck` for the revision, IDs and available
+  operations. Keep the preview, file lock, publication and conversation history in the app.
 - Bind slide uploads to the page index and version. `AddSlideImage` and panel insertions use
   the same validated picture record in `engine/view_edit.py`. Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
   local pictures consumed by the build. Check retained inputs on edit and the target on undo.
@@ -47,7 +47,7 @@ a deck.
   and schema checks. Recover interrupted groups via tools/_panel_commit.py (test_slide_recovery.py).
 
 ## Tests
-`tests/test_office_revision_checks.py`,
+`tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`,
 `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
@@ -57,4 +57,4 @@ A generated and an edited deck opened in the real PowerPoint on Windows: fonts, 
 animation and transitions.
 
 ## Reviewed
-2026-12-14 (generated slide selection and history, #1403, and standalone compiler, #1280).
+2026-12-17 (imported presentation inspection, #1261).

@@ -7,12 +7,13 @@ import io
 import re
 import threading
 import uuid
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from coscribe_pptx import MAX_DECK_BYTES, inspect_deck
 from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 from lxml import etree
 from pptx import Presentation
@@ -23,7 +24,6 @@ from ...._file_locks import file_lock, write_atomically
 from .view import pages_folder
 from .view_edit import SlideChanged, validated_picture
 
-_LIMIT = 64 * 1024 * 1024
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 
 
@@ -51,7 +51,7 @@ def _remember(key: tuple[str, Path], history: _History) -> None:
     with _guard:
         _recent[key] = history
         _recent.move_to_end(key)
-        while sum(len(b) for h in _recent.values() for b in h.undo + h.redo) > 2 * _LIMIT:
+        while sum(len(b) for h in _recent.values() for b in h.undo + h.redo) > 2 * MAX_DECK_BYTES:
             if len(_recent) > 1:
                 _recent.popitem(last=False)
             else:
@@ -63,69 +63,32 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _supported(package: ZipFile) -> bool:
-    names = [name.lower() for name in package.namelist()]
-    if "ppt/presentation.xml" not in package.namelist():
-        return False
-    if b"modifyVerifier" in package.read("ppt/presentation.xml"):
-        return False
-    return len(set(names)) == len(names) and not any(
-        name.startswith("_xmlsignatures/") or name.endswith("vbaproject.bin") for name in names
-    )
-
-
-def _objects(slide: Any) -> list[dict[str, Any]]:
-    root = slide._element
-    ids = Counter(root.xpath(".//p:cNvPr/@id"))
-    linked = set(root.xpath(".//@spid | .//a:stCxn/@id | .//a:endCxn/@id"))
-    objects = []
-    for shape in slide.shapes:
-        el, number = shape._element, shape.shape_id
-        simple = el.tag.endswith("}sp")
-        unique = ids[str(number)] == 1
-        allowed = unique and not el.xpath(".//*[@noSelect='1' or @noSelect='true']")
-        actions: list[str] = []
-        item = {"id": number, "name": shape.name, "actions": actions}
-        if simple and allowed:
-            runs = el.xpath("./p:txBody/a:p/a:r/a:t")
-            if (
-                len(runs) == 1
-                and len(el.xpath("./p:txBody/a:p")) == 1
-                and not el.xpath(".//a:fld | .//a:br | .//*[@noTextEdit='1' or @noTextEdit='true']")
-            ):
-                item["text"] = runs[0].text or ""
-                actions.append("text")
-            if not shape.is_placeholder and el.xpath("./p:spPr/a:prstGeom"):
-                actions.append("fill")
-        if (
-            allowed
-            and (simple or el.tag.endswith("}pic"))
-            and not shape.is_placeholder
-            and str(number) not in linked
-            and not el.xpath(".//a:extLst | .//p:extLst")
-        ):
-            actions.append("delete")
-        objects.append(item)
-    return objects
-
-
 def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any] | None:
-    if len(data) > _LIMIT:
+    snapshot = inspect_deck(data, presentation=prs)
+    if snapshot.reason:
         return None
-    with ZipFile(io.BytesIO(data)) as package:
-        if not _supported(package):
-            return None
-    # A PDF converter may omit hidden slides. Do not map the visible pages by index then.
-    if any(slide._element.get("show") in ("0", "false") for slide in prs.slides):
-        return None
-    version = _digest(data)
+    version = snapshot.revision
     history = _history((owner, deck.resolve()), version)
     return {
         "version": version,
-        "ratio": (prs.slide_width or 1) / (prs.slide_height or 1),
+        "ratio": snapshot.width_emu / snapshot.height_emu,
         "undo": bool(history.undo),
         "redo": bool(history.redo),
-        "slides": [{"id": slide.slide_id, "objects": _objects(slide)} for slide in prs.slides],
+        "slides": [
+            {
+                "id": slide.id,
+                "objects": [
+                    {
+                        "id": obj.id,
+                        "name": obj.name,
+                        "actions": list(obj.actions),
+                        **({"text": obj.text} if obj.text is not None else {}),
+                    }
+                    for obj in slide.objects
+                ],
+            }
+            for slide in snapshot.slides
+        ],
     }
 
 
@@ -186,21 +149,18 @@ def _patch(data: bytes, slide_id: int, target: int, action: str, value: str, ima
         raise SlideChanged("slide")
     part = prs.part.related_part(refs[0].rId)
     slide, name = part.slide, str(part.partname).lstrip("/")
-    if any(
-        prs.part.related_part(ref.rId).slide._element.get("show") in ("0", "false")
-        for ref in prs._element.sldIdLst
-    ):
-        raise ValueError("hidden slide")
+    snapshot = inspect_deck(data, presentation=prs, slide_id=slide_id)
+    if snapshot.reason:
+        raise ValueError(snapshot.reason)
+    (page,) = snapshot.slides
     out = io.BytesIO()
     with ZipFile(io.BytesIO(data)) as package, ZipFile(out, "w", ZIP_DEFLATED) as result:
-        if not _supported(package):
-            raise ValueError("protected presentation")
         changes = {}
         if action == "picture":
             changes = _picture(package, slide, name, image, prs)
         else:
-            item = next((item for item in _objects(slide) if item["id"] == target), None)
-            if not item or action not in item["actions"]:
+            item = next((obj for obj in page.objects if obj.id == target), None)
+            if not item or action not in item.actions:
                 raise ValueError("unsupported object")
             shape = next(s for s in slide.shapes if s.shape_id == target)
             if action == "text":
@@ -237,7 +197,7 @@ def edit_native(
     image: bytes = b"",
 ) -> dict[str, Any]:
     with file_lock(deck):
-        if pages_folder(deck) is not None or deck.stat().st_size > _LIMIT:
+        if pages_folder(deck) is not None or deck.stat().st_size > MAX_DECK_BYTES:
             raise ValueError("not an editable imported deck")
         data = deck.read_bytes()
         if _digest(data) != version:
@@ -256,7 +216,7 @@ def edit_native(
             new = _patch(data, slide_id, target, action, value, image)
             history.undo.append(data)
             history.redo.clear()
-        if len(new) > _LIMIT:
+        if len(new) > MAX_DECK_BYTES:
             raise ValueError("presentation too large")
         Presentation(io.BytesIO(new))
 
