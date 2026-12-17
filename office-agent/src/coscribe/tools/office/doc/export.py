@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .blocks import Block, read_doc
 
@@ -151,15 +151,44 @@ def _outline(block: Block, text: str) -> str | None:
     return "\n\n".join(out)
 
 
-def _pictures(text: str, picture: _Picture | None) -> str:
-    if "![" not in text:
+def _html_text(text: str) -> str | None:
+    from lxml import html
+
+    root = html.fragment_fromstring(text, create_parent=True)
+    for node in root.xpath(".//script|.//style|.//template"):
+        node.drop_tree()
+    for node in root.iterdescendants():
+        if node.tag in html.defs.block_tags or node.tag == "br":
+            node.text = "\n" + (node.text or "")
+            node.tail = "\n" + (node.tail or "")
+    lines = (line.strip() for line in root.text_content().splitlines())
+    plain = "\n".join(line for line in lines if line)
+    # Use the writer's literal run so Markdown-looking HTML text stays literal.
+    return f"§code:{json.dumps(plain, ensure_ascii=False)}§" if plain else None
+
+
+def _inlines(text: str, picture: _Picture | None, env: dict[str, Any]) -> str:
+    if "![" not in text and not ("references" in env and "[" in text):
         return text
     from markdown_it import MarkdownIt
-    from markdown_it.rules_inline import StateInline, image
+    from markdown_it.rules_inline import StateInline, image, link
 
     spans: list[tuple[int, int, str]] = []
 
-    def record(state: StateInline, silent: bool) -> bool:
+    def record_link(state: StateInline, silent: bool) -> bool:
+        start, first = state.pos, len(state.tokens)
+        parsed = link(state, silent)
+        if not parsed or silent or state.src != text:
+            return parsed
+        opening = next(t for t in state.tokens[first:] if t.type == "link_open")
+        if "label" in opening.meta:
+            # Keep the caption, replacing only the reference with the resolved destination.
+            end = state.md.helpers.parseLinkLabel(state, start, True) + 1
+            href = str(opening.attrGet("href")).replace("(", "%28").replace(")", "%29")
+            spans.append((end, state.pos, f"({href})"))
+        return True
+
+    def record_image(state: StateInline, silent: bool) -> bool:
         start = state.pos
         parsed = image(state, silent)
         if silent or state.src != text:
@@ -178,18 +207,19 @@ def _pictures(text: str, picture: _Picture | None) -> str:
         spans.append((start, state.pos, marker or note))
         return True
 
-    parser = MarkdownIt("commonmark")
-    parser.inline.ruler.at("image", record)
-    parser.parseInline(text)
+    parser = MarkdownIt("commonmark", {"store_labels": True})
+    parser.inline.ruler.at("image", record_image)
+    parser.inline.ruler.at("link", record_link)
+    parser.parseInline(text, env)
     for start, end, replacement in reversed(spans):
         text = text[:start] + replacement + text[end:]
     return text
 
 
-def _block(block: Block, picture: _Picture | None) -> str | None:
+def _block(block: Block, picture: _Picture | None, env: dict[str, Any]) -> str | None:
     text = block.text
     if block.kind == "callout":
-        return _callout(_pictures(text, picture))
+        return _callout(_inlines(text, picture, env))
     if block.kind == "chart":
         return _chart(text)
     if block.kind == "rule":
@@ -200,13 +230,15 @@ def _block(block: Block, picture: _Picture | None) -> str | None:
         # Keep code literal, including blank lines and Markdown-looking text.
         code = MarkdownIt("commonmark").parse(text)[0].content.removesuffix("\n")
         return f"§code:{json.dumps(code, ensure_ascii=False)}§"
-    if block.kind in ("html", "other"):
+    if block.kind == "html":
+        return _html_text(text)
+    if block.kind == "other":
         return None
     if block.kind == "table":
         text = "\n".join(_piped(line) for line in text.splitlines() if line.strip())
     if block.kind == "list":
         text = _PAREN_NUMBER.sub(r"\1.", _PLUS_BULLET.sub(r"\1-", text))
-    text = _pictures(text, picture)
+    text = _inlines(text, picture, env)
     if block.kind == "paragraph" and "\n" in text:
         paragraph = _paragraph(text)
         if "\n" in paragraph:
@@ -223,5 +255,13 @@ def docx_markdown(source: str, *, picture: _Picture | None = None) -> str:
     """The Doc's body as the subset `WriteDocument` takes, with marker paragraphs for what the
     subset cannot say: a callout framed in its colour, a chart drawn natively from its table, a
     task item with its box. Missing pictures keep a bracketed note."""
-    parts = [part for block in read_doc(source).blocks if (part := _block(block, picture))]
+    from markdown_it import MarkdownIt
+
+    doc = read_doc(source)
+    env: dict[str, Any] = {}
+    if "]:" in source:
+        # References can follow their uses, including in another block.
+        body = "".join(source.splitlines(keepends=True)[doc.body_start :])
+        MarkdownIt("commonmark").enable("table").parse(body, env)
+    parts = [part for block in doc.blocks if (part := _block(block, picture, env))]
     return "\n\n".join(parts) + "\n"

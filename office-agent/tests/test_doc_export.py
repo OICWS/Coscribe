@@ -176,6 +176,28 @@ def test_chinese_italic_inline_code_and_links_are_formatting_not_markers() -> No
     assert document.part.rels[link.get(qn("r:id"))].target_ref == "https://www.stats.gov.cn"
 
 
+def test_word_export_keeps_reference_targets_and_html_text() -> None:
+    source = """---
+coscribe: doc
+---
+
+See [details][REPORT], [report][] and [report]. Keep `[report]` literal.
+
+<div><p>Income &amp; <b>expenses</b></p><p>**Draft**<br>June</p></div>
+
+[report]: https://example.org/annual?y=2026&amp;m=6 "Annual report"
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraph, html = document.paragraphs
+    links = paragraph._p.findall(qn("w:hyperlink"))
+    assert [link.text for link in links] == ["details", "report", "report"]
+    assert [document.part.rels[link.get(qn("r:id"))].target_ref for link in links] == [
+        "https://example.org/annual?y=2026&m=6"
+    ] * 3
+    assert "[report]" in paragraph.text
+    assert html.text == "Income & expenses\n**Draft**\nJune"
+
+
 def test_a_paragraph_ending_in_a_colon_keeps_with_the_chart_it_introduces() -> None:
     source = (
         "---\ncoscribe: doc\n---\n\nAbove.\n\n构成比例用饼图：\n\n"
