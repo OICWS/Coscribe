@@ -597,6 +597,37 @@ def test_fork_copies_the_conversation_and_keeps_its_environment_and_group(
     assert listed[fork_id]["group"] == "Q4"
 
 
+@pytest.mark.parametrize("choose_model", [False, True])
+def test_fork_inherits_the_saved_model_and_effort_only_when_chosen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choose_model: bool
+) -> None:
+    from coscribe.conversation.thread_meta import ThreadModelStore
+    from coscribe.web import app as web_app
+
+    monkeypatch.setattr(web_app, "_configured_models", lambda _: ["fake:model", "fake:other"])
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="Ready.")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/original") as ws:
+            state = ws.receive_json()
+            ws.receive_json()  # history
+            if choose_model:
+                ws.send_json({"type": "switch_model", "model": "fake:other", "effort": "high"})
+                state = ws.receive_json()
+                assert state["model"] == "fake:other" and state["effort"] == "high"
+            ws.send_json({"type": "user_message", "text": "hello"})
+            _receive_until(ws, "tasks_changed")
+
+        response = client.post("/api/threads/original/fork", json={"title": "Alternative"})
+        assert response.status_code == 200
+        fork_id = response.json()["thread_id"]
+        with client.websocket_connect(f"/ws/{fork_id}") as fork:
+            opened = fork.receive_json()
+            assert (opened["model"], opened["effort"]) == (state["model"], state["effort"])
+
+    store = ThreadModelStore(tmp_path / "state")
+    assert store.get(fork_id) == (("fake:other", "high") if choose_model else None)
+
+
 def test_fork_refuses_a_blank_title_and_an_unknown_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
