@@ -117,7 +117,8 @@ def _outline(block: Block, text: str) -> str | None:
             return "#" * level + " " + title
         return f"§heading:{level}:{json.dumps(title, ensure_ascii=False)}§"
     if block.kind == "list" and not any(
-        t.level and t.type.removesuffix("_open") in _CONTAINERS for t in tokens
+        t.type == "heading_open" or (t.level and t.type.removesuffix("_open") in _CONTAINERS)
+        for t in tokens
     ):
         return None  # Flat lists already have a representation in the subset.
 
@@ -140,7 +141,9 @@ def _outline(block: Block, text: str) -> str | None:
                 kind = "indent"
             body = _paragraph(token.content) if "\n" in token.content else token.content
             encoded = json.dumps(body, ensure_ascii=False)
-            out.append(f"§{kind}:{len(stack)}:{block.index}.{group}:{encoded}§")
+            tag = tokens[i - 1].tag
+            heading_tag = tag if tokens[i - 1].type == "heading_open" else ""
+            out.append(f"§{kind}:{len(stack)}:{block.index}.{group}:{heading_tag}{encoded}§")
         elif token.type in ("code_block", "fence"):
             code = json.dumps(token.content.removesuffix("\n"), ensure_ascii=False)
             out.append(f"§code:{code}§")

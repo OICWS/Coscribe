@@ -137,9 +137,14 @@ def _run_together(source: str, word: bytes) -> str:
     printed = Counter(token.type for token in _tokens(source) if token.type in _KEPT_APART)
     document = Document(io.BytesIO(word))
     styles = [paragraph.style.name if paragraph.style else "" for paragraph in document.paragraphs]
+    numbered = "./w:pPr/w:numPr/w:numId[@w:val!='0']"
     kept = {
         "heading_open": sum(style == "Title" or style.startswith("Heading") for style in styles),
-        "list_item_open": sum(style.startswith("List") for style in styles),
+        # A numbered heading is both a heading and a list item.
+        "list_item_open": sum(
+            style.startswith("List") or (style.startswith("Heading") and bool(p._p.xpath(numbered)))
+            for style, p in zip(styles, document.paragraphs, strict=True)
+        ),
         "tr_open": sum(len(table.rows) for table in document.tables),
     }
     return _listed([name for kind, name in _KEPT_APART.items() if kept[kind] < printed[kind]])

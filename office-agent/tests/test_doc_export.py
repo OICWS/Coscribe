@@ -308,3 +308,14 @@ coscribe: doc
         ["London", "4"],
     ]
     assert [p.text for p in document.paragraphs] == ["Intro", "After"]
+
+
+def test_headings_in_quotes_and_list_items_keep_both_levels() -> None:
+    source = "---\ncoscribe: doc\n---\n\n> ## Section\n\n- Parent\n  - #### Detail\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    section, parent, detail = document.paragraphs
+    assert (section.text, section.style.name) == ("Section", "Heading 2")
+    assert section.paragraph_format.left_indent.pt == 18
+    assert parent.text == "Parent"
+    assert (detail.text, detail.style.name) == ("Detail", "Heading 4")
+    assert detail._p.pPr.numPr.ilvl.val == 1

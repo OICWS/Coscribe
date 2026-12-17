@@ -12,7 +12,7 @@ from ..markdown_blocks import Block
 from ._markers import _make, _put
 from ._xml import _add_inline_runs
 
-_ITEM = re.compile(r'§(bullet|number|quote|indent):(\d{1,3}):(\d+\.\d+):(".*")§')
+_ITEM = re.compile(r'§(bullet|number|quote|indent):(\d{1,3}):(\d+\.\d+):(?:h([1-6]))?(".*")§')
 
 
 def _numbering(document: Any, ordered: bool) -> int:
@@ -45,22 +45,23 @@ def outline_block(document: Any, block: Block, counters: dict[str, int]) -> Bloc
     match = _ITEM.fullmatch(block.text)
     if not match:
         return block
-    kind, depth, group, encoded = match.groups()
+    kind, depth, group, level, encoded = match.groups()
     try:
         body = json.loads(encoded)
     except ValueError:
         return block
-    paragraph = document.add_paragraph()
+    paragraph = document.add_heading("", level=int(level)) if level else document.add_paragraph()
     indent = {"left": str(360 * int(depth))}
     if kind in ("bullet", "number"):
-        paragraph.style = "List Number" if kind == "number" else "List Bullet"
+        if not level:
+            paragraph.style = "List Number" if kind == "number" else "List Bullet"
         if group not in counters:
             counters[group] = _numbering(document, kind == "number")
         num = paragraph._p.get_or_add_pPr().get_or_add_numPr()
         num.get_or_add_ilvl().val = min(8, int(depth) - 1)
         num.get_or_add_numId().val = counters[group]
         indent["hanging"] = "360"
-    elif kind == "quote":
+    elif kind == "quote" and not level:
         paragraph.style = "Quote"
     _put(paragraph._p.get_or_add_pPr(), _make("w:ind", **indent))
     _add_inline_runs(paragraph, body.replace("\n", "\r"))

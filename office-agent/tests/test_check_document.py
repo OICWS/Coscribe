@@ -490,6 +490,8 @@ def test_a_doc_the_export_lays_out_differently_is_not_counted(
         "Details\n-------",
         "#### Fine print",
         "###### Small print",
+        "> ## Section",
+        "- Parent\n  - #### Detail",
         "- One\n  - Two\n- Three\n  1. Four",
         "> One\n>> Two",
         "- One\n\n  > Two",
