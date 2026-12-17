@@ -56,11 +56,11 @@ The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-fil
 The [remaining route adapters](log/2026-12-15-route-reservations.md) reserve user files.
 Interrupted grouped saves now recover for a Doc rename (#1479), Doc history (#1480), Doc text and
 pictures (#1464), a Slides panel save (#1427), a trash (#1509) and a board edit's undo (#1508); a
-cross-volume move stopped after publication is checked on Windows (#1512) and a stale dashboard
-write is refused (#1511). Open: the Windows Office reopen of a large document in the
-[stage plan](document-lifecycle.md); a stopped cross-volume move is reported only when the move is
-repeated, and it leaves an empty `.coscribe-move-*` folder at the destination (#1512).
-A [new dashboard dataset](log/2026-12-17-dashboard-create.md) is published only if its name is still free.
+cross-volume Doc move stopped after publication keeps both copies (#1512). The next destination
+listing reports the interruption and removes the empty staging folder where deletion is allowed.
+A stale dashboard write is refused (#1511). A [new dashboard dataset](log/2026-12-17-dashboard-create.md)
+is published only if its name is still free. The Windows Office reopen of a large document in
+the [stage plan](document-lifecycle.md) remains open.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Stale Office edits are refused with the
