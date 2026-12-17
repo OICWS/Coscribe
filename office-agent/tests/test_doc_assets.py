@@ -67,3 +67,16 @@ def test_what_is_not_a_picture_of_this_doc_is_refused_or_not_found(tmp_path: Pat
         "",
     ):
         assert read_doc_asset(path, src) is None
+
+
+def test_doc_export_cannot_read_a_linked_picture_outside_its_assets(tmp_path: Path) -> None:
+    path = _doc(tmp_path)
+    other = tmp_path / "other.png"
+    other.write_bytes(_png())
+    assets = path.with_suffix(".doc") / "assets"
+    assets.mkdir(parents=True)
+    try:
+        (assets / "linked.png").symlink_to(other)
+    except OSError:
+        pytest.skip("Creating symlinks needs permission here")
+    assert read_doc_asset(path, "plan.doc/assets/linked.png") is None

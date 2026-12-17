@@ -12,7 +12,7 @@ from ..._revisions import write_report_package
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
 from ._edit_text import edit_paragraph_text
-from ._markers import apply_markers
+from ._markers import apply_markers, apply_pictures
 from ._review import edit_review, read_review, write_atomically
 from ._structure import (
     _title_tocs,
@@ -67,7 +67,9 @@ def _story_text(story: Any) -> str:
     )
 
 
-def docx_from_markdown(content: str) -> bytes:
+def docx_from_markdown(
+    content: str, *, pictures: dict[str, tuple[bytes, str]] | None = None
+) -> bytes:
     """A Word file made of `content` (the markdown subset `WriteDocument` takes) in the house
     style, as bytes and without touching the workspace: for an export."""
     import io
@@ -82,6 +84,8 @@ def docx_from_markdown(content: str) -> bytes:
     _title_tocs(document, written, named=True)
     finish_tocs(document, written.tocs, written.headings, None, change_ids)
     apply_markers(document)
+    if pictures:
+        apply_pictures(document, pictures)
     assert_wml_valid(document.element, "docx_from_markdown")
     out = io.BytesIO()
     document.save(out)

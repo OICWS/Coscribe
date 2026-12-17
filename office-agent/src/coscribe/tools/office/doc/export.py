@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from .blocks import Block, read_doc
@@ -14,7 +14,8 @@ if TYPE_CHECKING:
     from markdown_it.token import Token
 
 _ALERT = re.compile(r"^>\s*\[!(\w+)\]\s*$")
-_PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_PICTURE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)")
+_Picture = Callable[[str, str], str | None]
 _FENCE = re.compile(r"^\s*(```|~~~)")
 # Word's subset knows `-`/`*` bullets and `1.` numbers; a list the editor shows with `+` or `1)`
 # would otherwise come out as one run-on paragraph.
@@ -150,10 +151,45 @@ def _outline(block: Block, text: str) -> str | None:
     return "\n\n".join(out)
 
 
-def _block(block: Block) -> str | None:
+def _pictures(text: str, picture: _Picture | None) -> str:
+    if "![" not in text:
+        return text
+    from markdown_it import MarkdownIt
+    from markdown_it.rules_inline import StateInline, image
+
+    spans: list[tuple[int, int, str]] = []
+
+    def record(state: StateInline, silent: bool) -> bool:
+        start = state.pos
+        parsed = image(state, silent)
+        if silent or state.src != text:
+            return parsed
+        if parsed:
+            token = state.tokens[-1]
+            src, alt = str(token.attrGet("src") or ""), token.content
+        elif legacy := _PICTURE.match(text, start):
+            # Earlier Docs can contain an unescaped space in the side folder name.
+            alt, src = legacy.groups()
+            state.pos = legacy.end()
+        else:
+            return False
+        marker = picture(src, alt) if picture else None
+        note = f"[Picture: {alt}]" if alt else "[Picture]"
+        spans.append((start, state.pos, marker or note))
+        return True
+
+    parser = MarkdownIt("commonmark")
+    parser.inline.ruler.at("image", record)
+    parser.parseInline(text)
+    for start, end, replacement in reversed(spans):
+        text = text[:start] + replacement + text[end:]
+    return text
+
+
+def _block(block: Block, picture: _Picture | None) -> str | None:
     text = block.text
     if block.kind == "callout":
-        return _callout(text)
+        return _callout(_pictures(text, picture))
     if block.kind == "chart":
         return _chart(text)
     if block.kind == "rule":
@@ -170,7 +206,7 @@ def _block(block: Block) -> str | None:
         text = "\n".join(_piped(line) for line in text.splitlines() if line.strip())
     if block.kind == "list":
         text = _PAREN_NUMBER.sub(r"\1.", _PLUS_BULLET.sub(r"\1-", text))
-    text = _PICTURE.sub(lambda m: f"[Picture: {m[1]}]" if m[1] else "[Picture]", text)
+    text = _pictures(text, picture)
     if block.kind == "paragraph" and "\n" in text:
         paragraph = _paragraph(text)
         if "\n" in paragraph:
@@ -183,9 +219,9 @@ def _block(block: Block) -> str | None:
     return text
 
 
-def docx_markdown(source: str) -> str:
+def docx_markdown(source: str, *, picture: _Picture | None = None) -> str:
     """The Doc's body as the subset `WriteDocument` takes, with marker paragraphs for what the
     subset cannot say: a callout framed in its colour, a chart drawn natively from its table, a
-    task item with its box. A picture is a bracketed note, html nothing."""
-    parts = [part for block in read_doc(source).blocks if (part := _block(block))]
+    task item with its box. Missing pictures keep a bracketed note."""
+    parts = [part for block in read_doc(source).blocks if (part := _block(block, picture))]
     return "\n\n".join(parts) + "\n"

@@ -216,7 +216,24 @@ def _export_route(router: APIRouter, state: AppState) -> None:
 
 
 def _word_file(file: Path) -> bytes:
-    return docx_from_markdown(docx_markdown(file.read_text(encoding="utf-8")))
+    from secrets import token_hex
+    from urllib.parse import unquote
+
+    pictures: dict[str, tuple[bytes, str]] = {}
+
+    def picture(src: str, alt: str) -> str | None:
+        try:
+            asset = read_doc_asset(file, unquote(src))
+        except OSError:
+            return None
+        if asset is None:
+            return None
+        marker = f"§picture:{token_hex(16)}§"
+        pictures[marker] = (asset[0], alt)
+        return marker
+
+    content = docx_markdown(file.read_text(encoding="utf-8"), picture=picture)
+    return docx_from_markdown(content, pictures=pictures)
 
 
 def _asset_routes(router: APIRouter, state: AppState) -> None:
