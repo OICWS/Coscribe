@@ -21,6 +21,7 @@ class Before(NamedTuple):
     target: Path | None
     was: tuple[int, int] | None
     move: tuple[Path, Path] | None = None
+    records: tuple[tuple[Path, tuple[int, int] | None], ...] = ()
 
 
 class MadeFiles:
@@ -55,6 +56,17 @@ class MadeFiles:
             target = self._resolve(given)
         except (OSError, ValueError, PermissionError):
             return Before(name, None, None)
+        pages = args.get("pages_dir")
+        if name == "BuildPresentation" and isinstance(pages, str):
+            from ..tools.office.pptx import build_records
+
+            try:
+                records = tuple(
+                    (p, _state(p)) for p in build_records(self._resolve(pages)) if p.resolve() == p
+                )
+                return Before(name, target, _state(target), records=records)
+            except (OSError, ValueError):
+                pass
         return Before(name, target, _state(target))
 
     def _move(self, args: dict[str, Any]) -> tuple[Path, Path] | None:
@@ -69,7 +81,7 @@ class MadeFiles:
     def after(self, before: Before | None, result: Any) -> None:
         if before is None or getattr(result, "status", None) == "error":
             return
-        name, target, was, move = before
+        name, target, was, move, records = before
         if move is not None and self._on_move is not None:
             source, destination = move
             # A copy leaves its source; only a call that took the file away moved it.
@@ -80,6 +92,10 @@ class MadeFiles:
         now = _state(target) if target is not None else None
         if target is not None and now is not None and now != was:
             self._on_write(target, was is None)
+            for member, prior in records:
+                current = _state(member)
+                if current is not None and current != prior and member.resolve() == member:
+                    self._on_write(member, prior is None)
         if name in self._scripts:
             for path, created in _script_writes(getattr(result, "content", None)):
                 try:

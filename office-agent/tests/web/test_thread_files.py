@@ -495,3 +495,71 @@ def test_state_files_belong_to_one_conversation(
         filename: "review",
         "other.json": "other",
     }
+
+
+def test_chat_cleanup_recycles_and_restores_only_complete_owned_groups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import deck_files, read_doc_file
+    from tests.test_deck_engine import COVER
+
+    project = tmp_path / "workspace"
+    project.mkdir()
+    doc = "---\ncoscribe: doc\n---\n\n# Notes\n\n![pic](notes.doc/assets/pic.svg)"
+    model = FakeToolCallingChatModel(
+        responses=[
+            _writes(
+                ("pages/01.svg", COVER),
+                ("notes.md", doc),
+                ("notes.doc/assets/pic.svg", COVER),
+                ("shared.md", doc),
+                ("shared.doc/assets/used.txt", "still needed"),
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call(
+                        "build", "BuildPresentation", {"pages_dir": "pages", "path": "deck.pptx"}
+                    )
+                ],
+            ),
+            AIMessage(content="done"),
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("read", "Read", {"path": "shared.doc/assets/used.txt"})],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    def recycle(location: str) -> None:
+        path = Path(location)
+        path.rename(bin_dir / path.name)
+
+    monkeypatch.setattr("send2trash.send2trash", recycle)
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "mine", "Make a deck and notes")
+        _run_turn(client, "other", "Read the shared asset")
+        deck, pages = deck_files(project / "deck.pptx")
+        original = {p: p.read_bytes() for p in project.rglob("*") if p.is_file()}
+        url = "/api/threads/mine"
+        offered = client.get(url + "/own-files").json()
+        assert {f["name"] for f in offered["files"]} == {"deck.pptx", "notes.md"}
+        extra = pages / "not-mine.txt"
+        extra.write_text("personal", encoding="utf-8")
+        params = {"files": "trash", "revision": offered["revision"]}
+        assert client.delete(url, params=params).status_code == 409
+        assert not list(bin_dir.iterdir())
+        extra.unlink()
+        assert client.delete(url, params=params).status_code == 200
+
+    assert {p.name for p in bin_dir.iterdir()} == {"deck.pptx", "pages", "notes.md", "notes.doc"}
+    assert (project / "shared.doc/assets/used.txt").read_bytes() == b"still needed"
+    assert (project / "shared.md").is_file()
+    for item in list(bin_dir.iterdir()):
+        item.rename(project / item.name)
+    assert deck_files(deck) == [deck, pages]
+    assert read_doc_file(project / "notes.md")["title"] == "Notes"
+    assert {p: p.read_bytes() for p in original} == original
