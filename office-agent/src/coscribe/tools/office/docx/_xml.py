@@ -532,8 +532,15 @@ def _write_comments_part(file_path: Path, comments_xml: bytes) -> None:
 
     entries["word/comments.xml"] = comments_xml
 
+    def parse_part(data: bytes) -> Any:
+        parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+        root = etree.fromstring(data, parser=parser)
+        if root.getroottree().docinfo.doctype:
+            raise ValueError("Unexpected DOCTYPE in a Word package")
+        return root
+
     ct_ns = "http://schemas.openxmlformats.org/package/2006/content-types"
-    content_types = etree.fromstring(entries["[Content_Types].xml"])
+    content_types = parse_part(entries["[Content_Types].xml"])
     override = etree.SubElement(content_types, f"{{{ct_ns}}}Override")
     override.set("PartName", "/word/comments.xml")
     override.set(
@@ -546,7 +553,7 @@ def _write_comments_part(file_path: Path, comments_xml: bytes) -> None:
 
     pr_ns = "http://schemas.openxmlformats.org/package/2006/relationships"
     rels_path = "word/_rels/document.xml.rels"
-    rels_root = etree.fromstring(entries[rels_path])
+    rels_root = parse_part(entries[rels_path])
     max_n = 0
     for rel in rels_root.findall(f"{{{pr_ns}}}Relationship"):
         rid = rel.get("Id") or ""

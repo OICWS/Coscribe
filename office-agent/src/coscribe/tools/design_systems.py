@@ -233,6 +233,11 @@ def _palette_of(data: dict[str, Any]) -> list[str]:
     return [v for v in values if isinstance(v, str) and _COLOUR.fullmatch(v)][:_SWATCHES]
 
 
+def _copy_picture(source: Path, temporary: Path) -> None:
+    with source.open("rb") as picture, temporary.open("xb") as output:
+        shutil.copyfileobj(picture, output)
+
+
 class DesignSystemStore:
     def __init__(self, state_dir: str | Path) -> None:
         self.root = Path(state_dir) / "design_systems"
@@ -450,12 +455,13 @@ class DesignSystemStore:
             return None
         file = str(found.get("file", ""))
         media = ASSET_MEDIA.get(file.rsplit(".", 1)[-1])
-        target = self.root / system_id / ASSETS_FOLDER / file
-        return (
-            (target, media)
-            if media and re.fullmatch(r"[a-f0-9]{10}\.[a-z]{3,4}", file) and target.is_file()
-            else None
-        )
+        if not media or not re.fullmatch(r"[a-f0-9]{10}\.[a-z]{3,4}", file):
+            return None
+        try:
+            target = state_path(self.root.parent, self.root / system_id / ASSETS_FOLDER / file)
+        except (ValueError, OSError, RuntimeError):
+            return None
+        return (target, media) if target.is_file() else None
 
     def copy_assets(self, system_id: str, workspace: Path) -> list[dict[str, Any]]:
         """The system's pictures copied into the workspace as `brand/<system>/<name>.<ext>`, each
@@ -469,9 +475,12 @@ class DesignSystemStore:
             kept = self.asset_file(system_id, str(asset.get("id", "")))
             if kept is None:
                 continue
-            target = workspace / path
+            try:
+                target = state_path(workspace, workspace / path)
+            except (ValueError, OSError, RuntimeError):
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(kept[0], target)
+            write_atomically(target, partial(_copy_picture, kept[0]))
             copied.append({**asset, "path": path})
         return copied
 

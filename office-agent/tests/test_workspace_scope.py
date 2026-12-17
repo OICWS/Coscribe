@@ -272,3 +272,16 @@ async def test_cached_background_launches_drop_revoked_folders(
             await tools["RunCommandInBackground"]("check", "check")
     assert grants == [{"writable": [root, kept], "readable": [kept]}] * 2
     assert guards == [background.writable_roots(root, [kept])]
+
+
+def test_expanded_home_still_requires_a_grant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    for variable in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(home))
+    scope = WorkspaceScope(tmp_path / "work", extra_readable=[home])
+    assert scope.resolve("~/notes.txt") == home.resolve() / "notes.txt"
+    with pytest.raises(PermissionError):
+        scope.resolve("~/notes.txt", write=True)

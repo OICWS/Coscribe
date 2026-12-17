@@ -1520,3 +1520,21 @@ def test_write_docx_paragraph_after_a_table_has_space_above(tmp_path: Path) -> N
 
     assert after.paragraph_format.space_before is not None
     assert after.paragraph_format.space_before.pt >= 6
+
+
+@pytest.mark.parametrize("part", ["[Content_Types].xml", "word/_rels/document.xml.rels"])
+def test_comment_package_rejects_document_types(tmp_path: Path, part: str) -> None:
+    from coscribe.tools.office.docx._xml import _write_comments_part
+
+    target = tmp_path / "comments.docx"
+    with zipfile.ZipFile(target, "w") as archive:
+        for name, root in [
+            ("[Content_Types].xml", "Types"),
+            ("word/_rels/document.xml.rels", "Relationships"),
+        ]:
+            prefix = f"<!DOCTYPE {root}>" if name == part else ""
+            archive.writestr(name, f"{prefix}<{root}/>")
+    before = target.read_bytes()
+    with pytest.raises(ValueError, match="DOCTYPE"):
+        _write_comments_part(target, b"<comments/>")
+    assert target.read_bytes() == before
