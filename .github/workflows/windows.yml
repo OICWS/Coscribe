@@ -65,7 +65,7 @@ jobs:
           else
             : > "$RUNNER_TEMP/changed.txt"
           fi
-          python scripts/ci_scope.py --windows "$RUNNER_TEMP/history" < "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
+          python -m scripts.windows_shards "$RUNNER_TEMP/history" < "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
           grep '^scope=' "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
   shard:
