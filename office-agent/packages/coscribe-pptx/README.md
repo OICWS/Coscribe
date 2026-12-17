@@ -118,3 +118,19 @@ The package includes the [SVG converter](src/coscribe_pptx/_native_svg/NOTICE.md
 [animation presets](src/coscribe_pptx/_native_animation_presets/NOTICE.md),
 [OOXML schemas](src/coscribe_pptx/_ooxml_schemas/NOTICE.md) and
 [icon data](src/coscribe_pptx/ICONS_NOTICE.md) with their notices.
+
+## Inspect selection boundaries
+
+Use `inspect_deck(data, include_tree=True)` for a native presentation. The additional
+`slide.tree` is in EMU. Existing `slide.objects` stays top-level. Group members have
+no native write actions. For an SVG page, call `inspect_page(svg_text, slide_key="city")`.
+It returns the converted section and a read-only tree in SVG user units. The revision is
+the SHA-256 of that UTF-8 page. It does not cover adjacent resources or authorize a save.
+
+Both trees list parents before children. Scope each key to its source, slide and revision.
+`transform` maps local coordinates to the parent as (a, b, c, d, x, y). The world box is
+axis-aligned. Use `paint_path` for drawing order only. Generated `members` are zero-based
+positions in that exact section, including a definitions holder when present. A panel
+and an icon can share a drawing while retaining different source keys. Anonymous keys
+expire on source changes. Duplicate keys and reordered paint refuse projection.
+Neither representation promises identity across export and detached reimport.

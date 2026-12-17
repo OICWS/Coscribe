@@ -19,6 +19,8 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape, quoteattr
 
+from lxml import etree
+
 from coscribe_pptx import native
 from coscribe_pptx._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml import utils
@@ -40,7 +42,6 @@ from coscribe_pptx.section_format import (
     SectionError,
     TemplateEdit,
 )
-from lxml import etree
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _ALIGN = {"l": "left", "ctr": "center", "r": "right", "just": "justify"}
@@ -100,6 +101,13 @@ def convert_page(
 ) -> tuple[str, list[str]]:
     """The section that compiles to the same slide as the SVG page `svg_text`, and the elements
     kept as drawings that a fuller conversion would have made editable."""
+    section, _, writer = _convert(svg_text, svg_dir, resource_root, template)
+    return section, writer.kept
+
+
+def _convert(
+    svg_text: str, svg_dir: Path | None, resource_root: Path | None, template: bool
+) -> tuple[str, ET.Element, _Writer]:
     root = ET.fromstring(svg_text)
     if not template and (root.get("data-template-slide") or root.get("data-layout")):
         raise TemplateEdit("a slide built on a template stays an SVG page")
@@ -114,6 +122,7 @@ def convert_page(
     ctx = _context(page, width, height, svg_dir, resource_root)
     out = _Writer(scale, ctx)
     background = _background(page)
+    out.offset = int(bool(defs))
     for child in list(page):
         out.element(child)
     attrs = f' style="background:#{background}"' if background else ""
@@ -131,7 +140,7 @@ def convert_page(
     if notes:
         parts.append(f"<aside>{escape(chr(10).join(notes))}</aside>")
     parts.append("</section>")
-    return "\n".join(parts), out.kept
+    return "\n".join(parts), page, out
 
 
 def _size(root: ET.Element) -> tuple[float, float]:
@@ -180,13 +189,25 @@ class _Writer:
         self.parts: list[str] = []
         self.kept: list[str] = []
 
+        self.offset = 0
+        self.origins: dict[ET.Element, int] = {}
+
+    def _emit(self, source: ET.Element, markup: str) -> None:
+        self.origins[source] = self.offset + len(self.parts)
+        self.parts.append(markup)
+
+    def _flat(self, group: ET.Element, shapes: list[str]) -> None:
+        sources = (c for c in group if _local(c) not in _NON_VISUAL and _local(c) != "text")
+        for child, shape in zip(sources, shapes, strict=True):
+            self._emit(child, shape)
+
     def element(self, elem: ET.Element, ctx: ConvertContext | None = None) -> None:
         tag = _local(elem)
         if tag in _NON_VISUAL:
             return
         ctx = ctx or self.ctx
         try:
-            self.parts.append(self._editable(elem, tag, ctx))
+            self._emit(elem, self._editable(elem, tag, ctx))
             return
         except _Unsupported as why:
             if str(why):
@@ -197,7 +218,7 @@ class _Writer:
                 return
             shapes = _group_shapes(elem, self.scale, ctx)
             if shapes is not None:
-                self.parts.extend(shapes)
+                self._flat(elem, shapes)
                 return
         self._drawing(elem)
 
@@ -220,23 +241,23 @@ class _Writer:
         """A card: its shapes stay one drawing, its texts become text boxes over it. When one
         of its texts cannot be said exactly, the whole group stays a drawing."""
         try:
-            boxes = [_text(t, tctx, self.scale) for t, tctx in _texts_in(group, ctx)]
+            boxes = [(t, _text(t, tctx, self.scale)) for t, tctx in _texts_in(group, ctx)]
         except _Unsupported as why:
             self.kept.append(f"{_label(group)}: {why}")
             self._drawing(group)
             return
         flat = _group_shapes(group, self.scale, ctx)
         if flat is not None:
-            self.parts.extend(flat)
-            self.parts.extend(boxes)
-            return
-        shapes = copy.deepcopy(group)
-        _remove_texts(shapes)
-        if any(_local(c) not in _NON_VISUAL for c in shapes.iter() if c is not shapes):
-            self._drawing(shapes)
-        self.parts.extend(boxes)
+            self._flat(group, flat)
+        else:
+            shapes = copy.deepcopy(group)
+            _remove_texts(shapes)
+            if any(_local(c) not in _NON_VISUAL for c in shapes.iter() if c is not shapes):
+                self._drawing(shapes, source=group)
+        for text, markup in boxes:
+            self._emit(text, markup)
 
-    def _drawing(self, elem: ET.Element) -> None:
+    def _drawing(self, elem: ET.Element, *, source: ET.Element | None = None) -> None:
         box = _bounds(elem, self.ctx)
         if box is None:
             return
@@ -254,7 +275,8 @@ class _Writer:
         if _local(drawing) != "use":
             _inherit_paint(drawing, self.ctx)
         body = _svg_markup(drawing)
-        self.parts.append(
+        self._emit(
+            elem if source is None else source,
             f'<svg xmlns="{SVG_NS}"{ident} viewBox="{" ".join(f"{v:g}" for v in view)}" '
             f'style="{style}">{body}</svg>'
         )

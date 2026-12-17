@@ -1,14 +1,10 @@
 # tools.office.pptx: PowerPoint tools and the deck engine
 
 ## Purpose
-Owns the PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx`
-folder builder, slide checks, imported deck inspection, native patching and manifest. The app keeps the file lock, final revision check, publication and undo. The app owns source reading, history, editing, the object tools (shapes and copying one shape's format onto others, text, images, videos, notes, layouts, themes, animation and
-transitions, SmartArt, XML-level edits and review), reading a deck and the QA checks (`qa.py`),
-and measuring a picture that is to be redrawn as a slide (`picture_measure.py`, its reusable report and text geometry in `picture_reference.py`, its dashed boxes in
-`picture_dashes.py`, the width of its drawn lines in `picture_strokes.py`, one style for repeated shapes in
-`picture_alike.py`, text centred in its box in `picture_align.py`; the build compares a page's text sizes with the picture it redraws in
-`engine/picture_sizes.py`).
-Also covers `tools/` modules `presentations.py`, `pptx_templates.py`, `_pptx_*` and `_svg_*`.
+Owns PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx` builder, checks, inspection, native patching, SVG conversion and manifest.
+The app owns source reads, object and XML edits, review, QA (`qa.py`), locks, revision checks, publication and history.
+For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`,
+`picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
 
 ## Public interface
 `NEW_DECK_INSTRUCTIONS`, `PresentationToolkit`, `build_legacy_presentation_tools` (the tools that still live in
@@ -22,6 +18,8 @@ Also covers `tools/` modules `presentations.py`, `pptx_templates.py`, `_pptx_*` 
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
+- Use the engine’s `convert_page` for SVG-to-section conversion. Its optional read-only
+  projection (`inspect_page`) records the emitted members for each source object.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For an imported deck, use `coscribe_pptx.inspect_deck` for the revision, IDs and available
   operations. Keep the preview, file lock, publication and conversation history in the app.
@@ -57,4 +55,4 @@ A generated and an edited deck opened in the real PowerPoint on Windows: fonts, 
 animation and transitions.
 
 ## Reviewed
-2026-12-17 (imported presentation inspection, #1261).
+2026-12-17 (read-only slide selection, #1542).
