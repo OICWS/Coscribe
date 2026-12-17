@@ -665,7 +665,7 @@ async def test_a_never_ask_step_goes_to_the_reviewer_once_bypass_is_turned_off(
     assert [e["reason"] for e in env.audit()] == ["workflow_step", "auto_review_block"]
 
 
-def _read_plan(**changes: Any) -> Any:
+def _read_plan(*, summary: bool = False, **changes: Any) -> Any:
     from dataclasses import replace
 
     from coscribe.workflows import AgentRequest
@@ -681,8 +681,8 @@ def _read_plan(**changes: Any) -> Any:
             version=1,
             key="attempt",
             step_id="sort",
-            fields=tuple(step.fields),
-            instructions="Return a typed report.",
+            fields=() if summary else tuple(step.fields),
+            instructions="Summarize the mail." if summary else "Return a typed report.",
             task="Count urgent mail.",
             tools=("Read",),
             max_steps=5,
@@ -695,8 +695,9 @@ def _read_plan(**changes: Any) -> Any:
 
 
 @pytest.mark.parametrize("executor", ["langgraph", "python"])
-async def test_typed_read_batch_survives_restart_and_setting_change(
-    tmp_path: Path, executor: str
+@pytest.mark.parametrize("summary", [False, True])
+async def test_read_batch_survives_restart_and_setting_change(
+    tmp_path: Path, executor: str, summary: bool
 ) -> None:
     from dataclasses import replace
 
@@ -709,7 +710,7 @@ async def test_typed_read_batch_survives_restart_and_setting_change(
     }
     env = Env(tmp_path, [calls, _says('{"urgent": 3}')])
     env.executor = executor
-    plan = _read_plan()
+    plan = _read_plan(summary=summary)
     first = await env.runner()(plan)
     assert first.status == "waiting" and first.call.args["path"] == "first"
     assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
@@ -732,14 +733,15 @@ async def test_typed_read_batch_survives_restart_and_setting_change(
 
 
 @pytest.mark.parametrize("executor", ["langgraph", "python"])
-async def test_read_budget_and_continuation(tmp_path: Path, executor: str) -> None:
+@pytest.mark.parametrize("summary", [False, True])
+async def test_read_budget_and_continuation(tmp_path: Path, executor: str, summary: bool) -> None:
     from dataclasses import replace
 
     calls = _calls(("Read", {"path": "a"}), ("Read", {"path": "b"}))
     calls.usage_metadata = {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
     env = Env(tmp_path, [calls, _says('{"urgent": 2}')])
     env.executor = executor
-    plan = _read_plan(max_tokens=6, decide=lambda _: "approve")
+    plan = _read_plan(max_tokens=6, decide=lambda _: "approve", summary=summary)
     reply = await env.runner()(plan)
     assert reply.status == "over_budget" and reply.tokens == 7
     assert env.ran == ["read a", "read b"]
@@ -748,14 +750,16 @@ async def test_read_budget_and_continuation(tmp_path: Path, executor: str) -> No
     assert result.tokens == 7 and env.model.i == 2
 
 
-async def test_changed_plan_does_not_consume_a_saved_answer(tmp_path: Path) -> None:
+@pytest.mark.parametrize("summary", [False, True])
+async def test_changed_plan_does_not_consume_a_saved_answer(tmp_path: Path, summary: bool) -> None:
     env = Env(tmp_path, [_calls(("Read", {"path": "a"}))])
     env.executor = "python"
-    reply = await env.runner()(_read_plan())
+    reply = await env.runner()(_read_plan(summary=summary))
     with pytest.raises(ValueError, match="saved step"):
         await env.runner()(
             _read_plan(
                 task="Other",
+                summary=summary,
                 answer={
                     "call_id": reply.call.call_id,
                     "approved": True,
@@ -770,7 +774,6 @@ async def test_changed_plan_does_not_consume_a_saved_answer(tmp_path: Path) -> N
     [
         {"tools": ("Write",)},
         {"tools": None},
-        {"fields": ()},
         {"review_as": "review this"},
         {"sub_agents": 1},
     ],
@@ -786,7 +789,12 @@ async def test_python_preference_falls_back_before_calling_the_model(
     assert await env.checkpointer.aget_tuple({"configurable": {"thread_id": plan.key}})
 
 
-async def test_python_keeps_the_batch_on_cancellation_during_authorization(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("executor", "summary"), [("python", False), ("python", True), ("langgraph", True)]
+)
+async def test_read_batch_survives_cancellation_during_authorization(
+    tmp_path: Path, executor: str, summary: bool
+) -> None:
     import asyncio
 
     env = Env(
@@ -796,8 +804,8 @@ async def test_python_keeps_the_batch_on_cancellation_during_authorization(tmp_p
             _says('{"urgent": 2}'),
         ],
     )
-    env.executor = "python"
-    plan = _read_plan(decide=lambda _: "approve")
+    env.executor = executor
+    plan = _read_plan(decide=lambda _: "approve", summary=summary)
     runner = env.runner()
 
     async def cancel_second(name: str, args: dict[str, Any]) -> None:
@@ -811,3 +819,22 @@ async def test_python_keeps_the_batch_on_cancellation_during_authorization(tmp_p
     reply = await env.runner()(plan)
     assert reply.status == "done" and env.ran == ["read a", "read b"]
     assert env.model.i == 2
+
+
+@pytest.mark.parametrize("executor", ["langgraph", "python"])
+async def test_summary_rechecks_read_permission_before_resuming(
+    tmp_path: Path, executor: str
+) -> None:
+    from dataclasses import replace
+
+    env = Env(tmp_path, [_calls(("Read", {"path": "old.txt"})), _says("Access denied.")])
+    env.executor = executor
+    plan = _read_plan(summary=True)
+    waiting = await env.runner()(plan)
+    assert waiting.status == "waiting"
+    answer = {"call_id": waiting.call.call_id, "approved": True}
+    changed = replace(plan, allows=lambda call: call.args["path"] == "new.txt", answer=answer)
+    reply = await env.runner()(changed)
+    assert reply.status == "done" and reply.output.text == "Access denied."
+    assert not env.ran
+    assert [row["decision"] for row in env.audit()] == ["reject"]

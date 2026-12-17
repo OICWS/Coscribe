@@ -316,7 +316,10 @@ document operation IDs and receipts under 0076 and 0077 without a second reserva
 
 Set `COSCRIBE_WORKFLOW_AGENT_EXECUTOR=python` to opt in on new scheduled attempts.
 The default is `langgraph`. [The selector](../office-agent/src/coscribe/runtime_lg/python_step.py)
-requires a bounded allowlist, typed output and no delegation or automatic review.
+requires a nonempty bounded allowlist and no delegation or automatic review.
+A scheduled read can return typed fields or a summary. For a summary, the workflow
+keeps plain prose as the report without a second model call. An explicit stopped
+verdict still fails the step. The usual extraction policy handles an incomplete verdict.
 Only available, directly bound Read, Glob, Grep and FileInfo tools are advertised.
 Permissions narrow execution without changing schemas. No deferred lookup, edit guards,
 steering or compaction run on this surface. Steps needing those capabilities stay on
@@ -327,6 +330,6 @@ A graph checkpoint pins a graph attempt. A private atomic journal under
 messages, pending decisions and terminal reply. The ordered results identify the next
 call. The runner checks authority again before dispatch and shares the existing tool
 error, redaction and receipt middleware. Read calls have no side effects to reserve.
-The outer workflow owns typed output acceptance and retries. Switching back to
+The outer workflow owns report acceptance and retries. Switching back to
 `langgraph` affects new attempts only. Keep the Python runner installed until existing
 attempts finish. Live parity and any default change remain separate decisions.
