@@ -563,3 +563,47 @@ def test_chat_cleanup_recycles_and_restores_only_complete_owned_groups(
     assert deck_files(deck) == [deck, pages]
     assert read_doc_file(project / "notes.md")["title"] == "Notes"
     assert {p: p.read_bytes() for p in original} == original
+
+
+def test_cleanup_never_offers_new_members_of_someone_elses_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.conversation.chat_files import MadeFiles
+    from coscribe.tools.office.pptx.engine import build_deck
+    from tests.test_deck_engine import CARDS, COVER
+
+    project = tmp_path / "workspace"
+    pages = project / "pages"
+    pages.mkdir(parents=True)
+    (pages / "01.svg").write_text(COVER, encoding="utf-8")
+    assert build_deck(pages, project / "deck.pptx", resource_root=project).ok
+    (project / "plan.md").write_text("---\ncoscribe: doc\n---\n\n# Plan", encoding="utf-8")
+    model = FakeToolCallingChatModel(
+        responses=[
+            _writes(
+                ("pages/02.svg", CARDS), ("plan.doc/assets/logo.svg", COVER), ("mine.txt", "ok")
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call(
+                        "build", "BuildPresentation", {"pages_dir": "pages", "path": "deck.pptx"}
+                    )
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "editor", "Add a slide")
+        created = MadeFiles(tmp_path / "state", "editor").unchanged()
+        snapshot = pages / ".history/2/02.svg"
+        assert snapshot in {Path(f["location"]) for f in created}
+        url = "/api/threads/editor"
+        offered = client.get(url + "/own-files").json()
+        assert [item["name"] for item in offered["files"]] == ["mine.txt"]
+        monkeypatch.setattr("send2trash.send2trash", lambda path: Path(path).unlink())
+        params = {"files": "trash", "revision": offered["revision"]}
+        assert client.delete(url, params=params).status_code == 200
+        assert snapshot.read_text(encoding="utf-8") == CARDS
+        assert (project / "plan.doc/assets/logo.svg").is_file()

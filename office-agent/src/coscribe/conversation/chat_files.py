@@ -187,9 +187,23 @@ def _contents(folder: Path) -> list[Path]:
     return files
 
 
+def _standalone(path: Path, scope: WorkspaceScope) -> bool:
+    # A rebuild of a pre-existing deck records its new snapshots but not the deck.
+    # A marker can veto a standalone move. It never grants ownership of any file.
+    relative = Path(scope.relative(path))
+    if relative.is_absolute():
+        return False
+    for folder in path.parents[: len(relative.parts) - 1]:
+        if (folder / "build.json").is_file() or (
+            folder.suffix.lower() == ".doc" and folder.with_suffix(".md").is_file()
+        ):
+            return False
+    return True
+
+
 def _whole_groups(known: list[Path], allowed: set[str], scope: WorkspaceScope) -> set[str]:
     """Hide individual members even when their primary file was changed or shared."""
-    offered = allowed.copy()
+    offered = allowed.intersection(file_key(str(p)) for p in known if _standalone(p, scope))
     for path in known:
         if path.suffix.lower() not in (".md", ".pptx"):
             continue
