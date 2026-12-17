@@ -10,7 +10,7 @@ from typing import Any
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._docx_chart import add_chart_paragraph
-from ._style import EAST_ASIAN_FONT, LATIN_FONT
+from ._style import CELL_MARGIN_TWIPS, EAST_ASIAN_FONT, LATIN_FONT
 
 # The Doc panel's chart colours (frontend lib/docChart.ts), so the Word file looks like the Doc.
 _CHART_COLOURS = ("4F6EF7", "12A88A", "F59F00", "E0508A", "8A63E8", "6B7280")
@@ -241,6 +241,7 @@ def _place_picture(run: Any, data: bytes, alt: str, available: int) -> None:
 
 def apply_pictures(document: Any, pictures: dict[str, tuple[bytes, str]]) -> None:
     """Only tokens issued for this export can insert bytes. No paths reach the writer."""
+    from docx.shared import Twips
     from docx.text.run import Run
 
     section = document.sections[0]
@@ -250,10 +251,14 @@ def apply_pictures(document: Any, pictures: dict[str, tuple[bytes, str]]) -> Non
         pieces = re.split(r"(§picture:[a-f0-9]{32}§)", run.text)
         if not any(piece in pictures for piece in pieces[1::2]):
             continue
+        width = available
+        if cells := element.xpath("ancestor::w:tc[1]"):
+            if cells[0].width:
+                width = max(1, min(width, cells[0].width - Twips(2 * CELL_MARGIN_TWIPS)))
         run.text = pieces[0]
         for piece in pieces[1:]:
             if piece in pictures:
                 data, alt = pictures[piece]
-                _place_picture(run, data, alt, available)
+                _place_picture(run, data, alt, width)
             else:
                 run.add_text(piece)
