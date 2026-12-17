@@ -119,6 +119,17 @@ def test_only_the_scratch_access_carries_delete(
     assert FolderGrants(tmp_path / "state").entries() == []
 
 
+def test_failed_input_grant_refuses_launch_without_granting_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_icacls: list[tuple[str, ...]]
+) -> None:
+    scratch = isolation.new_scratch_dir(tmp_path, "run_")
+    spec = Isolation(tmp_path).with_run_inputs(scratch)
+    monkeypatch.setattr(isolation, "_icacls", lambda *args: False)
+    with pytest.raises(IsolationRefused, match="this run"):
+        isolation.capabilities_for(spec)
+    assert FolderGrants(tmp_path).entries() == []
+
+
 def test_a_run_holds_its_scratch_folder_with_delete_and_its_folders_without(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_icacls: list[tuple[str, ...]]
 ) -> None:
@@ -130,11 +141,14 @@ def test_a_run_holds_its_scratch_folder_with_delete_and_its_folders_without(
     monkeypatch.setattr(isolation, "available", lambda: True)
     monkeypatch.setattr(isolation, "self_test", lambda *a, **k: SelfTest(True, "", ""))
     monkeypatch.setattr(isolation, "venv_runtime", lambda venv: ())
+    run = isolation.new_scratch_dir(state, "run_")
     spec = isolation.for_scripts(state, writable=[work])
     assert spec is not None
     assert spec.writable == (work,)
     assert spec.scratch == (isolation.scratch_root(state),)
-    names, _ = isolation.capabilities_for(spec)
+    names, _ = isolation.capabilities_for(spec.with_run_inputs(run))
+    assert isolation.capability_name(Isolation.script_inputs(run), "read") in names
+    assert isolation.capability_name(state / "script-inputs", "read") not in names
     assert names[:2] == [
         isolation.capability_name(work, "write"),
         isolation.capability_name(isolation.scratch_root(state), "scratch"),
@@ -658,27 +672,38 @@ def test_a_runs_script_wrapper_and_config_are_outside_scratch(
 
 
 @windows
-def test_another_container_cannot_change_run_inputs(
+def test_container_reads_only_its_own_run_inputs_and_cannot_change_either(
     folders: tuple[Path, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state, work, *_ = folders
-    inputs, _ = _prepared_python(state, monkeypatch)
-    original = {p: p.read_bytes() for p in inputs}
+    inputs, scratch = _prepared_python(state, monkeypatch)
+    other, sibling = _prepared_python(state, monkeypatch)
+    original = {p: p.read_bytes() for p in inputs + other}
     monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
     monkeypatch.setattr(isolation, "self_test", lambda *a: SelfTest(True, "", ""))
     spec = isolation.for_scripts(state, writable=[work], runtime=_runtime())
     assert spec is not None
-    scratch = isolation.new_scratch_dir(state, "probe_")
-    # No Python folder guard here. Windows itself must refuse the writes.
+    # Give the sibling a real read grant before the probe tries its files.
+    isolation.capabilities_for(spec.with_run_inputs(sibling))
+    spec = spec.with_run_inputs(scratch)
+    # No Python folder guard here. Windows itself must enforce both limits.
     probe = """
 import sys
 from pathlib import Path
 temp = Path(sys.argv[1]) / 'temp'
 temp.write_bytes(b'temporary')
 temp.unlink()
-for name in sys.argv[2:]:
+own, other = sys.argv[2:5], sys.argv[5:]
+for name in own:
+    assert Path(name).read_bytes()
+for name in other:
+    try:
+        Path(name).read_bytes()
+    except PermissionError:
+        continue
+    raise AssertionError(name)
+for name in own + other:
     path = Path(name)
-    path.read_bytes()
     try:
         path.write_bytes(b'changed')
     except PermissionError:
@@ -686,8 +711,8 @@ for name in sys.argv[2:]:
     raise AssertionError(path.name)
 print('denied')
 """
-    argv = [sys.executable, "-I", "-c", probe, str(scratch), *map(str, inputs)]
+    argv = [sys.executable, "-I", "-c", probe, str(scratch), *map(str, inputs + other)]
     command = RunningCommand(argv, str(work), dict(os.environ), spec)
     assert command.wait(120) == "exited"
     assert "denied" in command.stdout_text(), command.stderr_text()
-    assert {p: p.read_bytes() for p in inputs} == original
+    assert {p: p.read_bytes() for p in original} == original

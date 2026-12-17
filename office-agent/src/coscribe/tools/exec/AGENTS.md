@@ -40,7 +40,7 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
   variables (`PIP_INDEX_URL`, `npm_config_registry`) must apply.
 - On Windows, where the self-test passed, every script run (the two tools and the background
   ones in `tools/bookkeeping/background_tasks.py`) starts in the AppContainer with only its
-  conversation's folders (decision 0021). Where the self-test failed, `for_scripts` refuses the
+  conversation's folders and a read grant on its own script inputs (0021, 0056). Where the self-test failed, `for_scripts` refuses the
   run (`IsolationRefused`) unless the conversation is in `UnisolatedConversations`. Off Windows,
   or so allowed, it runs as the user, and the folder guard is a mistake catcher, not a security
   boundary. Text for the model or the person says which. A command line (the background
