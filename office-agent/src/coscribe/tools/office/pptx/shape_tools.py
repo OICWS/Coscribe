@@ -19,7 +19,7 @@ from coscribe_pptx.xmlns import (
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._pptx_shapes import describe_members, set_slide_box
+from ..._pptx_shapes import describe_members, set_slide_box, slide_box
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
 from . import toolkit_helpers as th
@@ -123,7 +123,7 @@ class ShapeToolsMixin(ToolkitBase):
         plain title/body text, do not -- so it routinely leaves text
         exactly the color it already was)."""
         from pptx.dml.color import RGBColor
-        from pptx.util import Inches
+        from pptx.util import Emu, Inches
 
         if fill_color_2 and not fill_color:
             raise ValueError(
@@ -135,15 +135,8 @@ class ShapeToolsMixin(ToolkitBase):
                 "EditShape: gradient_angle only applies alongside a "
                 "two-color gradient fill -- pass fill_color_2 too."
             )
-        if (
-            left_in is None
-            and top_in is None
-            and width_in is None
-            and height_in is None
-            and rotation is None
-            and not fill_color
-            and not text_color
-        ):
+        geometry = (left_in, top_in, width_in, height_in)
+        if all(v is None for v in (*geometry, rotation)) and not (fill_color or text_color):
             raise ValueError(
                 "EditShape needs at least one property to change (position, "
                 "size, rotation, fill_color, or text_color)."
@@ -163,10 +156,16 @@ class ShapeToolsMixin(ToolkitBase):
             )
         prs, file_path, target_slide = self._open_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
-        box = [None if v is None else Inches(v) for v in (left_in, top_in, width_in, height_in)]
-        set_slide_box(shape, *box)
+        set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
+        keys = ("left_in", "top_in", "width_in", "height_in")
+        written: dict[str, object] = {
+            key: Emu(value).inches
+            for key, given, value in zip(keys, geometry, slide_box(shape), strict=True)
+            if given is not None
+        }
         if rotation is not None:
             shape.rotation = rotation
+            written["rotation"] = shape.rotation
         if fill_color:
             fill = getattr(shape, "fill", None)
             if fill is None:
@@ -180,18 +179,15 @@ class ShapeToolsMixin(ToolkitBase):
                 stops = fill.gradient_stops
                 stops[0].color.rgb = RGBColor.from_string(fill_color)  # type: ignore[no-untyped-call]
                 stops[1].color.rgb = RGBColor.from_string(fill_color_2)  # type: ignore[no-untyped-call]
-                # Always set an explicit angle, not just when the caller
-                # gave one -- a fresh `fill.gradient()`'s <a:lin> element
-                # has no `ang` attribute at all, and python-pptx's own
-                # gradient_angle *getter* crashes with a TypeError trying
-                # to read that back (`360.0 - None`), confirmed live while
-                # testing this. 90.0 matches gradient()'s own documented
-                # default (top-to-bottom) -- this just makes that default
-                # actually readable afterward instead of only writable.
+                # A new gradient lacks an angle. Set the documented default so the
+                # python-pptx getter can read it back without subtracting None.
                 fill.gradient_angle = gradient_angle if gradient_angle is not None else 90.0
+                written["fill_color_2"] = str(stops[1].color.rgb)
+                written["gradient_angle"] = fill.gradient_angle
             else:
                 fill.solid()
                 fill.fore_color.rgb = RGBColor.from_string(fill_color)  # type: ignore[no-untyped-call]
+            written["fill_color"] = fill_color.upper()
         if text_color:
             if not shape.has_text_frame:
                 raise ValueError(
@@ -203,6 +199,7 @@ class ShapeToolsMixin(ToolkitBase):
             for paragraph in shape.text_frame.paragraphs:
                 for run in paragraph.runs:
                     run.font.color.rgb = rgb
+                    written["text_color"] = str(rgb)
         prs.save(str(file_path))
 
         return {
@@ -210,6 +207,7 @@ class ShapeToolsMixin(ToolkitBase):
             "slide": slide,
             "shape_index": shape_index,
             "shape": _describe_shape(shape_index, shape),
+            "written": written,
         }
 
     @locked_by_path

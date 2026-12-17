@@ -342,7 +342,7 @@ manifest groups, and future MCP writes (#1261). Keep pending
     save, and the skill says read once / batch / trust the echo
     (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
     compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
-    `EditSlideText`/`EditShape` have no echo or batch form yet.
+    batch edits for `EditSlideText` and `EditShape`.
   - PowerPoint pictures (#1359). The [shared insert operation](log/2026-12-15-slide-picture-operation.md)
     checks the target before upload. For external replacements, retain original bytes for undo without overwriting a user's replacement. Cover
     interruption, cleanup of old snapshots and uploads that have yet to reach a slide.

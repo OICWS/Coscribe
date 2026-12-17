@@ -18,7 +18,10 @@ def test_edit_pptx_text_changes_title_and_content_leaving_the_rest_untouched(
         content="# Slide One\n- original a\n- original b\n\n---\n\n# Slide Two\n- untouched",
     )
 
-    tools["EditSlideText"](path="deck.pptx", slide=1, title="New Title", content="- new bullet")
+    result = tools["EditSlideText"](
+        path="deck.pptx", slide=1, title="New Title", content="- new bullet"
+    )
+    assert result["written"] == {"title": "New Title", "content": "new bullet"}
 
     prs = Presentation(str(tmp_path / "workspace" / "deck.pptx"))
     slide1 = prs.slides[0]
@@ -158,3 +161,10 @@ def test_edit_pptx_text_is_write_local_and_requires_approval(tmp_path: Path) -> 
     metadata = get_tool_metadata(tools["EditSlideText"])  # type: ignore[arg-type]
     assert metadata.risk_category == "WRITE_LOCAL"
     assert metadata.requires_approval is True
+
+
+def test_slide_text_echo_limits_long_values_and_omits_untouched_fields(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    result = tools["EditSlideText"](path="deck.pptx", slide=1, content="- " + "x" * 200)
+    assert result["written"] == {"content": "x" * 159 + "…"}
