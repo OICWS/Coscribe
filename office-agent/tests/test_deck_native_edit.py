@@ -274,3 +274,12 @@ def test_package_rejects_stale_or_invalid_batch(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         edit_deck(data, base.revision, [EditOperation(sid, "delete", 2), edit])
     assert path.read_bytes() == data
+
+
+def test_imported_card_rejects_mixed_text_and_picture_payload(tmp_path: Path) -> None:
+    deck = _deck(tmp_path)
+    before = deck.read_bytes()
+    with pytest.raises(ValueError, match="unsupported object"):
+        _edit(deck, "text", "After", image=b"unexpected")
+    assert deck.read_bytes() == before
+    assert not _read(deck)["undo"]
