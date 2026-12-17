@@ -431,3 +431,40 @@ async def test_read_step_delivers_the_same_typed_fields(tmp_path: Path, executor
     assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
         executor == "python"
     )
+
+
+@pytest.mark.parametrize("executor", ["langgraph", "python"])
+@pytest.mark.parametrize(
+    ("text", "failure", "assumed"),
+    [
+        ("Three urgent messages.", None, []),
+        ('{"outcome":"done","assumed":["Inbox only"]}', None, ["Inbox only"]),
+        ('{"outcome":"stopped","stopped_because":"Missing file"}', "Missing file", []),
+        ('{"outcome":"unknown"}', "fields", []),
+    ],
+)
+async def test_scheduled_summary_uses_the_workflow_verdict(
+    tmp_path: Path, executor: str, text: str, failure: str | None, assumed: list[str]
+) -> None:
+    from tests.test_workflow_agent_runner import Env, _calls, _says
+
+    messages = [_calls(("Read", {"path": "in.txt"})), _says(text)]
+    if failure == "fields":
+        # The existing extractor tries a forced tool call and then JSON.
+        messages.extend([_says("invalid"), _says("invalid")])
+    env = Env(tmp_path, messages)
+    env.executor = executor
+    result = await env.run([_agent(tools=["Read"])]).start({})
+    assert env.ran == ["read in.txt"]
+    assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
+        executor == "python"
+    )
+    if failure:
+        assert result.status == "failed" and failure in result.error
+        assert "sorted" not in result.values
+    else:
+        assert result.status == "completed" and result.values["sorted"] == {"report": text}
+        done = next(r for r in env.records if r.status == "done")
+        assert done.agent is not None and done.agent.get("assumed", []) == assumed
+    if failure != "fields":
+        assert env.model.i == 2
