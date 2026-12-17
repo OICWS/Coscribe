@@ -199,3 +199,42 @@ def test_a_chart_takes_the_doc_panels_colours_and_one_series_has_no_legend() -> 
 
     assert 'val="4F6EF7"' in chart
     assert "<c:legend>" not in chart
+
+
+def test_word_keeps_fenced_code_and_hard_breaks_but_joins_soft_wraps() -> None:
+    source = (
+        "---\ncoscribe: doc\n---\n\n"
+        "```python\nif ready:\n    run()\n\n# **literal**\n```\n\n"
+        "To: **Dana**  \nFrom: Lee\\\nOne soft\nwrap.\n"
+    )
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    assert [p.text for p in document.paragraphs] == [
+        "if ready:\n    run()\n\n# **literal**",
+        "To: Dana\nFrom: Lee\nOne soft wrap.",
+    ]
+    assert any(run.bold and run.text == "Dana" for run in document.paragraphs[1].runs)
+
+
+def test_bold_across_a_hard_break_stays_bold_in_word() -> None:
+    source = "---\ncoscribe: doc\n---\n\n**First line  \nsecond line**\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "First line\nsecond line"
+    assert [r.text for r in paragraph.runs if r.bold] == ["First line\nsecond line"]
+    assert len(paragraph._p.findall(".//" + qn("w:br"))) == 1
+
+
+def test_a_link_crossing_a_hard_break_keeps_the_break_inside_the_link() -> None:
+    source = "---\ncoscribe: doc\n---\n\n[Link  \ntext](https://example.org)\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (link,) = document.paragraphs[0]._p.findall(qn("w:hyperlink"))
+    assert len(link.findall(".//" + qn("w:br"))) == 1
+
+
+def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
+    source = "---\ncoscribe: doc\n---\n\nSee `C:\\\nUsers`  \nNext line\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "See C:\\ Users\nNext line"
+    assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"

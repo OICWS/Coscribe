@@ -195,9 +195,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
-  a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
-  block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
-  definitions (blocks of kind `other`) are dropped; a heading underlined with `===` or `---`, or
+  a picture as a one-line note and drops HTML and link definitions (blocks of kind `other`).
+  A heading underlined with `===` or `---`, or
   one of level 4 or more, comes out as a paragraph, and a nested list item or quote is written at
   the first level. Until the export keeps them, CheckDocument gives no page count for a Doc that
   has any of them (for nesting, past two levels).
@@ -437,11 +436,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
-- **A run's code is in a folder every contained run can write** (decision 0056, review on #1009):
-  `script.py`, the Python wrapper and its guard config sit under `script-scratch`, which every
-  run holds with `RX,W,D`, so one conversation's script can read or swap another run's code just
-  before it starts and gain that run's folders and network. Write them to a folder only the
-  server writes, granted read-only, and keep only TEMP under `script-scratch`.
 - **Node's temp folder in the container** (`docs/log/2026-11-20-scratch-temp-delete.md`): Windows
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch
