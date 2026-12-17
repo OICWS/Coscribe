@@ -7,9 +7,18 @@ from typing import Any
 import pytest
 from docx import Document
 from docx.document import Document as WordDocument
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from PIL import Image
 
 from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
+
+
+def _logo(color: str) -> bytes:
+    stream = BytesIO()
+    Image.new("RGB", (8, 8), color).save(stream, format="PNG")
+    return stream.getvalue()
 
 
 @pytest.fixture
@@ -22,7 +31,13 @@ def report(tmp_path: Path) -> Path:
     doc.add_paragraph("Status: draft")
     section = doc.add_section()
     section.header.is_linked_to_previous = False
-    section.header.paragraphs[0].text = "Findings"
+    header = section.header.paragraphs[0]
+    link = OxmlElement("w:hyperlink")
+    rid = header.part.relate_to("https://example.org/report", RT.HYPERLINK, is_external=True)
+    link.set(qn("r:id"), rid)
+    link.append(header.add_run("Findings")._r)
+    header._p.append(link)
+    section.footer.paragraphs[0].add_run().add_picture(BytesIO(_logo("red")))
     doc.add_paragraph("Review the results", style="List Number")
     doc.add_section()
     doc.add_paragraph("Appendix")
@@ -71,6 +86,8 @@ def test_word_receipt_separates_the_requested_text_from_a_generated_id(report: P
     assert saved.sections[2].header.is_linked_to_previous
     assert saved.sections[2].footer.is_linked_to_previous
     assert saved.sections[2].footer.paragraphs[0].text == "Internal"
+    assert saved.sections[2].header.paragraphs[0].hyperlinks[0].url == "https://example.org/report"
+    assert saved.sections[2].footer.part.part_related_by(RT.IMAGE).blob == _logo("red")
     assert saved.styles["Normal"].font.bold is None
     assert _number_definition(saved).find(".//" + qn("w:start")).get(qn("w:val")) == "1"
     assert result["receipt"] == {
@@ -84,6 +101,8 @@ def test_word_receipt_separates_the_requested_text_from_a_generated_id(report: P
     "fault,detail",
     [
         ("other_header", "header section 2"),
+        ("redirect", "header section 2"),
+        ("logo", "footer section 1"),
         ("shared_style", "style Normal"),
         ("numbering", "numbering"),
         ("lost_inheritance", "header section 3"),
@@ -106,6 +125,13 @@ def test_word_refuses_one_extra_change_before_publication(
         assert candidate.paragraphs[1].text == "Status: approved"
         if fault == "other_header":
             candidate.sections[1].header.paragraphs[0].text = "Unrelated rewrite"
+        elif fault == "redirect":
+            # The appendix inherits both stories. Neither story XML changes.
+            header_part = candidate.sections[2].header.part
+            link = next(r for r in header_part.rels.values() if r.reltype == RT.HYPERLINK)
+            link._target = "https://example.org/other"
+        elif fault == "logo":
+            candidate.sections[2].footer.part.part_related_by(RT.IMAGE)._blob = _logo("blue")
         elif fault == "shared_style":
             candidate.styles["Normal"].font.bold = True
         elif fault == "numbering":

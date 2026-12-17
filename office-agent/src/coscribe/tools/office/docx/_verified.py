@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import posixpath
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -59,18 +60,36 @@ def _body(data: bytes) -> Fields:
     return fields
 
 
-def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
-    base, name = posixpath.split(main)
+def _relationships(
+    package: ZipFile, source: str
+) -> Iterator[tuple[str, dict[str, str], str | None]]:
+    base, name = posixpath.split(source)
     rels = posixpath.join(base, "_rels", name + ".rels")
+    for rel in _parse(package.read(rels)) if rels in package.namelist() else ():
+        path = None
+        if rel.get("TargetMode") != "External":
+            path = posixpath.normpath(posixpath.join(base, rel.get("Target"))).lstrip("/")
+        yield rel.get("Id"), dict(rel.attrib), path
+
+
+def _story(package: ZipFile, story: str) -> tuple[Any, ...]:
+    # A hyperlink can be redirected or a logo replaced without touching the
+    # story XML. External targets are compared as links, never fetched.
+    dependencies = {
+        rid: (attrs, hashlib.sha256(package.read(path)).digest() if path is not None else None)
+        for rid, attrs, path in _relationships(package, story)
+    }
+    return _xml(_parse(package.read(story))), dependencies
+
+
+def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
     parts: dict[str, bytes] = {}
     stories: dict[str, str] = {}
-    for rel in _parse(package.read(rels)) if rels in package.namelist() else ():
-        kind = rel.get("Type").rsplit("/", 1)[-1]
-        rid, target = rel.get("Id"), rel.get("Target")
-        fields[f"relationship {rid}"] = dict(rel.attrib)
-        if rel.get("TargetMode") == "External":
+    for rid, attrs, path in _relationships(package, main):
+        fields[f"relationship {rid}"] = attrs
+        if path is None:
             continue
-        path = posixpath.normpath(posixpath.join(base, target)).lstrip("/")
+        kind = attrs["Type"].rsplit("/", 1)[-1]
         if kind in ("styles", "numbering"):
             parts[kind] = package.read(path)
         elif kind in ("header", "footer"):
@@ -79,9 +98,10 @@ def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
     # header when checking it, even when both stories show identical words.
     for key, value in fields.items():
         if key.startswith(("header section ", "footer section ")):
-            if value not in stories:
-                raise ValueError(f"Word save refused, collateral change to {key}")
-            fields[key] = (value, _xml(_parse(package.read(stories[value]))))
+            try:
+                fields[key] = (value, _story(package, stories[value]))
+            except KeyError as exc:
+                raise ValueError(f"Word save refused, collateral change to {key}") from exc
     return parts
 
 
