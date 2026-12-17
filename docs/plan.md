@@ -329,12 +329,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
-  - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
-    scope note only on the first read, `EditTableCells` updates many cells in one call and one
-    save, and the skill says read once / batch / trust the echo
-    (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
-    compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
-    batch edits for `EditSlideText` and `EditShape`.
   - PowerPoint pictures (#1359). The [shared insert operation](log/2026-12-15-slide-picture-operation.md)
     checks the target before upload. For external replacements, retain original bytes for undo without overwriting a user's replacement. Cover
     interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
@@ -424,10 +418,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
-- **No CI job runs Windows on Python 3.13+** (`docs/log/2026-11-22-scratch-dir-acl.md`): every
-  workflow pins 3.11, so a change in how newer Pythons behave on Windows (3.13's owner-only ACL
-  from `tempfile.mkdtemp` broke every contained script) is found only on a person's machine. A
-  Windows job on the newest Python, at least for `tests/test_isolation.py`, would catch it.
 - **Node's temp folder in the container** (`docs/log/2026-11-20-scratch-temp-delete.md`): Windows
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch

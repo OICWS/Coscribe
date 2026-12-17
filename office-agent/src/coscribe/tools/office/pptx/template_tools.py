@@ -6,7 +6,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from coscribe_pptx.theme import (
     apply_cjk_font_fix,
@@ -447,19 +447,57 @@ class TemplateToolsMixin(ToolkitBase):
     def edit_pptx_text(
         self,
         path: str,
-        slide: int,
+        slide: int | None = None,
         title: Optional[str] = None,  # noqa: UP045
         content: Optional[str] = None,  # noqa: UP045
         placeholder_index: int = 0,
         find: str = "",
         replace: str = "",
         remove: bool = False,
+        edits: str = "",
     ) -> dict[str, object]:
-        """Edit one slide's title and/or body text, or replace a phrase
-        anywhere (`find`); the rest of the file is left as authored."""
+        single = None
+        if (
+            slide is not None
+            or title is not None
+            or content is not None
+            or any((placeholder_index, find, replace, remove))
+        ):
+            if slide is None:
+                raise ValueError("EditSlideText requires a slide for a single edit.")
+            single = dict(
+                slide=slide,
+                title=title,
+                content=content,
+                placeholder_index=placeholder_index,
+                find=find,
+                replace=replace,
+                remove=remove,
+            )
+        prs, file_path, result = self._edit_targets(path, edits, self._change_text, single)
+        return {
+            **result,
+            **self._check_and_preview(file_path),
+            "placeholder_warnings": leftover_placeholder_warnings(prs),
+        }
+
+    def _change_text(
+        self,
+        prs: Any,
+        path: str,
+        /,
+        *,
+        slide: int,
+        title: str | None = None,
+        content: str | None = None,
+        placeholder_index: int = 0,
+        find: str = "",
+        replace: str = "",
+        remove: bool = False,
+    ) -> dict[str, object]:
         if (title is None and content is None) == (not find):
             raise ValueError("EditSlideText needs title and/or content, or find, to change.")
-        prs, file_path, target_slide = self._open_slide(path, slide or int(bool(find)))
+        target_slide = self._slide_in(prs, slide or int(bool(find)))
         replaced = replace_text(prs, slide, find, replace, remove) if find else None
         written = {"replace": _echo(replace)} if find else {}
         if title is not None:
@@ -488,13 +526,4 @@ class TemplateToolsMixin(ToolkitBase):
                 )
             sb.fill_content_placeholder(body_placeholder, blocks)
             written["content"] = _echo(body_placeholder.text)
-        prs.save(str(file_path))
-
-        return {
-            "path": self._scope.relative(file_path),
-            "slide": slide,
-            "replaced": replaced,
-            "written": written,
-            **self._check_and_preview(file_path),
-            "placeholder_warnings": leftover_placeholder_warnings(prs),
-        }
+        return {"slide": slide, "replaced": replaced, "written": written}

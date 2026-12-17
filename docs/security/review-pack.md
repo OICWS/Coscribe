@@ -139,8 +139,8 @@ Text the model reads (files, pages, messages from other conversations) is covere
   only once the person allowed commands without it, and each is approved.
 - Every contained run has writable TEMP in `script-scratch` (decision 0056). Sources, wrappers,
   guard configuration and executable probes are staged separately in `script-inputs`, with a
-  read grant. This prevents a swap through the shared scratch grant. The contents of the
-  inputs are still readable across contained runs.
+  read grant for the individual run folder. A contained run cannot read or overwrite
+  the inputs of another run through the scratch or runtime grants.
 - Off Windows and outside the container, code runs as the user. The folder guard
   (`tools/exec/script_guard.py`, `tests/test_script_guard.py`) then catches mistakes and is not a
   boundary; the UI and docs must not promise more.

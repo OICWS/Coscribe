@@ -33,6 +33,8 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - Compile whole pages (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
   Read the numbered design decisions in `office-agent/PPTX_DESIGN.md` before changing a tool.
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
+- `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
+  Check all targets on one in-memory deck before saving once (`toolkit_base.py`).
 - Every write is validated against the OOXML schemas before the file is touched.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current

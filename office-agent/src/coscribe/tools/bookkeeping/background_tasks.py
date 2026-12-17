@@ -485,6 +485,7 @@ async def _start_contained(
     if isolation is None:
         return None
     if scratch_dir is not None:
+        isolation = isolation.with_run_inputs(scratch_dir)
         env = env | {"TEMP": str(scratch_dir), "TMP": str(scratch_dir)}
     loop = asyncio.get_running_loop()
 

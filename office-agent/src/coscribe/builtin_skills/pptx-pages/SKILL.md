@@ -226,7 +226,9 @@ pick the way by how much changes:
   EditSlideText, EditTableCell, EditTableCells, ReplaceImage, AddSlideChart. These tools add no
   new table, and a table's rows stay as many as the template has. For the same phrase
   everywhere, use one EditSlideText with `slide=0`, `find` and `replace`. Send a slide's
-  title and body together when both placeholders change. Group cell edits by table with
+  title and body together when both placeholders change. For several targets, EditSlideText
+  and EditShape accept `path` and `edits`, a JSON array string of edits with slide numbers.
+  Group cell edits by table with
   EditTableCells.
 - **A lot** (new slides, a new table, another structure): build pages on the template as above,
   each page starting from the template slide whose look it keeps (`data-template-slide`), with
