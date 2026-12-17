@@ -66,12 +66,11 @@ class Scope:
             self.requested.update({(old, "sheet", ""), (new, "sheet", "")})
 
     def _range(self, op: dict[str, Any]) -> None:
-        from openpyxl.worksheet.cell_range import CellRange
+        from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 
         kind, sheet = op["op"], op["sheet"]
-        area = CellRange(op["range"])
         if kind == "conditional":
-            label = f"{area} #"
+            label = f"{MultiCellRange(op['range'])} #"
             i = 1
             while (sheet, "rule", f"{label}{i}") in self.before or (
                 sheet,
@@ -81,6 +80,7 @@ class Scope:
                 i += 1
             self.requested.add((sheet, "rule", f"{label}{i}"))
         else:
+            area = CellRange(op["range"])
             self.requested.add((sheet, kind, str(area)))
             if kind == "merge":
                 self._merge(sheet, area, op.get("undo", False))

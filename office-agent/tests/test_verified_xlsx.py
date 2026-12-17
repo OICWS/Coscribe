@@ -40,6 +40,15 @@ def _write(tools: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def test_multi_area_conditional_rule_uses_the_saved_range_in_the_receipt(tmp_path: Path) -> None:
+    path, tools = _book(tmp_path)
+    rule = {"op": "conditional", "sheet": "Inputs", "range": "D2:D10 B2:B10", "rule": "data_bar"}
+    receipt = tools["EditSpreadsheet"](path=path.name, ops=[rule])["receipt"]
+    assert receipt["requested"] == ["rule Inputs!B2:B10 D2:D10 #1"]
+    (saved,) = load_workbook(path)["Inputs"].conditional_formatting
+    assert str(saved.sqref) == "B2:B10 D2:D10"
+
+
 def test_receipt_counts_only_actual_changes_and_separates_caches(tmp_path: Path) -> None:
     path, tools = _book(tmp_path)
     edit = tools["EditSpreadsheet"]
