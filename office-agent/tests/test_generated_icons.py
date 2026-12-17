@@ -200,3 +200,37 @@ def test_refused_target_and_failed_export_leave_history_intact(tmp_path: Path, m
     with pytest.raises(OSError, match="disk full"):
         _apply(deck, parts, node, "move", x=12, y=78)
     assert _snapshot(tmp_path) == before
+
+
+def test_undo_restores_the_original_chart_workbook_bytes(tmp_path: Path) -> None:
+    from coscribe_pptx.manifest import MANIFEST, archive_digest, package_digest, read_manifest
+
+    from .test_deck_sections_objects import CHART
+
+    deck = _deck(tmp_path, ("01.svg", _CARD.format(_ICON)), ("02.html", CHART))
+    original = deck.read_bytes()
+    with ZipFile(deck) as archive:
+        assert any(n.endswith(".xlsx") for n in archive.namelist())
+    parts, node = _read(deck)
+    _apply(deck, parts, node, "tint", color="#FFEEDD")
+    from contextlib import ExitStack
+    from datetime import datetime
+    from importlib.util import find_spec
+
+    with ExitStack() as clock:
+        clock.enter_context(
+            patch("zipfile.time.localtime", return_value=(2023, 5, 6, 12, 0, 0, 5, 126, 0))
+        )
+        if find_spec("xlsxwriter"):
+            # XlsxWriter fixes ZIP times but stamps the inner core properties separately.
+            class Later(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return cls(2023, 5, 6, tzinfo=tz)
+
+            clock.enter_context(patch("xlsxwriter.core.datetime", Later))
+        step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == original
+    manifest = read_manifest(tmp_path / "pages" / MANIFEST)
+    assert manifest["package"] == package_digest(deck)
+    assert manifest["archive"] == archive_digest(deck, manifest["package"])

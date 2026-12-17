@@ -13,6 +13,8 @@ See [0082](../decisions/0082-generated-icons-keep-their-svg-owner.md).
 The city card and a numbered row cover all three edits, a scaled group, overlapping
 text, a path and two placements of one picture. The tests compare the neighbouring
 objects, media and relationships, reopen the export and undo under a different ZIP clock.
+A second slide with a native chart checks the workbook ZIP and document timestamps
+and the refreshed package and archive digests after undo.
 A stale or unsafe target and a failed build leave the original files and history intact.
 
 ## Follow-ups
