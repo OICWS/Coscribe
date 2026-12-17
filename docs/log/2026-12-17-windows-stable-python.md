@@ -10,6 +10,11 @@ CPython available through setup-python. It runs both isolation and script guard
 suites on relevant PRs, nightly and on manual dispatch. The required Windows
 job and the product dependency lock are unchanged.
 
+The first run exposed Windows Python 3.15 failures. In the contained Python
+wrapper, temporary directories under the run's TEMP now inherit its scratch
+grant on 3.13 and later. The isolated stderr probe excludes editable site
+packages and applies the same startup warning filter as the script tool.
+
 ## Not verified
 
 Only those suites run in this environment. It leaves out IronCalc and
