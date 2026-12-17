@@ -34,20 +34,22 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
     for row in values[name].iter_rows(top, bottom, left, right):
         for cell in row:
             value = cell.value
-            # openpyxl reports cached text as "s" and an empty text result as
-            # "str". Both hold the point's place, unlike an absent formula cache.
-            if cell.data_type in ("s", "str") or (cell.data_type == "e" and value == "#N/A"):
-                points.append(None)
-            elif isinstance(value, date | time | timedelta):
+            # An evaluated empty string is None with t="str". Only a missing
+            # result is unverified. A known nonnumeric point still takes a slot.
+            if (
+                value is None
+                and cell.data_type != "str"
+                and formulas[name][cell.coordinate].data_type == "f"
+            ):
+                raise ValueError(f"Chart value unverified at {name}!{cell.coordinate}")
+            if isinstance(value, date | time | timedelta):
                 # data_only interprets a numeric cell using its display format.
                 serial: Callable[[date | time | timedelta, Any], float] = to_excel
                 points.append(serial(value, values.epoch))
             elif isinstance(value, int | float) and not isinstance(value, bool):
                 points.append(value)
-            elif formulas[name][cell.coordinate].data_type != "f":
-                points.append(None)
             else:
-                raise ValueError(f"Chart value unverified at {name}!{cell.coordinate}")
+                points.append(None)
     return points
 
 
