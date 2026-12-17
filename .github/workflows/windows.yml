@@ -124,11 +124,15 @@ jobs:
           args = json.loads(os.environ["ARGS"])
           if not args:
               raise SystemExit("Missing Windows shard")
-          # Nightly totals balance the runners, but a large batch of adjacent revision
-          # checks can occupy one worker long after the other three have finished.
+          # Only the long run of revision checks needs finer scheduling. Elsewhere
+          # normal batching lets tests share costly module-scoped script environments.
+          revisions = "tests/test_office_revision_checks.py"
+          full = args[0].startswith("--ignore=")
+          has_revisions = f"--ignore={revisions}" not in args if full else revisions in args
+          scheduling = ["--maxschedchunk=1"] if has_revisions else []
           sys.exit(subprocess.call([
               sys.executable, "-m", "pytest", "-q", "-n", "4", "-p", "no:cacheprovider",
-              "--maxschedchunk=1", "--tb=short", "-rfE", "--junitxml=windows-junit.xml", *args,
+              *scheduling, "--tb=short", "-rfE", "--junitxml=windows-junit.xml", *args,
           ]))
           PY
 

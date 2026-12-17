@@ -6,9 +6,10 @@ spent 18m38s and 9m48s in Tests. The two runners had similar sums of JUnit times
 worker could receive all 36 together.
 
 ## Shipped
-- `.github/workflows/windows.yml` caps xdist batches with `--maxschedchunk=1` so idle workers
-  can take the next tests. The two runners still divide files by nightly timings, use four
-  workers each, and report through the same required `pytest` job.
+- `.github/workflows/windows.yml` uses `--maxschedchunk=1` on the shard that includes
+  `tests/test_office_revision_checks.py`. Other shards keep xdist's default batching so
+  tests can share module-scoped script environments. The two runners still divide files
+  by nightly timings, use four workers each, and report through the same required `pytest` job.
 
 ## Not verified
 - A replay of the measured case times omits worker startup, queueing and contention.
