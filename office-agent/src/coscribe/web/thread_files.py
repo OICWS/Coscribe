@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 from ..config import Settings
-from ..conversation import ChatFiles, OfferLog
+from ..conversation import ChatFiles, OfferLog, ThreadModelStore
 from ..runtime import Environments
 from ..runtime_lg import CheckpointConversations
 from ..thread_paths import thread_file
@@ -120,13 +120,15 @@ class ThreadFiles:
             record.forget()
 
     def copy_for_fork(self, source: str, target: str, title: str) -> None:
-        """What a fork keeps besides the messages: the task list, the environment (and with it
-        the folders) and the title."""
+        """Keep the tasks, environment, folders and any explicit model choice under a new title."""
         state_dir = self._settings.state_dir
         state_dir.mkdir(parents=True, exist_ok=True)
         tasks = thread_file(state_dir, source, ".tasks.json", quoted=True)
         if tasks.is_file():
             shutil.copyfile(tasks, thread_file(state_dir, target, ".tasks.json", quoted=True))
+        models = ThreadModelStore(state_dir)
+        if saved := models.get(source):
+            models.set(target, *saved)
         environments = Environments(state_dir)
         environments.assign(target, environments.environment_of(source), copy_from=source)
         self.title_sidecar_path(target).write_text(title[:200], encoding="utf-8")

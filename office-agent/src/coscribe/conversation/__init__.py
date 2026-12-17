@@ -37,7 +37,7 @@ from .folder_access import add_allowed_folder, join_library
 from .page_shot import NoBrowser, PageShotError, find_browser
 from .page_tools import NotSquare, export_board, served_page
 from .session import ChatSessionLG
-from .thread_meta import ThreadMetaStore
+from .thread_meta import ThreadMetaStore, ThreadModelStore
 from .turn_export import eval_candidate, failed_turns, find_turn
 from .workspace_folder import WorkspaceFolders
 from .workspace_permissions import WorkspacePermissions
@@ -46,6 +46,7 @@ __all__ = [
     "OPENABLE_EXTENSIONS",
     "ChatSessionLG",
     "ThreadMetaStore",
+    "ThreadModelStore",
     "question_answer",
     "OfferLog",
     "connected_note",
