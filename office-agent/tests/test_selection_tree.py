@@ -100,3 +100,40 @@ def test_nested_symbol_has_local_and_world_geometry_and_counts_the_defs_holder()
     assert symbol.local_box == (64, 120, 40, 40)
     assert symbol.world_box == (138, 245, 80, 80)
     assert symbol.members == (1,)
+
+
+def test_generated_text_inherits_ancestor_styles_without_double_translation():
+    from coscribe_pptx import inspect_page
+
+    def page(body):
+        return inspect_page(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{body}</svg>',
+            slide_key="title",
+        )
+
+    direct = page('<text x="300" y="100" font-size="48" text-anchor="end">Title</text>')
+    grouped = page(
+        '<g font-size="48" transform="translate(20 30)"><g text-anchor="end">'
+        '<text x="300" y="100">Title</text></g></g>'
+    )
+    x, y, w, h = direct.tree[0].local_box
+    assert grouped.tree[-1].local_box == (x, y, w, h)
+    assert grouped.tree[-1].world_box == pytest.approx((x + 20, y + 30, w, h))
+
+
+def test_native_placeholder_uses_layout_geometry_without_materializing_it():
+    from coscribe_pptx import inspect_deck
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    title = slide.shapes.title
+    title.text = "Quarterly results"
+    assert title._element.spPr.xfrm is None
+    expected = (title.left, title.top, title.width, title.height)
+    out = io.BytesIO()
+    prs.save(out)
+    before = slide._element.xml
+    deck = inspect_deck(out.getvalue(), presentation=prs, include_tree=True)
+    node = deck.slides[0].tree[0]
+    assert node.local_box == node.world_box == expected
+    assert slide._element.xml == before

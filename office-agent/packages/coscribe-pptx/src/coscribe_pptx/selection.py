@@ -69,6 +69,11 @@ def _geometry(shape: Any, group: bool) -> tuple[Box | None, Matrix]:
     xfrm = el.find(_OWN_XFRM[el.tag]) if el.tag in _OWN_XFRM else None
     box = _box_of(xfrm)
     if xfrm is None or box is None:
+        if shape.is_placeholder:
+            # The placeholder getters fall back to layout geometry without adding an xfrm.
+            inherited = (shape.left, shape.top, shape.width, shape.height)
+            if None not in inherited:
+                return inherited, IDENTITY
         return None, IDENTITY
     x, y, w, h = box
     frame = _box_of(xfrm, "chOff", "chExt") if group else None

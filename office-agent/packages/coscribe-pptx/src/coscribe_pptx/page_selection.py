@@ -9,6 +9,8 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from . import native
+from ._native_svg.svg_to_pptx.drawingml import utils
+from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext
 from .compiler import _TRANSLATE_SCALE
 from .selection import IDENTITY, Box, Matrix, SelectionNode, bounds, compose
 from .svg_to_section import _NON_VISUAL, _SHAPE_ATTRS, _bounds, _convert, _local, _size
@@ -77,6 +79,7 @@ def inspect_page(
         path: tuple[int, ...],
         outer: Matrix,
         inherited: int | None,
+        style: ConvertContext,
     ) -> list[SelectionNode]:
         name = element.get("id")
         if name:
@@ -97,9 +100,13 @@ def inspect_page(
         descendants: list[SelectionNode] = []
         if kind == "group":
             matrix = _group_matrix(element)
+            # Geometry is composed below. Only paint and typography inherit here.
+            inner = style.child(style_overrides=utils._extract_inheritable_styles(element))
             visual = [c for c in element if _local(c) not in _NON_VISUAL]
             for i, child in enumerate(visual):
-                descendants.extend(project(child, key, (*path, i), compose(outer, matrix), member))
+                descendants.extend(
+                    project(child, key, (*path, i), compose(outer, matrix), member, inner)
+                )
         if descendants:
             direct = [n for n in descendants if n.parent == key]
             members = tuple(dict.fromkeys(i for node in direct for i in node.members))
@@ -113,7 +120,7 @@ def inspect_page(
                 size = float(element.get("width", element.get("height", "24")))
                 box = (float(element.get("x", "0")), float(element.get("y", "0")), size, size)
             else:
-                box = _bounds(element, writer.ctx)
+                box = _bounds(element, style)
         world = bounds(box, compose(outer, matrix)) if box else None
         node = SelectionNode(
             key,
@@ -133,7 +140,7 @@ def inspect_page(
     nodes = []
     visual = (c for c in page if _local(c) not in _NON_VISUAL)
     for index, element in enumerate(visual):
-        nodes.extend(project(element, None, (index,), IDENTITY, None))
+        nodes.extend(project(element, None, (index,), IDENTITY, None, writer.ctx))
     if paint != sorted(paint):
         raise ValueError("section conversion changes source paint order")
     width, height = _size(page)
