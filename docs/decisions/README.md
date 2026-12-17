@@ -26,7 +26,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0013](0013-word-documents-gain-a-document-style-not-a-script-route.md) | Word documents gain a document style, not a script route |
 | [0014](0014-office-files-are-shown-in-the-app-as-panels.md) | Office files are shown in the app as panels; changes to them go through the backend (narrowed by 0025 and 0027) |
 | [0015](0015-what-coscribe-makes-is-an-artifact.md) | What coscribe makes is an artifact; Slides are positioned HTML sections (partly superseded by 0016) |
-| [0016](0016-new-slides-are-svg-pages-edited-slides-become-sections.md) | New slides are written as SVG pages; a slide becomes an HTML section when it is first edited |
+| [0016](0016-new-slides-are-svg-pages-edited-slides-become-sections.md) | New slides are written as SVG pages and ordinary section edits convert them (narrowed by 0082) |
 | [0017](0017-a-deck-has-a-design-system-its-slides-name-styles-from.md) | A deck has a design system; its slides name text styles from it |
 | [0018](0018-sections-may-hold-containers-that-lay-out-their-children.md) | Sections may hold containers that lay out their children |
 | [0019](0019-a-docs-artifact-is-the-docx-itself-edited-by-styles.md) | A Docs artifact is the .docx itself, edited in the app block by block, by styles not fonts (narrowed by 0025 and 0027) |
@@ -91,3 +91,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0079](0079-the-office-runtime-host-stays-in-python.md) | The Office runtime host stays in Python; only a measured component may move to Rust (accepted; narrows 0077) |
 | [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081) |
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080) |
+| [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
