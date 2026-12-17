@@ -629,3 +629,59 @@ def test_the_container_gets_its_temp_folder_under_a_name_windows_leaves_alone(
     isolation.start(["python.exe", "s.py"], str(tmp_path), {"TEMP": "S"}, Isolation(tmp_path))
     isolation.start(["python.exe", "s.py"], str(tmp_path), {}, Isolation(tmp_path))
     assert envs == [{"TEMP": "S", "COSCRIBE_SCRATCH_TEMP": "S"}, {}]
+
+
+def _prepared_python(state: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[Path], Path]:
+    from coscribe.tools.bookkeeping import background_tasks
+
+    monkeypatch.setattr(background_tasks, "ensure_script_env", lambda _: Path(sys.prefix))
+    argv, _, scratch, _ = background_tasks._prepare_script("python", "print(42)", state, [], {})
+    return [Path(arg) for arg in argv[1:]], scratch
+
+
+def test_a_runs_script_wrapper_and_config_are_outside_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs, scratch = _prepared_python(tmp_path, monkeypatch)
+    assert {p.name for p in inputs} == {"script.py", "guard_runner.py", "guard.json"}
+    assert all(p.is_file() and not p.is_relative_to(scratch.parent) for p in inputs)
+    assert not list(scratch.iterdir())
+    assert str(scratch) in json.loads((inputs[0].parent / "guard.json").read_text())["write"]
+    Isolation.remove_run_dirs(scratch)
+    assert not scratch.exists() and not inputs[0].parent.exists()
+
+
+@windows
+def test_another_container_cannot_change_run_inputs(
+    folders: tuple[Path, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, work, *_ = folders
+    inputs, _ = _prepared_python(state, monkeypatch)
+    original = {p: p.read_bytes() for p in inputs}
+    monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
+    monkeypatch.setattr(isolation, "self_test", lambda *a: SelfTest(True, "", ""))
+    spec = isolation.for_scripts(state, writable=[work], runtime=_runtime())
+    assert spec is not None
+    scratch = isolation.new_scratch_dir(state, "probe_")
+    # No Python folder guard here. Windows itself must refuse the writes.
+    probe = """
+import sys
+from pathlib import Path
+temp = Path(sys.argv[1]) / 'temp'
+temp.write_bytes(b'temporary')
+temp.unlink()
+for name in sys.argv[2:]:
+    path = Path(name)
+    path.read_bytes()
+    try:
+        path.write_bytes(b'changed')
+    except PermissionError:
+        continue
+    raise AssertionError(path.name)
+print('denied')
+"""
+    argv = [sys.executable, "-I", "-c", probe, str(scratch), *map(str, inputs)]
+    command = RunningCommand(argv, str(work), dict(os.environ), spec)
+    assert command.wait(120) == "exited"
+    assert "denied" in command.stdout_text(), command.stderr_text()
+    assert {p: p.read_bytes() for p in inputs} == original
