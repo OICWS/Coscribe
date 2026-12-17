@@ -1,5 +1,6 @@
 """One reservation for a document, its assets and both names (#1381)."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -132,6 +133,8 @@ def _check_stopped_move(root: Path, folder: Path) -> None:
     before = _snapshot(root)
     stopped = subprocess.run(
         [sys.executable, "-c", _STOP_BEFORE_RETIRE, str(root), str(folder)],
+        # The mutation runner loads a scratch source tree without installing it.
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)},
         capture_output=True,
         text=True,
         timeout=120,
