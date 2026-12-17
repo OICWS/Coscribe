@@ -152,13 +152,38 @@ def _outline(block: Block, text: str) -> str | None:
 
 
 def _pictures(text: str, picture: _Picture | None) -> str:
-    def replace(match: re.Match[str]) -> str:
-        alt, src = match.groups()
-        if picture and (marker := picture(src, alt)):
-            return marker
-        return f"[Picture: {alt}]" if alt else "[Picture]"
+    if "![" not in text:
+        return text
+    from markdown_it import MarkdownIt
+    from markdown_it.rules_inline import StateInline, image
 
-    return _PICTURE.sub(replace, text)
+    spans: list[tuple[int, int, str]] = []
+
+    def record(state: StateInline, silent: bool) -> bool:
+        start = state.pos
+        parsed = image(state, silent)
+        if silent or state.src != text:
+            return parsed
+        if parsed:
+            token = state.tokens[-1]
+            src, alt = str(token.attrGet("src") or ""), token.content
+        elif legacy := _PICTURE.match(text, start):
+            # Earlier Docs can contain an unescaped space in the side folder name.
+            alt, src = legacy.groups()
+            state.pos = legacy.end()
+        else:
+            return False
+        marker = picture(src, alt) if picture else None
+        note = f"[Picture: {alt}]" if alt else "[Picture]"
+        spans.append((start, state.pos, marker or note))
+        return True
+
+    parser = MarkdownIt("commonmark")
+    parser.inline.ruler.at("image", record)
+    parser.parseInline(text)
+    for start, end, replacement in reversed(spans):
+        text = text[:start] + replacement + text[end:]
+    return text
 
 
 def _block(block: Block, picture: _Picture | None) -> str | None:

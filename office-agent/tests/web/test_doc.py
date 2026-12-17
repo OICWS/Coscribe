@@ -354,8 +354,9 @@ def test_doc_drafts_require_current_access_to_the_original_file(
         assert client.get(url, params={"path": "plan.md"}).json() == []
 
 
+@pytest.mark.parametrize("destination", ["{src}", '{src} "Quarterly sales"', "<{src}>"])
 def test_doc_word_export_keeps_picture_size_and_missing_picture_note_lg(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, destination: str
 ) -> None:
     import io
 
@@ -372,7 +373,7 @@ def test_doc_word_export_keeps_picture_size_and_missing_picture_note_lg(
             data={"path": "plan.md"},
             files={"file": ("chart.png", picture.getvalue())},
         )
-        src = upload.json()["src"]
+        src = destination.format(src=upload.json()["src"])
         body = CONTENT + f"\nBefore ![chart]({src}) after\n\n![gone](plan.doc/assets/gone.png)\n"
         (workspace / "plan.md").write_text(body, encoding="utf-8")
         result = client.post("/api/threads/t_one/doc/export", json={"path": "plan.md"})
