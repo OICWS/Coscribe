@@ -1,4 +1,4 @@
-# Share long groups of Windows tests across pytest workers (shipped)
+# Share slow Windows revision checks across both runners (shipped)
 
 Why: the [first split run](https://github.com/OICWS/Coscribe/actions/runs/50087568371)
 spent 18m38s and 9m48s in Tests. The two runners had similar sums of JUnit times, but
@@ -6,14 +6,12 @@ spent 18m38s and 9m48s in Tests. The two runners had similar sums of JUnit times
 worker could receive all 36 together.
 
 ## Shipped
-- `.github/workflows/windows.yml` uses `--maxschedchunk=1` on the shard that includes
-  `tests/test_office_revision_checks.py`. Other shards keep xdist's default batching so
-  tests can share module-scoped script environments. The two runners still divide files
-  by nightly timings, use four workers each, and report through the same required `pytest` job.
+- `scripts/windows_shards.py` balances the revision checks by each case's nightly JUnit
+  time. The remaining files keep the existing nightly file balancing. Both runners start
+  with their own revision cases, keeping the default xdist batching and four workers.
+- New revision cases go to the second runner. Without timings, the existing file split
+  still applies. The required `pytest` job stays unchanged.
 
 ## Not verified
-- A replay of the measured case times omits worker startup, queueing and contention.
-  The Windows PR run measures the actual difference between shards.
-
-## Follow-ups
-- Record the measured split in the PR for #1587.
+- Local collection and timing replay cannot measure Windows contention. Compare both
+  Tests steps in the hosted PR run under #1587.
