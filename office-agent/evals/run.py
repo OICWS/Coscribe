@@ -87,7 +87,7 @@ _CURRENT_USAGE: contextvars.ContextVar[Usage | None] = contextvars.ContextVar(
 )
 
 
-def _usage_callback(usage: Usage) -> Any:
+def _usage_callback(usage: Usage, *, cumulative: bool = False) -> Any:
     from langchain_core.callbacks import BaseCallbackHandler
 
     class Collect(BaseCallbackHandler):
@@ -98,7 +98,34 @@ def _usage_callback(usage: Usage) -> Any:
                     if metadata:
                         usage.add(metadata)
 
-    return Collect()
+    if not cumulative:
+        return Collect()
+
+    # OpenCode can repeat cumulative usage. LangChain adds the chunks before
+    # on_llm_end, so keep the last report per request before that merge.
+    latest: dict[uuid.UUID, dict[str, Any]] = {}
+
+    class CollectCumulative(Collect):
+        run_inline = True
+
+        def on_llm_new_token(
+            self, token: str, *, run_id: uuid.UUID, chunk: Any = None, **kwargs: Any
+        ) -> None:
+            metadata = getattr(getattr(chunk, "message", None), "usage_metadata", None)
+            if metadata:
+                latest[run_id] = metadata
+
+        def on_llm_end(self, response: Any, *, run_id: uuid.UUID, **kwargs: Any) -> None:
+            metadata = latest.pop(run_id, None)
+            if metadata is None:
+                super().on_llm_end(response, **kwargs)
+            else:
+                usage.add(metadata)
+
+        def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
+            latest.pop(run_id, None)
+
+    return CollectCumulative()
 
 
 def _inner_name(event: dict[str, Any]) -> str | None:
@@ -341,7 +368,9 @@ def measured_models() -> Iterator[None]:
             chat_model = original(name, custom_providers)
         collector = _CURRENT_USAGE.get()
         if collector is not None:
-            chat_model.callbacks = [_usage_callback(collector)]
+            chat_model.callbacks = [
+                _usage_callback(collector, cumulative=name.startswith("opencode:"))
+            ]
         return chat_model
 
     session_module.resolve_chat_model = resolve
