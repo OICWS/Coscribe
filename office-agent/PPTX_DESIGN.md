@@ -2178,7 +2178,8 @@ vendored: they import `drawingml.context`/`drawingml.utils`, i.e. they
 *are* workspace-coupled; coscribe's own `add_pptx_formula` does that
 gluing itself, against its own existing python-pptx conventions.)
 
-Vendored, unmodified, into `src/coscribe/tools/_native_formula/`, with a
+Vendored, unmodified, into `_native_formula/` (now in
+`packages/coscribe-pptx/src/coscribe_pptx/`), with a
 `NOTICE.md` recording exact provenance (commit `6e3ce9c5a3b994a0e22
 3a14a0f7eddf42fd0b9f5`, MIT license text in full) -- same convention as
 `providers/_vendor`'s existing aisuite vendoring, including the matching
