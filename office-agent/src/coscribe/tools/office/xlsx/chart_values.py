@@ -37,10 +37,7 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
             # openpyxl reads an evaluated empty <v/> as None with t="str".
             # A formula with no cached result must still refuse publication.
             unavailable = cell.data_type == "e" and value == "#N/A"
-            if unavailable or value == "" or (
-                value is None
-                and (cell.data_type == "str" or formulas[name][cell.coordinate].data_type != "f")
-            ):
+            if unavailable or value == "" or (value is None and cell.data_type == "str"):
                 points.append(None)
             elif isinstance(value, date | time | timedelta):
                 # data_only interprets a numeric cell using its display format.
@@ -48,6 +45,9 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
                 points.append(serial(value, values.epoch))
             elif isinstance(value, int | float) and not isinstance(value, bool):
                 points.append(value)
+            elif formulas[name][cell.coordinate].data_type != "f":
+                # A literal such as "Pending" occupies a position without a numeric point.
+                points.append(None)
             else:
                 raise ValueError(f"Chart value unverified at {name}!{cell.coordinate}")
     return points

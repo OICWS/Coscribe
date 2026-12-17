@@ -218,6 +218,29 @@ def test_verified_chart_gap_omits_the_point_and_keeps_the_index(tmp_path: Path, 
     assert point.get("idx") == "1" and float(point.findtext("{*}v")) == 60
 
 
+def test_literal_text_in_a_formula_series_leaves_a_gap_on_an_unrelated_edit(tmp_path: Path) -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    sheet = book["Summary"]
+    sheet["B2"] = "=Inputs!B3*2"
+    sheet["B3"] = "Pending"
+    chart = BarChart()
+    chart.add_data(Reference(sheet, min_col=2, min_row=2, max_row=3))
+    sheet.add_chart(chart, "E2")
+    book.save(path)
+
+    receipt = _write(tools)["receipt"]
+    assert receipt["requested"] == ["cell Inputs!B2"]
+    assert "chart cache Summary!E2 #1" in receipt["allowed_consequences"]
+    saved = load_workbook(path)["Summary"]
+    assert saved["B3"].value == "Pending"
+    cache = saved._charts[0].series[0].val.numRef.numCache
+    assert cache.ptCount == 2
+    assert [(point.idx, point.v) for point in cache.pt] == [(0, 60)]
+
+
 def test_imported_text_categories_keep_their_range_when_cached(tmp_path: Path) -> None:
     from openpyxl.chart import BarChart, Reference
 
