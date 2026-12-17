@@ -423,13 +423,14 @@ guide = "office-agent/packages/coscribe-pptx/README.md"
 interface = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/__init__.py"
 consumers = [
   "office-agent/src/coscribe/tools/office/pptx/engine/build.py",
+  "office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py",
   "office-agent/src/coscribe/tools/office/docx/toolkit.py",
 ]
 
 [[component.checks]]
 cwd = "office-agent"
 run = "python -m pytest -q"
-tests = ["tests/test_deck_engine*.py", "tests/test_deck_sections.py", "tests/test_ooxml_validate.py"]
+tests = ["tests/test_deck_engine*.py", "tests/test_deck_sections.py", "tests/test_deck_native_edit.py", "tests/test_ooxml_validate.py"]
 requires = "Check the standalone wheel on Linux and Windows with .github/workflows/mcp-wheel.yml."
 
 [[component]]

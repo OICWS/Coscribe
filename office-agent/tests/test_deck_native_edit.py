@@ -1,5 +1,6 @@
 """Card edits to a deck with no page sources preserve the uploaded package."""
 
+import hashlib
 import io
 from pathlib import Path
 from zipfile import ZipFile
@@ -149,3 +150,65 @@ def test_hidden_pages_do_not_offer_an_edit_against_another_preview(tmp_path: Pat
     prs.slides[0]._element.set("show", "0")
     prs.save(str(deck))
     assert capabilities(deck, "thread", Presentation(str(deck)), deck.read_bytes()) is None
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_imported_card_and_standalone_inspection_agree(tmp_path: Path, wide: bool) -> None:
+    from coscribe_pptx import inspect_deck
+
+    deck = _deck(tmp_path, wide)
+    prs = Presentation(str(deck))
+    slide = prs.slides[1]
+    slide.shapes[0].text_frame.paragraphs[0].add_run().text = " more"
+    slide.shapes.add_table(1, 1, 0, 0, Inches(1), Inches(1))
+    ids = prs._element.sldIdLst
+    ids.insert(0, ids[1])
+    prs.save(str(deck))
+    original = deck.read_bytes()
+    modified = deck.stat().st_mtime_ns
+    snapshot = inspect_deck(original)
+    card = _read(deck)
+    assert card["version"] == snapshot.revision == hashlib.sha256(original).hexdigest()
+    assert (snapshot.width_emu, snapshot.height_emu) == (prs.slide_width, prs.slide_height)
+    assert [s.id for s in snapshot.slides] == [257, 256]
+    assert [s["id"] for s in card["slides"]] == [257, 256]
+    for native, page in zip(card["slides"], snapshot.slides, strict=True):
+        for item, shape in zip(native["objects"], page.objects, strict=True):
+            assert (item["id"], item["name"], item.get("text")) == (
+                shape.id,
+                shape.name,
+                shape.text,
+            )
+            assert item["actions"] == list(shape.actions)
+    assert "text" in snapshot.slides[0].objects[0].refusals
+    assert not snapshot.slides[0].objects[1].actions
+    assert snapshot.slides[1].objects[0].actions == ("text", "fill", "delete")
+    assert deck.read_bytes() == original and deck.stat().st_mtime_ns == modified
+
+
+@pytest.mark.parametrize("duplicate", ["shape", "slide"])
+def test_ambiguous_native_ids_cannot_target_an_edit(tmp_path: Path, duplicate: str) -> None:
+    from coscribe_pptx import inspect_deck
+
+    deck = _deck(tmp_path)
+    prs = Presentation(str(deck))
+    if duplicate == "slide":
+        ids = prs._element.sldIdLst
+        ids[1].set("id", str(ids[0].id))
+    else:
+        slide = prs.slides[0]
+        copy = slide.shapes.add_textbox(0, 0, Inches(1), Inches(1))
+        copy._element.xpath(".//p:cNvPr")[0].set("id", "2")
+    prs.save(str(deck))
+    data = deck.read_bytes()
+    snapshot = inspect_deck(data)
+    if duplicate == "slide":
+        assert (
+            snapshot.reason and capabilities(deck, "thread", Presentation(str(deck)), data) is None
+        )
+    else:
+        assert all(not obj.actions for obj in snapshot.slides[0].objects)
+        assert all(not obj["actions"] for obj in _read(deck)["slides"][0]["objects"])
+    with pytest.raises((SlideChanged, ValueError)):
+        ImportedSlides.edit(deck, "thread", snapshot.revision, 256, 2, "delete")
+    assert deck.read_bytes() == data

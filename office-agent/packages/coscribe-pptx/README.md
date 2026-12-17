@@ -21,6 +21,26 @@ page sources or writing files. The checker resolves layout placeholders and grou
 shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
 `check_file(path)` with pathlib paths and call `as_dict()` on the report.
 
+## Inspect an existing presentation in Python
+
+```python
+from pathlib import Path
+from coscribe_pptx import inspect_deck
+
+snapshot = inspect_deck(Path("customer.pptx").read_bytes())
+if snapshot.reason:
+    print(snapshot.reason)
+for slide in snapshot.slides:
+    for obj in slide.objects:
+        print(slide.id, obj.id, obj.name, obj.actions, obj.refusals)
+```
+
+The snapshot identifies the exact bytes by SHA-256 and gives the physical slide size in
+English metric units (EMU). Slide IDs follow presentation order and object IDs are local
+to each slide. A deck refusal leaves no edit targets. An object can allow some actions and
+give reasons for refusing others. The Slides panel uses these same checks. Inspection
+does not render the deck, write files or create history.
+
 ## Compile from strings
 
 Each
