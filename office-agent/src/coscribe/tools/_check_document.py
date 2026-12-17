@@ -88,6 +88,7 @@ class _Checker:
         self._final[target] = None
         before = _revision(target)
         result = self._inspect(path)
+        result["path"] = self._scope.reference(target)
         result["revision"] = before
         if _revision(target) != before:
             result["not_checked"]["revision"] = "File changed during CheckDocument. Check again."

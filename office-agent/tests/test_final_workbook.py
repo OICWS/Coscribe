@@ -9,14 +9,14 @@ from coscribe.coordinator import build_coordinator_agent
 from coscribe.tools import _check_document
 
 
-def _tools(root: Path) -> dict[str, Any]:
+def _tools(root: Path, *extra: Path) -> dict[str, Any]:
     settings = Settings(
         default_model="anthropic:claude-sonnet-4-5",
         workspace_root=root,
         state_dir=root / "state",
         skills_dir=root / "skills",
     )
-    agent = build_coordinator_agent(settings, "book")
+    agent = build_coordinator_agent(settings, "book", extra_folders=extra)
     return {t.__name__: t for t in agent.tools}
 
 
@@ -63,3 +63,42 @@ def test_final_object_edit_reports_change_during_check(
     assert {"layout", "revision"} <= result["document_check"]["not_checked"].keys()
     with pytest.raises(ValueError, match="CheckDocument"):
         tools["SendUserFile"](paths=["x.xlsx"])
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_final_check_tracks_the_actual_output_in_an_extra_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guarded: bool
+) -> None:
+    from openpyxl import Workbook
+
+    from coscribe.tools.office.xlsx import build
+
+    root, extra = tmp_path / "main", tmp_path / "extra"
+    root.mkdir()
+    extra.mkdir()
+    tools = _tools(root, extra)
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: False)
+    book = extra / "order.xlsx"
+    Workbook().save(book)
+    before = book.read_bytes()
+    target = extra / "order (coscribe).xlsx" if guarded else book
+    other = root / target.name
+    Workbook().save(other)
+    if guarded:
+        monkeypatch.setattr(build, "losses", lambda *_: ["unsupported feature"])
+        result = tools["EditSpreadsheet"](
+            path=str(book), ops=[{"op": "add_sheet", "name": "New"}], final=True
+        )
+        assert result["saved_as_copy"] and book.read_bytes() == before
+    else:
+        result = tools["WriteCells"](
+            path=str(book), blocks=[{"sheet": "Sheet", "rows": [[42]]}], final=True
+        )
+    check = result["document_check"]
+    assert check["revision"] == hashlib.sha256(target.read_bytes()).hexdigest()
+    assert result["path"] == check["path"] == str(target.resolve())
+    other.write_bytes(b"unrelated edit")
+    assert tools["SendUserFile"](paths=[result["path"]])["sent"]
+    target.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="CheckDocument"):
+        tools["SendUserFile"](paths=[str(target)])

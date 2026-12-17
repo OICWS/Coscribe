@@ -53,11 +53,7 @@ def build_send_user_file_tools(
                 continue
             if checked_workbooks is not None:
                 verify_delivery(target, checked_workbooks)
-            shown = (
-                target.relative_to(scope.root).as_posix()
-                if target.is_relative_to(scope.root)
-                else str(target)
-            )
+            shown = scope.reference(target)
             sent.append({"path": shown, "name": target.name, "size": target.stat().st_size})
         if not sent:
             raise ValueError(f"No such file: {', '.join(missing)}")

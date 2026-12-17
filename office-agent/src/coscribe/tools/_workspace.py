@@ -215,6 +215,12 @@ class WorkspaceScope:
         )
         raise NeedsPermission("folder", folder, message, hint)
 
+    def reference(self, path: Path) -> str:
+        """A resolved path for another tool. Only the workspace can resolve a relative name."""
+        if path.is_relative_to(self.root):
+            return path.relative_to(self.root).as_posix()
+        return str(path)
+
     def relative(self, path: Path) -> str:
         for candidate_root in (self.root, *self._extra_readable):
             try:

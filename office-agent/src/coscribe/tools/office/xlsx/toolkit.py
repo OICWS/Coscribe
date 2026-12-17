@@ -136,9 +136,9 @@ class SpreadsheetToolkit:
     ) -> dict[str, Any]:
         file_path = self._scope.resolve(path, write=True)
         report = write_cells(file_path, expand_blocks(self._scope, blocks), styles, overwrite)
-        return {**report, "path": self._scope.relative(Path(report["path"]))}
+        return {**report, "path": self._scope.reference(Path(report["path"]))}
 
     @locked_by_path
     def modify_xlsx(self, path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         report = modify_workbook(self._scope.resolve(path, write=True), ops)
-        return {**report, "path": self._scope.relative(Path(report["path"]))}
+        return {**report, "path": self._scope.reference(Path(report["path"]))}
