@@ -63,3 +63,22 @@ def test_a_replacement_while_the_save_is_published_is_kept(
 def test_a_new_dataset_is_still_written(tmp_path: Path) -> None:
     _tools(tmp_path)["Write"](path="sales.dashboard/data/q2.json", content="[]")
     assert (tmp_path / "sales.dashboard/data/q2.json").read_text(encoding="utf-8") == "[]"
+
+
+def test_another_writer_claims_a_new_dataset_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = _tools(tmp_path)
+    path = "sales.dashboard/data/q2.json"
+    publish = files_module.publish_text
+
+    def created_meanwhile(target: Path, *args: Any, **kwargs: Any) -> None:
+        with target.open("xb") as other:
+            other.write(NEWER)
+        publish(target, *args, **kwargs)
+
+    monkeypatch.setattr(files_module, "publish_text", created_meanwhile)
+    with pytest.raises(ValueError, match="conflict"):
+        _save(tools, "Write", path)
+    assert (tmp_path / path).read_bytes() == NEWER
+    assert not list((tmp_path / path).parent.glob(".*.tmp"))

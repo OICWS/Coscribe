@@ -59,8 +59,8 @@ pictures (#1464), a Slides panel save (#1427), a trash (#1509) and a board edit'
 cross-volume move stopped after publication is checked on Windows (#1512) and a stale dashboard
 write is refused (#1511). Open: the Windows Office reopen of a large document in the
 [stage plan](document-lifecycle.md); a stopped cross-volume move is reported only when the move is
-repeated, and it leaves an empty `.coscribe-move-*` folder at the destination (#1512); a dataset
-created at a new name while coscribe writes there is not checked (#1511).
+repeated, and it leaves an empty `.coscribe-move-*` folder at the destination (#1512).
+A [new dashboard dataset](log/2026-12-17-dashboard-create.md) is published only if its name is still free.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Stale Office edits are refused with the
