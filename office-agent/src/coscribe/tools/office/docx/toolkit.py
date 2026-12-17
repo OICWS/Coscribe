@@ -77,7 +77,7 @@ def docx_from_markdown(content: str) -> bytes:
     document = Document()
     apply_house_style(document, language=document_language("", content))
     change_ids = _ChangeIdCounter()
-    written = add_blocks(document, content, None, change_ids)
+    written = add_blocks(document, content, None, change_ids, export=True)
     _title_first_heading(document, written)
     _title_tocs(document, written, named=True)
     finish_tocs(document, written.tocs, written.headings, None, change_ids)

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -55,13 +56,36 @@ def _fold_page_breaks(blocks: list[Block]) -> list[Block]:
     return folded
 
 
+def _add_export_runs(paragraph: Any, text: str) -> None:
+    # A Doc export carries multiline text as one marker paragraph through the
+    # shared parser. python-docx turns the restored newlines into Word breaks.
+    if match := re.fullmatch(r'§(code|lines):(".*")§', text):
+        try:
+            body = json.loads(match[2])
+        except ValueError:
+            pass  # An ordinary paragraph that resembles a marker.
+        else:
+            if match[1] == "code":
+                paragraph.add_run(body)
+            else:
+                _add_inline_runs(paragraph, body)
+            return
+    _add_inline_runs(paragraph, text)
+
+
 def add_blocks(
-    document: Any, content: str, change_author: str | None, change_ids: _ChangeIdCounter
+    document: Any,
+    content: str,
+    change_author: str | None,
+    change_ids: _ChangeIdCounter,
+    *,
+    export: bool = False,
 ) -> Written:
     """Append `content` (the markdown subset) to the end of the body, as `WriteDocument` writes it.
     With `change_author`, every paragraph is a tracked insertion; tables never are."""
     from docx.shared import Pt
 
+    add_body_runs = _add_export_runs if export else _add_inline_runs
     body = document.element.body
     existing = set(body)
     written = Written()
@@ -94,7 +118,7 @@ def add_blocks(
             _fill_docx_table(document, block)
         else:
             paragraph = document.add_paragraph()
-            _add_inline_runs(paragraph, block.text)
+            add_body_runs(paragraph, block.text)
             if previous_kind == "table":
                 # A table has no space of its own below it.
                 paragraph.paragraph_format.space_before = Pt(6)

@@ -199,3 +199,17 @@ def test_a_chart_takes_the_doc_panels_colours_and_one_series_has_no_legend() -> 
 
     assert 'val="4F6EF7"' in chart
     assert "<c:legend>" not in chart
+
+
+def test_word_keeps_fenced_code_and_hard_breaks_but_joins_soft_wraps() -> None:
+    source = (
+        "---\ncoscribe: doc\n---\n\n"
+        "```python\nif ready:\n    run()\n\n# **literal**\n```\n\n"
+        "To: **Dana**  \nFrom: Lee\\\nOne soft\nwrap.\n"
+    )
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    assert [p.text for p in document.paragraphs] == [
+        "if ready:\n    run()\n\n# **literal**",
+        "To: Dana\nFrom: Lee\nOne soft wrap.",
+    ]
+    assert any(run.bold and run.text == "Dana" for run in document.paragraphs[1].runs)

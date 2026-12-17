@@ -197,9 +197,8 @@ Verify that a live model declares the required write tool when it delegates a fi
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
-  a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
-  block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
-  definitions (blocks of kind `other`) are dropped; a heading underlined with `===` or `---`, or
+  a picture as a one-line note and drops HTML and link definitions (blocks of kind `other`).
+  A heading underlined with `===` or `---`, or
   one of level 4 or more, comes out as a paragraph, and a nested list item or quote is written at
   the first level. Until the export keeps them, CheckDocument gives no page count for a Doc that
   has any of them (for nesting, past two levels).
