@@ -238,3 +238,51 @@ def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
     (paragraph,) = document.paragraphs
     assert paragraph.text == "See C:\\ Users\nNext line"
     assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"
+
+
+def test_doc_headings_and_mixed_nesting_survive_in_word() -> None:
+    source = """---
+coscribe: doc
+---
+
+Intro.
+
+Section
+===
+
+Details
+-------
+
+#### Four
+
+##### Five
+
+###### Six
+
+1. First
+   - Second
+     1. Third
+   - [x] Checked
+2. Next
+
+> A
+>> B
+>>> C
+
+- Item
+
+  > Quoted
+  >
+  > - Inside
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraphs = {p.text: p for p in document.paragraphs}
+    for level, text in [(1, "Section"), (2, "Details"), (4, "Four"), (5, "Five"), (6, "Six")]:
+        assert paragraphs[text].style.name == f"Heading {level}"
+    for level, text in enumerate(("First", "Second", "Third")):
+        assert paragraphs[text]._p.pPr.numPr.ilvl.val == level
+    assert paragraphs["First"]._p.pPr.numPr.numId.val == paragraphs["Next"]._p.pPr.numPr.numId.val
+    assert [paragraphs[t].paragraph_format.left_indent.pt for t in ("A", "B", "C")] == [18, 36, 54]
+    assert paragraphs["Quoted"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["☑ Checked"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["Inside"]._p.pPr.numPr.ilvl.val == 2

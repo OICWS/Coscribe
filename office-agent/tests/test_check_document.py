@@ -468,10 +468,6 @@ def test_the_full_page_doc_fills_exactly_one_page_in_libreoffice(tmp_path: Path)
         ("- Item:\n\n  ```\n  line one\n  line two\n  ```", "code blocks"),
         ("To: Dana  \nFrom: Lee", "line breaks inside a paragraph"),
         ("To: Dana\\\nFrom: Lee", "line breaks inside a paragraph"),
-        ("- One\n  - Two\n    - Three", "lists or quotes nested more than two deep"),
-        ("1. One\n   - Two\n     1. Three", "lists or quotes nested more than two deep"),
-        ("> One\n>> Two\n>>> Three", "lists or quotes nested more than two deep"),
-        ("- One\n\n  > Two\n  >\n  > - Three", "lists or quotes nested more than two deep"),
     ],
 )
 def test_a_doc_the_export_lays_out_differently_is_not_counted(
@@ -488,30 +484,31 @@ def test_a_doc_the_export_lays_out_differently_is_not_counted(
 
 
 @pytest.mark.parametrize(
-    "nested", ["- One\n  - Two\n- Three\n  1. Four", "> One\n>> Two", "- One\n\n  > Two"]
-)
-def test_lists_and_quotes_nested_two_deep_are_still_counted(nested: str) -> None:
-    # Their PDF column, two indents in, is still wider than Word's by more than the font is.
-    assert _check_document._lost_in_export(f"---\ncoscribe: doc\n---\n\n{nested}\n") == ""
-
-
-@pytest.mark.parametrize(
-    ("extra", "run_together"),
+    "extra",
     [
-        ("Appendix\n========", "headings"),
-        ("#### Fine print", "headings"),
+        "Appendix\n========",
+        "Details\n-------",
+        "#### Fine print",
+        "###### Small print",
+        "- One\n  - Two\n- Three\n  1. Four",
+        "> One\n>> Two",
+        "- One\n\n  > Two",
+        "- One\n  - Two\n    - Three",
+        "1. One\n   - Two\n     1. Three",
+        "> One\n>> Two\n>>> Three",
+        "- One\n\n  > Two\n  >\n  > - Three",
     ],
 )
-def test_a_doc_whose_export_runs_its_parts_together_is_not_counted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str, run_together: str
+def test_doc_headings_and_nested_blocks_are_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str
 ) -> None:
     memo = _MEMO_DOC.read_text(encoding="utf-8")
     (tmp_path / "memo.md").write_text(f"{memo}\n{extra}\n", encoding="utf-8")
-    monkeypatch.setattr(_check_document, "lay_out_as_pdf", lambda *_: pytest.fail("laid out"))
 
+    def office(file_path: Path, pdf_path: Path, state_dir: Path | None) -> str:
+        _pdf(pdf_path, [_FULL])
+        return "Word"
+
+    monkeypatch.setattr(_check_document, "lay_out_as_pdf", office)
     report = _check(tmp_path, "memo.md")
-
-    assert "pages" not in report
-    assert report["not_checked"]["layout"].startswith(
-        f"the Doc's Word export runs some of its {run_together} into other text"
-    )
+    assert report["checked"] == ["layout"] and report["pages"] == 1
