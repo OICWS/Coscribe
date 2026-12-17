@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..._workspace import WorkspaceScope
 from ..markdown_blocks import Block
+from .edit_commit import DeckEdit
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
@@ -79,18 +80,17 @@ class ToolkitBase:
         """One in-memory deck. A bad target discards all preceding edits before save."""
         import json
 
-        from pptx import Presentation
         from pydantic import ConfigDict, validate_call
 
         if edits != "" and single is not None:
             raise ValueError("Give edits or a single target, not both.")
         if edits == "" and single is None:
             raise ValueError("Give a slide and its edit, or a non-empty edits array.")
-        file_path = self._scope.resolve(path, write=True)
         self._check_readable(path)
-        prs = Presentation(str(file_path))
+        edit = DeckEdit(self._scope, path)
+        prs, file_path = edit.prs, edit.files.target
         if single is not None:
-            result = change(prs, path, **single)
+            result = change(edit, path, **single)
         else:
             from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 
@@ -106,7 +106,7 @@ class ToolkitBase:
                 if not isinstance(entry, dict):
                     raise ValueError(f"edits[{i}] must be an object.")
                 try:
-                    results.append(checked(prs, path, **entry))
+                    results.append(checked(edit, path, **entry))
                 except (TypeError, ValueError) as exc:
                     raise ValueError(f"edits[{i}]: {exc}") from exc
                 if entry["slide"]:
@@ -119,5 +119,5 @@ class ToolkitBase:
             for number in sorted(changed):
                 assert_ooxml_valid(prs.slides[number - 1].element, f"edits on slide {number}")
             result = {"edited": len(results), "edits": results}
-        prs.save(str(file_path))
+        result.update(edit.commit(edit.files))
         return prs, file_path, {"path": self._scope.relative(file_path), **result}

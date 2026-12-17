@@ -1,9 +1,4 @@
-"""Table cell edits: one cell, or many in one call and one save.
-
-The batch is its own mixin because shape_tools.py sits at the ratchet's per-file line
-budget; the single-cell edit and the merge stay with the other shape tools and use the
-helpers here, so both write a cell the same way.
-"""
+"""Single and batch table cell edits share one verified save per call."""
 
 from __future__ import annotations
 
@@ -17,6 +12,7 @@ from coscribe_pptx.xmlns import A_NS
 from ..._file_locks import locked_by_path
 from . import slide_builders as sb
 from . import toolkit_helpers as th
+from .edit_commit import DeckEdit
 from .toolkit_base import ToolkitBase
 
 
@@ -105,6 +101,33 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
 
 class TableToolsMixin(ToolkitBase):
     @locked_by_path
+    def edit_pptx_table_cell(
+        self, path: str, slide: int, shape_index: int | str, row: int, col: int, text: str
+    ) -> dict[str, object]:
+        """Replace one cell's text in an existing table, in place, on
+        any already-existing .pptx -- call `ListShapes` first to
+        find the table's `shape_index` and its `table_dimensions`
+        (rows/cols); `row`/`col` are 0-based. Every other cell, and the
+        rest of the deck, is untouched."""
+        self._check_readable(path)
+        edit = DeckEdit(self._scope, path)
+        target_slide = self._slide_in(edit.prs, slide)
+        shape = th.get_table_shape(target_slide, slide, shape_index)
+        edit.scope.cell(slide, shape.shape_id, row, col)
+        replace_cell_text(table_cell(shape.table, row, col), text)
+        assert_ooxml_valid(target_slide.element, "EditTableCell")
+
+        return {
+            **edit.commit(edit.files),
+            "path": self._scope.relative(edit.files.target),
+            "slide": slide,
+            "shape_index": shape_index,
+            "row": row,
+            "col": col,
+            "text": text,
+        }
+
+    @locked_by_path
     def edit_pptx_table_cells(
         self, path: str, slide: int, shape_index: int | str, edits: str
     ) -> dict[str, object]:
@@ -112,16 +135,19 @@ class TableToolsMixin(ToolkitBase):
         a single save. `edits` is a JSON array of {"row", "col", "text"}
         objects; every entry is validated before the first cell is written,
         so one bad entry leaves the file untouched. Each cell keeps its font."""
-        prs, file_path, target_slide = self._open_slide(path, slide)
-        table = th.get_table_shape(target_slide, slide, shape_index).table
+        self._check_readable(path)
+        edit = DeckEdit(self._scope, path)
+        target_slide = self._slide_in(edit.prs, slide)
+        shape = th.get_table_shape(target_slide, slide, shape_index)
+        table = shape.table
         planned = _planned_edits(edits, table)
         for row, col, text in planned:
+            edit.scope.cell(slide, shape.shape_id, row, col)
             replace_cell_text(table.cell(row, col), text)
         assert_ooxml_valid(target_slide.element, "EditTableCells")
-        prs.save(str(file_path))
-
         return {
-            "path": self._scope.relative(file_path),
+            **edit.commit(edit.files),
+            "path": self._scope.relative(edit.files.target),
             "slide": slide,
             "shape_index": shape_index,
             "edited": len(planned),

@@ -101,6 +101,7 @@ def edit_native(
             raise SlideChanged(deck.name)
         key = owner, deck.resolve()
         history = _history(key, version)
+        receipt = None
         if action in ("undo", "redo"):
             past, future = history.undo, history.redo
             if action == "redo":
@@ -115,7 +116,8 @@ def edit_native(
                 slide_id, action, None if action == "picture" else target, value, image
             )
             try:
-                new = edit_deck(data, version, [op]).data
+                result = edit_deck(data, version, [op])
+                new, receipt = result.data, result.receipt
             except StaleRevision as exc:
                 raise SlideChanged(deck.name) from exc
             history.undo.append(data)
@@ -131,4 +133,9 @@ def edit_native(
         write_atomically(deck, publish)
         history.version = _digest(new)
         _remember(key, history)
-        return {"version": history.version, "undo": bool(history.undo), "redo": bool(history.redo)}
+        return {
+            "version": history.version,
+            "undo": bool(history.undo),
+            "redo": bool(history.redo),
+            **({"receipt": receipt} if receipt is not None else {}),
+        }

@@ -97,6 +97,8 @@ _MASTER = (
     "fault, detail",
     [
         (("ppt/slides/slide2.xml", b"Appendix", b"Rewritten"), "text slide 2 shape 2"),
+        (("ppt/slides/slide1.xml", b">After<", b">Wrong<"), "text slide 1 shape 2"),
+        (("ppt/slides/slide1.xml", b'cx="3657600"', b'cx="1234567"'), "width slide 1 shape 2"),
         (_MASTER, "slideMaster1.xml"),
         (
             ("ppt/slideLayouts/slideLayout7.xml", b'name="Blank"', b'name="Other"'),

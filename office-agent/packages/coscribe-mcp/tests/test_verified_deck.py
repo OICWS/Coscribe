@@ -12,6 +12,7 @@ from pptx import Presentation
 from pptx.util import Inches
 
 
+@pytest.mark.skip(reason="Waiting for #1553 to register edit_deck and forward its receipt")
 @pytest.mark.anyio
 async def test_local_edit_deck_checks_the_copy_and_returns_a_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

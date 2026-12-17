@@ -483,7 +483,7 @@ class TemplateToolsMixin(ToolkitBase):
 
     def _change_text(
         self,
-        prs: Any,
+        edit: Any,
         path: str,
         /,
         *,
@@ -497,8 +497,12 @@ class TemplateToolsMixin(ToolkitBase):
     ) -> dict[str, object]:
         if (title is None and content is None) == (not find):
             raise ValueError("EditSlideText needs title and/or content, or find, to change.")
+        prs = edit.prs
         target_slide = self._slide_in(prs, slide or int(bool(find)))
-        replaced = replace_text(prs, slide, find, replace, remove) if find else None
+        replaced = (
+            replace_text(prs, slide, find, replace, remove, record=edit.scope.text)
+            if find else None
+        )
         written = {"replace": _echo(replace)} if find else {}
         if title is not None:
             if target_slide.shapes.title is None:
@@ -507,6 +511,7 @@ class TemplateToolsMixin(ToolkitBase):
                     f"new title text -- Read the slide first to see what's "
                     f"actually there."
                 )
+            edit.scope.request(slide, target_slide.shapes.title.shape_id, "text")
             sb.set_title(target_slide, title)
             written["title"] = _echo(target_slide.shapes.title.text)
         if content is not None:
@@ -524,6 +529,7 @@ class TemplateToolsMixin(ToolkitBase):
                     f"text -- Read the slide first to see what's actually "
                     f"there, or try a different placeholder_index."
                 )
+            edit.scope.request(slide, body_placeholder.shape_id, "text")
             sb.fill_content_placeholder(body_placeholder, blocks)
             written["content"] = _echo(body_placeholder.text)
         return {"slide": slide, "replaced": replaced, "written": written}
