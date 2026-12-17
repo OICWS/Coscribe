@@ -315,8 +315,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-12-05-word-gallery-designs.md`).
   - WordEval (Word on Windows): crops and rotation pass in Word; grade the footnote rerun
     (`docs/log/2026-12-05-word-note-anchor.md`).
-  - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
-    (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
   - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
