@@ -418,10 +418,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
-- **No CI job runs Windows on Python 3.13+** (`docs/log/2026-11-22-scratch-dir-acl.md`): every
-  workflow pins 3.11, so a change in how newer Pythons behave on Windows (3.13's owner-only ACL
-  from `tempfile.mkdtemp` broke every contained script) is found only on a person's machine. A
-  Windows job on the newest Python, at least for `tests/test_isolation.py`, would catch it.
 - **Node's temp folder in the container** (`docs/log/2026-11-20-scratch-temp-delete.md`): Windows
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch

@@ -352,7 +352,8 @@ def test_a_script_is_held_to_its_folders(folders: tuple[Path, ...], tmp_path: Pa
     spec = Isolation(
         state, writable=(work,), readable=(ref,), runtime=(*_runtime(), probe), network=False
     )
-    argv = [sys.executable, str(probe / "probe.py"), str(work), str(ref), str(outside)]
+    # No site packages needed. Editable .pth files point outside the container.
+    argv = [sys.executable, "-S", str(probe / "probe.py"), str(work), str(ref), str(outside)]
     command = RunningCommand(argv, str(work), dict(os.environ), spec)
     assert command.wait(120) == "exited"
     rows: dict[str, bool] = {}
@@ -371,15 +372,13 @@ def test_a_script_is_held_to_its_folders(folders: tuple[Path, ...], tmp_path: Pa
         "child writes outside": False,
         "network": False,
     }, command.stderr_text()
-    assert command.stderr_text().strip() == "to stderr"
+    assert isolation.quiet_stderr(command.stderr_text()).strip() == "to stderr"
     assert command.returncode == 0
     assert sorted(p.name for p in outside.iterdir()) == ["secret.txt"]
 
 
 _TEMP_USER = r"""
 import os, sys, tempfile
-if len(sys.argv) > 1:
-    tempfile.tempdir = sys.argv[1]
 with tempfile.NamedTemporaryFile() as fh:
     fh.write(b"x")
 with tempfile.TemporaryDirectory() as folder:
@@ -396,9 +395,16 @@ def test_temp_files_work_in_the_scratch_folder_and_none_land_in_the_workspace(
     scratch = isolation.scratch_root(state)
     run_dir = scratch / "run"
     run_dir.mkdir()
-    spec = Isolation(state, writable=(work,), scratch=(scratch,), runtime=_runtime())
-    env = dict(os.environ)
-    argv = [sys.executable, "-I", "-c", _TEMP_USER, str(run_dir)]
+    from coscribe.tools.exec import write_python_wrapper
+
+    # Exercise the same tempfile setup as a contained run, with this interpreter.
+    probe = tmp_path / "probe"
+    wrapper, config = write_python_wrapper(probe, [str(run_dir)])
+    script = probe / "temp.py"
+    script.write_text(_TEMP_USER, encoding="utf-8")
+    spec = Isolation(state, writable=(work,), scratch=(scratch,), runtime=(*_runtime(), probe))
+    env = {**os.environ, "TEMP": str(run_dir), "TMP": str(run_dir)}
+    argv = [sys.executable, "-I", str(wrapper), str(config), str(script)]
     command = RunningCommand(argv, str(work), env, spec)
     assert command.wait(120) == "exited"
     assert command.returncode == 0, command.stderr_text()
