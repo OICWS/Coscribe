@@ -6,6 +6,11 @@ The first standalone adapter pins `coscribe-dashboard`, `coscribe-pdf` and `cosc
 to 0.1.0. Local stdio includes all eight tools. Authenticated loopback HTTP supports
 listing, PDF reads and checks of presentations and Dashboard sources.
 
+The `coscribe-mcp==0.1.0` package provides the tools. The optional PPTX Pages, PPTX Editing
+and Dashboard plugins provide instructions for Claude Code and Codex. PPTX Editing
+inspects an existing presentation and saves changes to a new copy. The
+[installation guide](README.md#install-and-configure) covers both the server and plugins.
+
 | Tool | Purpose |
 | --- | --- |
 | `list_files` | List folders and the files Coscribe can read, one directory at a time. |
