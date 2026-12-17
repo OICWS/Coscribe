@@ -189,12 +189,13 @@ def test_merge_reports_new_edge_borders_as_consequences(tmp_path: Path) -> None:
     assert load_workbook(path)["Inputs"]["E2"].border.bottom.style == "thin"
 
 
-def test_recalculated_empty_text_is_a_gap_in_the_numeric_series(tmp_path: Path) -> None:
+@pytest.mark.parametrize("gap", ['""', "NA()"])
+def test_verified_chart_gap_omits_the_point_and_keeps_the_index(tmp_path: Path, gap: str) -> None:
     from xml.etree import ElementTree as ET
 
     path, tools = _book(tmp_path)
     book = load_workbook(path)
-    book["Summary"]["B2"] = '=IF(Inputs!B2>0,"",1)'
+    book["Summary"]["B2"] = f"=IF(Inputs!B2>0,{gap},1)"
     book["Summary"]["B3"] = "=Inputs!B3*2"
     book.save(path)
     chart = {"op": "chart", "sheet": "Summary", "kind": "column", "source": "A1:B3", "at": "E2"}

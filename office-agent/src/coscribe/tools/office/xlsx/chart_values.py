@@ -36,7 +36,8 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
             value = cell.value
             # openpyxl reads an evaluated empty <v/> as None with t="str".
             # A formula with no cached result must still refuse publication.
-            if value == "" or (
+            unavailable = cell.data_type == "e" and value == "#N/A"
+            if unavailable or value == "" or (
                 value is None
                 and (cell.data_type == "str" or formulas[name][cell.coordinate].data_type != "f")
             ):
