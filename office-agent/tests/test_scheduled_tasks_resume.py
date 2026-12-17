@@ -352,6 +352,36 @@ async def test_fire_trigger_now_runs_immediately_without_touching_the_schedule(
     assert resolved.enabled is True
 
 
+async def test_external_cancellation_during_a_scheduled_turn_records_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _settings(tmp_path)
+    store = ScheduledTriggerStore(settings.state_dir)
+    store.save(_trigger("external-stop"))
+    streaming = asyncio.Event()
+
+    async def hold_stream(*args: Any, **kwargs: Any) -> None:
+        streaming.set()
+        await asyncio.Event().wait()
+
+    # Cancel the owner inside the real turn's CancelledError handler, without using Stop.
+    monkeypatch.setattr(ChatSessionLG, "_stream_turn", hold_stream)
+    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "runs.sqlite")) as checkpointer:
+        model = FakeToolCallingChatModel(responses=[])
+        get_session = await _make_get_session(settings, checkpointer, model, monkeypatch)
+        task = asyncio.create_task(
+            fire_trigger_now(settings.state_dir, "external-stop", get_session)
+        )
+        await asyncio.wait_for(streaming.wait(), timeout=30)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    saved = store.load("external-stop")
+    assert saved is not None
+    assert saved.runs[0].status == "stopped"
+    assert task.cancelled()
+
+
 async def test_fire_trigger_now_preserves_paused_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

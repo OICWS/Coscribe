@@ -553,10 +553,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **tar override** (`docs/log/2026-12-02-tar-override.md`): the desktop `package.json` forces
   tar 8 under electron-builder and node-gyp, and turns `npmRebuild` off because node-gyp's
   streaming extract does not work on tar 8; undo both once both require tar 8.0.2 or later.
-- **Scheduled runs:** a run whose turn is cancelled from outside (seen only through a test's time
-  limit) is recorded as `completed`, because the turn swallows the cancellation
-  (`docs/log/2026-11-15-windows-night-1110.md`). Whether a server shutdown does the same is not
-  checked.
 - **Design systems:** whether the model acts on the "no slide places the logo" warning is not
   measured: in the run of 2026-11-05 it placed the logo every time
   (`docs/log/2026-11-05-logo-and-assets-measured.md`).
