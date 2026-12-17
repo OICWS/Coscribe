@@ -180,7 +180,13 @@ async def _run_in_session(
     session.active_run_prompt = prompt
     try:
         await socket.send_json({"type": "scheduled_run_started", "text": prompt})
+        owner = asyncio.current_task()
+        before = owner.cancelling() if owner else 0
         await session.handle_user_message(prompt, socket)
+        # The chat turn catches cancellation to show a partial reply. Restore a
+        # new cancellation here so drive_scheduled records the run as stopped.
+        if owner and owner.cancelling() > before:
+            raise asyncio.CancelledError
     finally:
         session.run_approval_mode = None
         session.active_run_prompt = None
