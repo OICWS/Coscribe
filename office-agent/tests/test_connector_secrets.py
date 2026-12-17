@@ -578,3 +578,26 @@ def test_a_windows_path_named_like_a_credential_part_stays_readable(tmp_path: Pa
 
     blank = redactor(tmp_path)
     assert blank("read C:\\Users\\someone\\token.txt") == "read C:\\Users\\someone\\token.txt"
+
+
+def test_a_tcp_dsn_without_a_scheme_blanks_the_password_but_keeps_the_host(tmp_path: Path) -> None:
+    _connect_local(
+        tmp_path,
+        env={"DSN": "user:pass@tcp(db:3306)/shop"},
+        args=["--dsn=app:dsN-83@pw@tcp(other)/reports"],
+    )
+    blank = redactor(tmp_path)
+    assert blank("user:pass@tcp(db:3306)/shop") == "[REDACTED SECRET]@tcp(db:3306)/shop"
+    assert blank("denied dsN-83@pw") == "denied [REDACTED SECRET]"
+    assert blank("user at db:3306") == "user at db:3306"
+
+
+def test_a_connector_flag_need_not_spell_out_password(tmp_path: Path) -> None:
+    _connect_local(
+        tmp_path,
+        args=["-p", "orchard-winter", "--value", "LSw6x8NTf3c7Kp0qV42z", "--profile", "production"],
+    )
+    blank = redactor(tmp_path)
+    assert blank("rejected orchard-winter") == "rejected [REDACTED SECRET]"
+    assert blank("echo LSw6x8NTf3c7Kp0qV42z") == "echo [REDACTED SECRET]"
+    assert blank("--profile production") == "--profile production"

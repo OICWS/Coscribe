@@ -457,9 +457,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
   files in `qa/`, `tmp/`, `scratch/` or a dot folder are hidden from the made-files list while they
   stay in the workspace. A turn-end check could name what the turn wrote there and is still present.
 
-- **Connector credentials the redactor does not recognise** (`docs/log/2026-11-18-connection-string-passwords.md`):
-  a scheme-less DSN (`user:pass@tcp(host)/db`), a password in an argument after a flag that does
-  not name it, and a password under 8 characters printed on its own.
+- **Short connector passwords printed alone** ([redaction coverage](log/2026-12-17-connector-dsn.md)).
+  Under eight characters, a password without its connection string can be an ordinary word.
+  A neutral flag alone also cannot identify an arbitrary plain value as a password.
 
 - **A reply's time after a reload** (`docs/log/2026-11-18-rewind-on-user-messages.md`): user
   messages keep their send time, replies don't, so a replayed reply's footer shows Copy alone.
