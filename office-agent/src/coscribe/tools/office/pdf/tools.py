@@ -71,6 +71,9 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
           {"op": "delete", "pages": "3,5-7"}
           {"op": "move", "pages": "5", "to": 2}
           {"op": "properties", "title": "...", "author": "...", "subject": "...", "keywords": "..."}
+          {"op": "copy_header"}  -- copy the original PDF's repeated top line to pages
+              inserted by this call. Leaves covers and other original pages alone. If no
+              header repeats, nothing is copied.
           {"op": "running_text", "text": "Page {n}", "first": 1, "pages": ""}  -- a line every
               page draws, such as a header or the page-number label as the file spells it
               ("第 {n} 页"): a page without it (one put in) gets the nearest page's copy, same
