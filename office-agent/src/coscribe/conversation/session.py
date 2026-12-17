@@ -117,9 +117,9 @@ from .turn_stream import TurnStreamer, recorded_turn
 from .turn_text import (
     TITLE_INSTRUCTIONS,
     PermissionModes,
-    clean_title,
     design_system_for_start,
     open_question_note,
+    title_for_goal,
     usage_event,
 )
 from .user_edits import user_edits_note
@@ -416,13 +416,10 @@ class ChatSessionLG(PermissionModes):
             )
 
     async def _name_thread(self, websocket: EventSink, first_message: str | None = None) -> None:
-        """A short title from the conversation's first message, asked for as
-        soon as it is sent so that a long first turn (or one waiting on the
-        user) doesn't leave the raw message as the label; the end of the first
-        turn asks again, with the reply, if that one got nothing."""
+        """Name a long turn early. A later retry uses the same user goal, even
+        if the assistant has since reported its progress or a failed attempt."""
         try:
             first_user = first_message or ""
-            last_reply = ""
             if first_message is None:
                 view = await CheckpointConversations.current(self.lg_agent, self.config)
                 messages = view.messages
@@ -434,24 +431,13 @@ class ChatSessionLG(PermissionModes):
                     ),
                     "",
                 )
-                last_reply = next(
-                    (
-                        _extract_text(m.content)
-                        for m in reversed(messages)
-                        if m.type == "ai" and _extract_text(m.content)
-                    ),
-                    "",
-                )
             if not first_user.strip():
                 return
-            title = clean_title(
-                await chat_turn.chat_title(
-                    self._assembly.side_model(),
-                    TITLE_INSTRUCTIONS,
-                    f"User: {first_user[:1500]}"
-                    + (f"\n\nAssistant: {last_reply[:1500]}" if last_reply else ""),
-                )
+            goal = first_user[:1500]
+            suggestion = await chat_turn.chat_title(
+                self._assembly.side_model(), TITLE_INSTRUCTIONS, f"User: {goal}"
             )
+            title = title_for_goal(suggestion, goal)
             if not title or self._title_path().exists():
                 return
             self._title_path().parent.mkdir(parents=True, exist_ok=True)
