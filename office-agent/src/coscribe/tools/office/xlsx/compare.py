@@ -81,7 +81,8 @@ def _layout(path: Path, sheet: Any, fields: Fields) -> None:
         _xml(sheet.page_setup),
         _xml(sheet.page_margins),
         sheet.print_title_rows,
-        sheet.print_area,
+        # The sheet is already in the key. Its name changes on rename, the ranges do not.
+        tuple(sorted(area.coord for area in sheet._print_area.ranges)),
     )
     fields[name, "visibility", ""] = sheet.sheet_state
     for area in sheet.conditional_formatting:

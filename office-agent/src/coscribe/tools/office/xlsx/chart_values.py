@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,10 @@ _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 
 
 def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
+    from datetime import date, time, timedelta
+
     from openpyxl.utils.cell import range_to_tuple
+    from openpyxl.utils.datetime import to_excel
 
     try:
         name, (left, top, right, bottom) = range_to_tuple(ref)
@@ -37,6 +41,10 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
                 and (cell.data_type == "str" or formulas[name][cell.coordinate].data_type != "f")
             ):
                 points.append(None)
+            elif isinstance(value, date | time | timedelta):
+                # data_only interprets a numeric cell using its display format.
+                serial: Callable[[date | time | timedelta, Any], float] = to_excel
+                points.append(serial(value, values.epoch))
             elif isinstance(value, int | float) and not isinstance(value, bool):
                 points.append(value)
             else:

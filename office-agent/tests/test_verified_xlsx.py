@@ -225,3 +225,36 @@ def test_imported_text_categories_keep_their_range_when_cached(tmp_path: Path) -
     assert "chart cache Inputs!E2 #1" in receipt["allowed_consequences"]
     saved = load_workbook(path)["Inputs"]._charts[0].series[0].cat.strRef
     assert saved.f == ref and [p.v for p in saved.strCache.pt] == ["Food", "Travel"]
+
+
+def test_rename_preserves_print_ranges_under_the_new_name(tmp_path: Path) -> None:
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    book["Archive"].print_area = ["A1:B3", "D2:E3"]
+    book.save(path)
+    op = {"op": "rename_sheet", "sheet": "Archive", "name": "New data"}
+    receipt = tools["EditSpreadsheet"](path=path.name, ops=[op])["receipt"]
+    assert receipt["requested"] == ["sheet Archive", "sheet New data"]
+    assert load_workbook(path)["New data"].print_area == "'New data'!$A$1:$B$3,'New data'!$D$2:$E$3"
+
+
+def test_chart_caches_a_calculated_date_as_a_serial_number(tmp_path: Path) -> None:
+    from datetime import datetime
+    from xml.etree import ElementTree as ET
+
+    from openpyxl.utils.datetime import to_excel
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    cell = book["Summary"]["B2"]
+    cell.value = "=DATE(2026,12,17)"
+    cell.number_format = "yyyy-mm-dd"
+    book["Summary"]["B3"] = "=B2+1"
+    book.save(path)
+    chart = {"op": "chart", "sheet": "Summary", "kind": "column", "source": "A1:B3", "at": "E2"}
+    tools["EditSpreadsheet"](path=path.name, ops=[chart])
+    tools["RecalculateSpreadsheet"](path=path.name)
+    with ZipFile(path) as archive:
+        root = ET.fromstring(archive.read("xl/charts/chart1.xml"))
+    point = root.findtext(".//{*}val/{*}numRef/{*}numCache/{*}pt/{*}v")
+    assert float(point) == to_excel(datetime(2026, 12, 17), book.epoch)
