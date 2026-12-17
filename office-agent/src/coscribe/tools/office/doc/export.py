@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from .blocks import Block, read_doc
+
+if TYPE_CHECKING:
+    from markdown_it.token import Token
 
 _ALERT = re.compile(r"^>\s*\[!(\w+)\]\s*$")
 _PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
@@ -83,11 +88,28 @@ def _paragraph(text: str) -> str:
 _CONTAINERS = {"bullet_list": "bullet", "ordered_list": "number", "blockquote": "quote"}
 
 
+def _nested_table(tokens: Iterator[tuple[int, Token]]) -> str:
+    """Consume one table so its cells reach the Word table writer together."""
+    rows: list[str] = []
+    cells: list[str] = []
+    for _, token in tokens:
+        if token.type == "table_close":
+            break
+        if token.type == "inline":
+            cells.append(token.content)
+        elif token.type == "tr_close":
+            rows.append("| " + " | ".join(cells) + " |")
+            if len(rows) == 1:
+                rows.append("|" + " --- |" * len(cells))
+            cells.clear()
+    return "\n".join(rows)
+
+
 def _outline(block: Block, text: str) -> str | None:
     """Carry the parser's structure across the writer's indentation-blind subset."""
     from markdown_it import MarkdownIt
 
-    tokens = MarkdownIt("commonmark").parse(text)
+    tokens = MarkdownIt("commonmark").enable("table").parse(text)
     if block.kind == "heading":
         level = int(tokens[0].tag[1:])
         title = " ".join(tokens[1].content.splitlines())
@@ -101,13 +123,16 @@ def _outline(block: Block, text: str) -> str | None:
 
     out: list[str] = []
     stack: list[tuple[str, int]] = []
-    for i, token in enumerate(tokens):
+    stream = enumerate(tokens)
+    for i, token in stream:
         name, _, edge = token.type.rpartition("_")
         if name in _CONTAINERS:
             if edge == "open":
                 stack.append((_CONTAINERS[name], i))
             else:
                 stack.pop()
+        elif token.type == "table_open":
+            out.append(_nested_table(stream))
         elif token.type == "inline" and stack:
             kind, group = stack[-1]
             # A second paragraph in the same item continues it without another number.

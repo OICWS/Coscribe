@@ -286,3 +286,25 @@ Details
     assert paragraphs["Quoted"].paragraph_format.left_indent.pt == 36
     assert paragraphs["☑ Checked"].paragraph_format.left_indent.pt == 36
     assert paragraphs["Inside"]._p.pPr.numPr.ilvl.val == 2
+
+
+def test_a_table_inside_a_quote_stays_a_word_table() -> None:
+    source = """---
+coscribe: doc
+---
+
+> Intro
+>
+> | City | Count |
+> | --- | --- |
+> | London | 4 |
+>
+> After
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (table,) = document.tables
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["City", "Count"],
+        ["London", "4"],
+    ]
+    assert [p.text for p in document.paragraphs] == ["Intro", "After"]
