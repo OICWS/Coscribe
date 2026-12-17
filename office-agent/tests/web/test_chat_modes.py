@@ -76,6 +76,35 @@ def test_thread_list_answers_during_a_shared_session_build(
     assert builds == ["build"]
 
 
+def test_timeout_handoff_from_a_worker_notifies_the_open_chat_and_starts_supervision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from coscribe.tools.bookkeeping import background_tasks
+
+    watched = Event()
+    monkeypatch.setattr(background_tasks, "_watch", lambda *_: watched.set())
+    monkeypatch.setattr(background_tasks, "_LIVE", {})
+    command = SimpleNamespace(pid=123, loop=None, adopt=lambda _: None)
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/handoff") as ws:
+            assert ws.receive_json()["type"] == "state"
+            assert ws.receive_json()["type"] == "history"
+            # A timeout detaches from a synchronous tool with no loop of its own.
+            task_id = background_tasks.adopt_running_command(
+                tmp_path / "state", "handoff", command, "python", "Check rows", None
+            )
+            assert watched.wait(5)
+            assert command.loop is not None
+            assert ws.receive_json() == {
+                "type": "background_tasks_changed",
+                "task_id": task_id,
+                "status": "running",
+            }
+
+
 def test_configured_model_names_do_not_resolve_provider_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

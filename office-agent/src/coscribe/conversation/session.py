@@ -320,7 +320,6 @@ class ChatSessionLG(PermissionModes):
         self.config = {"configurable": {"thread_id": thread_id}}
         # Background turns and resyncs deliver to the tab most recently attached by watch().
         self._live_websocket: EventSink | None = None
-        self._subagents.listen()
         # A reply is being worked on -- unlike the turn lock, not held for the
         # moments a reconnect or a folder change takes it.
         self.turn_running = False
@@ -337,6 +336,12 @@ class ChatSessionLG(PermissionModes):
         # whoever started it for someone who isn't there to be asked.
         self.preapproved_tools: frozenset[str] = frozenset()
         self._offer_task: asyncio.Task[None] | None = None
+        # Timeout handoffs have no loop of their own. Registration must capture
+        # the server loop even when a worker constructed the session.
+        if loop is not None:
+            loop.call_soon_threadsafe(self._subagents.listen)
+        else:
+            self._subagents.listen()
 
     @property
     def model_string(self) -> str:
