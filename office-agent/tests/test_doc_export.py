@@ -230,3 +230,11 @@ def test_a_link_crossing_a_hard_break_keeps_the_break_inside_the_link() -> None:
     document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
     (link,) = document.paragraphs[0]._p.findall(qn("w:hyperlink"))
     assert len(link.findall(".//" + qn("w:br"))) == 1
+
+
+def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
+    source = "---\ncoscribe: doc\n---\n\nSee `C:\\\nUsers`  \nNext line\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "See C:\\ Users\nNext line"
+    assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"

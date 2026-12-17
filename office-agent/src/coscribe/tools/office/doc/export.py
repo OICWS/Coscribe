@@ -46,17 +46,38 @@ def _chart(text: str) -> str:
 
 
 def _paragraph(text: str) -> str:
-    """Soft wraps join with a space. Two spaces or an unescaped backslash force a line."""
-    lines = text.splitlines()
+    """Keep the original inline markup, changing only the breaks Markdown recognises."""
+    from markdown_it import MarkdownIt
+    from markdown_it.rules_inline import StateInline, escape, newline
+
+    text = text.replace("\r\n", "\n")
+    hard: set[int] = set()
+
+    def record_break(state: StateInline, silent: bool) -> bool:
+        # Code spans consume their own newlines before either rule can see them.
+        pos = state.pos
+        if state.src.startswith("\\\n", pos):
+            escape(state, silent)
+            pos += 1
+        elif not newline(state, silent):
+            return False
+        if not silent and state.tokens[-1].type == "hardbreak":
+            hard.add(pos)
+        return True
+
+    parser = MarkdownIt("commonmark")
+    parser.inline.ruler.before("newline", "word_break", record_break)
+    parser.parseInline(text)
     parts = []
-    for line in lines[:-1]:
-        if line.endswith("  "):
-            parts.append(line.strip() + "\n")
-        elif (len(line) - len(line.rstrip("\\"))) % 2:
-            parts.append(line.lstrip()[:-1] + "\n")
+    offset = 0
+    for line in text.split("\n"):
+        offset += len(line)
+        if offset in hard:
+            parts.append(line.removesuffix("\\").strip() + "\n")
         else:
             parts.append(line.strip() + " ")
-    return "".join(parts) + lines[-1].strip()
+        offset += 1
+    return "".join(parts).rstrip()
 
 
 def _block(block: Block) -> str | None:
