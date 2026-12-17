@@ -33,7 +33,7 @@ rules, when it changes.
 
 **dots** (label `dots`, since 2026-12-17) is an always-on OpenAI agent with a Linux computer and a
 browser. It is not an executor: it tests the web app as a user would, watches competitors, collects
-real test files and chases flaky tests, and reports in one long-lived issue, the dots report issue.
+real test files and chases flaky tests, and reports only in its two long-lived issues (#1533, #1539).
 It writes nothing else on GitHub and never addresses an executor; what it finds reaches the work
 only through the planner ("Reports from dots" below).
 
@@ -200,17 +200,19 @@ branches to try CI, no closing and reopening; only the comments a person needs.
 
 ## Reports from dots
 
-dots posts one `[dots] Daily report` comment a day in the dots report issue (label `dots`, a
-sub-issue of #1341), and a separate `[dots] Urgent` comment at once for data loss, a security
-problem or a broken `main`. That issue's body is dots's standing brief: its jobs, the report
-format and its limits. The planner owns the body and edits it to steer dots.
+dots reports in two issues, both labelled `dots` and sub-issues of #1341: #1539 for real-user
+testing of the web app, one `[dots] Test session` comment after each session in DeepSeek's off-peak
+hours, and #1533 for everything else, one `[dots] Daily report` comment a day. Either takes a
+separate `[dots] Urgent` comment at once for data loss, a security problem or a broken `main`.
+Each issue's body is dots's standing brief for it: jobs, hours, real-model budget, report format
+and limits. The planner owns both bodies and edits them to steer dots.
 
 dots may change no field, so nothing signals an urgent comment: the planner looks for new
 `[dots] Urgent` comments whenever it checks the open PRs, and at least every four hours while it
 works, and handles one at once like a daily finding.
 
-Once a day the planner reads every dots comment since its own last `[Planner] Triaged` comment
-there and settles each finding (`F1`, `F2`, ...) one way:
+Once a day, per issue, the planner reads every dots comment since its own last `[Planner] Triaged`
+comment there and settles each finding (`F1`, `F2`, ...) one way:
 
 | Finding | Planner's action |
 |---|---|
@@ -222,20 +224,20 @@ there and settles each finding (`F1`, `F2`, ...) one way:
 | A real test file | Added to the eval line by the planner's eval thread once its licence and content were checked |
 | Not worth acting on | Dropped, with the reason in one line |
 
-Then the planner posts one `[Planner] Triaged through <date>` comment in the dots report issue: one
+Then the planner posts one `[Planner] Triaged through <date>` comment in that issue: one
 line per finding with where it went (`F2 -> #1600`, `F3 duplicate of #1588`, `F4 needs: the
 output file`, `F5 dropped: by design`), then what dots should look at next. That comment is the
 mark the next triage starts from and dots's only feedback; dots reads it before it starts its next
 day. A finding is copied into the issue it lands in with a link back, so its executor never needs
-to read the dots report issue.
+to read the dots issues.
 
 ## Comments
 
 A comment is for something that happens once: a review finding, an acceptance result, a question
 that needs an answer, or a handover when a session stops mid-task (what is done, what is next, the
 branch). Start it with the author's prefix: `[Planner]`, `[Duet]`, `[Codex]`, `[dots]`. No progress
-reports: status and the PR already show progress. dots's daily reports are the one exception, and
-only in the dots report issue. Nobody is notified reliably, so anything a person or
+reports: status and the PR already show progress. dots's reports are the one exception, and only
+in its two issues. Nobody is notified reliably, so anything a person or
 session must act on also changes a field they will see: a status, a label, a blocked-by.
 
 ## Decisions
