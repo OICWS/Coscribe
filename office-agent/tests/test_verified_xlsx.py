@@ -1,0 +1,129 @@
+"""Field-level receipts and refusal through the public Excel tools (#1549)."""
+
+from pathlib import Path
+from typing import Any
+from zipfile import ZipFile
+
+import pytest
+from openpyxl import Workbook, load_workbook
+from openpyxl.formatting.rule import CellIsRule
+from openpyxl.styles import Font
+
+from coscribe.tools.office.xlsx import build_spreadsheet_tools
+
+
+def _book(root: Path) -> tuple[Path, dict[str, Any]]:
+    path = root / "budget.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Inputs"
+    sheet.append(["Item", "Cost"])
+    sheet.append(["Food", 100])
+    sheet.append(["Travel", 30])
+    summary = book.create_sheet("Summary")
+    summary.append(["Item", "Total"])
+    summary.append(["Food", "=Inputs!B2*2"])
+    summary.append(["All", "=B2+Inputs!B3"])
+    archive = book.create_sheet("Archive")
+    archive.append(["Keep", 9])
+    archive["A1"].font = sheet["A1"].font = Font(bold=True)
+    archive.conditional_formatting.add("B1", CellIsRule(operator="greaterThan", formula=["3"]))
+    book.save(path)
+    return path, {tool.__name__: tool for tool in build_spreadsheet_tools(root)}
+
+
+def _write(tools: dict[str, Any]) -> dict[str, Any]:
+    return tools["WriteCells"](
+        path="budget.xlsx",
+        blocks=[{"sheet": "Inputs", "at": "B2", "rows": [[125], [30]]}],
+        overwrite=True,
+    )
+
+
+def test_receipt_counts_only_actual_changes_and_separates_caches(tmp_path: Path) -> None:
+    path, tools = _book(tmp_path)
+    edit = tools["EditSpreadsheet"]
+    rule = {"op": "conditional", "sheet": "Inputs", "range": "B2:B3", "rule": "data_bar"}
+    receipt = edit(path=path.name, ops=[rule])["receipt"]
+    assert receipt["requested"] == ["rule Inputs!B2:B3 #1"]
+    assert receipt["allowed_consequences"] == ["recalculated Summary!B2", "recalculated Summary!B3"]
+    chart = {"op": "chart", "sheet": "Summary", "kind": "column", "source": "A1:B3", "at": "E2"}
+    receipt = edit(path=path.name, ops=[chart])["receipt"]
+    assert receipt["requested"] == ["chart Summary!E2", "series Summary!E2 #1"]
+    assert receipt["allowed_consequences"] == ["chart cache Summary!E2 #1"]
+
+    receipt = _write(tools)["receipt"]
+    assert receipt["requested"] == ["cell Inputs!B2"]
+    assert receipt["allowed_consequences"] == [
+        "chart cache Summary!E2 #1",
+        "recalculated Summary!B2",
+        "recalculated Summary!B3",
+    ]
+    assert receipt["collateral"] == []
+    saved = load_workbook(path)
+    assert saved["Summary"]["B2"].value == "=Inputs!B2*2"
+    assert saved["Archive"]["B1"].value == 9
+    assert len(saved["Inputs"].conditional_formatting) == 1
+    assert load_workbook(path, data_only=True)["Summary"]["B3"].value == 280
+    with ZipFile(path) as archive:
+        from xml.etree import ElementTree
+
+        xml = ElementTree.fromstring(archive.read("xl/charts/chart1.xml"))
+        points = xml.findall(".//{*}val/{*}numRef/{*}numCache/{*}pt/{*}v")
+        assert [float(v.text) for v in points] == [250, 280]
+    assert _write(tools)["receipt"]["requested"] == []
+
+
+@pytest.mark.parametrize(
+    "change,detail",
+    [
+        ("width", "width Inputs!D"),
+        ("cell", "cell Archive!B1"),
+        ("style", "style Archive!A1"),
+        ("rule", "rule Archive!B1"),
+    ],
+)
+def test_extra_change_in_staged_workbook_refuses_the_whole_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, detail: str
+) -> None:
+    from coscribe.tools.office.xlsx import build
+
+    path, tools = _book(tmp_path)
+    previous = path.read_bytes()
+    save = build._save
+
+    def corrupt(book: Any, target: Path) -> Path:
+        stage = save(book, target)
+        staged = load_workbook(stage)
+        if change == "width":
+            staged["Inputs"].column_dimensions["D"].width = 32
+        elif change == "cell":
+            staged["Archive"]["B1"] = 10
+        elif change == "style":
+            staged._fonts[staged["Inputs"]["A1"]._style.fontId].bold = False
+        else:
+            staged["Archive"].conditional_formatting["B1"][0].formula = ["30"]
+        staged.save(stage)
+        return stage
+
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "_save", corrupt)
+        with pytest.raises(ValueError, match="collateral") as refused:
+            _write(tools)
+    assert detail in str(refused.value)
+    assert path.read_bytes() == previous
+    assert list(tmp_path.iterdir()) == [path]
+    assert _write(tools)["receipt"]["requested"] == ["cell Inputs!B2"]
+    assert load_workbook(path)["Inputs"]["B2"].value == 125
+
+
+def test_unknown_value_does_not_replace_the_original(tmp_path: Path) -> None:
+    path, tools = _book(tmp_path)
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified.*Inputs!C2"):
+        tools["WriteCells"](
+            path=path.name,
+            blocks=[{"sheet": "Inputs", "at": "C2", "rows": [['=CUBEVALUE("x")']]}],
+        )
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]

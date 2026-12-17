@@ -92,3 +92,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081) |
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080) |
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
+| [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |

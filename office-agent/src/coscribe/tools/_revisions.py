@@ -145,7 +145,7 @@ def _save_report(path: Path, write: Callable[[], Any]) -> Any:
         try:
             result = write()
         except Exception as exc:
-            # Excel can publish before updating caches. Commit the staged undo
+            # Some writers can fail after publication. Commit the staged undo
             # unless the report is demonstrably intact, then surface the same error.
             try:
                 unchanged = path.read_bytes() == previous

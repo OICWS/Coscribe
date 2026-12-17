@@ -6,30 +6,44 @@ formula's value into the file, so every viewer shows numbers and the checks read
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from ..._file_locks import write_atomically
 from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
+from .chart_values import fill_chart_values
 from .column_layout import (
     explicit_width_starts,
     restore_inherited_widths,
     widen_after_recalc,
     widen_for_values,
 )
+from .compare import snapshot
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
 from .findings import Written, check
 from .form_controls import SheetControls, carry, plan, put
-from .guard import SPARKLINES, carry_sparklines, copy_path, inventory, load_watching, losses
+from .guard import (
+    SPARKLINES,
+    WorkbookEdit,
+    carry_sparklines,
+    copy_path,
+    inventory,
+    load_watching,
+    losses,
+)
 from .overview import sheet_layout
 
 _RESULTS_LISTED = 40
 
 
-def _open(path: Path) -> tuple[Any, list[str], Written]:
+def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Written]:
     from openpyxl import Workbook
 
     written = Written()
@@ -41,6 +55,8 @@ def _open(path: Path) -> tuple[Any, list[str], Written]:
     workbook, dropped = load_watching(path)
     for sheet in workbook.worksheets:
         restore_inherited_widths(path, sheet)
+    if edit:
+        edit.scope.before = snapshot(path, workbook)
     written.sheets_with_content = {
         sheet.title
         for sheet in workbook.worksheets
@@ -58,9 +74,23 @@ def _save(workbook: Any, path: Path) -> Path:
     workbook.calculation.fullCalcOnLoad = True
     refresh_chart_caches(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".~{path.stem}.coscribe{path.suffix}")
-    workbook.save(str(temporary))
-    return temporary
+    temporary = _temporary(path)
+    try:
+        workbook.save(str(temporary))
+        return temporary
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _temporary(path: Path) -> Path:
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".coscribe-", suffix=path.suffix)
+    os.close(fd)
+    return Path(name)
+
+
+def _edit(path: Path, action: str) -> WorkbookEdit | None:
+    return WorkbookEdit(path, action) if path.suffix.lower() == ".xlsx" and path.is_file() else None
 
 
 def _controls(path: Path) -> tuple[dict[str, SheetControls], list[str]]:
@@ -92,12 +122,6 @@ def _put_features(
         for name, data in entries.items():
             archive.writestr(name, data)
     return restored
-
-
-def _place(temporary: Path, path: Path, existed: bool, lost: list[str]) -> Path:
-    target = copy_path(path) if existed and lost else path
-    temporary.replace(target)
-    return target
 
 
 def _is_formula(cell: Any) -> bool:
@@ -145,6 +169,29 @@ def _results(workbook: Any, values: Any, written: Written) -> dict[str, Any]:
     }
 
 
+def recalculate_workbook(path: Path) -> dict[str, Any]:
+    """The standalone tool has no requested cells. Only the derived caches may change."""
+    from openpyxl import load_workbook
+
+    edit = _edit(path, "RecalculateSpreadsheet")
+    if edit is None:
+        return recalculate(path)
+    workbook, _ = load_watching(path)
+    edit.scope.before = snapshot(path, workbook)
+    temporary = _temporary(path)
+    try:
+        shutil.copyfile(path, temporary)
+        result = recalculate(temporary)
+        if result["status"] == "skipped":
+            return result
+        saved = load_workbook(temporary)
+        fill_chart_values(temporary, saved, load_workbook(temporary, data_only=True))
+        edit.verify(temporary, saved, result)
+        return {**result, **edit.commit(edit.files)}
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _finish(
     path: Path,
     workbook: Any,
@@ -155,6 +202,7 @@ def _finish(
     controls: tuple[dict[str, SheetControls], list[str]] | None = None,
     *,
     cell_edit: bool = False,
+    edit: WorkbookEdit | None = None,
 ) -> dict[str, Any]:
     from openpyxl import load_workbook
 
@@ -175,14 +223,41 @@ def _finish(
         # file could not carry; those are named here so the original is still kept.
         if refused and not any("form controls" in item for item in lost):
             lost.append(f"form controls on {', '.join(refused)}")
-        target = _place(temporary, path, existed, lost)
+        target = copy_path(path) if existed and lost else path
+        recalc = recalculate(temporary)
+        if recalc.get("status") != "skipped":
+            _widen(temporary, _formula_cells(workbook, written))
+        saved = load_workbook(str(temporary))
+        values = load_workbook(str(temporary), data_only=True)
+        if edit:
+            fill_chart_values(temporary, saved, values)
+            edit.verify(temporary, saved, recalc)
+        report = _report(target, path, lost, restored, recalc, saved, values, written, temporary)
+        if edit and target == path:
+            report.update(edit.commit(edit.files))
+        else:
+            # The existing loss guard delivers a separate copy and keeps the source intact.
+            write_atomically(
+                target, lambda stage: temporary.replace(stage), create_only=target != path
+            )
+            if edit:
+                report["receipt"] = edit.changes
+        return report
     finally:
         temporary.unlink(missing_ok=True)
-    recalc = recalculate(target)
-    if recalc.get("status") != "skipped":
-        _widen(target, _formula_cells(workbook, written))
-    saved = load_workbook(str(target))
-    values = load_workbook(str(target), data_only=True)
+
+
+def _report(
+    target: Path,
+    path: Path,
+    lost: list[str],
+    restored: bool,
+    recalc: dict[str, Any],
+    saved: Any,
+    values: Any,
+    written: Written,
+    temporary: Path,
+) -> dict[str, Any]:
     report = {
         "path": str(target),
         "saved_as_copy": target != path,
@@ -197,7 +272,7 @@ def _finish(
         ),
         "recalc": recalc,
         **_results(saved, values, written),
-        "findings": check(saved, values, target, written),
+        "findings": check(saved, values, temporary, written),
     }
     return report
 
@@ -235,7 +310,10 @@ def write_cells(
 ) -> dict[str, Any]:
     """`WriteCells`: blocks of cells with their styles, then recalculated and checked."""
     parsed = parse_blocks(blocks, styles)
-    workbook, dropped, written = _open(path)
+    edit = _edit(path, "WriteCells")
+    workbook, dropped, written = _open(path, edit)
+    if edit:
+        edit.scope.cells(parsed)
     like_left = _new_columns_like_left(workbook, parsed)
     clashing = [] if overwrite else conflicts(workbook, parsed)
     if clashing:
@@ -247,7 +325,7 @@ def write_cells(
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
     _fit(workbook, path, written, like_left)
-    return _finish(path, workbook, dropped, written, deleted=False, cell_edit=True)
+    return _finish(path, workbook, dropped, written, deleted=False, cell_edit=True, edit=edit)
 
 
 def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
@@ -255,9 +333,12 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
     parsed = parse_ops(ops)
     if not path.exists() and not any(op["op"] == "add_sheet" for op in parsed):
         raise ValueError(f"{path.name} does not exist; write cells to it first")
-    workbook, dropped, written = _open(path)
+    edit = _edit(path, "EditSpreadsheet")
+    workbook, dropped, written = _open(path, edit)
     drawn = _drawn(workbook)
     apply_ops(workbook, [op for op in parsed if op["op"] != "checkboxes"])
+    if edit:
+        edit.scope.operations(parsed)
     controls, refused = _controls(path)
     for index, op in enumerate(parsed):
         if op["op"] == "checkboxes":
@@ -265,6 +346,8 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
                 planned = plan(workbook, op)
             except (ValueError, KeyError) as exc:
                 raise ValueError(f"ops[{index}] (checkboxes): {exc}") from None
+            if edit:
+                edit.scope.checkboxes(op, planned.boxes)
             sheet_controls = controls.setdefault(op["sheet"], SheetControls())
             again = {(b.col, b.row) for b in planned.boxes}
             sheet_controls.boxes = [
@@ -275,7 +358,9 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
             written.cells.setdefault(op["sheet"], [])
     deleted = any(op["op"] == "delete_sheet" for op in parsed)
     removed = _undrawn(drawn, workbook)
-    return _finish(path, workbook, dropped, written, deleted, removed, (controls, refused))
+    return _finish(
+        path, workbook, dropped, written, deleted, removed, (controls, refused), edit=edit
+    )
 
 
 def _drawn(workbook: Any) -> dict[str, tuple[int, int]]:
