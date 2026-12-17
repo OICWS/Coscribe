@@ -3,6 +3,7 @@ subset cannot hold is written as the nearest thing it can (decision 0025)."""
 
 from __future__ import annotations
 
+import json
 import re
 
 from .blocks import Block, read_doc
@@ -44,6 +45,41 @@ def _chart(text: str) -> str:
     return f"§chart:{kind}:{title.replace('§', '')}§\n\n{table}" if table else f"**{title}**"
 
 
+def _paragraph(text: str) -> str:
+    """Keep the original inline markup, changing only the breaks Markdown recognises."""
+    from markdown_it import MarkdownIt
+    from markdown_it.rules_inline import StateInline, escape, newline
+
+    text = text.replace("\r\n", "\n")
+    hard: set[int] = set()
+
+    def record_break(state: StateInline, silent: bool) -> bool:
+        # Code spans consume their own newlines before either rule can see them.
+        pos = state.pos
+        if state.src.startswith("\\\n", pos):
+            escape(state, silent)
+            pos += 1
+        elif not newline(state, silent):
+            return False
+        if not silent and state.tokens[-1].type == "hardbreak":
+            hard.add(pos)
+        return True
+
+    parser = MarkdownIt("commonmark")
+    parser.inline.ruler.before("newline", "word_break", record_break)
+    parser.parseInline(text)
+    parts = []
+    offset = 0
+    for line in text.split("\n"):
+        offset += len(line)
+        if offset in hard:
+            parts.append(line.removesuffix("\\").strip() + "\n")
+        else:
+            parts.append(line.strip() + " ")
+        offset += 1
+    return "".join(parts).rstrip()
+
+
 def _block(block: Block) -> str | None:
     text = block.text
     if block.kind == "callout":
@@ -53,7 +89,11 @@ def _block(block: Block) -> str | None:
     if block.kind == "rule":
         return "§rule§"
     if block.kind == "code":
-        return "\n".join(line for line in text.splitlines() if not _FENCE.match(line))
+        from markdown_it import MarkdownIt
+
+        # Keep code literal, including blank lines and Markdown-looking text.
+        code = MarkdownIt("commonmark").parse(text)[0].content.removesuffix("\n")
+        return f"§code:{json.dumps(code, ensure_ascii=False)}§"
     if block.kind == "quote":
         return "\n".join(re.sub(r"^\s{0,3}>\s?", "", line) for line in text.splitlines())
     if block.kind in ("html", "other"):
@@ -63,6 +103,10 @@ def _block(block: Block) -> str | None:
     if block.kind == "list":
         text = _PAREN_NUMBER.sub(r"\1.", _PLUS_BULLET.sub(r"\1-", text))
     text = _PICTURE.sub(lambda m: f"[Picture: {m[1]}]" if m[1] else "[Picture]", text)
+    if block.kind == "paragraph" and "\n" in text:
+        paragraph = _paragraph(text)
+        if "\n" in paragraph:
+            return f"§lines:{json.dumps(paragraph, ensure_ascii=False)}§"
     return _TASK.sub(lambda m: f"{m[1]} {'☐' if m[2] == ' ' else '☑'} ", text)
 
 
