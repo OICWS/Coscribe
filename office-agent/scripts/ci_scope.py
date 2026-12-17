@@ -19,8 +19,10 @@ pytest configuration, the lockfile, a workflow, a file no test names) makes the 
 from __future__ import annotations
 
 import ast
+import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -345,12 +347,48 @@ def _absolute(node: ast.ImportFrom, package: str) -> str | None:
     return ".".join([*parts, node.module] if node.module else parts)
 
 
+def windows_shards(tests: list[str], history: Path) -> tuple[list[str], list[str]]:
+    """Balance the current selection by file. History can change only which runner owns a file."""
+    files = tests or [
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "tests").rglob("*.py")
+        if path.name.startswith("test") or path.name.endswith("_test.py")
+    ]
+    modules = {path[:-3].replace("/", "."): path for path in files}
+    seconds: dict[str, float] = defaultdict(float)
+    for report in history.rglob("windows-junit.xml"):
+        for case in ET.parse(report).iter("testcase"):
+            # JUnit class names may include the Python class after the module.
+            module = case.get("classname", "")
+            while module and module not in modules:
+                module = module.rpartition(".")[0]
+            if module:
+                seconds[modules[module]] += float(case.get("time", "0"))
+
+    shards: tuple[list[str], list[str]] = ([], [])
+    totals = [0.0, 0.0]
+    for path in sorted(files, key=lambda p: (-seconds.get(p, 1.0), p)):
+        side = 0 if totals[0] <= totals[1] else 1
+        shards[side].append(path)
+        totals[side] += max(seconds.get(path, 1.0), 0.001)
+    left, right = shards
+    if not left or not right or set(left) & set(right) or sorted(left + right) != sorted(files):
+        raise ValueError("Expected two nonempty, disjoint shards covering the Windows selection")
+    if tests:
+        return left, right
+    # Keep pytest's own full-suite discovery, including new collectors and test paths.
+    return [f"--ignore={p}" for p in right], [f"--ignore={p}" for p in left]
+
+
 def main(argv: list[str]) -> int:
     kind, tests = plan(sys.stdin.read().splitlines())
     if argv == ["--tests"]:
         print(" ".join(tests))
     else:
         print(f"scope={kind}")
+        if argv[:1] == ["--windows"] and kind != "docs":
+            for number, args in enumerate(windows_shards(tests, Path(argv[1])), start=1):
+                print(f"shard{number}={json.dumps(args)}")
     return 0
 
 
