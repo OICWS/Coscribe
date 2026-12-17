@@ -161,11 +161,12 @@ class WorkspaceScope:
             delete or write and (self.root / path.replace("\\", "/")).exists()
         ):
             raise PermissionError(_OFFICE_LOCK_REFUSAL.format(path=path))
-        # Only a bare lock name is literal. Home expansion never grants access:
-        # both spellings go through the same resolution and root checks below.
-        candidate = Path(path)
-        if not (len(candidate.parts) == 1 and candidate.name.startswith("~$")):
-            candidate = candidate.expanduser()
+        # Anchor a bare lock name before home expansion. Take only the leaf,
+        # then resolve and check the result as usual (including symlinks).
+        name = Path(path).name
+        if name.startswith("~$") and len(Path(path).parts) == 1:
+            path = str(self.root / name)
+        candidate = Path(path).expanduser()
         # The home folder can introduce components absent from the requested name.
         _check_path_parts(candidate)
         resolved = (
