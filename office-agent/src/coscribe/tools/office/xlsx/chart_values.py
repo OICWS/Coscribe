@@ -25,8 +25,10 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
     name = name.replace("''", "'")
     if name not in formulas or None in (left, top, right, bottom):
         return None
+    # The first save caches plain numbers and blanks. Mixed literal series
+    # need the same gap handling as series containing formulas.
     if not any(
-        c.data_type == "f" and left <= c.column <= right and top <= c.row <= bottom
+        c.data_type != "n" and left <= c.column <= right and top <= c.row <= bottom
         for c in formulas[name]._cells.values()
     ):
         return None

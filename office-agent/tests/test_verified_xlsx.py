@@ -241,6 +241,33 @@ def test_literal_text_in_a_formula_series_leaves_a_gap_on_an_unrelated_edit(tmp_
     assert [(point.idx, point.v) for point in cache.pt] == [(0, 60)]
 
 
+def test_imported_literal_series_rebuilds_the_cache_with_a_gap(tmp_path: Path) -> None:
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.chart.data_source import NumData, NumVal
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    sheet = book["Summary"]
+    sheet["B2"], sheet["B3"] = "Pending", 100
+    chart = BarChart()
+    chart.add_data(Reference(sheet, min_col=2, min_row=2, max_row=3))
+    chart.series[0].val.numRef.numCache = NumData(ptCount=2, pt=[NumVal(idx=1, v=90)])
+    sheet.add_chart(chart, "E2")
+    book.save(path)
+
+    receipt = _write(tools)["receipt"]
+    assert receipt == {
+        "requested": ["cell Inputs!B2"],
+        "allowed_consequences": ["chart cache Summary!E2 #1"],
+        "collateral": [],
+    }
+    saved = load_workbook(path)["Summary"]
+    assert saved["B2"].value == "Pending"
+    cache = saved._charts[0].series[0].val.numRef.numCache
+    assert cache.ptCount == 2
+    assert [(point.idx, point.v) for point in cache.pt] == [(1, 100)]
+
+
 def test_imported_text_categories_keep_their_range_when_cached(tmp_path: Path) -> None:
     from openpyxl.chart import BarChart, Reference
 
