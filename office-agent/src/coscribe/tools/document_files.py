@@ -288,10 +288,16 @@ def _move(
 
 
 def publish_text(
-    path: Path, text: str, encoding: str = "utf-8", *, expected: bytes | None = None
+    path: Path,
+    text: str,
+    encoding: str = "utf-8",
+    *,
+    expected: bytes | None = None,
+    create_only: bool = False,
 ) -> None:
     """Replace a reserved document as a whole, including on a failed staged write. With
-    `expected`, the SHA-256 of the bytes the writer read, refuse if the file holds others."""
+    `expected`, the SHA-256 of the bytes the writer read, refuse if the file holds others.
+    With `create_only`, the name must still be absent at publication."""
 
     def stage(draft: Path) -> None:
         draft.write_text(text, encoding=encoding)
@@ -302,7 +308,7 @@ def publish_text(
             )
 
     with reserve_files(path):
-        write_atomically(path, stage)
+        write_atomically(path, stage, create_only=create_only)
 
 
 def _sha256(path: Path) -> bytes:

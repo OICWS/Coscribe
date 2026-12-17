@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -12,6 +11,8 @@ from . import native
 from ._native_svg.svg_to_pptx.drawingml import utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext
 from .compiler import _TRANSLATE_SCALE
+from .manifest import source_hash
+from .page_icons import anonymous_key, change_symbol, source_symbols
 from .selection import IDENTITY, Box, Matrix, SelectionNode, bounds, compose
 from .svg_to_section import _NON_VISUAL, _SHAPE_ATTRS, _bounds, _convert, _local, _size
 
@@ -69,7 +70,8 @@ def inspect_page(
     if len(set(source_ids)) != len(source_ids):
         raise ValueError("ambiguous generated object identity")
     section, page, writer = _convert(svg_text, svg_dir, resource_root, template)
-    revision = hashlib.sha256(svg_text.encode()).hexdigest()
+    revision = source_hash(svg_text)
+    symbols = source_symbols(svg_text, revision)
     keys: set[str] = set()
     paint: list[int] = []
 
@@ -88,9 +90,7 @@ def inspect_page(
             # A sibling's whitespace belongs to the container, not the symbol.
             source = copy.copy(element)
             source.tail = None
-            canonical = ET.canonicalize(ET.tostring(source), rewrite_prefixes=True)
-            seed = f"{revision}:{parent}:{canonical}".encode()
-            key = "anon:" + hashlib.sha256(seed).hexdigest()
+            key = anonymous_key(revision, parent, ET.tostring(source))
         if key in keys:
             raise ValueError("ambiguous generated object identity")
         keys.add(key)
@@ -122,6 +122,15 @@ def inspect_page(
             else:
                 box = _bounds(element, style)
         world = bounds(box, compose(outer, matrix)) if box else None
+        refusal: str | None = "read_only"
+        if kind == "icon":
+            symbol = symbols.get(key)
+            if template:
+                refusal = "template"
+            elif symbol is None or symbol.parent != parent:
+                refusal = "unverified_source"
+            else:
+                refusal = symbol.refusal
         node = SelectionNode(
             key,
             parent,
@@ -132,7 +141,8 @@ def inspect_page(
             box,
             matrix,
             world,
-            refusal="read_only",
+            actions=() if refusal else ("move", "tint", "delete"),
+            refusal=refusal,
             members=members,
         )
         return [node, *descendants]
@@ -145,3 +155,32 @@ def inspect_page(
         raise ValueError("section conversion changes source paint order")
     width, height = _size(page)
     return PageProjection(revision, slide_key, width, height, section, tuple(nodes))
+
+
+def edit_page_icon(
+    svg_text: str,
+    *,
+    slide_key: str,
+    expected_revision: str,
+    key: str,
+    action: str,
+    x: float | None = None,
+    y: float | None = None,
+    color: str | None = None,
+    svg_dir: Path | None = None,
+    resource_root: Path | None = None,
+) -> tuple[str, str | None]:
+    """Apply one permitted operation. Positions use the parent group's SVG units."""
+    if source_hash(svg_text) != expected_revision:
+        raise ValueError("stale page revision")
+    page = inspect_page(svg_text, slide_key=slide_key, svg_dir=svg_dir, resource_root=resource_root)
+    node = next((n for n in page.tree if n.key == key), None)
+    if node is None or action not in node.actions:
+        raise ValueError("unsupported icon target or action")
+    symbol = source_symbols(svg_text, page.revision)[key]
+    updated, remap = change_symbol(symbol, key, action, x, y, color)
+    # A deletion may affect how the converter splits a group. Check its paint order again.
+    after = inspect_page(updated, slide_key=slide_key, svg_dir=svg_dir, resource_root=resource_root)
+    if remap and not any(n.key == remap and n.actions for n in after.tree):
+        raise ValueError("lost icon mapping")
+    return updated, remap

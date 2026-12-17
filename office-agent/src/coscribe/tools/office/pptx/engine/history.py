@@ -9,13 +9,18 @@ a new change after an undo drops the states that were undone.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import re
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zipfile import ZipFile
 
-from coscribe_pptx.section_format import TemplateEdit
+from coscribe_pptx.manifest import archive_digest, package_digest
+from coscribe_pptx.section_format import SectionError, TemplateEdit
 
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 
@@ -130,6 +135,106 @@ def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
         shutil.copy2(saved, folder / saved.name)
     if not (source / COMMENTS).is_file():
         (folder / COMMENTS).unlink(missing_ok=True)
+
+
+_CORE = "docProps/core.xml"
+_DATE = rb"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z?"
+_CLOCK = re.compile(rb"(?<=>)" + _DATE + rb"(?=</dcterms:(?:created|modified)>)")
+
+
+def _restore_dates(data: bytes, dates: list[str]) -> bytes:
+    # XlsxWriter stamps core properties independently of the ZIP headers.
+    if not isinstance(dates, list) or not all(
+        isinstance(d, str) and re.fullmatch(_DATE, d.encode()) for d in dates
+    ):
+        raise SectionError("Invalid workbook timestamps.")
+    original = iter(dates)
+    return _CLOCK.sub(lambda m: next(original, "").encode("ascii"), data)
+
+
+def _timestamps(archive: ZipFile) -> dict[str, Any]:
+    stamps = {}
+    last = None
+    for i, member in enumerate(archive.infolist()):
+        if member.date_time != last:
+            stamps[str(i)] = last = member.date_time
+    return stamps
+
+
+def remember_archive(folder: Path, deck: Path) -> None:
+    """Preserve ZIP and chart metadata without retaining copies of the embedded assets."""
+    log = read_log(folder)
+    state = log["states"][log["at"]]
+    workbooks = {}
+    with ZipFile(deck) as archive:
+        state["zip_times"] = _timestamps(archive)
+        for name in archive.namelist():
+            if name.startswith("ppt/embeddings/") and name.endswith(".xlsx"):
+                with ZipFile(io.BytesIO(archive.read(name))) as book:
+                    core = book.read(_CORE) if _CORE in book.namelist() else b""
+                    workbooks[name] = {
+                        "times": _timestamps(book),
+                        "dates": [d.decode("ascii") for d in _CLOCK.findall(core)],
+                    }
+    state["workbooks"] = workbooks
+    state["zip_digest"] = archive_digest(deck, "")
+    _write_log(folder, log)
+
+
+def _restamp(
+    archive: ZipFile,
+    out: ZipFile,
+    stamps: dict[str, Any],
+    *,
+    workbooks: dict[str, Any] | None = None,
+    dates: list[str] | None = None,
+) -> None:
+    if not isinstance(stamps, dict) or "0" not in stamps:
+        raise SectionError("Missing original ZIP timestamps.")
+    for i, member in enumerate(archive.infolist()):
+        if str(i) in stamps:
+            values = stamps[str(i)]
+            if (
+                not isinstance(values, list)
+                or len(values) != 6
+                or not all(type(v) is int and 0 <= v <= 2107 for v in values)
+                or values[0] < 1980
+            ):
+                raise SectionError("Invalid original ZIP timestamp.")
+            stamp = datetime(*values).timetuple()[:6]
+        member.date_time = stamp
+        data = archive.read(member)
+        if (
+            workbooks
+            and member.filename.startswith("ppt/embeddings/")
+            and member.filename.endswith(".xlsx")
+            and member.filename in workbooks
+        ):
+            saved = workbooks[member.filename]
+            buffer = io.BytesIO()
+            with ZipFile(io.BytesIO(data)) as book, ZipFile(buffer, "w") as rebuilt:
+                _restamp(book, rebuilt, saved["times"], dates=saved["dates"])
+            data = buffer.getvalue()
+        elif dates and member.filename == _CORE:
+            data = _restore_dates(data, dates)
+        out.writestr(member, data)
+
+
+def restore_archive(folder: Path, candidate: Path, state: dict[str, Any]) -> None:
+    """Only restore metadata on the validated rebuild. History supplies no chart data."""
+    stamps = state.get("zip_times")
+    if not stamps or state.get("zip_digest") == archive_digest(candidate, ""):
+        return
+    restored = candidate.with_suffix(".zip")
+    with ZipFile(candidate) as archive, ZipFile(restored, "w") as out:
+        _restamp(archive, out, stamps, workbooks=state.get("workbooks"))
+    if archive_digest(restored, "") != state.get("zip_digest"):
+        raise SectionError("The original presentation could not be reproduced.")
+    restored.replace(candidate)
+    manifest = read_manifest(folder / MANIFEST)
+    manifest["package"] = package_digest(candidate)
+    manifest["archive"] = archive_digest(candidate, manifest["package"])
+    write_manifest(folder, manifest)
 
 
 def set_position(folder: Path, at: int) -> None:

@@ -124,7 +124,7 @@ The package includes the [SVG converter](src/coscribe_pptx/_native_svg/NOTICE.md
 Use `inspect_deck(data, include_tree=True)` for a native presentation. The additional
 `slide.tree` is in EMU. Existing `slide.objects` stays top-level. Group members have
 no native write actions. For an SVG page, call `inspect_page(svg_text, slide_key="city")`.
-It returns the converted section and a read-only tree in SVG user units. The revision is
+It returns the converted section and a selection tree in SVG user units. The revision is
 the SHA-256 of that UTF-8 page. It does not cover adjacent resources or authorize a save.
 
 Both trees list parents before children. Scope each key to its source, slide and revision.
@@ -134,3 +134,16 @@ positions in that exact section, including a definitions holder when present. A 
 and an icon can share a drawing while retaining different source keys. Anonymous keys
 expire on source changes. Duplicate keys and reordered paint refuse projection.
 Neither representation promises identity across export and detached reimport.
+
+## Edit a grouped SVG icon
+
+Call `edit_page_icon` with the original SVG, its slide key, the inspected revision
+and the icon key. Use only actions listed on that node. Move takes the new local
+top-left x and y in the parent group's SVG units. Tint takes a six-digit hex color
+with a leading #. Delete takes no values. The result is the updated SVG and the
+successor key, or None for deletion. Reinspect the new revision. Unrelated anonymous
+handles expire, and an export opened independently has native identities.
+
+The engine returns source text to its host. The host checks the deck version,
+resources and page identity before publication. Templates, inherited or locked
+targets, and drawings without a unique source symbol cannot use this operation.

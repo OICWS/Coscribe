@@ -146,6 +146,6 @@ def output_digest(out: Path) -> str | None:
 
 
 def source_hash(text: str) -> str:
-    """Of the text as the build reads it: Python's newline translation makes a page saved with
-    CRLF (Windows) the same text as one saved with LF, so the raw bytes must not be hashed."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """Match the builder's universal newlines even for SVG strings decoded from bytes."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()

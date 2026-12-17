@@ -231,6 +231,7 @@ PUT /api/threads/{thread_id}/doc/blocks
 PUT /api/threads/{thread_id}/doc/comments/{comment_id}
 PUT /api/threads/{thread_id}/doc/drafts
 PUT /api/threads/{thread_id}/slides/drafts
+PUT /api/threads/{thread_id}/slides/{index}/icon
 PUT /api/threads/{thread_id}/slides/{index}/source
 WS /ws/browser
 WS /ws/{thread_id}

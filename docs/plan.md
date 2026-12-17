@@ -58,9 +58,9 @@ Interrupted grouped saves now recover for a Doc rename (#1479), Doc history (#14
 pictures (#1464), a Slides panel save (#1427), a trash (#1509) and a board edit's undo (#1508); a
 cross-volume Doc move stopped after publication keeps both copies (#1512). The next destination
 listing reports the interruption and removes the empty staging folder where deletion is allowed.
-A stale dashboard write is refused (#1511). Open: the Windows Office reopen of a large document in
-the [stage plan](document-lifecycle.md) and a dataset
-created at a new name while coscribe writes there is not checked (#1511).
+A stale dashboard write is refused (#1511). A [new dashboard dataset](log/2026-12-17-dashboard-create.md)
+is published only if its name is still free. The Windows Office reopen of a large document in
+the [stage plan](document-lifecycle.md) remains open.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Stale Office edits are refused with the
@@ -190,10 +190,8 @@ Verify that a live model declares the required write tool when it delegates a fi
 - **The conversation list waits on a conversation being built** (#1451, part B; `docs/log/2026-12-15-thread-list-retry.md`). `_get_session` in `web/app.py` builds `ChatSessionLG`
   on the event loop, so `GET /api/threads` sent at page load waits for it and can pass the 5 s
   timeout on Windows. The frontend now retries (part A); the server side is still open.
-- **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
-  A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
-  user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
-  should read such a name as a file. For the maintainer: Accept Edits still runs `DeleteFile`
+- **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
+  For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
@@ -456,9 +454,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
   files in `qa/`, `tmp/`, `scratch/` or a dot folder are hidden from the made-files list while they
   stay in the workspace. A turn-end check could name what the turn wrote there and is still present.
 
-- **Connector credentials the redactor does not recognise** (`docs/log/2026-11-18-connection-string-passwords.md`):
-  a scheme-less DSN (`user:pass@tcp(host)/db`), a password in an argument after a flag that does
-  not name it, and a password under 8 characters printed on its own.
+- **Short connector passwords printed alone** ([redaction coverage](log/2026-12-17-connector-dsn.md)).
+  Under eight characters, a password without its connection string can be an ordinary word.
+  A neutral flag alone also cannot identify an arbitrary plain value as a password.
 
 - **A reply's time after a reload** (`docs/log/2026-11-18-rewind-on-user-messages.md`): user
   messages keep their send time, replies don't, so a replayed reply's footer shows Copy alone.
@@ -552,10 +550,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **tar override** (`docs/log/2026-12-02-tar-override.md`): the desktop `package.json` forces
   tar 8 under electron-builder and node-gyp, and turns `npmRebuild` off because node-gyp's
   streaming extract does not work on tar 8; undo both once both require tar 8.0.2 or later.
-- **Scheduled runs:** a run whose turn is cancelled from outside (seen only through a test's time
-  limit) is recorded as `completed`, because the turn swallows the cancellation
-  (`docs/log/2026-11-15-windows-night-1110.md`). Whether a server shutdown does the same is not
-  checked.
 - **Design systems:** whether the model acts on the "no slide places the logo" warning is not
   measured: in the run of 2026-11-05 it placed the logo every time
   (`docs/log/2026-11-05-logo-and-assets-measured.md`).

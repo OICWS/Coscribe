@@ -3,6 +3,7 @@
 ## Purpose
 Owns PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx` builder, checks, inspection, native patching, SVG conversion and manifest.
 The app owns source reads, object and XML edits, review, QA (`qa.py`), locks, revision checks, publication and history.
+Word, Excel, PDF and the viewer's rendering belong elsewhere.
 For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`,
 `picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
 
@@ -18,8 +19,10 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 `coscribe.tools.pptx_templates`.
 
 ## Invariants
-- Use the engine’s `convert_page` for SVG-to-section conversion. Its optional read-only
-  projection (`inspect_page`) records the emitted members for each source object.
+- Use `convert_page` for SVG conversion. `inspect_page` maps each source object to emitted members.
+  Request parts with `include_selection=true` for the tree and revision. PUT path, version,
+  revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
+  via `edit_page_icon`. Reopen parts after a change. Never index the section to find a child.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For an imported deck, use `coscribe_pptx.inspect_deck` for the revision, IDs and available
   operations. Keep the preview, file lock, publication and conversation history in the app.
@@ -27,11 +30,9 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   the same validated picture record in `engine/view_edit.py`. Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
   local pictures consumed by the build. Check retained inputs on edit and the target on undo.
   See `engine/picture_inputs.py` and `tests/test_deck_picture_revisions.py` (#1406).
-- Office files are compiled from whole-page sources
-  (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`); every design
-  decision is numbered in `office-agent/PPTX_DESIGN.md`, read it before changing a tool.
-- Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool); a wrapper change must not
-  change them.
+- Compile whole pages (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
+  Read the numbered design decisions in `office-agent/PPTX_DESIGN.md` before changing a tool.
+- A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
 - Every write is validated against the OOXML schemas before the file is touched.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current
@@ -51,8 +52,7 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
 
 ## Verify by hand
-A generated and an edited deck opened in the real PowerPoint on Windows: fonts, charts,
-animation and transitions.
+Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-17 (read-only slide selection, #1542).
+2026-12-17 (grouped icon actions, #1542).

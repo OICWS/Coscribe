@@ -51,7 +51,8 @@ async def _compete_over_stdio(root: Path) -> None:
     )
     async with (
         asyncio.timeout(60),
-        stdio_client(server) as (reader, writer),
+        # The SDK default can retain pytest's already closed collection-time capture stream.
+        stdio_client(server, errlog=sys.stderr) as (reader, writer),
         ClientSession(reader, writer) as session,
     ):
         await session.initialize()
