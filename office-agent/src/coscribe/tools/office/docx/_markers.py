@@ -179,7 +179,8 @@ def _boxed(paragraph: Any) -> None:
     numbering.append(_make("w:ilvl", val="0"))
     numbering.append(_make("w:numId", val="0"))
     _put(ppr, numbering)
-    _put(ppr, _make("w:ind", left="360", hanging="360"))
+    if paragraph.paragraph_format.left_indent is None:
+        _put(ppr, _make("w:ind", left="360", hanging="360"))
 
 
 def apply_markers(document: Any) -> None:
