@@ -180,9 +180,6 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
-- **Review before auto-merge.** Require Codex's clean review of the head commit on every code
-  PR in `PR text / independent-review`, so the merger can turn on GitHub auto-merge after
-  reading the diff (Collins, 2026-12-17).
 - **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
@@ -385,8 +382,8 @@ manifest groups, and future MCP writes (#1261). Keep pending
   commits behind its code is updated shipped; the features' `index.ts` shipped in #1064. Still
   open: splitting `conversation/session.py` (held for now; the ratchet keeps it from growing) and
   a second model family's review on every PR (Codex reviews on an `@codex review` comment today,
-  and its clean review passes `independent-review` on an invariant path:
-  `docs/log/2026-12-08-codex-review-gate.md`).
+  and `independent-review` requires a clean review on every code PR, see
+  `docs/log/2026-12-17-review-code-heads.md`).
 
 - **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): the website
   publishes English and Simplified Chinese. It has a shared overview and article layout
