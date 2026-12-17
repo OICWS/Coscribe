@@ -14,6 +14,10 @@ _MODIFIED = "modified docProps/core.xml"
 _FILL = {_A + tag for tag in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")}
 
 
+class VerificationError(ValueError):
+    """A package change that prevents publication of the edited deck."""
+
+
 def _xml(node: Any) -> bytes:
     # Ignore the XML declaration and attribute order, but retain text whitespace.
     return bytes(etree.tostring(node, method="c14n", with_tail=False))
@@ -69,7 +73,7 @@ def _fields(name: str, data: bytes | None, number: int | None, whole: set[str]) 
     try:
         root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
     except etree.XMLSyntaxError as exc:
-        raise ValueError(f"PowerPoint save refused, invalid XML in {name}") from exc
+        raise VerificationError(f"PowerPoint save refused, invalid XML in {name}") from exc
     fields: dict[str, Any] = {}
     if name == "docProps/core.xml":
         modified = root.find("{http://purl.org/dc/terms/}modified")
@@ -90,7 +94,7 @@ def _fields(name: str, data: bytes | None, number: int | None, whole: set[str]) 
                     continue
                 at = f"slide {number} shape {identity.get('id')}"
                 if at in seen:
-                    raise ValueError(f"Ambiguous shape ID at {at}")
+                    raise VerificationError(f"Ambiguous shape ID at {at}")
                 seen.add(at)
                 if at in whole:
                     fields[at] = _take(shape)
@@ -138,7 +142,7 @@ class EditScope:
         with ZipFile(BytesIO(original)) as before, ZipFile(BytesIO(candidate)) as after:
             for archive in (before, after):
                 if len(archive.namelist()) != len(set(archive.namelist())):
-                    raise ValueError("PowerPoint save refused: duplicate package member")
+                    raise VerificationError("PowerPoint save refused: duplicate package member")
             for name in before.NameToInfo.keys() | after.NameToInfo.keys() | planned.keys():
                 old = before.read(name) if name in before.NameToInfo else None
                 new = after.read(name) if name in after.NameToInfo else None
@@ -163,7 +167,7 @@ class EditScope:
                         else:
                             collateral.add(key)
         if collateral:
-            raise ValueError(
+            raise VerificationError(
                 "PowerPoint save refused, collateral changes: " + ", ".join(sorted(collateral))
             )
         return {

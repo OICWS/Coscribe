@@ -8,9 +8,9 @@ that scope stops publication, including changes to layouts, notes or themes.
 
 The text, shape and table cell tools use the single-file commit from decision
 0076. The imported-deck editor and CLI use the same comparison before handing
-back bytes. See decision 0084 and #1549.
+back bytes. Local MCP returns the engine’s receipt for a new copy and names
+unexpected changes when it refuses to create one. See decision 0084 and #1549.
 
 ## Not verified
 
-Desktop PowerPoint rendering and receipt forwarding by the pending local
-MCP adapter (#1553).
+Desktop PowerPoint rendering.

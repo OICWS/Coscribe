@@ -18,6 +18,7 @@ from .section_format import SectionError
 from .sections import check_sections, compile_sections
 from .selection import SelectionNode
 from .svg_to_section import convert_page
+from .verification import VerificationError
 
 __all__ = [
     "PageProjection",
@@ -29,6 +30,7 @@ __all__ = [
     "EditOperation",
     "EditResult",
     "StaleRevision",
+    "VerificationError",
     "edit_deck",
     "edit_copy",
     "inspect_file",
