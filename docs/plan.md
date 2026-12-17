@@ -58,9 +58,9 @@ Interrupted grouped saves now recover for a Doc rename (#1479), Doc history (#14
 pictures (#1464), a Slides panel save (#1427), a trash (#1509) and a board edit's undo (#1508); a
 cross-volume Doc move stopped after publication keeps both copies (#1512). The next destination
 listing reports the interruption and removes the empty staging folder where deletion is allowed.
-A stale dashboard write is refused (#1511). Open: the Windows Office reopen of a large document in
-the [stage plan](document-lifecycle.md) and a dataset
-created at a new name while coscribe writes there is not checked (#1511).
+A stale dashboard write is refused (#1511). A [new dashboard dataset](log/2026-12-17-dashboard-create.md)
+is published only if its name is still free. The Windows Office reopen of a large document in
+the [stage plan](document-lifecycle.md) remains open.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Stale Office edits are refused with the

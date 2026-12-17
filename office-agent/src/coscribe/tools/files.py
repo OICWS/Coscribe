@@ -40,12 +40,15 @@ _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 
-def _save_text(path: Path, text: str, encoding: str, previous: str, expected: bytes | None) -> None:
-    if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
-        parent.name.lower().endswith(".dashboard") for parent in path.parents
-    ):
-        publish_text(path, text, encoding, expected=expected)
-    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
+def _save_text(
+    path: Path, text: str, encoding: str, previous: str | None, expected: bytes | None
+) -> None:
+    dataset = any(parent.name.lower().endswith(".dashboard") for parent in path.parents)
+    if dataset or path.name.lower().endswith((".design.json", ".html", ".htm")):
+        publish_text(
+            path, text, encoding, expected=expected, create_only=dataset and previous is None
+        )
+    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous or "")):
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
         path.write_text(text, encoding=encoding)
@@ -212,7 +215,7 @@ class FileToolkit:
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
         return result
 
-    def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
+    def _save(self, path: Path, text: str, encoding: str, previous: str | None) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
         # The revision the caller just checked, so a program that replaced the file since is
         # caught where the file is published.
@@ -353,7 +356,7 @@ class FileToolkit:
             raise FileExistsError(f"File already exists: {path}")
         data = file_path.read_bytes() if file_path.exists() else None
         self._check_revision(file_path, data)
-        old_content = ""
+        old_content = None if data is None else ""
         if data is not None:
             try:
                 old_content = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -364,7 +367,7 @@ class FileToolkit:
         save_with_undo(
             file_path, data, lambda: self._save(file_path, content, "utf-8", old_content)
         )
-        added, removed = _line_diff_stat(old_content, content)
+        added, removed = _line_diff_stat(old_content or "", content)
         return {
             "path": self._relative(file_path),
             "bytes_written": len(content.encode("utf-8")),
