@@ -52,3 +52,27 @@ def label_class() -> Any:
     setattr(DataLabelList, field.name, field)
     _label_class = NamedLabel
     return NamedLabel
+
+
+def install_chart_readers() -> None:
+    """Keep chart fields that openpyxl would drop when a later edit saves the file."""
+    from openpyxl.chart.pie_chart import ProjectedPieChart
+    from openpyxl.chart.plotarea import PlotArea
+
+    label_class()
+    if PlotArea.ofPieChart.expected_type is not ProjectedPieChart:
+        return
+
+    class JoinedPie(ProjectedPieChart):
+        __elements__ = ProjectedPieChart.__elements__
+        __nested__ = ProjectedPieChart.__nested__
+        __attrs__ = ProjectedPieChart.__attrs__
+
+        def __init__(self, serLines: Any = None, **rest: Any) -> None:
+            # openpyxl creates default join lines but never assigns supplied ones,
+            # leaving the class descriptor in place of the parsed ChartLines.
+            super().__init__(serLines=serLines, **rest)
+            if serLines is not None:
+                self.serLines = serLines
+
+    PlotArea.ofPieChart.expected_type = JoinedPie
