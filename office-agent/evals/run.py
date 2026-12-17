@@ -466,6 +466,9 @@ def check_task(task: Task, task_out: Path) -> dict[str, Any]:
         }
     else:
         report = CHECKERS[task.kind](task, workspace / output, workspace, task_out / "render")
+    if task.edit_checks:
+        failed = [key for key in ("opens", *task.edit_checks) if not _ok(report, key)]
+        report["edit_correct"] = {"ok": not failed, "failed": failed}
     (task_out / "checks.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -533,6 +536,7 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
 
 # The summary table: the columns each kind shows, after `task`, `status` and `opens`.
 SUMMARY_COLUMNS = {
+    "fidelity": ["kind", "edit_correct", "facts"],
     "pptx": ["facts", "pages", "editable", "inventions", "overflow", "overlaps"],
     "xlsx": [
         "recalc",
@@ -580,6 +584,11 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
         "facts": f"{facts.get('found', 0)}/{facts.get('total', 0)}",
         "inventions": (report.get("inventions") or {}).get("count"),
         **_kind_columns(result.get("kind", "pptx"), report),
+        **(
+            {"kind": result["kind"], "edit_correct": _ok(report, "edit_correct")}
+            if "edit_correct" in report
+            else {}
+        ),
         "preservation": report.get("preservation", {}).get("score"),
         "model_calls": result.get("model_calls"),
         "seconds": result["wall_seconds"],
@@ -665,8 +674,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
+    parser.add_argument("--suite", choices=("own", "fidelity"), default="own")
+    parser.add_argument("--split", choices=("dev", "held"), help="required for fidelity")
     parser.add_argument(
-        "--kind", choices=sorted(CHECKERS), default="pptx", help="which office tasks to run"
+        "--kind", choices=sorted(CHECKERS), help="default: pptx for own, all formats for fidelity"
     )
     parser.add_argument(
         "--tasks", default="all", help="`all`, or names / number prefixes, comma-separated"
@@ -691,7 +702,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.word_skill:
         os.environ["COSCRIBE_EVAL_WORD_SKILL"] = str(args.word_skill.resolve())
-    tasks = discover(args.tasks, kind=args.kind)
+    if args.suite == "fidelity":
+        from . import fidelity
+
+        if not args.split:
+            parser.error("--suite fidelity requires --split dev or --split held")
+        tasks = fidelity.discover(args.split, args.tasks, args.kind)
+    else:
+        if args.split:
+            parser.error("--split requires --suite fidelity")
+        args.kind = args.kind or "pptx"
+        tasks = discover(args.tasks, kind=args.kind)
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
     if args.check_only:
@@ -704,7 +725,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         with measured_models(), deck_language(args.language):
             asyncio.run(run_all(args, tasks, out))
-    write_summary(out, discover("all", kind=args.kind), args.kind)
+    if args.suite == "fidelity":
+        write_summary(out, tasks, "fidelity")
+    else:
+        write_summary(out, discover("all", kind=args.kind), args.kind)
     print((out / "summary.md").read_text(encoding="utf-8"))
     return 0
 
