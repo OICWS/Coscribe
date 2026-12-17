@@ -162,7 +162,7 @@ def router(state: AppState) -> APIRouter:
     @router.websocket("/ws/{thread_id}")
     async def ws_endpoint(websocket: WebSocket, thread_id: str) -> None:
         await websocket.accept()
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         # The one place that knows a tab watches this thread (see notify_resync). A second tab
         # or a reload overwrites it with the newest connection: resync is a best-effort nudge,
         # and the newest tab is the one worth nudging.

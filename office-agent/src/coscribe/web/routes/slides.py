@@ -94,7 +94,7 @@ def router(state: AppState) -> APIRouter:
     router = APIRouter()
 
     async def get_slides(thread_id: str, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
         deck = await _run(read_deck, found[0])
@@ -102,13 +102,15 @@ def router(state: AppState) -> APIRouter:
             imported = await _run(
                 ImportedSlides.read, found[0], state.settings.state_dir, thread_id
             )
-            if isinstance(imported, dict) and not _deck_file(state, thread_id, path, write=True):
+            if isinstance(imported, dict) and not await _deck_file(
+                state, thread_id, path, write=True
+            ):
                 imported.pop("native", None)
             return imported or deck
         return deck
 
     async def get_slide_svg(thread_id: str, index: int, path: str) -> Response:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
         svg = await _run(slide_svg, found[0], index, found[1])
@@ -119,7 +121,7 @@ def router(state: AppState) -> APIRouter:
         return Response(svg, media_type="image/svg+xml", headers=_SVG_HEADERS)
 
     async def export_slides(thread_id: str, path: str, format: str) -> Response:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
         if format not in _EXPORTS:
@@ -150,7 +152,7 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/slides/drafts"
 
     async def get_slide_drafts(thread_id: str, path: str) -> JSONResponse:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if not found:
             return _no_deck(path)
         try:
@@ -161,7 +163,7 @@ def _draft_routes(router: APIRouter, state: AppState) -> None:
             return JSONResponse({"error": "Could not read private drafts"}, status_code=503)
 
     async def put_slide_draft(thread_id: str, body: SlideDraftSave) -> JSONResponse:
-        found = _deck_file(state, thread_id, body.path, write=True)
+        found = await _deck_file(state, thread_id, body.path, write=True)
         if not found:
             return _no_deck(body.path)
         try:
@@ -180,18 +182,18 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/slides/comments"
 
     async def get_comments(thread_id: str, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         return _no_deck(path) if found is None else await _run(read_comments, found[0])
 
     async def post_comment(thread_id: str, body: SlideCommentNew) -> Any:
-        found = _deck_file(state, thread_id, body.path)
+        found = await _deck_file(state, thread_id, body.path)
         if found is None:
             return _no_deck(body.path)
         fields = body.model_dump(exclude={"path"})
         return await _run(lambda: add_comment(found[0], author=_author(), **fields))
 
     async def post_reply(thread_id: str, comment_id: str, body: SlideCommentReply) -> Any:
-        found = _deck_file(state, thread_id, body.path)
+        found = await _deck_file(state, thread_id, body.path)
         if found is None:
             return _no_deck(body.path)
         author = "coscribe" if body.from_coscribe else _author()
@@ -200,14 +202,14 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
         )
 
     async def post_state(thread_id: str, comment_id: str, body: SlideCommentState) -> Any:
-        found = _deck_file(state, thread_id, body.path)
+        found = await _deck_file(state, thread_id, body.path)
         if found is None:
             return _no_deck(body.path)
         done = await _run(resolve_comment, found[0], comment_id, body.resolved)
         return done if isinstance(done, Response) else {"resolved": body.resolved}
 
     async def remove_comment(thread_id: str, comment_id: str, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
         done = await _run(delete_comment, found[0], comment_id)
@@ -231,7 +233,7 @@ def _native_routes(router: APIRouter, state: AppState) -> None:
         value: Annotated[str, Form()] = "",
         file: UploadFile | None = None,
     ) -> Any:
-        found = _deck_file(state, thread_id, path, write=True)
+        found = await _deck_file(state, thread_id, path, write=True)
         if not found:
             return _no_deck(path)
         image = await file.read(_MAX_PICTURE + 1) if file else b""
@@ -268,13 +270,13 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/slides/{index}"
 
     async def get_parts(thread_id: str, index: int, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
         return await _run(lambda: slide_parts(found[0], index, found[1], bind_objects=True))
 
     async def put_source(thread_id: str, index: int, body: SlideSave) -> Any:
-        found = _deck_file(state, thread_id, body.path, write=True)
+        found = await _deck_file(state, thread_id, body.path, write=True)
         if found is None:
             return _no_deck(body.path)
         deck, root = found
@@ -297,14 +299,14 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         version: Annotated[str, Form()],
     ) -> Any:
         data = await file.read(_MAX_PICTURE + 1)
-        found = _deck_file(state, thread_id, path, write=True)
+        found = await _deck_file(state, thread_id, path, write=True)
         if found is None:
             return _no_deck(path)
 
         return await _run(_upload_picture, found[0], file.filename or "", data, index, version)
 
     async def post_arrange(thread_id: str, body: SlideArrange) -> Any:
-        found = _deck_file(state, thread_id, body.path, write=True)
+        found = await _deck_file(state, thread_id, body.path, write=True)
         if found is None:
             return _no_deck(body.path)
         deck, root = found
@@ -326,11 +328,11 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         return index if isinstance(index, Response) else {"index": index}
 
     async def get_history(thread_id: str, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         return _no_deck(path) if found is None else await _run(deck_history, found[0])
 
     async def post_history(thread_id: str, body: SlideHistoryStep) -> Any:
-        found = _deck_file(state, thread_id, body.path, write=True)
+        found = await _deck_file(state, thread_id, body.path, write=True)
         if found is None:
             return _no_deck(body.path)
         deck, root = found
@@ -343,7 +345,7 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         )
 
     async def get_design_system(thread_id: str, path: str) -> Any:
-        found = _deck_file(state, thread_id, path)
+        found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
         # The deck of a conversation that started with a library system begins as a copy of it.
@@ -369,12 +371,12 @@ def _author() -> str:
     return getpass.getuser()
 
 
-def _deck_file(
+async def _deck_file(
     state: AppState, thread_id: str, path: str, *, write: bool = False
 ) -> tuple[Path, Path] | None:
     """The deck and the workspace it may draw pictures from, when `path` is a .pptx there."""
     try:
-        scope = state.get_session(thread_id).workspace_scope()
+        scope = (await state.get_session(thread_id)).workspace_scope()
         deck = scope.resolve(path, write=write)
     except (PermissionError, OSError, ValueError):
         return None

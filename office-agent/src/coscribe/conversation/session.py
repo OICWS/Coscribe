@@ -182,6 +182,7 @@ class ChatSessionLG(PermissionModes):
         connector_directory: ConnectorDirectory | None = None,
         notify: Callable[[str, str], bool] | None = None,
         query_scope: Callable[[str], WorkspaceScope | None] | None = None,
+        loop: asyncio.AbstractEventLoop | None = None,
     ) -> None:
         self.thread_id = thread_id
         self._query_scope = query_scope or (
@@ -209,9 +210,10 @@ class ChatSessionLG(PermissionModes):
         # sub-agent, whose report starts another turn, with nobody there.
         self._report_turns_in_row = 0
         self._delivering_inbox = False
-        self._loop: asyncio.AbstractEventLoop | None = None
-        with contextlib.suppress(RuntimeError):
-            self._loop = asyncio.get_running_loop()
+        self._loop = loop
+        if self._loop is None:
+            with contextlib.suppress(RuntimeError):
+                self._loop = asyncio.get_running_loop()
         self.settings = settings
         # None falls back to settings.workspace_root, as build_coordinator_agent does.
         self.workspace_root: Path = workspace_root or settings.workspace_root

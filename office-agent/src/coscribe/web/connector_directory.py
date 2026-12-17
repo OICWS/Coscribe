@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from ..config import Settings
@@ -107,10 +107,11 @@ class CatalogDirectory:
             "tool_count": len(tools),
         }
 
-    def carry_on_offers(self, get_session: Callable[[str], Any]) -> None:
+    async def carry_on_offers(self, get_session: Callable[[str], Awaitable[Any]]) -> None:
         """Wakes each conversation whose offered connector is connected now, wherever the person
         connected it, once; the note is a turn of its own after any turn in progress."""
         log = OfferLog(self._settings.state_dir)
         for thread_id, name in log.waiting(self._connections):
             log.mark(thread_id, name, "connected")
-            get_session(thread_id).tell(f"connector:{name}", connected_note(self.title(name)))
+            session = await get_session(thread_id)
+            session.tell(f"connector:{name}", connected_note(self.title(name)))

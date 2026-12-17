@@ -187,9 +187,6 @@ Verify that a live model declares the required write tool when it delegates a fi
   split the Windows full run into parallel shards. Then `PR text / independent-review` requires
   Codex's clean review on every code PR, so the merger can turn on GitHub auto-merge after
   reading the diff (Collins chose all four, 2026-12-17).
-- **The conversation list waits on a conversation being built** (#1451, part B; `docs/log/2026-12-15-thread-list-retry.md`). `_get_session` in `web/app.py` builds `ChatSessionLG`
-  on the event loop, so `GET /api/threads` sent at page load waits for it and can pass the 5 s
-  timeout on Windows. The frontend now retries (part A); the server side is still open.
 - **A conversation's saved model, after #1416** (`docs/log/2026-12-15-conversation-keeps-its-model.md`).
   A /fork starts on the default model, not its source's (`ThreadFiles.copy_for_fork` could copy
   `<thread>.model.json`).
