@@ -116,6 +116,12 @@ problems is welcome; fixing all of them inside one task is not.
    its measured time against `main` in the PR; more than 10% needs a reason there.
 7. **Work in plan order.** Take the top open, unblocked sub-issue of #1341 that carries your
    label. Something more urgent goes to the planner as a finding, not into your current task.
+8. **Skip a queue item whose dependency has not merged.** The planner marks each item of a
+   batch queue with `Depends on: #N` (an issue or PR that must be on `main` first) or
+   `Depends on: none`. When you reach an item whose dependency is not merged yet, leave it, take
+   the next independent item, and come back to it once the dependency is on `main`. Do not build
+   on another unmerged branch: a review change there means redoing the work. Stop only when every
+   item left depends on something unmerged; then say so in one `[Codex]` comment on #1341.
 
 | Tier | When | What verification is enough |
 |---|---|---|
@@ -268,7 +274,10 @@ session must act on also changes a field they will see: a status, a label, a blo
    (use `--match-head-commit` with the CLI). A different head, tree, order or intervening
    merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
    Keep the required checks and independent review. This advisory run never merges.
-5. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order.
+5. **Merge**: an accepted PR that does not touch the frontend is merged by the planner, in order,
+   as soon as it is accepted, not at the end of its batch: the planner follows each batch PR's
+   GitHub activity and merges when CI turns green and Codex's review of the head is clean
+   (maintainer, 2026-12-17).
    A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
    enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
    results to the planner; that hand-over is the approval, so the planner merges an accepted
