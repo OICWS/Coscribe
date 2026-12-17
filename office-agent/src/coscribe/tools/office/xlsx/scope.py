@@ -52,6 +52,9 @@ class Scope:
             self.added.add(op["name"])
         else:
             old, new = op["sheet"], op["name"]
+            self.requested = {(new if s == old else s, k, a) for s, k, a in self.requested}
+            self.allowed = {(new if s == old else s, k, a) for s, k, a in self.allowed}
+            self.charts = {(new if s == old else s, at) for s, at in self.charts}
             if old in self.added:
                 self.added.remove(old)
                 self.added.add(new)
@@ -80,10 +83,20 @@ class Scope:
         else:
             self.requested.add((sheet, kind, str(area)))
             if kind == "merge":
-                for key in self.before:
-                    if key[0] == sheet and key[1] in ("cell", "style", "note", "link"):
-                        if key[2] in area:
-                            self.allowed.add(key)
+                self._merge(sheet, area, op.get("undo", False))
+
+    def _merge(self, sheet: str, area: Any, undo: bool) -> None:
+        from openpyxl.utils import get_column_letter
+
+        for key in self.before:
+            if key[0] == sheet and key[1] in ("cell", "style", "note", "link") and key[2] in area:
+                self.allowed.add(key)
+        if not undo:
+            # openpyxl copies the anchor's borders to newly materialized edge cells.
+            for edge in (area.top, area.bottom, area.left, area.right):
+                for row, col in edge:
+                    if (row, col) != (area.min_row, area.min_col):
+                        self.allowed.add((sheet, "style", f"{get_column_letter(col)}{row}"))
 
     def _dimensions(self, op: dict[str, Any]) -> None:
         from openpyxl.utils import column_index_from_string, get_column_letter

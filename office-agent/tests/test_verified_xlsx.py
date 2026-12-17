@@ -160,3 +160,30 @@ def test_prefixed_chart_xml_keeps_its_series_on_a_cell_edit(tmp_path: Path) -> N
     assert receipt["requested"] == ["cell Inputs!B2"]
     assert "chart cache Summary!E2 #1" in receipt["allowed_consequences"]
     assert len(load_workbook(path)["Summary"]._charts[0].series) == 1
+
+
+def test_batch_targets_follow_a_sheet_rename(tmp_path: Path) -> None:
+    path, tools = _book(tmp_path)
+    ops = [
+        {"op": "cols", "sheet": "Archive", "cols": "B", "width": 24},
+        {"op": "rename_sheet", "sheet": "Archive", "name": "Data"},
+    ]
+    receipt = tools["EditSpreadsheet"](path=path.name, ops=ops)["receipt"]
+    assert receipt["requested"] == ["sheet Archive", "sheet Data", "width Data!B"]
+    assert load_workbook(path)["Data"].column_dimensions["B"].width == 24
+
+
+def test_merge_reports_new_edge_borders_as_consequences(tmp_path: Path) -> None:
+    from openpyxl.styles import Border, Side
+
+    path, tools = _book(tmp_path)
+    book = load_workbook(path)
+    line = Side(style="thin")
+    book["Inputs"]["D1"].border = Border(top=line, bottom=line, left=line, right=line)
+    book.save(path)
+    op = {"op": "merge", "sheet": "Inputs", "range": "D1:E2"}
+    receipt = tools["EditSpreadsheet"](path=path.name, ops=[op])["receipt"]
+    assert receipt["requested"] == ["merge Inputs!D1:E2"]
+    styles = [s for s in receipt["allowed_consequences"] if s.startswith("style ")]
+    assert styles == ["style Inputs!D2", "style Inputs!E1", "style Inputs!E2"]
+    assert load_workbook(path)["Inputs"]["E2"].border.bottom.style == "thin"
