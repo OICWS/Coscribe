@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import base64
 import copy
-import hashlib
 import io
 import re
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
+from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
+from coscribe_pptx import validated_picture as validated_picture
 from coscribe_pptx.compiler import SVG_NS
+from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
+from coscribe_pptx.editing import LEGACY_RASTERS as _LEGACY_RASTERS
 from coscribe_pptx.icons import expand_icons
 from coscribe_pptx.section_format import TEMPLATE_SIZES, SectionError, TemplateEdit, parse_section
 from coscribe_pptx.text_box import EMU_PER_PX
@@ -44,9 +47,6 @@ from .view import (
 )
 from .view_template import template_shapes, underlay
 
-_ASSET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "WEBP": ".webp"}
-_LEGACY_RASTERS = {"BMP", "TIFF"}
-MAX_ASSET_BYTES = 15 * 1024 * 1024
 # Room around an element's own box in its picture: strokes, a chart's labels and an icon's
 # lines are drawn a little past the box and would be cut off at it.
 MARGIN = 24
@@ -191,32 +191,6 @@ def save_slide(
         "name": target.name,
         "version": page_version(saved_base, identity),
         "problems": built.errors if built else [],
-    }
-
-
-def validated_picture(data: bytes, *, native: bool = False) -> dict[str, Any]:
-    """The same content identity and intrinsic size for every insertion path."""
-    if not data or len(data) > MAX_ASSET_BYTES:
-        raise ValueError("invalid picture size")
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            kind, (width, height) = image.format, image.size
-            if (kind not in _ASSET_FORMATS and kind not in _LEGACY_RASTERS) or (
-                native and kind == "WEBP"
-            ):
-                raise ValueError("unsupported picture")
-            if width * height > 40_000_000:
-                raise ValueError("picture too large")
-            image.verify()
-        with Image.open(io.BytesIO(data)) as decoded:
-            decoded.load()
-    except (OSError, SyntaxError, Image.DecompressionBombError) as e:
-        raise ValueError("not a picture") from e
-    return {
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "width": width,
-        "height": height,
-        "format": kind,
     }
 
 

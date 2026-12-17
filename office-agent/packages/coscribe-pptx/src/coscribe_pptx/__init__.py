@@ -3,11 +3,25 @@
 from .build import BuildReport, build_deck, check_file
 from .checker import check_deck
 from .compiler import TITLE_ID, CompileReport, PageReport, compile_pages
+from .editing import (
+    MAX_ASSET_BYTES,
+    EditOperation,
+    EditResult,
+    StaleRevision,
+    edit_deck,
+    validated_picture,
+)
 from .inspection import MAX_DECK_BYTES, DeckSnapshot, ShapeSnapshot, SlideSnapshot, inspect_deck
 from .section_format import SectionError
 from .sections import check_sections, compile_sections
 
 __all__ = [
+    "MAX_ASSET_BYTES",
+    "EditOperation",
+    "EditResult",
+    "StaleRevision",
+    "edit_deck",
+    "validated_picture",
     "MAX_DECK_BYTES",
     "TITLE_ID",
     "BuildReport",
