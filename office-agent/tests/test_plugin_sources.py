@@ -120,7 +120,10 @@ def test_an_answer_not_in_the_api_shape_is_refused_in_plain_words(tmp_path: Path
         (".claude-plugin/marketplace.json", ".claude-plugin/plugin.json"),
     ],
 )
-@pytest.mark.parametrize(("plugin", "tool"), [("pptx-pages", "deck"), ("dashboard", "dashboard")])
+@pytest.mark.parametrize(
+    ("plugin", "tool"),
+    [("pptx-pages", "deck"), ("dashboard", "dashboard"), ("pptx-editing", "deck")],
+)
 def test_install_from_repository(
     tmp_path: Path, market: str, manifest: str, plugin: str, tool: str
 ) -> None:
@@ -144,4 +147,7 @@ def test_install_from_repository(
     target = tmp_path / "skills"
     assert sources.install(target, f"gh:acme:plugins:{plugin}") == [plugin]
     guide = next(target.rglob("SKILL.md")).read_text(encoding="utf-8")
-    assert f"build_{tool}" in guide and f"check_{tool}" in guide
+    if plugin == "pptx-editing":
+        assert "inspect_deck" in guide and "edit_deck" in guide
+    else:
+        assert f"build_{tool}" in guide and f"check_{tool}" in guide

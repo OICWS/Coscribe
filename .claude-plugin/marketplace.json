@@ -3,6 +3,7 @@
   "owner": {"name": "Coscribe"},
   "plugins": [
     {"name": "pptx-pages", "source": "./plugins/pptx-pages"},
-    {"name": "dashboard", "source": "./plugins/dashboard"}
+    {"name": "dashboard", "source": "./plugins/dashboard"},
+    {"name": "pptx-editing", "source": "./plugins/pptx-editing"}
   ]
 }

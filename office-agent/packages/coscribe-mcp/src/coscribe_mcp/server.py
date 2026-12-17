@@ -39,7 +39,7 @@ def create_server(root: Path, *, writable: bool = False) -> FastMCP:
     for engine in _ENGINES:
         engine.register(server, root)
     if writable:
-        decks.register_build(server, root)
+        decks.register_local(server, root)
         dashboards.register_build(server, root)
     return server
 
