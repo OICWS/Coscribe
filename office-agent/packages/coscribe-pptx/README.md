@@ -21,6 +21,32 @@ page sources or writing files. The checker resolves layout placeholders and grou
 shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
 `check_file(path)` with pathlib paths and call `as_dict()` on the report.
 
+## Edit a new copy
+
+Run `coscribe-pptx inspect original.pptx` first. The JSON includes the SHA-256
+`revision`, slide IDs and each shape's ID, permitted actions and refusal reasons.
+A deck-wide `reason` means the file is read-only. Use IDs from this snapshot.
+
+Save a UTF-8 array as `changes.json`. For example, if shape 2 on slide 256 permits text edits:
+
+```json
+[{"action":"text","slide_id":256,"shape_id":2,"value":"Quarterly results"}]
+```
+
+```sh
+coscribe-pptx edit original.pptx updated.pptx --revision SHA256_FROM_INSPECT --operations changes.json
+coscribe-pptx inspect updated.pptx
+```
+
+For `fill`, supply a hex colour in `value`. For `delete`, omit `value`. To insert a picture,
+use `{"action":"picture","slide_id":256,"image":"photo.png"}` with an image path relative
+to the JSON file. Review the paths in the batch before running it.
+
+The command returns the new path, revision, affected IDs, changed members and diagnostics.
+Use a new name in an existing folder on a filesystem that supports hard links. A stale
+revision, invalid edit, existing output or unsupported filesystem fails with exit 2.
+Editing a copy leaves the input and any page manifest untouched.
+
 ## Inspect an existing presentation in Python
 
 ```python
@@ -83,7 +109,7 @@ the builder’s compilation, checks and manifest format. It adds source document
 reading, design checks, the Slides panel and history.
 
 From `office-agent`, build with `uv build packages/coscribe-pptx`. The standalone
-wheel job runs both commands in a clean environment on Linux and Windows. The
+wheel job runs all four commands in a clean environment on Linux and Windows. The
 existing integration tests live in `tests/test_deck_engine*.py` and
 `tests/test_deck_sections.py`.
 
