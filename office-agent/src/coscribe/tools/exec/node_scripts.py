@@ -35,7 +35,7 @@ from .._workspace import WorkspaceScope
 from . import _office_outputs
 from .capabilities import require_capability
 from .env_allowlist import child_env
-from .isolation import denied_note, for_scripts, new_scratch_dir
+from .isolation import Isolation, denied_note, for_scripts, new_scratch_dir
 from .node_env import ensure_node_env
 from .running import Detachable, run_to_end, timed_out_result
 from .script_guard import (
@@ -81,7 +81,7 @@ def _run_node_script(
         thread_id=detachable.thread_id if detachable else None,
     )
     scratch_dir = new_scratch_dir(state_dir, "coscribe_node_")
-    script_path = scratch_dir / "script.js"
+    script_path = Isolation.script_inputs(scratch_dir) / "script.js"
     script_path.write_text(script, encoding="utf-8")
     # Same Windows charmap bug as tools/exec/scripts.py's _run_python_script --
     # see that function's comment for the full explanation. Node itself
@@ -102,11 +102,9 @@ def _run_node_script(
     handed_over = False
     try:
         outputs = ScriptOutputs(revisions)
-        preload = []
-        if outputs.watched:
-            probe = scratch_dir / "output.cjs"
-            probe.write_text(_office_outputs.NODE, encoding="utf-8")
-            preload = ["--require", str(probe)]
+        preload = (
+            _office_outputs.preload(script_path, scratch_dir, env) if outputs.watched else []
+        )
         ran = run_to_end(
             # Resolved via shutil.which -- same Windows PATHEXT bug
             # runtime_lg/mcp.py's _to_lg_connection already documents;
@@ -154,7 +152,7 @@ def _run_node_script(
         return result
     finally:
         if not handed_over:
-            shutil.rmtree(scratch_dir, ignore_errors=True)
+            Isolation.remove_run_dirs(scratch_dir)
 
 
 def build_node_script_tools(

@@ -57,7 +57,7 @@ _lock = threading.Lock()
 class Isolation:
     """The folders and the network one run may use. `runtime` is what the interpreter needs to
     start (the venv, its base installation, the npm directory): read only, like `readable`.
-    `scratch` is coscribe's own folder for the run's files and TEMP: writable, and deletable."""
+    `scratch` is coscribe's own folder for TEMP: writable, and deletable."""
 
     state_dir: Path
     writable: tuple[Path, ...] = ()
@@ -65,6 +65,18 @@ class Isolation:
     readable: tuple[Path, ...] = ()
     runtime: tuple[Path, ...] = ()
     network: bool = True
+
+    @staticmethod
+    def script_inputs(scratch: Path) -> Path:
+        """Pair the two directories by the server's run name, never by following scratch links."""
+        return scratch.parent.parent / "script-inputs" / scratch.name
+
+    @staticmethod
+    def remove_run_dirs(scratch: Path) -> None:
+        """The foreground owner or its background successor removes both after exit."""
+        if scratch.parent.name == "script-scratch":
+            shutil.rmtree(Isolation.script_inputs(scratch), ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def available() -> bool:
@@ -368,13 +380,14 @@ def sweep_folder_grants(state_dir: Path, folders: Sequence[Path] | None) -> list
             *venv_runtime(state_dir / "script-env"),
             state_dir / "node-env",
             state_dir / "script-scratch",
+            state_dir / "script-inputs",
             *([Path(node).resolve().parent] if node else []),
         ]
     return FolderGrants(state_dir).sweep(keep)
 
 
 def scratch_root(state_dir: Path) -> Path:
-    """Where a run's own files go (the script text, TEMP): one folder granted once, instead of
+    """Where a run's temporary files go: one folder granted once, instead of
     the system temp folder, which a container cannot reach."""
     # Child processes start in the workspace, which can differ from the CLI launch folder.
     root = state_dir.absolute() / "script-scratch"
@@ -387,11 +400,19 @@ def new_scratch_dir(state_dir: Path, prefix: str) -> Path:
     Windows its mode 0o700 gives the folder an owner-only ACL that drops the inherited container
     grant, so a contained run cannot open its own script."""
     root = scratch_root(state_dir)
+    # Only the parent receives an explicit read grant. The per-run directories
+    # must inherit it, including on Windows Python 3.13+.
+    (root.parent / "script-inputs").mkdir(mode=0o700, exist_ok=True)
     while True:
         folder = root / f"{prefix}{secrets.token_hex(6)}"
         try:
             folder.mkdir()
         except FileExistsError:
+            continue
+        try:
+            Isolation.script_inputs(folder).mkdir()
+        except FileExistsError:
+            folder.rmdir()
             continue
         return folder
 
@@ -446,7 +467,7 @@ def for_scripts(
         writable=tuple(writable),
         scratch=(scratch_root(state_dir),),
         readable=tuple(readable),
-        runtime=(*python_runtime, *runtime),
+        runtime=(*python_runtime, *runtime, state_dir.absolute() / "script-inputs"),
         network=NetworkGuard(state_dir, thread_id).scripts_online(),
     )
 
