@@ -50,6 +50,21 @@ def explicit_width_starts(path: Path, sheet_name: str) -> set[int]:
     return starts
 
 
+def restore_inherited_widths(path: Path, sheet: Worksheet) -> None:
+    """Undo openpyxl's synthetic widths before an edit can set real ones."""
+    from openpyxl.utils.units import DEFAULT_COLUMN_WIDTH
+
+    candidates = [
+        dim for dim in sheet.column_dimensions.values() if dim.width == DEFAULT_COLUMN_WIDTH
+    ]
+    if candidates:
+        explicit = explicit_width_starts(path, sheet.title)
+        for dim in candidates:
+            if dim.min not in explicit:
+                # A falsy width omits both width and customWidth, as in apply_spans.
+                dim.width = 0
+
+
 def sheet_spans(sheet: Worksheet, width_starts: set[int]) -> list[Span]:
     """The sheet's columns as they are, with a width only where the file sets one."""
     from openpyxl.utils import column_index_from_string

@@ -13,7 +13,12 @@ from typing import Any
 
 from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
-from .column_layout import explicit_width_starts, widen_after_recalc, widen_for_values
+from .column_layout import (
+    explicit_width_starts,
+    restore_inherited_widths,
+    widen_after_recalc,
+    widen_for_values,
+)
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
 from .findings import Written, check
@@ -34,6 +39,8 @@ def _open(path: Path) -> tuple[Any, list[str], Written]:
             workbook.remove(sheet)
         return workbook, [], written
     workbook, dropped = load_watching(path)
+    for sheet in workbook.worksheets:
+        restore_inherited_widths(path, sheet)
     written.sheets_with_content = {
         sheet.title
         for sheet in workbook.worksheets
