@@ -3,7 +3,12 @@ name: dashboard
 description: Create or check a data dashboard with sources for each figure and export one offline HTML file using Coscribe MCP.
 ---
 
-Use the host's file tools for the sources and Coscribe MCP for validation and export.
+Stay inside the shared folder. Start there with `list_files` to find HTML pages and
+their matching `.dashboard` folders. Never list the parent directory. Use the host's
+file tools inside the shared folder to read or write HTML, CSV and JSON sources.
+If a source is missing, ask the user to share it in that folder.
+
+Use Coscribe MCP for validation and export.
 Read the live descriptions of `check_dashboard` and `build_dashboard` for arguments and
 results. Checking works over HTTP too. For export, connect a local stdio server to the
 intended project folder. The plugin itself grants no file access.
