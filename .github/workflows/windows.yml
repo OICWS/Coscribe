@@ -124,9 +124,11 @@ jobs:
           args = json.loads(os.environ["ARGS"])
           if not args:
               raise SystemExit("Missing Windows shard")
+          # Nightly totals balance the runners, but a large batch of adjacent revision
+          # checks can occupy one worker long after the other three have finished.
           sys.exit(subprocess.call([
               sys.executable, "-m", "pytest", "-q", "-n", "4", "-p", "no:cacheprovider",
-              "--tb=short", "-rfE", "--junitxml=windows-junit.xml", *args,
+              "--maxschedchunk=1", "--tb=short", "-rfE", "--junitxml=windows-junit.xml", *args,
           ]))
           PY
 
