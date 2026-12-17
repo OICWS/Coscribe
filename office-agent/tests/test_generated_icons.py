@@ -1,0 +1,202 @@
+"""One authored symbol is the only mutable object in a generated icon operation."""
+
+import hashlib
+import io
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+import pytest
+from coscribe_pptx import inspect_deck, inspect_page
+from pptx import Presentation
+
+from coscribe.tools.office.pptx import SlideChanged, slide_parts, step_history
+
+from .test_deck_edit import _deck
+from .test_deck_edit_safety import _snapshot
+from .test_selection_tree import _CARD, _ICON
+
+_ROW = (
+    _CARD.replace('id="card"', 'id="row" transform="translate(12 8)"')
+    .replace("深圳西涌", "03 低亮度")
+    .replace('y="180"', 'y="150"')
+    .replace(
+        "</svg>",
+        """
+    <image href="assets/photo.png" x="604" y="130" width="96" height="44"/>
+    <image href="assets/photo.png" x="724" y="130" width="96" height="44"/>
+    </svg>""",
+    )
+    .format(
+        '<path id="mark" d="M10 15 L54 19 L14 30 Z" fill="#121832"/>'
+        '<g id="nested" transform="scale(2)">'
+        + _ICON.replace('x="64" y="120"', 'id="building" x="32" y="60"')
+        + "</g>"
+    )
+)
+
+
+def _neighbours(svg: str) -> list:
+    return [
+        (node.tag, node.attrib, (node.text or "").strip())
+        for node in ET.fromstring(svg).iter()
+        if not node.get("data-icon") and node.get("id") != "nested"
+    ]
+
+
+def _export_neighbours(data: bytes) -> list:
+    slide = Presentation(io.BytesIO(data)).slides[0]
+    group, *pictures = slide.shapes
+    # Compiler-generated numeric IDs may change when the icon's strokes disappear.
+    return [
+        (shape.left, shape.top, shape.width, shape.height, getattr(shape, "text", None))
+        for shape in [*group.shapes, *pictures]
+        if shape.name in {"panel", "title", "mark"} or shape in pictures
+    ]
+
+
+def _relations(data: bytes) -> dict[str, bytes]:
+    with ZipFile(io.BytesIO(data)) as archive:
+        return {
+            name: archive.read(name)
+            for name in archive.namelist()
+            if name.endswith(".rels") or name.startswith("ppt/media/")
+        }
+
+
+def _read(deck):
+    parts = slide_parts(deck, 0, deck.parent, bind_objects=True, include_selection=True)
+    view = parts["selection"]
+    node = next(n for n in view["tree"] if n["kind"] == "icon")
+    return parts, node
+
+
+def _apply(deck, parts, node, action, **values):
+    from coscribe.tools.office.pptx import save_slide
+
+    return save_slide(
+        deck,
+        0,
+        resource_root=deck.parent,
+        version=parts["version"],
+        icon={
+            "revision": parts["selection"]["revision"],
+            "key": node["key"],
+            "action": action,
+            **values,
+        },
+    )
+
+
+@pytest.mark.parametrize("source", [_CARD.format(_ICON), _ROW], ids=["city", "row"])
+@pytest.mark.parametrize("action", ["move", "tint", "delete"])
+def test_symbol_round_trip(tmp_path: Path, source: str, action: str) -> None:
+    deck = _deck(tmp_path, ("01.svg", source))
+    page = tmp_path / "pages/01.svg"
+    before, original = deck.read_bytes(), page.read_bytes()
+    parts, node = _read(deck)
+    projection = inspect_page(
+        source, slide_key=parts["slide_id"], svg_dir=page.parent, resource_root=tmp_path
+    )
+    assert node["parent"] in {n.key for n in projection.tree if n.kind == "group"}
+    assert tuple(node["actions"]) == next(n.actions for n in projection.tree if n.kind == "icon")
+    assert set(node["actions"]) == {"move", "tint", "delete"}
+    args = {"move": {"x": 85, "y": 45}, "tint": {"color": "#12AB34"}, "delete": {}}
+    result = _apply(deck, parts, node, action, **args[action])
+    assert result["version"] != parts["version"]
+    changed = page.read_text(encoding="utf-8")
+    assert _neighbours(changed) == _neighbours(source)
+    exported = deck.read_bytes()
+    assert _relations(exported) == _relations(before)
+    assert _export_neighbours(exported) == _export_neighbours(before)
+    assert len(_export_neighbours(exported)) == (5 if source == _ROW else 2)
+    detached = inspect_deck(exported, include_tree=True)
+    assert all(n.key != node["key"] for n in detached.slides[0].tree)
+    current = slide_parts(deck, 0, tmp_path, bind_objects=True, include_selection=True)
+    tree = current["selection"]["tree"]
+    icons = [n for n in tree if n["kind"] == "icon"]
+    if action == "delete":
+        assert not icons and result["key"] is None
+    else:
+        [after] = icons
+        assert after["key"] == result["key"] and after["paint_path"] == node["paint_path"]
+        if action == "move":
+            assert after["world_box"][:2] == ((182, 98) if source == _ROW else (85, 45))
+        else:
+            assert after["world_box"] == node["world_box"] and "#12AB34" in changed
+    saved = _snapshot(tmp_path)
+    with pytest.raises(SlideChanged):
+        _apply(deck, parts, node, "delete")
+    assert _snapshot(tmp_path) == saved
+    # Even an undo performed in a different ZIP time slot restores the original file.
+    with patch("zipfile.time.localtime", return_value=(2023, 5, 6, 12, 0, 0, 5, 126, 0)):
+        step_history(deck, -1, resource_root=tmp_path)
+    assert page.read_bytes() == original and deck.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("attr", "reason"),
+    [
+        ('data-locked="true"', "locked"),
+        ('data-owner="master"', "inherited"),
+        ('opacity="0.5"', "unsupported_group"),
+    ],
+)
+def test_protected_group_keeps_files_and_history(tmp_path: Path, attr: str, reason: str) -> None:
+    from coscribe.tools.office.pptx import SectionError
+
+    source = _CARD.format(_ICON).replace('<g id="card"', f'<g id="card" {attr}')
+    deck = _deck(tmp_path, ("01.svg", source))
+    before = _snapshot(tmp_path)
+    parts, node = _read(deck)
+    assert not node["actions"] and node["refusal"] == reason
+    with pytest.raises(SectionError):
+        _apply(deck, parts, node, "delete")
+    assert _snapshot(tmp_path) == before
+
+
+def test_ambiguous_source_never_writes_by_index(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx import SectionError, save_slide
+
+    source = _CARD.format(_ICON + _ICON)
+    deck = _deck(tmp_path, ("01.svg", source))
+    before = _snapshot(tmp_path)
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True, include_selection=True)
+    assert "selection" not in parts
+    with pytest.raises(SectionError, match="ambiguous"):
+        save_slide(
+            deck,
+            0,
+            resource_root=tmp_path,
+            version=parts["version"],
+            icon={
+                "revision": hashlib.sha256(source.encode()).hexdigest(),
+                "key": "svg:card",
+                "action": "delete",
+            },
+        )
+    assert _snapshot(tmp_path) == before
+
+
+def test_refused_target_and_failed_export_leave_history_intact(tmp_path: Path, monkeypatch) -> None:
+    from coscribe.tools.office.pptx import SectionError
+    from coscribe.tools.office.pptx.engine import view_edit
+
+    deck = _deck(tmp_path, ("01.svg", _CARD.format(_ICON)))
+    parts, node = _read(deck)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SlideChanged):
+        _apply(deck, {**parts, "selection": {"revision": "0" * 64}}, node, "delete")
+    with pytest.raises(SectionError):
+        _apply(deck, parts, {"key": "svg:panel"}, "delete")
+    with pytest.raises(SectionError):
+        _apply(deck, parts, node, "tint", color="invalid")
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(view_edit, "build_deck", fail)
+    with pytest.raises(OSError, match="disk full"):
+        _apply(deck, parts, node, "move", x=12, y=78)
+    assert _snapshot(tmp_path) == before

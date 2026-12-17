@@ -2,7 +2,8 @@
 places, and a slide written back as a section, after which the deck is built again.
 
 An SVG page is read as the section it converts to and becomes that section only when the edit is
-saved, so opening a slide to look at it changes nothing. A save is refused when the slide's file
+saved. A grouped icon action instead retains the SVG and its source keys.
+A save is refused when the slide's file
 changed since it was read (coscribe wrote it meanwhile), or when the .pptx was changed outside
 coscribe, whose changes a build from the pages would throw away.
 """
@@ -11,14 +12,16 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import io
 import re
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from xml.etree import ElementTree as ET
 
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
-from coscribe_pptx import convert_page
+from coscribe_pptx import convert_page, edit_page_icon, inspect_page
 from coscribe_pptx import validated_picture as validated_picture
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
@@ -32,9 +35,10 @@ from pptx import Presentation
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
 from . import object_ids
-from .build import _refuse_if_changed, build_deck, page_files
-from .history import read_log, record_state, slide_id
-from .panel_revision import deck_version, revision
+from .build import _refuse_if_changed, _source_hash, build_deck, page_files
+from .history import read_log, record_state, remember_archive, slide_id
+from .panel_revision import deck_version
+from .panel_revision import revision as panel_revision
 from .section_view import Part, section_drawing
 from .view import (
     NotBuiltFromPages,
@@ -58,7 +62,12 @@ class SlideChanged(Exception):
 
 
 def slide_parts(
-    deck: Path, index: int, resource_root: Path, *, bind_objects: bool = False
+    deck: Path,
+    index: int,
+    resource_root: Path,
+    *,
+    bind_objects: bool = False,
+    include_selection: bool = False,
 ) -> dict[str, Any]:
     """Slide `index` (from 0) for the editor: its section source, the version a save must name,
     and per element of the section, in document order with a container before what it holds, its
@@ -67,7 +76,7 @@ def slide_parts(
     first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
     px from the top of the slide), or null for text with no line."""
     with file_lock(deck):
-        return _slide_parts(deck, index, resource_root, bind_objects)
+        return _slide_parts(deck, index, resource_root, bind_objects, include_selection)
 
 
 def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
@@ -79,12 +88,27 @@ def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
     return source
 
 
-def _slide_parts(deck: Path, index: int, resource_root: Path, bind_objects: bool) -> dict[str, Any]:
+def _slide_parts(
+    deck: Path, index: int, resource_root: Path, bind_objects: bool, include_selection: bool
+) -> dict[str, Any]:
     page, base, identity, manifest = _page(deck, index)
     folder = page.parent
     prs = Presentation(str(deck))
     template = bool(manifest.get("template"))
-    source = _editor_source(page, resource_root, template)
+    projection = None
+    if include_selection and page.suffix.lower() == ".svg":
+        try:
+            projection = inspect_page(
+                page.read_bytes().decode("utf-8"),
+                slide_key=identity,
+                svg_dir=folder,
+                resource_root=resource_root,
+                template=template,
+            )
+        except (ValueError, SyntaxError):
+            # An ambiguous source can still support the existing whole-section editor.
+            pass
+    source = projection.section if projection else _editor_source(page, resource_root, template)
     if bind_objects:
         source, ids = object_ids.identify(source, identity)
     if page.suffix.lower() != ".svg" and (size := page_size(prs, template=template)):
@@ -133,24 +157,50 @@ def _slide_parts(deck: Path, index: int, resource_root: Path, bind_objects: bool
         "version": page_version(base, identity),
         "source": source,
         "parts": parts,
+        **(
+            {
+                "selection": {
+                    "revision": projection.revision,
+                    "width": projection.width,
+                    "height": projection.height,
+                    "tree": [asdict(node) for node in projection.tree],
+                }
+            }
+            if projection
+            else {}
+        ),
         **({"underlay": backdrop} if backdrop else {}),
     }
+
+
+class IconChange(TypedDict):
+    revision: str
+    key: str
+    action: str
+    x: NotRequired[float | None]
+    y: NotRequired[float | None]
+    color: NotRequired[str | None]
 
 
 def save_slide(
     deck: Path,
     index: int,
     *,
-    source: str,
+    source: str | None = None,
+    icon: IconChange | None = None,
     version: str,
     resource_root: Path,
     removed_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Write `source` as slide `index`'s section and build the deck again. Raises SectionError
+    """Apply a section replacement or a grouped icon operation and rebuild. Raises SectionError
     for a section the language refuses, SlideChanged and DeckChangedError as the module says.
     Returns the slide's new file name and version, and the build's errors on it (text that no
     longer fits its box, ...): its advice to the model on style is not for the user."""
-    if len(source) > _MAX_SOURCE:
+    if icon is not None:
+        if source is not None or removed_ids is not None:
+            raise SectionError("Choose either a section save or an icon edit.")
+        return _save_icon(deck, index, resource_root=resource_root, version=version, **icon)
+    if source is None or len(source) > _MAX_SOURCE:
         raise SectionError("the slide is too large")
     section = parse_section(source)
     with file_lock(deck):
@@ -170,7 +220,7 @@ def save_slide(
             )
             if not object_ids.matches(source, ids, removed_ids):
                 raise SlideChanged(page.name)
-        with revision(deck, folder, base, template_pages=True) as (work, candidate):
+        with panel_revision(deck, folder, base, template_pages=True) as (work, candidate):
             expected = page_size(Presentation(str(deck)), template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
@@ -191,6 +241,66 @@ def save_slide(
         "name": target.name,
         "version": page_version(saved_base, identity),
         "problems": built.errors if built else [],
+    }
+
+
+def _save_icon(
+    deck: Path,
+    index: int,
+    *,
+    resource_root: Path,
+    version: str,
+    revision: str,
+    key: str,
+    action: str,
+    x: float | None = None,
+    y: float | None = None,
+    color: str | None = None,
+) -> dict[str, Any]:
+    """Keep the original group as the owner of the symbol across a card edit."""
+    with file_lock(deck):
+        page, base, identity, manifest = _page(deck, index, version)
+        if page.suffix.lower() != ".svg" or manifest.get("template"):
+            raise SectionError("A grouped icon needs its original SVG page.")
+        folder = page.parent
+        with panel_revision(deck, folder, base) as (work, candidate):
+            pages = page_files(work, (".svg", ".html"))
+            if any(
+                _source_hash(p.read_text(encoding="utf-8")) != entry["source"]
+                for p, entry in zip(pages, manifest["pages"], strict=True)
+            ):
+                raise SlideChanged(page.name)
+            target = work / page.name
+            svg = target.read_bytes().decode("utf-8")
+            if revision != hashlib.sha256(svg.encode()).hexdigest():
+                raise SlideChanged(page.name)
+            try:
+                changed, remap = edit_page_icon(
+                    svg,
+                    slide_key=identity,
+                    expected_revision=revision,
+                    key=key,
+                    action=action,
+                    x=x,
+                    y=y,
+                    color=color,
+                    svg_dir=folder,
+                    resource_root=resource_root,
+                )
+            except ValueError as exc:
+                raise SectionError(str(exc)) from exc
+            record_state(work, pages, "coscribe")
+            remember_archive(work, deck)
+            target.write_bytes(changed.encode())
+            report = build_deck(
+                work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
+            )
+        _, saved, identity, _ = _page(deck, index)
+    return {
+        "name": page.name,
+        "version": page_version(saved, identity),
+        "key": remap,
+        "problems": report.pages[index].errors,
     }
 
 

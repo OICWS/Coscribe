@@ -20,6 +20,10 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 ## Invariants
 - Use the engine’s `convert_page` for SVG-to-section conversion. Its optional read-only
   projection (`inspect_page`) records the emitted members for each source object.
+  With `include_selection=true` the parts route also returns the tree and source revision.
+  PUT to the slide's `icon` route with path, version, revision, key, action and the
+  action arguments. `save_slide` with an icon change keeps the SVG and uses `edit_page_icon` for the
+  supported actions. Reopen parts after a change. Never index the section to find a child.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For an imported deck, use `coscribe_pptx.inspect_deck` for the revision, IDs and available
   operations. Keep the preview, file lock, publication and conversation history in the app.
@@ -55,4 +59,4 @@ A generated and an edited deck opened in the real PowerPoint on Windows: fonts, 
 animation and transitions.
 
 ## Reviewed
-2026-12-17 (read-only slide selection, #1542).
+2026-12-17 (grouped icon actions, #1542).

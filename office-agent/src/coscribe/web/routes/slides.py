@@ -54,6 +54,7 @@ from ..schemas import (
     SlideCommentState,
     SlideDraftSave,
     SlideHistoryStep,
+    SlideIconSave,
     SlideSave,
 )
 from ..state import AppState
@@ -263,15 +264,42 @@ def _native_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route("/api/threads/{thread_id}/slides/native", post_native, methods=["POST"])
 
 
-def _edit_routes(router: APIRouter, state: AppState) -> None:
-    """One slide as the editor's parts, and a slide saved back as a section."""
+def _page_routes(router: APIRouter, state: AppState) -> None:
     base = "/api/threads/{thread_id}/slides/{index}"
 
-    async def get_parts(thread_id: str, index: int, path: str) -> Any:
+    async def get_parts(
+        thread_id: str, index: int, path: str, include_selection: bool = False
+    ) -> Any:
         found = _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
-        return await _run(lambda: slide_parts(found[0], index, found[1], bind_objects=True))
+        return await _run(
+            lambda: slide_parts(
+                found[0], index, found[1], bind_objects=True, include_selection=include_selection
+            )
+        )
+
+    async def put_icon(thread_id: str, index: int, body: SlideIconSave) -> Any:
+        found = _deck_file(state, thread_id, body.path, write=True)
+        if found is None:
+            return _no_deck(body.path)
+        deck, root = found
+        return await _run(
+            lambda: save_slide(
+                deck,
+                index,
+                resource_root=root,
+                version=body.version,
+                icon={
+                    "revision": body.revision,
+                    "key": body.key,
+                    "action": body.action,
+                    "x": body.x,
+                    "y": body.y,
+                    "color": body.color,
+                },
+            )
+        )
 
     async def put_source(thread_id: str, index: int, body: SlideSave) -> Any:
         found = _deck_file(state, thread_id, body.path, write=True)
@@ -288,6 +316,14 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
                 removed_ids=body.removed_ids,
             )
         )
+
+    router.add_api_route(f"{base}/parts", get_parts, methods=["GET"])
+    router.add_api_route(f"{base}/icon", put_icon, methods=["PUT"])
+    router.add_api_route(f"{base}/source", put_source, methods=["PUT"])
+
+
+def _edit_routes(router: APIRouter, state: AppState) -> None:
+    _page_routes(router, state)
 
     async def post_asset(
         thread_id: str,
@@ -360,8 +396,6 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(history, post_history, methods=["POST"])
     router.add_api_route("/api/threads/{thread_id}/slides/arrange", post_arrange, methods=["POST"])
     router.add_api_route("/api/threads/{thread_id}/slides/assets", post_asset, methods=["POST"])
-    router.add_api_route(f"{base}/parts", get_parts, methods=["GET"])
-    router.add_api_route(f"{base}/source", put_source, methods=["PUT"])
 
 
 def _author() -> str:

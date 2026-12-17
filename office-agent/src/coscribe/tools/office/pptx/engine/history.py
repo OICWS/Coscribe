@@ -11,11 +11,14 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zipfile import ZipFile
 
-from coscribe_pptx.section_format import TemplateEdit
+from coscribe_pptx.manifest import archive_digest
+from coscribe_pptx.section_format import SectionError, TemplateEdit
 
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 
@@ -130,6 +133,51 @@ def restore_state(folder: Path, source: Path, pages: list[Path]) -> None:
         shutil.copy2(saved, folder / saved.name)
     if not (source / COMMENTS).is_file():
         (folder / COMMENTS).unlink(missing_ok=True)
+
+
+def remember_archive(folder: Path, deck: Path) -> None:
+    """Preserve ZIP timestamps without retaining another copy of every embedded asset."""
+    log = read_log(folder)
+    state = log["states"][log["at"]]
+    with ZipFile(deck) as archive:
+        stamps = {}
+        last = None
+        for i, member in enumerate(archive.infolist()):
+            if member.date_time != last:
+                stamps[str(i)] = last = member.date_time
+    state["zip_times"] = stamps
+    state["zip_digest"] = archive_digest(deck, "")
+    _write_log(folder, log)
+
+
+def restore_archive(folder: Path, candidate: Path, state: dict[str, Any]) -> None:
+    """Only restore metadata on the validated rebuild. History supplies no package contents."""
+    stamps = state.get("zip_times")
+    if not stamps or state.get("zip_digest") == archive_digest(candidate, ""):
+        return
+    if not isinstance(stamps, dict) or "0" not in stamps:
+        raise SectionError("Missing original ZIP timestamps.")
+    restored = candidate.with_suffix(".zip")
+    with ZipFile(candidate) as archive, ZipFile(restored, "w") as out:
+        for i, member in enumerate(archive.infolist()):
+            if str(i) in stamps:
+                values = stamps[str(i)]
+                if (
+                    not isinstance(values, list)
+                    or len(values) != 6
+                    or not all(type(v) is int and 0 <= v <= 2107 for v in values)
+                    or values[0] < 1980
+                ):
+                    raise SectionError("Invalid original ZIP timestamp.")
+                stamp = datetime(*values).timetuple()[:6]
+            member.date_time = stamp
+            out.writestr(member, archive.read(member))
+    if archive_digest(restored, "") != state.get("zip_digest"):
+        raise SectionError("The original presentation could not be reproduced.")
+    restored.replace(candidate)
+    manifest = read_manifest(folder / MANIFEST)
+    manifest["archive"] = archive_digest(candidate, manifest["package"])
+    write_manifest(folder, manifest)
 
 
 def set_position(folder: Path, at: int) -> None:

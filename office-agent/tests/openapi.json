@@ -1865,6 +1865,83 @@
         "title": "SlideHistoryStep",
         "type": "object"
       },
+      "SlideIconSave": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "move",
+              "tint",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "key": {
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "revision": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Revision",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "path",
+          "version",
+          "revision",
+          "key",
+          "action"
+        ],
+        "title": "SlideIconSave",
+        "type": "object"
+      },
       "SlideSave": {
         "properties": {
           "path": {
@@ -10616,6 +10693,64 @@
         "summary": "Post Native"
       }
     },
+    "/api/threads/{thread_id}/slides/{index}/icon": {
+      "put": {
+        "operationId": "put_icon_api_threads__thread_id__slides__index__icon_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlideIconSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Icon Api Threads  Thread Id  Slides  Index  Icon Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Icon"
+      }
+    },
     "/api/threads/{thread_id}/slides/{index}/parts": {
       "get": {
         "operationId": "get_parts_api_threads__thread_id__slides__index__parts_get",
@@ -10645,6 +10780,16 @@
             "schema": {
               "title": "Path",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_selection",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Selection",
+              "type": "boolean"
             }
           }
         ],
