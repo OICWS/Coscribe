@@ -74,7 +74,8 @@ refuses.
     slices, leaving out the one being explained, then that slice's parts, each part as its
     share of the whole (a formula: the slice's total times the part's share); `split` is how
     many parts come last. Excel draws the parts in the second pie and joins them to the main
-    one with lines.
+    one with lines. For `pie_of_pie`, set `combined_label` to the name of the slice being
+    explained when the workbook gives it. Omit it to keep Excel's "Other".
   - A picture of a chart the person shows is the kind of chart to make. Its names and numbers
     come from the workbook's cells, never from the picture or from names the request uses
     that the cells don't hold (the picture's own labels, retold): a pie of pie explains the
