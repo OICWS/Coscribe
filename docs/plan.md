@@ -360,11 +360,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     `MeasurePicture` now gives them, and a label written one `<text>` per line is one text box
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
-  - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
-    0.55 (`docs/log/2026-11-30-xlsx-pie-labels.md`). The Excel skill now says a chart's names
-    come from the cells, not from names the request uses that the cells don't hold: 086 0.90
-    and 0.71 (`docs/log/2026-12-01-docx-read-pictures.md`). Open: the combined slice of a pie of
-    pie reads "Other", and the `chart` op cannot name it after the slice it explains.
   - A contents page added to a PDF (017, about 0.15 to 0.35): the agent draws it with reportlab in
     WenQuanYi, since reportlab cannot use the document's own Noto Sans CJK (CFF), and the grader
     wants the same font family; matching the document's font needs a PDF library we do not ship.
