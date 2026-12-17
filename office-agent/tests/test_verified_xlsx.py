@@ -198,7 +198,7 @@ def test_merge_reports_new_edge_borders_as_consequences(tmp_path: Path) -> None:
     assert load_workbook(path)["Inputs"]["E2"].border.bottom.style == "thin"
 
 
-@pytest.mark.parametrize("gap", ['""', "NA()"])
+@pytest.mark.parametrize("gap", ['""', '"Pending"', "NA()"])
 def test_verified_chart_gap_omits_the_point_and_keeps_the_index(tmp_path: Path, gap: str) -> None:
     from xml.etree import ElementTree as ET
 

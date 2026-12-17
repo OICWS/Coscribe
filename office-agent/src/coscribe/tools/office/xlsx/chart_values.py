@@ -34,10 +34,9 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
     for row in values[name].iter_rows(top, bottom, left, right):
         for cell in row:
             value = cell.value
-            # openpyxl reads an evaluated empty <v/> as None with t="str".
-            # A formula with no cached result must still refuse publication.
-            unavailable = cell.data_type == "e" and value == "#N/A"
-            if unavailable or value == "" or (value is None and cell.data_type == "str"):
+            # openpyxl reports cached text as "s" and an empty text result as
+            # "str". Both hold the point's place, unlike an absent formula cache.
+            if cell.data_type in ("s", "str") or (cell.data_type == "e" and value == "#N/A"):
                 points.append(None)
             elif isinstance(value, date | time | timedelta):
                 # data_only interprets a numeric cell using its display format.
@@ -46,7 +45,6 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
             elif isinstance(value, int | float) and not isinstance(value, bool):
                 points.append(value)
             elif formulas[name][cell.coordinate].data_type != "f":
-                # A literal such as "Pending" occupies a position without a numeric point.
                 points.append(None)
             else:
                 raise ValueError(f"Chart value unverified at {name}!{cell.coordinate}")
