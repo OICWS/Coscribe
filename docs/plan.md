@@ -180,13 +180,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
-- **A code PR's CI takes about 30 minutes** (`docs/log/2026-12-17-no-ci-wait.md`). The Windows
-  `pytest` job runs all ~5,850 tests in ~27 minutes whenever `scripts/ci_scope.py` falls back to
-  `full`, and it does for every change under `office-agent/packages/` (the plugin engines), which
-  the import graph does not place. Two Codex tasks follow: place the packages in the graph, and
-  split the Windows full run into parallel shards. Then `PR text / independent-review` requires
-  Codex's clean review on every code PR, so the merger can turn on GitHub auto-merge after
-  reading the diff (Collins chose all four, 2026-12-17).
+- **Review before auto-merge.** Require Codex's clean review of the head commit on every code
+  PR in `PR text / independent-review`, so the merger can turn on GitHub auto-merge after
+  reading the diff (Collins, 2026-12-17).
 - **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by

@@ -76,7 +76,8 @@ NAMED_BY_FOLDER = {
     "office-agent-desktop/": "office-agent-desktop",
 }
 
-_MODULE_STRING = re.compile(r"(?:coscribe|evals|tests)(?:\.\w+)+")
+_WORKSPACE = re.compile(r"office-agent/packages/[^/]+/src/(coscribe_\w+/.*)")
+_MODULE_STRING = re.compile(r"(?:coscribe(?:_\w+)?|evals|tests)(?:\.\w+)+")
 
 
 def is_docs(path: str) -> bool:
@@ -98,10 +99,17 @@ def scope(paths: list[str]) -> str:
     return plan(paths)[0]
 
 
+def workspace_sources(root: Path) -> Iterator[Path]:
+    # Each distribution has its own tests, run against built wheels in mcp-wheel.yml.
+    yield from (root / "packages").glob("*/src/coscribe_*/**/*.py")
+
+
 def module_of(path: str) -> str | None:
     """The dotted module a repository path is, or None when it is not Python in a package."""
     if not path.startswith(PREFIX) or not path.endswith(".py"):
         return None
+    if match := _WORKSPACE.fullmatch(path):
+        return match[1].removesuffix(".py").removesuffix("/__init__").replace("/", ".")
     rel = path[len(PREFIX) : -len(".py")]
     for folder, prefix in PACKAGES:
         if rel == folder or rel.startswith(folder + "/"):
@@ -115,7 +123,7 @@ def module_of(path: str) -> str | None:
 
 
 class Graph:
-    """Which module uses which, over coscribe, the tests, the evaluations and the scripts.
+    """Which module uses which, over the app, workspace packages, tests, evals and scripts.
 
     An edge goes to the module that defines what is imported. A package whose `__init__.py`
     only re-exports (imports, `__all__`, a docstring) is a public interface, not a dependency
@@ -150,6 +158,9 @@ class Graph:
             graph._read(module, source)
         for module, raw in graph._raw.items():
             edges = graph.imports[module]
+            if module.startswith("coscribe_") and "." in module:
+                # A direct submodule import also runs the workspace package's initializer.
+                edges.add(module.rpartition(".")[0])
             if module in graph.reexports:
                 continue  # a pure interface: its importers get edges to the definers instead
             for base, names in raw:
@@ -163,6 +174,7 @@ class Graph:
             base = self.root / folder
             if base.is_dir():
                 yield from (p for p in base.rglob("*.py") if "node_modules" not in p.parts)
+        yield from workspace_sources(self.root)
         yield from (self.root / "scripts").glob("*.py")
 
     def _read(self, module: str, source: str) -> None:
@@ -216,6 +228,9 @@ class Graph:
             if owner in self.reexports:
                 found |= self._targets(owner, (base[len(owner) + 1 :].split(".")[0],), depth + 1)
             return found
+        if owner.startswith("coscribe_") and not names:
+            # MCP uses `import coscribe_pptx` and calls attributes on the package.
+            names = tuple(self.reexports.get(owner, {}))
         for name in names:
             submodule = f"{owner}.{name}"
             if submodule in self.files:
@@ -305,13 +320,13 @@ class Graph:
         )
 
     def _data_owner(self, path: str) -> str | None:
-        """A file that is not Python inside coscribe belongs to the package that holds it: the
-        code reading it is there or imports it, and every importer of a module in a package
-        runs the package's __init__."""
-        prefix = PREFIX + "src/coscribe/"
-        if not path.startswith(prefix):
+        """A data file belongs to the nearest package holding it."""
+        if match := _WORKSPACE.fullmatch(path):
+            parts = match[1].split("/")[:-1]
+        elif path.startswith(PREFIX + "src/coscribe/"):
+            parts = path[len(PREFIX) + len("src/") :].split("/")[:-1]
+        else:
             return None
-        parts = path[len(PREFIX) + len("src/") :].split("/")[:-1]
         while parts:
             name = ".".join(parts)
             if name in self.packages:
