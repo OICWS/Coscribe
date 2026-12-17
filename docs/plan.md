@@ -329,12 +329,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
-  - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
-    scope note only on the first read, `EditTableCells` updates many cells in one call and one
-    save, and the skill says read once / batch / trust the echo
-    (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
-    compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
-    batch edits for `EditSlideText` and `EditShape`.
   - PowerPoint pictures (#1359). The [shared insert operation](log/2026-12-15-slide-picture-operation.md)
     checks the target before upload. For external replacements, retain original bytes for undo without overwriting a user's replacement. Cover
     interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
