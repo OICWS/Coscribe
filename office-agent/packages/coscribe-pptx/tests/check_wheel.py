@@ -89,6 +89,39 @@ def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
     ), report.as_dict()
 
 
+def _edit_copy(command: str, folder: Path) -> None:
+    def call(*args: str, code: int = 0) -> dict:
+        run = subprocess.run([command, *args], cwd=folder, capture_output=True)
+        assert run.returncode == code, (run.stdout, run.stderr)
+        return json.loads(run.stdout)
+
+    path = folder / "input.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, Emu(3000000), Emu(400000)).text = "Before"
+    prs.save(path)
+    original = path.read_bytes()
+    snapshot = call("inspect", path.name)
+    page = snapshot["slides"][0]
+    change = {
+        "slide_id": page["id"], "shape_id": page["objects"][0]["id"],
+        "action": "text", "value": "深圳",
+    }
+    batch = folder / "changes.json"
+    batch.write_text(json.dumps([change]), encoding="utf-8")
+    args = ("edit", path.name, "new.pptx", "--operations", batch.name, "--revision")
+    output = folder / "new.pptx"
+    assert not call(*args, "0" * 64, code=2)["ok"] and not output.exists()
+    result = call(*args, snapshot["revision"])
+    assert result["ok"] and result["affected"] == [[page["id"], change["shape_id"]]]
+    reopened = call("inspect", output.name)
+    assert reopened["revision"] == result["revision"] != snapshot["revision"]
+    assert reopened["slides"][0]["objects"][0]["text"] == "深圳"
+    output.write_bytes(b"keep")
+    assert not call(*args, snapshot["revision"], code=2)["ok"]
+    assert path.read_bytes() == original and output.read_bytes() == b"keep"
+
+
 def check() -> None:
     assert find_spec("coscribe") is None and find_spec("coscribe_mcp") is None
     assert callable(compile_pages) and callable(compile_sections)
@@ -96,6 +129,7 @@ def check() -> None:
     assert command is not None, "The standalone wheel did not install its command"
 
     with TemporaryDirectory(prefix="coscribe pptx ") as folder:
+        _edit_copy(command, Path(folder))
         test_inspect_an_imported_deck(Path(folder))
         test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(Path(folder))
         test_a_placeholder_placed_by_its_layout_is_checked(Path(folder))
