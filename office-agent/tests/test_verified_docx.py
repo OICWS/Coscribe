@@ -1,0 +1,130 @@
+"""A Word paragraph edit can backfill a missing ID but cannot alter shared definitions (#1549)."""
+
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from docx import Document
+from docx.document import Document as WordDocument
+from docx.oxml.ns import qn
+
+from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
+
+
+@pytest.fixture
+def report(tmp_path: Path) -> Path:
+    path = tmp_path / "report.docx"
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Cover"
+    doc.sections[0].footer.paragraphs[0].text = "Internal"
+    doc.add_paragraph("Quarterly report")
+    doc.add_paragraph("Status: draft")
+    section = doc.add_section()
+    section.header.is_linked_to_previous = False
+    section.header.paragraphs[0].text = "Findings"
+    doc.add_paragraph("Review the results", style="List Number")
+    doc.add_section()
+    doc.add_paragraph("Appendix")
+    # Word assigns IDs to paragraphs. Leave just one missing so the receipt must
+    # distinguish that automatic backfill from the requested change in paragraph 2.
+    for index, paragraph in enumerate(doc.paragraphs, 1):
+        if index != 1:
+            paragraph._p.set(qn("w14:paraId"), f"{index:08X}")
+    doc.save(path)
+    return path
+
+
+def _edit(path: Path) -> dict[str, Any]:
+    tools = {tool.__name__: tool for tool in build_docx_tools(DocxToolkit(path.parent))}
+    return tools["ReplaceDocumentText"](
+        path=path.name, find="draft", replace="approved", track_changes=False
+    )
+
+
+def _number_definition(doc: WordDocument) -> Any:
+    # Follow the list style to the definition in use rather than changing a spare one.
+    num_id = doc.styles["List Number"].element.xpath("w:pPr/w:numPr/w:numId/@w:val")[0]
+    numbering = doc.part.numbering_part.element
+    abstract = numbering.xpath(f'w:num[@w:numId="{num_id}"]/w:abstractNumId/@w:val')[0]
+    return numbering.xpath(f'w:abstractNum[@w:abstractNumId="{abstract}"]')[0]
+
+
+def test_word_receipt_separates_the_requested_text_from_a_generated_id(report: Path) -> None:
+    result = _edit(report)
+    saved = Document(report)
+    assert [p.text for p in saved.paragraphs] == [
+        "Quarterly report",
+        "Status: approved",
+        "",
+        "Review the results",
+        "",
+        "Appendix",
+    ]
+    assert saved.paragraphs[0]._p.get(qn("w14:paraId"))
+    assert saved.paragraphs[1]._p.get(qn("w14:paraId")) == "00000002"
+    assert [s.header.paragraphs[0].text for s in saved.sections] == [
+        "Cover",
+        "Findings",
+        "Findings",
+    ]
+    assert saved.sections[2].header.is_linked_to_previous
+    assert saved.sections[2].footer.is_linked_to_previous
+    assert saved.sections[2].footer.paragraphs[0].text == "Internal"
+    assert saved.styles["Normal"].font.bold is None
+    assert _number_definition(saved).find(".//" + qn("w:start")).get(qn("w:val")) == "1"
+    assert result["receipt"] == {
+        "requested": ["paragraph 2"],
+        "allowed_consequences": ["paragraph ID 1"],
+        "collateral": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "fault,detail",
+    [
+        ("other_header", "header section 2"),
+        ("shared_style", "style Normal"),
+        ("numbering", "numbering"),
+        ("lost_inheritance", "header section 3"),
+    ],
+)
+def test_word_refuses_one_extra_change_before_publication(
+    report: Path, monkeypatch: pytest.MonkeyPatch, fault: str, detail: str
+) -> None:
+    original = report.read_bytes()
+    if fault == "numbering":
+        definition = _number_definition(Document(BytesIO(original)))
+        detail += " " + definition.get(qn("w:abstractNumId"))
+    save = WordDocument.save
+
+    def altered_package(document: WordDocument, target: Any) -> None:
+        # Alter only the serialized candidate, leaving the editor's in-memory tree intact.
+        stream = BytesIO()
+        save(document, stream)
+        candidate = Document(stream)
+        assert candidate.paragraphs[1].text == "Status: approved"
+        if fault == "other_header":
+            candidate.sections[1].header.paragraphs[0].text = "Unrelated rewrite"
+        elif fault == "shared_style":
+            candidate.styles["Normal"].font.bold = True
+        elif fault == "numbering":
+            _number_definition(candidate).find(".//" + qn("w:start")).set(qn("w:val"), "9")
+        else:
+            header = candidate.sections[2].header
+            assert header.is_linked_to_previous
+            # The rendered words are identical, but later edits would stop propagating.
+            inherited = header.paragraphs[0].text
+            header.is_linked_to_previous = False
+            header.paragraphs[0].text = inherited
+        save(candidate, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WordDocument, "save", altered_package)
+        with pytest.raises(ValueError, match="collateral") as refused:
+            _edit(report)
+    assert detail in str(refused.value)
+    assert report.read_bytes() == original
+    assert list(report.parent.iterdir()) == [report]
+    assert _edit(report)["receipt"]["requested"] == ["paragraph 2"]
+    assert Document(report).paragraphs[1].text == "Status: approved"
