@@ -1,6 +1,6 @@
 WriteCells
 found through ToolSearch
 WRITE_LOCAL | documents
-parameters: blocks:array, overwrite?:boolean, path:string, styles?:object|null
-parameter schema: 576 chars, sha256 79999f3d9a
+parameters: blocks:array, final?:boolean, overwrite?:boolean, path:string, styles?:object|null
+parameter schema: 699 chars, sha256 62f9f0e3e7
 description: 2045 chars, sha256 e160d2bd8e

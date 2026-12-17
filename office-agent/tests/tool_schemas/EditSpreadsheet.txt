@@ -1,6 +1,6 @@
 EditSpreadsheet
 found through ToolSearch
 WRITE_LOCAL | documents
-parameters: ops:array, path:string
-parameter schema: 294 chars, sha256 703d9b01ec
+parameters: final?:boolean, ops:array, path:string
+parameter schema: 417 chars, sha256 890e3973af
 description: 2362 chars, sha256 8fd91fb85c
