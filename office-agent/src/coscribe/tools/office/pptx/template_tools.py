@@ -51,6 +51,11 @@ _WIDESCREEN_WIDTH_EMU = 12192000
 _TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$")
 
 
+def _echo(text: str) -> str:
+    """Keep a long placeholder from repeating a whole slide in the tool result."""
+    return text if len(text) <= 160 else text[:159] + "…"
+
+
 class TemplateToolsMixin(ToolkitBase):
     def _check_and_preview(self, file_path: Path) -> dict[str, object]:
         # Office lays out the entire deck even for a single thumbnail.
@@ -456,6 +461,7 @@ class TemplateToolsMixin(ToolkitBase):
             raise ValueError("EditSlideText needs title and/or content, or find, to change.")
         prs, file_path, target_slide = self._open_slide(path, slide or int(bool(find)))
         replaced = replace_text(prs, slide, find, replace, remove) if find else None
+        written = {"replace": _echo(replace)} if find else {}
         if title is not None:
             if target_slide.shapes.title is None:
                 raise ValueError(
@@ -464,6 +470,7 @@ class TemplateToolsMixin(ToolkitBase):
                     f"actually there."
                 )
             sb.set_title(target_slide, title)
+            written["title"] = _echo(target_slide.shapes.title.text)
         if content is not None:
             blocks = parse_blocks(content)
             if any(block.kind == "table" for block in blocks):
@@ -480,12 +487,14 @@ class TemplateToolsMixin(ToolkitBase):
                     f"there, or try a different placeholder_index."
                 )
             sb.fill_content_placeholder(body_placeholder, blocks)
+            written["content"] = _echo(body_placeholder.text)
         prs.save(str(file_path))
 
         return {
             "path": self._scope.relative(file_path),
             "slide": slide,
             "replaced": replaced,
+            "written": written,
             **self._check_and_preview(file_path),
             "placeholder_warnings": leftover_placeholder_warnings(prs),
         }

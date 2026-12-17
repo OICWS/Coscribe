@@ -420,6 +420,10 @@ def test_edit_pptx_shape_changes_geometry_rotation_and_fill(tmp_path: Path) -> N
         rotation=45.0,
         fill_color="00FF00",
     )
+    assert result["written"] == {
+        "left_in": 2.0, "top_in": 3.0, "width_in": 1.5, "height_in": 1.5,
+        "rotation": 45.0, "fill_color": "00FF00",
+    }
     assert result["shape"]["left_in"] == 2.0
     assert result["shape"]["rotation"] == 45.0
     assert result["shape"]["fill"] == "#00FF00"
@@ -559,7 +563,10 @@ def test_edit_pptx_shape_sets_text_color_on_title(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# **Bold** Title\n- one\n- two")
 
-    tools["EditShape"](path="deck.pptx", slide=1, shape_index=0, text_color="2563EB")
+    result = tools["EditShape"](
+        path="deck.pptx", slide=1, shape_index=0, text_color="2563EB"
+    )
+    assert result["written"] == {"text_color": "2563EB"}
 
     prs = Presentation(tmp_path / "deck.pptx")
     title = prs.slides[0].shapes.title

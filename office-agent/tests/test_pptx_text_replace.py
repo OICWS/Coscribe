@@ -53,6 +53,7 @@ def test_a_phrase_in_a_group_member_is_replaced_keeping_its_format(tmp_path: Pat
 
     result = _edit(tmp_path, slide=1, find="399", replace="349")
 
+    assert result["written"] == {"replace": "349"}
     label, price, unit = _runs(tmp_path)
     assert (label.text, price.text, unit.text) == ("售价 ", "349", " 元")
     assert price.font.bold and str(price.font.color.rgb) == "C2410C"
@@ -87,7 +88,8 @@ def test_every_slide_with_slide_zero_table_cells_included(tmp_path: Path) -> Non
 def test_remove_deletes_the_phrase(tmp_path: Path) -> None:
     _deck(tmp_path)
 
-    _edit(tmp_path, slide=2, find="首发 ", remove=True)
+    result = _edit(tmp_path, slide=2, find="首发 ", remove=True)
+    assert result["written"] == {"replace": ""}
 
     assert list(Presentation(str(tmp_path / "deck.pptx")).slides[1].shapes)[1].text == "399 元"
 
