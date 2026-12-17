@@ -238,3 +238,84 @@ def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
     (paragraph,) = document.paragraphs
     assert paragraph.text == "See C:\\ Users\nNext line"
     assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"
+
+
+def test_doc_headings_and_mixed_nesting_survive_in_word() -> None:
+    source = """---
+coscribe: doc
+---
+
+Intro.
+
+Section
+===
+
+Details
+-------
+
+#### Four
+
+##### Five
+
+###### Six
+
+1. First
+   - Second
+     1. Third
+   - [x] Checked
+2. Next
+
+> A
+>> B
+>>> C
+
+- Item
+
+  > Quoted
+  >
+  > - Inside
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraphs = {p.text: p for p in document.paragraphs}
+    for level, text in [(1, "Section"), (2, "Details"), (4, "Four"), (5, "Five"), (6, "Six")]:
+        assert paragraphs[text].style.name == f"Heading {level}"
+    for level, text in enumerate(("First", "Second", "Third")):
+        assert paragraphs[text]._p.pPr.numPr.ilvl.val == level
+    assert paragraphs["First"]._p.pPr.numPr.numId.val == paragraphs["Next"]._p.pPr.numPr.numId.val
+    assert [paragraphs[t].paragraph_format.left_indent.pt for t in ("A", "B", "C")] == [18, 36, 54]
+    assert paragraphs["Quoted"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["☑ Checked"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["Inside"]._p.pPr.numPr.ilvl.val == 2
+
+
+def test_a_table_inside_a_quote_stays_a_word_table() -> None:
+    source = """---
+coscribe: doc
+---
+
+> Intro
+>
+> | City | Count |
+> | --- | --- |
+> | London | 4 |
+>
+> After
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (table,) = document.tables
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["City", "Count"],
+        ["London", "4"],
+    ]
+    assert [p.text for p in document.paragraphs] == ["Intro", "After"]
+
+
+def test_headings_in_quotes_and_list_items_keep_both_levels() -> None:
+    source = "---\ncoscribe: doc\n---\n\n> ## Section\n\n- Parent\n  - #### Detail\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    section, parent, detail = document.paragraphs
+    assert (section.text, section.style.name) == ("Section", "Heading 2")
+    assert section.paragraph_format.left_indent.pt == 18
+    assert parent.text == "Parent"
+    assert (detail.text, detail.style.name) == ("Detail", "Heading 4")
+    assert detail._p.pPr.numPr.ilvl.val == 1

@@ -196,10 +196,7 @@ Verify that a live model declares the required write tool when it delegates a fi
   the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
   a picture as a one-line note and drops HTML and link definitions (blocks of kind `other`).
-  A heading underlined with `===` or `---`, or
-  one of level 4 or more, comes out as a paragraph, and a nested list item or quote is written at
-  the first level. Until the export keeps them, CheckDocument gives no page count for a Doc that
-  has any of them (for nesting, past two levels).
+  CheckDocument withholds the page count when the export loses that content.
 - **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
   two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
   Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,

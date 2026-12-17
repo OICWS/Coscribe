@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..markdown_blocks import Block, parse_blocks
+from ._outline import outline_block
 from ._tables import join_tables
 from ._xml import (
     _add_inline_runs,
@@ -93,8 +94,15 @@ def add_blocks(
     written = Written()
     previous_kind = ""
     list_num: int | None = None
+    counters: dict[str, int] = {}
     for block in _fold_page_breaks(parse_blocks(content)):
         paragraph = None
+        if export:
+            converted = outline_block(document, block, counters)
+            if converted is None:
+                previous_kind = "paragraph"
+                continue
+            block = converted
         if block.kind == "heading":
             paragraph = document.add_heading("", level=block.level)
             _add_inline_runs(paragraph, block.text)

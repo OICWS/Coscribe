@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from .blocks import Block, read_doc
+
+if TYPE_CHECKING:
+    from markdown_it.token import Token
 
 _ALERT = re.compile(r"^>\s*\[!(\w+)\]\s*$")
 _PICTURE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
@@ -80,6 +85,71 @@ def _paragraph(text: str) -> str:
     return "".join(parts).rstrip()
 
 
+_CONTAINERS = {"bullet_list": "bullet", "ordered_list": "number", "blockquote": "quote"}
+
+
+def _nested_table(tokens: Iterator[tuple[int, Token]]) -> str:
+    """Consume one table so its cells reach the Word table writer together."""
+    rows: list[str] = []
+    cells: list[str] = []
+    for _, token in tokens:
+        if token.type == "table_close":
+            break
+        if token.type == "inline":
+            cells.append(token.content)
+        elif token.type == "tr_close":
+            rows.append("| " + " | ".join(cells) + " |")
+            if len(rows) == 1:
+                rows.append("|" + " --- |" * len(cells))
+            cells.clear()
+    return "\n".join(rows)
+
+
+def _outline(block: Block, text: str) -> str | None:
+    """Carry the parser's structure across the writer's indentation-blind subset."""
+    from markdown_it import MarkdownIt
+
+    tokens = MarkdownIt("commonmark").enable("table").parse(text)
+    if block.kind == "heading":
+        level = int(tokens[0].tag[1:])
+        title = " ".join(tokens[1].content.splitlines())
+        if level <= 3:
+            return "#" * level + " " + title
+        return f"§heading:{level}:{json.dumps(title, ensure_ascii=False)}§"
+    if block.kind == "list" and not any(
+        t.type == "heading_open" or (t.level and t.type.removesuffix("_open") in _CONTAINERS)
+        for t in tokens
+    ):
+        return None  # Flat lists already have a representation in the subset.
+
+    out: list[str] = []
+    stack: list[tuple[str, int]] = []
+    stream = enumerate(tokens)
+    for i, token in stream:
+        name, _, edge = token.type.rpartition("_")
+        if name in _CONTAINERS:
+            if edge == "open":
+                stack.append((_CONTAINERS[name], i))
+            else:
+                stack.pop()
+        elif token.type == "table_open":
+            out.append(_nested_table(stream))
+        elif token.type == "inline" and stack:
+            kind, group = stack[-1]
+            # A second paragraph in the same item continues it without another number.
+            if kind != "quote" and tokens[i - 2].type != "list_item_open":
+                kind = "indent"
+            body = _paragraph(token.content) if "\n" in token.content else token.content
+            encoded = json.dumps(body, ensure_ascii=False)
+            tag = tokens[i - 1].tag
+            heading_tag = tag if tokens[i - 1].type == "heading_open" else ""
+            out.append(f"§{kind}:{len(stack)}:{block.index}.{group}:{heading_tag}{encoded}§")
+        elif token.type in ("code_block", "fence"):
+            code = json.dumps(token.content.removesuffix("\n"), ensure_ascii=False)
+            out.append(f"§code:{code}§")
+    return "\n\n".join(out)
+
+
 def _block(block: Block) -> str | None:
     text = block.text
     if block.kind == "callout":
@@ -94,8 +164,6 @@ def _block(block: Block) -> str | None:
         # Keep code literal, including blank lines and Markdown-looking text.
         code = MarkdownIt("commonmark").parse(text)[0].content.removesuffix("\n")
         return f"§code:{json.dumps(code, ensure_ascii=False)}§"
-    if block.kind == "quote":
-        return "\n".join(re.sub(r"^\s{0,3}>\s?", "", line) for line in text.splitlines())
     if block.kind in ("html", "other"):
         return None
     if block.kind == "table":
@@ -107,7 +175,12 @@ def _block(block: Block) -> str | None:
         paragraph = _paragraph(text)
         if "\n" in paragraph:
             return f"§lines:{json.dumps(paragraph, ensure_ascii=False)}§"
-    return _TASK.sub(lambda m: f"{m[1]} {'☐' if m[2] == ' ' else '☑'} ", text)
+    text = _TASK.sub(lambda m: f"{m[1]} {'☐' if m[2] == ' ' else '☑'} ", text)
+    if block.kind in ("heading", "list", "quote"):
+        outline = _outline(block, text)
+        if outline is not None:
+            return outline
+    return text
 
 
 def docx_markdown(source: str) -> str:
