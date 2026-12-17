@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import copy
-import hashlib
 import io
 import re
 from dataclasses import asdict
@@ -272,7 +271,7 @@ def _save_icon(
                 raise SlideChanged(page.name)
             target = work / page.name
             svg = target.read_bytes().decode("utf-8")
-            if revision != hashlib.sha256(svg.encode()).hexdigest():
+            if revision != _source_hash(svg):
                 raise SlideChanged(page.name)
             try:
                 changed, remap = edit_page_icon(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -12,6 +11,7 @@ from . import native
 from ._native_svg.svg_to_pptx.drawingml import utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext
 from .compiler import _TRANSLATE_SCALE
+from .manifest import source_hash
 from .page_icons import anonymous_key, change_symbol, source_symbols
 from .selection import IDENTITY, Box, Matrix, SelectionNode, bounds, compose
 from .svg_to_section import _NON_VISUAL, _SHAPE_ATTRS, _bounds, _convert, _local, _size
@@ -70,7 +70,7 @@ def inspect_page(
     if len(set(source_ids)) != len(source_ids):
         raise ValueError("ambiguous generated object identity")
     section, page, writer = _convert(svg_text, svg_dir, resource_root, template)
-    revision = hashlib.sha256(svg_text.encode()).hexdigest()
+    revision = source_hash(svg_text)
     symbols = source_symbols(svg_text, revision)
     keys: set[str] = set()
     paint: list[int] = []
@@ -171,7 +171,7 @@ def edit_page_icon(
     resource_root: Path | None = None,
 ) -> tuple[str, str | None]:
     """Apply one permitted operation. Positions use the parent group's SVG units."""
-    if hashlib.sha256(svg_text.encode()).hexdigest() != expected_revision:
+    if source_hash(svg_text) != expected_revision:
         raise ValueError("stale page revision")
     page = inspect_page(svg_text, slide_key=slide_key, svg_dir=svg_dir, resource_root=resource_root)
     node = next((n for n in page.tree if n.key == key), None)
