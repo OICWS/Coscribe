@@ -87,5 +87,6 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0075](0075-advisory-checks-for-shared-work.md) | Verify shared work from GitHub and the repository (accepted, builds on 0071) |
 | [0076](0076-document-commits.md) | One commit protocol for changes to local documents (accepted design, builds on 0074) |
 | [0077](0077-office-job-recovery.md) | Recover Office jobs from decisions and verified effects (accepted design, narrows 0035 for paused approvals; host narrowed by 0079) |
-| [0078](0078-the-planner-merges-frontend-pull-requests-after-the-batch-hand-over.md) | The planner merges frontend pull requests after the maintainer's batch hand-over (accepted; changes 0070) |
+| [0078](0078-the-planner-merges-frontend-pull-requests-after-the-batch-hand-over.md) | The planner merges frontend pull requests after the maintainer's batch hand-over (accepted; changes 0070; changed by 0080) |
 | [0079](0079-the-office-runtime-host-stays-in-python.md) | The Office runtime host stays in Python; only a measured component may move to Rust (accepted; narrows 0077) |
+| [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078) |
