@@ -544,6 +544,14 @@ class FileToolkit:
 _Named = list[tuple[Callable[..., Any], str]]
 
 
+def _named_files(reads: _Named, writes: _Named) -> list[Callable[..., Any]]:
+    return [
+        *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),
+        *(tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
+          for f, n in writes),
+    ]
+
+
 def build_file_tools(
     root: str | Path,
     extra_readable: Sequence[str | Path] = (),
@@ -554,6 +562,7 @@ def build_file_tools(
     *,
     revisions: Revisions | None = None,
     on_move: OnMove | None = None,
+    checked_workbooks: dict[Path, str | None] | None = None,
 ) -> list[Callable[..., Any]]:
     """File tools and Office readers folded into Read. Protected paths are never written."""
     revisions = revisions if revisions is not None else {}
@@ -780,12 +789,10 @@ def build_file_tools(
     writes: _Named = [(write_file, "Write"), (edit, "Edit"), (edit_batch, "MultiEdit")]
     writes += [(delete_file, "DeleteFile"), (move_file, "MoveFile"), (copy_file, "CopyFile")]
     tools = [
-        *(tool_metadata(f, name=n, risk_category="READ", category="filesystem") for f, n in reads),
-        *(
-            tool_metadata(f, name=n, risk_category="WRITE_LOCAL", category="filesystem")
-            for f, n in writes
+        *_named_files(reads, writes),
+        *build_send_user_file_tools(
+            root, extra_readable=extra_readable, checked_workbooks=checked_workbooks
         ),
-        *build_send_user_file_tools(root, extra_readable=extra_readable),
         *office,
     ]
     get_tool_metadata(read).observed_revision = lambda path: observations(revisions).get(path)

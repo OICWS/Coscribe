@@ -48,13 +48,26 @@ _EDIT_NOTE = (
 _NOTES = _CHART_NOTE + _ROWS_NOTE + _EDIT_NOTE
 
 
-def _after_edit(report: dict[str, Any]) -> dict[str, Any]:
+def _after_edit(
+    report: dict[str, Any], final_check: Callable[[str], dict[str, Any]] | None
+) -> dict[str, Any]:
     """Point to the final check while the agent has the actual output path and results."""
     note = ""
     if report.get("saved_as_copy"):
         note = "Deliver this copy. Never replace the original or delete the copy. "
         if report.get("retained_in_copy"):
             note += "Features in retained_in_copy are preserved and need no repair. "
+    if final_check is not None:
+        try:
+            report["document_check"] = final_check(report["path"])
+        except Exception as exc:
+            # The edit was already saved. Do not report a failed write or invite a retry.
+            report["document_check"] = {"not_checked": {"CheckDocument": str(exc)}}
+        report["next_step"] = note + (
+            "Review the edit and document_check. Fix errors and report missing checks. "
+            "SendUserFile directly if clean. Any later edit requires a fresh check."
+        )
+        return report
     report["next_step"] = note + (
         "Review the saved results above. If complete with no errors, call CheckDocument "
         "directly on the returned path, then SendUserFile. Skip extra reads, scripts "
@@ -142,6 +155,7 @@ def build_spreadsheet_tools(
     *,
     state_dir: str | Path | None = None,
     thread_id: str | None = None,
+    final_check: Callable[[str], dict[str, Any]] | None = None,
     extra_readable: Sequence[str | Path] = (),
     extra_writable: Sequence[str | Path] = (),
 ) -> list[Callable[..., Any]]:
@@ -176,6 +190,7 @@ def build_spreadsheet_tools(
         blocks: list[dict[str, Any]],
         styles: dict[str, Any] | None = None,
         overwrite: bool = False,
+        final: bool = False,
     ) -> dict[str, Any]:
         """Write blocks of cells, with their styles, into an Excel spreadsheet (new if missing).
 
@@ -214,12 +229,14 @@ def build_spreadsheet_tools(
             blocks: the blocks to write, as described above
             styles: named styles the blocks refer to
             overwrite: write over cells that hold something else
+            final: include CheckDocument for this revision on the last edit
         """
         return _after_edit(
-            toolkit.write_xlsx_cells(path=path, blocks=blocks, styles=styles, overwrite=overwrite)
+            toolkit.write_xlsx_cells(path=path, blocks=blocks, styles=styles, overwrite=overwrite),
+            final_check if final else None,
         )
 
-    def modify_xlsx(path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+    def modify_xlsx(path: str, ops: list[dict[str, Any]], final: bool = False) -> dict[str, Any]:
         """Change a workbook's sheets, layout and objects: charts, rules, lists, print setup.
 
         `ops` is a list, applied in order, of:
@@ -256,8 +273,9 @@ def build_spreadsheet_tools(
         Args:
             path: the .xlsx file, relative to the workspace root
             ops: the operations, as described above
+            final: include CheckDocument for this revision on the last edit
         """
-        return _after_edit(toolkit.modify_xlsx(path=path, ops=ops))
+        return _after_edit(toolkit.modify_xlsx(path=path, ops=ops), final_check if final else None)
 
     registered = _spreadsheet_read_tools(toolkit) + [
         _excel(recalc_xlsx, "RecalculateSpreadsheet", "WRITE_LOCAL"),

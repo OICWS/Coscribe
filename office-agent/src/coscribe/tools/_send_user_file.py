@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..runtime import tool_metadata
+from ._check_document import verify_delivery
 from ._workspace import WorkspaceScope
 
 # More than this is a folder's listing, not a task's result.
@@ -16,7 +17,10 @@ _MOST = 20
 
 
 def build_send_user_file_tools(
-    root: str | Path, *, extra_readable: Sequence[str | Path] = ()
+    root: str | Path,
+    *,
+    extra_readable: Sequence[str | Path] = (),
+    checked_workbooks: dict[Path, str | None] | None = None,
 ) -> list[Callable[..., Any]]:
     scope = WorkspaceScope(root, extra_readable=extra_readable)
 
@@ -47,6 +51,8 @@ def build_send_user_file_tools(
             if not target.is_file():
                 missing.append(path)
                 continue
+            if checked_workbooks is not None:
+                verify_delivery(target, checked_workbooks)
             shown = (
                 target.relative_to(scope.root).as_posix()
                 if target.is_relative_to(scope.root)

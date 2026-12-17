@@ -5,6 +5,7 @@ check that could not run is listed with its reason, never counted as passed."""
 
 from __future__ import annotations
 
+import hashlib
 import io
 import shutil
 import tempfile
@@ -16,7 +17,7 @@ from typing import Any
 
 from ..runtime import tool_metadata
 from ._doc_marker import doc_front_matter
-from ._file_locks import locked_by_path
+from ._file_locks import file_lock, locked_by_path
 from ._page_check import counted_page_findings
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
@@ -55,15 +56,46 @@ _NESTING = 2
 _KEPT_APART = {"heading_open": "headings", "list_item_open": "list items", "tr_open": "table rows"}
 
 
+def verify_delivery(target: Path, checked: dict[Path, str | None]) -> None:
+    if target.suffix.lower() not in _BOOKS:
+        return
+    with file_lock(target):
+        if target in checked and checked[target] != _revision(target):
+            raise ValueError(f"{target.name} changed. Run CheckDocument again before sending.")
+
+
+def _revision(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 class _Checker:
+    """One tool set shares only revision stamps, never cached findings."""
+
     def __init__(
-        self, root: str | Path, state_dir: str | Path | None, extra_readable: Sequence[str | Path]
+        self, root: str | Path, state_dir: str | Path | None, extra_readable: Sequence[str | Path],
+        checked_workbooks: dict[Path, str | None] | None = None,
     ) -> None:
         self._scope = WorkspaceScope(root, extra_readable=extra_readable)
         self._state_dir = Path(state_dir) if state_dir is not None else None
+        self._final = checked_workbooks
 
     @locked_by_path
     def check(self, path: str) -> dict[str, Any]:
+        target = self._scope.resolve(path)
+        if self._final is None or target.suffix.lower() not in _BOOKS:
+            return self._inspect(path)
+        self._final[target] = None
+        before = _revision(target)
+        result = self._inspect(path)
+        result["revision"] = before
+        if _revision(target) != before:
+            result["not_checked"]["revision"] = "File changed during CheckDocument. Check again."
+        else:
+            self._final[target] = before
+        return result
+
+    def _inspect(self, path: str) -> dict[str, Any]:
         file_path = self._scope.resolve(path)
         if not file_path.is_file():
             raise ValueError(f"No such file: {path}")
@@ -261,8 +293,9 @@ def build_check_document_tools(
     *,
     state_dir: str | Path | None = None,
     extra_readable: Sequence[str | Path] = (),
+    checked_workbooks: dict[Path, str | None] | None = None,
 ) -> list[Callable[..., Any]]:
-    checker = _Checker(root, state_dir, extra_readable)
+    checker = _Checker(root, state_dir, extra_readable, checked_workbooks)
 
     def check_document(path: str) -> dict[str, Any]:
         """Check a finished Word, Excel, PowerPoint or PDF file or a Doc before handing it over,

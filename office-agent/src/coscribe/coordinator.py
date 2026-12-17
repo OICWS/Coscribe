@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from .config import Settings
 from .runtime import (
@@ -608,6 +609,40 @@ def _custom_providers(settings: Settings) -> dict[str, dict[str, str]]:
     return load_custom_providers(path) if path is not None else {}
 
 
+def _office_tools(
+    settings: Settings,
+    root: Path,
+    thread_id: str,
+    extra_readable: Sequence[Path],
+    extra_writable: Sequence[Path],
+    checked_workbooks: dict[Path, str | None],
+) -> list[Callable[..., Any]]:
+    conversions = build_convert_tools(
+        root, state_dir=settings.state_dir, checked_workbooks=checked_workbooks,
+        extra_readable=extra_readable, extra_writable=extra_writable,
+    )
+    check = next(tool for tool in conversions if tool.__name__ == "CheckDocument")
+    return (
+        build_document_tools(
+            root, state_dir=settings.state_dir,
+            extra_readable=extra_readable, extra_writable=extra_writable,
+        )
+        + conversions
+        + build_spreadsheet_tools(
+            root, thread_id=thread_id, final_check=check,
+            state_dir=settings.state_dir,
+            extra_readable=extra_readable,
+            extra_writable=extra_writable,
+        )
+        + build_presentation_tools(
+            root, thread_id=thread_id, state_dir=settings.state_dir,
+            custom_templates_dir=settings.custom_templates_dir,
+            extra_readable=extra_readable,
+            extra_writable=extra_writable,
+        )
+    )
+
+
 def build_coordinator_agent(
     settings: Settings,
     thread_id: str,
@@ -654,33 +689,15 @@ def build_coordinator_agent(
     network = NetworkGuard(settings.state_dir, thread_id)
 
     revisions: dict[str, dict[Path, bytes]] = {}
-    office_tools = (
-        build_document_tools(
-            root, state_dir=settings.state_dir,
-            extra_readable=extra_readable, extra_writable=extra_writable,
-        )
-        + build_convert_tools(
-            root, state_dir=settings.state_dir,
-            extra_readable=extra_readable,
-            extra_writable=extra_writable,
-        )
-        + build_spreadsheet_tools(
-            root, thread_id=thread_id,
-            state_dir=settings.state_dir,
-            extra_readable=extra_readable,
-            extra_writable=extra_writable,
-        )
-        + build_presentation_tools(
-            root, thread_id=thread_id, state_dir=settings.state_dir,
-            custom_templates_dir=settings.custom_templates_dir,
-            extra_readable=extra_readable,
-            extra_writable=extra_writable,
-        )
+    checked_workbooks: dict[Path, str | None] = {}
+    office_tools = _office_tools(
+        settings, root, thread_id, extra_readable, extra_writable, checked_workbooks
     )
     tools = (
         build_file_tools(
             root, file_tool_readable, file_tool_writable, settings.protected_paths(),
             file_tool_deletable, office_tools, revisions=revisions, on_move=on_move,
+            checked_workbooks=checked_workbooks,
         )
         + build_image_tools(
             root, extra_readable=extra_readable, extra_writable=extra_writable, network=network

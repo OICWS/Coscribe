@@ -142,6 +142,7 @@ def build_convert_tools(
     extra_readable: Sequence[str | Path] = (),
     extra_writable: Sequence[str | Path] = (),
     state_dir: str | Path | None,
+    checked_workbooks: dict[Path, str | None] | None = None,
 ) -> list[Callable[..., Any]]:
     """ConvertFile, CheckDocument, which lays a file out with the same office programs, and
     CompareDocuments.
@@ -176,6 +177,9 @@ def build_convert_tools(
             risk_category="WRITE_LOCAL",
             category="documents",
         ),
-        *build_check_document_tools(root, state_dir=state_dir, extra_readable=extra_readable),
+        *build_check_document_tools(
+            root, state_dir=state_dir, extra_readable=extra_readable,
+            checked_workbooks=checked_workbooks,
+        ),
         *build_compare_documents_tools(root, extra_readable=extra_readable),
     ]

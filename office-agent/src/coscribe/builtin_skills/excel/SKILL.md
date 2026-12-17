@@ -15,9 +15,9 @@ description: How to build or change an Excel workbook with WriteCells and EditSp
 ## Edit an existing table
 
 With the rows and Layout from Read, **call WriteCells next**. For a simple edit the
-remaining calls are WriteCells, CheckDocument, SendUserFile. Use these signatures
+remaining calls are WriteCells with `final=true`, then SendUserFile. Use these signatures
 directly for deferred tools, e.g.
-`UseTool(name="WriteCells", arguments={"path": ..., "blocks": [...]})`.
+`UseTool(name="WriteCells", arguments={"path": ..., "blocks": [...], "final": true})`.
 
 1. **WriteCells(path, blocks)** once, with all requested edits in one array. Use exact
    sheet names. Missing sheets are created. For example, to add a calculated column and
@@ -45,8 +45,9 @@ directly for deferred tools, e.g.
      Leave other formatting, widths, print settings and frozen panes alone.
 2. **Only for requested objects or rules**, use EditSpreadsheet(path, ops) once.
    For a dropdown, pass e.g. `[{"op":"validation","sheet":"Order","range":"B2:B40","list":["Yes","No"],"message":"Choose Yes or No"}]`.
-3. **CheckDocument(path)** once on the result. When deferred, call
-   `UseTool(name="CheckDocument", arguments={"path":"orders.xlsx"})` with the returned path.
+3. Set `"final": true` on the last WriteCells or EditSpreadsheet call. Its `document_check`
+   contains the full CheckDocument result for that revision. Review it once. Run CheckDocument
+   separately if absent or if the workbook changes again.
 4. **SendUserFile(paths)** as soon as the check is clean. Send just the finished file
    (e.g. `paths=["orders.xlsx"]`) and give a brief answer.
 
