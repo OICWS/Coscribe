@@ -154,6 +154,17 @@ class SlideSave(BaseModel):
     version: str = Field(min_length=1, max_length=128)
 
 
+class SlideIconSave(BaseModel, extra="forbid"):
+    path: str
+    version: str = Field(min_length=1, max_length=128)
+    revision: str = Field(min_length=64, max_length=64)
+    key: str = Field(min_length=1)
+    action: Literal["move", "tint", "delete"]
+    x: float | None = Field(default=None, allow_inf_nan=False)
+    y: float | None = Field(default=None, allow_inf_nan=False)
+    color: str | None = None
+
+
 class SlideArrange(BaseModel):
     path: str
     # A client predating this guard must see a conflict, never an unguarded write.

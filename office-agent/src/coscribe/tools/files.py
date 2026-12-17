@@ -28,7 +28,7 @@ from ._read_every_format import fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
-from .document_files import OnMove, move_document, publish_text
+from .document_files import OnMove, interrupted_doc_moves, move_document, publish_text
 
 DEFAULT_IGNORES = {".git", "__pycache__", ".venv", "node_modules"}
 
@@ -40,12 +40,15 @@ _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
 
 
-def _save_text(path: Path, text: str, encoding: str, previous: str, expected: bytes | None) -> None:
-    if path.name.lower().endswith((".design.json", ".html", ".htm")) or any(
-        parent.name.lower().endswith(".dashboard") for parent in path.parents
-    ):
-        publish_text(path, text, encoding, expected=expected)
-    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous)):
+def _save_text(
+    path: Path, text: str, encoding: str, previous: str | None, expected: bytes | None
+) -> None:
+    dataset = any(parent.name.lower().endswith(".dashboard") for parent in path.parents)
+    if dataset or path.name.lower().endswith((".design.json", ".html", ".htm")):
+        publish_text(
+            path, text, encoding, expected=expected, create_only=dataset and previous is None
+        )
+    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous or "")):
         write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
     else:
         path.write_text(text, encoding=encoding)
@@ -212,7 +215,7 @@ class FileToolkit:
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
         return result
 
-    def _save(self, path: Path, text: str, encoding: str, previous: str) -> None:
+    def _save(self, path: Path, text: str, encoding: str, previous: str | None) -> None:
         data = text.replace("\n", os.linesep).encode(encoding)
         # The revision the caller just checked, so a program that replaced the file since is
         # caught where the file is published.
@@ -244,8 +247,10 @@ class FileToolkit:
         matches = _glob_regex(f"**/{pattern}" if recursive else pattern).fullmatch
         depth = None if recursive or "**" in pattern else pattern.count("/") + 1
         found: list[tuple[float, str]] = []
+        warnings = []
         for folder, dirs, names in os.walk(base):
             here = Path(folder)
+            warnings.extend(interrupted_doc_moves(self._scope, here, dirs, names))
             level = len(here.relative_to(base).parts) + 1
             keep = depth is None or level < depth
             dirs[:] = sorted(d for d in dirs if d not in DEFAULT_IGNORES)
@@ -269,6 +274,7 @@ class FileToolkit:
             "files": results[:200],
             "truncated": len(results) > 200,
             "total_count": len(results),
+            **({"warnings": warnings} if warnings else {}),
         }
 
     def read_file(
@@ -350,7 +356,7 @@ class FileToolkit:
             raise FileExistsError(f"File already exists: {path}")
         data = file_path.read_bytes() if file_path.exists() else None
         self._check_revision(file_path, data)
-        old_content = ""
+        old_content = None if data is None else ""
         if data is not None:
             try:
                 old_content = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -361,7 +367,7 @@ class FileToolkit:
         save_with_undo(
             file_path, data, lambda: self._save(file_path, content, "utf-8", old_content)
         )
-        added, removed = _line_diff_stat(old_content, content)
+        added, removed = _line_diff_stat(old_content or "", content)
         return {
             "path": self._relative(file_path),
             "bytes_written": len(content.encode("utf-8")),

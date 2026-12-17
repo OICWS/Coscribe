@@ -199,3 +199,123 @@ def test_a_chart_takes_the_doc_panels_colours_and_one_series_has_no_legend() -> 
 
     assert 'val="4F6EF7"' in chart
     assert "<c:legend>" not in chart
+
+
+def test_word_keeps_fenced_code_and_hard_breaks_but_joins_soft_wraps() -> None:
+    source = (
+        "---\ncoscribe: doc\n---\n\n"
+        "```python\nif ready:\n    run()\n\n# **literal**\n```\n\n"
+        "To: **Dana**  \nFrom: Lee\\\nOne soft\nwrap.\n"
+    )
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    assert [p.text for p in document.paragraphs] == [
+        "if ready:\n    run()\n\n# **literal**",
+        "To: Dana\nFrom: Lee\nOne soft wrap.",
+    ]
+    assert any(run.bold and run.text == "Dana" for run in document.paragraphs[1].runs)
+
+
+def test_bold_across_a_hard_break_stays_bold_in_word() -> None:
+    source = "---\ncoscribe: doc\n---\n\n**First line  \nsecond line**\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "First line\nsecond line"
+    assert [r.text for r in paragraph.runs if r.bold] == ["First line\nsecond line"]
+    assert len(paragraph._p.findall(".//" + qn("w:br"))) == 1
+
+
+def test_a_link_crossing_a_hard_break_keeps_the_break_inside_the_link() -> None:
+    source = "---\ncoscribe: doc\n---\n\n[Link  \ntext](https://example.org)\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (link,) = document.paragraphs[0]._p.findall(qn("w:hyperlink"))
+    assert len(link.findall(".//" + qn("w:br"))) == 1
+
+
+def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
+    source = "---\ncoscribe: doc\n---\n\nSee `C:\\\nUsers`  \nNext line\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "See C:\\ Users\nNext line"
+    assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"
+
+
+def test_doc_headings_and_mixed_nesting_survive_in_word() -> None:
+    source = """---
+coscribe: doc
+---
+
+Intro.
+
+Section
+===
+
+Details
+-------
+
+#### Four
+
+##### Five
+
+###### Six
+
+1. First
+   - Second
+     1. Third
+   - [x] Checked
+2. Next
+
+> A
+>> B
+>>> C
+
+- Item
+
+  > Quoted
+  >
+  > - Inside
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraphs = {p.text: p for p in document.paragraphs}
+    for level, text in [(1, "Section"), (2, "Details"), (4, "Four"), (5, "Five"), (6, "Six")]:
+        assert paragraphs[text].style.name == f"Heading {level}"
+    for level, text in enumerate(("First", "Second", "Third")):
+        assert paragraphs[text]._p.pPr.numPr.ilvl.val == level
+    assert paragraphs["First"]._p.pPr.numPr.numId.val == paragraphs["Next"]._p.pPr.numPr.numId.val
+    assert [paragraphs[t].paragraph_format.left_indent.pt for t in ("A", "B", "C")] == [18, 36, 54]
+    assert paragraphs["Quoted"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["☑ Checked"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["Inside"]._p.pPr.numPr.ilvl.val == 2
+
+
+def test_a_table_inside_a_quote_stays_a_word_table() -> None:
+    source = """---
+coscribe: doc
+---
+
+> Intro
+>
+> | City | Count |
+> | --- | --- |
+> | London | 4 |
+>
+> After
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (table,) = document.tables
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["City", "Count"],
+        ["London", "4"],
+    ]
+    assert [p.text for p in document.paragraphs] == ["Intro", "After"]
+
+
+def test_headings_in_quotes_and_list_items_keep_both_levels() -> None:
+    source = "---\ncoscribe: doc\n---\n\n> ## Section\n\n- Parent\n  - #### Detail\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    section, parent, detail = document.paragraphs
+    assert (section.text, section.style.name) == ("Section", "Heading 2")
+    assert section.paragraph_format.left_indent.pt == 18
+    assert parent.text == "Parent"
+    assert (detail.text, detail.style.name) == ("Detail", "Heading 4")
+    assert detail._p.pPr.numPr.ilvl.val == 1

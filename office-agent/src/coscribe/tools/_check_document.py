@@ -43,15 +43,7 @@ _LOST_TOKENS = {
     "hardbreak": "line breaks inside a paragraph",
 }
 _LOST_BLOCKS = {"other": "lines the export leaves out, such as link definitions"}
-# The export writes a nested list item or quote at the first level, while the PDF indents each
-# level of list (1.5em) or quote (1em and its rule). Two levels, of either, still leave the PDF's
-# column wider than Word's by more than the app's font is wider than Calibri (about 9%); a third
-# would not.
-_INDENTS = {"bullet_list": "lists", "ordered_list": "lists", "blockquote": "quotes"}
-_NESTING = 2
-# What the PDF sets apart, against what the Word file holds of it: fewer in the Word file means the
-# export ran some of them into a paragraph (a heading underlined with ===, say), so its count would
-# be too low.
+# Compare actual structures in the export before relying on its layout.
 _KEPT_APART = {"heading_open": "headings", "list_item_open": "list items", "tr_open": "table rows"}
 
 
@@ -127,13 +119,7 @@ class _Checker:
 
 def _lost_in_export(source: str) -> str:
     lost: dict[str, None] = {}
-    depth = 0
     for token in _tokens(source):
-        kind, _, edge = token.type.rpartition("_")
-        if kind in _INDENTS:
-            depth += 1 if edge == "open" else -1
-            if depth > _NESTING:
-                lost["lists or quotes nested more than two deep"] = None
         # A chart at the top level is drawn by the export as a native chart, not run together.
         info = token.info.strip().split(" ")[0].lower()
         chart = token.type == "fence" and token.level == 0 and info == "chart"
@@ -151,9 +137,14 @@ def _run_together(source: str, word: bytes) -> str:
     printed = Counter(token.type for token in _tokens(source) if token.type in _KEPT_APART)
     document = Document(io.BytesIO(word))
     styles = [paragraph.style.name if paragraph.style else "" for paragraph in document.paragraphs]
+    numbered = "./w:pPr/w:numPr/w:numId[@w:val!='0']"
     kept = {
         "heading_open": sum(style == "Title" or style.startswith("Heading") for style in styles),
-        "list_item_open": sum(style.startswith("List") for style in styles),
+        # A numbered heading is both a heading and a list item.
+        "list_item_open": sum(
+            style.startswith("List") or (style.startswith("Heading") and bool(p._p.xpath(numbered)))
+            for style, p in zip(styles, document.paragraphs, strict=True)
+        ),
         "tr_open": sum(len(table.rows) for table in document.tables),
     }
     return _listed([name for kind, name in _KEPT_APART.items() if kept[kind] < printed[kind]])

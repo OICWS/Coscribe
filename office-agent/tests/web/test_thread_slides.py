@@ -254,3 +254,38 @@ def test_a_fresh_revision_cannot_substitute_a_different_object_id(
         body = {**_PATH, "version": read["version"], "source": wrong}
         assert client.put(f"{_URL}/0/source", json=body).status_code == 409
         assert _disk(root) == before
+
+
+def test_grouped_icon_save_uses_the_inspected_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe_pptx import inspect_page
+
+    from ..test_deck_edit import _deck as build
+    from ..test_selection_tree import _CARD, _ICON
+
+    root = tmp_path / "workspace"
+    source = _CARD.format(_ICON)
+    build(root, ("01.svg", source))
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        url = f"{_URL}/0"
+        assert "selection" not in client.get(f"{url}/parts", params=_PATH).json()
+        parts = client.get(f"{url}/parts", params={**_PATH, "include_selection": True}).json()
+        selection = parts["selection"]
+        symbol = next(n for n in selection["tree"] if n["kind"] == "icon")
+        engine = inspect_page(source, slide_key=parts["slide_id"])
+        target = next(n for n in engine.tree if n.kind == "icon")
+        assert (symbol["key"], symbol["actions"]) == (target.key, list(target.actions))
+        request = {
+            **_PATH,
+            "version": parts["version"],
+            "revision": engine.revision,
+            "key": target.key,
+            "action": "tint",
+            "color": "#00CC11",
+        }
+        saved = client.put(f"{url}/icon", json=request)
+        assert saved.status_code == 200 and saved.json()["key"].startswith("svg:")
+        before = _snapshot(root)
+        assert client.put(f"{url}/icon", json=request).status_code == 409
+        assert _snapshot(root) == before

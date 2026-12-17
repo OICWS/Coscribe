@@ -165,6 +165,62 @@ def _authorize(
             raise OSError(_CHANGED)
 
 
+def _doc_stage_prefix(name: str) -> str:
+    # Keep even long Doc names within the filesystem limit. Recovery matches a listed
+    # name, never a path supplied by a receipt in a user's folder.
+    key = hashlib.sha256(os.fsencode(name)).hexdigest()[:20]
+    return f".coscribe-move-doc-{key}-"
+
+
+def _stage_prefix(source: Path, target: Path, sides: tuple[Path, Path] | None) -> str:
+    if (
+        source.parent != target.parent
+        and source.suffix.lower() == target.suffix.lower() == ".md"
+        and sides == (source.with_suffix(".doc"), target.with_suffix(".doc"))
+    ):
+        return _doc_stage_prefix(target.name)
+    return ".coscribe-move-"
+
+
+def interrupted_doc_moves(
+    scope: WorkspaceScope, folder: Path, dirs: list[str], names: list[str]
+) -> list[str]:
+    """Report a published Doc on the next folder read. Never choose between copies."""
+    stages = [d for d in dirs if d.startswith(".coscribe-move-doc-")]
+    if not stages:
+        return []
+    docs = {_doc_stage_prefix(n): folder / n for n in names if n.lower().endswith(".md")}
+    warnings = []
+    for name in stages:
+        stage = folder / name
+        prefix, _, token = name.rpartition("-")
+        target = docs.get(prefix + "-")
+        if target is None or not re.fullmatch(r"[a-z0-9_]{8}", token):
+            continue
+        try:
+            # Publication holds the parent until source retirement and cleanup finish.
+            with reserve_files(folder):
+                side = target.with_suffix(".doc")
+                if (
+                    any(scope.resolve(str(p)) != p for p in (stage, target, side))
+                    or not target.is_file()
+                    or not side.is_dir()
+                    or any(stage.iterdir())
+                ):
+                    continue
+                warnings.append(
+                    f"Doc move interrupted: {scope.relative(target)}. "
+                    "Check both locations before deleting either copy."
+                )
+                if scope.resolve(str(stage), delete=True) == stage:
+                    stage.rmdir()
+                    dirs.remove(name)
+        except (OSError, ValueError):
+            # A busy move or a read-only grant leaves the stage for a later reader.
+            continue
+    return warnings
+
+
 def _move(
     source: Path,
     target: Path,
@@ -181,7 +237,8 @@ def _move(
     for path in (source, target):
         if known and path in known and (before[path] or {}).get(".") != known[path]:
             raise ValueError(_CHANGED)
-    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".coscribe-move-") as work:
+    prefix = _stage_prefix(source, target, sides)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=prefix) as work:
         body = Path(work) / "body"
         shutil.copy2(source, body)
         if _snapshot(body) != before[source]:
@@ -231,10 +288,16 @@ def _move(
 
 
 def publish_text(
-    path: Path, text: str, encoding: str = "utf-8", *, expected: bytes | None = None
+    path: Path,
+    text: str,
+    encoding: str = "utf-8",
+    *,
+    expected: bytes | None = None,
+    create_only: bool = False,
 ) -> None:
     """Replace a reserved document as a whole, including on a failed staged write. With
-    `expected`, the SHA-256 of the bytes the writer read, refuse if the file holds others."""
+    `expected`, the SHA-256 of the bytes the writer read, refuse if the file holds others.
+    With `create_only`, the name must still be absent at publication."""
 
     def stage(draft: Path) -> None:
         draft.write_text(text, encoding=encoding)
@@ -245,7 +308,7 @@ def publish_text(
             )
 
     with reserve_files(path):
-        write_atomically(path, stage)
+        write_atomically(path, stage, create_only=create_only)
 
 
 def _sha256(path: Path) -> bytes:

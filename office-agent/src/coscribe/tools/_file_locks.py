@@ -72,14 +72,28 @@ def replace_with_retry(src: Path, dst: Path, *, attempts: int = 5, delay: float 
             time.sleep(delay * (attempt + 1))
 
 
-def write_atomically(path: Path, write: Callable[[Path], object]) -> None:
+def write_atomically(
+    path: Path, write: Callable[[Path], object], *, create_only: bool = False
+) -> None:
     """`write` fills a hidden file beside `path`, which then replaces it whole: a write that
     fails half way leaves the old file as it was and no temporary file behind. A target open
     in another program fails in the replace, with `path` as the error's second filename."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         write(tmp)
-        replace_with_retry(tmp, path)
+        if not create_only:
+            replace_with_retry(tmp, path)
+            return
+        # The filesystem checks absence and publishes the staged file in one operation.
+        try:
+            if os.name == "nt":
+                tmp.rename(path)
+            else:
+                path.hardlink_to(tmp)
+        except FileExistsError as exc:
+            raise ValueError(
+                f"Document revision conflict. {path.name} was created while saving. Read it again."
+            ) from exc
     finally:
         tmp.unlink(missing_ok=True)
 

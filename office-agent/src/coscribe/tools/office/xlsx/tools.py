@@ -237,9 +237,9 @@ def build_spreadsheet_tools(
           scatter's x column (each source column a y series), "point_labels"?: names per point,
           "columns"?: ["D"] (only these source columns, e.g. "A3:L12" with ["B", "C"]: no copy is
           needed), "by_rows"?: true (a table laid across: row 1 the categories, each row under it a
-          series), "x_step"?/"y_step"? (gridline gap), "split"? (an of-pie chart: how many last rows
-          form the second pie, default 3)}. Row 1 names the series, column 1 the categories. Empty
-          source cells are gaps, so chart the input cells. Place it beside its table.
+          series), "x_step"?/"y_step"? (gridline gap), "split"? (last rows in second pie, default
+          3), "combined_label"? (pie_of_pie slice name, default Other)}. Row 1 names series, column
+          1 holds categories. Empty cells are gaps. Chart the input cells beside their table.
         - {"op": "conditional", "sheet", "range", "rule": color_scale|data_bar|cell|formula|top,
           "colors"?, "operator"? (greaterThan, lessThan, between, equal...), "values"?,
           "formula"?, "fill"?, "color"?, "rank"?}

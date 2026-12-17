@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -60,7 +60,64 @@ class ToolkitBase:
 
         file_path = self._check_readable(path)
         prs = Presentation(str(file_path))
+        return prs, file_path, self._slide_in(prs, slide)
+
+    @staticmethod
+    def _slide_in(prs: Any, slide: int) -> Any:
         slide_count = len(prs.slides)
         if not 1 <= slide <= slide_count:
             raise ValueError(f"Slide {slide} out of range: deck has {slide_count} slides")
-        return prs, file_path, prs.slides[slide - 1]
+        return prs.slides[slide - 1]
+
+    def _edit_targets(
+        self,
+        path: str,
+        edits: str,
+        change: Callable[..., dict[str, object]],
+        single: dict[str, Any] | None,
+    ) -> tuple[Any, Path, dict[str, object]]:
+        """One in-memory deck. A bad target discards all preceding edits before save."""
+        import json
+
+        from pptx import Presentation
+        from pydantic import ConfigDict, validate_call
+
+        if edits != "" and single is not None:
+            raise ValueError("Give edits or a single target, not both.")
+        if edits == "" and single is None:
+            raise ValueError("Give a slide and its edit, or a non-empty edits array.")
+        file_path = self._scope.resolve(path, write=True)
+        self._check_readable(path)
+        prs = Presentation(str(file_path))
+        if single is not None:
+            result = change(prs, path, **single)
+        else:
+            from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+
+            entries = json.loads(edits)
+            if not isinstance(entries, list) or not entries:
+                raise ValueError("edits must be a non-empty JSON array of objects.")
+            # The outer tool schema sees a string. Validate the same typed arguments
+            # for every object inside it, without coercing e.g. a string to a boolean.
+            checked = validate_call(config=ConfigDict(strict=True))(change)
+            results = []
+            changed: set[int] = set()
+            for i, entry in enumerate(entries):
+                if not isinstance(entry, dict):
+                    raise ValueError(f"edits[{i}] must be an object.")
+                try:
+                    results.append(checked(prs, path, **entry))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"edits[{i}]: {exc}") from exc
+                if entry["slide"]:
+                    changed.add(entry["slide"])
+                else:
+                    # A deck-wide find returns the slides on which the phrase occurred.
+                    matches = results[-1]["replaced"]
+                    if isinstance(matches, list):
+                        changed.update(match["slide"] for match in matches)
+            for number in sorted(changed):
+                assert_ooxml_valid(prs.slides[number - 1].element, f"edits on slide {number}")
+            result = {"edited": len(results), "edits": results}
+        prs.save(str(file_path))
+        return prs, file_path, {"path": self._scope.relative(file_path), **result}

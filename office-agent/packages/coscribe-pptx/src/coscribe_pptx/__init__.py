@@ -12,7 +12,7 @@ from .editing import (
     validated_picture,
 )
 from .inspection import MAX_DECK_BYTES, DeckSnapshot, ShapeSnapshot, SlideSnapshot, inspect_deck
-from .page_selection import PageProjection, inspect_page
+from .page_selection import PageProjection, edit_page_icon, inspect_page
 from .section_format import SectionError
 from .sections import check_sections, compile_sections
 from .selection import SelectionNode
@@ -22,6 +22,7 @@ __all__ = [
     "PageProjection",
     "SelectionNode",
     "inspect_page",
+    "edit_page_icon",
     "convert_page",
     "MAX_ASSET_BYTES",
     "EditOperation",

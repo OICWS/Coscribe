@@ -12,7 +12,15 @@ from coscribe_pptx.section_format import SectionError
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from .build import DeckChangedError, _source_hash, build_deck, page_files
-from .history import HISTORY, actions, read_log, restore_state, set_position, state_digest
+from .history import (
+    HISTORY,
+    actions,
+    read_log,
+    restore_archive,
+    restore_state,
+    set_position,
+    state_digest,
+)
 from .panel_revision import revision
 from .view import NotBuiltFromPages, pages_folder
 
@@ -69,6 +77,7 @@ def step_history(
         build_deck(
             work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as=None
         )
+        restore_archive(work, candidate, state)
         set_position(work, target)
     return deck_history(deck)
 

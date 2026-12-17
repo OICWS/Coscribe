@@ -990,6 +990,56 @@ def test_a_pie_of_pie_is_one_chart_whose_last_rows_make_the_second_pie(tmp_path:
     assert '<ofPieType val="pie"/>' in chart
     assert '<splitType val="pos"/>' in chart and '<splitPos val="3"/>' in chart
     assert "<serLines" in chart and "<valAx>" not in chart
+    # With no override, Excel supplies its native "Other" label.
+    assert "<dLbl>" not in chart
+
+
+@pytest.mark.parametrize("by_rows", [False, True])
+def test_pie_of_pie_names_only_the_combined_slice(tmp_path: Path, by_rows: bool) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = tmp_path / "costs.xlsx"
+    book = Workbook()
+    sheet = book.active
+    rows = [("Item", "Cost"), ("Pay", 70), ("Hotel", 20), ("Meals", 10)]
+    for row in zip(*rows, strict=True) if by_rows else rows:
+        sheet.append(row)
+    book.save(path)
+    op = {
+        "op": "chart",
+        "sheet": "Sheet",
+        "kind": "pie_of_pie",
+        "at": "E2",
+        "source": "A1:D2" if by_rows else "A1:B4",
+        "by_rows": by_rows,
+        "labels": not by_rows,
+        "split": 2,
+        "combined_label": "Travel & meals",
+    }
+    modify_workbook(path, [op])
+    with zipfile.ZipFile(path) as archive:
+        chart = ET.fromstring(archive.read("xl/charts/chart1.xml"))
+    (label,) = chart.findall(".//{*}ofPieChart//{*}dLbl")
+    assert label.find("{*}idx").get("val") == "3"
+    assert label.findtext("{*}tx/{*}rich/{*}p/{*}r/{*}t") == "Travel & meals"
+    assert label.find("{*}showCatName").get("val") == "0"
+    assert chart.find(".//{*}splitPos").get("val") == "2"
+    assert chart.find(".//{*}val//{*}ptCount").get("val") == "3"
+    if not by_rows:
+        assert chart.find(".//{*}ofPieChart/{*}dLbls/{*}showPercent").get("val") == "1"
+
+    (saved,) = load_workbook(path).active._charts
+    (combined,) = saved.dLbls.dLbl
+    assert combined.idx == 3
+    assert combined.tx.rich.p[0].r[0].t == "Travel & meals"
+
+
+def test_a_combined_label_requires_a_name_and_a_pie_of_pie() -> None:
+    op = {"op": "chart", "sheet": "Sheet", "at": "E2", "source": "A1:B5"}
+    with pytest.raises(ValueError, match="combined_label"):
+        parse_ops([{**op, "kind": "pie", "combined_label": "Travel"}])
+    with pytest.raises(ValueError, match="combined_label"):
+        parse_ops([{**op, "kind": "pie_of_pie", "combined_label": " "}])
 
 
 def _checkboxes(path: Path) -> dict[str, str]:
@@ -1173,3 +1223,40 @@ def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -
     assert any("E2 and E8 overlap" in f for f in close["findings"])
     assert not any("overlap" in f for f in spaced["findings"])
     assert not any("overlap" in f for f in apart["findings"])
+
+
+@pytest.mark.parametrize("label", [None, "Travel & meals"])
+def test_write_cells_preserves_pie_of_pie_on_two_saves(tmp_path: Path, label: str | None) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = tmp_path / "pie.xlsx"
+    book = Workbook()
+    for row in [("Item", "Cost"), ("Pay", 70), ("Hotel", 20), ("Meals", 10)]:
+        book.active.append(row)
+    book.save(path)
+    op = {
+        "op": "chart",
+        "sheet": "Sheet",
+        "kind": "pie_of_pie",
+        "source": "A1:B4",
+        "at": "E2",
+        "split": 2,
+        "labels": True,
+    }
+    if label:
+        op["combined_label"] = label
+    tools = _block_tools(tmp_path)
+    tools["EditSpreadsheet"](path=path.name, ops=[op])
+    for value in (71, 72):
+        tools["WriteCells"](
+            path=path.name,
+            blocks=[{"sheet": "Sheet", "at": "B2", "rows": [[value]]}],
+            overwrite=True,
+        )
+        assert load_workbook(path).active["B2"].value == value
+        with zipfile.ZipFile(path) as archive:
+            (part,) = _charts(path)
+            (pie,) = ET.fromstring(archive.read(part)).findall(".//{*}ofPieChart")
+        assert pie.find("{*}serLines") is not None
+        assert pie.find("{*}splitPos").get("val") == "2"
+        assert pie.findtext(".//{*}dLbl/{*}tx/{*}rich/{*}p/{*}r/{*}t") == label

@@ -56,11 +56,11 @@ The approved PDF insert uses the [single-file receipt](log/2026-12-14-single-fil
 The [remaining route adapters](log/2026-12-15-route-reservations.md) reserve user files.
 Interrupted grouped saves now recover for a Doc rename (#1479), Doc history (#1480), Doc text and
 pictures (#1464), a Slides panel save (#1427), a trash (#1509) and a board edit's undo (#1508); a
-cross-volume move stopped after publication is checked on Windows (#1512) and a stale dashboard
-write is refused (#1511). Open: the Windows Office reopen of a large document in the
-[stage plan](document-lifecycle.md); a stopped cross-volume move is reported only when the move is
-repeated, and it leaves an empty `.coscribe-move-*` folder at the destination (#1512); a dataset
-created at a new name while coscribe writes there is not checked (#1511).
+cross-volume Doc move stopped after publication keeps both copies (#1512). The next destination
+listing reports the interruption and removes the empty staging folder where deletion is allowed.
+A stale dashboard write is refused (#1511). A [new dashboard dataset](log/2026-12-17-dashboard-create.md)
+is published only if its name is still free. The Windows Office reopen of a large document in
+the [stage plan](document-lifecycle.md) remains open.
 
 Shared workspace sessions and conversation files (#1188) shipped
 (`docs/log/2026-12-02-workspace-conversations.md`). Stale Office edits are refused with the
@@ -187,22 +187,13 @@ Verify that a live model declares the required write tool when it delegates a fi
   split the Windows full run into parallel shards. Then `PR text / independent-review` requires
   Codex's clean review on every code PR, so the merger can turn on GitHub auto-merge after
   reading the diff (Collins chose all four, 2026-12-17).
-- **A conversation's saved model, after #1416** (`docs/log/2026-12-15-conversation-keeps-its-model.md`).
-  A /fork starts on the default model, not its source's (`ThreadFiles.copy_for_fork` could copy
-  `<thread>.model.json`).
-- **Office lock files and deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
-  A relative `~$name` path can't be read or written: `Path.expanduser()` takes `~$name` for a
-  user's home (another user's folder on Windows, an error elsewhere), so `WorkspaceScope.resolve`
-  should read such a name as a file. For the maintainer: Accept Edits still runs `DeleteFile`
+- **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
+  For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
 - **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
-  a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
-  block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
-  definitions (blocks of kind `other`) are dropped; a heading underlined with `===` or `---`, or
-  one of level 4 or more, comes out as a paragraph, and a nested list item or quote is written at
-  the first level. Until the export keeps them, CheckDocument gives no page count for a Doc that
-  has any of them (for nesting, past two levels).
+  a picture as a one-line note and drops HTML and link definitions (blocks of kind `other`).
+  CheckDocument withholds the page count when the export loses that content.
 - **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
   two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
   Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,
@@ -224,8 +215,7 @@ manifest groups, and future MCP writes (#1261). Keep pending
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
   Wanted: select several there, and filter by the chat that made them. Also open: a file another
   chat only read is kept, but a chat deleted earlier no longer counts, and a scheduled run's
-  files are never offered. Trashing a deck or a Doc this way leaves its pages or side folder,
-  whose files would each need the same checks.
+  files are never offered.
 
 - **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). The title a
   person reads (PascalCase, in Claude Code's style) comes from one table,
@@ -322,13 +312,8 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-12-05-word-gallery-designs.md`).
   - WordEval (Word on Windows): crops and rotation pass in Word; grade the footnote rerun
     (`docs/log/2026-12-05-word-note-anchor.md`).
-  - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
-    (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
-  - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
-    contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
-    on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
   - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
     reopen. Template rebuild, undo and native editing remain separate checks.
   - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
@@ -339,12 +324,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
-  - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
-    scope note only on the first read, `EditTableCells` updates many cells in one call and one
-    save, and the skill says read once / batch / trust the echo
-    (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
-    compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
-    `EditSlideText`/`EditShape` have no echo or batch form yet.
   - PowerPoint pictures (#1359). The [shared insert operation](log/2026-12-15-slide-picture-operation.md)
     checks the target before upload. For external replacements, retain original bytes for undo without overwriting a user's replacement. Cover
     interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
@@ -367,11 +346,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     `MeasurePicture` now gives them, and a label written one `<text>` per line is one text box
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
-  - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
-    0.55 (`docs/log/2026-11-30-xlsx-pie-labels.md`). The Excel skill now says a chart's names
-    come from the cells, not from names the request uses that the cells don't hold: 086 0.90
-    and 0.71 (`docs/log/2026-12-01-docx-read-pictures.md`). Open: the combined slice of a pie of
-    pie reads "Other", and the `chart` op cannot name it after the slice it explains.
   - A contents page added to a PDF (017, about 0.15 to 0.35): the agent draws it with reportlab in
     WenQuanYi, since reportlab cannot use the document's own Noto Sans CJK (CFF), and the grader
     wants the same font family; matching the document's font needs a PDF library we do not ship.
@@ -439,15 +413,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
-- **No CI job runs Windows on Python 3.13+** (`docs/log/2026-11-22-scratch-dir-acl.md`): every
-  workflow pins 3.11, so a change in how newer Pythons behave on Windows (3.13's owner-only ACL
-  from `tempfile.mkdtemp` broke every contained script) is found only on a person's machine. A
-  Windows job on the newest Python, at least for `tests/test_isolation.py`, would catch it.
-- **A run's code is in a folder every contained run can write** (decision 0056, review on #1009):
-  `script.py`, the Python wrapper and its guard config sit under `script-scratch`, which every
-  run holds with `RX,W,D`, so one conversation's script can read or swap another run's code just
-  before it starts and gain that run's folders and network. Write them to a folder only the
-  server writes, granted read-only, and keep only TEMP under `script-scratch`.
 - **Node's temp folder in the container** (`docs/log/2026-11-20-scratch-temp-delete.md`): Windows
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch
@@ -457,9 +422,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
   files in `qa/`, `tmp/`, `scratch/` or a dot folder are hidden from the made-files list while they
   stay in the workspace. A turn-end check could name what the turn wrote there and is still present.
 
-- **Connector credentials the redactor does not recognise** (`docs/log/2026-11-18-connection-string-passwords.md`):
-  a scheme-less DSN (`user:pass@tcp(host)/db`), a password in an argument after a flag that does
-  not name it, and a password under 8 characters printed on its own.
+- **Short connector passwords printed alone** ([redaction coverage](log/2026-12-17-connector-dsn.md)).
+  Under eight characters, a password without its connection string can be an ordinary word.
+  A neutral flag alone also cannot identify an arbitrary plain value as a password.
 
 - **A reply's time after a reload** (`docs/log/2026-11-18-rewind-on-user-messages.md`): user
   messages keep their send time, replies don't, so a replayed reply's footer shows Copy alone.
@@ -553,10 +518,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **tar override** (`docs/log/2026-12-02-tar-override.md`): the desktop `package.json` forces
   tar 8 under electron-builder and node-gyp, and turns `npmRebuild` off because node-gyp's
   streaming extract does not work on tar 8; undo both once both require tar 8.0.2 or later.
-- **Scheduled runs:** a run whose turn is cancelled from outside (seen only through a test's time
-  limit) is recorded as `completed`, because the turn swallows the cancellation
-  (`docs/log/2026-11-15-windows-night-1110.md`). Whether a server shutdown does the same is not
-  checked.
 - **Design systems:** whether the model acts on the "no slide places the logo" warning is not
   measured: in the run of 2026-11-05 it placed the logo every time
   (`docs/log/2026-11-05-logo-and-assets-measured.md`).

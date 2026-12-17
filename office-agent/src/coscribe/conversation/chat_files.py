@@ -21,6 +21,7 @@ from .. import tools
 from ..runtime import ToolMetadata
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import WorkspaceScope
+from . import artifact_files
 from .activity import summarize_activity
 from .artifacts import ArtifactRegistry
 
@@ -150,6 +151,79 @@ async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) ->
     return found
 
 
+def _side(path: Path) -> Path | None:
+    if path.suffix.lower() == ".pptx":
+        files = tools.deck_files(path)
+        return files[1] if len(files) > 1 else None
+    if path.suffix.lower() == ".md":
+        folder = tools.doc_side_folder(path)
+        if folder.is_dir():
+            try:
+                tools.read_doc_file(path)
+            except tools.NotADoc:
+                return None
+            except ValueError as exc:
+                raise OSError("Cannot check the Doc for cleanup") from exc
+            return folder
+    return None
+
+
+def _contents(folder: Path) -> list[Path]:
+    """Fail closed on links, special files, empty subfolders and unreadable directories."""
+    if folder.resolve() != folder:
+        raise OSError("A cleanup folder changed")
+    files: list[Path] = []
+    for path in folder.iterdir():
+        if path.resolve() != path:
+            raise OSError("A cleanup path changed")
+        if path.is_dir():
+            files.extend(_contents(path))
+        elif path.is_file():
+            files.append(path)
+        else:
+            raise OSError("Unknown cleanup member")
+    if not files:
+        raise OSError("No ownership record for an empty folder")
+    return files
+
+
+def _standalone(path: Path, scope: WorkspaceScope) -> bool:
+    # A rebuild of a pre-existing deck records its new snapshots but not the deck.
+    # A marker can veto a standalone move. It never grants ownership of any file.
+    relative = Path(scope.relative(path))
+    if relative.is_absolute():
+        return False
+    for folder in path.parents[: len(relative.parts) - 1]:
+        if (folder / "build.json").is_file() or (
+            folder.suffix.lower() == ".doc" and folder.with_suffix(".md").is_file()
+        ):
+            return False
+    return True
+
+
+def _whole_groups(known: list[Path], allowed: set[str], scope: WorkspaceScope) -> set[str]:
+    """Hide individual members even when their primary file was changed or shared."""
+    offered = allowed.intersection(file_key(str(p)) for p in known if _standalone(p, scope))
+    for path in known:
+        if path.suffix.lower() not in (".md", ".pptx"):
+            continue
+        folder = _side(path)
+        if folder is None:
+            continue
+        offered.difference_update(file_key(str(p)) for p in known if folder in p.parents)
+        try:
+            members = _contents(folder)
+            if all(
+                file_key(str(p)) in allowed and scope.resolve(str(p), delete=True) == p
+                for p in members
+            ):
+                continue
+        except OSError:
+            pass
+        offered.discard(file_key(str(path)))
+    return offered
+
+
 class ChatFiles:
     """A conversation's own files, read for the delete dialog and moved by the delete."""
 
@@ -180,7 +254,9 @@ class ChatFiles:
 
     async def of(self, thread_id: str) -> list[dict[str, Any]]:
         record = self.record(self._state_dir, thread_id)
-        made = record.unchanged() if record is not None else []
+        if record is None:
+            return []
+        made = record.unchanged()
         if not made:
             return []
         checkpointer = self._checkpointer_holder["checkpointer"]
@@ -198,6 +274,14 @@ class ChatFiles:
         names = {Path(e["location"]).name for e in candidates}
         named = await named_elsewhere(checkpointer, thread_id, names)
         scope = self._scope_of(thread_id)
+        known = [Path(e["location"]) for e in record.entries().values() if e.get("location")]
+        allowed = {
+            file_key(e["location"]) for e in candidates if Path(e["location"]).name not in named
+        }
+        try:
+            offered = await asyncio.to_thread(_whole_groups, known, allowed, scope)
+        except (OSError, ValueError):
+            return []
         return [
             {
                 "path": scope.relative(Path(e["location"])),
@@ -206,7 +290,7 @@ class ChatFiles:
                 "origin": e["origin"],
             }
             for e in candidates
-            if Path(e["location"]).name not in named
+            if file_key(e["location"]) in offered
         ]
 
     async def _elsewhere(self, thread_id: str, catalog: dict[str, Any]) -> set[str]:
@@ -233,8 +317,12 @@ class ChatFiles:
         items = []
         for file in files:
             path = Path(file["absolute_path"])
-            with path.open("rb") as stream:
-                items.append((str(path), hashlib.file_digest(stream, "sha256").hexdigest()))
+            side = _side(path)
+            for member in [path, *(_contents(side) if side else [])]:
+                with member.open("rb") as stream:
+                    items.append(
+                        (str(path), str(member), hashlib.file_digest(stream, "sha256").hexdigest())
+                    )
         return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
 
     async def trash(self, thread_id: str, revision: str) -> list[str]:
@@ -246,28 +334,51 @@ class ChatFiles:
     def _trash_list(self, thread_id: str, listed: list[dict[str, Any]], revision: str) -> list[str]:
         paths = [Path(file["absolute_path"]) for file in listed]
         scope = self._scope_of(thread_id)
-        with tools.document_files.reserve_files(*paths):
+        with tools.document_files.reserve_files(*paths, *(p.parent for p in paths)):
             if any(scope.resolve(str(path), delete=True) != path for path in paths):
                 raise OSError("A cleanup path changed")
-            if self.revision(listed) != revision:
-                raise OSError("The files offered for cleanup changed")
-            return self._move_list(thread_id, listed)
+            groups = {p: (folder, _contents(folder)) for p in paths if (folder := _side(p))}
+            members = [m for folder, files in groups.values() for m in [folder, *files]]
+            with tools.document_files.reserve_files(*members):
+                if any(scope.resolve(str(m), delete=True) != m for m in members):
+                    raise OSError("A cleanup path changed")
+                if self.revision(listed) != revision:
+                    raise OSError("The files offered for cleanup changed")
+                return self._move_list(thread_id, listed, groups)
 
-    def _move_list(self, thread_id: str, listed: list[dict[str, Any]]) -> list[str]:
+    def _move_list(
+        self,
+        thread_id: str,
+        listed: list[dict[str, Any]],
+        groups: dict[Path, tuple[Path, list[Path]]],
+    ) -> list[str]:
         moved: list[str] = []
         record = self.record(self._state_dir, thread_id)
         for file in listed:
             location = file["absolute_path"]
             # Checked again just before it goes: the person may have saved it while the other
             # conversations were being read.
-            if record is None or location not in {e["location"] for e in record.unchanged()}:
+            path = Path(location)
+            unchanged = {Path(e["location"]) for e in record.unchanged()} if record else set()
+            if path not in unchanged:
                 continue
             try:
-                _trash_one(location)
+                if path in groups:
+                    folder, members = groups[path]
+                    if not unchanged.issuperset(members) or set(_contents(folder)) != set(members):
+                        continue
+                    artifact_files.trash_file(path, expected_folder=folder)
+                elif _side(path) is None:
+                    _trash_one(location)
+                else:
+                    continue
             except OSError:
                 continue
             moved.append(location)
         gone = {file_key(m) for m in moved}
+        for root, (_, members) in groups.items():
+            if file_key(str(root)) in gone:
+                gone.update(file_key(str(m)) for m in members)
         for entry in self._registry.entries():
             if file_key(entry["location"]) in gone:
                 self._registry.remove(entry["id"])
@@ -275,8 +386,6 @@ class ChatFiles:
 
 
 def _trash_one(location: str) -> None:
-    # Not `trash_file`: a deck's pages and a Doc's side folder were not checked one by one, and
-    # may hold the person's own files or another conversation's.
     from send2trash import send2trash
 
     send2trash(location)
