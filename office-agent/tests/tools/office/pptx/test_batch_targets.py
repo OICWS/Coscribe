@@ -59,7 +59,9 @@ def test_multiple_targets_save_once_or_not_at_all(
         edit(path=path.name, edits=json.dumps([edits[0], bad]))
     assert not saves and path.read_bytes() == original
     result = edit(path=path.name, edits=json.dumps(edits))
-    assert saves == [str(path)]
+    assert len(saves) == 1
+    staged = Path(saves[0])
+    assert staged.parent == path.parent and staged != path and not staged.exists()
     assert result["edited"] == 2
     first, second = result["edits"]
     assert (first["slide"], second["slide"]) == (1, 2)

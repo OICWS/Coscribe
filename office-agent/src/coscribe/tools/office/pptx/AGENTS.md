@@ -12,7 +12,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 `tool_wrappers.py`, for `tools/presentations.py`), `build_presentation_tools`; for the Slides panel, `read_deck`, `slide_svg`, `NotBuiltFromPages`, for a deck coscribe did not build `foreign_deck`, `foreign_slide_svg`, `ImportedSlides` (revision-checked native object edits, decision 0072), its downloads `deck_pdf`, `deck_html`, `deck_basic_fonts`, `deck_edits_since_coscribe`, a finished deck's findings for CheckDocument `deck_findings`, and its comments `read_comments`, `add_comment`, `reply_to_comment`, `resolve_comment`, `delete_comment`, `CommentNotFound`; its edits `slide_parts`, `save_slide`, `add_slide_asset`, `insert_slide`, `duplicate_slide`, `move_slide`, `delete_slide`, `deck_history`, `step_history`, `design_system`, the deck's files for the Artifacts menu `deck_files`, `build_records` (generated paths for chat cleanup), `move_deck`, `copy_deck`, `SlideChanged`, `SectionError`, `DeckChangedError`. Import them from `coscribe.tools.office.pptx`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`,
+`coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`,
 `coscribe_pptx` (compiler, checker, OOXML validation and converters), `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
 `coscribe.tools._pptx_text`, `coscribe.tools._presentation_record`, `coscribe.tools._svg_slide`, `coscribe.tools._thumbnail`,
 `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text),
@@ -34,7 +34,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Read the numbered design decisions in `office-agent/PPTX_DESIGN.md` before changing a tool.
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
 - `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
-  Check all targets on one in-memory deck before saving once (`toolkit_base.py`).
+  Check all targets on one deck. Verify staged fields with `coscribe_pptx.verification` before replacement (`edit_commit.py`).
 - Every write is validated against the OOXML schemas before the file is touched.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-17 (grouped icon actions, #1542).
+2026-12-17 (verified PowerPoint edits, #1549).

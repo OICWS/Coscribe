@@ -10,6 +10,7 @@ the others, so every character that stays keeps its run's formatting.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ._pptx_shapes import walk
@@ -19,7 +20,13 @@ _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 
 
 def replace_text(
-    prs: Any, slide: int, find: str, replace: str, remove: bool = False
+    prs: Any,
+    slide: int,
+    find: str,
+    replace: str,
+    remove: bool = False,
+    *,
+    record: Callable[[int, int, tuple[int, int] | None], None] | None = None,
 ) -> list[dict[str, object]]:
     """Replace every `find` on slide `slide` (0: every slide); where it was, by slide and shape.
     An empty `replace` deletes only with `remove`: a forgotten argument must not wipe a phrase
@@ -41,11 +48,18 @@ def replace_text(
         for path, shape in walk(prs.slides[number - 1].shapes):
             if shape.element.tag == f"{_P}grpSp":  # its members are walked on their own
                 continue
-            count = sum(
-                _replace_in_runs(runs, find, replace)
-                for paragraph in shape.element.iter(f"{_A}p")
-                for runs in _segments(paragraph)
-            )
+            count = 0
+            for paragraph in shape.element.iter(f"{_A}p"):
+                hits = sum(_replace_in_runs(runs, find, replace) for runs in _segments(paragraph))
+                if hits and record:
+                    cell = next(paragraph.iterancestors(f"{_A}tc"), None)
+                    address = None
+                    if cell is not None:
+                        row = cell.getparent()
+                        rows = row.getparent().findall(f"{_A}tr")
+                        address = rows.index(row), row.findall(f"{_A}tc").index(cell)
+                    record(number, shape.shape_id, address)
+                count += hits
             if count:
                 found.append({"slide": number, "shape": path, "name": shape.name, "count": count})
     if not found:

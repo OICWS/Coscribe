@@ -142,6 +142,8 @@ def _edit(
         raise
     except FileExistsError:
         raise ToolError("Choose a new output file.") from None
+    except coscribe_pptx.VerificationError as exc:
+        raise ToolError(str(exc)) from None
     except coscribe_pptx.StaleRevision:
         raise ToolError("Inspect the current presentation again before editing.") from None
     except Exception:
@@ -153,4 +155,5 @@ def _edit(
         "affected": result.affected,
         "changed_members": result.changed_members,
         "diagnostics": result.diagnostics,
+        "receipt": result.receipt,
     }

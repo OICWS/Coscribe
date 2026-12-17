@@ -246,6 +246,15 @@ def test_package_batch_preserves_every_untouched_member(tmp_path: Path) -> None:
             "[Content_Types].xml",
         }
         assert set(result.changed_members) == added | touched
+        assert result.receipt["requested"] == [
+            "fill slide 1 shape 2",
+            "slide 1 shape 3",
+            "slide 1 shape 4",
+            "text slide 1 shape 2",
+        ]
+        assert set(result.receipt["allowed_consequences"]) == (added | touched) - {
+            "ppt/slides/slide1.xml"
+        }
         for name in set(old.namelist()) - touched:
             assert old.read(name) == new.read(name)
     shapes = Presentation(io.BytesIO(result.data)).slides[0].shapes

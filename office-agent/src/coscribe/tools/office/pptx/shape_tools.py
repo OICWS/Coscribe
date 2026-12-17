@@ -28,15 +28,30 @@ from .qa import (
 )
 from .shape_description import describe_shape as _describe_shape
 from .shape_description import emu_to_inches
-from .table_tools import replace_cell_text, table_cell
 from .template_slides import duplicate_slide_part
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
-    pass
+    from .edit_commit import DeckEdit
 
 
-
+def _bind_shape_fields(
+    edit: DeckEdit,
+    slide: int,
+    shape_id: int,
+    geometry: tuple[float | None, ...],
+    rotation: float | None,
+    fill_color: str,
+    text_color: str,
+) -> None:
+    fields = ("left", "top", "width", "height", "rotation")
+    for field, value in zip(fields, (*geometry, rotation), strict=True):
+        if value is not None:
+            edit.scope.request(slide, shape_id, field)
+    if fill_color:
+        edit.scope.request(slide, shape_id, "fill")
+    if text_color:
+        edit.scope.request(slide, shape_id, "text")
 
 
 class ShapeToolsMixin(ToolkitBase):
@@ -129,7 +144,7 @@ class ShapeToolsMixin(ToolkitBase):
 
     def _change_shape(
         self,
-        prs: Any,
+        edit: Any,
         path: str,
         /,
         *,
@@ -171,8 +186,9 @@ class ShapeToolsMixin(ToolkitBase):
                 raise ValueError(
                     f"{key} {color!r} must be a 6-hex-digit color (no '#'), e.g. '38BDF8'."
                 )
-        target_slide = self._slide_in(prs, slide)
+        target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
+        _bind_shape_fields(edit, slide, shape.shape_id, geometry, rotation, fill_color, text_color)
         set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
         keys = ("left_in", "top_in", "width_in", "height_in")
         written: dict[str, object] = {
@@ -406,30 +422,6 @@ class ShapeToolsMixin(ToolkitBase):
             "display": display,
             "preview_path": preview_path,
             "preview_skipped_reason": preview_skipped_reason,
-        }
-
-    @locked_by_path
-    def edit_pptx_table_cell(
-        self, path: str, slide: int, shape_index: int | str, row: int, col: int, text: str
-    ) -> dict[str, object]:
-        """Replace one cell's text in an existing table, in place, on
-        any already-existing .pptx -- call `ListShapes` first to
-        find the table's `shape_index` and its `table_dimensions`
-        (rows/cols); `row`/`col` are 0-based. Every other cell, and the
-        rest of the deck, is untouched."""
-        prs, file_path, target_slide = self._open_slide(path, slide)
-        shape = th.get_table_shape(target_slide, slide, shape_index)
-        replace_cell_text(table_cell(shape.table, row, col), text)
-        assert_ooxml_valid(target_slide.element, "EditTableCell")
-        prs.save(str(file_path))
-
-        return {
-            "path": self._scope.relative(file_path),
-            "slide": slide,
-            "shape_index": shape_index,
-            "row": row,
-            "col": col,
-            "text": text,
         }
 
     @locked_by_path

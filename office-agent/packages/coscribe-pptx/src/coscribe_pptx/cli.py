@@ -47,6 +47,7 @@ def _edit(args: argparse.Namespace) -> None:
                 "affected": result.affected,
                 "changed_members": result.changed_members,
                 "diagnostics": result.diagnostics,
+                "receipt": result.receipt,
             }
         )
     )
