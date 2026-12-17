@@ -1,0 +1,58 @@
+name: Windows Python compatibility
+
+# The required Windows job exercises the shipping interpreter. Run the ACL
+# regressions on the latest stable CPython as well, including after a new release.
+"on":
+  schedule:
+    - cron: "37 19 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-python.yml"
+      - "office-agent/pyproject.toml"
+      - "office-agent/uv.lock"
+      - "office-agent/src/coscribe/tools/exec/**"
+      - "office-agent/src/coscribe/tools/bookkeeping/background_tasks.py"
+      - "office-agent/tests/test_isolation.py"
+      - "office-agent/tests/test_script_guard.py"
+      - "office-agent/tests/conftest.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolation-latest:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: office-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+          check-latest: true
+          allow-prereleases: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.7"
+      # Neither the spreadsheet evaluator nor trace compression is used by
+      # these suites. Their locked releases lack Windows wheels for CPython 3.15.
+      - name: Install the locked test environment
+        run: |
+          uv sync --locked --extra dev --python "$(python -c 'import sys; print(sys.executable)')" \
+            --no-install-package ironcalc --no-install-package zstandard
+      - name: Test isolation and the script guard
+        run: |
+          .venv/Scripts/python.exe -VV
+          .venv/Scripts/python.exe -m pytest -q tests/test_isolation.py tests/test_script_guard.py
