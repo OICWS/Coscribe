@@ -32,10 +32,26 @@ from .template_slides import duplicate_slide_part
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
-    pass
+    from .edit_commit import DeckEdit
 
 
-
+def _bind_shape_fields(
+    edit: DeckEdit,
+    slide: int,
+    shape_id: int,
+    geometry: tuple[float | None, ...],
+    rotation: float | None,
+    fill_color: str,
+    text_color: str,
+) -> None:
+    fields = ("left", "top", "width", "height", "rotation")
+    for field, value in zip(fields, (*geometry, rotation), strict=True):
+        if value is not None:
+            edit.scope.request(slide, shape_id, field)
+    if fill_color:
+        edit.scope.request(slide, shape_id, "fill")
+    if text_color:
+        edit.scope.request(slide, shape_id, "text")
 
 
 class ShapeToolsMixin(ToolkitBase):
@@ -172,15 +188,7 @@ class ShapeToolsMixin(ToolkitBase):
                 )
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
-        for field, given in zip(("left", "top", "width", "height"), geometry, strict=True):
-            if given is not None:
-                edit.scope.request(slide, shape.shape_id, field)
-        if rotation is not None:
-            edit.scope.request(slide, shape.shape_id, "rotation")
-        if fill_color:
-            edit.scope.request(slide, shape.shape_id, "fill")
-        if text_color:
-            edit.scope.request(slide, shape.shape_id, "text")
+        _bind_shape_fields(edit, slide, shape.shape_id, geometry, rotation, fill_color, text_color)
         set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
         keys = ("left_in", "top_in", "width_in", "height_in")
         written: dict[str, object] = {
