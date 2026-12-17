@@ -127,3 +127,36 @@ def test_unknown_value_does_not_replace_the_original(tmp_path: Path) -> None:
         )
     assert path.read_bytes() == original
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_hiding_a_column_keeps_its_inherited_width(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.column_layout import explicit_width_starts
+
+    path, tools = _book(tmp_path)
+    hide = {"op": "cols", "sheet": "Inputs", "cols": "B", "hidden": True}
+    receipt = tools["EditSpreadsheet"](path=path.name, ops=[hide])["receipt"]
+    assert receipt["requested"] == ["column Inputs!B"]
+    assert load_workbook(path)["Inputs"].column_dimensions["B"].hidden
+    assert 2 not in explicit_width_starts(path, "Inputs")
+
+
+def test_prefixed_chart_xml_keeps_its_series_on_a_cell_edit(tmp_path: Path) -> None:
+    from xml.etree import ElementTree
+
+    path, tools = _book(tmp_path)
+    chart = {"op": "chart", "sheet": "Summary", "kind": "column", "source": "A1:B3", "at": "E2"}
+    tools["EditSpreadsheet"](path=path.name, ops=[chart])
+    part = "xl/charts/chart1.xml"
+    with ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    root = ElementTree.fromstring(parts[part])
+    ElementTree.indent(root)
+    parts[part] = ElementTree.tostring(root, encoding="utf-8")
+    with ZipFile(path, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+
+    receipt = _write(tools)["receipt"]
+    assert receipt["requested"] == ["cell Inputs!B2"]
+    assert "chart cache Summary!E2 #1" in receipt["allowed_consequences"]
+    assert len(load_workbook(path)["Summary"]._charts[0].series) == 1

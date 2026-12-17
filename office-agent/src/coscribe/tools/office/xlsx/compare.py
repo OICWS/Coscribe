@@ -134,23 +134,27 @@ def _charts(archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields) -> 
             _series(tree, sheet, at, fields)
             size = anchor.find("{*}ext")
             fields[sheet, "chart", at] = (
-                etree.tostring(tree),
+                _chart_fields(tree),
                 dict(size.attrib) if size is not None else None,
             )
 
 
-def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
-    from lxml import etree
+def _chart_fields(node: Any) -> tuple[Any, ...]:
+    """Use expanded names and ordered children. Ignore XML prefixes and indentation."""
+    children = tuple(_chart_fields(child) for child in node if isinstance(child.tag, str))
+    return node.tag, dict(node.attrib), None if children else node.text, children
 
+
+def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
     for i, series in enumerate(tree.findall(".//{*}ser"), 1):
         key = f"{at} #{i}"
         caches = []
         for node in series.findall(".//{*}numCache") + series.findall(".//{*}strCache"):
-            caches.append(etree.tostring(node))
+            caches.append(_chart_fields(node))
             node.getparent().remove(node)
         if caches:
             fields[sheet, "chart cache", key] = caches
-        fields[sheet, "series", key] = etree.tostring(series)
+        fields[sheet, "series", key] = _chart_fields(series)
         series.getparent().remove(series)
 
 
