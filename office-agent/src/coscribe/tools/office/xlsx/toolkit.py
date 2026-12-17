@@ -11,6 +11,7 @@ from .build import modify_workbook, write_cells
 from .calc import recalculate
 from .chat_chart import ChartKind, read_chat_chart
 from .csv_blocks import expand_blocks
+from .guard import SPARKLINES, load_watching
 from .helpers import _render_sheet_table
 from .overview import sheet_layout
 
@@ -18,15 +19,18 @@ if TYPE_CHECKING:
     from .drafts import CellDrafts
 
 
-def _formulas_or_none(path: Path) -> Any:
-    """The workbook with its formulas, for the layout; a file openpyxl reads only for its values
-    still reads, without one."""
-    from openpyxl import load_workbook
-
+def _formulas_or_none(path: Path) -> tuple[Any, str]:
+    """Reuse the layout read to report save warnings. A values-only read can still succeed."""
     try:
-        return load_workbook(str(path))
+        formulas, dropped = load_watching(path)
     except (KeyError, ValueError, TypeError, AttributeError, OSError, zipfile.BadZipFile):
-        return None
+        return None, ""
+    if not dropped:
+        return formulas, ""
+    note = "\n\nDetected " + ", ".join(dropped) + ". WriteCells will save a guarded copy. "
+    if dropped == [SPARKLINES]:
+        note += "It restores self-contained sparkline groups and reports retained_in_copy. "
+    return formulas, note + "Deliver the returned copy. Leave the original in place."
 
 
 def _with_layout(table: str, sheet: Any) -> str:
@@ -70,18 +74,21 @@ class SpreadsheetToolkit:
 
         file_path = self._check_readable(path)
         workbook = load_workbook(str(file_path), data_only=True)
-        formulas = _formulas_or_none(file_path)
+        formulas, note = _formulas_or_none(file_path)
         if sheet is not None:
             if sheet not in workbook.sheetnames:
                 raise ValueError(
                     f"Sheet {sheet!r} not found. Available sheets: {workbook.sheetnames}"
                 )
-            return _with_layout(_render_sheet_table(workbook[sheet]), formulas and formulas[sheet])
+            return (
+                _with_layout(_render_sheet_table(workbook[sheet]), formulas and formulas[sheet])
+                + note
+            )
         sections = []
         for name in workbook.sheetnames:
             table = _with_layout(_render_sheet_table(workbook[name]), formulas and formulas[name])
             sections.append(f"## {name}\n\n{table}")
-        return "\n\n".join(sections)
+        return "\n\n".join(sections) + note
 
     @locked_by_path
     def chart_xlsx(

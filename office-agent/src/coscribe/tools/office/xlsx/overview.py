@@ -60,7 +60,7 @@ def _columns(sheet: Any, header: int) -> list[str]:
     return lines[: _LISTED * 2]
 
 
-def _objects(sheet: Any) -> list[str]:
+def _objects(sheet: Any, *, after_write: bool = False) -> list[str]:
     found = []
     if sheet.freeze_panes:
         found.append(f"frozen at {sheet.freeze_panes}")
@@ -71,7 +71,12 @@ def _objects(sheet: Any) -> list[str]:
     rules = [str(rng.sqref) for rng in sheet.conditional_formatting]
     if rules:
         found.append("conditional formats on " + ", ".join(rules[:_LISTED]))
-    lists = [str(v.sqref) for v in sheet.data_validations.dataValidation]
+    lists = [
+        f"{v.sqref} list {str(v.formula1)[:120]}"
+        if after_write and v.type == "list"
+        else str(v.sqref)
+        for v in sheet.data_validations.dataValidation[:_LISTED]
+    ]
     if lists:
         found.append("validations on " + ", ".join(lists[:_LISTED]))
     charts = getattr(sheet, "_charts", [])
@@ -89,7 +94,7 @@ def _objects(sheet: Any) -> list[str]:
     return found
 
 
-def sheet_layout(sheet: Any) -> str:
+def sheet_layout(sheet: Any, *, after_write: bool = False) -> str:
     """`Layout:` lines for one sheet; empty for an empty sheet."""
     if sheet.max_row == 1 and sheet.max_column == 1 and sheet["A1"].value is None:
         return ""
@@ -100,6 +105,16 @@ def sheet_layout(sheet: Any) -> str:
         return ""
     first = next(c for c in sheet[header] if _filled(c.value))
     lines = [f"used {sheet.dimensions}; header row {header} ({_look(first)})"]
-    lines += _objects(sheet)
+    if after_write:
+        headers = [c for c in sheet[header] if _filled(c.value)][:_LISTED]
+        lines.extend(f"{c.coordinate} {str(c.value)[:60]} ({_look(c)})" for c in headers)
+        if sheet.max_row > header:
+            label = next((c for c in sheet[sheet.max_row] if _filled(c.value)), None)
+            if label is not None and label.data_type == "s":
+                lines.append(
+                    f"{label.coordinate} {str(label.value)[:60]} ({_look(label)}) "
+                    f"format {label.number_format}"
+                )
+    lines += _objects(sheet, after_write=after_write)
     lines += _columns(sheet, header)
     return "Layout:\n" + "\n".join(f"- {line}" for line in lines)

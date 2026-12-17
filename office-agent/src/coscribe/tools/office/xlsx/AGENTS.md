@@ -20,7 +20,10 @@ or PowerPoint, or how the viewer draws a workbook.
   (`docs/decisions/0011-workbooks-are-written-as-engine-neutral-blocks.md`).
 - Formula values are computed in-process and written into the file; no spreadsheet application
   is required (`docs/decisions/0012-the-product-does-not-depend-on-libreoffice.md`).
-- `guard.py` runs before every save of an existing workbook.
+- `guard.py` runs before every save of an existing workbook. For cell-only writes it can
+  carry self-contained sparkline groups into the guarded copy. Keep the original untouched
+  and distinguish `retained_in_copy` from `lost_if_saved_over_original`. Structural edits
+  can invalidate the sparkline ranges and do not use this path.
 
 ## Tests
 `tests/test_office_revision_checks.py`,
