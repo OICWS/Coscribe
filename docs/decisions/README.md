@@ -50,7 +50,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0037](0037-the-simple-view-says-what-a-task-does-in-words.md) | The simple view says what a task does in words (accepted; narrowed by 0054) |
 | [0038](0038-a-run-page-says-how-it-went-before-its-steps.md) | A run page says how it went and what it got, before its steps (accepted) |
 | [0039](0039-a-task-starts-on-something-new-in-a-connector.md) | A task starts on something new in a connector (accepted) |
-| [0040](0040-a-task-starts-on-an-event-another-program-sends.md) | A task starts on an event another program on the machine sends (accepted) |
+| [0040](0040-a-task-starts-on-an-event-another-program-sends.md) | A task starts on an event another program on the machine sends (accepted, narrowed by 0083) |
 | [0042](0042-a-run-may-add-steps-when-a-step-fails.md) | A run may add steps when a step fails, at proactive or above (accepted) |
 | [0043](0043-a-run-asks-before-its-models-use-more.md) | A run asks before its models use more tokens, with no setting (accepted) |
 | [0044](0044-a-workspace-keeps-its-own-coscribe-folder.md) | A workspace keeps its own `.coscribe/` folder: notes, skills and uploads (accepted) |
@@ -92,3 +92,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081) |
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080) |
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
+| [0083](0083-task-events-when-the-default-port-is-busy.md) | Task events can use a free port when the default is busy (proposed, narrows 0040) |

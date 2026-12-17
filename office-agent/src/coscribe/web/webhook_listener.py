@@ -1,5 +1,5 @@
 """The listener a program on this machine sends a task's events to (decision 0040): its own server
-on 127.0.0.1 and a fixed port, so the address stays the same across launches and the main server's
+on 127.0.0.1, with a stable address when the preferred port is free. The main server's
 launch-token guard stays as it is. It answers `POST /hooks/<task id>` and nothing else, and runs
 only while a task that starts on events is on."""
 
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import socket
@@ -91,6 +92,20 @@ class WebhookListener:
         async with self._lock:
             await self._stop()
 
+    def _bind(self, sock: socket.socket) -> None:
+        try:
+            sock.bind(("127.0.0.1", self._settings.webhook_port))
+        except OSError as exc:
+            # Windows can report WSAEACCES when another listener has exclusive use.
+            busy = exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) == 10013
+            if not busy or "webhook_port" in self._settings.model_fields_set:
+                raise
+            sock.bind(("127.0.0.1", 0))
+            logger.warning(
+                "The default task event port is busy. Use the address on the task page (port %s).",
+                sock.getsockname()[1],
+            )
+
     def _start(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if sys.platform == "win32":
@@ -101,12 +116,13 @@ class WebhookListener:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             # Taken here, not by uvicorn, which exits the process when a port is busy.
-            sock.bind(("127.0.0.1", self._settings.webhook_port))
+            self._bind(sock)
         except OSError as exc:
             sock.close()
-            # Windows also holds a port a moment after its own last connections close.
-            error = (f"Port {self._settings.webhook_port} is in use ({exc.strerror}). If it stays "
-                     "so, another program has it: pick another in Settings > Sessions")  # fmt: skip
+            error = (
+                f"Cannot receive task events on port {self._settings.webhook_port} "
+                f"({exc.strerror}). Free the port or set COSCRIBE_WEBHOOK_PORT."
+            )
             if error != self.error:  # once, not on every poll
                 logger.warning("webhook: %s", error)
             self.error = error

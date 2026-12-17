@@ -253,3 +253,53 @@ def test_an_edit_that_says_nothing_of_the_events_keeps_their_mapping_and_limit(
     tools["EditScheduledTask"](task.trigger_id, name="Renamed")
     rule = store.load(task.trigger_id).schedule  # type: ignore[union-attr]
     assert (rule.per_hour, rule.inputs_from) == (1, {"amount": "total"})
+
+
+@pytest.mark.asyncio
+async def test_only_the_default_webhook_port_moves_when_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import socket
+    from unittest.mock import AsyncMock
+
+    from coscribe.config import Settings
+    from coscribe.web.webhook_listener import WebhookListener
+
+    monkeypatch.delenv("COSCRIBE_WEBHOOK_PORT", raising=False)
+    monkeypatch.setattr(WebhookListener, "_wanted", lambda self: True)
+    with socket.socket() as busy, socket.socket() as custom:
+        try:
+            busy.bind(("127.0.0.1", 8790))
+            busy.listen()
+        except OSError as exc:
+            # A program on the test machine can already own the default.
+            if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) != 10013:
+                raise
+        custom.bind(("127.0.0.1", 0))
+        custom.listen()
+        default = Settings(_env_file=None, state_dir=tmp_path)
+        assert default.webhook_port == 8790
+        listener = WebhookListener(default, AsyncMock())
+        try:
+            await listener.sync()
+            status = listener.status()
+            assert status["listening"] and status["error"] is None
+            assert listener.port and listener.port != 8790
+            assert status["url"] == f"http://127.0.0.1:{listener.port}/hooks/"
+            async with httpx.AsyncClient(trust_env=False) as client:
+                assert (await client.get(status["url"] + "test")).status_code == 405
+        finally:
+            await listener.stop()
+
+        for port in (8790, custom.getsockname()[1]):
+            monkeypatch.setenv("COSCRIBE_WEBHOOK_PORT", str(port))
+            chosen = Settings(_env_file=None, state_dir=tmp_path)
+            fixed = WebhookListener(chosen, AsyncMock())
+            try:
+                await fixed.sync()
+                status = fixed.status()
+                assert not status["listening"] and fixed.port is None
+                assert str(port) in status["error"] and "Settings" not in status["error"]
+            finally:
+                await fixed.stop()

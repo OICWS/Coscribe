@@ -289,8 +289,8 @@ class Settings(BaseSettings):
 
     webhook_port: int = 8790
     """The port the webhook listener takes on 127.0.0.1 while a task starts on events a program
-    sends it (decision 0040). Fixed, unlike the server's own, so the address a program was given
-    keeps working; 0 picks a free one (tests)."""
+    sends it (decision 0040). Only the default can move when busy. An explicit port stays
+    fixed, including 8790. A value of 0 requests a free port (tests)."""
 
     wake_poll_seconds: int = 30
     """How often the web server checks for due WaitUntil/Wait/

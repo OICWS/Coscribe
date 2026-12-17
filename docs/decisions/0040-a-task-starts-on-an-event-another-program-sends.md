@@ -1,7 +1,7 @@
 # 0040: A task starts on an event another program on the machine sends
 
 Status: accepted (2026-11-21, by the maintainer; proposed 2026-11-08, OICWS; agreed with the maintainer in the project thread). Narrows
-0034 and follows 0039 (a task may start on an event sent to it). Part of #843.
+0034 and follows 0039 (a task may start on an event sent to it). Part of #843. The busy default port rule is narrowed by 0083.
 
 ## Context
 A script, a Power Automate Desktop flow, an Excel macro or a team's own tool knows when something
