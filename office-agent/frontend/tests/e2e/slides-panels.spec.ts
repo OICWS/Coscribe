@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -508,19 +507,27 @@ test("#1609 table entry keeps row boundaries and the nearby line fixed", async (
   const slide = page.locator("[data-slide]");
   const geometry = async () => {
     const png = await slide.screenshot();
-    return JSON.parse(execFileSync("python", ["-c", `
-from PIL import Image
-import sys, json
-im = Image.open(sys.stdin.buffer).convert("RGB")
-scale = im.width / 1920
-def runs(x, lo, hi, test):
-    ys = [y for y in range(round(lo*scale), round(hi*scale)) if test(*im.getpixel((round(x*scale),y)))]
-    return [y for y in ys if y-1 not in ys]
-print(json.dumps([
-    runs(600, 180, 765, lambda r, g, b: r > 246 and b > 244),
-    runs(1000, 790, 840, lambda r, g, b: r < 100),
-]))
-`], { input: png }).toString()) as number[][];
+    return page.evaluate(async data => {
+      const image = new Image();
+      image.src = "data:image/png;base64," + data;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(image, 0, 0);
+      const scale = image.width / 1920;
+      function runs(x: number, lo: number, hi: number, matches: (red: number, blue: number) => boolean) {
+        const { data } = ctx.getImageData(Math.round(x * scale), 0, 1, image.height);
+        const starts: number[] = [];
+        let inside = false;
+        for (let y = Math.round(lo * scale); y < Math.round(hi * scale); y++) {
+          const hit = matches(data[y * 4], data[y * 4 + 2]);
+          if (hit && !inside) starts.push(y);
+          inside = hit;
+        }
+        return starts;
+      }
+      return [runs(600, 180, 765, (r, b) => r > 246 && b > 244), runs(1000, 790, 840, r => r < 100)];
+    }, png.toString("base64"));
   };
   await settled(page);
   await page.locator("[data-slide] img").first().evaluate(img => (img as HTMLImageElement).decode());
