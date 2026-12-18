@@ -137,7 +137,12 @@ Text the model reads (files, pages, messages from other conversations) is covere
   audited. Command lines run in Codex's Windows sandbox where Settings set it up
   (`tools/exec/command_sandbox.py`, the real sandbox in `tests/test_windows_real.py`); otherwise
   only once the person allowed commands without it, and each is approved.
-- Every contained run has writable TEMP in `script-scratch` (decision 0056). Sources, wrappers,
+- A scoped RunPython edit requires AppContainer isolation. It receives a per-run
+  `script-edits` folder for the working copy and TEMP, with no workspace or network
+  grant. A probe checks write access to the live target. A Windows job contains the
+  process tree until exit. The host alone can publish a verified candidate through
+  `SingleFileCommit` (see `tests/test_script_edits.py`).
+- Ordinary contained runs have writable TEMP in `script-scratch` (decision 0056). Sources, wrappers,
   guard configuration and executable probes are staged separately in `script-inputs`, with a
   read grant for the individual run folder. A contained run cannot read or overwrite
   the inputs of another run through the scratch or runtime grants.
