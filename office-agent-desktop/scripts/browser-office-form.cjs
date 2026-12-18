@@ -18,12 +18,17 @@ module.exports = async function checkOfficeForm(tab, command) {
   try {
     await wc.loadURL(`http://127.0.0.1:${server.address().port}/office-form.html`);
     const args = { tab_id: tab.id, browser_sites: { '127.0.0.1': 'allow' } };
-    const state = () => wc.executeJavaScript(`({
-      html: document.body.innerHTML,
-      focus: document.activeElement.outerHTML,
-      values: [...document.querySelectorAll('input, textarea, [contenteditable]')].map(
-        el => el.isContentEditable ? el.innerText : el.value)
-    })`);
+    // Electron marks a driven tab with its own overlay. Compare only the page's markup.
+    const state = () => wc.executeJavaScript(`(() => {
+      const copy = document.body.cloneNode(true);
+      copy.querySelector('#__coscribe_agent_overlay__')?.remove();
+      return {
+        html: copy.innerHTML,
+        focus: document.activeElement.outerHTML,
+        values: [...document.querySelectorAll('input, textarea, [contenteditable]')].map(
+          el => el.isContentEditable ? el.innerText : el.value)
+      };
+    })()`);
     const read = async expected => {
       const before = await state();
       assert.deepEqual(before.values, expected, 'check the rendered fields independently of ReadPage');
@@ -50,7 +55,7 @@ module.exports = async function checkOfficeForm(tab, command) {
     const filled = await read(values);
     const lines = text => text.split('\n').filter(line => line.startsWith('- textbox '));
     const expected = texts => labels.map((label, i) =>
-      `- textbox "${label}" [ref=${refs[i]}]` + (texts[i] ? ` value="${texts[i].replace('\n', ' ')}"` : ''));
+      `- textbox "${label}" [ref=${refs[i]}]` + (texts[i] ? ` value="${texts[i].replaceAll('\n', ' ')}"` : ''));
     assert.deepEqual([lines(initial), lines(filled)], [expected(original), expected(values)]);
 
     await wc.executeJavaScript(`document.body.innerHTML =
