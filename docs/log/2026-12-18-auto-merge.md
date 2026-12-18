@@ -8,7 +8,7 @@ can no longer merge an unreviewed PR. The maintainer chose to allow it (2026-12-
 - Decision 0085 (changes 0006, 0007, 0078): only whoever merges turns on auto-merge, after reading
   the diff; executors never do.
 - `docs/workflow.md` merge checklist item 7: turn on auto-merge for the read head instead of waiting
-  for CI; E2E paths wait for E2E first; a later push gets its diff read again.
+  for CI; PRs on the E2E paths get no auto-merge and merge directly once E2E passes; a later push gets its diff read again.
 - `office-agent/CLAUDE.md` and `docs/start-guide.md` say the same.
 
 ## Not verified

@@ -18,6 +18,7 @@ read. GitHub squashes the PR once every required check passes. Executors never t
 - The merger no longer waits for CI before merging an accepted PR.
 - A push after auto-merge was turned on keeps it on; the new head still needs Codex's clean
   review, and the merger reads the new diff and turns auto-merge off if it leaves the done-when.
-- E2E is not a required check, so for E2E paths the merger waits for it before turning auto-merge on.
+- E2E is not a required check, so a PR on the E2E paths gets no auto-merge: the merger merges it
+  directly once E2E passes on its head, and a later push cannot slip past a pending E2E run.
 
 Retired wording: "Never enable auto-merge or push to `main`.", "nobody enables auto-merge or pushes to `main`", "Nobody pushes to `main` or enables auto-merge."

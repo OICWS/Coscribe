@@ -343,7 +343,8 @@ session must act on also changes a field they will see: a status, a label, a blo
       start again at item 2). A push after auto-merge was turned on keeps it on, and the new head
       still needs Codex's clean review to pass `independent-review`; read the new diff, and turn
       auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. E2E is not a
-      required check: for E2E paths wait for it to pass before turning auto-merge on. Then watch
+      required check, so auto-merge cannot hold a PR for it: a PR on the E2E paths (rule 3) gets
+      no auto-merge and is merged directly once E2E passes on its head. Then watch
       `main`'s next run; if it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
    A PR that fails an item gets one `[Duet]` comment naming the item and the fix; the executor
    makes the fix.
