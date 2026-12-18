@@ -10,9 +10,6 @@ from decimal import Decimal
 from typing import Any
 from zipfile import ZipFile
 
-from openpyxl import load_workbook
-from openpyxl.utils import range_boundaries
-from openpyxl.utils.datetime import to_excel
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from ._ooxml_validate import _SCHEMA_DIR, ooxml_errors
@@ -49,6 +46,9 @@ def _related(part: Any, node: Any, kind: str) -> Any:
 
 
 def _cells(book: Any, formula: str) -> list[Any]:
+    from openpyxl.utils import range_boundaries
+    from openpyxl.utils.datetime import to_excel
+
     sheet, sep, address = formula.rpartition("!")
     if not sep or "[" in sheet:
         raise ValueError("expected a local worksheet range")
@@ -100,6 +100,8 @@ def _compare(ref: Any, book: Any, formula: str) -> tuple[list[Any], str]:
 
 
 def _read_data(chart: Any, result: dict[str, Any], page: PageReport) -> list[dict[str, Any]]:
+    from openpyxl import load_workbook
+
     root = chart._element
     data = root.find(_C + "externalData")
     if data is None:
