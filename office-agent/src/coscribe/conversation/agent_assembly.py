@@ -107,6 +107,8 @@ UNATTENDED_MAX_TURNS = 150
 class WriteObserver(Protocol):
     def wrote(self, path: Path) -> None: ...
 
+    def moved(self, source: Path, destination: Path) -> None: ...
+
 
 class AssemblyHost(Protocol):
     """What the assembly reads on the session it builds for."""
@@ -388,6 +390,10 @@ class AgentAssembly:
             self._host._turn_streamer.wrote(path)
             made.wrote(path, created)
 
+        def moved(source: Path, destination: Path) -> None:
+            self._host._turn_streamer.moved(source, destination)
+            made.moved(source, destination)
+
         plan = chat_turn.ChatPlan(
             build_instructions(self._host._instructions, defer_tools=defer),
             self._max_turns(),
@@ -407,7 +413,7 @@ class AgentAssembly:
             redact=redactor(self._host.settings.state_dir),
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
             on_write=wrote,
-            on_move=made.moved,
+            on_move=moved,
             open_tasks=lambda: TaskToolkit(
                 self._host.thread_id, self._host.settings.state_dir
             ).open_tasks_note(),

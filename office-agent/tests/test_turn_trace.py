@@ -229,3 +229,27 @@ def test_handoff_order_and_per_file_counts_exclude_intermediate_workbook(tmp_pat
     assert chart["after"]["renders"] == 0
     assert slides["after"]["renders"] == 1
     assert existing == {"first_write": None, "last_change": None, "after": None}
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_conversion_in_allowed_folder_matches_absolute_handoff(
+    tmp_path: Path, explicit: bool
+) -> None:
+    from coscribe.tools import WorkspaceScope
+
+    folder = tmp_path / "allowed"
+    folder.mkdir()
+    scope = WorkspaceScope(tmp_path / "workspace", extra_writable=[folder])
+    recorder = _recorder(tmp_path)
+    recorder.model_call()
+    source = folder / "deck.pptx"
+    output = folder / ("copy.pdf" if explicit else "deck.pdf")
+    args = {"path": str(source), "output_path": str(output) if explicit else ""}
+    recorder.result("ConvertFile", {"path": output.name}, False, scope, args)
+    sent = {"sent": [{"path": str(output)}, {"path": output.name}]}
+    recorder.result("SendUserFile", sent, False, scope)
+    recorder.finish(stopped=False, scope=scope)
+    [line] = _lines(tmp_path)
+    external, local = line["delivered"]
+    assert external["first_write"] is not None
+    assert local["first_write"] is None

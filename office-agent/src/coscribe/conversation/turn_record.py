@@ -72,7 +72,22 @@ class TurnRecorder:
         first = self._writes[path][0] if path in self._writes else now
         self._writes[path] = first, now, self._counts.copy()
 
-    def result(self, name: str, value: Any, error: bool, scope: WorkspaceScope) -> None:
+    def moved(self, source: Path, destination: Path) -> None:
+        # A rename changes neither the bytes nor the first-write order.
+        self._writes = {
+            destination if path == source else path: timing
+            for path, timing in self._writes.items()
+            if path != destination
+        }
+
+    def result(
+        self,
+        name: str,
+        value: Any,
+        error: bool,
+        scope: WorkspaceScope,
+        args: dict[str, Any] | None = None,
+    ) -> None:
         if group := _AFTER.get(name):
             self._counts[group] += 1
         if error or not isinstance(value, dict):
@@ -80,8 +95,14 @@ class TurnRecorder:
         if name == "SendUserFile":
             paths = value.get("sent")
         elif name == "ConvertFile":
-            # The edit guard sees the unchanged input, not this new output.
-            paths = [value.get("path")]
+            # The result drops the allowed-folder root. The default output is beside the input.
+            output = (args or {}).get("output_path")
+            source = (args or {}).get("path")
+            shown = value.get("path")
+            if not output and isinstance(source, str) and isinstance(shown, str):
+                with contextlib.suppress(OSError, ValueError, RuntimeError):
+                    output = str(scope.resolve(source).with_suffix(Path(shown).suffix))
+            paths = [output or shown]
         elif name in {"RunPython", "RunNode", "SaveConnectorFile"}:
             # Snapshot after counting the command so it never counts against its own output.
             paths = value.get("files_written")

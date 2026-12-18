@@ -15,6 +15,7 @@ from coscribe.conversation.turn_record import turns_path
 from .helpers import (
     FakeToolCallingChatModel,
     _client_lg,
+    _move_call,
     _receive_until,
     _tool_call,
 )
@@ -127,9 +128,10 @@ def test_turn_times_only_the_handed_off_file(
 ) -> None:
     report = "regional-chart-review.txt"
     calls = [
-        _tool_call("a", "Write", {"path": report, "content": "data"}),
+        _tool_call("a", "Write", {"path": "draft.txt", "content": "data"}),
         _tool_call("b", "Write", {"path": "__tmp_embedded.csv", "content": "scratch"}),
         _tool_call("c", "ViewImage", {"path": "missing.png"}),
+        _move_call("move", "draft.txt", report),
         _tool_call("d", "SendUserFile", {"paths": [report]}),
     ]
     model = FakeToolCallingChatModel(
@@ -141,7 +143,7 @@ def test_turn_times_only_the_handed_off_file(
             ws.receive_json()
             ws.receive_json()
             ws.send_json({"type": "user_message", "text": "make the report"})
-            for _ in range(2):
+            for _ in range(3):
                 approval = _receive_until(ws, "approval_required")[-1]
                 ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
             _receive_until(ws, "tasks_changed")

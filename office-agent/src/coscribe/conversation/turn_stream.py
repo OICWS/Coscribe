@@ -63,6 +63,10 @@ class TurnStreamer:
         if self.record:
             self.record.wrote(path)
 
+    def moved(self, source: Path, destination: Path) -> None:
+        if self.record:
+            self.record.moved(source, destination)
+
     def reply(self, text: str) -> str:
         """The finished turn's reply as the page shows it. A turn a tool ended has said what it
         had to; no words then is not a model that went quiet."""
@@ -132,15 +136,15 @@ class TurnStreamer:
                     text_parts.append(event.text)
                     await websocket.send_json({"type": "agent_delta", "text": event.text})
                 if result := event.result:
-                    if self.record:
-                        self.record.result(
-                            result.name, result.value, result.error, host.workspace_scope()
-                        )
                     await drafts.finish(result.call_id, not result.error)
                     await finish_segment()
                     text_parts.clear()
                     name = result.name
                     args = _take_args(host._pending_tool_args[name], result.call_id)
+                    if self.record:
+                        self.record.result(
+                            name, result.value, result.error, host.workspace_scope(), args
+                        )
                     await host._run_post_tool_use_hooks(name, args, result.value)
                     if name not in QUESTION_TOOL_NAMES and name not in TASK_DRAFT_TOOL_NAMES:
                         await websocket.send_json(
