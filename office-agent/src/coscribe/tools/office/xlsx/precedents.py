@@ -23,6 +23,15 @@ def table_binding(table: Any) -> tuple[Any, ...]:
     )
 
 
+def _bounds(ref: str) -> tuple[int, int, int, int]:
+    from openpyxl.utils.cell import range_boundaries
+
+    left, top, right, bottom = range_boundaries(ref)
+    if left is None or top is None or right is None or bottom is None:
+        raise ValueError
+    return left, top, right, bottom
+
+
 class Precedents:
     def __init__(self, book: Any, before: Fields, computed: Fields) -> None:
         # Do not let a sparse workbook materialise an entire sheet to prove
@@ -39,7 +48,6 @@ class Precedents:
         }
 
     def _column(self, owner: Any, ref: str) -> tuple[Any, int, int, int]:
-        from openpyxl.utils.cell import range_boundaries
         from openpyxl.worksheet.cell_range import CellRange
 
         name, _, field = ref.partition("[")
@@ -50,7 +58,7 @@ class Precedents:
             (table,) = [t for t in sheet.tables.values() if owner.coordinate in CellRange(t.ref)]
         if self.before.get((sheet.title, "table", table.displayName)) != table_binding(table):
             raise ValueError
-        left, top, _, bottom = range_boundaries(table.ref)
+        left, top, _, bottom = _bounds(table.ref)
         first = top + (table.headerRowCount or 0)
         last = bottom - (table.totalsRowCount or 0)
         # Excel saves both the short @ spelling and the expanded #This Row selector.
@@ -67,7 +75,6 @@ class Precedents:
 
     def _inputs(self, cell: Any) -> Iterator[Any]:
         from openpyxl.formula import Tokenizer
-        from openpyxl.utils.cell import range_boundaries
 
         tokens = Tokenizer(cell.value).items
         sum_if = any(t.type == "FUNC" and t.value.upper() == "SUMIF(" for t in tokens)
@@ -86,7 +93,7 @@ class Precedents:
                 sheet = self.book[name.strip("'").replace("''", "'")] if name else cell.parent
                 if not re.fullmatch(r"\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?", ref):
                     raise ValueError
-                left, top, right, bottom = range_boundaries(ref)
+                left, top, right, bottom = _bounds(ref)
             if left > right or top > bottom:
                 raise ValueError
             if sum_if:
