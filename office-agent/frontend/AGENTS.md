@@ -81,6 +81,11 @@ runs against a live `coscribe-web` and `npm run dev` (nightly and on matching UI
 a stub model, not a required check; `slides.spec.ts` builds a deck into the server's workspace
 (`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `office-agent/tests/test_wire_ts.py` covers the generator.
 
+`tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after
+replacement and deletion. Keep Chromium caching enabled for these tests. The shared
+`src/lib/threadFileUrl.ts` gives downloads their own cache key and leaves versioned
+preview URLs unchanged.
+
 The desktop smoke also checks Context popover overlap through the full application and its
 native browser (`office-agent-desktop/scripts/browser-ui.mjs`); `lib/useOverlayOverlap.ts`
 keeps uncovered native pages live.
@@ -99,3 +104,5 @@ tests it names, the wire contract and the launch-token rule still hold.
 2026-12-09: read against the code with Monitor's update card (#1308); the files and tests it names
 exist (the first-start dialog's path corrected), and the wire, launch-token and feature-index rules
 still hold.
+2026-12-18: checked the entry points, launch-token handling, named source and test paths
+and the original download URLs against the code (#1643).
