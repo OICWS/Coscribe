@@ -122,7 +122,8 @@ export function TurnView({
           <LogItemView key={entry.id} item={entry} reaction={entry.kind === "user" ? reaction : null} />
         ),
       )}
-      <FileCards items={calls} />
+      {!live && !waiting && finalAgentItem && !finalAgentItem.streaming && !splitStopped(finalAgentItem.text).stopped &&
+        <FileCards items={calls} />}
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}
       {canFooter && !(simple && live) && (

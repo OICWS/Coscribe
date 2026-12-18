@@ -22,7 +22,7 @@ export const looksOnly = (toolName: string) =>
   toolName === "ShowSpreadsheetChart" || LOOKS_ONLY.test(originalToolId(toolName));
 
 /** The files a script reported writing: scripts name no path of their own. */
-function scriptFiles(result: unknown): string[] {
+export function scriptFiles(result: unknown): string[] {
   let parsed = result;
   if (typeof result === "string") {
     try {

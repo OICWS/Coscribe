@@ -93,8 +93,8 @@ def _run_node_script(
         **child_env(session_env),
         "NODE_PATH": str(node_env_dir / "node_modules"),
     }
-    if isolation is not None:
-        env |= {"TEMP": str(scratch_dir), "TMP": str(scratch_dir)}
+    # A caller's temp folder can be inside the workspace. Only our own run folder is disposable.
+    env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch_dir)))
     guard = node_guard_args(node, writable_roots(workspace_root, [*extra_writable, scratch_dir]))
     before = snapshot_workspace(workspace_root)
     keep = detachable.cut_output_dir(state_dir) if detachable else None

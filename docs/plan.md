@@ -407,10 +407,10 @@ manifest groups, and future MCP writes (#1261). Keep pending
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch
   folder; Node could be pointed there the same way.
-- **Leftover working files at the end of a turn** (`docs/log/2026-11-19-deck-record-paths.md`): the
-  instructions ask the model to keep check files in a temporary folder, but nothing checks it, and
-  files in `qa/`, `tmp/`, `scratch/` or a dot folder are hidden from the made-files list while they
-  stay in the workspace. A turn-end check could name what the turn wrote there and is still present.
+- **Leftover working files at the end of a turn** ([file cards](log/2026-12-18-final-file-cards.md)).
+  Foreground scripts have disposable temp space. Files written explicitly to workspace paths
+  such as `qa/` or `_check_tmp/` can still remain if the script forgets to clean up. A turn-end
+  reminder could flag these. A folder name or a workspace scan cannot prove ownership for deletion.
 
 - **Short connector passwords printed alone** ([redaction coverage](log/2026-12-17-connector-dsn.md)).
   Under eight characters, a password without its connection string can be an ordinary word.

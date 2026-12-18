@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
+import { groupTurns } from "../../lib/transcriptGrouping";
+import type { LogItem } from "../../state/reducer";
+import * as rest from "../../lib/rest";
 import { ViewFile } from "./contexts";
 import type { ToolOrApprovalItem } from "./types";
 
@@ -73,4 +78,56 @@ describe("the files at the end of a reply", () => {
     expect(html).not.toContain("Result");
     expect(html).not.toContain("File options");
   });
+});
+
+it("waits through copying, editing and checking before offering just the finished deck", async () => {
+  const { TurnView } = await import("./TurnView");
+  const { useOutputNotices } = await import("../outputNotices");
+  const path = "census-resident-review.pptx";
+  const checks = ["_check_tmp/trial.pdf", "_check_tmp/a.png", "_check_tmp/b.png"];
+  const items: LogItem[] = [
+    { kind: "user", id: "u", text: "Correct TX on slide 2 in a copy", turnIndex: 0 },
+    call("RunPython", {}, { files_written: [path] }),
+  ];
+  const view = () => false;
+  function Reply({ live }: { live: boolean }) {
+    const { notices } = useOutputNotices("t", String(items.length), live, items, { view });
+    return <ViewFile.Provider value={view}>
+      <TurnView turn={groupTurns(items)[0]} live={live} onApprove={() => {}} onPptxShapePicked={() => {}} />
+      <aside>{notices.map((notice) => notice.title)}</aside>
+    </ViewFile.Provider>;
+  }
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
+  const activity = vi.spyOn(rest, "getThreadActivity");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const draw = async (live: boolean, files: string[]) => {
+    const outputs = files.map((name) => ({ path: name, name: name.split("/").pop()!, exists: true, openable: true, modified_at: null }));
+    activity.mockResolvedValue({ outputs, references: [] } as Awaited<ReturnType<typeof rest.getThreadActivity>>);
+    await act(async () => root.render(<Reply live={live} />));
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    return host.querySelectorAll<HTMLButtonElement>('button[title^="Open "]');
+  };
+  try {
+    expect(await draw(true, [path])).toHaveLength(0);
+    expect(host.querySelector("aside")?.textContent).toBe("");
+    items.push(call("SetSpeakerNotes", { path, slide: 2 }, "ok"),
+      { ...call("RunPython", {}, { files_written: checks }), id: "verify" });
+    expect(await draw(true, [path, ...checks])).toHaveLength(0);
+    expect(host.querySelector("aside")?.textContent).toBe("");
+    items.push(call("CheckDocument", { path }, "ok"), call("SendUserFile", { paths: [path] }, { sent: [{ path }] }));
+    expect(await draw(true, [path])).toHaveLength(0);
+    items.push({ kind: "agent", id: "done", text: "Updated.", streaming: false });
+    const cards = await draw(false, [path, ...checks]);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].title).toBe(`Open ${path}`);
+    expect(host.querySelector("aside")?.textContent).toBe("census-resident-review");
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });
