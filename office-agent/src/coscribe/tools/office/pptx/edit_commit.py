@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -34,20 +36,54 @@ class DeckEdit(SingleFileCommit):
             raise ValueError(self.changed)
         self.prs = Presentation(BytesIO(data))
         self.scope = EditScope(self.prs)
+        self.related: dict[str, bytes | None] = {}
         # python-pptx renumbers parts on first access to .slides. Keep the
         # original member names even when the deck was previously reordered.
         for slide, name in zip(self.prs.slides, self.scope.slides, strict=True):
             slide.part.partname = type(slide.part.partname)("/" + name)
+
+    def relationships(self, owner: Any) -> None:
+        self.related[str(owner.partname.rels_uri).lstrip("/")] = (
+            owner.rels.xml if owner.rels else None
+        )
+
+    @contextmanager
+    def related_parts(self, owner: Any) -> Iterator[None]:
+        """Bind parts gained or lost through this operation before the serializer runs."""
+        from lxml import etree
+        from pptx.opc.serialized import _ContentTypesItem
+
+        package = self.prs.part.package
+        before = set(package.iter_parts())
+        yield
+        self.relationships(owner)
+        after = set(package.iter_parts())
+        # Only newly reachable or unreferenced parts belong to this edit. In particular,
+        # deleting a slide must protect images and charts still used by another slide.
+        for part in before ^ after:
+            self.related[str(part.partname).lstrip("/")] = part.blob if part in after else None
+            if part.rels:
+                self.related[str(part.partname.rels_uri).lstrip("/")] = (
+                    part.rels.xml if part in after else None
+                )
+        if before != after:
+            self.related["[Content_Types].xml"] = etree.tostring(
+                _ContentTypesItem.xml_for(list(after))
+            )
 
     def resolve(self) -> CommitFiles:
         target = self.workspace.resolve(self.path, write=True)
         return CommitFiles({"source": target}, target)
 
     def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
-        planned = {
-            name: slide.part.blob
-            for name, slide in zip(self.scope.slides, self.prs.slides, strict=True)
-        }
+        self.scope.consequences.update(self.related)
+        planned = self.related.copy()
+        if "slide list" in self.scope.requested:
+            planned[str(self.prs.part.partname).lstrip("/")] = self.prs.part.blob
+        for slide in self.prs.slides:
+            name = str(slide.part.partname).lstrip("/")
+            if name in self.scope.slides:
+                planned[name] = slide.part.blob
         self.prs.save(str(stage))
         candidate = stage.read_bytes()
         self.checked = sha256(candidate).digest()

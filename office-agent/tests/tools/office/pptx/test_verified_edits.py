@@ -302,3 +302,130 @@ def test_inserted_slide_does_not_inherit_the_moved_slides_target(deck: Path) -> 
     assert report.requested == []
     assert report.unchanged == ["text slide 1 shape 2"]
     assert "added slide ppt/slides/slide1.xml" in report.collateral
+
+
+_BOX = dict(left_in=0, top_in=2, width_in=2, height_in=1)
+_DIRECT = [
+    ("DeleteSlide", {}, "slide list"),
+    ("DuplicateSlide", {}, "slide list"),
+    ("MoveSlide", dict(new_position=2), "slide list"),
+    ("AddShape", dict(shape_type="RIGHT_ARROW", **_BOX), "slide 1 shape 5"),
+    ("DeleteShape", dict(shape_index=0), "slide 1 shape 2"),
+    ("CopyShapeFormat", dict(source="0", targets=["2"], parts=["size"]), "slide 1 shape 4"),
+    ("AddFormula", dict(latex="x^2", **_BOX), "slide 1 shape 5"),
+    (
+        "MergeTableCells",
+        dict(shape_index=1, start_row=0, start_col=0, end_row=0, end_col=1),
+        "slide 1 shape 3",
+    ),
+    (
+        "AddSlideChart",
+        dict(chart_type="bar", data="| Year | Sales |\n| --- | --- |\n| Q1 | 10 |\n"),
+        "slide 1 shape 5",
+    ),
+    ("AddLink", dict(shape_index=0, url="https://example.com"), "slide 1 shape 2"),
+]
+
+
+@pytest.mark.parametrize("tool,arguments,location", _DIRECT)
+def test_slide_and_shape_writes_verify_only_their_targets(
+    deck: Path, monkeypatch: pytest.MonkeyPatch, tool: str, arguments: dict[str, Any], location: str
+) -> None:
+    prs = Presentation(deck)
+    prs.slides[0].shapes.add_textbox(0, 0, Inches(2), Inches(1)).text = "Neighbor"
+    prs.save(deck)
+    before = deck.read_bytes()
+    write = _tools_by_name(deck.parent)[tool]
+    if tool == "MoveSlide":
+        fault = _MASTER
+    elif location == "slide list":
+        fault = ("ppt/slides/slide2.xml", b">Appendix<", b">Lost<")
+    else:
+        other = b">Before<" if tool == "CopyShapeFormat" else b">Neighbor<"
+        fault = ("ppt/slides/slide1.xml", other, b">Lost<")
+    with monkeypatch.context() as patch:
+        _change_member(patch, *fault)
+        with pytest.raises(ValueError, match="collateral"):
+            write(path=deck.name, slide=1, **arguments)
+    assert deck.read_bytes() == before
+    assert list(deck.parent.iterdir()) == [deck]
+
+    result = write(path=deck.name, slide=1, **arguments)
+    assert result["receipt"]["requested"] == [location]
+    assert result["receipt"]["collateral"] == []
+    saved = Presentation(deck)
+    assert saved.slides[-1 if tool != "MoveSlide" else 0].shapes[0].text == "Appendix"
+    assert saved.slides[-1 if tool != "MoveSlide" else 0].notes_slide.notes_text_frame.text == (
+        "Notes for Appendix"
+    )
+
+
+def test_slide_edit_refuses_if_someone_else_saves_during_staging(
+    deck: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx.presentation import Presentation as Deck
+
+    other = Presentation(deck)
+    other.slides[1].shapes[0].text = "Someone else's change"
+    saved = BytesIO()
+    other.save(saved)
+    save = Deck.save
+
+    def interleave(prs: Deck, path: str) -> None:
+        save(prs, path)
+        deck.write_bytes(saved.getvalue())
+
+    monkeypatch.setattr(Deck, "save", interleave)
+    with pytest.raises(ValueError, match="changed"):
+        _tools_by_name(deck.parent)["DeleteSlide"](path=deck.name, slide=1)
+    assert deck.read_bytes() == saved.getvalue()
+
+
+def test_retargeting_a_link_can_reuse_its_relationship_id(deck: Path) -> None:
+    link = _tools_by_name(deck.parent)["AddLink"]
+    link(path=deck.name, slide=1, shape_index=0, url="https://example.com/old")
+    for requested in (["slide 1 shape 2"], []):
+        result = link(path=deck.name, slide=1, shape_index=0, url="https://example.com/new")
+        assert result["receipt"]["requested"] == requested
+    shape = Presentation(deck).slides[0].shapes[0]
+    assert shape.click_action.hyperlink.address == "https://example.com/new"
+
+
+def test_duplicating_after_deletion_does_not_reuse_a_surviving_part_name(deck: Path) -> None:
+    tools = _tools_by_name(deck.parent)
+    tools["DeleteSlide"](path=deck.name, slide=1)
+    tools["DuplicateSlide"](path=deck.name, slide=1)
+    first, second = Presentation(deck).slides
+    assert first.shapes[0].text == second.shapes[0].text == "Appendix"
+    assert first.slide_id != second.slide_id
+    assert first.has_notes_slide and not second.has_notes_slide
+
+
+def test_deleting_a_group_owns_its_members_but_not_its_neighbors(deck: Path) -> None:
+    prs = Presentation(deck)
+    group = prs.slides[0].shapes.add_group_shape()
+    group.shapes.add_textbox(0, 0, Inches(1), Inches(1)).text = "Grouped"
+    prs.save(deck)
+    result = _tools_by_name(deck.parent)["DeleteShape"](path=deck.name, slide=1, shape_index=2)
+    assert result["receipt"]["requested"] == [f"slide 1 shape {group.shape_id}"]
+    assert len(Presentation(deck).slides[0].shapes) == 2
+
+
+def test_save_plan_cannot_authorize_a_sibling_change(
+    deck: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx.edit_commit import DeckEdit
+
+    before = deck.read_bytes()
+    prepare = DeckEdit.prepare
+
+    def corrupt(edit: DeckEdit, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        edit.prs.slides[0].shapes[0].text = "Outside the merge"
+        return prepare(edit, inputs, stage)
+
+    monkeypatch.setattr(DeckEdit, "prepare", corrupt)
+    with pytest.raises(ValueError, match="collateral.*text slide 1 shape 2"):
+        _tools_by_name(deck.parent)["MergeTableCells"](
+            path=deck.name, slide=1, shape_index=1, start_row=0, start_col=0, end_row=0, end_col=1
+        )
+    assert deck.read_bytes() == before
