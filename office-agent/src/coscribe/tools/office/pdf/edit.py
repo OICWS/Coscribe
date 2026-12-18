@@ -174,6 +174,55 @@ def _widget_changes(writer: Any, order: list[Any]) -> tuple[set[int], set[int]]:
     return removed - live, live
 
 
+def _reindex_widget(widget: Any, old: str, new: str) -> None:
+    """Rename only the state keys. Appearance dictionaries can share their streams."""
+    from pypdf.generic import DictionaryObject, NameObject
+
+    unsupported = "Cannot delete pages with unsupported indexed button appearances"
+    if "/AP" not in widget or "/N" not in widget["/AP"]:
+        raise ValueError(unsupported)
+    appearances = DictionaryObject(widget["/AP"])
+    for mode in ("/N", "/R", "/D"):
+        if mode not in appearances:
+            continue
+        states = appearances[mode]
+        if not isinstance(states, DictionaryObject) or set(states) != {old, "/Off"}:
+            raise ValueError(unsupported)
+        renamed = DictionaryObject(states)
+        renamed[NameObject(new)] = renamed.pop(old)
+        appearances[NameObject(mode)] = renamed
+    widget[NameObject("/AP")] = appearances
+    if widget.get("/AS") == old:
+        widget[NameObject("/AS")] = NameObject(new)
+    elif widget.get("/AS") != "/Off":
+        raise ValueError(unsupported)
+
+
+def _sync_button_options(field: Any, original: list[Any], removed: set[int]) -> None:
+    """Button /Opt exports follow /Kids order, unlike the choices of a list box."""
+    from pypdf.generic import ArrayObject, NameObject
+
+    if "/Opt" not in field or field.get("/FT") == "/Ch":
+        return
+    options = field["/Opt"]
+    if not isinstance(options, ArrayObject) or len(options) != len(original):
+        raise ValueError("Cannot delete pages with mismatched button options")
+    kept = [i for i, ref in enumerate(original) if id(ref.get_object()) not in removed]
+    # A removed choice must become Off even if another button now uses its old index.
+    states = {f"/{i}": "/Off" for i in range(len(original))}
+    states["/Off"] = "/Off"
+    for new, old in enumerate(kept):
+        states[f"/{old}"] = f"/{new}"
+        _reindex_widget(original[old].get_object(), f"/{old}", f"/{new}")
+    field[NameObject("/Opt")] = ArrayObject(options[i] for i in kept)
+    for key in ("/V", "/DV"):
+        if key in field:
+            value = field[key]
+            if value not in states:
+                raise ValueError("Cannot delete pages with unsupported button values")
+            field[NameObject(key)] = NameObject(states[value])
+
+
 def _prune_deleted_widgets(writer: Any, order: list[Any]) -> None:
     """Drop only registrations lost with a page. A field may have no widget at all."""
     from pypdf.generic import ArrayObject, DictionaryObject
@@ -182,6 +231,8 @@ def _prune_deleted_widgets(writer: Any, order: list[Any]) -> None:
     if not form or not isinstance(form.get_object(), DictionaryObject):
         return
     form = form.get_object()
+    if "/XFA" in form:
+        raise ValueError("Cannot delete pages in XFA forms: field synchronization is unsupported")
     removed, live = _widget_changes(writer, order)
     if not removed:
         return
@@ -198,8 +249,11 @@ def _prune_deleted_widgets(writer: Any, order: list[Any]) -> None:
             field = fields[index].get_object()
             if isinstance(field, DictionaryObject) and "/Kids" in field:
                 kids = field["/Kids"]
-                if kids:
+                if isinstance(kids, ArrayObject) and kids:
+                    original = list(kids)
                     prune(kids)
+                    if kids and len(kids) != len(original):
+                        _sync_button_options(field, original, removed)
                     if not kids and id(field) not in live:
                         removed.add(id(field))
             if id(field) in removed:

@@ -273,3 +273,87 @@ def test_delete_plain_pdf_preserves_link_without_adding_form(tmp_path: Path):
     (link,) = result.pages[0]["/Annots"]
     assert link.get_object()["/A"]["/URI"] == "https://example.org/"
     assert link.get_object()["/Rect"] == [72, 740, 152, 760]
+
+
+def _indexed_radios(root: Path, selected: int) -> PdfWriter:
+    from pypdf.generic import ArrayObject, TextStringObject
+
+    sheet = canvas.Canvas(str(root / "buttons.pdf"))
+    for i in range(3):
+        sheet.drawString(72, 745, f"Button {i}")
+        sheet.acroForm.radio(name="Choice", value=str(i), selected=i == selected, x=72, y=690)
+        sheet.showPage()
+    sheet.save()
+    writer = PdfWriter(clone_from=root / "buttons.pdf")
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/Opt")] = ArrayObject(
+        TextStringObject("Export" + name) for name in ("First", "Second", "Third")
+    )
+    field[NameObject("/DV")] = NameObject(f"/{selected}")
+    return writer
+
+
+@pytest.mark.parametrize(("selected", "state"), [(2, "/0"), (0, "/Off")])
+def test_delete_radio_options_follow_surviving_widget(tmp_path: Path, selected: int, state: str):
+    writer = _indexed_radios(tmp_path, selected)
+    writer.write(tmp_path / "fields.pdf")
+    source = (tmp_path / "fields.pdf").read_bytes()
+    old = writer.pages[2]["/Annots"][0].get_object()["/AP"]
+    _tools(tmp_path)["EditPdf"](
+        path="fields.pdf",
+        ops=[{"op": "delete", "pages": "1-2", "renumber": False}],
+        save_as="third.pdf",
+    )
+    assert (tmp_path / "fields.pdf").read_bytes() == source
+    result = PdfReader(tmp_path / "third.pdf")
+    (widget,) = result.pages[0]["/Annots"]
+    parent = widget.get_object()["/Parent"]
+    assert parent["/Kids"] == [widget]
+    assert parent["/Opt"] == ["ExportThird"]
+    assert parent["/V"] == parent["/DV"] == widget.get_object()["/AS"] == state
+    for mode in ("/N", "/R", "/D"):
+        appearance = widget.get_object()["/AP"][mode]
+        assert set(appearance) == {"/0", "/Off"}
+        assert appearance["/0"].get_data() == old[mode]["/2"].get_data()
+        assert appearance["/Off"].get_data() == old[mode]["/Off"].get_data()
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_delete_rejects_mixed_xfa_before_publishing(tmp_path: Path, existing: bool):
+    writer = _indexed_radios(tmp_path, 2)
+    template = StreamObject()
+    template.set_data(
+        b'<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">'
+        b'<subform><field name="Choice"/></subform></template>'
+    )
+    writer.root_object["/AcroForm"][NameObject("/XFA")] = writer._add_object(template)
+    writer.write(tmp_path / "fields.pdf")
+    if existing:
+        _pdf(tmp_path / "third.pdf", ["Existing output"])
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("*.pdf")}
+    with pytest.raises(ValueError, match="XFA"):
+        _tools(tmp_path)["EditPdf"](
+            path="fields.pdf",
+            ops=[{"op": "delete", "pages": "1-2", "renumber": False}],
+            save_as="third.pdf",
+        )
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("*.pdf")} == before
+
+
+def test_delete_middle_option_remaps_value_and_default_independently(tmp_path: Path):
+    writer = _indexed_radios(tmp_path, 2)
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/DV")] = NameObject("/1")
+    writer.write(tmp_path / "fields.pdf")
+    _tools(tmp_path)["EditPdf"](
+        path="fields.pdf",
+        ops=[{"op": "delete", "pages": "2", "renumber": False}],
+        save_as="pair.pdf",
+    )
+    result = PdfReader(tmp_path / "pair.pdf")
+    parent = result.root_object["/AcroForm"]["/Fields"][0].get_object()
+    assert parent["/Opt"] == ["ExportFirst", "ExportThird"]
+    assert parent["/Kids"] == [page["/Annots"][0] for page in result.pages]
+    assert parent["/V"] == "/1"
+    assert parent["/DV"] == "/Off"
+    assert [kid.get_object()["/AS"] for kid in parent["/Kids"]] == ["/Off", "/1"]
