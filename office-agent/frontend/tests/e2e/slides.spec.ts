@@ -311,6 +311,7 @@ assert report.ok, report
 
   const html = () => readFileSync(join(pages(name), "01.html"), "utf8");
   const deck = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const originalHtml = html();
   const original = deck();
   await showDeck(page, name);
   trackSlideRequests(page);
@@ -335,7 +336,7 @@ assert report.ok, report
   expect(next).toBe(first);
   await page.keyboard.press("Escape");
   await settled(page);
-  expect(html()).toBe(source);
+  expect(html()).toBe(originalHtml);
   expect(deck()).toEqual(original);
   await clickSlide(page, 400, 350, { dbl: true });
   await expect(editor).toHaveText("Quarterly progress: 74% in 2026");
