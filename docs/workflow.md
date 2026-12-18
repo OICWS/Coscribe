@@ -39,7 +39,7 @@ browser: researcher, experimenter and worker. It is not an executor: it tests th
 evaluations (#1533 job 0), runs research experiments, watches competitors, collects real test files and chases flaky tests, and
 reports only in its two long-lived issues (#1533, #1539).
 It writes nothing else on GitHub and never addresses an executor; what it finds reaches the work
-only through the planner ("Reports from dots" below).
+only through the planner, except a bug, whose fix dots plans itself ("Reports from dots" below).
 
 ## Where each kind of information lives
 
@@ -260,6 +260,13 @@ to read the dots issues.
 Today Duet does this triage. A `[dots] Proposal` and the office evaluation results go to the
 overseer instead: it reads them, turns a proposal into an issue or drops it, and orders the work
 that follows ("Today" under "Roles").
+
+Bugs skip the triage (maintainer, 2026-12-18, #1341 "Decided"): dots writes the fix plan for a bug
+it found in its own issue, and the maintainer hands it to the Codex chat for bug fixes, one of
+three beside the main chat (batches from #1341) and the quality-control chat. A bug-fix PR follows
+the merge checklist like any other; when it touches a file a batch PR also touches, the batch PR
+merges first. A new feature, a direction change or a looser done-when is not a bug and still goes to
+the overseer. The triage table above then covers dots's other findings.
 
 ## Comments
 
