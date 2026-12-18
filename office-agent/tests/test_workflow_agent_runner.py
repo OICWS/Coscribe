@@ -232,7 +232,9 @@ async def test_a_call_for_a_person_pauses_the_run_and_resumes_it_once(tmp_path: 
     # Each call ran once, across both pauses; the model was asked four times.
     assert env.ran == ["read in.txt", "write out.txt"]
     assert env.model.i == 4
-    assert "not today" in env.tool_results()[-1]
+    assert env.tool_results()[-1] == (
+        "User rejected the tool call for `send_mail` with reason: not today"
+    )
     reasons = [(e["tool_name"], e["decision"], e["reason"]) for e in env.audit()]
     assert reasons == [("Write", "approve", "human"), ("send_mail", "reject", "human")]
 
@@ -603,7 +605,7 @@ async def test_an_auto_tasks_step_puts_a_call_its_tier_leaves_to_the_reviewer(
     # The step as saved, not as rendered with what earlier steps brought in.
     assert asked == [("send_mail", "Sort the mail: Sort it, {{x}}")]
     if verdict is not None and not verdict.allow:
-        assert "not asked for" in env.tool_results()[-1]
+        assert env.tool_results()[-1] == "Auto mode blocked this: not asked for Find another way."
 
 
 @pytest.mark.parametrize(("mode", "autonomy"), [("manual", "high"), ("auto", "bounded")])
@@ -836,5 +838,6 @@ async def test_summary_rechecks_read_permission_before_resuming(
     changed = replace(plan, allows=lambda call: call.args["path"] == "new.txt", answer=answer)
     reply = await env.runner()(changed)
     assert reply.status == "done" and reply.output.text == "Access denied."
+    assert env.tool_results()[-1].startswith("Auto mode blocked this: This step isn't allowed")
     assert not env.ran
     assert [row["decision"] for row in env.audit()] == ["reject"]

@@ -278,7 +278,7 @@ class ApprovalDecider:
         is_draft = name in TASK_DRAFT_TOOL_NAMES
         is_question = name in QUESTION_TOOL_NAMES or is_draft
         if honor_stop and self._host._stop_requested:
-            return self._denied(name, "Stopped by user.")
+            return self._denied(name, "Stopped by user.", automatic=False)
         args = request["args"]
         audit_log = AuditLog(self._host.settings.state_dir)
         hook_reason = await self._host._run_pre_tool_use_hooks(name, args)
@@ -313,9 +313,15 @@ class ApprovalDecider:
             return await decide_ungated(self, audit_log, name, args, websocket)
         return await self._decide_gated_request(name, args, websocket, audit_log)
 
-    def _denied(self, name: str, message: str) -> dict[str, Any]:
+    def _denied(self, name: str, message: str, *, automatic: bool = True) -> dict[str, Any]:
         if name in QUESTION_TOOL_NAMES or name in TASK_DRAFT_TOOL_NAMES:
             return {"type": "respond", "message": message}
+        if automatic:
+            return {
+                "type": "reject",
+                "automatic": True,
+                "message": f"Auto mode blocked this: {message}",
+            }
         return {"type": "reject", "message": message}
 
     def _audit(
@@ -373,12 +379,12 @@ class ApprovalDecider:
         if exec_policy_decision == "forbidden":
             message = exec_policy_detail or "Forbidden by exec policy."
             self._audit(audit_log, name, args, "reject", "exec_policy", message)
-            return {"type": "reject", "message": message}
+            return self._denied(name, message)
         folder_rule = self._folder_rule(name, args)
         if folder_rule is not None and folder_rule[0] == "deny":
             message = f"The workspace's settings deny this ({folder_rule[1]})."
             self._audit(audit_log, name, args, "reject", "workspace_settings", message)
-            return {"type": "reject", "message": message}
+            return self._denied(name, message)
         writers = () if isinstance(websocket, SubAgentChannel) else self._detached_writers
         refusal = tool_refusal(self._host, name, args, writers)
         if refusal:
@@ -392,7 +398,7 @@ class ApprovalDecider:
                 "off before it can run."
             )
             self._audit(audit_log, name, args, "reject", "plan_mode", message)
-            return {"type": "reject", "message": message}
+            return self._denied(name, message)
         if folder_rule is not None and folder_rule[0] == "ask":
             note = f"The workspace's settings ask for this ({folder_rule[1]})."
             return await self._ask_person_only(
@@ -500,7 +506,7 @@ class ApprovalDecider:
             return (
                 self._denied(
                     name,
-                    f"Auto mode blocked this: {verdict.reason} Find another way, or ask "
+                    f"{verdict.reason} Find another way, or ask "
                     "the user to allow this specific action.",
                 ),
                 None,

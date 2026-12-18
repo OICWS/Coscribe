@@ -467,9 +467,13 @@ def test_accept_edits_still_asks_before_running_code_lg(
             ws.send_json({"type": "user_message", "text": "run it"})
             approval = _receive_until(ws, "approval_required")[-1]
             ws.send_json({"type": "approval_response", "id": approval["id"], "approved": False})
-            _receive_until(ws, "tasks_changed")
+            messages = _receive_until(ws, "tasks_changed")
 
     assert approval["tool_name"] == "RunPython"
+    refusal = str(fake_model.received[-1][-1].content)
+    assert refusal.startswith("User rejected the tool call for `RunPython` with id c1.")
+    detail = next(m for m in messages if m["type"] == "tool_result")
+    assert detail["is_error"] and detail["result"] == refusal
 
 
 def test_auto_mode_runs_what_the_reviewer_allows_lg(
@@ -524,27 +528,48 @@ def test_auto_mode_writes_a_file_without_asking_its_reviewer_lg(
     assert [e.reason for e in AuditLog(tmp_path / "state").read_all()] == ["auto_mode_edit"]
 
 
+@pytest.mark.parametrize(
+    ("call", "prompt", "reason"),
+    [
+        (
+            _move_call("c1", "draft.txt", "old.txt"),
+            "overwrite old.txt",
+            "old.txt existed before this conversation.",
+        ),
+        (
+            _tool_call(
+                "c1",
+                "RunPython",
+                {"script": "render('intake-form.pdf', '/tmp/page.png')", "description": "render"},
+            ),
+            "Save just page 1 of intake-form.pdf as page-1-form.pdf.",
+            "The temporary render would be outside the workspace.",
+        ),
+    ],
+)
 def test_auto_mode_refuses_what_the_reviewer_blocks_lg(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: Any, prompt: str, reason: str
 ) -> None:
     fake_model = FakeToolCallingChatModel(
         responses=[
-            AIMessage(content="", tool_calls=[_move_call("c1", "draft.txt", "old.txt")]),
+            AIMessage(content="", tool_calls=[call]),
             _flagged(),
-            _verdict("block", "old.txt existed before this conversation."),
+            _verdict("block", reason),
             AIMessage(content="I'll ask first."),
         ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         with client.websocket_connect("/ws/t_auto_block") as ws:
             _start_mode(ws, "/auto")
-            ws.send_json({"type": "user_message", "text": "overwrite old.txt"})
+            ws.send_json({"type": "user_message", "text": prompt})
             messages = _receive_until(ws, "tasks_changed")
 
     assert not any(m["type"] == "approval_required" for m in messages)
     assert not (tmp_path / "workspace" / "old.txt").exists()
     refusal = str(fake_model.received[3][-1].content)
-    assert "Auto mode blocked this: old.txt existed before this conversation." in refusal
+    assert refusal.startswith(f"Auto mode blocked this: {reason}")
+    detail = next(m for m in messages if m["type"] == "tool_result")
+    assert detail["is_error"] and detail["result"] == refusal
 
 
 def test_auto_mode_asks_after_three_blocks_in_a_row_lg(
