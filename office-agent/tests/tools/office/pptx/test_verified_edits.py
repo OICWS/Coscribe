@@ -360,8 +360,12 @@ def test_slide_and_shape_writes_verify_only_their_targets(
     )
 
 
+@pytest.mark.parametrize(
+    "tool,arguments",
+    [("DeleteSlide", {}), ("AddAnimation", dict(shape_index=0, animation="fade"))],
+)
 def test_slide_edit_refuses_if_someone_else_saves_during_staging(
-    deck: Path, monkeypatch: pytest.MonkeyPatch
+    deck: Path, monkeypatch: pytest.MonkeyPatch, tool: str, arguments: dict[str, Any]
 ) -> None:
     from pptx.presentation import Presentation as Deck
 
@@ -377,7 +381,7 @@ def test_slide_edit_refuses_if_someone_else_saves_during_staging(
 
     monkeypatch.setattr(Deck, "save", interleave)
     with pytest.raises(ValueError, match="changed"):
-        _tools_by_name(deck.parent)["DeleteSlide"](path=deck.name, slide=1)
+        _tools_by_name(deck.parent)[tool](path=deck.name, slide=1, **arguments)
     assert deck.read_bytes() == saved.getvalue()
 
 
@@ -429,3 +433,60 @@ def test_save_plan_cannot_authorize_a_sibling_change(
             path=deck.name, slide=1, shape_index=1, start_row=0, start_col=0, end_row=0, end_col=1
         )
     assert deck.read_bytes() == before
+
+
+_MEDIA_AND_XML = [
+    ("AddSlideImage", dict(image_path="new.png"), ["slide 1 shape 5"]),
+    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["slide 1 shape 4"]),
+    ("CropImage", dict(shape_index=2, crop_left=0.1), ["slide 1 shape 4"]),
+    ("AddIcon", dict(icon_name="check"), ["slide 1 shape 5"]),
+    ("RecolorIcon", dict(shape_index=2, color="112233"), ["slide 1 shape 4"]),
+    ("SetSlideBackground", dict(image_path="new.png"), ["slide 1 shape 5"]),
+    ("AddTextBackdrop", {}, ["slide 1 shape 5"]),
+    ("AddShapeEffect", dict(shape_index=0, effect="shadow"), ["slide 1 shape 2"]),
+    ("AddAnimation", dict(shape_index=0, animation="fade"), ["timing slide 1"]),
+    ("EditSlideXml", dict(shape_index=0, xpath="//a:t", new_text="After"), ["slide 1 shape 2"]),
+    ("SetSpeakerNotes", dict(notes="New notes"), ["ppt/notesSlides/notesSlide1.xml"]),
+    ("SetTransition", dict(transition="morph"), ["transition slide 1"]),
+    ("AddAudio", dict(audio_path="clip.wav"), ["slide 1 shape 5", "timing slide 1"]),
+    ("AddVideo", dict(video_path="clip.mp4", **_BOX), ["slide 1 shape 5", "timing slide 1"]),
+    ("EditThemeColors", dict(colors="accent1=0F6B5C"), ["ppt/theme/theme1.xml"]),
+]
+
+
+@pytest.mark.parametrize("tool,arguments,targets", _MEDIA_AND_XML)
+@pytest.mark.parametrize("collateral", [True, False])
+def test_media_and_xml_writes_check_staged_bytes(
+    deck: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+    targets: list[str],
+    collateral: bool,
+) -> None:
+    from PIL import Image
+
+    from .helpers import _make_test_png, _write_wav
+
+    _make_test_png(deck.parent / "new.png")
+    Image.new("RGB", (32, 32), "blue").save(deck.parent / "original.png")
+    _write_wav(deck.parent / "clip.wav")
+    (deck.parent / "clip.mp4").write_bytes(b"video")
+    prs = Presentation(deck)
+    prs.slides[0].shapes.add_picture(str(deck.parent / "original.png"), 0, 0)
+    prs.save(deck)
+    before = deck.read_bytes()
+    write = _tools_by_name(deck.parent)[tool]
+    args = arguments if tool == "EditThemeColors" else dict(slide=1, **arguments)
+    if collateral:
+        _change_member(monkeypatch, "ppt/slides/slide1.xml", b">Sales<", b">Lost<")
+        with pytest.raises(ValueError, match="collateral"):
+            write(path=deck.name, **args)
+        assert deck.read_bytes() == before
+    else:
+        receipt = write(path=deck.name, **args)["receipt"]
+        assert receipt["requested"] == targets
+        assert receipt["collateral"] == []
+        assert deck.read_bytes() != before
+        shapes = Presentation(deck).slides[0].shapes
+        assert next(s for s in shapes if s.has_table).table.cell(0, 0).text == "Sales"

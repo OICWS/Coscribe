@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from .xmlns import A14_NS, MC_NS
+from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -117,6 +117,27 @@ def _fields(
         if order is not None:
             fields["slide list"] = _take(order)
     elif number is not None:
+        for tag in ("transition", "timing"):
+            at = f"{tag} slide {number}"
+            if at in whole:
+                child = root.find(_P + tag)
+                if child is not None:
+                    fields[at] = _take(child)
+        compat = f"transition markup slide {number}"
+        if compat in whole:
+            # Markup compatibility for transitions lives at the slide root.
+            # Normalize only transition prefixes, retaining other extensions.
+            prefixes = {"p14": P14_NS, "p15": P15_NS, "p159": P159_NS}
+            tokens = root.attrib.pop(f"{{{MC_NS}}}Ignorable", "").split()
+            fields[compat] = tuple(t for t in tokens if t in prefixes)
+            others = [t for t in tokens if t not in prefixes]
+            if others:
+                root.set(f"{{{MC_NS}}}Ignorable", " ".join(others))
+            etree.cleanup_namespaces(
+                root,
+                top_nsmap={"mc": MC_NS, **prefixes},
+                keep_ns_prefixes=[*root.nsmap, "mc", *prefixes],
+            )
         compat = f"formula markup slide {number}"
         if compat in whole:
             # Adding a14 to the slide root would otherwise change every descendant's
@@ -184,6 +205,15 @@ class EditScope:
     def slide_list(self) -> None:
         self.whole.add("slide list")
         self.requested.add("slide list")
+
+    def slide_field(self, slide: int, field: str) -> None:
+        at = f"{field} slide {slide}"
+        self.whole.add(at)
+        self.requested.add(at)
+        if field == "transition":
+            compat = f"transition markup slide {slide}"
+            self.whole.add(compat)
+            self.consequences.add(compat)
 
     def formula(self, slide: int, shape: int) -> None:
         self.request(slide, shape, "shape")
