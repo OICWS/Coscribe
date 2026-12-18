@@ -68,6 +68,9 @@ def build_pdf_tools(toolkit: PdfToolkit) -> list[Callable[..., Any]]:
         that op:
           {"op": "insert", "from": "toc.pdf", "pages": "1", "at": 2}  -- "pages" of "from"
               ("" for all) so the first of them becomes page "at"
+          {"op": "keep", "pages": "1,3-5"}  -- extract these pages into a separate save_as
+              file, keeping printed numbers, annotations and fillable AcroForm controls.
+              Use this directly for form extracts. XFA forms cannot be safely split.
           {"op": "delete", "pages": "3,5-7"}
           {"op": "move", "pages": "5", "to": 2}
           {"op": "properties", "title": "...", "author": "...", "subject": "...", "keywords": "..."}

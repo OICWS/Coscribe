@@ -50,13 +50,16 @@ class PdfToolkit(WorkspaceToolkit):
         target = self._check_writable(save_as, overwrite=True) if save_as else source
         if not isinstance(ops, list) or not all(isinstance(op, dict) for op in ops):
             raise ValueError("ops must be a list of objects, each with an op")
+        if target == source and any(op.get("op") == "keep" for op in ops):
+            raise ValueError("Use save_as with a different file to extract pages.")
         if approved := _active.get():
             report = approved.apply(source, target, self._check_readable(ops[0]["from"]))
             return {"path": self._scope.relative(target), **report}
         with file_lock(source):
             revisions = observations(self._pdf_revisions)
             positioned = any(
-                op.get("op") == "delete" or (op.get("op") == "insert" and "at" in op) for op in ops
+                op.get("op") in ("delete", "keep") or (op.get("op") == "insert" and "at" in op)
+                for op in ops
             )
             stale = source in revisions and _digest(source) != revisions[source]
             if positioned and stale:

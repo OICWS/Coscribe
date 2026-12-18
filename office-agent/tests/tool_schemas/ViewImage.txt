@@ -2,5 +2,5 @@ ViewImage
 found through ToolSearch
 READ | documents
 parameters: path:string
-parameter schema: 197 chars, sha256 19939474ae
+parameter schema: 282 chars, sha256 8231654e5b
 description: 431 chars, sha256 7383123e97
