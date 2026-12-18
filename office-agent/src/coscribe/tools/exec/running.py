@@ -41,6 +41,19 @@ _POLL_SECONDS = 0.1
 _RUNNING: dict[tuple[str, object], RunningCommand | asyncio.Future[None]] = {}
 
 
+_EDIT_STOPS: dict[Callable[[], bool], str | None] = {}
+
+
+@contextlib.contextmanager
+def stop_with_turn(thread_id: str | None, stop: Callable[[], bool]) -> Iterator[None]:
+    # The worker can still be comparing bytes after the process has left _RUNNING.
+    _EDIT_STOPS[stop] = thread_id
+    try:
+        yield
+    finally:
+        del _EDIT_STOPS[stop]
+
+
 def request_detach(
     thread_id: str,
     script: str | None,
@@ -58,7 +71,7 @@ def request_detach(
             if script is None and why == "steer" and not command.done():
                 command.set_result(None)
                 found = True
-        elif script in (None, running):
+        elif isinstance(running, str) and script in (None, running):
             command.detach(loop, why)
             found = True
     return found
@@ -69,6 +82,9 @@ def stop_commands(thread_id: str) -> None:
     cannot reach a tool's worker thread, which would sit on its process until it ended. Their
     tool calls then return, with the output so far. A script let go on in the background is
     no longer waited on and is stopped from its own panel."""
+    for stop, owner in list(_EDIT_STOPS.items()):
+        if owner == thread_id:
+            stop()
     for (owner, _script), command in list(_RUNNING.items()):
         if owner == thread_id and not isinstance(command, asyncio.Future):
             command.kill()
@@ -315,13 +331,14 @@ def run_to_end(
         isolation = isolation.with_run_inputs(scratch_dir)
     command = RunningCommand(argv, cwd, env, isolation)
     # Without a way to hand it over there is nothing for a button to do.
-    key = (detachable.thread_id, script) if detachable is not None else None
+    scoped = isolation is not None and isolation.edit_job is not None
+    key = (detachable.thread_id, object() if scoped else script) if detachable else None
     if key is not None:
         _RUNNING[key] = command
     try:
         outcome = command.wait(timeout)
         # Let go before it leaves _RUNNING, so a stop that comes now can't miss it.
-        if outcome == "timed_out" and key is not None and not _only_waits(script, language):
+        if outcome == "timed_out" and key and not scoped and not _only_waits(script, language):
             command.detach(None, "timeout")
             outcome = "detached"
     finally:

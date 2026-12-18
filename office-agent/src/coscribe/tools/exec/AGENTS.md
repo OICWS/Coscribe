@@ -27,7 +27,7 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
 `coscribe.tools.exec`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._files_written`, `coscribe.tools._output_truncation`, `coscribe.tools._revisions`, `coscribe.tools._workspace`.
+`coscribe.runtime`, `coscribe.tools._files_written`, `coscribe.tools._output_truncation`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools.document_files`.
 
 ## Invariants
 - A script or command started through `tools.exec` starts from `child_env`
@@ -48,6 +48,10 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
   `isolation.start` refuses it. It runs in Codex's sandbox where Settings set it up
   (`sandboxed_command`); otherwise `require_capability` refuses it until the person also allowed
   commands without the sandbox, and approvals then ask the person for each one (decision 0022).
+- With a path and scope, RunPython uses the host in `_script_edit.py` and typed targets in
+  `_edit_scope.py`. Require isolation even with an exception, grant only per-run work
+  and TEMP for writes, and keep the run in the foreground. Close its job before verifying
+  the private bytes. Only a confirmed `SingleFileCommit` advances the reader's revision.
 - A workspace scan is a hint. Only a successful foreground writer can confirm new bytes for a previously read workbook, deck or Word document. Keep the existing observation on failure, handoff or a mismatch.
 - Both script tools carry the `EXEC` risk tier; approvals read it.
 - Tool schemas are fixed and snapshotted (`tests/tool_schemas/`, one file per tool).
@@ -56,12 +60,12 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
 - A folder's grant is recorded in `folder-grants.json` before `icacls` writes it, so an ACE is
   never on a folder without an entry to remove it by. Read-write grants carry no DELETE: a
   container cannot remove or rename the person's files, only a trusted tool can. Only
-  coscribe's own `script-scratch` (TEMP) is granted DELETE too (decision 0056). The scripts, wrappers and probes under `script-inputs` get read access only. At each start
+  private scratch storage (`script-scratch` or a scoped run under `script-edits`) is granted DELETE too (decision 0056). The scripts, wrappers and probes under `script-inputs` get read access only. At each start
   the server takes the grants off folders no longer in Settings or any conversation (`sweep_folder_grants`), and
   the uninstaller takes all of them off (`coscribe-server --revoke-folder-grants`).
 
 ## Tests
-`tests/test_office_revision_checks.py`,
+`tests/test_office_revision_checks.py`, `tests/test_script_edits.py`,
 `tests/test_env_allowlist.py`, `tests/test_scripts_tool.py`, `tests/test_node_scripts_tool.py`, `tests/test_script_guard.py`,
 `tests/test_script_env.py`, `tests/test_own_python.py`, `tests/test_node_env.py`, `tests/test_env_lock.py`,
 `tests/test_isolation.py` (its container tests run in the Windows CI job),
@@ -73,4 +77,4 @@ the self-test on a standard-user Windows 11 laptop and in a OneDrive folder; set
 sandbox up from Settings on a laptop, where Windows asks an administrator.
 
 ## Reviewed
-2026-10-17 (first card).
+2026-12-18 (scoped script edits and private grants).
