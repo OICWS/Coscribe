@@ -65,7 +65,9 @@ changes and `allowed_consequences` lists derived updates such as chart caches. C
 or an unverified value, the original is intact. Explain the named problem before trying a
 different edit. For unverified cells, avoid quoting stale totals or predicting results.
 
-A successful write has already saved, recalculated and checked the workbook. Compare `formula_results`
+A successful write has already saved and checked the workbook. Cells in `recalc.unchanged`
+keep the original cached result because the formula and its inputs stayed the same.
+Do not describe those results as freshly calculated. Compare `formula_results`
 with the inputs. Review `recalc`, `findings` and `saved_layout` (including the saved header
 and final row label). Fix concrete errors before delivery. Report checks that did not run.
 Skip extra reads, scripts, scratch copies, cosmetic passes and separate recalculation.

@@ -89,31 +89,108 @@ def _purchases(path: Path, headset: bool) -> None:
     _seed(path, rows, {"B2": 206, "B3": 170} if headset else {"B2": 106, "B3": 70})
 
 
+def test_unrelated_edit_keeps_structured_formula_caches(tmp_path: Path) -> None:
+    path = tmp_path / "purchases.xlsx"
+    _purchases(path, False)
+    result = _write(path, "Requests", "B2", ["Tripod stand"])
+
+    assert set(result["recalc"]["unchanged"]) == {
+        "Requests!F2",
+        "Requests!F3",
+        "Requests!F4",
+        "Summary!B2",
+        "Summary!B3",
+    }
+    assert result["receipt"]["requested"] == ["cell Requests!B2"]
+    assert result["receipt"]["allowed_consequences"] == ["width Requests!B"]
+    book = load_workbook(path, data_only=True)
+    assert book["Requests"]["B2"].value == "Tripod stand"
+    assert [book["Requests"][f"F{i}"].value for i in range(2, 5)] == [70, 36, 106]
+    assert [book["Summary"][address].value for address in ("B2", "B3")] == [106, 70]
+
+
 @pytest.mark.parametrize("headset", [False, True])
-def test_unverified_table_totals_are_named_and_original_is_intact(
-    tmp_path: Path, headset: bool
-) -> None:
+def test_read_only_check_accepts_intact_table_caches(tmp_path: Path, headset: bool) -> None:
     path = tmp_path / "purchases.xlsx"
     _purchases(path, headset)
     before = path.read_bytes()
-    with pytest.raises(ValueError, match="unverified") as refused:
-        if headset:
-            _write(path, "Requests", "C4", ["On Hold", 2])
-        else:
-            _write(path, "Requests", "B2", ["Tripod stand"])
     findings, incomplete = workbook_findings(path)
-    for where in [
-        "Requests!F2",
-        "Requests!F5" if headset else "Requests!F4",
-        "Summary!B2",
-        "Summary!B3",
-    ]:
-        assert where in str(refused.value)
-        assert where in incomplete["some formulas"]
-    assert "Do not" in str(refused.value)
+    assert "some formulas" not in incomplete
     assert not any("#ERROR!" in finding["problem"] for finding in findings)
     assert path.read_bytes() == before
+
+
+def test_unverified_table_totals_are_named_and_original_is_intact(tmp_path: Path) -> None:
+    path = tmp_path / "purchases.xlsx"
+    _purchases(path, True)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified") as refused:
+        _write(path, "Requests", "C4", ["On Hold", 2])
+    for where in ["Requests!F4", "Requests!F5", "Summary!B2", "Summary!B3"]:
+        assert where in str(refused.value)
+    assert "Requests!F2" not in str(refused.value)
+    assert "Do not" in str(refused.value)
+    assert path.read_bytes() == before
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_unresolved_table_reference_keeps_its_dependents_unverified(tmp_path: Path) -> None:
+    path = tmp_path / "purchases.xlsx"
+    _purchases(path, False)
+    book = load_workbook(path)
+    book["Requests"]["F2"] = "=[@Missing]*[@[Unit Cost]]"
+    book.save(path)
+    _seed(path, {"F2": 70, "F3": 36, "F4": 106}, {"B2": 106, "B3": 70})
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="Requests!F2.*Summary!B2.*Summary!B3"):
+        _write(path, "Requests", "B2", ["Tripod stand"])
+    assert path.read_bytes() == before
+    assert "Requests!F2" in workbook_findings(path)[1]["some formulas"]
+
+
+@pytest.mark.parametrize(
+    ("formula", "keep"),
+    [
+        ("=SUM(Requests!$F$2:$F$3)", True),
+        ("=Requests!F2*2", True),
+        ('=SUMIF(PurchaseRequests[Status],"Approved",Requests!F2)', False),
+        ('=SUM(PurchaseRequests[Amount])+INDIRECT("Requests!D3")', False),
+        ("=SUM(PurchaseRequests[Amount])+SUM(A1:Z1048576)", False),
+    ],
+)
+def test_static_ranges_can_depend_on_table_results(
+    tmp_path: Path, formula: str, keep: bool
+) -> None:
+    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe.tools.office.xlsx.precedents import Precedents
+
+    path = tmp_path / "purchases.xlsx"
+    _purchases(path, False)
+    book = load_workbook(path)
+    book["Summary"]["B4"] = formula
+    book.save(path)
+    _seed(path, {"F2": 70, "F3": 36, "F4": 106}, {"B2": 106, "B3": 70, "B4": 106})
+    before = snapshot(path, book)
+    cell = book["Summary"]["B4"]
+    assert Precedents(book, before, {}).unchanged(cell) is keep
+    book["Requests"]["D2"] = 3
+    assert not Precedents(book, before, {}).unchanged(cell)
+
+
+def test_table_resize_or_visibility_change_invalidates_cached_totals(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe.tools.office.xlsx.precedents import Precedents
+
+    path = tmp_path / "purchases.xlsx"
+    _purchases(path, False)
+    book = load_workbook(path)
+    before = snapshot(path, book)
+    sheet = book["Requests"]
+    sheet.row_dimensions[2].hidden = True
+    assert not Precedents(book, before, {}).unchanged(sheet["F4"])
+    sheet.row_dimensions[2].hidden = False
+    sheet.tables["PurchaseRequests"].ref = "A1:F5"
+    assert not Precedents(book, before, {}).unchanged(book["Summary"]["B2"])
 
 
 def test_only_a_new_formula_error_is_reported(tmp_path: Path) -> None:
