@@ -169,7 +169,7 @@ function CanvasBars({
 function CanvasBoards({
   canvas,
   threadId,
-  version,
+  versions,
   zoom,
   scheme,
   selected,
@@ -180,7 +180,7 @@ function CanvasBoards({
 }: {
   canvas: Canvas;
   threadId: string;
-  version: (path: string) => string | undefined;
+  versions: Map<string, string>;
   zoom: number;
   scheme: Scheme;
   selected: string | null;
@@ -190,7 +190,7 @@ function CanvasBoards({
   onDownload: (board: Canvas["boards"][number]) => void;
 }) {
   return canvas.boards.map((board) => {
-    const current = version(board.path);
+    const current = versions.get(board.path);
     if (current === undefined) return null;
     return (
       <BoardFrame
@@ -259,10 +259,9 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
   const edit = useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, save });
   const look = useCanvasLook(save);
   useBoardLinks(area, canvas, play.go);
-  const revisions = useDesignVersions(threadId, canvas?.boards.map(b => b.path) ?? [], `${refreshKey}.${look.served}`);
-  const version = (file: string) => revisions.get(file);
+  const versions = useDesignVersions(threadId, canvas?.boards.map(b => b.path) ?? [], `${refreshKey}.${look.served}`);
   const inspected = canvas?.boards.find((b) => b.id === selected) ?? null;
-  const inspector = useBoardInspector(area, inspected, `${version(inspected?.path ?? "")}.${look.scheme}`, { threadId, onSaved: look.reload });
+  const inspector = useBoardInspector(area, inspected, `${versions.get(inspected?.path ?? "")}.${look.scheme}`, { threadId, onSaved: look.reload });
 
   const panning = tool === "hand" || spaceHeld;
   const onStageDown = (e: ReactPointerEvent) => {
@@ -310,7 +309,7 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
                 <CanvasBoards
                   canvas={canvas}
                   threadId={threadId}
-                  version={version}
+                  versions={versions}
                   zoom={view.zoom}
                   scheme={look.scheme}
                   selected={selected}
@@ -339,7 +338,7 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
               ))}
             </div>
           </div>
-          {play.fullBoard && <FullScreenPlayer board={play.fullBoard} at={play.fullAt} onStep={play.step} threadId={threadId} version={version(play.fullBoard.path) ?? ""} scheme={look.scheme} onClose={play.stop} />}
+          {play.fullBoard && <FullScreenPlayer board={play.fullBoard} at={play.fullAt} onStep={play.step} threadId={threadId} version={versions.get(play.fullBoard.path) ?? ""} scheme={look.scheme} onClose={play.stop} />}
         </div>
         {inspector.open && <InspectorAside canvas={canvas} selected={selected} inspector={inspector} />}
       </div>

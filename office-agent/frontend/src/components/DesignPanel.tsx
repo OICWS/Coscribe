@@ -4,7 +4,7 @@ import { exportDesign, type DesignExport } from "../lib/designExport";
 import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu } from "./artifacts";
 import { PanelTitleButton } from "./artifacts";
-import { useDesignVersions } from "./design/useDesignVersions";
+import { useDesignVersions } from "./design";
 import { useDockPanel } from "./dock";
 import { CodeIcon, DownloadIcon, ReloadIcon } from "./icons";
 import type { MenuEntry } from "./slides";
