@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { isFailedTaskUpdate } from "../../lib/taskCard";
 import { groupHasPendingApproval, type ToolRunGroup } from "../../lib/transcriptGrouping";
 import { onlyPendingApprovals } from "../../lib/simpleView";
 import type { ApprovalScope } from "../../types/session";
@@ -18,10 +19,11 @@ export function VisualToolRun({ group, simple, live, onApprove, onPptxShapePicke
   onPptxShapePicked: (capture: PptxShapeCapture) => void;
 }) {
   const calls = { ...group, items: group.items.filter((item) => !showsCard(item)) };
+  const compact = simple && !(calls.items.length === 1 && isFailedTaskUpdate(calls.items[0]));
   return <>
-    {simple && !groupHasPendingApproval(calls)
+    {compact && !groupHasPendingApproval(calls)
       ? <BlockedWriteCards group={calls} />
-      : calls.items.length > 0 && <ToolRunGroupView group={simple ? onlyPendingApprovals(calls) : calls}
+      : calls.items.length > 0 && <ToolRunGroupView group={compact ? onlyPendingApprovals(calls) : calls}
         live={live} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />}
     {group.items.filter(showsCard).map((item) => <Fragment key={item.id}>
       <ChatCharts items={[item]} />

@@ -1,7 +1,7 @@
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
-import { runsInBackground, taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import { isFailedTaskUpdate, runsInBackground, taskCardPlaces, type TaskCardEntry } from "./taskCard";
 import { originalToolId } from "./toolLabels";
 import { baseForm, presentTense, unsuccessfulWrite } from "./toolVerbs";
 
@@ -570,6 +570,8 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
     item.kind === "approval" && item.status === "pending" ? { ...base, verb: baseForm(base.verb) } : base;
   if (item.kind === "approval" && item.status === "denied") {
     parts = { ...parts, verb: unsuccessfulWrite(parts.verb, "denied") };
+  } else if (isFailedTaskUpdate(item)) {
+    parts = { ...parts, verb: "Failed to update a task", failed: true };
   } else if (isFailure(item)) {
     parts = {
       ...parts,

@@ -1,6 +1,6 @@
 import { asksThePerson } from "../state/folderAccess";
 import type { LogItem } from "../state/reducer";
-import type { TurnEntry } from "./taskCard";
+import { isFailedTaskUpdate, type TurnEntry } from "./taskCard";
 import { activityOf, blockedWriteOf, groupHasPendingApproval, isRunning, type ConversationActivity, type ToolRunGroup, type Turn } from "./transcriptGrouping";
 
 /** The simple conversation view (Settings > General > Appearance) draws a turn without its tool
@@ -32,7 +32,7 @@ export function simpleEntries(entries: TurnEntry[], live: boolean, finalAgentIte
   const lastVisual = entries.findLastIndex(hasChatVisual);
   return entries.filter((entry, index) => {
     if (entry.kind === "tool_run") return hasChatVisual(entry) || groupHasPendingApproval(entry)
-      || entry.items.some((item) => blockedWriteOf(item) !== null);
+      || entry.items.some((item) => isFailedTaskUpdate(item) || blockedWriteOf(item) !== null);
     if (entry.kind === "agent") {
       return !live && (entry === finalAgentItem || hasChatVisual(entries[index + 1])
         || (index > firstVisual && index < lastVisual));
