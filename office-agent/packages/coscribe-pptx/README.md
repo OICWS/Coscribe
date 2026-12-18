@@ -69,6 +69,26 @@ to each slide. A deck refusal leaves no edit targets. An object can allow some a
 give reasons for refusing others. The Slides panel uses these same checks. Inspection
 does not render the deck, write files or create history.
 
+## Compare two presentations in memory
+
+Use IDs from the original presentation, even if the candidate changed the slide order.
+
+```python
+from coscribe_pptx.verification import Target, compare
+
+target = Target(slide_id=256, shape_id=2, field="text")
+report = compare(original_bytes, edited_bytes, [target])
+print(report.requested, report.allowed, report.collateral)
+print(report.unchanged, report.unverified)
+```
+
+Fields include text, fill, left, top, width, height, rotation and cell. A cell takes
+zero-based row and col. A text or cell field covers its text body, including rich text.
+Omit the targets for a preservation check. Locations use the original slide order and
+shape IDs. Check unverified locations even when no collateral changes are reported.
+A requested change only establishes which field changed. The writers also compare
+the saved values to their independent pre-save plan.
+
 ## Edit an imported presentation in memory
 
 ```python
