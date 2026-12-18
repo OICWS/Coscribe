@@ -23,6 +23,11 @@ def test_add_pptx_hyperlink_whole_shape(tmp_path: Path) -> None:
         "shape_index": 0,
         "url": "https://example.com",
         "text": None,
+        "receipt": {
+            "requested": ["slide 1 shape 2"],
+            "allowed_consequences": ["ppt/slides/_rels/slide1.xml.rels"],
+            "collateral": [],
+        },
     }
 
     prs = Presentation(tmp_path / "deck.pptx")

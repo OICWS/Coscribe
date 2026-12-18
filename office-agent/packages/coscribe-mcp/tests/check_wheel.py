@@ -31,9 +31,8 @@ async def check() -> None:
         "coscribe-xlsx",
         "coscribe-docx",
     ):
-        pin = "0.1.0" if engine in ("coscribe-dashboard", "coscribe-pdf") else package["version"]
-        assert version(engine) == pin
-        assert f"{engine}=={pin}" in installed.get_all("Requires-Dist")
+        assert version(engine) == package["version"], engine
+        assert f"{engine}=={package['version']}" in installed.get_all("Requires-Dist")
     command = shutil.which("coscribe-mcp")
     assert command is not None, "The standalone package did not install its command"
 

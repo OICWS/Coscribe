@@ -37,17 +37,17 @@ jobs:
           uv build --python 3.11 packages/coscribe-dashboard --out-dir dist
           uv build --python 3.11 packages/coscribe-pdf --out-dir dist
           uv build --python 3.11 packages/coscribe-pptx --out-dir dist
+          uv build --python 3.11 packages/coscribe-xlsx --out-dir dist
+          uv build --python 3.11 packages/coscribe-docx --out-dir dist
           uv build --python 3.11 packages/coscribe-mcp --out-dir dist
       - name: Compare workbooks using the XLSX wheel alone
         run: |
-          uv build --python 3.11 --wheel packages/coscribe-xlsx --out-dir dist
           xlsx=(dist/coscribe_xlsx-*.whl)
           uv run --python 3.11 --no-project --isolated --with "${xlsx[0]}" --with pytest \
             python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-xlsx/pyproject.toml \
             packages/coscribe-xlsx/tests
       - name: Compare documents using the DOCX wheel alone
         run: |
-          uv build --python 3.11 --wheel packages/coscribe-docx --out-dir dist
           docx=(dist/coscribe_docx-*.whl)
           uv run --python 3.11 --no-project --isolated --with "${docx[0]}" --with pytest \
             python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-docx/pyproject.toml \

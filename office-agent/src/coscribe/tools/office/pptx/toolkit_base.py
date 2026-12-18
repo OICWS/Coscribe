@@ -63,6 +63,11 @@ class ToolkitBase:
         prs = Presentation(str(file_path))
         return prs, file_path, self._slide_in(prs, slide)
 
+    def _edit_slide(self, path: str, slide: int) -> tuple[DeckEdit, Path, Any]:
+        self._check_readable(path)
+        edit = DeckEdit(self._scope, path)
+        return edit, edit.files.target, self._slide_in(edit.prs, slide)
+
     @staticmethod
     def _slide_in(prs: Any, slide: int) -> Any:
         slide_count = len(prs.slides)
