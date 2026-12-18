@@ -381,3 +381,29 @@ def test_chart_caches_a_calculated_date_as_a_serial_number(tmp_path: Path) -> No
         root = ET.fromstring(archive.read("xl/charts/chart1.xml"))
     point = root.findtext(".//{*}val/{*}numRef/{*}numCache/{*}pt/{*}v")
     assert float(point) == to_excel(datetime(2026, 12, 17), book.epoch)
+
+
+def test_writer_refuses_rebound_local_rate_even_when_the_global_name_is_unchanged(tmp_path: Path):
+    from coscribe_xlsx import snapshot
+    from xlsxwriter import Workbook as CachedBook
+
+    from coscribe.tools.office.xlsx.guard import WorkbookEdit
+
+    original = tmp_path / "sales.xlsx"
+    candidate = tmp_path / "candidate.xlsx"
+    for path, value, row, result in ((original, 7, 2, 14), (candidate, 8, 3, 24)):
+        with CachedBook(path) as book:
+            sales = book.add_worksheet("Sales")
+            sales.write_column("F2", [2, 3, 5])
+            book.define_name("Rate", "=Sales!$F$4")
+            book.define_name("Sales!Rate", f"=Sales!$F${row}")
+            sales.write("B2", value)
+            sales.write_formula("C2", "=B2*Rate", None, result)
+
+    source = original.read_bytes()
+    edit = WorkbookEdit(original, "WriteCells")
+    edit.scope.before = snapshot(original)
+    edit.scope.requested.add(("Sales", "cell", "B2"))
+    with pytest.raises(ValueError, match="name Sales!Rate"):
+        edit.verify(candidate, load_workbook(candidate), {"status": "ok"})
+    assert original.read_bytes() == source

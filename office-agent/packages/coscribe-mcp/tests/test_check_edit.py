@@ -135,26 +135,55 @@ async def test_pptx_binds_original_shape_fields(shared: Path) -> None:
         )
 
 
-def _document(path: Path, text: str) -> None:
+def _document(path: Path, text: str, *, even_headers: str | None = None) -> None:
     rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    types = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+    package_rels = "http://schemas.openxmlformats.org/package/2006/relationships"
+    parts = {"document.xml": "document.main"}
+    body = f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
     with ZipFile(path, "w") as package:
+        if even_headers is not None:
+            parts.update({"options.xml": "settings", "odd.xml": "header", "even.xml": "header"})
+            body += (
+                '<w:p><w:r><w:br w:type="page"/><w:t>Second</w:t></w:r></w:p>'
+                '<w:sectPr><w:headerReference w:type="default" r:id="odd"/>'
+                '<w:headerReference w:type="even" r:id="even"/></w:sectPr>'
+            )
+            package.writestr("word/options.xml", f"<w:settings {ns}>{even_headers}</w:settings>")
+            for role in ("odd", "even"):
+                package.writestr(
+                    f"word/{role}.xml",
+                    f"<w:hdr {ns}><w:p><w:r><w:t>{role}</w:t></w:r></w:p></w:hdr>",
+                )
+            links = "".join(
+                f'<Relationship Id="{Path(name).stem}" Type="{rel}/{kind}" Target="{name}"/>'
+                for name, kind in parts.items()
+                if kind != "document.main"
+            )
+            package.writestr(
+                "word/_rels/document.xml.rels",
+                f'<Relationships xmlns="{package_rels}">{links}</Relationships>',
+            )
+        overrides = "".join(
+            f'<Override PartName="/word/{name}" ContentType="{types}.{kind}+xml"/>'
+            for name, kind in parts.items()
+        )
         package.writestr(
             "[Content_Types].xml",
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.'
-            'relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/'
-            'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+            f'relationships+xml"/>{overrides}</Types>',
         )
         package.writestr(
             "_rels/.rels",
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f'<Relationships xmlns="{package_rels}">'
             f'<Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/>'
             "</Relationships>",
         )
         package.writestr(
             "word/document.xml",
-            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-            f"<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>",
+            f'<w:document {ns} xmlns:r="{rel}"><w:body>{body}</w:body></w:document>',
         )
 
 
@@ -176,3 +205,65 @@ async def test_docx_anchor_and_empty_scope(shared: Path) -> None:
         for key in ("before", "after"):
             args = {"before": before.name, "after": after.name, "scope": [], key: "../outside.docx"}
             assert (await session.call_tool("check_edit", args)).isError
+
+
+async def test_xlsx_local_rate_shadows_workbook_name(shared: Path) -> None:
+    from xlsxwriter import Workbook as CachedBook
+
+    def save(path: Path, value: int, local: int = 2, global_: int = 4) -> None:
+        with CachedBook(path) as book:
+            sales = book.add_worksheet("Sales")
+            sales.write_column("F2", [2, 3, 5])
+            book.define_name("Rate", f"=Sales!$F${global_}")
+            book.define_name("Sales!Rate", f"=Sales!$F${local}")
+            sales.write("B2", value)
+            sales.write_formula("C2", "=B2*Rate", None, 14)
+            sales.write_formula("D2", "=100/(B2-8)", None, -100 if value == 7 else "#DIV/0!")
+
+    before, after = shared / "before.xlsx", shared / "after.xlsx"
+    save(before, 7)
+    async with _session(shared) as session:
+        for local, global_, collateral in (
+            (2, 4, []),
+            (2, 3, ["name Rate"]),
+            (3, 4, ["name Sales!Rate"]),
+        ):
+            save(after, 8, local, global_)
+            await _check(
+                session,
+                before,
+                after,
+                [{"sheet": "Sales", "cell": "B2", "field": "value"}],
+                requested=["cell Sales!B2"],
+                allowed=[],
+                collateral=collateral,
+                unverified=[
+                    "Sales!D2 #DIV/0!: new_formula_error",
+                    "recalculated Sales!C2: unchecked_cache",
+                    "recalculated Sales!D2: unchecked_cache",
+                ],
+                unchanged=[],
+            )
+
+
+async def test_docx_even_header_switch_changes_page_two(shared: Path) -> None:
+    before, after = shared / "before.docx", shared / "after.docx"
+    _document(before, "First", even_headers="<w:evenAndOddHeaders/>")
+    async with _session(shared) as session:
+        for flag, collateral in (
+            ('<w:evenAndOddHeaders w:val="1"/>', []),
+            ('<w:evenAndOddHeaders w:val="off"/>', ["settings evenAndOddHeaders"]),
+            ("", ["settings evenAndOddHeaders"]),
+        ):
+            _document(after, "First", even_headers=flag)
+            await _check(
+                session,
+                before,
+                after,
+                [],
+                requested=[],
+                allowed=[],
+                collateral=collateral,
+                unverified=[],
+                unchanged=[],
+            )

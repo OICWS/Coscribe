@@ -309,6 +309,9 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
         fields[sheet.title, "sheet", ""] = True
         _cells(sheet, fields)
         _layout(source, sheet, fields)
+        # A local name shadows a workbook name even when the formula text is unchanged.
+        for name, definition in sheet.defined_names.items():
+            fields[sheet.title, "name", name] = _xml(definition)
     for name, definition in workbook.defined_names.items():
         fields["", "name", name] = _xml(definition)
     _package_fields(source, workbook, fields, gaps)
