@@ -107,6 +107,7 @@ export function DocPanel(props: PanelProps) {
     useDocRevisions(threadId, path, props.refreshKey, draft?.committed ? draft.id : null);
   const [problem, setProblem] = useState<string | null>(null);
   const [menu, setMenu] = useState<DOMRect | null>(null);
+  const wordVersion = useRef<(() => Promise<string>) | null>(null);
   const dock = useDockPanel();
 
   const exports: MenuEntry[] = EXPORTS.map(({ kind, label, hint }) => ({
@@ -115,7 +116,7 @@ export function DocPanel(props: PanelProps) {
     icon: <DownloadIcon className="h-4 w-4" />,
     onSelect: () => {
       setProblem(null);
-      exportDoc(threadId, path, kind).catch((e: unknown) => setProblem(message(e)));
+      exportDoc(threadId, path, kind, wordVersion.current).catch((e: unknown) => setProblem(message(e)));
     },
   }));
   const visibleDraft = draft && readDraft !== draft.id && !unsaved.current ? draft : undefined;
@@ -136,7 +137,7 @@ export function DocPanel(props: PanelProps) {
         {dock.controls}
       </div>
       {loaded ? (
-        <DocEditor key={loaded.round} {...props} scroll={scroll} frame={frame} previewing={!!visibleDraft} doc={loaded.doc} unsaved={unsaved} version={version} onReload={reload} onDismissStep={dismissStep} />
+        <DocEditor key={loaded.round} {...props} scroll={scroll} frame={frame} previewing={!!visibleDraft} doc={loaded.doc} unsaved={unsaved} wordVersion={wordVersion} version={version} onReload={reload} onDismissStep={dismissStep} />
       ) : !visibleDraft && (
         <div className="px-4 py-3 text-sm text-[var(--muted)]">{notADoc ? "This Markdown file is not a Doc. Use the menu under its name to open it in your default app." : (error ?? "Loading…")}</div>
       )}

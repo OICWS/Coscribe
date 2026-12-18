@@ -38,6 +38,14 @@ def _read_text(path: Path) -> tuple[bytes, str]:
     return data, data.decode("utf-8")
 
 
+def read_doc_source(path: Path, expected: str | None) -> str:
+    """Check the very bytes that will be converted, even if the file is replaced during export."""
+    data, source = _read_text(path)
+    if expected is not None and version_of(data) != expected:
+        raise DocFileChanged
+    return source
+
+
 def read_doc_file(path: Path) -> dict[str, Any]:
     """The Doc's version, title and blocks (`index`, `kind`, `text`). `NotADoc` for a markdown
     file without the marker, `ValueError` for one that is not text."""

@@ -33,6 +33,7 @@ export function DocEditor({
   refreshKey,
   doc,
   unsaved,
+  wordVersion,
   version,
   onReload,
   onDismissStep,
@@ -48,6 +49,7 @@ export function DocEditor({
   scroll: HTMLDivElement | null;
   frame: HTMLDivElement | null;
   previewing: boolean;
+  wordVersion: { current: (() => Promise<string>) | null };
   unsaved: { current: boolean };
   version: { current: string };
   onReload: () => void;
@@ -71,7 +73,11 @@ export function DocEditor({
     editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
-  const { state, loaded, flush, recovery } = useDocSave(editor, threadId, path, version, initial, onReload);
+  const { state, loaded, flush, recovery, forExport } = useDocSave(editor, threadId, path, version, initial, onReload);
+  useEffect(() => {
+    wordVersion.current = previewing ? null : forExport;
+    return () => { wordVersion.current = null; };
+  }, [wordVersion, previewing, forExport]);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
   useAddPicture(addPicture, editor, threadId, path, comments.setProblem);

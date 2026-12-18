@@ -257,6 +257,8 @@ def test_a_doc_is_exported_as_a_word_file_and_nothing_is_kept_lg(
     (workspace / "notes.md").write_text("# Just notes\n", encoding="utf-8")
     url = "/api/threads/t_one/doc/export"
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        stale = client.post(url, json={"path": "plan.md", "version": "earlier"})
+        assert stale.status_code == 409 and "Word export stopped" in stale.json()["error"]
         made = client.post(url, json={"path": "plan.md"})
         plain = client.post(url, json={"path": "notes.md"})
         outside = client.post(url, json={"path": "../x.md"})
