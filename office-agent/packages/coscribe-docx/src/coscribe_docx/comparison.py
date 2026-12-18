@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Any
 
 from .fields import Fields, W, compare_fields
@@ -61,6 +62,48 @@ def _separate_text(node: Any, words: list[str]) -> Any:
         words.append(value or "")
         value = None
     return tag, attrs, value, tuple(_separate_text(child, words) for child in children)
+
+
+def _styles(node: Any, style: Any = None) -> Iterator[Any]:
+    """Yield the run properties for each text node in _separate_text order."""
+    tag, _, _, children = node
+    if tag == W + "r":
+        style = next((child for child in children if child[0] == W + "rPr"), None)
+    if tag == W + "t":
+        yield style
+    for child in children:
+        yield from _styles(child, style)
+
+
+def _retained(old: str, new: str) -> int:
+    """Length of a longest common subsequence, using one row of the table."""
+    if old in new or new in old:
+        return min(len(old), len(new))
+    row = [0] * (len(new) + 1)
+    for char in old:
+        diagonal = 0
+        for i, other in enumerate(new, 1):
+            previous = row[i]
+            row[i] = diagonal + 1 if char == other else max(row[i - 1], previous)
+            diagonal = previous
+    return row[-1]
+
+
+def _restyled(markup: Any, old: list[str], new: list[str]) -> bool | None:
+    """Return whether retaining the text requires crossing a formatting boundary."""
+    spans = []
+    nodes = zip(_styles(markup), old, new, strict=True)
+    for _, group in groupby(nodes, key=lambda node: node[0]):
+        _, left, right = zip(*group, strict=True)
+        spans.append(("".join(left), "".join(right)))
+    if sum(a != b for a, b in spans) < 2:
+        return False
+    before, after = "".join(old), "".join(new)
+    # Bound quadratic work on long paragraphs. An uncertain split cannot pass as clean.
+    if len(before) * len(after) > 1_000_000:
+        return None
+    # A single alignment can spuriously move repeated characters between runs.
+    return _retained(before, after) > sum(_retained(a, b) for a, b in spans)
 
 
 def _identities(fields: Fields) -> dict[str, str | None]:
@@ -120,9 +163,12 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         new_markup = _separate_text(after[key], new_words)
         before[key + " text"] = "".join(old_words)
         after[key + " text"] = "".join(new_words)
-        # Moving the same words between differently styled runs is not a text edit.
-        if before[key + " text"] != after[key + " text"]:
-            before[key], after[key] = old_markup, new_markup
+        if before[key + " text"] != after[key + " text"] and old_markup == new_markup:
+            moved = _restyled(old_markup, old_words, new_words)
+            if moved is None:
+                gaps.append(f"Unverified run formatting in {key}")
+            if not moved:
+                before[key], after[key] = old_markup, new_markup
         selected.add(key + " text")
     report = differences(before, after, selected, set())
     report.unverified = sorted(gaps)
