@@ -61,6 +61,8 @@ class TurnStreamer:
     def reply(self, text: str) -> str:
         """The finished turn's reply as the page shows it. A turn a tool ended has said what it
         had to; no words then is not a model that went quiet."""
+        if self.record and text.strip():
+            self.record.reply()
         return "" if self.ended_at_tool and not text.strip() else format_reply(text)
 
     async def stopped(self, text: str | None = None) -> str:
@@ -125,6 +127,10 @@ class TurnStreamer:
                     text_parts.append(event.text)
                     await websocket.send_json({"type": "agent_delta", "text": event.text})
                 if result := event.result:
+                    if self.record:
+                        self.record.result(
+                            result.name, result.value, result.error, host.workspace_scope()
+                        )
                     await drafts.finish(result.call_id, not result.error)
                     await finish_segment()
                     text_parts.clear()
@@ -190,7 +196,8 @@ def recorded_turn(run: _Turn) -> _Turn:
             recorder.failed(error)
             raise
         finally:
-            recorder.finish(stopped=session._stop_requested)
+            session._turn_streamer.record = None
+            recorder.finish(stopped=session._stop_requested, scope=session.workspace_scope())
             session._turn_streamer.doc_drafts = None
             await drafts.close()
 

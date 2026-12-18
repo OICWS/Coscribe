@@ -120,3 +120,33 @@ def test_a_stopped_turn_is_exported_as_a_file_without_its_words(
     assert "quarterly secret" not in saved.text and "t_trace_export" not in saved.text
     assert gone.status_code == 404
     assert other == {"turns": []}
+
+
+def test_turn_times_only_the_handed_off_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = "regional-chart-review.txt"
+    calls = [
+        _tool_call("a", "Write", {"path": report, "content": "data"}),
+        _tool_call("b", "Write", {"path": "__tmp_embedded.csv", "content": "scratch"}),
+        _tool_call("c", "ViewImage", {"path": "missing.png"}),
+        _tool_call("d", "SendUserFile", {"paths": [report]}),
+    ]
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[call]) for call in calls]
+        + [AIMessage(content="done")]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/t_times") as ws:
+            ws.receive_json()
+            ws.receive_json()
+            ws.send_json({"type": "user_message", "text": "make the report"})
+            for _ in range(2):
+                approval = _receive_until(ws, "approval_required")[-1]
+                ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
+            _receive_until(ws, "tasks_changed")
+    line = json.loads(turns_path(tmp_path / "state").read_text(encoding="utf-8"))
+    [file] = line["delivered"]
+    assert file["first_write"] <= file["last_change"] <= line["final_reply"] <= line["seconds"]
+    assert file["after"] == {"checks": 0, "renders": 0, "image_views": 1, "commands": 0}
+    assert report not in json.dumps(line)
