@@ -16,13 +16,13 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._document_commit`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
-`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_pptx._ooxml_validate`,
+`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_pptx._ooxml_validate`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
 ## Invariants
-- Before a paragraph text edit is published, `_verified.py` compares the original and staged
-  Word package through `SingleFileCommit` (0084). Only the matched paragraphs may change.
+- Before a paragraph text edit is published, `_verified.py` uses `coscribe_docx` to compare the original
+  and staged packages, then checks the planned values before `SingleFileCommit` publishes (0084).
   Generated paragraph IDs are separate in the receipt. Preserve section properties, explicit
   and inherited header and footer bindings, shared styles and numbering definitions.
 - An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.
