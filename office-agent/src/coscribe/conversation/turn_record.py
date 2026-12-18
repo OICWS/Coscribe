@@ -14,6 +14,18 @@ from pathlib import Path
 from typing import Any
 
 from ..runtime_lg import chat_turn, redact_secrets
+from ..tools import WorkspaceScope
+from .activity import _is_scratch
+
+_AFTER = {
+    "CheckDocument": "checks",
+    "PreviewSlides": "renders",
+    "ConvertFile": "renders",
+    "ViewImage": "image_views",
+    "RunPython": "commands",
+    "RunNode": "commands",
+    "run_code_command": "commands",
+}
 
 observed = chat_turn.observed
 
@@ -44,6 +56,85 @@ class TurnRecorder:
         self._tools: dict[str, dict[str, int]] = {}
         self._tool_errors: list[dict[str, str]] = []
         self._error: BaseException | None = None
+        self._reply: float | None = None
+        self._counts = dict.fromkeys(_AFTER.values(), 0)
+        self._writes: dict[Path, tuple[float, float, dict[str, int]]] = {}
+        self._sent: dict[Path, None] = {}
+
+    def _elapsed(self) -> float:
+        return round(time.monotonic() - self._clock, 2)
+
+    def reply(self) -> None:
+        self._reply = self._elapsed()
+
+    def wrote(self, path: Path) -> None:
+        now = self._elapsed()
+        first = self._writes[path][0] if path in self._writes else now
+        self._writes[path] = first, now, self._counts.copy()
+
+    def moved(self, source: Path, destination: Path) -> None:
+        # A rename changes neither the bytes nor the first-write order.
+        self._writes = {
+            destination if path == source else path: timing
+            for path, timing in self._writes.items()
+            if path != destination
+        }
+
+    def result(
+        self,
+        name: str,
+        value: Any,
+        error: bool,
+        scope: WorkspaceScope,
+        args: dict[str, Any] | None = None,
+    ) -> None:
+        if group := _AFTER.get(name):
+            self._counts[group] += 1
+        if error or not isinstance(value, dict):
+            return
+        if name == "SendUserFile":
+            paths = value.get("sent")
+        elif name == "ConvertFile":
+            # The result drops the allowed-folder root. The default output is beside the input.
+            output = (args or {}).get("output_path")
+            source = (args or {}).get("path")
+            shown = value.get("path")
+            if not output and isinstance(source, str) and isinstance(shown, str):
+                with contextlib.suppress(OSError, ValueError, RuntimeError):
+                    output = str(scope.resolve(source).with_suffix(Path(shown).suffix))
+            paths = [output or shown]
+        elif name in {"RunPython", "RunNode", "SaveConnectorFile"}:
+            # Snapshot after counting the command so it never counts against its own output.
+            paths = value.get("files_written")
+        else:
+            return
+        if not isinstance(paths, list):
+            return
+        for item in paths:
+            path = item.get("path") if isinstance(item, dict) else item
+            if isinstance(path, str):
+                with contextlib.suppress(OSError, ValueError, RuntimeError):
+                    target = scope.resolve(path)
+                    if name == "SendUserFile":
+                        self._sent[target] = None
+                    elif name in {"RunPython", "RunNode"} and target in self._writes:
+                        first, last, _ = self._writes[target]
+                        self._writes[target] = first, last, self._counts.copy()
+                    else:
+                        self.wrote(target)
+
+    def _files(self, scope: WorkspaceScope) -> list[dict[str, Any]]:
+        files: list[dict[str, Any]] = []
+        for path in self._sent or self._writes:
+            if not self._sent and (_is_scratch(scope.relative(path)) or not path.is_file()):
+                continue
+            if path not in self._writes:
+                files.append(dict(first_write=None, last_change=None, after=None))
+                continue
+            first, last, before = self._writes[path]
+            after = {key: count - before[key] for key, count in self._counts.items()}
+            files.append(dict(first_write=first, last_change=last, after=after))
+        return files
 
     def model_call(self) -> None:
         self._model_calls += 1
@@ -78,7 +169,7 @@ class TurnRecorder:
     def failed(self, error: BaseException) -> None:
         self._error = error
 
-    def finish(self, *, stopped: bool) -> None:
+    def finish(self, *, stopped: bool, scope: WorkspaceScope | None = None) -> None:
         """Write the turn's line. Writing never fails the turn: a full disk or a locked file
         loses the line, not the reply."""
         if not self._model_calls and not self._tools and self._error is None:
@@ -86,7 +177,7 @@ class TurnRecorder:
             return
         line = {
             **self._head,
-            "seconds": round(time.monotonic() - self._clock, 2),
+            "seconds": self._elapsed(),
             "outcome": "error" if self._error else "stopped" if stopped else "completed",
             # The exception's type only: its text can quote the conversation.
             "error": type(self._error).__name__ if self._error else None,
@@ -96,6 +187,10 @@ class TurnRecorder:
             "tool_errors": self._tool_errors,
         }
         with contextlib.suppress(OSError):
+            if scope is not None:
+                line["file_timing"] = "last_observed_path_write_to_final_reply"
+                line["final_reply"] = self._reply
+                line["delivered" if self._sent else "candidates"] = self._files(scope)
             self._path.parent.mkdir(parents=True, exist_ok=True)
             if self._path.is_file() and self._path.stat().st_size > _MAX_BYTES:
                 self._path.replace(self._path.with_suffix(".1.jsonl"))
