@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { folderName } from "../lib/folderName";
 import { DIALOG_BACKDROP_CLASS } from "../lib/titleBar";
@@ -342,6 +342,23 @@ function cycleWorkspaceFocus(event: ReactKeyEvent<HTMLDivElement>) {
   }
 }
 
+// A stray press beside a dirty editor should neither move focus nor discard the draft.
+function WorkspaceBackdrop({ dirty, onClose, children }: {
+  dirty: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={EDITOR_BACKDROP_CLASS}
+      onMouseDown={event => { if (dirty && event.target === event.currentTarget) event.preventDefault(); }}
+      onClick={() => !dirty && onClose()}
+    >
+      {children}
+    </div>
+  );
+}
+
 function EnvironmentEditor({
   environment,
   secrets,
@@ -398,14 +415,8 @@ function EnvironmentEditor({
     onClose();
   };
 
-  // A click beside the dialog closes it only when nothing is changed in it: a stray click must
-  // not throw an edit away.
   return createPortal(
-    <div
-      className={EDITOR_BACKDROP_CLASS}
-      onMouseDown={event => { if (draft.dirty && event.target === event.currentTarget) event.preventDefault(); }}
-      onClick={() => !draft.dirty && onClose()}
-    >
+    <WorkspaceBackdrop dirty={draft.dirty} onClose={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -443,7 +454,7 @@ function EnvironmentEditor({
           onConfirm={() => void remove()}
         />
       )}
-    </div>,
+    </WorkspaceBackdrop>,
     document.body,
   );
 }

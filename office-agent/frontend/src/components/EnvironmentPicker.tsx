@@ -155,8 +155,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   return (
     <div className="relative flex min-w-0 max-w-72" ref={rootRef}>
       <button
-        type="button"
-        ref={trigger}
+        type="button" ref={trigger}
         disabled={disabled}
         title={
           forTask
