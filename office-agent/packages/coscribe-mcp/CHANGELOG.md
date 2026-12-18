@@ -2,7 +2,17 @@
 
 ## 0.2.0 (unreleased)
 
-- `check_edit` (local stdio only) — Compare two XLSX, PPTX or DOCX files against the declared edit without writing.
+- New tool `check_edit` — Compare two XLSX, PPTX or DOCX files against the declared edit without writing.
+
+The new tool and the existing PowerPoint writer both return
+[edit receipts](README.md#reading-edit-receipts) over local stdio only.
+
+| `check_edit` | `edit_deck` |
+| --- | --- |
+| Reports `requested`, `allowed`, `collateral`, `unchanged` and `unverified` with both file hashes. | Checks planned edits before saving a new copy. Reports `requested` and `allowed_consequences` with empty `collateral` on success. Unexpected changes stop the save. |
+
+A change at a `requested` target does not prove the new content is correct.
+An `unverified` finding is not a pass, even with no `collateral` changes.
 
 ## 0.1.0 (unreleased)
 
