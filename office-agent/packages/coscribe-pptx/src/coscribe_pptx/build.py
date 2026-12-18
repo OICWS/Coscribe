@@ -12,6 +12,7 @@ from typing import Any
 from pptx import Presentation
 
 from ._output import write_atomically
+from .chart_checks import check_charts
 from .checker import check_deck
 from .compiler import CompileReport, PageReport, compile_pages
 from .manifest import (
@@ -39,10 +40,13 @@ class BuildReport:
     # Pages whose source differs from the last build (all of them on a first build).
     changed: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    charts: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        return all(not page.errors for page in self.pages)
+        return all(not page.errors for page in self.pages) and all(
+            chart["schema"] == "valid" and chart["data"] == "consistent" for chart in self.charts
+        )
 
     def warning_count(self) -> int:
         return len(self.warnings) + sum(len(page.warnings) for page in self.pages)
@@ -52,6 +56,7 @@ class BuildReport:
             "path": str(self.path),
             "ok": self.ok,
             "slides": len(self.pages),
+            **({"charts": self.charts} if self.charts else {}),
             "changed_pages": self.changed,
             "pages": [
                 {
@@ -206,9 +211,9 @@ def _build_claimed(pages_dir: Path, out: Path) -> BuildReport:
     return report
 
 
-def check_file(path: Path) -> BuildReport:
+def check_file(path: Path, expected_charts: str = "") -> BuildReport:
     """Check a saved presentation without its source folder or a rebuild."""
     slides = Presentation(str(path)).slides
     pages = [PageReport(f"Slide {n}", shapes=len(s.shapes)) for n, s in enumerate(slides, 1)]
     check_deck(CompileReport(path, pages))
-    return BuildReport(path, pages)
+    return BuildReport(path, pages, charts=check_charts(slides, pages, expected_charts))
