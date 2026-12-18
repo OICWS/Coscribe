@@ -177,13 +177,14 @@ function ObjectForm({ object, save, busy, field, record }: {
   object?: Page["objects"][number]; save: Save; busy: boolean; field: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const [confirm, setConfirm] = useState(false);
-  if (!object?.actions.length) return <span>This object can only be edited in PowerPoint.</span>;
+  if (!object || (!object.actions.length && !object.textRefusal)) return <span>This object can only be edited in PowerPoint.</span>;
   const target = object.id;
   // The native API accepts one line. Even a single OOXML run can contain a literal line break.
   const multiline = /[\r\n]/.test(object.text ?? "");
   return (
     <fieldset disabled={busy} className="flex min-w-0 flex-wrap items-center gap-1">
       <span className="max-w-36 truncate px-2">{object.name}</span>
+      {object.textRefusal && <span role="status">{object.textRefusal} Edit the text in PowerPoint.</span>}
       {object.actions.includes("text") && (
         <form className="flex min-w-0 gap-1" onSubmit={(e) => {
           e.preventDefault();

@@ -76,6 +76,7 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
     // height in the box, and a box resized since has no target the picture can give.
     const [, y, w, h] = ["left", "top", "width", "height"].map((side) => parseFloat(node.style.getPropertyValue(side)));
     if (Math.abs(w - box[2]) > 0.5 || Math.abs(h - box[3]) > 0.5) return;
+    matchPreviewLines(text, parts[i].previewLines, scale);
     const target = baseline + y - box[1];
     const line = text.firstElementChild?.localName === "li" ? (text.firstElementChild as HTMLElement) : text;
     // An empty inline block sits with its bottom on the line's baseline.
@@ -88,6 +89,43 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
     text.style.position = "relative";
     text.style.top = `${shift}px`;
   });
+}
+
+/** The browser may fit an extra character at the edge of a preview line. Measure
+ * the saved lines in the live font, then constrain only the editable paragraph.
+ * Never add breaks to the text or keep this constraint after input. */
+function matchPreviewLines(text: HTMLElement, lines: string[] | undefined, scale: number) {
+  const node = text.firstChild;
+  if (!lines || !node || node.nodeType !== Node.TEXT_NODE || text.childNodes.length !== 1 ||
+      lines.join("") !== node.textContent || !scale) return;
+  let start = 0;
+  const ranges = lines.map(line => {
+    const range = document.createRange();
+    range.setStart(node, start);
+    start += line.length;
+    range.setEnd(node, start);
+    return range;
+  });
+  const fits = () => {
+    let last = -Infinity;
+    return ranges.every(range => {
+      const rects = range.getClientRects();
+      if (rects.length !== 1 || rects[0].top <= last) return false;
+      last = rects[0].top;
+      return true;
+    });
+  };
+  if (fits()) return;
+  const { whiteSpace, maxWidth, alignSelf } = text.style;
+  text.style.whiteSpace = "nowrap";
+  const width = ranges.reduce((max, r) => Math.max(max, r.getBoundingClientRect().width), 0) / scale;
+  text.style.whiteSpace = whiteSpace;
+  const align = getComputedStyle(text).textAlign;
+  text.style.alignSelf = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
+  text.style.maxWidth = `${Math.ceil(width)}px`;
+  const restore = () => Object.assign(text.style, { maxWidth, alignSelf });
+  if (!fits()) restore();
+  else text.addEventListener("input", restore, { once: true });
 }
 
 /** `editable`: a table drawn here, with typeable cells, in place of the server's picture of it. */

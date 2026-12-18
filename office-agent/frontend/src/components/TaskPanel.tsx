@@ -65,13 +65,15 @@ interface TaskPanelProps {
 }
 
 /** What the conversation did, fetched again a moment after each signal. */
-function useThreadActivity(threadId: string, refreshSignal: string) {
+function useThreadActivity(threadId: string, refreshSignal: string, busy: boolean) {
+  const [finished, setFinished] = useState<ThreadActivity | null>(null);
   const [activity, setActivity] = useState<ThreadActivity | null>(null);
   const [briefPoll, setBriefPoll] = useState(0);
   const requestRef = useRef(0);
 
   useEffect(() => {
     setActivity(null);
+    setFinished(null);
   }, [threadId]);
 
   useEffect(() => {
@@ -79,14 +81,17 @@ function useThreadActivity(threadId: string, refreshSignal: string) {
     const timer = window.setTimeout(() => {
       getThreadActivity(threadId)
         .then((next) => {
-          if (request === requestRef.current) setActivity(next);
+          if (request !== requestRef.current) return;
+          setActivity(next);
+          // Progress updates while tools run. A workflow's outputs already come from completed steps.
+          if (!busy || next.run_files !== undefined) setFinished(next);
         })
         .catch(() => {
           // Keep showing the last good snapshot; the next signal retries.
         });
     }, REFRESH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, refreshSignal, briefPoll]);
+  }, [threadId, refreshSignal, briefPoll, busy]);
 
   const briefWriting = activity?.folders?.some((folder) => folder.writing) ?? false;
   useEffect(() => {
@@ -113,7 +118,7 @@ function useThreadActivity(threadId: string, refreshSignal: string) {
     },
     [threadId],
   );
-  return { activity, rereadBrief, acceptNotes };
+  return { activity, finished, rereadBrief, acceptNotes };
 }
 
 function readCollapsed(): Set<SectionId> {
@@ -136,7 +141,7 @@ export function TaskPanel({
   onView,
   onOpenPlan,
 }: TaskPanelProps) {
-  const { activity, rereadBrief, acceptNotes } = useThreadActivity(threadId, refreshSignal);
+  const { activity, finished, rereadBrief, acceptNotes } = useThreadActivity(threadId, refreshSignal, busy);
   const [collapsed, setCollapsed] = useState<Set<SectionId>>(readCollapsed);
   // Kept with its conversation, so switching to another one doesn't show it there.
   const [fileErrorOf, setFileErrorOf] = useState<{ threadId: string; text: string | null } | null>(null);
@@ -168,7 +173,7 @@ export function TaskPanel({
   const dock = useDockPanel();
   const progressItems: ProgressItem[] | null = workflowSteps ?? (activity?.tasks.length ? activity.tasks : null);
 
-  const outputs = activity && deliverables(activity, delivery);
+  const outputs = finished && deliverables(finished, delivery);
   const contextEmpty = activity !== null && isContextEmpty(activity);
 
   return (

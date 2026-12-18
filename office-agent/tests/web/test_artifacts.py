@@ -394,3 +394,41 @@ def test_an_artboard_is_exported_through_the_route_with_fixed_texts_when_it_cann
         assert client.post(route, json={"page": "logo.design/gone.html"}).status_code == 404
     assert asked == [("mark.html", "png", "dark"), ("mark.html", "ico", None)]
     assert (workspace / "logo.design" / "mark.html").is_file()
+
+
+def test_design_revision_tracks_the_served_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "workspace"
+    folder = root / "sample.dashboard" / "data"
+    folder.mkdir(parents=True)
+    (root / "sample.html").write_text('<meta name="coscribe" content="dashboard"><h1>Sales</h1>')
+    (folder.parent / "datasets.json").write_text('{"datasets":{"q3":{"title":"Q3 sales"}}}')
+    data = folder / "q3.json"
+    data.write_text('[{"amount":1520}]')
+    (root / "board.design.json").write_text('{"boards":[{"id":"home","file":"home.html"}]}')
+    board = root / "board.design"
+    board.mkdir()
+    (board / "home.html").write_text('<img src="logo.svg">')
+    logo = board / "logo.svg"
+    logo.write_text("<svg/>")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        route = "/api/threads/t_design/design"
+
+        def revision(path: str) -> str:
+            result = client.get(route, params={"path": path, "revision_only": True})
+            assert result.status_code == 200
+            return result.json()["revision"]
+
+        page = revision("sample.html")
+        home = revision("board.design/home.html")
+        (folder / "unused.json").write_text("[]")
+        data.write_text('[{"amount":1520}]')
+        assert revision("sample.html") == page
+        data.write_text('[{"amount":2710}]')
+        assert revision("sample.html") != page
+        assert revision("board.design/home.html") == home
+        logo.write_text('<svg width="20"/>')
+        assert revision("board.design/home.html") != home
+        outside = client.get(route, params={"path": "../x.html", "revision_only": True})
+        assert outside.status_code == 404
