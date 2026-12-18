@@ -33,19 +33,59 @@ def render_slide(slide: Any, with_heading: bool = False) -> str:
     return "\n".join(lines)
 
 
+_UNSUPPORTED = "[unsupported chart data]"
+
+
 def _chart_lines(shape: Any) -> list[str]:
+    from pptx.chart.plot import XyPlot
+
     chart = shape.chart
     title = chart.chart_title.text_frame.text if chart.has_title else ""
-    kind = str(chart.chart_type).split(" ")[0].split(".")[-1].lower()
+    try:
+        kind = str(chart.chart_type).split(" ")[0].split(".")[-1].lower()
+        plots = list(chart.plots)
+    except (IndexError, NotImplementedError, ValueError):
+        return [f"[chart{': ' + title if title else ''}]", f"  {_UNSUPPORTED}"]
     lines = [f"[chart {kind}{': ' + title if title else ''}]"]
-    for plot in chart.plots:
+    for plot in plots:
+        if isinstance(plot, XyPlot):
+            for series in plot.series:
+                lines.append(f"  {series.name}: {_xy_values(series)}")
+            continue
         categories = [str(c) for c in plot.categories]
         for series in plot.series:
             values = ", ".join(
                 f"{c} {_plain(v)}" for c, v in zip(categories, series.values, strict=False)
             )
-            lines.append(f"  {series.name}: {values}")
+            lines.append(f"  {series.name}: {values or _UNSUPPORTED}")
     return lines
+
+
+def _xy_values(series: Any) -> str:
+    # Each axis has its own sparse point list. A blank cell can omit the entire pt.
+    try:
+        xs = _coordinates(series, "xVal")
+        ys = _coordinates(series, "yVal")
+    except ValueError:
+        return _UNSUPPORTED
+    if not xs or ys is None:
+        return _UNSUPPORTED
+    return ", ".join(
+        f"({_plain(xs.get(i))}, {_plain(ys.get(i))})" for i in sorted(xs.keys() | ys.keys())
+    )
+
+
+def _coordinates(series: Any, axis: str) -> dict[int, float | None] | None:
+    from pptx.oxml.ns import qn
+
+    sources = series._element.xpath(f"./c:{axis}/c:numRef/c:numCache | ./c:{axis}/c:numLit")
+    if not sources:
+        return None
+    points = {}
+    for point in sources[0].findall(qn("c:pt")):
+        value = point.findtext(qn("c:v"), "").strip()
+        points[int(point.get("idx", ""))] = float(value) if value else None
+    return points
 
 
 def _is_picture(shape: Any) -> bool:
