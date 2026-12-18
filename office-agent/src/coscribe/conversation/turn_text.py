@@ -131,6 +131,8 @@ TITLE_INSTRUCTIONS = (
 
 # Characters of room in a sidebar row, counting a wide (Chinese, Japanese, Korean) one as two.
 _TITLE_WIDTH = 40
+# Limit work before stripping markup, including on unbounded model replies.
+_TITLE_INPUT_LIMIT = 4096
 
 
 # Some models (DeepSeek among them) sometimes answer the title request with reasoning or a
@@ -138,9 +140,9 @@ _TITLE_WIDTH = 40
 # `<｜tool▁calls▁begin｜>` token, with the call's JSON after it. None of that is a title.
 _REASONING = re.compile(r"<(think|thinking|reasoning)>.*?(</\1>|$)", re.IGNORECASE | re.DOTALL)
 _TOOL_CALL = re.compile(
-    r"<\s*/?\s*(tool_calls?|function_calls?|invoke)\b|<[|｜][^>]*tool", re.IGNORECASE
+    r"<\s*(?:/\s*)?(tool_calls?|function_calls?|invoke)\b|<[|｜][^<>]*tool", re.IGNORECASE
 )
-_TAG = re.compile(r"<[|｜][^>]*[|｜]>|</?[A-Za-z][\w:-]*/?>")
+_TAG = re.compile(r"<[|｜][^<>]*[|｜]>|</?[A-Za-z][\w:-]*/?>")
 
 
 _NARRATION = re.compile(r"^I(?:['’]ll| will| can(?:['’]t|not| not))\b", re.IGNORECASE)
@@ -155,7 +157,7 @@ def title_for_goal(suggestion: str, goal: str) -> str:
 def clean_title(text: str) -> str:
     """The model's reply as a sidebar title, or "" when it holds no title, so that the first message
     stays the label and the end of the first turn asks again."""
-    text = _REASONING.sub("", text)
+    text = _REASONING.sub("", text[:_TITLE_INPUT_LIMIT])
     call = _TOOL_CALL.search(text)
     if call:
         text = text[: call.start()]

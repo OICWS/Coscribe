@@ -27,7 +27,11 @@ MAX_DATA_BYTES = 8 * 1024 * 1024
 
 
 class DashboardDataError(ValueError):
-    """The datasets beside a dashboard cannot be read; the text is safe to show."""
+    """The datasets beside a dashboard cannot be read; only the public message goes to the page."""
+
+    def __init__(self, public_message: str) -> None:
+        super().__init__(public_message)
+        self.public_message = public_message
 
 
 _NAME = rb"name\s*=\s*[\"']coscribe[\"']"
@@ -87,6 +91,15 @@ def _check_columns(name: str, info: dict[str, Any], raw: Any, rows: list[dict[st
         raise DashboardDataError(f"data/{name}.json rows must match the dataset columns")
 
 
+def _read_json(path: Path, label: str) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise DashboardDataError(f"{label} could not be read") from exc
+    except ValueError as exc:
+        raise DashboardDataError(f"{label} is not valid JSON") from exc
+
+
 def _read_data(page: Path, *, complete: bool, limit: int) -> dict[str, Any]:
     folder = dashboard_folder(page)
     index = folder / "datasets.json"
@@ -97,10 +110,7 @@ def _read_data(page: Path, *, complete: bool, limit: int) -> dict[str, Any]:
     total = index.stat().st_size
     if complete and total > limit:
         raise DashboardDataError("The dashboard's data is larger than 8 MB")
-    try:
-        manifest = json.loads(index.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise DashboardDataError(f"{folder.name}/datasets.json is not valid JSON: {exc}") from exc
+    manifest = _read_json(index, "datasets.json")
     if not isinstance(manifest, dict):
         raise DashboardDataError(f"{folder.name}/datasets.json is not an object")
     declared = manifest.get("datasets") or {}
@@ -117,10 +127,7 @@ def _read_data(page: Path, *, complete: bool, limit: int) -> dict[str, Any]:
             total += data.stat().st_size
             if total > limit:
                 raise DashboardDataError("The dashboard's data is larger than 8 MB")
-            try:
-                raw = json.loads(data.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise DashboardDataError(f"data/{name}.json is not valid JSON: {exc}") from exc
+            raw = _read_json(data, f"data/{name}.json")
             rows = _rows(raw, name)
             if complete:
                 _check_columns(name, info, raw, rows)
@@ -149,7 +156,7 @@ def render_dashboard(page: Path, body: bytes) -> bytes:
     try:
         payload: dict[str, Any] = read_dashboard_data(page)
     except DashboardDataError as exc:
-        payload = {"datasets": {}, "figures": {}, "error": str(exc)}
+        payload = {"datasets": {}, "figures": {}, "error": exc.public_message}
     return _render(body, payload)
 
 
