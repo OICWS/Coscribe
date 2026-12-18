@@ -114,6 +114,7 @@ def test_preview_reuses_matching_request_and_intact_images_only(deck: Path) -> N
         patch.object(_office_com, "convert", wraps=_office) as office,
     ):
         first = preview(deck.name, max_slides=2)
+        assert first["small_text_slides"] == [] and not first.get("not_checked")
         hit = preview(deck.name, max_slides=2)
         assert hit.pop("reuse_note").startswith("unchanged since your check at ")
         assert hit == first and office.call_count == 1
@@ -171,3 +172,79 @@ def test_conversion_reuses_only_its_own_unchanged_output(deck: Path) -> None:
         pdf.unlink()
         assert "reuse_note" not in convert(deck.name, "pdf")
         assert office.call_count == 4
+
+
+def test_preview_tracks_the_build_record_even_when_deck_and_images_stay(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine import build_deck
+
+    pages = tmp_path / "pages"
+    pages.mkdir()
+    (pages / "1.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+        '<text x="80" y="100" font-size="40">Report</text></svg>',
+        encoding="utf-8",
+    )
+    deck = tmp_path / "report.pptx"
+    build_deck(pages, deck)
+    record = pages / "build.json"
+    saved = record.read_bytes()
+    state = tmp_path / "state"
+    preview = PresentationToolkit(tmp_path, state_dir=state).render_pptx_preview
+    with patch.object(_office_com, "convert", wraps=_office):
+        with WorkspaceScope.track_extra_folders([]):
+            first = preview(deck.name, 1)
+            assert first["checks"] == "done by the build"
+            assert "reuse_note" in preview(deck.name, 1)
+            record.unlink()
+            second = preview(deck.name, 1)
+            assert "checks" not in second and "reuse_note" not in second
+            assert "reuse_note" in preview(deck.name, 1)
+            record.write_bytes(saved + b" ")
+            restored = preview(deck.name, 1)
+            assert restored["checks"] == "done by the build" and "reuse_note" not in restored
+            before = record.stat()
+            record.write_bytes(saved + b"\n")
+            os.utime(record, ns=(before.st_atime_ns, before.st_mtime_ns))
+            assert "reuse_note" not in preview(deck.name, 1)
+        record.unlink()
+        fresh = preview(deck.name, 1)
+    for result in (second, fresh):
+        assert len(result.pop("preview_paths")) == 1
+        result.pop("preview_paths_csv")
+    assert second == fresh
+
+
+def _small_text_pdf(source: Path, destination: Path, fmt: str, timeout: float) -> str:
+    from reportlab.pdfgen.canvas import Canvas
+
+    pdf = Canvas(str(destination))
+    for _ in range(2):
+        pdf.setFont("Helvetica", 8)
+        pdf.drawString(40, 400, "one two three four five six seven eight nine ten")
+        pdf.showPage()
+    pdf.save()
+    return "test Office"
+
+
+@pytest.mark.parametrize("failure", [None, [], RuntimeError("measurement failed")])
+def test_preview_retries_unmeasured_images(deck: Path, failure: object) -> None:
+    state = deck.parent / "state"
+    preview = PresentationToolkit(deck.parent, state_dir=state).render_pptx_preview
+    with (
+        WorkspaceScope.track_extra_folders([]),
+        patch.object(_office_com, "convert", wraps=_small_text_pdf) as office,
+    ):
+        with patch.object(_thumbnail, "measure_page_words", side_effect=[failure]):
+            first = preview(deck.name, 2)
+        assert len(first["preview_paths"]) == 2
+        assert all((state / "previews" / name).is_file() for name in first["preview_paths"])
+        with patch.object(
+            _thumbnail, "measure_page_words", wraps=_thumbnail.measure_page_words
+        ) as measure:
+            second = preview(deck.name, 2)
+            assert "reuse_note" not in second
+            assert [item["slide"] for item in second["small_text_slides"]] == [1, 2]
+            assert "layout" in first["not_checked"] and not second.get("not_checked")
+            hit = preview(deck.name, 2)
+            assert hit.pop("reuse_note") and hit == second
+            assert measure.call_count == 1 and office.call_count == 2

@@ -63,6 +63,7 @@ def _digest(path: Path) -> bytes:
 
 class _Checked(NamedTuple):
     source: bytes
+    basis: object
     outputs: dict[Path, bytes]
     result: dict[str, Any]
     time: str
@@ -86,17 +87,19 @@ def checks_for_turn() -> Iterator[None]:
 class TurnCheck:
     """A result belongs to one reader and request, including any files it produced."""
 
-    def __init__(self, tool: str, source: Path, *options: object) -> None:
+    def __init__(self, tool: str, source: Path, *options: object, basis: object = None) -> None:
         self._checks = _turn_checks.get()
         self._key = current_agent.get(), tool, source, *options
         self._source = source
+        # Unlike request options, a changed build record replaces the prior result.
+        self._basis = basis
         self._before = _revision(source) if self._checks is not None else None
 
     def previous(self) -> dict[str, Any] | None:
         if self._checks is None or self._before is None:
             return None
         prior = self._checks.get(self._key)
-        if prior is None or prior.source != self._before:
+        if prior is None or prior.source != self._before or prior.basis != self._basis:
             return None
         if any(_revision(path) != digest for path, digest in prior.outputs.items()):
             return None
@@ -117,7 +120,11 @@ class TurnCheck:
         # An external editor can save while the office program is working.
         if _revision(self._source) == self._before:
             self._checks[self._key] = _Checked(
-                self._before, hashes, deepcopy(result), datetime.now(UTC).strftime("%H:%M:%S UTC")
+                self._before,
+                self._basis,
+                hashes,
+                deepcopy(result),
+                datetime.now(UTC).strftime("%H:%M:%S UTC"),
             )
 
 
