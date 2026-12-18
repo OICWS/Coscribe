@@ -344,6 +344,8 @@ def self_test(
             return cached
     key = _machine_key(python)
     result = _run_self_test(state_dir, python, runtime)
+    if not result.ok:
+        print("isolation probe:", result, flush=True)
     (state_dir / _SELF_TEST).write_text(
         json.dumps({"key": key, "result": vars(result)}), encoding="utf-8"
     )

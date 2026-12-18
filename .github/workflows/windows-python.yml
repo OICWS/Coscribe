@@ -52,6 +52,8 @@ jobs:
         run: |
           uv sync --locked --extra dev --python "$(python -c 'import sys; print(sys.executable)')" \
             --no-install-package ironcalc --no-install-package zstandard
+      - name: Measure four simultaneous cold probes
+        run: .venv/Scripts/python.exe probe_workers.py
       - name: Test isolation and the script guard
         run: |
           .venv/Scripts/python.exe -VV
