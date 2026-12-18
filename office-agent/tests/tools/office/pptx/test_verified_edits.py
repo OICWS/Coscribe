@@ -254,3 +254,51 @@ def test_implicit_rotation_is_unchanged_on_the_same_shape(deck: Path) -> None:
     missing = compare(source, candidate.getvalue(), [target])
     assert missing.unchanged == []
     assert missing.unverified and missing.collateral
+
+
+def test_public_comparison_follows_slide_ids_when_candidate_parts_swap(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    source = deck.read_bytes()
+    target = Target(inspect_deck(source).slides[0].id, 2, "text")
+    prs = Presentation(deck)
+    refs = prs._element.sldIdLst
+    refs.insert(0, refs[-1])
+    # Reading slides renumbers the parts. Both pages have a shape numbered 2.
+    prs.slides[0].shapes[0].text = "Changed appendix"
+    output = BytesIO()
+    prs.save(output)
+    result = compare(source, output.getvalue(), [target])
+    assert result.requested == []
+    assert result.unchanged == ["text slide 1 shape 2"]
+    assert "text slide 2 shape 2" in result.collateral
+    assert "ppt/presentation.xml" in result.collateral
+
+    prs.slides[1].shapes[0].text = "Changed target"
+    output = BytesIO()
+    prs.save(output)
+    result = compare(source, output.getvalue(), [target])
+    assert result.requested == ["text slide 1 shape 2"]
+    assert "text slide 2 shape 2" in result.collateral
+
+
+def test_inserted_slide_does_not_inherit_the_moved_slides_target(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    source = deck.read_bytes()
+    target = Target(inspect_deck(source).slides[0].id, 2, "text")
+    prs = Presentation(deck)
+    new = prs.slides.add_slide(prs.slide_layouts[6])
+    new.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Added"
+    refs = prs._element.sldIdLst
+    refs.insert(0, refs[-1])
+    output = BytesIO()
+    prs.save(output)
+    moved = Presentation(BytesIO(output.getvalue()))
+    assert moved.slides[0].shapes[0].text == "Added"
+    output = BytesIO()
+    moved.save(output)
+    report = compare(source, output.getvalue(), [target])
+    assert report.requested == []
+    assert report.unchanged == ["text slide 1 shape 2"]
+    assert "added slide ppt/slides/slide1.xml" in report.collateral

@@ -133,15 +133,27 @@ def _fields(
     return fields
 
 
+def _slide_parts(presentation: Any) -> list[tuple[int, str]]:
+    # Presentation.slides renames parts in memory. Resolve the saved relationships.
+    refs = presentation._element.sldIdLst
+    return [
+        (ref.id, str(presentation.part.related_slide(ref.rId).part.partname).lstrip("/"))
+        for ref in (refs if refs is not None else ())
+    ]
+
+
+def _unique_parts(parts: list[tuple[int, str]]) -> dict[int, str]:
+    ids = Counter(sid for sid, _ in parts)
+    names = Counter(name for _, name in parts)
+    return {sid: name for sid, name in parts if ids[sid] == names[name] == 1}
+
+
 class EditScope:
     """The tool binds field names to stable IDs before the writer runs."""
 
     def __init__(self, presentation: Any) -> None:
-        refs = presentation._element.sldIdLst
-        self.slides = {
-            str(presentation.part.related_slide(ref.rId).part.partname).lstrip("/"): number
-            for number, ref in enumerate(refs if refs is not None else (), 1)
-        }
+        self._parts = _slide_parts(presentation)
+        self.slides = {name: n for n, (_, name) in enumerate(self._parts, 1)}
         self.requested: set[str] = set()
         self.whole: set[str] = set()
         self.picture_parts: set[str] = set()
@@ -177,13 +189,39 @@ class EditScope:
             for archive in (before, after):
                 if len(archive.namelist()) != len(set(archive.namelist())):
                     raise VerificationError("PowerPoint save refused: duplicate package member")
-            for name in before.NameToInfo.keys() | after.NameToInfo.keys() | (planned or {}).keys():
+            names = before.NameToInfo.keys() | after.NameToInfo.keys() | (planned or {}).keys()
+            matched: dict[str, str] = {}
+            if planned is None:
+                from pptx import Presentation
+
+                original_parts = _unique_parts(self._parts)
+                candidate_parts = _slide_parts(Presentation(BytesIO(candidate)))
+                saved_parts = _unique_parts(candidate_parts)
+                matched = {
+                    part: saved_parts[sid]
+                    for sid, part in original_parts.items()
+                    if sid in saved_parts
+                }
+                # Compare unmatched parts as whole XML. A replacement at the
+                # same package path cannot inherit the original slide's scope.
+                for part in self.slides.keys() - matched.keys():
+                    unverified.add(f"Missing or ambiguous slide: {part}")
+                # An inserted slide can occupy the former path of a moved slide.
+                # Keep that addition visible separately from the matched pair.
+                added = {part for _, part in candidate_parts} - set(matched.values())
+                for part in added.intersection(matched):
+                    location = f"added slide {part}"
+                    protected[location] = part
+                    collateral.add(location)
+                names -= set(matched.values()) - before.NameToInfo.keys()
+            for name in names:
                 old = before.read(name) if name in before.NameToInfo else None
-                new = after.read(name) if name in after.NameToInfo else None
+                saved_name = matched.get(name, name)
+                new = after.read(saved_name) if saved_name in after.NameToInfo else None
                 expected = planned.get(name, old) if planned is not None else None
                 if planned is not None and old == new == expected:
                     continue
-                number = self.slides.get(name)
+                number = self.slides.get(name) if planned is not None or name in matched else None
                 try:
                     prior = _fields(name, old, number, self.whole)
                     saved = _fields(name, new, number, self.whole, shapes=saved_shapes)
