@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .blocks import Block
+from .calc import NO_PREDICTIONS
 from .compare import Fields, Key, describe
 from .engine_objects import _text_number
 from .helpers import split_sheet_ref
@@ -57,6 +58,15 @@ class Scope:
 
     def _sheet(self, op: dict[str, Any]) -> None:
         kind = op["op"]
+        if kind in ("rename_sheet", "delete_sheet"):
+            # Peer reports on other sheets also refer to the changed sheet.
+            for key, peers in self.before.items():
+                if key[1] == "pivot cache":
+                    self.before[key] = frozenset(
+                        (op["name"] if sheet == op["sheet"] else sheet, report)
+                        for sheet, report in peers
+                        if kind == "rename_sheet" or sheet != op["sheet"]
+                    )
         if kind == "delete_sheet":
             self.removed.add(op["sheet"])
         elif kind == "add_sheet":
@@ -217,6 +227,14 @@ class Scope:
             if kind == "chart cache" and key not in after and (sheet, "series", address) in after:
                 # Losing the last cache is not a refresh.
                 raise ValueError(f"Chart value unverified at {sheet}!{address}")
+            if kind == "recalculated" and key in after and after[key][0] == "e":
+                code = after[key][1]
+                if code == "#ERROR!":
+                    raise ValueError(
+                        f"Formula value unverified at {sheet}!{address}. {NO_PREDICTIONS}"
+                    )
+                groups.setdefault("new_errors", []).append(f"{sheet}!{address} {code}")
+                continue
             groups[self._class(key)].append(describe(key))
         for names in groups.values():
             names.sort()

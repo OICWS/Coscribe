@@ -128,6 +128,44 @@ cache hits. Any mismatch stops the selection before the first task. If a cached
 file is damaged, remove that copy and retry. If the remote file changed, review
 the new version and its licence before revising the manifest.
 
+### OpenCode baselines
+
+For an approved comparison, keep the same task selection, `--model` and `--effort`
+across arms. Use a separate output directory for each arm. For example, once the
+manifest has dev tasks, set `OPENCODE_GO_API_KEY` as above and run from `office-agent`:
+
+```bash
+args=(--suite fidelity --split dev --model opencode:deepseek-v4.1-flash --effort low)
+python -m evals.run "${args[@]}" --arm coscribe --out evals/runs/dev-coscribe
+python -m evals.run "${args[@]}" --arm bare --out evals/runs/dev-bare
+python -m evals.run "${args[@]}" --arm officecli --officecli /opt/officecli --out evals/runs/dev-officecli
+python -m evals.run "${args[@]}" --arm anthropic --skills-dir /mnt/skills --out evals/runs/dev-anthropic
+```
+
+For the own tasks, replace `--suite fidelity --split dev` with e.g.
+`--kind docx --tasks 04,07`. The default arm is `coscribe`. The other three use
+[OpenCode](https://opencode.ai/docs/cli/commands/) 2.6.3 on `PATH`. Run each in a clean
+disposable container as above. OpenCode runs unattended with `--auto` and can execute
+commands as the container user. Keep machine-wide OpenCode settings empty and the
+temporary directory outside any project. Supply only the extra files for that arm.
+
+- `bare` uses OpenCode's built-in tools.
+- `officecli` adds an MCP server running `officecli mcp`. Pass the path to the installed
+  binary with `--officecli` or put it on `PATH` in this container only.
+- `anthropic` uses skills you supply. Check their licences first. Mount their parent
+  folder read-only outside the checkout and pass it to `--skills-dir`. It must contain
+  three subdirectories named `docx`, `xlsx` and `pptx`, each with a `SKILL.md` file.
+  The runner reads them in place. Never commit them.
+
+Each task starts a standalone OpenCode process with a fresh home, workspace and
+configuration. The original brief goes to stdin. OpenCode uses the same provider
+endpoint, model ID and effective effort as the Coscribe run. Each `step_finish`
+counts as one call. The runner includes cache reads and writes in total input,
+counts reads as cached, and includes reasoning in output before applying the same
+`prices.py` rates. The same checkers score the returned workspace. Both summaries
+and `result.json` identify the arm. Recheck with the same task selection, output
+directory and `--check-only` without a key, CLI or skills.
+
 ## A task
 
 `pptx/tasks/<NN-slug>/` holds:

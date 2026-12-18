@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
+from .calc import NO_PREDICTIONS
 from .compare import snapshot
 from .scope import Scope
 
@@ -168,19 +169,29 @@ class WorkbookEdit(SingleFileCommit):
     def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
         return hashlib.sha256(data.getbuffer()).digest() == self.checked
 
+    @staticmethod
+    def require_checked(recalc: dict[str, Any]) -> None:
+        # The chart pass can only see its own first missing value. Report the
+        # underlying unchecked cells before it reads stale or missing caches.
+        if missing := recalc.get("unchecked"):
+            raise ValueError(
+                "Formula value unverified at " + ", ".join(missing["cells"]) + ". " + missing["why"]
+            )
+
     def verify(self, candidate: Path, workbook: Any, recalc: dict[str, Any]) -> None:
+        self.require_checked(recalc)
         self.candidate = candidate
         self.checked = hashlib.sha256(candidate.read_bytes()).digest()
         after = snapshot(candidate, workbook)
-        self.changes = self.scope.receipt(after)
-        unknown = recalc.get("unchecked", {}).get("cells", [])
-        if not unknown:
-            unknown = [
-                f"{sheet}!{address}"
-                for (sheet, kind, address), value in after.items()
-                if kind == "cell"
-                and value[0] == "f"
-                and ((sheet, "recalculated", address) not in after or recalc["status"] == "skipped")
-            ]
+        unknown = [
+            f"{sheet}!{address}"
+            for (sheet, kind, address), value in after.items()
+            if kind == "cell"
+            and value[0] == "f"
+            and ((sheet, "recalculated", address) not in after or recalc["status"] == "skipped")
+        ]
         if unknown:
-            raise ValueError("Formula value unverified at " + ", ".join(unknown[:12]))
+            raise ValueError(
+                "Formula value unverified at " + ", ".join(unknown[:12]) + f". {NO_PREDICTIONS}"
+            )
+        self.changes = self.scope.receipt(after)

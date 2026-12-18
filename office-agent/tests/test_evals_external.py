@@ -406,3 +406,38 @@ async def test_unattended_eval_approves_only_the_two_script_tools(tmp_path: Path
         assert decision == {"type": "approve"}
     assert session.preapproved_tools == {"RunPython", "RunNode"}
     assert session._effective_run_approval_mode() == "auto"
+
+
+@pytest.mark.asyncio
+async def test_unattended_eval_records_who_blocked_the_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from langchain_core.messages import AIMessage
+
+    from coscribe.conversation import session as conversation
+    from evals import run
+
+    from .web.helpers import FakeToolCallingChatModel, _tool_call
+
+    call = _tool_call("c1", "RunPython", {"script": "print(1)", "description": "print"})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
+    )
+    monkeypatch.setattr(conversation, "resolve_chat_model", lambda *a, **kw: model)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    session = run._build_session(tmp_path, workspace, "fake:model", "sb-test", window=64000)
+    # Reproduce the unattended approval in #1517 without the harness's script exemption.
+    session.preapproved_tools = frozenset()
+    monkeypatch.setattr(session, "_auto_review", AsyncMock(return_value=None))
+    recorder = run.Recorder(session=session)
+
+    await session.handle_user_message("run it", recorder)
+
+    refusal = (
+        "Auto mode blocked this: No one is available to approve this -- this is an unattended run."
+    )
+    assert recorder.tool_errors == [f"RunPython: {refusal}"]
+    assert model.received[-1][-1].content == refusal
