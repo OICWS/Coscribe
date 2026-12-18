@@ -147,7 +147,8 @@ Nothing is pushed to `main` directly.
   same part, tell the maintainer instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
   icons excepted). Land partial work behind an unused code path ("part 1:
-  nothing applies it yet") instead of stacking PRs.
+  nothing applies it yet") instead of stacking PRs. The one exception is a batch item
+  whose dependency is your own open PR from the same batch (`docs/workflow.md` rule 8).
 - The description names the documents the change was checked against: `docs/doc-map.toml` maps
   each living document to the code it describes, and for each one whose code changed the PR
   edits the document or adds `Docs checked: <path> (<why it still holds>)`. The `docs-checked`

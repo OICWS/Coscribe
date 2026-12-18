@@ -125,9 +125,13 @@ problems is welcome; fixing all of them inside one task is not.
 8. **Skip a queue item whose dependency has not merged.** The planner marks each item of a
    batch queue with `Depends on: #N` (an issue or PR that must be on `main` first) or
    `Depends on: none`. When you reach an item whose dependency is not merged yet, leave it, take
-   the next independent item, and come back to it once the dependency is on `main`. Do not build
-   on another unmerged branch: a review change there means redoing the work. Stop only when every
-   item left depends on something unmerged; then say so in one `[Codex]` comment on #1341.
+   the next independent item, and come back to it once the dependency is on `main`. One exception
+   (maintainer, 2026-12-18, #1341 "Decided"): when the dependency is your own open PR from the same
+   batch, you may branch the item off that PR's branch and continue. Once the base merges, sync the
+   item's branch with `main` before it merges; the base always merges first, and a review change on
+   the base means syncing the branch on top once more. Do not build on anyone else's unmerged
+   branch. Never merge your own PR. Stop only when every item left depends on something unmerged
+   that you cannot stack on; then say so in one `[Codex]` comment on #1341.
 9. **Do not wait for CI.** Once the PR is pushed and `@codex review` is commented, take the next
    independent item; CI on a code PR takes about half an hour. Before starting each new item,
    look at your open PRs: a red required check or a review finding on one is fixed first, as a new
@@ -311,7 +315,8 @@ session must act on also changes a field they will see: a status, a label, a blo
 5. **Merge**: an accepted PR is merged as soon as it is accepted, not at the end of its batch
    (maintainer, 2026-12-17), by the merger, or by the overseer for the PRs the checklist below
    leaves to it. Whoever merges follows the PR's GitHub activity and merges when the last item
-   of the checklist turns true.
+   of the checklist turns true. While a batch runs, the merger checks the open PRs on its own from
+   time to time and does not wait to be asked for each merge (maintainer, 2026-12-18).
    A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
    enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
    results to the overseer; that hand-over is the approval, so the overseer merges an accepted
