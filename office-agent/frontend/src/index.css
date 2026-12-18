@@ -610,7 +610,7 @@ body {
    for text, and the page's width. Nothing of this is in the file. */
 .doc-page {
   --doc-serif: Georgia, "Times New Roman", serif;
-  --doc-sans: inherit;
+  --doc-chinese: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
 }
 .doc-page[data-text="serif"] .doc-editor {
   font-family: var(--doc-serif);
@@ -621,6 +621,10 @@ body {
 .doc-page[data-headings="sans"] .doc-editor :is(h1, h2, h3) {
   font-family: inherit;
   font-weight: 600;
+}
+.doc-page[data-chinese="true"][data-text="sans"] .doc-editor,
+.doc-page[data-chinese="true"][data-headings="sans"] .doc-editor :is(h1, h2, h3) {
+  font-family: var(--doc-chinese);
 }
 .doc-editor {
   outline: none;
