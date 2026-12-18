@@ -20,10 +20,11 @@ function useSnapshot(selection: Selection) {
     return () => request.abort();
   }, [selection]);
   const current = snapshot?.selection === selection ? snapshot : undefined;
-  const problem = !selection.path || current?.file ? undefined : current
+  if (!selection.path || current?.file) return { file: current?.file, problem: undefined };
+  const problem = current
     ? "Couldn't verify the open file. Reopen or close it before sending."
     : "Checking the open file. Please send again in a moment.";
-  return { file: current?.file, problem };
+  return { file: undefined, problem };
 }
 
 export function useOpenFile(threadId: string, viewer: string | undefined, filesOpen: boolean) {

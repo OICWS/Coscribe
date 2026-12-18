@@ -1,6 +1,7 @@
 """The selected file belongs to the submitted message, even after reconnect."""
 
 import hashlib
+import threading
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from openpyxl import Workbook
 from pptx import Presentation
 from pypdf import PdfWriter
 
+from coscribe.conversation import turn_text
 from coscribe.runtime_lg.conversation_source import Transcript
 from coscribe.tools import WorkspaceScope
 
@@ -100,3 +102,29 @@ def test_viewer_rejects_out_of_scope_and_disguised_files(
         for path in ("pretend.pdf", "pretend.docx", "pretend.pptx"):
             (folder / path).write_text("text", encoding="utf-8")
             assert client.get(_OPEN, params={"path": path}).status_code == 404
+
+
+def test_stop_while_checking_the_file_never_submits_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checking, release = threading.Event(), threading.Event()
+
+    def blocked(*_args: object) -> bool:
+        checking.set()
+        release.wait(10)
+        return True
+
+    monkeypatch.setattr(turn_text, "still_open", blocked)
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="unexpected")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/bound") as ws:
+            _receive_until(ws, "history")
+            opened = {"path": "dock-checklist.pdf", "type": "pdf", "revision": "pending"}
+            try:
+                ws.send_json({"type": "user_message", "text": "Update it", "open_file": opened})
+                assert checking.wait(10)
+                ws.send_json({"type": "stop"})
+                assert _receive_until(ws, "tasks_changed")[-2]["text"] == "[stopped]"
+            finally:
+                release.set()
+        assert not model.received

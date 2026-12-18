@@ -1041,9 +1041,9 @@ class ChatSessionLG(PermissionModes):
             meta.update(self.thread_id, archived=False)
         try:
             async with self._turn_lock:
+                self._current_turn_task = asyncio.current_task()
                 if open_file is not None and await reject_stale_file(self, open_file, websocket):
                     return
-                self._current_turn_task = asyncio.current_task()
                 if self._suggestion_task is not None:
                     self._suggestion_task.cancel()
                 self._report_turns_in_row = 0

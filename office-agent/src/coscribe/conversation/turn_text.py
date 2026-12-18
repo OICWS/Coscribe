@@ -40,9 +40,15 @@ class _Starting(Protocol):
 async def reject_stale_file(
     session: _Starting, expected: dict[str, str], socket: EventSink
 ) -> bool:
-    stale_open_file = not await asyncio.to_thread(
-        still_open, session.workspace_scope(), session.history_scope(), expected
-    )
+    try:
+        stale_open_file = not await asyncio.to_thread(
+            still_open, session.workspace_scope(), session.history_scope(), expected
+        )
+    except asyncio.CancelledError:
+        # A Stop during the digest has no new checkpoint or streamed text to keep.
+        await socket.send_json({"type": "agent_message", "text": "[stopped]"})
+        await socket.send_json({"type": "tasks_changed"})
+        raise
     if stale_open_file:
         await socket.send_json(
             ErrorEvent(
