@@ -1415,17 +1415,16 @@ engine.
 choice is remembered in the browser, and explicit choices for individual conversations
 apply until the next reload) -- three collapsible sections, all derived
 from the thread's own checkpointed messages via
-`GET /api/threads/{id}/activity`, so they cover runs nobody watched and
-refresh live as each tool call finishes:
+`GET /api/threads/{id}/activity`, so they cover runs nobody watched. Progress and
+Context refresh as calls finish. Chat outputs refresh when the turn ends.
 
 - **Progress** -- the model's plan (`TaskCreate`/`TaskUpdate`) as a step
   row and a checklist; a finished step is struck through (the line lifts
   on hover). In the conversation the plan's card shows five steps of a long
   plan, with "Show N more" for the rest.
-- **Outputs** -- every file the conversation created or changed: the
-  `path` of any successful `WRITE_LOCAL`/`EXTERNAL` tool call, plus the
-  workspace files a script reports writing (see [Running
-  scripts](#running-scripts)), newest first. Clicking one opens it with
+- **Outputs** shows the files handed over with `SendUserFile` and files the person
+  named. Without a handoff it also lists finished document formats. Workflow runs
+  show completed step outputs. Clicking a file opens it in its preview or with
   the OS's default app (`POST /api/threads/{id}/files/open`) -- only for
   document/media types, so a script or executable a run wrote is never one
   click from running; those can still be shown in their folder or

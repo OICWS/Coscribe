@@ -10,6 +10,7 @@ from typing import Any
 
 from coscribe_pdf import readable
 
+from .navigation import keep_navigation
 from .running_text import apply_running_text, page_label, running_header
 
 _PROPERTIES = {
@@ -141,6 +142,11 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
         if not 1 <= at <= len(order) + 1:
             raise ValueError(f"at {at}: use 1 to {len(order) + 1}")
         return order[: at - 1] + chosen + order[at - 1 :]
+    if kind == "keep":
+        selected = page_numbers(op["pages"], len(order))
+        if len(set(selected)) != len(selected):
+            raise ValueError("list each page only once")
+        return [order[i] for i in selected]
     if kind == "delete":
         gone = set(page_numbers(op["pages"], len(order)))
         if len(gone) == len(order):
@@ -153,6 +159,144 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
     if not 1 <= to <= len(rest) + 1:
         raise ValueError(f"to {to}: use 1 to {len(rest) + 1}")
     return rest[: to - 1] + moving + rest[to - 1 :]
+
+
+def _widget_changes(writer: Any, order: list[Any]) -> tuple[set[int], set[int]]:
+    """Compare widget identities in the cloned document before rebuilding its page tree."""
+    from pypdf.generic import DictionaryObject
+
+    retained = {id(page) for page in order}
+    removed: set[int] = set()
+    live: set[int] = set()
+    for page in writer.pages:
+        annotations = page.annotations
+        if not annotations:
+            continue
+        target = live if id(page) in retained else removed
+        for ref in annotations:
+            annotation = ref.get_object()
+            if isinstance(annotation, DictionaryObject) and annotation.get("/Subtype") == "/Widget":
+                target.add(id(annotation))
+    return removed - live, live
+
+
+def _reindex_widget(widget: Any, old: str, new: str) -> None:
+    """Rename only the state keys. Appearance dictionaries can share their streams."""
+    from pypdf.generic import DictionaryObject, NameObject
+
+    unsupported = "Cannot delete pages with unsupported indexed button appearances"
+    if "/AP" not in widget or "/N" not in widget["/AP"]:
+        raise ValueError(unsupported)
+    appearances = DictionaryObject(widget["/AP"])
+    for mode in ("/N", "/R", "/D"):
+        if mode not in appearances:
+            continue
+        states = appearances[mode]
+        if not isinstance(states, DictionaryObject) or set(states) != {old, "/Off"}:
+            raise ValueError(unsupported)
+        renamed = DictionaryObject(states)
+        renamed[NameObject(new)] = renamed.pop(old)
+        appearances[NameObject(mode)] = renamed
+    widget[NameObject("/AP")] = appearances
+    if widget.get("/AS") == old:
+        widget[NameObject("/AS")] = NameObject(new)
+    elif widget.get("/AS") != "/Off":
+        raise ValueError(unsupported)
+
+
+def _sync_named_buttons(field: Any, original: list[Any], removed: set[int]) -> None:
+    """A named on-state can be shared by more than one radio widget."""
+    from pypdf.generic import DictionaryObject, NameObject
+
+    lost: set[str] = set()
+    live: set[str] = set()
+    for ref in original:
+        widget = ref.get_object()
+        if not isinstance(widget, DictionaryObject) or widget.get("/Subtype") != "/Widget":
+            return
+        appearances = widget["/AP"] if "/AP" in widget else None
+        if not isinstance(appearances, DictionaryObject) or "/N" not in appearances:
+            return
+        states = appearances["/N"]
+        if not isinstance(states, DictionaryObject) or "/Off" not in states:
+            return
+        target = lost if id(widget) in removed else live
+        target.update(states)
+    for key in ("/V", "/DV"):
+        if key in field and field[key] in lost - live:
+            field[NameObject(key)] = NameObject("/Off")
+
+
+def _sync_button_options(field: Any, original: list[Any], removed: set[int]) -> None:
+    """Button /Opt exports follow /Kids order, unlike the choices of a list box."""
+    from pypdf.generic import ArrayObject, NameObject
+
+    if "/Opt" not in field:
+        if field.get_inherited("/FT") == "/Btn":
+            _sync_named_buttons(field, original, removed)
+        return
+    if field.get_inherited("/FT") == "/Ch":
+        return
+    options = field["/Opt"]
+    if not isinstance(options, ArrayObject) or len(options) != len(original):
+        raise ValueError("Cannot delete pages with mismatched button options")
+    kept = [i for i, ref in enumerate(original) if id(ref.get_object()) not in removed]
+    # A removed choice must become Off even if another button now uses its old index.
+    states = {f"/{i}": "/Off" for i in range(len(original))}
+    states["/Off"] = "/Off"
+    for new, old in enumerate(kept):
+        states[f"/{old}"] = f"/{new}"
+        _reindex_widget(original[old].get_object(), f"/{old}", f"/{new}")
+    field[NameObject("/Opt")] = ArrayObject(options[i] for i in kept)
+    for key in ("/V", "/DV"):
+        if key in field:
+            value = field[key]
+            if value not in states:
+                raise ValueError("Cannot delete pages with unsupported button values")
+            field[NameObject(key)] = NameObject(states[value])
+
+
+def _prune_deleted_widgets(writer: Any, order: list[Any]) -> None:
+    """Drop only registrations lost with a page. A field may have no widget at all."""
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    form = writer.root_object.get("/AcroForm")
+    if not form or not isinstance(form.get_object(), DictionaryObject):
+        return
+    form = form.get_object()
+    if "/XFA" in form:
+        raise ValueError("Cannot safely split an XFA form: field synchronization is unsupported")
+    removed, live = _widget_changes(writer, order)
+    if not removed:
+        return
+
+    # Keep the original references and inherited field data. Only collapse a
+    # parent if pruning its children actually emptied it.
+    visited: set[int] = set()
+
+    def prune(fields: Any) -> None:
+        if not isinstance(fields, ArrayObject) or id(fields) in visited:
+            return
+        visited.add(id(fields))
+        for index in reversed(range(len(fields))):
+            field = fields[index].get_object()
+            if isinstance(field, DictionaryObject) and "/Kids" in field:
+                kids = field["/Kids"]
+                if isinstance(kids, ArrayObject) and kids:
+                    original = list(kids)
+                    prune(kids)
+                    if kids and len(kids) != len(original):
+                        _sync_button_options(field, original, removed)
+                    if not kids and id(field) not in live:
+                        removed.add(id(field))
+            if id(field) in removed:
+                del fields[index]
+
+    if "/Fields" in form:
+        prune(form["/Fields"])
+    if "/CO" in form:
+        # The calculation order can also reference a discarded field.
+        prune(form["/CO"])
 
 
 def _stale_contents(writer: Any, order: list[Any], before: set[int]) -> str:
@@ -188,8 +332,10 @@ def apply_edits(
     writer = PdfWriter(clone_from=PdfReader(source))
     order: list[Any] = list(writer.pages)
     before = [id(page) for page in order]
-    page_ops = [op for op in ops if op.get("op") in ("insert", "delete", "move")]
-    moves = bool(page_ops) and all(op.get("renumber", True) is not False for op in page_ops)
+    page_ops = [op for op in ops if op.get("op") in ("insert", "delete", "keep", "move")]
+    moves = bool(page_ops) and all(
+        op.get("renumber", op["op"] != "keep") is not False for op in page_ops
+    )
     renumbered = any(
         "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
     )
@@ -201,7 +347,7 @@ def apply_edits(
     for index, op in enumerate(ops):
         kind = op.get("op")
         try:
-            if kind in ("insert", "delete", "move"):
+            if kind in ("insert", "delete", "keep", "move"):
                 order = _reordered(order, op, resolve)
             elif kind == "properties":
                 unknown = set(op) - {"op", *_PROPERTIES}
@@ -217,20 +363,32 @@ def apply_edits(
                 running.append((index, op))
             else:
                 raise ValueError(
-                    "op must be insert, delete, move, properties or running_text, or copy_header"
+                    "op must be keep, copy_header, insert, delete, move, properties or running_text"
                 )
         except KeyError as exc:
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    extract = any(op["op"] == "keep" for op in page_ops)
+    if extract or any(op["op"] == "delete" for op in page_ops):
+        _prune_deleted_widgets(writer, order)
+        keep_navigation(writer, order, extract=extract)
+    kept = {id(page) for page in order} if extract else set()
     for i in range(len(writer.pages) - 1, -1, -1):
-        writer.remove_page(i)
+        # Also break less common references to an omitted page, such as an opening action.
+        writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
     for page in order:
         writer.add_page(page)
     # Read before a label is copied onto a page that went in, which would read as an entry.
     note = _stale_contents(writer, order, set(before)) if page_ops else ""
     texts = _running_edits(writer, running, order, before, label, header)
     repaired = repair_text(writer)
+    if extract:
+        # Removing a field from the tree still leaves its object in the writer. Clone only
+        # objects reachable from the extracted document so orphan widgets don't travel with it.
+        extracted = BytesIO()
+        writer.write(extracted)
+        writer = PdfWriter(clone_from=PdfReader(extracted))
     with target.open("wb") as handle:
         writer.write(handle)
     info: dict[str, Any] = dict(writer.metadata or {})

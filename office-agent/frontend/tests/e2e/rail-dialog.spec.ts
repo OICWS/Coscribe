@@ -87,10 +87,39 @@ test("the workspace picker makes, chooses, edits and deletes a workspace", async
   await expect(dialog.getByRole("switch", { name: "Commands" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Back" }).click();
 
-  await dialog.getByRole("button", { name: "Delete workspace" }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const remove = dialog.getByRole("button", { name: "Delete workspace" });
+  const confirm = page.getByRole("dialog", { name: `Delete ${name}?` });
+  const cancel = confirm.getByRole("button", { name: "Cancel" });
+  const accept = confirm.getByRole("button", { name: "Delete", exact: true });
+  await remove.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(accept).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(accept).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.mouse.click(6, 6);
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(accept).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(picker).toHaveText(defaultName);
+  await expect(picker).toBeFocused();
   expect(await environmentNamed(request, name)).toBeUndefined();
   await request.delete(`/api/threads/${threadId}`);
 });
@@ -188,4 +217,136 @@ test("updating the workspace and applying to this chat are separate, retryable a
     await request.delete(url);
     await request.delete("/api/threads/" + path.split("=")[1]);
   }
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`#1609 workspace settings keep the ${theme} backdrop during load, error and reopen`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(freshThreadPath("workspace-backdrop"));
+    await waitForConnected(page);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const name = await defaultWorkspaceName(request);
+    const dialog = page.getByRole("dialog", { name: "Edit workspace" });
+    // Sample the composited background, outside both the editor and global Settings.
+    const corners = async () => {
+      const png = await page.screenshot();
+      return page.evaluate(async data => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + data;
+        await image.decode();
+        const { width, height } = image;
+        const ctx = new OffscreenCanvas(width, height).getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        return [6, width - 7].flatMap(x => [6, height - 7].map(y =>
+          Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3)),
+        ));
+      }, png.toString("base64"));
+    };
+    const baseline = await corners();
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    let refuse = false;
+    await page.route("**/api/secrets", async route => {
+      if (refuse) return route.fulfill({ status: 503, json: {} });
+      await delayed;
+      await route.continue();
+    });
+    await editEnvironment(page, name);
+    await expect(page.getByText("Loading...", { exact: true })).toBeVisible();
+    const loading = await corners();
+    release();
+    await expect(dialog).toBeVisible();
+    const ready = await corners();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    refuse = true;
+    await editEnvironment(page, name);
+    const error = page.getByText("Couldn't load the workspace.");
+    await expect(error).toBeVisible();
+    const failed = await corners();
+    await page.mouse.click(6, 6);
+    await expect(error).toHaveCount(0);
+    refuse = false;
+    await editEnvironment(page, name);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByTitle("Settings", { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Close settings" })).toBeVisible();
+    const settings = await corners();
+    expect.soft(loading).toEqual(baseline);
+    expect.soft(ready).toEqual(baseline);
+    expect.soft(failed).toEqual(baseline);
+    settings.forEach(([red], i) => expect(red).toBeLessThan(baseline[i][0]));
+  });
+}
+
+test("#1609 workspace keyboard focus stays in the dialog and returns to the picker", async ({ page, request }) => {
+  await page.goto(freshThreadPath("workspace-focus"));
+  await waitForConnected(page);
+  const name = await defaultWorkspaceName(request);
+  const picker = page.getByTitle("Choose this conversation's workspace");
+  const pin = page.getByTitle("Pin navigation open", { exact: true });
+  await expect(pin).toHaveCount(1);
+  // Keep the rail collapsed so its pin button is the last background tab stop.
+  await page.mouse.move(700, 400);
+  await expect(page.locator('[data-tour="create-mode"]')).toHaveCount(0);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/secrets", async route => {
+    await delayed;
+    await route.continue();
+  });
+  await editEnvironment(page, name);
+  const loading = page.getByText("Loading...", { exact: true });
+  try {
+    await expect(loading).toBeVisible();
+    const loadingFocused = () => loading.evaluate(el => el === document.activeElement);
+    expect.soft(await loadingFocused(), "loading entry").toBe(true);
+    for (const key of ["Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect.soft(await loadingFocused(), "loading " + key).toBe(true);
+    }
+  } finally {
+    release();
+  }
+  const dialog = page.getByRole("dialog", { name: "Edit workspace" });
+  const input = dialog.getByLabel("Workspace name");
+  const inside = () => dialog.evaluate(el => el.contains(document.activeElement));
+  await expect(input).toBeVisible();
+  expect.soft(await inside(), "editor entry").toBe(true);
+  await input.click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  expect.soft(await inside(), "second Shift+Tab").toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  expect.soft(await pin.count(), "Enter must not pin navigation").toBe(1);
+  await page.locator('[data-tour="sidebar"]').evaluate(el => el.focus());
+  expect.soft(await inside(), "background is inert").toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect.soft(await picker.evaluate(el => el === document.activeElement), "restore picker").toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Search workspaces")).toBeFocused({ timeout: 3000 });
+
+  await page.getByRole("button", { name: "Edit " + name }).click();
+  await input.fill(name + " unsaved");
+  await page.mouse.click(6, 6);
+  await expect(input).toHaveValue(name + " unsaved");
+  await expect(input).toBeFocused();
+  await dialog.getByRole("button", { name: "Update workspace" }).focus();
+  await page.keyboard.press("Tab");
+  expect(await inside()).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "Update workspace" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(picker).toBeFocused();
+  expect(await defaultWorkspaceName(request)).toBe(name);
+  await editEnvironment(page, name);
+  await expect(input).toHaveValue(name);
+  await dialog.getByRole("button", { name: /Environment variables/ }).click();
+  expect(await inside()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
 });

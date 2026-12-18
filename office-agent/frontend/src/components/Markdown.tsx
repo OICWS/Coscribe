@@ -1,4 +1,4 @@
-import { isValidElement, useContext, useMemo, useRef, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { memo, isValidElement, useContext, useMemo, useRef, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -120,7 +120,7 @@ function copyWithTex(event: ClipboardEvent<HTMLDivElement>) {
 
 /** Assistant text as GitHub-flavored markdown plus LaTeX math. No
  * rehype-raw: raw HTML in a message is never rendered as markup. */
-export function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const files = useContext(ThreadFiles);
   const chips = useMemo(() => remarkFileChips(files), [files]);
   return (
@@ -135,4 +135,4 @@ export function Markdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});

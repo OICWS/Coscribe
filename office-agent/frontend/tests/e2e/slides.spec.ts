@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { settled, trackSlideRequests } from "./slides-helpers";
+import { clickSlide, settled, trackSlideRequests } from "./slides-helpers";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 // The Slides panel against the real server: every step checks the files on disk or the slides
@@ -29,6 +29,10 @@ async function openDeck(page: Page, name: string, ...options: string[]) {
     cwd: AGENT,
     env: { ...process.env, PYTHONPATH: AGENT },
   });
+  await showDeck(page, name);
+}
+
+async function showDeck(page: Page, name: string) {
   await page.goto(freshThreadPath("slides"));
   await waitForConnected(page);
   await page.locator("textarea").fill(`open it [[stub-tool ReadPresentation {"path":"${name}.pptx"}]]`);
@@ -284,4 +288,69 @@ test("a delayed thumbnail delete cannot follow a different slide to index zero",
   expect((await reply).status()).toBe(409);
   await expect(page.getByRole("alert").filter({ hasText: "Reopen the presentation" })).toBeVisible();
   expect(sources(name)).toEqual(["01-cards.svg", "02-cover.svg"]);
+});
+
+test("#1609 Chinese text keeps its preview wrap until typing", async ({ page }) => {
+  const name = `wrap-${crypto.randomUUID()}`;
+  const source = `<section>
+  <p style="left:160px;top:140px;width:810px;height:110px;font-size:42px;font-family:SimSun,serif;color:#14375E">研究进度逐步加快：74% 出自 2026 年</p>
+  <p style="left:160px;top:330px;width:810px;height:110px;font-size:42px;color:#14375E">Quarterly progress: 74% in 2026</p>
+  <p style="left:160px;top:562px;width:630px;height:118px;font-size:30px;font-family:SimSun,serif;color:#14375E">研究笔记：行数不能反映质量，能读懂的代码今天就可以交付，明天也能快速修订。</p>
+</section>`;
+  execFileSync("python", ["-c", `
+from pathlib import Path
+import sys
+from coscribe.tools.office.pptx.engine import build_deck
+root, name, source = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+folder = root / f"{name}-pages"
+folder.mkdir()
+(folder / "01.html").write_text(source, encoding="utf-8")
+report = build_deck(folder, root / f"{name}.pptx", resource_root=root)
+assert report.ok, report
+`, WORKSPACE!, name, source]);
+
+  const html = () => readFileSync(join(pages(name), "01.html"), "utf8");
+  const deck = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const originalHtml = html();
+  const original = deck();
+  await showDeck(page, name);
+  trackSlideRequests(page);
+  const editor = page.locator('[contenteditable="true"]');
+  await clickSlide(page, 400, 580);
+  await settled(page);
+  await page.locator("[data-slide] img").first().evaluate(img => (img as HTMLImageElement).decode());
+  await clickSlide(page, 400, 580, { dbl: true });
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  const [last, first, next] = await editor.evaluate(el => {
+    const text = el.firstChild!;
+    const start = text.textContent!.indexOf("今天");
+    return [start - 1, start, start + 1].map(i => {
+      const range = document.createRange();
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      return range.getBoundingClientRect().top;
+    });
+  });
+  expect(first).toBeGreaterThan(last);
+  expect(next).toBe(first);
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(html()).toBe(originalHtml);
+  expect(deck()).toEqual(original);
+  await clickSlide(page, 400, 350, { dbl: true });
+  await expect(editor).toHaveText("Quarterly progress: 74% in 2026");
+  expect(await editor.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  })).toBe(1);
+  await page.keyboard.press("Escape");
+  await clickSlide(page, 400, 580, { dbl: true });
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText("追加");
+  await clickSlide(page, 1500, 900);
+  await expect.poll(html).toContain("研究笔记：行数不能反映质量，能读懂的代码今天就可以交付，明天也能快速修订。追加");
+  expect(html()).not.toContain("max-width");
+  expect(html()).not.toContain("<br");
 });

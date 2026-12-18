@@ -312,7 +312,11 @@ def test_run_now_returns_at_once_and_the_run_finishes_in_the_background_lg(
     assert state["turn_in_flight"] is False
     assert history["entries"][0]["kind"] == "user"
     assert history["entries"][0]["text"].startswith('[Scheduled run of "Report"')
-    assert history["entries"][-1] == {"kind": "agent", "text": "report written"}
+    from datetime import datetime
+
+    reply = history["entries"][-1]
+    assert datetime.fromisoformat(reply["sent_at"]).tzinfo is not None
+    assert reply == {"kind": "agent", "text": "report written", "sent_at": reply["sent_at"]}
 
 
 def test_deleting_a_task_deletes_its_run_conversations_lg(

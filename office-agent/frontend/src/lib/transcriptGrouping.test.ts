@@ -421,6 +421,25 @@ describe("currentWorkflowDrafts", () => {
 });
 
 describe("summarizeItem for the file tools", () => {
+  it("reports the outcome of a write in both approval and tool rows", () => {
+    const file = { arguments: { path: "out/report.docx" } };
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("Write denied for report.docx");
+    expect(summarizeItem(approval("Write", "pending", file))).toBe("Write report.docx");
+    const failure = { ...file, isError: true, result: "Access refused" };
+    expect(summarizeItem(tool("Write", failure))).toBe("Failed to write report.docx");
+    expect(summarizeItem(approval("WriteDocument", "approved", failure))).toBe("Failed to write report.docx");
+    expect(summarizeItem(tool("Write", { ...file, isError: false }))).toBe("Wrote report.docx");
+  });
+
+  it("does not count refused writes as files written in a collapsed group", () => {
+    const refused = approval("Write", "denied", { arguments: { path: "a.txt" } });
+    const other = tool("Write", { arguments: { path: "b.txt" }, isError: false });
+    expect(summarizeGroupParts([refused, other]).shown[0].verb).toBe("Tried to write 2 files");
+    expect(summarizeGroupParts([{ ...other, isError: true }, other]).shown[0]).toMatchObject({
+      verb: "Tried to write", object: "b.txt", failedCount: 1,
+    });
+  });
+
   it("reads as one human line", () => {
     expect(summarizeItem(tool("Read", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
     expect(summarizeItem(tool("WriteDocument", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");

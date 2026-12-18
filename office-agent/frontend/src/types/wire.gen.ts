@@ -88,6 +88,8 @@ export interface SteerEntry {
 export interface AgentEntry {
   kind: "agent";
   text: string;
+  /** Model completion time in UTC. Older replies have no timestamp. */
+  sent_at?: string;
 }
 
 export interface ToolEntry {

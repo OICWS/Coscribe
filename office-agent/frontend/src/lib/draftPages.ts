@@ -19,15 +19,30 @@ export interface DraftPage {
 
 const folderOf = (path: string) => path.replace(/[^\\/]*$/, "");
 
+const normalize = (path: string) => path.replaceAll("\\", "/").replace(/^\.\//, "");
+
+/** The latest build of each deck owns its live preview, both in the transcript and in the panel. */
+export function activeBuilds(entries: (Call | { kind: string })[]) {
+  const builds = new Map<string, { path: string; folder: string }>();
+  for (const call of entries) {
+    if (!("toolName" in call) || originalToolId(call.toolName) !== "build_pptx_from_pages") continue;
+    const { path, pages_dir } = call.arguments;
+    if (typeof path !== "string") continue;
+    const key = normalize(path);
+    if (call.result !== undefined || (call.status && call.status !== "approved") || typeof pages_dir !== "string") {
+      builds.delete(key);
+    } else {
+      builds.set(key, { path, folder: normalize(pages_dir).replace(/\/$/, "") });
+    }
+  }
+  return builds;
+}
+
 /** Only a live build identifies which source pages belong to the requested deck. */
 export function draftPages(entries: (Call | { kind: string })[], deck: string): DraftPage[] {
-  const normalize = (path: string) => path.replaceAll("\\", "/").replace(/^\.\//, "");
-  const build = [...entries].reverse().find((call) => "toolName" in call
-    && originalToolId(call.toolName) === "build_pptx_from_pages"
-    && typeof call.arguments.path === "string" && normalize(call.arguments.path) === normalize(deck));
-  if (!build || !("toolName" in build) || build.result !== undefined
-      || (build.status && build.status !== "approved") || typeof build.arguments.pages_dir !== "string") return [];
-  const folder = normalize(build.arguments.pages_dir).replace(/\/$/, "");
+  const build = activeBuilds(entries).get(normalize(deck));
+  if (!build) return [];
+  const { folder } = build;
   const writes = new Map<string, number>();
   for (const call of entries) {
     if (!("toolName" in call)) continue;

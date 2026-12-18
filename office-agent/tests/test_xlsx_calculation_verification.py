@@ -67,6 +67,65 @@ def test_date_system_applies_to_functions_and_dependents(tmp_path: Path, mac: bo
     assert (saved["D2"].value, saved["E2"].value) == (18, 0)
 
 
+@pytest.mark.parametrize("mac", [True, False])
+def test_arithmetic_edits_save_in_both_date_systems(tmp_path: Path, mac: bool) -> None:
+    path = tmp_path / "arithmetic.xlsx"
+    book = Workbook()
+    if mac:
+        book.epoch = CALENDAR_MAC_1904
+    book.active.append([7, "=A1*2"])
+    book.save(path)
+    _seed(path, {"B1": 14})
+
+    result = _write(path, "Sheet", "A1", [8])
+    assert result["receipt"]["allowed_consequences"] == ["recalculated Sheet!B1"]
+    assert result["recalc"]["status"] == "success"
+    assert load_workbook(path, data_only=True).active["B1"].value == 16
+    assert load_workbook(path).epoch == book.epoch
+
+
+def test_mac_calendar_refusal_is_limited_to_affected_cells(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "mixed.xlsx"
+    book = Workbook()
+    book.epoch = CALENDAR_MAC_1904
+    book.active.title = "Inputs"
+    book.active.append([7, "=A1*2", date(2026, 12, 18), "=DATE(2026,12,18)"])
+    summary = book.create_sheet("Summary")
+    summary.append(
+        [
+            "=ROUND(SUM(Inputs!A1:B1),0)",
+            "=Inputs!C1",
+            "=Inputs!D1*2",
+            "=DAY(Inputs!C1)",
+            "=B1-C1",
+            '=INDIRECT("Inputs!C1")',
+        ]
+    )
+    book.save(path)
+    _seed(path, {"B1": 14, "D1": 44912}, {"A1": 21, "B1": 44912, "C1": 89824, "D1": 18})
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified.*Inputs!D1") as refused:
+        _write(path, "Inputs", "A1", [8])
+    assert "Inputs!B1" not in str(refused.value)
+    assert "Summary!A1" not in str(refused.value)
+    assert path.read_bytes() == before
+
+    report = recalculate(path)
+    assert report["unchecked"]["cells"] == [
+        "Inputs!D1",
+        "Summary!B1",
+        "Summary!C1",
+        "Summary!D1",
+        "Summary!E1",
+        "Summary!F1",
+    ]
+    saved = load_workbook(path, data_only=True)
+    assert saved["Inputs"]["D1"].value == 44912
+    assert saved["Summary"]["D1"].value == 18
+
+
 def _purchases(path: Path, headset: bool) -> None:
     book = Workbook()
     sheet = book.active
@@ -87,6 +146,21 @@ def _purchases(path: Path, headset: bool) -> None:
     rows = {"F2": 70, "F3": 36}
     rows.update({"F4": 100, "F5": 206} if headset else {"F4": 106})
     _seed(path, rows, {"B2": 206, "B3": 170} if headset else {"B2": 106, "B3": 70})
+
+
+def test_1904_date_warning_does_not_spread_to_independent_table_caches(tmp_path: Path) -> None:
+    path = tmp_path / "purchases.xlsx"
+    _purchases(path, False)
+    book = load_workbook(path)
+    book.epoch = CALENDAR_MAC_1904
+    book["Summary"]["C1"] = date(2026, 12, 18)
+    book["Summary"]["D1"] = "=C1"
+    book.save(path)
+    _seed(path, {"F2": 70, "F3": 36, "F4": 106}, {"B2": 106, "B3": 70, "D1": 44912})
+    before = path.read_bytes()
+    _, incomplete = workbook_findings(path)
+    assert incomplete["some formulas"].startswith("Summary!D1:")
+    assert path.read_bytes() == before
 
 
 def test_unrelated_edit_keeps_structured_formula_caches(tmp_path: Path) -> None:
@@ -161,7 +235,8 @@ def test_unresolved_table_reference_keeps_its_dependents_unverified(tmp_path: Pa
 def test_static_ranges_can_depend_on_table_results(
     tmp_path: Path, formula: str, keep: bool
 ) -> None:
-    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe_xlsx import snapshot
+
     from coscribe.tools.office.xlsx.precedents import Precedents
 
     path = tmp_path / "purchases.xlsx"
@@ -178,7 +253,8 @@ def test_static_ranges_can_depend_on_table_results(
 
 
 def test_table_resize_or_visibility_change_invalidates_cached_totals(tmp_path: Path) -> None:
-    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe_xlsx import snapshot
+
     from coscribe.tools.office.xlsx.precedents import Precedents
 
     path = tmp_path / "purchases.xlsx"
@@ -217,7 +293,8 @@ def test_only_a_new_formula_error_is_reported(tmp_path: Path) -> None:
 
 
 def test_staged_error_cache_does_not_pass_as_a_successful_recalculation(tmp_path: Path) -> None:
-    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe_xlsx import snapshot
+
     from coscribe.tools.office.xlsx.guard import WorkbookEdit
 
     path, stage = tmp_path / "purchases.xlsx", tmp_path / "candidate.xlsx"

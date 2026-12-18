@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,4 +67,172 @@ test("reads a workbook attachment and a generated workbook in the side panel", a
   await expect(preview.getByRole("grid")).toBeVisible();
   await expect(preview.getByText("Read-only")).toHaveCount(0);
   expect(hash()).toBe(before);
+});
+
+test("#1609 implicit rows fit large titles without overriding fixed heights", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE;
+  test.skip(!workspace, "The backend needs a workspace for the workbook.");
+  const name = `height-${crypto.randomUUID()}.xlsx`;
+  const path = join(workspace!, name);
+  execFileSync("python", ["-c", `
+import sys
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
+
+w = Workbook()
+s = w.active
+s.title = "Row height"
+s.column_dimensions["A"].width = 42
+s.column_dimensions["B"].width = 28
+labels = ("默认行高｜大字号标题", "手动加高｜大字号标题", "合并区域｜大字号标题",
+          "普通字号控制", "固定过矮｜大字号标题")
+for i, title in enumerate(labels, 1):
+    cell = s.cell(i, 1, title)
+    cell.font = Font(name="Arial", size=11 if i == 4 else 26, bold=True, color="123958")
+    cell.alignment = Alignment(vertical="center")
+    if i != 3:
+        s.cell(i, 2, f"row {i}")
+s.row_dimensions[2].height = 40
+s.row_dimensions[5].height = 12
+s.merge_cells("A3:B3")
+w.save(sys.argv[1])
+`, path]);
+  const original = readFileSync(path);
+  await page.goto(freshThreadPath("height"));
+  await waitForConnected(page);
+  await page.locator('input[type="file"]').first().setInputFiles(path);
+  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name });
+  const grid = dialog.getByRole("grid", { name: "Row height" });
+  const cell = (name: string) => grid.getByRole("gridcell", { name, exact: true });
+  await cell("A1").click();
+  await expect(dialog.getByLabel("Cell formula or value")).toHaveValue("默认行高｜大字号标题");
+  const sizes = await Promise.all([1, 2, 3, 4, 5].map(i => cell("A" + i).evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector("span")!);
+    const { height, width } = el.getBoundingClientRect();
+    return { height, width, text: range.getBoundingClientRect().height };
+  })));
+  expect([sizes[1].height, sizes[3].height, sizes[4].height]).toEqual([53, 20, 16]);
+  await expect(cell("A3")).toHaveAttribute("aria-colspan", "2");
+  await expect(grid.locator("[contenteditable]")).toHaveCount(0);
+  expect(sizes[2].width).toBeGreaterThan(sizes[0].width);
+  for (const i of [0, 1, 2, 3]) expect.soft(sizes[i].height).toBeGreaterThanOrEqual(sizes[i].text);
+  expect(readFileSync(path)).toEqual(original);
+});
+
+test("#1609 chat chart axes fit daily revenue without losing spreadsheet values", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE;
+  test.skip(!workspace, "The backend needs a workspace for the workbook.");
+  const name = `trend-${crypto.randomUUID()}/trend-input.xlsx`;
+  const path = join(workspace!, name);
+  execFileSync("python", ["-c", `
+import sys
+from pathlib import Path
+from openpyxl import Workbook
+
+path = Path(sys.argv[1])
+path.parent.mkdir()
+book = Workbook()
+sheet = book.active
+sheet.title = "Data"
+sheet.append(["Date", "Revenue"])
+for day in range(1, 19):
+    sheet.append([f"2026-11-{day:02}", [250000, 1150000, 2050000, 2750000][day % 4]])
+book.save(path)
+`, path]);
+  const original = readFileSync(path);
+  const dates = Array.from({ length: 18 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`);
+  const values = dates.map((_, i) => ["1150000", "2050000", "2750000", "250000"][i % 4]);
+  await page.goto(freshThreadPath("chart-axes"));
+  await waitForConnected(page);
+  const args = { path: name, sheet: "Data", kind: "line", title: "Revenue by date",
+    label_range: "A2:A19", series_ranges: ["B1:B19"], unit: "CNY" };
+  await page.locator("textarea").first().fill(`plot [[stub-tool ShowSpreadsheetChart ${JSON.stringify(args)}]] [[stub-say Done.]]`);
+  await page.keyboard.press("Enter");
+  const card = page.locator("figure.chat-chart").filter({ hasText: "Revenue by date" });
+  const plot = card.locator("svg.chat-chart-plot");
+  const points = plot.locator("circle");
+  await expect(points).toHaveCount(18);
+  for (const width of [1600, 1120, 760, 1600]) {
+    await page.mouse.move(600, 12);
+    await page.setViewportSize({ width, height: 980 });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const bounds = await plot.evaluate(svg => {
+      const box = svg.getBoundingClientRect();
+      const ticks = Array.from(svg.querySelectorAll("text"), tick => {
+        const rect = tick.getBoundingClientRect();
+        return { label: tick.lastChild?.textContent, full: tick.querySelector("title")?.textContent,
+          left: rect.left - box.left, right: rect.right - box.left };
+      });
+      return { width: box.width, dates: ticks.filter(t => t.full), y: ticks.filter(t => !t.full) };
+    });
+    expect.soft(bounds.y.some(t => t.label?.replace(/\D/g, "") === "1000000")).toBe(true);
+    expect.soft(bounds.dates[0]?.label).toBe(dates[0]);
+    expect.soft(bounds.dates.at(-1)?.label).toBe(dates.at(-1));
+    expect.soft(bounds.y.length).toBeGreaterThan(1);
+    expect.soft(Math.min(...bounds.y.map(t => t.left))).toBeGreaterThanOrEqual(0);
+    expect.soft(bounds.dates.length).toBeGreaterThan(1);
+    expect.soft(new Set(bounds.dates.map(t => t.label)).size).toBe(bounds.dates.length);
+    expect.soft(bounds.dates.every((t, i) => t.label === t.full && dates.includes(t.full!) &&
+      t.left >= 0 && t.right <= bounds.width && (!i || t.left > bounds.dates[i - 1].right))).toBe(true);
+    await expect(points).toHaveCount(18);
+    await points.nth(1).hover();
+    await expect(card.locator(".chat-chart-tooltip-label")).toHaveText(dates[1]);
+    await expect(card.locator(".chat-chart-tooltip strong")).toHaveText(values[1]);
+  }
+  for (let i = 0; i < 18; i++) {
+    await expect(points.nth(i)).toHaveAttribute("aria-label", `${dates[i]} · Revenue · ${values[i]}`);
+  }
+  await card.getByRole("button", { name: "Table", exact: true }).click();
+  await expect(card.locator("tbody th")).toHaveText(dates);
+  await expect(card.locator("tbody td")).toHaveText(values);
+  expect(readFileSync(path).equals(original)).toBe(true);
+});
+
+test("chat chart axes keep percentage and interactive category labels", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE;
+  test.skip(!workspace, "The backend needs a workspace for the workbook.");
+  const name = `rates-${crypto.randomUUID()}.xlsx`;
+  execFileSync("python", ["-c", `
+import sys
+from openpyxl import Workbook
+
+book = Workbook()
+sheet = book.active
+sheet.append(["Region", "Rate"])
+for region, rate in [("East", -0.125), ("West", 0.25)]:
+    sheet.append([region, rate])
+    sheet["B" + str(sheet.max_row)].number_format = "0.0%"
+book.save(sys.argv[1])
+`, join(workspace!, name)]);
+  await page.setViewportSize({ width: 760, height: 920 });
+  const cases = [
+    { tool: "ShowSpreadsheetChart", args: { path: name, sheet: "Sheet", kind: "bar",
+      title: "Rates", label_range: "A2:A3", series_ranges: ["B1:B3"] } },
+    { tool: "ShowInteractiveVisual", args: { kind: "chart", title: "Net change",
+      settings: { style: "bar", labels: ["East", "West"], series: [{ name: "Net", values: [-2500000, 1500000] }] } } },
+  ];
+  for (const { tool, args } of cases) {
+    await page.goto(freshThreadPath("chart-control"));
+    await waitForConnected(page);
+    await page.locator("textarea").first().fill(`plot [[stub-tool ${tool} ${JSON.stringify(args)}]] [[stub-say Done.]]`);
+    await page.keyboard.press("Enter");
+    const plot = page.locator("svg.chat-chart-plot");
+    await expect(plot.locator("rect")).toHaveCount(2);
+    const labels = await plot.locator('text[text-anchor="middle"]').evaluateAll(ticks =>
+      ticks.map(tick => tick.lastChild?.textContent));
+    expect(labels).toEqual(["East", "West"]);
+    const ticks = plot.locator('text[text-anchor="end"]');
+    expect((await ticks.allTextContents()).some(t => t.startsWith("-"))).toBe(true);
+    if (tool === "ShowSpreadsheetChart") {
+      expect((await ticks.allTextContents()).every(t => t.endsWith("%"))).toBe(true);
+    }
+    await expect.poll(() => plot.evaluate(svg => Math.min(...Array.from(
+      svg.querySelectorAll('text[text-anchor="end"]'), t => t.getBoundingClientRect().left - svg.getBoundingClientRect().left,
+    )))).toBeGreaterThanOrEqual(0);
+  }
 });

@@ -14,7 +14,9 @@ from coscribe.config import Settings
 from coscribe.coordinator import build_coordinator_agent
 from coscribe.runtime import current_agent, get_tool_metadata
 from coscribe.runtime_lg.agent import _edit_guard
-from coscribe.tools.exec import node_scripts, scripts
+from coscribe.tools.exec import isolation, node_scripts, scripts
+
+from .web.helpers import _stub_script_env
 
 
 def _conversation(root: Path, thread: str, *folders: Path) -> dict[str, Callable[..., Any]]:
@@ -30,9 +32,15 @@ def _conversation(root: Path, thread: str, *folders: Path) -> dict[str, Callable
 
 @pytest.fixture(autouse=True)
 def _interpreters(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(scripts, "ensure_script_env", lambda state: Path(sys.prefix))
-    monkeypatch.setattr(scripts, "venv_python", lambda env: Path(sys.executable))
+    _stub_script_env(monkeypatch)
     monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state)
+
+
+def test_revision_scripts_and_isolation_use_the_same_python(tmp_path: Path) -> None:
+    venv = tmp_path / "script-env"
+    python = scripts.venv_python(venv)
+    assert isolation.venv_python(venv) == python
+    assert Path(sys.base_prefix) in isolation.venv_runtime(venv)
 
 
 def _cells(value: str | int) -> list[dict[str, Any]]:

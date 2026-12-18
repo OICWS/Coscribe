@@ -407,18 +407,14 @@ manifest groups, and future MCP writes (#1261). Keep pending
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch
   folder; Node could be pointed there the same way.
-- **Leftover working files at the end of a turn** (`docs/log/2026-11-19-deck-record-paths.md`): the
-  instructions ask the model to keep check files in a temporary folder, but nothing checks it, and
-  files in `qa/`, `tmp/`, `scratch/` or a dot folder are hidden from the made-files list while they
-  stay in the workspace. A turn-end check could name what the turn wrote there and is still present.
+- **Leftover working files at the end of a turn** ([file cards](log/2026-12-18-final-file-cards.md)).
+  Foreground scripts have disposable temp space. Files written explicitly to workspace paths
+  such as `qa/` or `_check_tmp/` can still remain if the script forgets to clean up. A turn-end
+  reminder could flag these. A folder name or a workspace scan cannot prove ownership for deletion.
 
 - **Short connector passwords printed alone** ([redaction coverage](log/2026-12-17-connector-dsn.md)).
   Under eight characters, a password without its connection string can be an ordinary word.
   A neutral flag alone also cannot identify an arbitrary plain value as a password.
-
-- **A reply's time after a reload** (`docs/log/2026-11-18-rewind-on-user-messages.md`): user
-  messages keep their send time, replies don't, so a replayed reply's footer shows Copy alone.
-  Needs a time on the AI message that no provider is sent.
 
 - **Composer draft across pages:** opening Artifacts discards unsent text when the composer
   unmounts; reproduce/check noted in `docs/log/2026-11-18-artifacts-return.md`.
@@ -541,7 +537,7 @@ manifest groups, and future MCP writes (#1261). Keep pending
   log to export in place of Log level; Settings › Packages' Add field, once installing from the
   chat (decision 0057) has been used for a while; the models for code and for side jobs picked without a row; a proxy change that
   applies without a restart; with Artifacts off, "Make something new" still offers a Doc, a
-  design and a dashboard, and a refused write still reads "Wrote" in the conversation.
+  design and a dashboard.
 
 ## For the maintainer (settings and decisions)
 

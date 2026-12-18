@@ -665,8 +665,7 @@ export async function openThreadFile(threadId: string, path: string, reveal: boo
   return body?.error ?? `Couldn't open ${path} (${res.status})`;
 }
 
-export const threadFileDownloadUrl = (threadId: string, path: string) =>
-  `/api/threads/${encodeURIComponent(threadId)}/files/download?path=${encodeURIComponent(path)}`;
+export { threadFileDownloadUrl, threadFileUrl } from "./threadFileUrl";
 
 export const getSubAgentTasks = (threadId: string) =>
   getJson<SubAgentTasksResponse>(`/api/threads/${encodeURIComponent(threadId)}/subagents`);

@@ -104,6 +104,12 @@ def providers_for_session(
 UNATTENDED_MAX_TURNS = 150
 
 
+class WriteObserver(Protocol):
+    def wrote(self, path: Path) -> None: ...
+
+    def moved(self, source: Path, destination: Path) -> None: ...
+
+
 class AssemblyHost(Protocol):
     """What the assembly reads on the session it builds for."""
 
@@ -135,6 +141,9 @@ class AssemblyHost(Protocol):
     def is_workflow_run(self) -> bool: ...
 
     def tell(self, key: str, text: str) -> bool: ...
+
+    @property
+    def _turn_streamer(self) -> WriteObserver: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -376,6 +385,15 @@ class AgentAssembly:
                 t for t in lg_tools if tool_name(t) in core_names or tool_name(t) not in held
             ]
         made = MadeFiles(self._host.settings.state_dir, self._host.thread_id)
+
+        def wrote(path: Path, created: bool) -> None:
+            self._host._turn_streamer.wrote(path)
+            made.wrote(path, created)
+
+        def moved(source: Path, destination: Path) -> None:
+            self._host._turn_streamer.moved(source, destination)
+            made.moved(source, destination)
+
         plan = chat_turn.ChatPlan(
             build_instructions(self._host._instructions, defer_tools=defer),
             self._max_turns(),
@@ -394,8 +412,8 @@ class AgentAssembly:
             effect_state=self._host.settings.state_dir,
             redact=redactor(self._host.settings.state_dir),
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
-            on_write=made.wrote,
-            on_move=made.moved,
+            on_write=wrote,
+            on_move=moved,
             open_tasks=lambda: TaskToolkit(
                 self._host.thread_id, self._host.settings.state_dir
             ).open_tasks_note(),

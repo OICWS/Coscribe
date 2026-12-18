@@ -16,15 +16,16 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._document_commit`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
-`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_pptx._ooxml_validate`,
+`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_pptx._ooxml_validate`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
 ## Invariants
-- Before a paragraph text edit is published, `_verified.py` compares the original and staged
-  Word package through `SingleFileCommit` (0084). Only the matched paragraphs may change.
-  Generated paragraph IDs are separate in the receipt. Preserve section properties, explicit
-  and inherited header and footer bindings, shared styles and numbering definitions.
+- For paragraph, structure, media, design and review edits, `_verified.py` uses
+  `coscribe_docx` to compare the original and staged packages before `SingleFileCommit`
+  publishes (0084). Bind revision decisions by author or requested change IDs. Report
+  generated paragraph IDs separately. Preserve section properties, explicit and inherited
+  header and footer bindings outside gallery targets, shared styles and numbering definitions.
 - An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
   raises instead of producing a file Word repairs (`_ooxml_validate`).
@@ -35,7 +36,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `_review.py` and the review tools are being changed by #343.
 
 ## Tests
-`tests/test_verified_docx.py`, `tests/test_edit_word_text.py`,
+`tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py`,
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_evals_docx.py`, `tests/test_docx_embed.py`,
 `tests/test_docx_join_tables.py`, `tests/test_word_designs.py`, `tests/test_docx_unshown.py`.

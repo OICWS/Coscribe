@@ -427,6 +427,8 @@ def preview_deck(path: Path, state_dir: Path | None, max_slides: int) -> dict[st
     if pages is not None:
         return {**result, "built_from_pages": pages.name, "checks": "done by the build"}
     prs = Presentation(str(path))
+    if len(layout) != len(names):
+        result["not_checked"] = {"layout": "Could not measure text on every preview page."}
     small_text, sparse = check_rendered_layout(layout, prs)
     return {
         **result,

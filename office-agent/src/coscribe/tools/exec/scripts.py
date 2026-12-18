@@ -102,15 +102,13 @@ def _run_python_script(
         "PYTHONDONTWRITEBYTECODE": "1",
         "MPLCONFIGDIR": str(scratch_dir),
     }
-    if isolation is not None:
-        # The system temp folder is outside what the container may reach.
-        env |= {"TEMP": str(scratch_dir), "TMP": str(scratch_dir)}
+    # Only our own TEMP can safely pass to background or turn cleanup.
+    env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch_dir)))
     wrapper, guard_config = write_python_wrapper(
         script_path.parent, writable_roots(workspace_root, [*extra_writable, scratch_dir])
     )
     before = snapshot_workspace(workspace_root)
     keep = detachable.cut_output_dir(state_dir) if detachable else None
-    # A command let go on in the background owns the scratch directory from then on.
     handed_over = False
     try:
         outputs = ScriptOutputs(revisions)
@@ -157,6 +155,9 @@ def _run_python_script(
         result = with_files_written(finished, before, workspace_root)
         if not blocked and ran.returncode == 0:
             outputs.confirm(scratch_dir, workspace_root, extra_writable)
+            handed_over = WorkspaceScope.keep_scratch_for_images(
+                workspace_root, scratch_dir, Isolation.remove_run_dirs
+            )
         return result
     finally:
         if not handed_over:

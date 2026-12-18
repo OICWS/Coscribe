@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import pytest
 from coscribe_pptx import compiler
@@ -316,6 +317,9 @@ def test_agent_insert_uses_panel_asset_and_undo_restores_deleted_picture(tmp_pat
         path=deck.name, slide=1, image_path=image.name, left=1, top=2, width=3
     )
     assert result["asset"] == {**panel, "src": "assets/red.png"}
+    assert result["receipt"]["requested"] == ["ppt/slides/slide1.xml"]
+    assert result["receipt"]["collateral"] == []
+    assert "ppt/slides/_rels/slide2.xml.rels" in result["receipt"]["allowed_consequences"]
     [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
     assert (picture.left.inches, picture.top.inches, picture.width.inches) == (1, 2, 3)
     assert picture.height.inches == pytest.approx(3 * 44 / 96, abs=0.01)
@@ -379,3 +383,49 @@ def test_agent_adds_a_picture_to_a_self_closing_section(tmp_path: Path) -> None:
     )
     assert _colours(deck) == [_BLUE]
     assert "background:#123456" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+def test_agent_insert_renumbers_a_jpeg_after_a_new_png(tmp_path: Path) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+
+    photo = tmp_path / "pages/assets/photo.jpg"
+    photo.parent.mkdir(parents=True)
+    Image.new("RGB", (96, 44), _BLUE).save(photo)
+    deck = _deck(
+        tmp_path,
+        ("01-title.svg", _page()),
+        ("02-photo.svg", _page(body=_PICTURE.replace("photo.png", "photo.jpg"))),
+    )
+    with ZipFile(deck) as package:
+        jpeg = package.read("ppt/media/image1.jpg")
+    Image.new("RGB", (96, 44), _RED).save(tmp_path / "red.png")
+    result = _tools_by_name(tmp_path)["AddSlideImage"](
+        path=deck.name, slide=1, image_path="red.png"
+    )
+
+    assert "ppt/media/image1.jpg" in result["receipt"]["allowed_consequences"]
+    assert result["receipt"]["collateral"] == []
+    with ZipFile(deck) as package:
+        assert "ppt/media/image1.jpg" not in package.namelist()
+        assert package.read("ppt/media/image2.jpg") == jpeg
+    first, second = Presentation(deck).slides
+    assert first.shapes[-1].image.ext == "png"
+    assert second.shapes[-1].image.blob == jpeg
+
+
+def test_agent_insert_refuses_a_change_to_a_sibling_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+    from .tools.office.pptx.test_verified_edits import _change_member
+
+    deck = _photo_deck(tmp_path)
+    image = tmp_path / "red.png"
+    Image.new("RGB", (96, 44), _RED).save(image)
+    before = deck.read_bytes()
+    source = slide_parts(deck, 0, tmp_path)
+    _change_member(monkeypatch, "ppt/slides/slide2.xml", "第三季度汇报".encode(), b"Lost")
+    with pytest.raises(ValueError, match="collateral"):
+        _tools_by_name(tmp_path)["AddSlideImage"](path=deck.name, slide=1, image_path=image.name)
+    assert deck.read_bytes() == before
+    assert slide_parts(deck, 0, tmp_path) == source

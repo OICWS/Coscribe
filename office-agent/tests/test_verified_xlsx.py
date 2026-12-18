@@ -40,6 +40,27 @@ def _write(tools: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def test_public_comparison_matches_the_writer_for_checked_results(tmp_path: Path) -> None:
+    from coscribe_xlsx import Scope, snapshot
+
+    path, tools = _book(tmp_path)
+    scope = Scope(snapshot(path), requested={("Inputs", "cell", "B2")})
+    scope.allowed.add(("Inputs", "width", "B"))
+    receipt = _write(tools)["receipt"]
+    after = snapshot(path)
+    report = scope.differences(after, verified_caches=True)
+    assert receipt == {
+        "requested": report.requested,
+        "allowed_consequences": report.allowed_consequences,
+        "collateral": report.collateral,
+    }
+    assert not report.unverified
+    # Reading a pair alone cannot attest to the writer's calculated numbers.
+    assert scope.differences(after).unverified == {
+        ("Summary", "recalculated", address): "unchecked_cache" for address in ("B2", "B3")
+    }
+
+
 def test_multi_area_conditional_rule_uses_the_saved_range_in_the_receipt(tmp_path: Path) -> None:
     path, tools = _book(tmp_path)
     rule = {"op": "conditional", "sheet": "Inputs", "range": "D2:D10 B2:B10", "rule": "data_bar"}
@@ -139,7 +160,7 @@ def test_unknown_value_does_not_replace_the_original(tmp_path: Path) -> None:
 
 
 def test_hiding_a_column_keeps_its_inherited_width(tmp_path: Path) -> None:
-    from coscribe.tools.office.xlsx.column_layout import explicit_width_starts
+    from coscribe_xlsx.columns import explicit_width_starts
 
     path, tools = _book(tmp_path)
     hide = {"op": "cols", "sheet": "Inputs", "cols": "B", "hidden": True}
@@ -360,3 +381,49 @@ def test_chart_caches_a_calculated_date_as_a_serial_number(tmp_path: Path) -> No
         root = ET.fromstring(archive.read("xl/charts/chart1.xml"))
     point = root.findtext(".//{*}val/{*}numRef/{*}numCache/{*}pt/{*}v")
     assert float(point) == to_excel(datetime(2026, 12, 17), book.epoch)
+
+
+def test_writer_refuses_rebound_local_rate_even_when_the_global_name_is_unchanged(tmp_path: Path):
+    from coscribe_xlsx import snapshot
+    from xlsxwriter import Workbook as CachedBook
+
+    from coscribe.tools.office.xlsx.guard import WorkbookEdit
+
+    original = tmp_path / "sales.xlsx"
+    candidate = tmp_path / "candidate.xlsx"
+    for path, value, row, result in ((original, 7, 2, 14), (candidate, 8, 3, 24)):
+        with CachedBook(path) as book:
+            sales = book.add_worksheet("Sales")
+            sales.write_column("F2", [2, 3, 5])
+            book.define_name("Rate", "=Sales!$F$4")
+            book.define_name("Sales!Rate", f"=Sales!$F${row}")
+            sales.write("B2", value)
+            sales.write_formula("C2", "=B2*Rate", None, result)
+
+    source = original.read_bytes()
+    edit = WorkbookEdit(original, "WriteCells")
+    edit.scope.before = snapshot(original)
+    edit.scope.requested.add(("Sales", "cell", "B2"))
+    with pytest.raises(ValueError, match="name Sales!Rate"):
+        edit.verify(candidate, load_workbook(candidate), {"status": "ok"})
+    assert original.read_bytes() == source
+
+
+def test_delete_preceding_sheet_keeps_local_name_binding(tmp_path: Path) -> None:
+    from openpyxl.workbook.defined_name import DefinedName
+
+    path = tmp_path / "sales.xlsx"
+    book = Workbook()
+    book.active.title = "Unused"
+    sales = book.create_sheet("Sales")
+    sales["F2"] = 2
+    sales.defined_names.add(DefinedName("Rate", attr_text="Sales!$F$2"))
+    book.save(path)
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(tmp_path)}
+    result = tools["EditSpreadsheet"](
+        path=path.name, ops=[{"op": "delete_sheet", "sheet": "Unused"}]
+    )
+    assert result["receipt"]["collateral"] == []
+    saved = load_workbook(path)
+    assert saved.sheetnames == ["Sales"]
+    assert saved["Sales"].defined_names["Rate"].attr_text == "Sales!$F$2"

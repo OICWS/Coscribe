@@ -24,6 +24,7 @@ async function exportWord(page: Page) {
 }
 
 async function checkDownload(page: Page, release?: () => void) {
+  const conversion = page.waitForRequest("**/doc/export");
   const download = page.waitForEvent("download");
   // Release a held write only after the menu action has run.
   await exportWord(page);
@@ -37,9 +38,11 @@ print(json.dumps([[p.text for p in doc.paragraphs], [[c.text for c in r.cells] f
 `, file], { encoding: "utf8" });
   const [lines, rows] = JSON.parse(read);
   expect(lines).toContain("Confirmed collection: 14:30.");
+  expect(lines).toContain("Pickup handoff");
   expect(lines.join(" ")).not.toContain("10:00");
   expect(lines).toContain("Do not release the second crate.");
   expect(rows).toEqual([["Stock", "Count"], ["Crates", "2"]]);
+  return (await conversion).postDataJSON().version;
 }
 
 test.describe("Word handoff", () => {
@@ -56,28 +59,36 @@ test.describe("Word handoff", () => {
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
     for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft");
-    await page.keyboard.insertText("14:30");
-    await expect(page.locator("#doc-save-state")).toHaveText("Unsaved changes");
   });
 
   for (const prior of [false, true]) {
     test(`pending and saved exports contain the correction (prior save: ${prior})`, async ({ page }) => {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => { release = resolve; });
+      const versions: string[] = [];
       await page.route("**/doc/blocks", async (route) => {
         await gate;
-        await route.continue();
+        const response = await route.fetch();
+        versions.push((await response.json()).version);
+        await route.fulfill({ response });
       });
-      const saving = page.waitForRequest("**/doc/blocks");
       if (prior) {
-        await page.keyboard.press("Backspace");
-        await page.keyboard.insertText("1");
-        await saving;
+        const saving = page.waitForRequest("**/doc/blocks");
+        await page.keyboard.insertText("14:31");
+        expect((await saving).postDataJSON().edits[0].text).toContain("14:31");
         await page.keyboard.press("Backspace");
         await page.keyboard.insertText("0");
+      } else {
+        await page.keyboard.insertText("14:30");
       }
-      await Promise.all([checkDownload(page, release), saving]);
-      await checkDownload(page);
+      await expect(page.locator("#doc-save-state")).toHaveText("Unsaved changes");
+      const exported = await checkDownload(page, release);
+      expect(versions).toHaveLength(prior ? 2 : 1);
+      expect(exported).toBeTruthy();
+      expect(exported).toBe(versions.at(-1));
+      await expect(page.locator("#doc-save-state")).toHaveText("Saved");
+      expect(await checkDownload(page)).toBe(exported);
+      expect(versions).toHaveLength(prior ? 2 : 1);
     });
   }
 
@@ -85,9 +96,23 @@ test.describe("Word handoff", () => {
     test(`save ${status} stops the download`, async ({ page }) => {
       const downloads: string[] = [];
       page.on("download", (d) => downloads.push(d.suggestedFilename()));
-      await page.route("**/doc/blocks", (route) => route.fulfill({ status, json: { error: "Save refused" } }));
+      const conversions: string[] = [];
+      page.on("request", (req) => {
+        if (req.url().endsWith("/doc/export")) conversions.push(req.url());
+      });
+      await page.route("**/doc/blocks", (route) => route.fulfill({ status, json: { error: "Save refused" } }), { times: 1 });
+      await page.keyboard.insertText("14:30");
       await exportWord(page);
       await expect(page.getByRole("alert").filter({ hasText: "Word export stopped" })).toBeVisible({ timeout: 4000 });
+      await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+      await expect(page.locator(".doc-editor")).toHaveCount(0);
+      await page.getByRole("button", { name: "pickup-handoff Document · .md" }).click();
+      await expect(page.locator(".doc-editor")).toContainText("Confirmed collection: 10:00.");
+      await page.getByText("Review draft", { exact: true }).click();
+      await expect(page.getByRole("list", { name: "Your unsaved changes" })).toContainText("14:30");
+      await page.getByRole("button", { name: "Apply draft" }).click();
+      await expect(page.locator(".doc-editor")).toContainText("Confirmed collection: 14:30.");
+      expect(conversions).toEqual([]);
       expect(downloads).toEqual([]);
     });
   }

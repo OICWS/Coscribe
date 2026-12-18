@@ -25,7 +25,7 @@ export type LogItem =
   | { id: string; kind: "user"; text: string; turnIndex: number; images?: string[]; files?: string[]; sentAt?: string }
   /** A note added while a reply was being worked on (steerItems.ts). */
   | SteerItem
-  // doneAt: when the reply finished in this tab; the server keeps no time for a reply.
+  // doneAt: reply completion time, absent on older history.
   | { id: string; kind: "agent"; text: string; streaming: boolean; doneAt?: string }
   | {
       id: string;
@@ -290,7 +290,7 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
       return { id: genId(), kind: "user", text: entry.text, turnIndex: userTurnIndex++, images: entry.images, files: entry.files, sentAt: entry.sent_at };
     }
     if (entry.kind === "agent") {
-      return { id: genId(), kind: "agent", text: entry.text, streaming: false };
+      return { id: genId(), kind: "agent", text: entry.text, streaming: false, doneAt: entry.sent_at };
     }
     if (entry.kind === "steer") {
       return { id: genId(), kind: "steer", text: entry.text, status: "delivered", images: entry.images, files: entry.files, sentAt: entry.sent_at };

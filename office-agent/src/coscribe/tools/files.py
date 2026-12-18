@@ -24,7 +24,7 @@ from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path, write_atomically
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
-from ._read_every_format import fold_office_readers
+from ._read_every_format import PreviewHandles, fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
 from ._workspace import WorkspaceScope
@@ -156,6 +156,7 @@ class FileToolkit:
         )
 
         self._on_move = on_move
+        self.previews = PreviewHandles()
         self._by_agent = revisions if revisions is not None else {}
 
     @property
@@ -211,7 +212,7 @@ class FileToolkit:
             if not file_path.is_file():
                 raise ValueError(f"File does not exist: {path}")
             self._check_revision(file_path, file_path.read_bytes())
-            result = change()
+            result = self.previews.describe(change())
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
         return result
 
@@ -296,7 +297,7 @@ class FileToolkit:
             raise ValueError("start_line goes with head, not tail.")
         file_path = self._resolve(path)
         if not file_path.exists():
-            raise ValueError(f"File does not exist: {path}")
+            return self.previews.missing(path)
         if not file_path.is_file():
             raise ValueError(f"Path is not a file: {path}")
         if file_path.suffix.lower() in _PICTURES:
@@ -792,7 +793,7 @@ def build_file_tools(
             for f, n in writes
         ),
         *build_send_user_file_tools(root, extra_readable=extra_readable),
-        *office,
+        *(toolkit.previews.bind(tool) for tool in office),
     ]
     get_tool_metadata(read).observed_revision = lambda path: observations(revisions).get(path)
     return tools

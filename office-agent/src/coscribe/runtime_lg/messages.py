@@ -9,10 +9,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from ..tool_titles import current_tool_call
 
@@ -506,6 +506,38 @@ def _user_history_entry(message: Any, text: str) -> dict[str, Any] | None:
     return entry
 
 
+_REPLY_TIME = "coscribe_reply_at"
+
+
+def timed_reply(message: Any) -> Any:
+    """Stamp completed text in the checkpoint without modifying a provider's message."""
+    if not isinstance(message, AIMessage) or not extract_text(message.content):
+        return message
+    metadata = {**message.response_metadata, _REPLY_TIME: datetime.now(UTC).isoformat()}
+    return message.model_copy(update={"response_metadata": metadata})
+
+
+def without_reply_times(request: Any) -> Any:
+    """Only the UI reads these times. Strip them from the model's copy of history."""
+    messages = list(request.messages)
+    changed = False
+    for index, message in enumerate(messages):
+        if isinstance(message, AIMessage) and _REPLY_TIME in message.response_metadata:
+            metadata = message.response_metadata.copy()
+            del metadata[_REPLY_TIME]
+            messages[index] = message.model_copy(update={"response_metadata": metadata})
+            changed = True
+    return request.override(messages=messages) if changed else request
+
+
+def _agent_entry(message: Any, text: str) -> dict[str, Any]:
+    entry = {"kind": "agent", "text": text}
+    stamp = getattr(message, "response_metadata", {}).get(_REPLY_TIME)
+    if isinstance(stamp, str):
+        entry["sent_at"] = stamp
+    return entry
+
+
 def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
     """Replay visible conversation entries, folding tool results into their calls.
 
@@ -528,7 +560,7 @@ def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
         if tool_calls:
             text = extract_text(message.content)
             if text:
-                entries.append({"kind": "agent", "text": text})
+                entries.append(_agent_entry(message, text))
             for call in tool_calls:
                 if call["id"] not in results_by_id:
                     continue
@@ -555,7 +587,7 @@ def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
             continue
         if not text:
             continue
-        entries.append({"kind": "agent", "text": text})
+        entries.append(_agent_entry(message, text))
     return entries
 
 

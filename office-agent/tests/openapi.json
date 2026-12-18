@@ -568,6 +568,19 @@
           "path": {
             "title": "Path",
             "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -8605,6 +8618,16 @@
             "schema": {
               "default": false,
               "title": "Print",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Revision Only",
               "type": "boolean"
             }
           },

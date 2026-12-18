@@ -7,6 +7,12 @@ import { originalToolId } from "./toolLabels";
 /** What a message can mention: a file the app opens, or a Word file, which the person still names. */
 const isMentionable = (path: string) => isViewable(path);
 
+/** On reconnect a completed reply can arrive in history while the server still holds the turn lock. */
+export function filesPending(items: { kind: string; streaming?: boolean }[], live: boolean): boolean {
+  const last = items.at(-1);
+  return live && !(last?.kind === "agent" && last.streaming === false);
+}
+
 interface Call {
   toolName: string;
   arguments: Record<string, unknown>;
@@ -22,7 +28,7 @@ export const looksOnly = (toolName: string) =>
   toolName === "ShowSpreadsheetChart" || LOOKS_ONLY.test(originalToolId(toolName));
 
 /** The files a script reported writing: scripts name no path of their own. */
-function scriptFiles(result: unknown): string[] {
+export function scriptFiles(result: unknown): string[] {
   let parsed = result;
   if (typeof result === "string") {
     try {

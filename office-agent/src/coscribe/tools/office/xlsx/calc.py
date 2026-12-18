@@ -15,6 +15,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from coscribe_xlsx.parts import NAMESPACE as _NAMESPACE
+from coscribe_xlsx.parts import sheet_parts
+
 from ..._file_locks import write_atomically
 from .precedents import Fields, Precedents
 
@@ -26,30 +29,8 @@ _REFERENCE = re.compile(
 )
 _UNCHECKED = "The built-in calculator could not verify these formulas."
 NO_PREDICTIONS = "Do not report cached values or predict results for these cells."
-_NAMESPACE = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
-_RELATIONSHIP = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
-
-
 class _Error(str):
     """An error value (`#DIV/0!`), written with `t="e"`."""
-
-
-def sheet_parts(entries: dict[str, bytes]) -> dict[str, str]:
-    """`{sheet name: "xl/worksheets/sheetN.xml"}` through the workbook's relationships: the
-    part names need not follow the sheet order."""
-    from lxml import etree
-
-    workbook = etree.fromstring(entries["xl/workbook.xml"])
-    rels = etree.fromstring(entries["xl/_rels/workbook.xml.rels"])
-    targets = {rel.get("Id"): rel.get("Target") for rel in rels.iter(_RELATIONSHIP)}
-    parts: dict[str, str] = {}
-    for sheet in workbook.iter(f"{_NAMESPACE}sheet"):
-        name, target = sheet.get("name"), targets.get(sheet.get(_R))
-        if name and target:
-            # A target is absolute from the package root or relative to xl/; files use both.
-            parts[name] = target[1:] if target.startswith("/") else f"xl/{target}"
-    return parts
 
 
 def _cached(value: Any) -> tuple[str, str | None]:
@@ -177,11 +158,13 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
 
     try:
         cells, defined, date1904 = _formula_cells(path)
+        calendar = None
         if date1904 and cells:
-            # IronCalc uses the 1900 calendar. Even plain numbers can depend on
-            # date functions across sheets, so a format-based correction is unsafe.
-            unknown = [f"{s}!{a}" for s, rows in cells.items() for _, _, a, _ in rows]
-            return {}, unknown, "The built-in calculator cannot verify the 1904 date system."
+            from openpyxl import load_workbook
+
+            # IronCalc uses the 1900 calendar. Follow inputs because even a
+            # plain number can depend on a date function on another sheet.
+            calendar = Precedents(load_workbook(path), {}, {})
         with _engine_readable(path) as readable:
             model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")
         model.evaluate()
@@ -197,11 +180,16 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
     sheets = [s["name"] for s in model.get_worksheets_properties()]
     values: dict[str, dict[str, Any]] = {}
     unchecked: list[str] = []
+    problem = None
     for sheet, formulas in cells.items():
         if sheet not in sheets:
             continue
         index = sheets.index(sheet)
         for row, col, address, formula in formulas:
+            if calendar and not calendar.epoch_independent(calendar.book[sheet][address]):
+                unchecked.append(f"{sheet}!{address}")
+                problem = "The built-in calculator cannot verify these inputs on the 1904 calendar."
+                continue
             value = model.get_cell_value(index, row, col)
             if model.get_cell_type(index, row, col) == ironcalc.CellType.ErrorValue:
                 # IronCalc also propagates its parse failure to dependents.
@@ -213,7 +201,7 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
                     continue
                 value = _Error(value)
             values.setdefault(sheet, {})[address] = value
-    return values, unchecked, None
+    return values, unchecked, problem
 
 
 def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
@@ -254,7 +242,7 @@ def recalculate(
     if problem is not None and not unchecked:
         return {"status": "skipped", "skipped_reason": problem}
     unchanged = []
-    if unchecked and problem is None and (before is not None or cache_source is not None):
+    if unchecked and (before is not None or cache_source is not None):
         from openpyxl import load_workbook
 
         source = cache_source() if cache_source is not None else before
@@ -270,7 +258,10 @@ def recalculate(
         remaining = []
         for where in unchecked:
             sheet, _, address = where.rpartition("!")
-            if inputs.unchanged(book[sheet][address]):
+            cell = book[sheet][address]
+            # A 1904 warning elsewhere must not invalidate an unrelated table
+            # cache. Equally, a saved date value cannot clear that warning.
+            if (problem is None or inputs.epoch_independent(cell)) and inputs.unchanged(cell):
                 kind, text = source[sheet, "recalculated", address]
                 values.setdefault(sheet, {})[address] = (text, kind)
                 unchanged.append(where)

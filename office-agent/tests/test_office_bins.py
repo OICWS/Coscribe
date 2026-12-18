@@ -66,6 +66,7 @@ def test_measure_page_words_reports_boxes_measured_down_from_the_top(tmp_path: P
 
     pages = measure_page_words(pdf, max_pages=8)
 
+    assert pages is not None
     assert [(p["width"], p["height"]) for p in pages] == [(600.0, 400.0), (600.0, 400.0)]
     first = pages[0]["words"]
     assert len(first) == 2  # "Hello", "world"
@@ -85,8 +86,9 @@ def test_measure_page_words_caps_pages_and_survives_a_broken_file(tmp_path: Path
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"not a pdf")
 
-    assert len(measure_page_words(pdf, max_pages=1)) == 1
-    assert measure_page_words(broken, max_pages=8) == []
+    limited = measure_page_words(pdf, max_pages=1)
+    assert limited is not None and len(limited) == 1
+    assert measure_page_words(broken, max_pages=8) is None
 
 
 def test_render_pdf_pages_makes_one_png_per_page_and_clips_the_range(tmp_path: Path) -> None:

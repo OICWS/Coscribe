@@ -14,10 +14,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx import check_file
+
 from ..runtime import tool_metadata
 from ._doc_marker import doc_front_matter
 from ._file_locks import locked_by_path
 from ._page_check import counted_page_findings
+from ._revisions import TurnCheck
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
 from .office.doc import docx_markdown, is_doc, read_doc
@@ -55,16 +58,21 @@ class _Checker:
         self._state_dir = Path(state_dir) if state_dir is not None else None
 
     @locked_by_path
-    def check(self, path: str) -> dict[str, Any]:
+    def check(self, path: str, expected_charts: str = "") -> dict[str, Any]:
         file_path = self._scope.resolve(path)
         if not file_path.is_file():
             raise ValueError(f"No such file: {path}")
+        check = TurnCheck("CheckDocument", file_path, expected_charts)
         suffix = file_path.suffix.lower()
         source = _doc_source(file_path) if suffix == ".md" else None
         if suffix not in _PACKAGES | {".pdf"} and source is None:
             raise ValueError(
                 f"CheckDocument checks Word, Excel, PowerPoint and PDF files and Docs, not {path}."
             )
+        if expected_charts and suffix not in _DECKS:
+            raise ValueError("expected_charts is for PowerPoint files only")
+        if previous := check.previous():
+            return previous
         report = _Report()
         if source is not None:
             report.run("layout", lambda: self._doc_layout(file_path.stem, source, report))
@@ -73,14 +81,17 @@ class _Checker:
         elif not report.run("package", lambda: _package_findings(file_path)) or report.broken:
             report.not_checked["the rest"] = "the file is not a whole Office file"
         elif suffix in _DECKS:
-            report.run("slides", lambda: deck_findings(file_path))
+            report.run("slides", lambda: report.deck(file_path, expected_charts))
         else:
             if suffix in _BOOKS:
                 report.run("cells", lambda: report.take(*workbook_findings(file_path)))
             else:
                 report.run("review", lambda: review_findings(file_path))
             report.run("layout", lambda: self._layout(file_path, report))
-        return {"path": self._scope.relative(file_path), **report.result()}
+        result = {"path": self._scope.relative(file_path), **report.result()}
+        if not report.not_checked:
+            check.remember(result)
+        return result
 
     def _layout(self, file_path: Path, report: _Report) -> list[dict[str, Any]] | str:
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))
@@ -175,6 +186,16 @@ class _Report:
         self.not_checked: dict[str, str] = {}
         self.findings: list[dict[str, Any]] = []
         self.pages: int | None = None
+        self.charts: list[dict[str, Any]] = []
+
+    def deck(self, path: Path, expected_charts: str) -> list[dict[str, Any]]:
+        report = check_file(path, expected_charts)
+        self.charts = report.charts
+        for chart in self.charts:
+            if "unchecked" in (chart["data"], chart["schema"]):
+                name = f"slide {chart['slide']} chart shape {chart['shape']}"
+                self.not_checked[name] = "incomplete chart check, see slide warnings"
+        return deck_findings(report)
 
     @property
     def broken(self) -> bool:
@@ -212,6 +233,8 @@ class _Report:
             "not_checked": self.not_checked,
             "findings": self.findings[:_LISTED],
         }
+        if self.charts:
+            result["charts"] = self.charts
         if self.pages is not None:
             result["pages"] = self.pages
         if len(self.findings) > _LISTED:
@@ -255,7 +278,7 @@ def build_check_document_tools(
 ) -> list[Callable[..., Any]]:
     checker = _Checker(root, state_dir, extra_readable)
 
-    def check_document(path: str) -> dict[str, Any]:
+    def check_document(path: str, expected_charts: str = "") -> dict[str, Any]:
         """Check a finished Word, Excel, PowerPoint or PDF file or a Doc before handing it over,
         and get what a reader would see wrong, by location. Read-only.
 
@@ -279,8 +302,14 @@ def build_check_document_tools(
 
         Args:
             path: the file, relative to the workspace root
+            expected_charts: optional JSON array of PowerPoint targets. Example entry
+                {"slide":1,"shape":2,"chart":"ppt/charts/chart1.xml","workbook":"ppt/embeddings/book.xlsx",
+                "series":1,"role":"val","formula":"Sheet1!$B$2:$B$3","values":[135,80]}.
+                Use slide and series order from 1, shape ID and exact stored paths and formulas.
+                Without targets, charts reports schema and cache vs embedded cells only.
+                A successful PreviewSlides only confirms rendering.
         """
-        return checker.check(path=path)
+        return checker.check(path=path, expected_charts=expected_charts)
 
     return [
         tool_metadata(

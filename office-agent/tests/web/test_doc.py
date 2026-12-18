@@ -269,6 +269,37 @@ def test_a_doc_is_exported_as_a_word_file_and_nothing_is_kept_lg(
     assert sorted(p.name for p in workspace.iterdir()) == ["notes.md", "plan.md"]
 
 
+def test_word_converts_the_bytes_that_passed_the_version_check_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from io import BytesIO
+
+    from docx import Document
+
+    file = _workspace(tmp_path) / "plan.md"
+    url = "/api/threads/t_one/doc/export"
+    original_read = Path.read_bytes
+
+    def replace_after_read(path: Path) -> bytes:
+        data = original_read(path)
+        if path == file:
+            path.write_text(CONTENT.replace("First paragraph.", "Later edit."), encoding="utf-8")
+        return data
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        version = client.get(URL, params={"path": file.name}).json()["version"]
+        body = {"path": file.name, "version": version}
+        # A second read for conversion would silently pick up the replacement.
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "read_bytes", replace_after_read)
+            made = client.post(url, json=body)
+        assert client.post(url, json=body).status_code == 409
+
+    assert made.status_code == 200
+    lines = [p.text for p in Document(BytesIO(made.content)).paragraphs]
+    assert "First paragraph." in lines and "Later edit." not in lines
+
+
 def test_what_cannot_be_commented_on_is_refused_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

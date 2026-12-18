@@ -16,7 +16,7 @@ import io
 import re
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from xml.etree import ElementTree as ET
 
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
@@ -49,6 +49,9 @@ from .view import (
     pages_folder,
 )
 from .view_template import template_shapes, underlay
+
+if TYPE_CHECKING:
+    from ..edit_commit import DeckEdit
 
 # Room around an element's own box in its picture: strokes, a chart's labels and an icon's
 # lines are drawn a little past the box and would be cut off at it.
@@ -142,7 +145,12 @@ def _slide_parts(
         kind = part.kind if part else "stack"
         entry: dict[str, Any] = {"kind": kind, "box": box, "picture": picture}
         if part is not None and part.kind == "text":
-            entry["baseline"] = _first_baseline(part.drawn)
+            lines = [line for group in part.drawn for line in group.iter(f"{{{SVG_NS}}}text")]
+            entry["baseline"] = (
+                float(lines[0].get("y", "0")) if lines and lines[0].get("y") else None
+            )
+            if len(lines) > 1:
+                entry["previewLines"] = ["".join(line.itertext()) for line in lines]
         # A container with no card of its own draws nothing.
         if bind_objects:
             if kind == "refused":
@@ -190,6 +198,7 @@ def save_slide(
     version: str,
     resource_root: Path,
     removed_ids: list[str] | None = None,
+    picture_edit: DeckEdit | None = None,
 ) -> dict[str, Any]:
     """Apply a section replacement or a grouped icon operation and rebuild. Raises SectionError
     for a section the language refuses, SlideChanged and DeckChangedError as the module says.
@@ -232,11 +241,25 @@ def save_slide(
             if page != target:
                 page.unlink()
             report = build_deck(
-                work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
+                work,
+                candidate,
+                panel_assets=folder,
+                resource_root=resource_root,
+                recorded_as="you",
+                before_save=(
+                    (lambda prs: picture_edit.plan_picture_page(index, prs))
+                    if picture_edit is not None else None
+                ),
             )
+            result = {}
+            if picture_edit is not None:
+                if report.changed != [target.name] or target.read_text(encoding="utf-8") != source:
+                    raise SlideChanged(target.name)
+                result["receipt"] = picture_edit.verify_picture_page(candidate)
         _, saved_base, identity, _ = _page(deck, index)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
+        **result,
         "name": target.name,
         "version": page_version(saved_base, identity),
         "problems": built.errors if built else [],
@@ -365,14 +388,6 @@ def _page(
         _refuse_if_changed(deck, record, folder)
         raise SlideChanged(page.name)
     return page, base, identity, record
-
-
-def _first_baseline(drawn: list[ET.Element]) -> float | None:
-    for elem in drawn:
-        line = next(elem.iter(f"{{{SVG_NS}}}text"), None)
-        if line is not None and line.get("y"):
-            return float(line.get("y", "0"))
-    return None
 
 
 def _picture(box: list[float], font: str, defs: list[ET.Element], drawn: list[ET.Element]) -> str:
