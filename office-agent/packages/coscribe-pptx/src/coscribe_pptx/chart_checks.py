@@ -5,8 +5,11 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from functools import cache
+from itertools import chain
 from typing import Any
 from zipfile import ZipFile
 
@@ -16,6 +19,8 @@ from ._ooxml_validate import _SCHEMA_DIR, ooxml_errors
 from .compiler import PageReport
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+_CX_CHART = "{http://schemas.microsoft.com/office/drawing/2014/chartex}chart"
+_CX_REL = "http://schemas.microsoft.com/office/2014/relationships/chartEx"
 _ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 _KEYS = {"slide", "shape", "chart", "workbook", "series", "role", "formula", "values"}
 
@@ -45,7 +50,7 @@ def _related(part: Any, node: Any, kind: str) -> Any:
     return rel.target_part
 
 
-def _cells(book: Any, formula: str) -> list[Any]:
+def _cells(workbook: Callable[[bool], Any], formula: str) -> list[Any]:
     from openpyxl.utils import range_boundaries
     from openpyxl.utils.datetime import to_excel
 
@@ -59,8 +64,10 @@ def _cells(book: Any, formula: str) -> list[Any]:
         raise ValueError("expected a row or column of cells")
     if not (left <= right <= 16384 and top <= bottom <= 1048576):
         raise ValueError("range outside the worksheet")
+    book = workbook(True)
+    bounds = dict(min_row=top, max_row=bottom, min_col=left, max_col=right)
     values = []
-    for row in book[sheet].iter_rows(min_row=top, max_row=bottom, min_col=left, max_col=right):
+    for row in book[sheet].iter_rows(**bounds):
         for cell in row:
             value = cell.value
             if isinstance(value, date | time | timedelta):
@@ -69,13 +76,19 @@ def _cells(book: Any, formula: str) -> list[Any]:
             if cell.data_type in ("b", "e"):
                 raise ValueError("boolean or error cell")
             values.append(value)
+    # data_only returns None both for blanks and for formulas without a cached result.
+    if None in values:
+        rows = workbook(False)[sheet].iter_rows(**bounds)
+        for cached, source in zip(values, chain.from_iterable(rows), strict=True):
+            if cached is None and source.data_type == "f":
+                raise ValueError(f"formula in {source.coordinate} has no cached value")
     # A read-only sheet can stop at the last populated row of a sparse range.
     values.extend([None] * ((bottom - top + 1) * (right - left + 1) - len(values)))
     return values
 
 
-def _compare(ref: Any, book: Any, formula: str) -> tuple[list[Any], str]:
-    cells = _cells(book, formula)
+def _compare(ref: Any, workbook: Callable[[bool], Any], formula: str) -> tuple[list[Any], str]:
+    cells = _cells(workbook, formula)
     numeric = ref.tag == _C + "numRef"
     cache = ref.find(_C + ("numCache" if numeric else "strCache"))
     if cache is None:
@@ -92,7 +105,9 @@ def _compare(ref: Any, book: Any, formula: str) -> tuple[list[Any], str]:
         text = pt.findtext(_C + "v")
         points[index] = Decimal(text) if numeric and text else text
     for i, cell in enumerate(cells):
-        value = Decimal(str(cell)) if isinstance(cell, int | float) else cell
+        value = cell
+        if isinstance(cell, int | float):
+            value = Decimal(str(cell)) if numeric else str(cell)
         cells[i] = value
         if points.get(i) != value:
             return cells, f"point {i + 1} cache {points.get(i)!s} differs from workbook {value!s}"
@@ -113,18 +128,26 @@ def _read_data(chart: Any, result: dict[str, Any], page: PageReport) -> list[dic
     with ZipFile(stream) as archive:
         if sum(i.file_size for i in archive.infolist()) > 100 * 1024 * 1024:
             raise ValueError("workbook exceeds 100 MiB expanded")
-    book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
     bindings = []
     skipped = False
     series = {node: n for n, node in enumerate(root.iter(_C + "ser"), 1)}
-    try:
+    with ExitStack() as stack:
+
+        @cache
+        def workbook(data_only: bool) -> Any:
+            book = load_workbook(
+                io.BytesIO(part.blob), read_only=True, data_only=data_only, keep_links=False
+            )
+            stack.callback(book.close)
+            return book
+
         for node in root.iter(_C + "f"):
             ref = node.getparent()
             formula = node.text or ""
             try:
                 if ref.tag not in (_C + "numRef", _C + "strRef"):
                     raise ValueError("unsupported chart reference")
-                values, mismatch = _compare(ref, book, formula)
+                values, mismatch = _compare(ref, workbook, formula)
             except (KeyError, ArithmeticError, ValueError) as exc:
                 page.warnings.append(f"{result['chart']} {formula} unchecked: {exc}")
                 skipped = True
@@ -136,8 +159,6 @@ def _read_data(chart: Any, result: dict[str, Any], page: PageReport) -> list[dic
                 page.errors.append(f"{result['chart']} {formula}: {mismatch}")
                 result["data"] = "mismatch"
             bindings.append(dict(series=index, role=role, formula=formula, values=values))
-    finally:
-        book.close()
     if not bindings:
         raise ValueError("no referenced ranges")
     result["ranges"] = [
@@ -175,15 +196,20 @@ def check_charts(slides: Any, pages: list[PageReport], expected: str) -> list[di
     results: list[dict[str, Any]] = []
     for n, (slide, page) in enumerate(zip(slides, pages, strict=True), 1):
         for frame in slide._element.xpath(".//p:graphicFrame"):
-            for node in frame.xpath("./a:graphic/a:graphicData/c:chart"):
+            for node in frame.xpath("./a:graphic/a:graphicData/*"):
+                if node.tag not in (_C + "chart", _CX_CHART):
+                    continue
                 shape = int(frame.xpath("./p:nvGraphicFramePr/p:cNvPr/@id")[0])
                 result: dict[str, Any] = dict(
                     slide=n, shape=shape, schema="unchecked", data="unchecked"
                 )
                 bindings: list[dict[str, Any]] = []
                 try:
-                    chart = _related(slide.part, node, RT.CHART)
+                    extended = node.tag == _CX_CHART
+                    chart = _related(slide.part, node, _CX_REL if extended else RT.CHART)
                     result["chart"] = chart.partname.lstrip("/")
+                    if extended:
+                        raise ValueError(f"unsupported ChartEx part {result['chart']}")
                     errors = ooxml_errors(chart._element, _SCHEMA_DIR / "dml-chart.xsd")
                     result["schema"] = "invalid" if errors else "valid"
                     if errors:

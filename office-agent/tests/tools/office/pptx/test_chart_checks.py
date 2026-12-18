@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from coscribe_pptx import check_file
+from coscribe_pptx import check_file, compile_pages
 from openpyxl import load_workbook
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -57,6 +57,15 @@ def _edit(original: bytes, path: Path, case: str) -> None:
     book = load_workbook(io.BytesIO(workbook.xlsx_part.blob))
     if case != "stale workbook":
         book.active["B2"] = value
+    if case in ("uncached formula", "blank"):
+        book.active["B2"] = "=100+35" if case == "uncached formula" else None
+        cache = xml.xpath(".//c:numCache")[0]
+        cache.remove(xml.xpath(".//c:numCache/c:pt")[0])
+    if case in ("years", "stale years"):
+        book.active["A2"], book.active["A3"] = 2024, 2025
+        first, second = xml.xpath(".//c:cat/c:strRef/c:strCache/c:pt/c:v")
+        first.text = "2024"
+        second.text = "2023" if case == "stale years" else "2025"
     if case == "wrong range":
         book.active["C2"], book.active["C3"] = 135, 80
         xml.xpath(".//c:val//c:f")[0].text = "Sheet1!$C$2:$C$3"
@@ -176,3 +185,74 @@ def test_dangling_slide_link_is_reported_at_the_right_slide(tmp_path: Path) -> N
     report = check_file(path)
     assert not report.ok and report.charts[1]["schema"] == "unchecked"
     assert not report.pages[0].errors and report.pages[1].errors
+
+
+async def _reports(
+    path: Path, monkeypatch: pytest.MonkeyPatch, targets: str = ""
+) -> tuple[dict, dict]:
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[4] / "packages/coscribe-mcp/src")
+    )
+    from coscribe_mcp.server import create_server
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    (check,) = build_check_document_tools(path.parent)
+    args = {"path": path.name, "expected_charts": targets}
+    app = check(**args)
+    async with create_connected_server_and_client_session(create_server(path.parent)) as session:
+        response = await session.call_tool("check_deck", args)
+    mcp = response.structuredContent
+    assert not response.isError and mcp and mcp.get("charts") == app.get("charts")
+    return app, mcp
+
+
+@pytest.mark.parametrize("case", ["uncached formula", "blank"])
+async def test_omitted_point_requires_a_real_blank(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    path = tmp_path / "out.pptx"
+    _edit(_original(tmp_path / "input.pptx"), path, case)
+    targets = json.dumps([_TARGETS[0] | {"values": [None, 80]}])
+    app, mcp = await _reports(path, monkeypatch, targets)
+    first, second = mcp["charts"]
+    assert second["data"] == "consistent"
+    if case == "blank":
+        assert mcp["ok"] and first["data"] == "consistent" and first["target"] == "matched"
+    else:
+        assert first["data"] == "unchecked" and first["target"] == "failed" and not mcp["ok"]
+        assert "slide 1 chart shape 2" in app["not_checked"]
+        assert any("formula" in w and "B2" in w for w in mcp["pages"][0]["warnings"])
+
+
+@pytest.mark.parametrize("case", ["years", "stale years"])
+async def test_string_categories_from_numeric_years(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    path = tmp_path / "out.pptx"
+    _edit(_original(tmp_path / "input.pptx"), path, case)
+    category = {"role": "cat", "formula": "Sheet1!$A$2:$A$3", "values": ["2024", "2025"]}
+    app, mcp = await _reports(path, monkeypatch, json.dumps([_TARGETS[0] | category]))
+    first = app["charts"][0]
+    if case == "years":
+        assert mcp["ok"] and first["data"] == "consistent" and first["target"] == "matched"
+    else:
+        assert not mcp["ok"] and first["data"] == "mismatch" and first["target"] == "failed"
+        assert any("cache 2023 differs from workbook 2025" in f["problem"] for f in app["findings"])
+
+
+async def test_native_waterfall_is_explicitly_unchecked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "waterfall.pptx"
+    svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+    <g id="revenue" data-pptx-replace-with="chart"><metadata type="application/json">
+    {"x":64, "y":160, "width":560, "height":480, "type":"waterfall",
+     "categories":["East","West"], "values":[135,80]}
+    </metadata></g></svg>"""
+    assert compile_pages([("p1", svg)], path).ok
+    app, mcp = await _reports(path, monkeypatch)
+    assert "slide 1 chart shape 2" in app["not_checked"]
+    (chart,) = mcp["charts"]
+    assert chart["chart"] == "ppt/charts/chartEx1.xml"
+    assert not mcp["ok"] and chart["schema"] == chart["data"] == "unchecked"
+    assert any("ChartEx" in w for w in mcp["pages"][0]["warnings"])
