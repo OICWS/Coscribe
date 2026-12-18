@@ -469,6 +469,11 @@ def check_task(task: Task, task_out: Path) -> dict[str, Any]:
     if task.edit_checks:
         failed = [key for key in ("opens", *task.edit_checks) if not _ok(report, key)]
         report["edit_correct"] = {"ok": not failed, "failed": failed}
+        collateral = report.get("preservation", {}).get("collateral_changes")
+        delivered = result["status"] == "ok" and output is not None
+        report["wrong_file_reported_as_success"] = delivered and (
+            bool(failed) or (collateral > 0 if collateral is not None else None)
+        )
     (task_out / "checks.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -536,7 +541,13 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
 
 # The summary table: the columns each kind shows, after `task`, `status` and `opens`.
 SUMMARY_COLUMNS = {
-    "fidelity": ["kind", "edit_correct", "facts"],
+    "fidelity": [
+        "kind",
+        "edit_correct",
+        "facts",
+        "collateral_changes",
+        "wrong_file_reported_as_success",
+    ],
     "pptx": ["facts", "pages", "editable", "inventions", "overflow", "overlaps"],
     "xlsx": [
         "recalc",
@@ -585,7 +596,12 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
         "inventions": (report.get("inventions") or {}).get("count"),
         **_kind_columns(result.get("kind", "pptx"), report),
         **(
-            {"kind": result["kind"], "edit_correct": _ok(report, "edit_correct")}
+            {
+                "kind": result["kind"],
+                "edit_correct": _ok(report, "edit_correct"),
+                "collateral_changes": report.get("preservation", {}).get("collateral_changes"),
+                "wrong_file_reported_as_success": report.get("wrong_file_reported_as_success"),
+            }
             if "edit_correct" in report
             else {}
         ),
