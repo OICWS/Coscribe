@@ -1,8 +1,7 @@
 """Writing a workbook from block and object operations: execute, guard, recalculate, check.
 
-openpyxl saves the workbook, marked to recalculate when Excel opens it; IronCalc then writes each
-formula's value into the file, so every viewer shows numbers and the checks read them (decisions
-0011 and 0012). No other program rewrites the user's file."""
+openpyxl saves the workbook. IronCalc then writes the computed values for viewers and checks
+(decisions 0011 and 0012). No other program rewrites the user's file."""
 
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ from .column_layout import (
     widen_after_recalc,
     widen_for_values,
 )
-from .compare import snapshot
+from .compare import full_calc_on_load, snapshot
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
 from .findings import Written, check
@@ -66,12 +65,20 @@ def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Writte
 
 
 def _save(workbook: Any, path: Path) -> Path:
-    if workbook.calculation is None:
-        # A workbook another program wrote without calculation properties loads without them.
+    on_load: bool | None = True
+    if any(sheet._pivots for sheet in workbook.worksheets):
+        # openpyxl defaults an omitted flag to True. A one-time PivotTable
+        # refresh must not opt the workbook into calculation on every open.
+        from lxml import etree
+
+        with zipfile.ZipFile(path) as archive:
+            on_load = full_calc_on_load(etree.fromstring(archive.read("xl/workbook.xml")))
+    elif workbook.calculation is None:
         from openpyxl.workbook.properties import CalcProperties
 
         workbook.calculation = CalcProperties()
-    workbook.calculation.fullCalcOnLoad = True
+    if workbook.calculation is not None:
+        workbook.calculation.fullCalcOnLoad = on_load
     refresh_chart_caches(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = _temporary(path)

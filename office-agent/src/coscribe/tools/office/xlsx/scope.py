@@ -58,6 +58,15 @@ class Scope:
 
     def _sheet(self, op: dict[str, Any]) -> None:
         kind = op["op"]
+        if kind in ("rename_sheet", "delete_sheet"):
+            # Peer reports on other sheets also refer to the changed sheet.
+            for key, peers in self.before.items():
+                if key[1] == "pivot cache":
+                    self.before[key] = frozenset(
+                        (op["name"] if sheet == op["sheet"] else sheet, report)
+                        for sheet, report in peers
+                        if kind == "rename_sheet" or sheet != op["sheet"]
+                    )
         if kind == "delete_sheet":
             self.removed.add(op["sheet"])
         elif kind == "add_sheet":
