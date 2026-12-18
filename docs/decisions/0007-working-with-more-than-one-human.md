@@ -1,6 +1,6 @@
 # 0007: Working with more than one human and their AI sessions
 
-Status: accepted (2026-10-11).
+Status: accepted (2026-10-11). Auto-merge changed by 0085.
 
 ## Context
 0006 assumed one human and sessions sharing one GitHub identity, so review gates

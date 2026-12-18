@@ -315,14 +315,15 @@ session must act on also changes a field they will see: a status, a label, a blo
    A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
    enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
    results to the overseer; that hand-over is the approval, so the overseer merges an accepted
-   frontend PR like any other (decision 0078). Nobody pushes to `main` or enables auto-merge.
+   frontend PR like any other (decision 0078). Nobody pushes to `main`. Only whoever merges a PR
+   turns on its auto-merge, and only as item 7 below says (decision 0085).
    **Merge checklist** (the merger works through it alone; each item on the PR's current head):
    1. *Whose merge.* Leave the PR to the overseer when it is your own, when it changes
       `office-agent/frontend/src/`, or when its queue item in #1341 or its issue asks for an overseer
       check (a real model key, a browser, a live client check). Skip drafts.
-   2. *Checks.* Every required check's latest run on the head is green, and for E2E paths
-      **E2E / playwright** too (rule 3). Re-run a cancelled run once; a red one is the executor's
-      to fix.
+   2. *Checks.* Every required check's latest run on the head is green or still running, and
+      for E2E paths **E2E / playwright** too (rule 3). Re-run a cancelled run once; a red one is
+      the executor's to fix.
    3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
       reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
       the head (an inline comment's original_commit_id field says where it was made).
@@ -334,10 +335,16 @@ session must act on also changes a field they will see: a status, a label, a blo
       queue order (rule 4), or merge them locally on `main` and run the tests they touch. A
       single PR needs neither: its green CI on the head is the evidence, so do not run the suite
       again locally.
-   7. *Merge.* Squash only: `gh api -X PUT repos/OICWS/Coscribe/pulls/N/merge -f
-      merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"`. A 409 means a new push:
-      start again at item 2. Then watch `main`'s next run; if it is red, rule "main is red" in
-      `office-agent/CLAUDE.md` applies.
+   7. *Merge.* When items 1 and 3-6 hold, do not wait for CI: turn on auto-merge for the head
+      you read, `gh pr merge N --squash --auto --match-head-commit <head>`, and GitHub squashes it
+      once every required check, `independent-review` included, is green. When CI is already
+      green, merge directly: `gh api -X PUT repos/OICWS/Coscribe/pulls/N/merge -f
+      merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"` (a 409 means a new push:
+      start again at item 2). A push after auto-merge was turned on keeps it on, and the new head
+      still needs Codex's clean review to pass `independent-review`; read the new diff, and turn
+      auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. E2E is not a
+      required check: for E2E paths wait for it to pass before turning auto-merge on. Then watch
+      `main`'s next run; if it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
    A PR that fails an item gets one `[Duet]` comment naming the item and the fix; the executor
    makes the fix.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
