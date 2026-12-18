@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import signal
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterator
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING, Any
+
+from ..limits import CURRENT, Limit
 
 if TYPE_CHECKING:
     from ..run import Recorder, Usage
@@ -110,23 +115,25 @@ class OpenCode:
                     start_new_session=True,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
                 ) as process:
-                    # A later tool may replace a linked file before process exit.
-                    with ThreadPoolExecutor(max_workers=1) as reader:
-                        events = reader.submit(_record, process, brief, recorder, usage)
-                        try:
-                            events.result(timeout=timeout)
-                        except TimeoutError:
-                            if os.name == "posix":
-                                os.killpg(process.pid, signal.SIGKILL)
-                            else:
-                                process.kill()
-                            raise
-                        except Exception:
-                            process.kill()
-                            raise
-                if process.returncode:
+                    limit = CURRENT.get() or Limit(Event())
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        readers = [
+                            pool.submit(_record, process, recorder, usage, limit),
+                            pool.submit(_drain, process, limit),
+                            pool.submit(_prompt, process, brief),
+                        ]
+                        done, pending = wait(readers, timeout, return_when=FIRST_EXCEPTION)
+                        if pending:
+                            _kill(process)
+                        for future in done:
+                            future.result()
+                        if pending:
+                            raise TimeoutError
+                if limit.warning:
+                    recorder.errors.append(limit.warning)
+                elif process.returncode:
                     recorder.errors.append(f"opencode exited with {process.returncode}")
                 elif not usage.model_calls:
                     recorder.errors.append("opencode returned no model usage")
@@ -135,11 +142,57 @@ class OpenCode:
                 recorder.workspace = workspace
 
 
-def _record(process: subprocess.Popen[bytes], brief: str, recorder: Recorder, usage: Usage) -> None:
-    assert process.stdin and process.stdout
-    with process.stdin:
+def _kill(process: subprocess.Popen[bytes]) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+
+
+def _prompt(process: subprocess.Popen[bytes], brief: str) -> None:
+    assert process.stdin
+    with contextlib.suppress(BrokenPipeError), process.stdin:
         process.stdin.write(brief.encode())
-    for line in process.stdout:
+    process.wait()
+
+
+def _chunks(process: subprocess.Popen[bytes], source: str, limit: Limit) -> Iterator[bytes]:
+    stream = process.stdout if source == "stdout" else process.stderr
+    assert stream
+    tail = b""
+    # A CLI can retry while a progress message is still missing its newline.
+    while chunk := stream.read1(8192):
+        # Keep usage from complete events preceding a warning in the same read.
+        for piece in chunk.splitlines(keepends=True):
+            data = tail + piece
+            if limit.observe(data, f"opencode {source}"):
+                _kill(process)
+                return
+            tail = data[-128:]
+            yield piece
+
+
+def _drain(process: subprocess.Popen[bytes], limit: Limit) -> None:
+    for _ in _chunks(process, "stderr", limit):
+        pass
+
+
+def _lines(process: subprocess.Popen[bytes], limit: Limit) -> Iterator[bytes]:
+    partial = bytearray()
+    for piece in _chunks(process, "stdout", limit):
+        partial.extend(piece)
+        if piece.endswith(b"\n"):
+            yield bytes(partial)
+            partial.clear()
+    if partial and not limit.warning:
+        yield bytes(partial)
+
+
+def _record(
+    process: subprocess.Popen[bytes], recorder: Recorder, usage: Usage, limit: Limit
+) -> None:
+    for line in _lines(process, limit):
         if not line.strip():
             continue
         event = json.loads(line)
@@ -171,4 +224,3 @@ def _record(process: subprocess.Popen[bytes], brief: str, recorder: Recorder, us
                 recorder.tool_seconds[name] += (timing["end"] - timing["start"]) / 1000
         elif kind == "error":
             recorder.errors.append(str(event["error"]))
-    process.wait()

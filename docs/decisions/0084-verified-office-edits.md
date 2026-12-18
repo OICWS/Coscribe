@@ -25,6 +25,11 @@ under decision 0069. The app binds parsed operations to fields before writing.
 The scorer uses the same engine, keeping benchmark-only probes in evals.
 The engine imports no host or eval code. Adapters must reuse the comparison.
 
+The Word writer and preservation scorer share the DOCX field comparison in
+`coscribe-docx` under the same boundary. The app binds paragraph edits and
+checks the intended paragraph and generated ID values against the staged bytes
+before publication. The read-only comparison can only report observed changes.
+
 The XLSX adapter finishes the workbook in private, including recalculation,
 and checks the staged fields. The existing `SingleFileCommit` reserves the path,
 checks the original revision, publishes and confirms the verified bytes.
@@ -34,5 +39,5 @@ The feature-loss guard still protects the original by diverting to a copy.
 
 An interactive receipt lasts for the call. It does not authorize a retry after a
 restart. A host that supports recovery must persist operation evidence under 0076.
-The first comparison covers the Excel tools' workbook model and caches. Other
-formats, evaluation scoring and unsupported OOXML extensions remain separate.
+The first comparison covers the Excel tools' workbook model and caches. Each format
+owns its field model. Benchmark-specific probes remain in the scorer.

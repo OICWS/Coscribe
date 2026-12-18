@@ -6,11 +6,14 @@ import base64
 import hashlib
 import inspect
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
+from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
 from ._file_locks import file_lock, write_atomically
@@ -56,6 +59,80 @@ def observations(by_agent: Revisions) -> dict[Path, bytes]:
 def _digest(path: Path) -> bytes:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").digest()
+
+
+class _Checked(NamedTuple):
+    source: bytes
+    basis: object
+    outputs: dict[Path, bytes]
+    result: dict[str, Any]
+    time: str
+
+
+_turn_checks: ContextVar[dict[tuple[object, ...], _Checked] | None] = ContextVar(
+    "turn_checks", default=None
+)
+
+
+@contextmanager
+def checks_for_turn() -> Iterator[None]:
+    # Tool workers inherit this context, while the toolkit itself outlives many turns.
+    token = _turn_checks.set({})
+    try:
+        yield
+    finally:
+        _turn_checks.reset(token)
+
+
+class TurnCheck:
+    """A result belongs to one reader and request, including any files it produced."""
+
+    def __init__(self, tool: str, source: Path, *options: object, basis: object = None) -> None:
+        self._checks = _turn_checks.get()
+        self._key = current_agent.get(), tool, source, *options
+        self._source = source
+        # Unlike request options, a changed build record replaces the prior result.
+        self._basis = basis
+        self._before = _revision(source) if self._checks is not None else None
+
+    def previous(self) -> dict[str, Any] | None:
+        if self._checks is None or self._before is None:
+            return None
+        prior = self._checks.get(self._key)
+        if prior is None or prior.source != self._before or prior.basis != self._basis:
+            return None
+        if any(_revision(path) != digest for path, digest in prior.outputs.items()):
+            return None
+        return {
+            "reuse_note": f"unchanged since your check at {prior.time}",
+            **deepcopy(prior.result),
+        }
+
+    def remember(self, result: dict[str, Any], outputs: Sequence[Path] = ()) -> None:
+        if self._checks is None or self._before is None:
+            return
+        hashes = {}
+        for path in outputs:
+            digest = _revision(path)
+            if digest is None:
+                return
+            hashes[path] = digest
+        # An external editor can save while the office program is working.
+        if _revision(self._source) == self._before:
+            self._checks[self._key] = _Checked(
+                self._before,
+                self._basis,
+                hashes,
+                deepcopy(result),
+                datetime.now(UTC).strftime("%H:%M:%S UTC"),
+            )
+
+
+def _revision(path: Path) -> bytes | None:
+    try:
+        return _digest(path) if path.is_file() and not path.is_symlink() else None
+    except OSError:
+        return None
 
 
 def mark_office_tools(

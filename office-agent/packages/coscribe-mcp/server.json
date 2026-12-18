@@ -2,14 +2,14 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.oicws/coscribe-mcp",
   "title": "Coscribe Office MCP",
-  "description": "Read PDFs, build and edit PowerPoint copies, and check or export offline HTML dashboards.",
+  "description": "Compare Office edits, read PDFs, build and edit PowerPoint copies, and check or export dashboards.",
   "repository": {"url": "https://github.com/OICWS/Coscribe", "source": "github"},
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "coscribe-mcp",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "runtimeHint": "uvx",
       "transport": {"type": "stdio"},
       "packageArguments": [

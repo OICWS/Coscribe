@@ -49,7 +49,8 @@ def duplicate_slide_part(prs: PresentationType, source_slide: Any) -> str:
     package = presentation_part.package
     source_part = source_slide.part
 
-    partname = presentation_part._next_slide_partname  # noqa: SLF001
+    # A prior deletion may have left a gap. Count + 1 can name a surviving slide.
+    partname = package.next_partname("/ppt/slides/slide%d.xml")
     new_element = deepcopy(source_part._element)  # noqa: SLF001
     new_part = SlidePart(partname, source_part.content_type, package, new_element)
 

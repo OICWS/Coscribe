@@ -1,6 +1,6 @@
 import { pictureInput } from "./slidePictures";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { threadFileDownloadUrl } from "../../lib/rest";
+import { threadFileUrl } from "../../lib/rest";
 import {
   fitZoom,
   saveBlob,
@@ -758,7 +758,7 @@ function Building({ name, threadId }: { name: string; threadId: string }) {
           <li key={page.path} className="flex flex-col gap-1">
             <img
               alt={page.path.split("/").pop()}
-              src={`${threadFileDownloadUrl(threadId, page.path)}&v=${page.version}`}
+              src={`${threadFileUrl(threadId, page.path)}&v=${page.version}`}
               className="aspect-video w-full rounded-md border border-[var(--border)] bg-white object-contain"
             />
             <span className="truncate text-xs text-[var(--muted)]">{page.path.split("/").pop()}</span>

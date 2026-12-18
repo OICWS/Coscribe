@@ -30,6 +30,8 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `EditPdf` writes to a temporary file next to the target and replaces it only when every op
   succeeded, so a refused op leaves the file as it was. For direct deletes and inserts at
   a position, compare the reader's observed revision under the source lock before editing.
+- A page extraction also checks that revision and requires a separate copy. It reuses page
+  deletion's form pruning, XFA refusal and navigation rules.
 - For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
   checks the page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
 - `copy_header` looks for a repeated top line on original pages and copies it only to
@@ -40,7 +42,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Tests
 `tests/test_documents_tool.py` (the PDF cases), `tests/test_pdf_edit.py`,
-`tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
+`tests/test_pdf_page_forms.py`, `tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
 A written PDF with CJK text opened in a real PDF reader on Windows.

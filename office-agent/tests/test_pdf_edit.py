@@ -190,3 +190,190 @@ def test_unpositioned_save_cannot_refresh_a_stale_page_selection(
     reader["ReadPdf"](path=book.name)
     reader["EditPdf"](path=book.name, ops=[{"op": "delete", "pages": "3"}])
     assert _texts(book)[:2] == ["preface", "cover"]
+
+
+def _first_only(root: Path) -> PdfReader:
+    source = root / "fields.pdf"
+    original = source.read_bytes()
+    _tools(root)["EditPdf"](
+        path="fields.pdf",
+        ops=[{"op": "delete", "pages": "2-3", "renumber": False}],
+        save_as="first-only.pdf",
+    )
+    assert source.read_bytes() == original
+    result = PdfReader(root / "first-only.pdf")
+    assert len(result.pages) == 1
+    before = PdfReader(source).pages[0]
+    after = result.pages[0]
+    assert after.extract_text() == before.extract_text()
+    assert after.mediabox == before.mediabox
+    assert after.get_contents().get_data() == before.get_contents().get_data()
+    return result
+
+
+def test_delete_prunes_form_and_keeps_first_field_fillable(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "fields.pdf"))
+    for i, name in enumerate(("KeepOne", "DropTwo", "DropThree"), 1):
+        sheet.drawString(72, 745, f"Page {i}: internal form")
+        sheet.acroForm.textfield(
+            name=name, tooltip=name, x=72, y=690, width=150, height=25, value=""
+        )
+        sheet.showPage()
+    sheet.save()
+
+    result = _first_only(tmp_path)
+    (widget,) = result.pages[0]["/Annots"]
+    assert widget.get_object()["/T"] == "KeepOne"
+    assert set(result.get_fields() or {}) == {"KeepOne"}
+    assert result.root_object["/AcroForm"]["/Fields"] == [widget]
+    assert widget.get_object()["/DV"] == ""
+    assert widget.get_object().get("/P") == result.pages[0].indirect_reference
+    original = PdfReader(tmp_path / "fields.pdf").pages[0]["/Annots"][0].get_object()
+    assert widget.get_object()["/AP"]["/N"].get_data() == original["/AP"]["/N"].get_data()
+
+    copy = PdfWriter(clone_from=result)
+    copy.update_page_form_field_values(copy.pages[0], {"KeepOne": "Filled"}, auto_regenerate=False)
+    copy.write(tmp_path / "filled.pdf")
+    reopened = PdfReader(tmp_path / "filled.pdf")
+    assert reopened.get_form_text_fields() == {"KeepOne": "Filled"}
+    assert b"Filled" in reopened.pages[0]["/Annots"][0].get_object()["/AP"]["/N"].get_data()
+
+
+def test_delete_keeps_radio_parent_and_surviving_widget(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "fields.pdf"))
+    for i, choice in enumerate(("First", "Second", "Third")):
+        sheet.drawString(72, 745, "Choose")
+        if i:
+            sheet.acroForm.radio(name="Gone", value=choice, selected=i == 1, x=100, y=690)
+        sheet.acroForm.radio(name="Choice", value=choice, selected=i == 0, x=72, y=690)
+        sheet.showPage()
+    sheet.save()
+
+    result = _first_only(tmp_path)
+    (parent,) = result.root_object["/AcroForm"]["/Fields"]
+    (widget,) = result.pages[0]["/Annots"]
+    assert parent.get_object()["/Kids"] == [widget]
+    assert widget.get_object().get("/Parent") == parent
+    assert parent.get_object()["/FT"] == "/Btn"
+    assert parent.get_object()["/T"] == "Choice"
+    assert parent.get_object()["/V"] == widget.get_object()["/AS"] == "/First"
+    assert widget.get_object()["/AP"]["/N"]["/First"].get_data()
+
+
+def test_delete_plain_pdf_preserves_link_without_adding_form(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "fields.pdf"))
+    for i in range(3):
+        sheet.drawString(72, 745, f"Link {i}")
+        sheet.linkURL("https://example.org/", (72, 740, 152, 760))
+        sheet.showPage()
+    sheet.save()
+
+    result = _first_only(tmp_path)
+    assert "/AcroForm" not in result.root_object
+    (link,) = result.pages[0]["/Annots"]
+    assert link.get_object()["/A"]["/URI"] == "https://example.org/"
+    assert link.get_object()["/Rect"] == [72, 740, 152, 760]
+
+
+def _indexed_radios(root: Path, selected: int) -> PdfWriter:
+    from pypdf.generic import ArrayObject, TextStringObject
+
+    sheet = canvas.Canvas(str(root / "buttons.pdf"))
+    for i in range(3):
+        sheet.drawString(72, 745, f"Button {i}")
+        sheet.acroForm.radio(name="Choice", value=str(i), selected=i == selected, x=72, y=690)
+        sheet.showPage()
+    sheet.save()
+    writer = PdfWriter(clone_from=root / "buttons.pdf")
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/Opt")] = ArrayObject(
+        TextStringObject("Export" + name) for name in ("First", "Second", "Third")
+    )
+    field[NameObject("/DV")] = NameObject(f"/{selected}")
+    return writer
+
+
+@pytest.mark.parametrize(("selected", "state"), [(2, "/0"), (0, "/Off")])
+def test_delete_radio_options_follow_surviving_widget(tmp_path: Path, selected: int, state: str):
+    writer = _indexed_radios(tmp_path, selected)
+    writer.write(tmp_path / "fields.pdf")
+    source = (tmp_path / "fields.pdf").read_bytes()
+    old = writer.pages[2]["/Annots"][0].get_object()["/AP"]
+    _tools(tmp_path)["EditPdf"](
+        path="fields.pdf",
+        ops=[{"op": "delete", "pages": "1-2", "renumber": False}],
+        save_as="third.pdf",
+    )
+    assert (tmp_path / "fields.pdf").read_bytes() == source
+    result = PdfReader(tmp_path / "third.pdf")
+    (widget,) = result.pages[0]["/Annots"]
+    parent = widget.get_object()["/Parent"]
+    assert parent["/Kids"] == [widget]
+    assert parent["/Opt"] == ["ExportThird"]
+    assert parent["/V"] == parent["/DV"] == widget.get_object()["/AS"] == state
+    for mode in ("/N", "/R", "/D"):
+        appearance = widget.get_object()["/AP"][mode]
+        assert set(appearance) == {"/0", "/Off"}
+        assert appearance["/0"].get_data() == old[mode]["/2"].get_data()
+        assert appearance["/Off"].get_data() == old[mode]["/Off"].get_data()
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_delete_rejects_mixed_xfa_before_publishing(tmp_path: Path, existing: bool):
+    writer = _indexed_radios(tmp_path, 2)
+    template = StreamObject()
+    template.set_data(
+        b'<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">'
+        b'<subform><field name="Choice"/></subform></template>'
+    )
+    writer.root_object["/AcroForm"][NameObject("/XFA")] = writer._add_object(template)
+    writer.write(tmp_path / "fields.pdf")
+    if existing:
+        _pdf(tmp_path / "third.pdf", ["Existing output"])
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("*.pdf")}
+    with pytest.raises(ValueError, match="XFA"):
+        _tools(tmp_path)["EditPdf"](
+            path="fields.pdf",
+            ops=[{"op": "delete", "pages": "1-2", "renumber": False}],
+            save_as="third.pdf",
+        )
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("*.pdf")} == before
+
+
+def test_delete_middle_option_remaps_value_and_default_independently(tmp_path: Path):
+    writer = _indexed_radios(tmp_path, 2)
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/DV")] = NameObject("/1")
+    writer.write(tmp_path / "fields.pdf")
+    _tools(tmp_path)["EditPdf"](
+        path="fields.pdf",
+        ops=[{"op": "delete", "pages": "2", "renumber": False}],
+        save_as="pair.pdf",
+    )
+    result = PdfReader(tmp_path / "pair.pdf")
+    parent = result.root_object["/AcroForm"]["/Fields"][0].get_object()
+    assert parent["/Opt"] == ["ExportFirst", "ExportThird"]
+    assert parent["/Kids"] == [page["/Annots"][0] for page in result.pages]
+    assert parent["/V"] == "/1"
+    assert parent["/DV"] == "/Off"
+    assert [kid.get_object()["/AS"] for kid in parent["/Kids"]] == ["/Off", "/1"]
+
+
+def test_delete_named_radio_selection_keeps_supported_default(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "buttons.pdf"))
+    for name in ("First", "Second", "Third"):
+        sheet.drawString(72, 745, name)
+        sheet.acroForm.radio(name="Choice", value=name, selected=name == "Second", x=72, y=690)
+        sheet.showPage()
+    sheet.save()
+    writer = PdfWriter(clone_from=tmp_path / "buttons.pdf")
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/DV")] = NameObject("/First")
+    writer.write(tmp_path / "fields.pdf")
+
+    result = _first_only(tmp_path)
+    (widget,) = result.pages[0]["/Annots"]
+    parent = widget.get_object()["/Parent"]
+    assert "/Opt" not in parent
+    assert parent["/V"] == widget.get_object()["/AS"] == "/Off"
+    assert parent["/DV"] == "/First"

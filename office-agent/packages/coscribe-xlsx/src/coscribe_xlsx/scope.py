@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .compare import Fields, Key, describe
@@ -24,6 +25,23 @@ class Scope:
     charts: set[tuple[str, str]] = field(default_factory=set)
     removed: set[str] = field(default_factory=set)
     added: set[str] = field(default_factory=set)
+
+    def request_cell(self, sheet: str, cell: str, field: str) -> bool:
+        """Bind one original cell field. A missing target grants no permission."""
+        from openpyxl.utils.cell import coordinate_to_tuple
+
+        if not sheet.strip() or not re.fullmatch(r"[a-zA-Z]{1,3}[1-9][0-9]{0,6}", cell):
+            raise ValueError("Expected a sheet and one A1 cell address")
+        cell = cell.upper()
+        row, column = coordinate_to_tuple(cell)
+        if row > 1048576 or column > 16384 or field not in ("value", "style"):
+            raise ValueError("Expected a valid Excel cell and field")
+        if not any(
+            (sheet, kind, cell) in self.before for kind in ("cell", "style", "note", "link")
+        ):
+            return False
+        self.requested.add((sheet, "cell" if field == "value" else "style", cell))
+        return True
 
     def classify(self, key: Key, after: Fields) -> str:
         """Classify a field for preservation scoring, including unchanged fields."""
@@ -63,12 +81,14 @@ class Scope:
         # the app's dependency analysis can establish that it is still valid.
         uncertain = not verified_caches and self.before != after
         absent = object()
-        for key in self.before.keys() | after.keys():
-            sheet, kind, address = key
-            if kind == "cell" and key in after and after[key][0] == "f":
+        # Classify a dropped cache before the unordered diff sees its former value.
+        for (sheet, kind, address), value in after.items():
+            if kind == "cell" and value[0] == "f":
                 cache = (sheet, "recalculated", address)
                 if cache not in after:
                     report.unverified[cache] = "missing_formula_cache"
+        for key in self.before.keys() | after.keys():
+            sheet, kind, address = key
             if uncertain and kind in ("recalculated", "chart cache") and key in after:
                 report.unverified[key] = "unchecked_cache"
             if self.before.get(key, absent) == after.get(key, absent):

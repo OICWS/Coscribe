@@ -1,3 +1,4 @@
+import { threadFileDownloadUrl } from "./threadFileUrl";
 import type { NativeDeck } from "./nativeSlides";
 import type { SlideElement } from "./slideComments";
 import type { SlideHistory } from "./slideEditing";
@@ -108,7 +109,7 @@ export async function slideExport(
   if (kind === "png") return { blob: await drawSlide(slideUrl), name: `${stem} - slide ${index + 1}.png` };
   const url =
     kind === "pptx"
-      ? `/api/threads/${encodeURIComponent(threadId)}/files/download?path=${encodeURIComponent(path)}`
+      ? threadFileDownloadUrl(threadId, path)
       : `${base(threadId)}/export?path=${encodeURIComponent(path)}&format=${kind}`;
   const response = await fetch(url);
   if (!response.ok) {

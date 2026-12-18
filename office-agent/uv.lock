@@ -15,6 +15,7 @@ resolution-markers = [
 members = [
     "coscribe",
     "coscribe-dashboard",
+    "coscribe-docx",
     "coscribe-mcp",
     "coscribe-pdf",
     "coscribe-pptx",
@@ -472,6 +473,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "coscribe-dashboard" },
+    { name = "coscribe-docx" },
     { name = "coscribe-pdf" },
     { name = "coscribe-pptx" },
     { name = "coscribe-xlsx" },
@@ -545,6 +547,7 @@ sidecar = [
 requires-dist = [
     { name = "anthropic", specifier = ">=0.68.0,<3.0.0" },
     { name = "coscribe-dashboard", editable = "packages/coscribe-dashboard" },
+    { name = "coscribe-docx", editable = "packages/coscribe-docx" },
     { name = "coscribe-pdf", editable = "packages/coscribe-pdf" },
     { name = "coscribe-pptx", editable = "packages/coscribe-pptx" },
     { name = "coscribe-xlsx", editable = "packages/coscribe-xlsx" },
@@ -609,18 +612,31 @@ sidecar = [{ name = "pyinstaller", specifier = ">=6.0" }]
 
 [[package]]
 name = "coscribe-dashboard"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/coscribe-dashboard" }
 
 [[package]]
+name = "coscribe-docx"
+version = "0.2.0"
+source = { editable = "packages/coscribe-docx" }
+dependencies = [
+    { name = "lxml" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "lxml" }]
+
+[[package]]
 name = "coscribe-mcp"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/coscribe-mcp" }
 dependencies = [
     { name = "anyio" },
     { name = "coscribe-dashboard" },
+    { name = "coscribe-docx" },
     { name = "coscribe-pdf" },
     { name = "coscribe-pptx" },
+    { name = "coscribe-xlsx" },
     { name = "mcp" },
     { name = "pydantic" },
     { name = "pypdfium2" },
@@ -632,8 +648,10 @@ dependencies = [
 requires-dist = [
     { name = "anyio", specifier = ">=4" },
     { name = "coscribe-dashboard", editable = "packages/coscribe-dashboard" },
+    { name = "coscribe-docx", editable = "packages/coscribe-docx" },
     { name = "coscribe-pdf", editable = "packages/coscribe-pdf" },
     { name = "coscribe-pptx", editable = "packages/coscribe-pptx" },
+    { name = "coscribe-xlsx", editable = "packages/coscribe-xlsx" },
     { name = "mcp", specifier = ">=1.30,<2" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pypdfium2", specifier = ">=4.18.0" },
@@ -643,7 +661,7 @@ requires-dist = [
 
 [[package]]
 name = "coscribe-pdf"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/coscribe-pdf" }
 dependencies = [
     { name = "pypdfium2" },
@@ -654,7 +672,7 @@ requires-dist = [{ name = "pypdfium2", specifier = ">=4.18.0" }]
 
 [[package]]
 name = "coscribe-pptx"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/coscribe-pptx" }
 dependencies = [
     { name = "lxml" },

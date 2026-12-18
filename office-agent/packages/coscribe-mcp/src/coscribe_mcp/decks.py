@@ -41,13 +41,18 @@ def _build(root: Path, pages: str, output: str) -> dict[str, Any]:
 
 def register(server: FastMCP, root: Path) -> None:
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
-    async def check_deck(path: str) -> dict[str, Any]:
+    async def check_deck(path: str, expected_charts: str = "") -> dict[str, Any]:
         """Check an existing .pptx relative to the shared folder without modifying it.
         Inspect ok and per-slide errors and warnings. No source pages are required.
+        charts reports schema and cache vs embedded cells, independently of any preview.
+        To check intent supply expected_charts, a JSON array with entries like
+        {"slide":1,"shape":2,"chart":"ppt/charts/chart1.xml","workbook":"ppt/embeddings/book.xlsx",
+        "series":1,"role":"val","formula":"Sheet1!$B$2:$B$3","values":[135,80]}.
+        Use slide and series order from 1, shape ID and exact stored paths and formulas.
         """
         file = scoped_file(root, path, EXTENSIONS)
         try:
-            result = await anyio.to_thread.run_sync(coscribe_pptx.check_file, file)
+            result = await anyio.to_thread.run_sync(coscribe_pptx.check_file, file, expected_charts)
         except Exception:
             raise ToolError("Could not read this presentation.") from None
         return _report(root, result)

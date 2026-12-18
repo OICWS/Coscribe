@@ -188,7 +188,14 @@ export function pageAgent(action: string, args: Record<string, unknown>): unknow
           let line = `- ${role || "clickable"}${name ? ` "${name}"` : ""} [ref=${refFor(el)}]`;
           const input = el as HTMLInputElement;
           if (role === "textbox" || role === "searchbox" || role === "spinbutton" || role === "combobox") {
-            const value = tag === "select" ? (el as HTMLSelectElement).selectedOptions[0]?.text : input.value;
+            let value = tag === "select" ? (el as HTMLSelectElement).selectedOptions[0]?.text : input.value;
+            if (role === "textbox" && el instanceof HTMLElement && el.isContentEditable &&
+                !el.matches("input, textarea, select")) {
+              // innerText omits non-rendered descendants, but can include masked field contents.
+              const sensitive = style.getPropertyValue("-webkit-text-security") !== "none" ||
+                el.matches('[autocomplete~="current-password" i], [autocomplete~="new-password" i], [autocomplete~="one-time-code" i]');
+              value = sensitive ? "" : el.innerText;
+            }
             if (value) line += ` value="${clean(value, 80)}"`;
           }
           if (tag === "input" && input.type === "file") {

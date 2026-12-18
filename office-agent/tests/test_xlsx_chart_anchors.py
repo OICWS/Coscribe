@@ -73,14 +73,18 @@ def _write(path: Path) -> dict[str, Any]:
 
 @pytest.mark.parametrize("name", _SAMPLES)
 def test_write_preserves_each_native_chart(tmp_path: Path, name: str) -> None:
-    path = tmp_path / name
-    _sample(path)
-    before = _bindings(path)
+    source = tmp_path / name
+    _sample(source)
+    original = source.read_bytes()
+    path = tmp_path / "edited.xlsx"
+    path.write_bytes(original)
+    before = _bindings(source)
     assert len(before) == 2 and load_workbook(path)["Inputs"]["B2"].value == 3
     receipt = _write(path)
     assert receipt["requested"] == ["cell Inputs!B2"] and not receipt["collateral"]
     assert load_workbook(path)["Inputs"]["B2"].value == 125
     assert _bindings(path) == before
+    assert source.read_bytes() == original
 
 
 def _patch_stage(monkeypatch: pytest.MonkeyPatch, change: str) -> None:
@@ -184,3 +188,21 @@ def test_chart_edit_must_identify_one_chart(tmp_path: Path, identical: bool) -> 
             path=path.name, ops=[{"op": "delete_chart", "sheet": "Inputs", "at": "E6"}]
         )
     assert path.read_bytes() == original
+
+
+def test_ambiguous_placement_does_not_report_ranked_charts_as_deleted(tmp_path: Path) -> None:
+    from coscribe_xlsx import Scope, compare_fields
+
+    path = tmp_path / _SAMPLES[1]
+    _sample(path)
+    original = path.read_bytes()
+    book = load_workbook(path)
+    sheet = book["Inputs"]
+    first, second = sheet._charts
+    second.anchor._from = first.anchor._from
+    sheet["B2"] = 125
+    book.save(path)
+
+    before, after, gaps = compare_fields(original, path.read_bytes())
+    assert gaps == {("Inputs", "chart", "E6"): "ambiguous_chart"}
+    assert Scope(before).differences(after).collateral == ["cell Inputs!B2"]

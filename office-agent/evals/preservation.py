@@ -52,11 +52,10 @@ def _paragraphs(fields: Fields, exclude: set[int]) -> dict[str, str]:
 def _word(
     source: Path, result: Path, scope: list[str], *, allow_moves: bool
 ) -> tuple[Fields, Fields]:
+    from coscribe_docx import compare_fields
     from docx.oxml.ns import qn
 
-    from coscribe.tools.office.docx._verified import compare
-
-    before, after = compare(source.read_bytes(), result.read_bytes())
+    before, after = compare_fields(source.read_bytes(), result.read_bytes())
     for path, fields in ((source, before), (result, after)):
         _extras(path, fields)
     if "body:*" in scope:

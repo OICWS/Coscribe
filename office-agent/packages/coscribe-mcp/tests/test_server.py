@@ -135,6 +135,7 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
             "read_pdf",
             "build_deck",
             "edit_deck",
+            "check_edit",
             "check_deck",
             "inspect_deck",
             "build_dashboard",
@@ -228,6 +229,8 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
     _make_pdf(tmp_path / "b.pdf", "Two")
     (tmp_path / "notes.md").write_text("Not an engine's format\n", encoding="utf-8")
     (tmp_path / "sub").mkdir()
+    (tmp_path / "local.xlsx").touch()
+    (tmp_path / "local.docx").touch()
 
     token = "test-only-secret"
     with TestClient(
@@ -260,7 +263,15 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
             "tools/call", {"name": "build_deck", "arguments": {"pages": ".", "output": "out.pptx"}}
         ).json()["result"]["isError"]
         names = {t["name"] for t in rpc("tools/list", {}).json()["result"]["tools"]}
-        assert not names.intersection({"edit_deck", "inspect_deck"})
+        assert names == {"list_files", "read_pdf", "check_deck", "check_dashboard"}
+        denied = rpc(
+            "tools/call",
+            {
+                "name": "check_edit",
+                "arguments": {"before": "local.docx", "after": "local.docx", "scope": []},
+            },
+        ).json()["result"]
+        assert denied["isError"] and "Unknown tool" in denied["content"][0]["text"]
         first = call("list_files", limit=2)
         assert first["entries"] == [
             {"name": "sub", "directory": True},

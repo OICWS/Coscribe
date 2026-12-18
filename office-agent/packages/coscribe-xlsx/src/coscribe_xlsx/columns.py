@@ -5,6 +5,7 @@ from __future__ import annotations
 import zipfile
 from copy import copy
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree as ET
@@ -28,7 +29,7 @@ class Span:
     style: Any = None
 
 
-def explicit_width_starts(path: Path, sheet_name: str) -> set[int]:
+def explicit_width_starts(path: Path | BytesIO, sheet_name: str) -> set[int]:
     """The first column of each `<col>` that carries a width; openpyxl gives one without a width
     (only hidden, styled or outlined) a width of 13, so the file itself is read."""
     with zipfile.ZipFile(path) as archive:

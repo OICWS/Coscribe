@@ -37,14 +37,21 @@ jobs:
           uv build --python 3.11 packages/coscribe-dashboard --out-dir dist
           uv build --python 3.11 packages/coscribe-pdf --out-dir dist
           uv build --python 3.11 packages/coscribe-pptx --out-dir dist
+          uv build --python 3.11 packages/coscribe-xlsx --out-dir dist
+          uv build --python 3.11 packages/coscribe-docx --out-dir dist
           uv build --python 3.11 packages/coscribe-mcp --out-dir dist
       - name: Compare workbooks using the XLSX wheel alone
         run: |
-          uv build --python 3.11 --wheel packages/coscribe-xlsx --out-dir xlsx-dist
-          xlsx=(xlsx-dist/coscribe_xlsx-*.whl)
+          xlsx=(dist/coscribe_xlsx-*.whl)
           uv run --python 3.11 --no-project --isolated --with "${xlsx[0]}" --with pytest \
             python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-xlsx/pyproject.toml \
             packages/coscribe-xlsx/tests
+      - name: Compare documents using the DOCX wheel alone
+        run: |
+          docx=(dist/coscribe_docx-*.whl)
+          uv run --python 3.11 --no-project --isolated --with "${docx[0]}" --with pytest \
+            python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-docx/pyproject.toml \
+            packages/coscribe-docx/tests
       - name: Render a page using the Dashboard wheel alone
         run: |
           dashboard=(dist/coscribe_dashboard-*.whl)
@@ -80,7 +87,7 @@ jobs:
           if-no-files-found: error
 
   release-install:
-    name: Install MCP 0.1.0 by version (${{ matrix.os }})
+    name: Install MCP 0.2.0 by version (${{ matrix.os }})
     needs: standalone-install
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -113,16 +120,16 @@ jobs:
 
           # The maintainer publishes the manifest from the same archive as the wheel build.
           package = Path("packages/coscribe-mcp")
-          with tarfile.open("dist/coscribe_mcp-0.1.0.tar.gz") as archive:
+          with tarfile.open("dist/coscribe_mcp-0.2.0.tar.gz") as archive:
               for name in ("README.md", "CHANGELOG.md", "server.json"):
-                  data = archive.extractfile(f"coscribe_mcp-0.1.0/{name}").read()
+                  data = archive.extractfile(f"coscribe_mcp-0.2.0/{name}").read()
                   assert data.splitlines() == (package / name).read_bytes().splitlines(), name
           schema = json.loads(Path("server.schema.json").read_bytes())
           manifest = json.loads((package / "server.json").read_bytes())
           assert manifest["$schema"] == schema["$id"]
           jsonschema.validate(manifest, schema)
           PY
-      - name: Install by version in a fresh environment and check all eight tool summaries
+      - name: Install by version in a fresh environment and check all nine tool summaries
         run: |
           # Resolve third-party dependencies first. The local wheels are explicit
           # inputs so a similarly named public distribution cannot replace them.
@@ -133,6 +140,6 @@ jobs:
           else
             source probe/bin/activate
           fi
-          python -m pip install --no-index --find-links wheelhouse coscribe-mcp==0.1.0
+          python -m pip install --no-index --find-links wheelhouse coscribe-mcp==0.2.0
           python -m pip check
           python -I packages/coscribe-mcp/tests/check_wheel.py

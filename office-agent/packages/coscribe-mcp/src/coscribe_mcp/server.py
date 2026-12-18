@@ -12,7 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import dashboards, decks, pdf
+from . import comparison, dashboards, decks, pdf
 from .workspace import local_entry, scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
@@ -35,16 +35,17 @@ def create_server(root: Path, *, writable: bool = False) -> FastMCP:
     if not root.is_dir():
         raise ValueError("The shared folder must be a directory.")
     server = FastMCP("Coscribe", host="127.0.0.1", stateless_http=True, json_response=True)
-    _register_list_files(server, root)
+    _register_list_files(server, root, SUPPORTED | comparison.EXTENSIONS if writable else SUPPORTED)
     for engine in _ENGINES:
         engine.register(server, root)
     if writable:
+        comparison.register_local(server, root)
         decks.register_local(server, root)
         dashboards.register_build(server, root)
     return server
 
 
-def _register_list_files(server: FastMCP, root: Path) -> None:
+def _register_list_files(server: FastMCP, root: Path, extensions: frozenset[str]) -> None:
     @server.tool(
         title="List Files",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False),
@@ -69,7 +70,7 @@ def _register_list_files(server: FastMCP, root: Path) -> None:
                     for item in folder.iterdir()
                     if not item.name.startswith(".")
                     and local_entry(item)
-                    and (item.is_dir() or (item.is_file() and item.suffix.lower() in SUPPORTED))
+                    and (item.is_dir() or (item.is_file() and item.suffix.lower() in extensions))
                 ),
                 key=lambda entry: (not entry.directory, entry.name.casefold(), entry.name),
             )

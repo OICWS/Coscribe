@@ -422,6 +422,7 @@ owner = ["@OICWS"]
 guide = "office-agent/packages/coscribe-pptx/README.md"
 interface = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/__init__.py"
 consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/comparison.py",
   "office-agent/src/coscribe/tools/office/pptx/engine/build.py",
   "office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py",
   "office-agent/src/coscribe/tools/office/docx/toolkit.py",
@@ -441,6 +442,7 @@ owner = ["@OICWS"]
 guide = "office-agent/packages/coscribe-xlsx/README.md"
 interface = "office-agent/packages/coscribe-xlsx/src/coscribe_xlsx/__init__.py"
 consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/comparison.py",
   "office-agent/src/coscribe/tools/office/xlsx/guard.py",
   "office-agent/src/coscribe/tools/office/xlsx/scope.py",
   "office-agent/evals/preservation.py",
@@ -450,6 +452,25 @@ consumers = [
 cwd = "office-agent"
 run = "python -m pytest -q packages/coscribe-xlsx/tests tests/test_verified_xlsx.py tests/test_xlsx_calculation_verification.py tests/test_xlsx_pivots.py tests/test_evals_preservation.py"
 tests = ["packages/coscribe-xlsx/tests/test_*.py", "tests/test_verified_xlsx.py", "tests/test_xlsx_calculation_verification.py", "tests/test_xlsx_pivots.py", "tests/test_evals_preservation.py"]
+requires = "Install the local workspace engines with the app."
+
+[[component]]
+name = "coscribe-docx"
+path = "office-agent/packages/coscribe-docx"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-docx/README.md"
+interface = "office-agent/packages/coscribe-docx/src/coscribe_docx/__init__.py"
+consumers = [
+  "office-agent/packages/coscribe-mcp/src/coscribe_mcp/comparison.py",
+  "office-agent/src/coscribe/tools/office/docx/_verified.py",
+  "office-agent/evals/preservation.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "python -m pytest -q packages/coscribe-docx/tests tests/test_verified_docx.py tests/test_evals_preservation.py"
+tests = ["packages/coscribe-docx/tests/test_*.py", "tests/test_verified_docx.py", "tests/test_evals_preservation.py"]
 requires = "Install the local workspace engines with the app."
 
 [[component]]
@@ -466,6 +487,6 @@ consumers = [
 
 [[component.checks]]
 cwd = "office-agent"
-run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-dashboard --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-pptx --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
+run = "uv run --python 3.11 --no-project --isolated --with-editable ./packages/coscribe-dashboard --with-editable ./packages/coscribe-pdf --with-editable ./packages/coscribe-pptx --with-editable ./packages/coscribe-xlsx --with-editable ./packages/coscribe-docx --with-editable ./packages/coscribe-mcp --with pytest --with reportlab python -m pytest -q -c packages/coscribe-mcp/pyproject.toml"
 tests = ["packages/coscribe-mcp/tests/test_*.py"]
 requires = "uv. The stdio test launches a separate Python process. Verify built wheels with .github/workflows/mcp-wheel.yml."
