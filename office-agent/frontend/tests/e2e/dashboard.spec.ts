@@ -114,7 +114,8 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     const part = '<coscribe-part name="banner"></coscribe-part>';
     const banner = join(workspace, name + ".design", "banner.part.html");
     if (canvas) writeFileSync(banner, "<p>First banner</p>");
-    const updated = source.replace("</h1>", " updated</h1>" + (canvas ? part : ""));
+    const amount = "<output></output><script>document.querySelector('output').textContent = window.coscribe.datasets.q3.rows[0].amount</script>";
+    const updated = source.replace("</h1>", " updated</h1>" + (canvas ? part : dashboard ? amount : ""));
     writeFileSync(join(workspace, html), updated);
     await turn("Glob", glob, "Checked pages.");
     await expect(frame.locator("h1")).toContainText("updated");
@@ -125,11 +126,10 @@ for (const kind of ["design", "dashboard", "canvas"]) {
       await expect(frame.getByText("New banner")).toBeVisible();
     }
     if (dashboard) {
+      await expect(frame.locator("output")).toHaveText("1520");
       writeFileSync(data, '[{"amount":2710}]');
       await turn("Glob", glob, "Checked data.");
-      await expect.poll(() => frame.locator("body").evaluate(() =>
-        (window as unknown as { coscribe: { datasets: { q3: { rows: { amount: number }[] } } } }).coscribe.datasets.q3.rows[0].amount,
-      )).toBe(2710);
+      await expect(frame.locator("output")).toHaveText("2710");
       await pick.dispatchEvent("click");
       await expect(pick).toHaveText("Selected");
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
