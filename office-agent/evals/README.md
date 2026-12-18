@@ -83,15 +83,38 @@ selection. Each row has the usual fields for its format, including calls, tokens
 cost, plus `kind` and `edit_correct`. A correct edit opens and passes every declared
 check (including absent text), with successful recalculation for Excel.
 `checks.json` lists any failed or missing checks under `edit_correct.failed`.
-Preservation is scored separately, as above. Two more columns appear in both summaries.
+Preservation is scored separately, as above.
 
-- `collateral_changes` counts differing protected fields. A missing output or an unreadable
-  comparison has no count.
-- `wrong_file_reported_as_success` flags an `ok` run with a delivered file that fails an
-  edit check or has collateral damage. This uses the runner's recorded delivery as a proxy
-  for success. It does not infer claims from prose. If the edit passes but preservation
-  cannot be checked, the flag is unknown. Errors, timeouts and runs without a file do
-  not report a successful delivery.
+### Which file counts
+
+All four arms use the same `selection` rule. The receipt in `result.json` records each
+workspace path and its SHA-256 digest when the runner receives the event. The runner
+checks the bytes again before scoring, including on `--check-only`.
+
+- `send_user_file` uses the files in the successful `SendUserFile` result. A failed
+  send cannot make a newer diagnostic file count as delivered.
+- `reply_link` uses explicit local Office links in the final Markdown reply when there
+  was no send call. OpenCode events are read as they arrive. A plain mention, a link
+  before another tool call and a link in a code block do not establish delivery.
+- `fallback` retains the newest changed file of the task's kind, preferring mentioned
+  names, or the recorded selection for old runs. Delivery remains unverified.
+
+`delivery_status` distinguishes a verified handoff, a partial send with missing files,
+a path whose bytes changed, multiple outputs and an unverified handoff. A changed
+file is excluded. Multiple files of the task's kind get separate `delivered_checks`
+in `checks.json` and no single winner.
+
+`collateral_changes` counts differing protected fields. An unreadable comparison has
+no count. `failed_selected_artifact_on_ok_run` is the old proxy under a clearer name.
+It flags a selected file on an `ok` run that fails an edit check or has collateral
+damage. A passing edit with unknown preservation has an unknown proxy.
+
+`completion_claim` records only standalone declarations in the final reply such as
+“Done.” or “Status: incomplete”. Other prose stays unknown. The fidelity `outcome`
+separates a wrong file claimed successful from an acknowledged failure and requires
+a verified delivery. A reviewer can record an `explanation_error` in `result.json`
+before rechecking. It stays separate from the file score. Report fallback and
+verified selections separately.
 
 To add a task, check that the licence allows redistribution and the file contains
 no personal data. Record the licence and a stable direct download URL. Measure the

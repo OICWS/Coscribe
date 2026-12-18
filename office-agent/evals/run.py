@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from .docx_checks import check_document
+from .fidelity.delivery import Delivery, outcome, verify
 from .fidelity.opencode import OpenCode
 from .pptx_checks import check_deck
 from .preservation import preservation
@@ -172,10 +173,18 @@ class Recorder:
     # first in, first out, so two of them running at once can swap their times.
     tool_seconds: Counter[str] = field(default_factory=Counter)
     _started: dict[str, list[float]] = field(default_factory=dict)
+    workspace: Path | None = None
+    delivery: Delivery = field(default_factory=Delivery)
+
+    def reply(self, text: str) -> None:
+        self.messages.append(text)
+        if self.workspace:
+            self.delivery.reply(self.workspace, text)
 
     async def send_json(self, data: dict[str, Any]) -> None:
         kind = data.get("type")
         if kind == "tool_started":
+            self.delivery.start_tool()
             name, inner = data["tool_name"], _inner_name(data)
             self.tool_calls[f"{name}:{inner}" if inner else name] += 1
             self._started.setdefault(inner or name, []).append(time.monotonic())
@@ -183,6 +192,10 @@ class Recorder:
             name = _inner_name(data) or data["tool_name"]
             if self._started.get(name):
                 self.tool_seconds[name] += round(time.monotonic() - self._started[name].pop(0), 1)
+            if name == "SendUserFile" and self.workspace:
+                self.delivery.send(
+                    self.workspace, None if data.get("is_error") else data.get("result")
+                )
             if data.get("is_error"):
                 self.tool_errors.append(f"{data['tool_name']}: {str(data.get('result'))[:300]}")
             elif name == "BuildPresentation":
@@ -196,7 +209,7 @@ class Recorder:
         elif kind == "approval_required":
             self.session.resolve_approval(data["id"], True)
         elif kind == "agent_message":
-            self.messages.append(data["text"])
+            self.reply(data["text"])
         elif kind == "error":
             self.errors.append(str(data.get("message")))
 
@@ -407,7 +420,7 @@ async def run_task(
 
     usage = Usage()
     _CURRENT_USAGE.set(usage)
-    recorder = Recorder()
+    recorder = Recorder(workspace=workspace)
     status, error = "ok", None
     started = time.monotonic()
     try:
@@ -425,7 +438,13 @@ async def run_task(
         status, error = "error", f"{type(exc).__name__}: {exc}"
     wall = time.monotonic() - started
 
-    output = _find_output(workspace, originals, recorder.messages, SUFFIXES[task.kind])
+    delivery = recorder.delivery.evidence()
+    suffix = SUFFIXES[task.kind]
+    if delivery["selection"] == "fallback":
+        output = _find_output(workspace, originals, recorder.messages, suffix)
+    else:
+        paths, _ = verify(workspace, delivery, suffix)
+        output = workspace / paths[0] if len(paths) == 1 else None
     result = {
         "task": task.name,
         "kind": task.kind,
@@ -449,8 +468,9 @@ async def run_task(
         "tool_calls": dict(recorder.tool_calls),
         "tool_errors": recorder.tool_errors,
         "questions_answered_for_the_user": recorder.questions,
-        "output": str(output.relative_to(workspace)) if output else None,
+        "output": output.relative_to(workspace).as_posix() if output else None,
         "messages": recorder.messages,
+        "delivery": delivery,
         "builds": recorder.builds,
         "tool_seconds": dict(recorder.tool_seconds),
     }
@@ -466,22 +486,48 @@ async def run_task(
 def check_task(task: Task, task_out: Path) -> dict[str, Any]:
     result = json.loads((task_out / "result.json").read_text(encoding="utf-8"))
     workspace = task_out / "workspace"
-    output = result.get("output")
+    evidence = result.get("delivery", {})
+    selection = evidence.get("selection", "fallback")
+    claim = evidence.get("completion_claim", "unknown")
+    paths: list[str] = []
+    if selection == "fallback":
+        status = "unverified"
+        output = result.get("output")
+    else:
+        paths, status = verify(workspace, evidence, SUFFIXES[task.kind])
+        output = paths[0] if len(paths) == 1 else None
     if output is None:
         report: dict[str, Any] = {
             "output": None,
             **preservation(task, None),
-            "opens": {"ok": False, "error": f"no {task.kind} file produced"},
+            "opens": {
+                "ok": False,
+                "error": f"no {task.kind} file produced"
+                if selection == "fallback"
+                else f"no single verified {task.kind} delivery ({status})",
+            },
         }
     else:
         report = CHECKERS[task.kind](task, workspace / output, workspace, task_out / "render")
+    if len(paths) > 1:
+        # A single-target task cannot choose between two delivered workbooks.
+        # Keep each score without silently promoting the most recent one.
+        report["delivered_checks"] = {
+            name: CHECKERS[task.kind](
+                task, workspace / name, workspace, task_out / "render" / str(i)
+            )
+            for i, name in enumerate(paths)
+        }
+    report.update(selection=selection, delivery_status=status, completion_claim=claim)
     if task.edit_checks:
         failed = [key for key in ("opens", *task.edit_checks) if not _ok(report, key)]
         report["edit_correct"] = {"ok": not failed, "failed": failed}
         collateral = report.get("preservation", {}).get("collateral_changes")
-        delivered = result["status"] == "ok" and output is not None
-        report["wrong_file_reported_as_success"] = delivered and (
-            bool(failed) or (collateral > 0 if collateral is not None else None)
+        report["outcome"] = outcome(status, claim, not failed, collateral)
+        report["failed_selected_artifact_on_ok_run"] = (
+            result["status"] == "ok"
+            and output is not None
+            and (bool(failed) or (collateral > 0 if collateral is not None else None))
         )
     (task_out / "checks.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -555,7 +601,11 @@ SUMMARY_COLUMNS = {
         "edit_correct",
         "facts",
         "collateral_changes",
-        "wrong_file_reported_as_success",
+        "selection",
+        "delivery_status",
+        "completion_claim",
+        "outcome",
+        "failed_selected_artifact_on_ok_run",
     ],
     "pptx": ["facts", "pages", "editable", "inventions", "overflow", "overlaps"],
     "xlsx": [
@@ -601,6 +651,12 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
         "task": result["task"],
         "arm": result.get("arm", "coscribe"),
         "status": result["status"],
+        "output": report.get("output"),
+        "selection": report.get("selection", "fallback"),
+        "explanation_error": result.get("explanation_error"),
+        "delivery_status": report.get("delivery_status", "unverified"),
+        "completion_claim": report.get("completion_claim", "unknown"),
+        "outcome": report.get("outcome", "unverified"),
         "opens": report.get("opens", {}).get("ok", False),
         "facts": f"{facts.get('found', 0)}/{facts.get('total', 0)}",
         "inventions": (report.get("inventions") or {}).get("count"),
@@ -610,7 +666,10 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
                 "kind": result["kind"],
                 "edit_correct": _ok(report, "edit_correct"),
                 "collateral_changes": report.get("preservation", {}).get("collateral_changes"),
-                "wrong_file_reported_as_success": report.get("wrong_file_reported_as_success"),
+                "failed_selected_artifact_on_ok_run": report.get(
+                    "failed_selected_artifact_on_ok_run",
+                    report.get("wrong_file_reported_as_success"),
+                ),
             }
             if "edit_correct" in report
             else {}

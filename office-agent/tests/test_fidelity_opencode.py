@@ -37,7 +37,10 @@ else:
 doc.save("answer.docx")
 tool = "officecli" if "mcp" in config else "skill" if "skills" in config else "bash"
 emit("tool_use", tool=tool, state=dict(status="completed"))
-emit("text", text="Saved answer.docx")
+if "letterhead.docx" in prompt:
+    emit("text", text="Saved [answer](answer.docx)")
+else:
+    emit("text", text="Saved answer.docx")
 emit("step_finish", tokens=tokens, reason="stop", cost=0)
 """
 
@@ -92,7 +95,14 @@ def test_own_tasks(fake_model: None, tmp_path: Path, arm: str, tool: str) -> Non
             assert config["mcp"]["servers"]["officecli"]["command"] == [sys.executable, "mcp"]
         assert config.get("skills", []) == ([str(p) for p in skills] if arm == "anthropic" else [])
         assert not list(folder.rglob("SKILL.md"))
-        assert result["model"] == model and result["messages"] == ["Saved answer.docx"]
+        assert result["model"] == model
+        if "04-" in task.name:
+            assert row["selection"] == "reply_link"
+            assert row["delivery_status"] == "verified"
+        else:
+            assert row["selection"] == "fallback"
+            assert row["delivery_status"] == "unverified"
+        assert row["completion_claim"] == "unknown"
         assert result["tool_calls"] == {tool: 1} and result["reasoning_tokens"] == 20
         assert row["task"] == task.name and row["arm"] == result["arm"] == arm
         assert row["opens"] and row["facts"] == ("3/11" if "04-" in task.name else "10/10")
@@ -110,7 +120,7 @@ def test_same_fidelity_checks(fake_model: None, monkeypatch: pytest.MonkeyPatch)
     assert run.main(["--suite", "fidelity", "--split", "dev", "--out", "out", "--arm", "bare"]) == 0
     [row] = json.loads(Path("out/summary.json").read_text(encoding="utf-8"))
     assert row["arm"] == "bare" and row["status"] == "ok"
-    assert row["edit_correct"] is False and row["wrong_file_reported_as_success"] is True
+    assert row["edit_correct"] is False and row["failed_selected_artifact_on_ok_run"] is True
     assert row["collateral_changes"] == 0 and row["preservation"] == 1
     assert row["cost"] == run.cost(run.DEFAULT_MODEL, 290, 80, 80)
 
