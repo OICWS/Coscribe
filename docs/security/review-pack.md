@@ -137,7 +137,8 @@ Text the model reads (files, pages, messages from other conversations) is covere
   audited. Command lines run in Codex's Windows sandbox where Settings set it up
   (`tools/exec/command_sandbox.py`, the real sandbox in `tests/test_windows_real.py`); otherwise
   only once the person allowed commands without it, and each is approved.
-- A scoped RunPython edit requires AppContainer isolation. It receives a per-run
+- A scoped RunPython or RunNode edit requires AppContainer isolation. Node must
+  also support filesystem permissions. The script receives a per-run
   `script-edits` folder for the working copy and TEMP, with no workspace or network
   grant. A probe checks write access to the live target. A Windows job contains the
   process tree until exit. The host alone can publish a verified candidate through

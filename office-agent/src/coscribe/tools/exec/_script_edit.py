@@ -23,7 +23,7 @@ from ._edit_scope import Target
 from .capabilities import Capabilities, require_capability
 from .isolation import Isolation, IsolationRefused, edit_isolation, new_scratch_dir
 from .running import Detachable, run_to_end, stop_with_turn
-from .script_guard import blocked_write
+from .script_guard import blocked_write, without_guard_warnings
 
 Command = Callable[[Path, Path], tuple[list[str], dict[str, str]]]
 
@@ -235,7 +235,8 @@ def _run(
                 detachable=detachable,
                 isolation=private,
             )
-        blocked, stderr = blocked_write(ran.stderr)
+        stderr = ran.stderr if python else without_guard_warnings(ran.stderr)
+        blocked, stderr = blocked_write(stderr)
         result.update(
             exit_code=ran.returncode,
             stdout=truncate_script_output(ran.stdout),

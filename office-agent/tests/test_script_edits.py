@@ -1,6 +1,8 @@
 """Exercise the real script, guard, format engines and commit with a simulated Windows launch."""
 
+import base64
 import json
+import shutil
 import subprocess
 import sys
 from contextlib import nullcontext
@@ -20,8 +22,10 @@ from coscribe.tools.exec import (
     Capabilities,
     Detachable,
     Isolation,
+    build_node_script_tools,
     build_script_tools,
     isolation,
+    node_scripts,
     scripts,
     stop_commands,
 )
@@ -59,6 +63,7 @@ def case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         original=original,
         read=read,
         run=run,
+        detach=detach,
         args=dict(script=_PYTHON, description="set A1", path=_NAME, scope=_SCOPE),
         calls=0,
     )
@@ -68,7 +73,7 @@ def case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 def sandbox(case: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     def spec(state: Path, **kwargs: Any) -> Isolation:
         assert kwargs["writable"] == ()
-        return Isolation(state, scratch=(state / "script-scratch",))
+        return Isolation(state, scratch=(state / "script-scratch",), runtime=kwargs["runtime"])
 
     def start(argv: list[str], cwd: str, env: dict[str, str], spec: Isolation) -> Any:
         (scratch,) = spec.scratch
@@ -78,9 +83,15 @@ def sandbox(case: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
             assert argv[-1] == str(case.root / case.args["path"])
             return SimpleNamespace(wait=lambda _: 0, stdout=BytesIO(b"protected"))
         assert Path(cwd) == scratch / "work" and Path(env["TEMP"]) == scratch
-        assert spec.inputs and json.loads((spec.inputs / "guard.json").read_bytes()) == {
-            "write": [str(scratch)]
-        }
+        if argv[-1].endswith(".js"):
+            assert spec.runtime == (case.state / "node-env", Path(argv[0]).resolve().parent)
+            assert env["NODE_PATH"] == str(case.state / "node-env" / "node_modules")
+            grants = [arg for arg in argv if arg.startswith("--allow-fs-write=")]
+            assert grants == [f"--allow-fs-write={scratch}"]
+        else:
+            assert spec.inputs and json.loads((spec.inputs / "guard.json").read_bytes()) == {
+                "write": [str(scratch)]
+            }
         copy = Path(cwd) / case.args["path"]
         live = case.root / case.args["path"]
         assert copy.read_bytes() == live.read_bytes() and not copy.samefile(live)
@@ -96,8 +107,43 @@ def sandbox(case: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     return case
 
 
-def test_scoped_python_publishes_only_verified_bytes(sandbox: Any) -> None:
+def _node_script(original: bytes, second: int | str = 2) -> str:
+    # Use the Node standard library so the controls run without installing npm packages.
+    book = load_workbook(BytesIO(original))
+    book.active["A1"] = 7
+    book.active["B1"] = second
+    package = BytesIO()
+    book.save(package)
+    data = base64.b64encode(package.getvalue()).decode()
+    return f"""
+const fs = require('fs')
+const digest = require('crypto').createHash('sha256').update(fs.readFileSync('{_NAME}'))
+if (digest.digest('hex') !== '{sha256(original).hexdigest()}') process.exit(1)
+fs.writeFileSync('{_NAME}', Buffer.from('{data}', 'base64'))
+fs.writeFileSync("ignored.txt", "scratch")
+"""
+
+
+@pytest.fixture
+def node_edit(sandbox: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    if not shutil.which("node"):
+        pytest.skip("Node is unavailable")
     c = sandbox
+    monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state / "node-env")
+    (c.run,) = build_node_script_tools(
+        c.root, c.state, extra_writable=[c.root.parent], revisions={"": c.read}, detachable=c.detach
+    )
+    c.args["script"] = _node_script(c.original)
+    return c
+
+
+@pytest.fixture(params=["sandbox", "node_edit"], ids=["python", "node"])
+def runner(request: pytest.FixtureRequest) -> Any:
+    return request.getfixturevalue(request.param)
+
+
+def test_scoped_script_publishes_only_verified_bytes(runner: Any) -> None:
+    c = runner
     result = c.run(**c.args)
     digest = sha256(c.live.read_bytes())
     assert result.get("files_written") == [_NAME] and result["files_created"] == [], result
@@ -140,9 +186,46 @@ def test_python_refusals_keep_the_original(sandbox: Any, change: str, failure: s
     assert not list((c.state / "script-edits").iterdir())
 
 
+@pytest.mark.parametrize(("second", "finding"), [(9, "collateral"), ("=A1+1", "unverified")])
+def test_node_refuses_changes_beyond_the_requested_value(
+    node_edit: Any, second: int | str, finding: str
+) -> None:
+    c = node_edit
+    c.args["script"] = _node_script(c.original, second)
+    result = c.run(**c.args)
+    assert result["exit_code"] == 0 and result["receipt"][finding], result
+    assert result["receipt"]["outcome"] == "refused" and "files_written" not in result
+    assert c.live.read_bytes() == c.original and c.read[c.live] == sha256(c.original).digest()
+
+
+def test_ordinary_node_uses_the_workspace_without_a_receipt(
+    node_edit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = node_edit
+    monkeypatch.setattr(node_scripts, "for_scripts", lambda *args, **kwargs: None)
+    (run,) = build_node_script_tools(c.root, c.state)
+    result = run(script="require('fs').writeFileSync('new.txt', 'ok')", description="Save text")
+    assert result.get("files_written") == ["new.txt"] and "receipt" not in result, result
+    assert (c.root / "new.txt").read_text() == "ok" and c.live.read_bytes() == c.original
+
+
+def test_node_needs_the_guard_and_isolation(
+    node_edit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = node_edit
+    monkeypatch.setattr(node_scripts, "node_guard_args", lambda *_: None)
+    assert "filesystem permissions" in c.run(**c.args)["error"]
+    monkeypatch.setattr(isolation, "for_scripts", lambda *a, **kw: None)
+    assert "isolation" in c.run(**c.args)["error"]
+    monkeypatch.setattr(node_scripts, "shutil", SimpleNamespace(which=lambda _: None))
+    with pytest.raises(ValueError, match="Install Node.js"):
+        c.run(**c.args)
+    assert c.calls == 0 and c.live.read_bytes() == c.original
+
+
 @pytest.mark.parametrize("race", ["external", "stop", "revoke"])
-def test_change_before_claim(sandbox: Any, race: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    c = sandbox
+def test_change_before_claim(runner: Any, race: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = runner
     launch = isolation.start
 
     def during(*args: Any, **kwargs: Any) -> Any:
