@@ -142,3 +142,96 @@ def test_imported_deck_engine_rejects_a_rewritten_master_before_returning_bytes(
         "allowed_consequences": [],
         "collateral": [],
     }
+
+
+def test_public_comparison_uses_original_ids_and_matches_both_writers(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    prs = Presentation(deck)
+    refs = prs._element.sldIdLst
+    refs.insert(0, refs[-1])
+    prs.save(deck)
+    source = deck.read_bytes()
+    snapshot = inspect_deck(source)
+    page = snapshot.slides[1]
+    target = Target(page.id, 2, "text")
+    result = edit_deck(source, snapshot.revision, [EditOperation(page.id, "text", 2, "After")])
+    app = _tools_by_name(deck.parent)["EditSlideText"](
+        path=deck.name, slide=2, find="Before", replace="After"
+    )
+    for candidate in (result.data, deck.read_bytes()):
+        diff = compare(source, candidate, [target])
+        assert diff.requested == result.receipt["requested"] == app["receipt"]["requested"]
+        assert diff.requested == ["text slide 2 shape 2"]
+        assert diff.allowed == diff.collateral == diff.unverified == []
+        assert compare(source, candidate).collateral == diff.requested
+    assert compare(source, source, [target]).unchanged == ["text slide 2 shape 2"]
+
+
+def test_read_only_compare_reports_collateral_and_unknown_target_together(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    source = deck.read_bytes()
+    prs = Presentation(deck)
+    table = prs.slides[0].shapes[1].table
+    table.cell(0, 0).text = "Changed"
+    table.cell(0, 1).text = "125"
+    prs.slides[1].shapes[0].text = "Surprise"
+    output = BytesIO()
+    prs.save(output)
+    scope = [
+        Target(prs.slides[0].slide_id, 3, "cell", row=0, col=1),
+        Target(2, 2, "text"),  # Page number 2 is not a slide ID.
+    ]
+    diff = compare(source, output.getvalue(), scope)
+    assert diff.requested == ["cell slide 1 shape 3 row 0 col 1"]
+    assert diff.collateral == ["cell slide 1 shape 3 row 0 col 0", "text slide 2 shape 2"]
+    assert diff.unverified and "slide ID 2" in diff.unverified[0]
+    assert deck.read_bytes() == source
+
+
+def test_dropped_plan_cannot_be_approved_by_either_writer(
+    deck: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = deck.read_bytes()
+    page = inspect_deck(source)
+    _change_member(monkeypatch, "ppt/slides/slide1.xml", b">After<", b">Before<")
+    with pytest.raises(ValueError, match="collateral.*text slide 1 shape 2"):
+        _rename(deck)
+    with pytest.raises(ValueError, match="collateral.*text slide 1 shape 2"):
+        edit_deck(source, page.revision, [EditOperation(page.slides[0].id, "text", 2, "After")])
+    assert deck.read_bytes() == source
+
+
+def test_ambiguous_shape_leaves_target_unverified_and_checks_other_parts(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    source = deck.read_bytes()
+    prs = Presentation(deck)
+    slide = prs.slides[0]
+    slide.shapes[1]._element.xpath(".//p:cNvPr")[0].set("id", "2")
+    prs.slides[1].shapes[0].text = "Changed"
+    output = BytesIO()
+    prs.save(output)
+    result = compare(source, output.getvalue(), [Target(slide.slide_id, 2, "text")])
+    assert result.unverified == ["Ambiguous shape ID at slide 1 shape 2"]
+    assert result.requested == result.unchanged == []
+    assert result.collateral == ["text slide 2 shape 2"]
+
+
+def test_comparison_does_not_grant_missing_objects_or_package_parts(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    original = deck.read_bytes()
+    sid = inspect_deck(original).slides[0].id
+    with pytest.raises(ValueError, match="field"):
+        Target(sid, 2, "ppt/slides/slide1.xml")
+    with pytest.raises(ValueError, match="row"):
+        Target(sid, 3, "cell", row=0, col=-1)
+    report = compare(
+        original,
+        original,
+        [Target(sid, 9, "text"), Target(sid, 3, "cell", 0, 8), Target(sid, 3, "text")],
+    )
+    assert report.requested == report.unchanged == []
+    assert len(report.unverified) == 3

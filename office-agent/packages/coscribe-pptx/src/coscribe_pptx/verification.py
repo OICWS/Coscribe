@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
@@ -16,6 +19,23 @@ _FILL = {_A + tag for tag in ("solidFill", "noFill", "gradFill", "blipFill", "pa
 
 class VerificationError(ValueError):
     """A package change that prevents publication of the edited deck."""
+
+
+class _AmbiguousShape(VerificationError):
+    """The slide cannot be decomposed into individually addressable fields."""
+
+
+@dataclass
+class Comparison:
+    """Field locations only. A scope match does not establish content correctness."""
+
+    requested: list[str]
+    allowed: list[str]
+    collateral: list[str]
+    unchanged: list[str]
+    unverified: list[str]
+    # The scorer counts unchanged protected fields too, grouped by source part.
+    protected: dict[str, str]
 
 
 def _xml(node: Any) -> bytes:
@@ -94,7 +114,7 @@ def _fields(name: str, data: bytes | None, number: int | None, whole: set[str]) 
                     continue
                 at = f"slide {number} shape {identity.get('id')}"
                 if at in seen:
-                    raise VerificationError(f"Ambiguous shape ID at {at}")
+                    raise _AmbiguousShape(f"Ambiguous shape ID at {at}")
                 seen.add(at)
                 if at in whole:
                     fields[at] = _take(shape)
@@ -134,44 +154,141 @@ class EditScope:
     def cell(self, slide: int, shape: int, row: int, col: int) -> None:
         self.requested.add(f"cell slide {slide} shape {shape} row {row} col {col}")
 
-    def verify(
-        self, original: bytes, candidate: bytes, planned: dict[str, bytes]
-    ) -> dict[str, list[str]]:
-        """Compare actual fields. A requested field must also match its pre-save value."""
+    def compare(
+        self, original: bytes, candidate: bytes, *, planned: dict[str, bytes] | None = None
+    ) -> Comparison:
+        """Compare two packages. Only a writer has an independent pre-save plan."""
         requested, allowed, collateral = set[str](), set[str](), set[str]()
+        unchanged: set[str] = set()
+        unverified: set[str] = set()
+        protected: dict[str, str] = {}
         with ZipFile(BytesIO(original)) as before, ZipFile(BytesIO(candidate)) as after:
             for archive in (before, after):
                 if len(archive.namelist()) != len(set(archive.namelist())):
                     raise VerificationError("PowerPoint save refused: duplicate package member")
-            for name in before.NameToInfo.keys() | after.NameToInfo.keys() | planned.keys():
+            for name in before.NameToInfo.keys() | after.NameToInfo.keys() | (planned or {}).keys():
                 old = before.read(name) if name in before.NameToInfo else None
                 new = after.read(name) if name in after.NameToInfo else None
-                expected = planned.get(name, old)
-                if old == new == expected:
+                expected = planned.get(name, old) if planned is not None else None
+                if planned is not None and old == new == expected:
                     continue
                 number = self.slides.get(name)
-                prior = _fields(name, old, number, self.whole)
-                saved = _fields(name, new, number, self.whole)
-                intent = saved if expected == new else _fields(name, expected, number, self.whole)
-                for key in prior.keys() | saved.keys() | intent.keys():
+                try:
+                    prior = _fields(name, old, number, self.whole)
+                    saved = _fields(name, new, number, self.whole)
+                except _AmbiguousShape as exc:
+                    if planned is not None:
+                        raise
+                    unverified.add(str(exc))
+                    continue
+                intent = None
+                if planned is not None:
+                    intent = (
+                        saved if expected == new else _fields(name, expected, number, self.whole)
+                    )
+                for key in prior.keys() | saved.keys() | (intent or {}).keys():
+                    changed = prior.get(key) != saved.get(key)
                     if key == _MODIFIED:
-                        if prior.get(key) != saved.get(key):
+                        if changed:
                             allowed.add(key)
-                    elif intent.get(key) != saved.get(key):
+                        continue
+                    if planned is None and key not in self.requested:
+                        protected[key] = name
+                    if intent is not None and intent.get(key) != saved.get(key):
                         collateral.add(key)
-                    elif prior.get(key) != saved.get(key):
-                        if key in self.requested:
-                            requested.add(key)
-                        elif key in self.picture_parts:
-                            allowed.add(key)
-                        else:
-                            collateral.add(key)
-        if collateral:
+                    elif key in self.requested:
+                        (requested if changed else unchanged).add(key)
+                    elif changed and intent is not None and key in self.picture_parts:
+                        allowed.add(key)
+                    elif changed:
+                        collateral.add(key)
+        return Comparison(
+            requested=sorted(requested),
+            allowed=sorted(allowed),
+            collateral=sorted(collateral),
+            unchanged=sorted(unchanged),
+            unverified=sorted(unverified),
+            protected=protected,
+        )
+
+    def verify(
+        self, original: bytes, candidate: bytes, planned: dict[str, bytes]
+    ) -> dict[str, list[str]]:
+        """Refuse unexpected changes and missing planned edits before publication."""
+        result = self.compare(original, candidate, planned=planned)
+        if result.collateral:
             raise VerificationError(
-                "PowerPoint save refused, collateral changes: " + ", ".join(sorted(collateral))
+                "PowerPoint save refused, collateral changes: " + ", ".join(result.collateral)
             )
         return {
-            "requested": sorted(requested),
-            "allowed_consequences": sorted(allowed),
+            "requested": result.requested,
+            "allowed_consequences": result.allowed,
             "collateral": [],
         }
+
+
+@dataclass(frozen=True)
+class Target:
+    """A field of a shape in the original file. Table coordinates are zero-based."""
+
+    slide_id: int
+    shape_id: int
+    field: str
+    row: int | None = None
+    col: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.slide_id) is not int or type(self.shape_id) is not int:
+            raise ValueError("Expected integer slide and shape IDs")
+        if self.field == "cell":
+            if any(type(n) is not int or n < 0 for n in (self.row, self.col)):
+                raise ValueError("Expected a non-negative row and column")
+        elif (
+            self.row is not None
+            or self.col is not None
+            or self.field not in ("text", "left", "top", "width", "height", "rotation", "fill")
+        ):
+            raise ValueError("Unknown PowerPoint target field or unexpected coordinates")
+
+
+def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -> Comparison:
+    """Check declared targets against the original deck without authorizing a save."""
+    from pptx import Presentation
+
+    prs: Any = Presentation(BytesIO(original))
+    scope = EditScope(prs)
+    slides: dict[int, list[Any]] = {}
+    refs = prs._element.sldIdLst
+    for ref in refs if refs is not None else ():
+        slides.setdefault(ref.id, []).append(prs.part.related_slide(ref.rId))
+    owners = Counter(s.part for group in slides.values() for s in group)
+    unverified: set[str] = set()
+    for target in targets:
+        at = f"{target.field} slide ID {target.slide_id} shape {target.shape_id}"
+        matches = slides.get(target.slide_id, [])
+        if len(matches) != 1 or owners[matches[0].part] != 1:
+            unverified.add(f"Missing or ambiguous slide: {at}")
+            continue
+        slide = matches[0]
+        part = str(slide.part.partname).lstrip("/")
+        shapes = slide._element.xpath(f".//p:cNvPr[@id='{target.shape_id}']/../..")
+        if len(shapes) != 1 or shapes[0].tag == _P + "spTree":
+            unverified.add(f"Missing or ambiguous shape: {at}")
+            continue
+        shape = shapes[0]
+        if target.field == "text" and shape.tag != _P + "sp":
+            unverified.add(f"Unsupported text target: {at}")
+            continue
+        if target.field == "cell":
+            assert target.row is not None and target.col is not None
+            if not shape.xpath(
+                f"./a:graphic/a:graphicData/a:tbl/a:tr[{target.row + 1}]/a:tc[{target.col + 1}]"
+            ):
+                unverified.add(f"Missing cell: {at} row {target.row} col {target.col}")
+                continue
+            scope.cell(scope.slides[part], target.shape_id, target.row, target.col)
+        else:
+            scope.request(scope.slides[part], target.shape_id, target.field)
+    result = scope.compare(original, candidate)
+    result.unverified = sorted(unverified.union(result.unverified))
+    return result
