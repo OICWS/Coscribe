@@ -17,7 +17,7 @@ from coscribe_pptx.theme import (
 
 from ..._file_locks import locked_by_path
 from ..._pptx_text import replace_text
-from ..._revisions import write_report_package
+from ..._revisions import WholeFileWrite
 from ..._svg_slide import add_svg_slide
 from ..._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf, render_thumbnail
 from ...pptx_templates import load_builtin_templates as _load_builtin_templates
@@ -110,10 +110,13 @@ class TemplateToolsMixin(ToolkitBase):
         from pptx.util import Emu
 
         theme_tokens = parse_theme_tokens(theme)
-        file_path = self._check_writable(path, overwrite)
+        self._check_writable(path, overwrite)
         if template_path:
-            template_file = self._check_readable(template_path)
-            prs = Presentation(str(template_file))
+            self._check_readable(template_path)
+        write = WholeFileWrite(self._scope, path, "WritePresentation", overwrite, template_path)
+        file_path = write.files.target
+        if write.template is not None:
+            prs = Presentation(write.template)
             required_layouts = max(sb.TITLE_AND_CONTENT_LAYOUT, sb.TITLE_ONLY_LAYOUT)
             if len(prs.slide_layouts) <= required_layouts:
                 raise ValueError(
@@ -203,7 +206,8 @@ class TemplateToolsMixin(ToolkitBase):
                 sb.add_table_slide(prs, title, table_blocks[0].rows)
             else:
                 sb.add_bullet_slide(prs, title, blocks)
-        write_report_package(file_path, lambda target: prs.save(str(target)))
+        prs.save(write.package)
+        report = write.commit(write.files)
 
         return {
             "path": self._scope.relative(file_path),
@@ -211,6 +215,7 @@ class TemplateToolsMixin(ToolkitBase):
             "bytes_written": file_path.stat().st_size,
             **self._check_and_preview(file_path),
             "placeholder_warnings": leftover_placeholder_warnings(prs),
+            **report,
         }
 
     @locked_by_path
@@ -253,8 +258,10 @@ class TemplateToolsMixin(ToolkitBase):
             raise ValueError(
                 f"Unknown template {template_id!r}. Available: {sorted(templates_by_id)}"
             )
-        file_path = self._check_writable(path, overwrite)
-        prs = Presentation(str(template.path))
+        self._check_writable(path, overwrite)
+        write = WholeFileWrite(self._scope, path, "FillTemplate", overwrite, template.path)
+        file_path = write.files.target
+        prs = Presentation(write.template)
         # Coscribe's own bundled templates, not a user-supplied file --
         # safe (and worth doing unconditionally) to fix their empty
         # East-Asian typeface the same way WritePresentation's own default deck
@@ -303,7 +310,8 @@ class TemplateToolsMixin(ToolkitBase):
                         f"different template."
                     )
                 sb.fill_content_placeholder(body_placeholder, body_blocks)
-        prs.save(str(file_path))
+        prs.save(write.package)
+        report = write.commit(write.files)
 
         return {
             "path": self._scope.relative(file_path),
@@ -312,6 +320,7 @@ class TemplateToolsMixin(ToolkitBase):
             "bytes_written": file_path.stat().st_size,
             **self._check_and_preview(file_path),
             "placeholder_warnings": leftover_placeholder_warnings(prs),
+            **report,
         }
 
     def extract_pptx_template(
