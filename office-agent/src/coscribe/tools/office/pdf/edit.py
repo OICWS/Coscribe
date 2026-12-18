@@ -10,6 +10,7 @@ from typing import Any
 
 from coscribe_pdf import readable
 
+from .navigation import keep_navigation
 from .running_text import apply_running_text, page_label, running_header
 
 _PROPERTIES = {
@@ -363,6 +364,7 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
     if any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)
+        keep_navigation(writer, order)
     for i in range(len(writer.pages) - 1, -1, -1):
         writer.remove_page(i)
     for page in order:
