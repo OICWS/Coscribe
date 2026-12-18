@@ -30,9 +30,12 @@ class ContainerUnavailable(OSError):
 
 if sys.platform == "win32":
     import ctypes
+    import hashlib
     import msvcrt
     import os
     import threading
+    from collections.abc import Iterator
+    from contextlib import contextmanager
     from ctypes import wintypes
 
     _userenv = ctypes.WinDLL("userenv")
@@ -150,6 +153,10 @@ if sys.platform == "win32":
         ctypes.POINTER(_StartupInfoEx),
         ctypes.POINTER(_ProcessInformation),
     ]
+    _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.CreateMutexW.restype = wintypes.HANDLE
+    _kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    _kernel32.ReleaseMutex.restype = wintypes.BOOL
     _kernel32.WaitForSingleObject.restype = wintypes.DWORD
     _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     _kernel32.GetExitCodeProcess.restype = wintypes.BOOL
@@ -169,18 +176,46 @@ if sys.platform == "win32":
         _kernel32.LocalFree(text)
         return value
 
+    @contextmanager
+    def _profile_creation() -> Iterator[None]:
+        # Windows keeps one profile per user, even across sessions. Concurrent
+        # first calls can fail or expose a SID before its profile is usable.
+        home = os.path.normcase(os.path.expanduser("~"))
+        owner = hashlib.sha256(os.fsencode(home)).hexdigest()
+        name = f"Global\\Coscribe.AppContainer.{owner}.{PROFILE}"
+        mutex = _kernel32.CreateMutexW(None, False, name)
+        if not mutex:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            status = _kernel32.WaitForSingleObject(mutex, 30_000)
+            if status == _WAIT_TIMEOUT:
+                raise ContainerUnavailable("Timed out waiting for the AppContainer profile")
+            if status not in (0, 0x80):  # WAIT_OBJECT_0 or WAIT_ABANDONED: we own it.
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                yield
+            finally:
+                _kernel32.ReleaseMutex(mutex)
+        finally:
+            _kernel32.CloseHandle(mutex)
+
     def _container_sid() -> int:
         with _sids_lock:
             if PROFILE in _sids:
                 return _sids[PROFILE]
-            sid = _PSID()
-            hr = _userenv.CreateAppContainerProfile(
-                PROFILE, "coscribe scripts", "Scripts coscribe runs", None, 0, ctypes.byref(sid)
-            )
-            if hr == _ALREADY_EXISTS:
-                hr = _userenv.DeriveAppContainerSidFromAppContainerName(PROFILE, ctypes.byref(sid))
-            if hr != 0 or not sid.value:
-                raise ContainerUnavailable(f"AppContainer profile: HRESULT {hr & 0xFFFFFFFF:#010x}")
+            with _profile_creation():
+                sid = _PSID()
+                hr = _userenv.CreateAppContainerProfile(
+                    PROFILE, "coscribe scripts", "Scripts coscribe runs", None, 0, ctypes.byref(sid)
+                )
+                if hr == _ALREADY_EXISTS:
+                    hr = _userenv.DeriveAppContainerSidFromAppContainerName(
+                        PROFILE, ctypes.byref(sid)
+                    )
+                if hr != 0 or not sid.value:
+                    raise ContainerUnavailable(
+                        f"AppContainer profile: HRESULT {hr & 0xFFFFFFFF:#010x}"
+                    )
             _sids[PROFILE] = sid.value
             return sid.value
 
