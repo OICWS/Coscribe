@@ -65,21 +65,20 @@ def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Writte
 
 
 def _save(workbook: Any, path: Path) -> Path:
+    on_load: bool | None = True
     if any(sheet._pivots for sheet in workbook.worksheets):
         # openpyxl defaults an omitted flag to True. A one-time PivotTable
         # refresh must not opt the workbook into calculation on every open.
         from lxml import etree
 
-        if workbook.calculation is not None:
-            with zipfile.ZipFile(path) as archive:
-                root = etree.fromstring(archive.read("xl/workbook.xml"))
-                workbook.calculation.fullCalcOnLoad = full_calc_on_load(root)
-    else:
-        if workbook.calculation is None:
-            from openpyxl.workbook.properties import CalcProperties
+        with zipfile.ZipFile(path) as archive:
+            on_load = full_calc_on_load(etree.fromstring(archive.read("xl/workbook.xml")))
+    elif workbook.calculation is None:
+        from openpyxl.workbook.properties import CalcProperties
 
-            workbook.calculation = CalcProperties()
-        workbook.calculation.fullCalcOnLoad = True
+        workbook.calculation = CalcProperties()
+    if workbook.calculation is not None:
+        workbook.calculation.fullCalcOnLoad = on_load
     refresh_chart_caches(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = _temporary(path)
