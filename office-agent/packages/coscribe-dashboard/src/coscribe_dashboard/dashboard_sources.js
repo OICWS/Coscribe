@@ -1,8 +1,5 @@
-// Put at the end of every dashboard the app serves: hovering a figure, chart or table bound with
-// data-figure or data-source shows a small "i"; clicking it says which dataset the element shows,
-// where that came from, when it was made and, for a figure, its formula. It is the page's own,
-// so it works the same in the panel and in an exported file. It must hold no closing-tag sequence,
-// since it is put inside a script element as it is.
+// This script runs inside the dashboard so both the panel and a standalone export have the
+// same controls. A closing-tag sequence here would end the script element that embeds it.
 (function () {
   var c = window.coscribe || { datasets: {}, figures: {} };
   var css = document.createElement("style");
@@ -23,8 +20,10 @@
   var pop = document.createElement("div");
   pop.className = "cs-pop";
   pop.setAttribute("role", "dialog");
-  document.body.appendChild(why);
+  // A visible hover button must still precede the data in the tab order.
+  document.body.prepend(why);
   document.body.appendChild(pop);
+  const bindings = "[data-figure],[data-source]";
   var target = null;
   var anchor = null;
 
@@ -94,15 +93,45 @@
     why.style.left = spot[0] + "px";
     why.style.top = spot[1] + "px";
   }
-  document.addEventListener("mouseover", function (e) {
-    var t = e.target;
-    if (!t.closest || t === why || t.closest(".cs-pop")) return;
-    var el = t.closest("[data-figure],[data-source]");
-    if (!el) return;
+  function show(el, point) {
     target = el;
-    anchor = t;
+    anchor = point;
     why.style.display = "block";
     place();
+  }
+  document.addEventListener("mouseover", function (e) {
+    const t = e.target;
+    if (!t.closest || t === why || t.closest(".cs-pop")) return;
+    const el = t.closest(bindings);
+    if (el) show(el, t);
+  });
+  document.querySelectorAll(bindings).forEach(function (el) {
+    // Leave the page's own controls, editing shortcuts and explicit tab order alone.
+    if (el.tabIndex >= 0 || el.hasAttribute("tabindex") || el.isContentEditable) return;
+    el.tabIndex = 0;
+    if (!el.hasAttribute("aria-description"))
+      el.setAttribute("aria-description", "Press Enter to show where this comes from.");
+    el.addEventListener("focus", function () {
+      pop.style.display = "none";
+      // Tabbing below the fold scrolls first, which dismisses the previous button.
+      requestAnimationFrame(function () {
+        if (document.activeElement === el) show(el, el);
+      });
+    });
+    el.addEventListener("blur", function (e) {
+      if (e.relatedTarget === why) return;
+      pop.style.display = "none";
+      why.style.display = "none";
+    });
+    el.addEventListener("keydown", function (e) {
+      if (e.target !== el || e.defaultPrevented) return;
+      if (e.key === "Escape") pop.style.display = "none";
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      // A mouseover since Tab may have moved the shared button to another source.
+      show(el, el);
+      why.click();
+    });
   });
   addEventListener("resize", place);
   why.addEventListener("click", function (e) {
