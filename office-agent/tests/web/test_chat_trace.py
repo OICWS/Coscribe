@@ -152,3 +152,32 @@ def test_turn_times_only_the_handed_off_file(
     assert file["first_write"] <= file["last_change"] <= line["final_reply"] <= line["seconds"]
     assert file["after"] == {"checks": 0, "renders": 0, "image_views": 1, "commands": 0}
     assert report not in json.dumps(line)
+
+
+def test_repeated_check_in_one_turn_gives_the_model_the_earlier_check_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from langchain_core.messages import ToolMessage
+
+    from tests.test_page_check import _pdf
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    packet = _pdf(workspace / "shipping-packet.pdf", [[], [], []])
+    model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(
+                content="", tool_calls=[_tool_call(key, "CheckDocument", {"path": packet.name})]
+            )
+            for key in ("initial", "repeat")
+        ]
+        + [AIMessage(content="checked")]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/t_repeat") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "check the PDF twice"})
+            _receive_until(ws, "tasks_changed")
+    first, second = [m for m in model.received[-1] if isinstance(m, ToolMessage)]
+    assert "unchanged since your check at " not in first.content
+    assert "unchanged since your check at " in json.loads(second.content)["reuse_note"]

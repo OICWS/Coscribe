@@ -22,7 +22,13 @@ from langchain_core.tools import BaseTool
 from ..runtime import get_tool_metadata
 from ..tool_titles import current_tool_name
 from .delivery_check import broken_office_files
-from .messages import extract_text, is_plan_check, plan_check_message, starts_a_turn
+from .messages import (
+    extract_text,
+    is_plan_check,
+    plan_check_message,
+    starts_a_turn,
+    tool_result_value,
+)
 from .tool_deferral import unwrap_use_tool_call
 
 PLAN_CHECK = (
@@ -263,6 +269,11 @@ def repeat_note(tools: Sequence[Callable[..., Any] | BaseTool]) -> Callable[[Any
             or not repeats_earlier_call(call, request.state["messages"], changers)
         ):
             return result
+        if name in {"CheckDocument", "PreviewSlides"}:
+            # The timed note is already in the JSON. Extra prose would hide it from the trace.
+            value = tool_result_value(result.content)
+            if isinstance(value, dict) and "reuse_note" in value:
+                return result
         return result.model_copy(update={"content": result.content + REPEAT_NOTE})
 
     return note

@@ -14,6 +14,7 @@ from coscribe_pptx.theme import (
 )
 
 from ..._file_locks import locked_by_path
+from ..._revisions import TurnCheck
 from .qa import (
     preview_deck,
 )
@@ -140,7 +141,14 @@ class ReviewToolsMixin(ToolkitBase):
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
-        return preview_deck(file_path, state_dir, max_slides)
+        check = TurnCheck("PreviewSlides", file_path, max_slides, state_dir)
+        if previous := check.previous():
+            return previous
+        result = preview_deck(file_path, state_dir, max_slides)
+        paths = result["preview_paths"]
+        if state_dir and isinstance(paths, list) and paths and not result["preview_skipped_reason"]:
+            check.remember(result, [state_dir / "previews" / name for name in paths])
+        return result
 
 
 def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, object]]:

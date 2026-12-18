@@ -20,6 +20,7 @@ from contextvars import Context, ContextVar
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
+from ._revisions import checks_for_turn
 
 _OFFICE_LOCK_REFUSAL = (
     "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
@@ -117,10 +118,12 @@ class WorkspaceScope:
     @contextmanager
     def track_extra_folders(folders: list[Path]) -> Iterator[None]:
         """Already-built tools can lose grants during a turn. A later switch replaces
-        the list, so it cannot redirect a task which is still running in this context."""
+        the list, so it cannot redirect a task which is still running in this context.
+        Only a single turn's tool workers can share previous checks."""
         token = _TURN_FOLDERS.set(({_scope_folder(f) for f in folders}, folders))
         try:
-            yield
+            with checks_for_turn():
+                yield
         finally:
             _TURN_FOLDERS.reset(token)
 

@@ -20,6 +20,7 @@ from ..runtime import tool_metadata
 from ._doc_marker import doc_front_matter
 from ._file_locks import locked_by_path
 from ._page_check import counted_page_findings
+from ._revisions import TurnCheck
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
 from .office.doc import docx_markdown, is_doc, read_doc
@@ -61,6 +62,7 @@ class _Checker:
         file_path = self._scope.resolve(path)
         if not file_path.is_file():
             raise ValueError(f"No such file: {path}")
+        check = TurnCheck("CheckDocument", file_path, expected_charts)
         suffix = file_path.suffix.lower()
         source = _doc_source(file_path) if suffix == ".md" else None
         if suffix not in _PACKAGES | {".pdf"} and source is None:
@@ -69,6 +71,8 @@ class _Checker:
             )
         if expected_charts and suffix not in _DECKS:
             raise ValueError("expected_charts is for PowerPoint files only")
+        if previous := check.previous():
+            return previous
         report = _Report()
         if source is not None:
             report.run("layout", lambda: self._doc_layout(file_path.stem, source, report))
@@ -84,7 +88,10 @@ class _Checker:
             else:
                 report.run("review", lambda: review_findings(file_path))
             report.run("layout", lambda: self._layout(file_path, report))
-        return {"path": self._scope.relative(file_path), **report.result()}
+        result = {"path": self._scope.relative(file_path), **report.result()}
+        if not report.not_checked:
+            check.remember(result)
+        return result
 
     def _layout(self, file_path: Path, report: _Report) -> list[dict[str, Any]] | str:
         out_dir = Path(tempfile.mkdtemp(prefix="coscribe_check_"))

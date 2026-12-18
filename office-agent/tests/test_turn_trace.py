@@ -283,3 +283,28 @@ def test_conversion_in_allowed_folder_matches_absolute_handoff(
     external, local = line["delivered"]
     assert external["first_write"] is not None
     assert local["first_write"] is None
+
+
+def test_reused_results_neither_count_as_checks_nor_move_the_last_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import WorkspaceScope
+
+    scope = WorkspaceScope(tmp_path)
+    now = 0
+    monkeypatch.setattr(turn_record, "time", type("Clock", (), {"monotonic": lambda: now}))
+    recorder = _recorder(tmp_path)
+    recorder.model_call()
+    pdf = tmp_path / "chart.pdf"
+    pdf.touch()
+    recorder.result("ConvertFile", {"path": pdf.name}, False, scope)
+    recorder.result("CheckDocument", {}, False, scope)
+    now = 10
+    for tool in ("ConvertFile", "CheckDocument", "PreviewSlides"):
+        result = {"path": pdf.name, "reuse_note": "unchanged since your check at 12:00:00 UTC"}
+        recorder.result(tool, result, False, scope)
+    recorder.finish(stopped=False, scope=scope)
+    [line] = _lines(tmp_path)
+    [file] = line["candidates"]
+    assert file["last_change"] == 0
+    assert file["after"]["checks"] == 1 and file["after"]["renders"] == 0

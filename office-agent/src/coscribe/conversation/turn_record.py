@@ -88,6 +88,14 @@ class TurnRecorder:
         scope: WorkspaceScope,
         args: dict[str, Any] | None = None,
     ) -> None:
+        # A conversion hit neither ran a renderer nor wrote a new revision.
+        if (
+            name in {"CheckDocument", "PreviewSlides", "ConvertFile"}
+            and not error
+            and isinstance(value, dict)
+            and "reuse_note" in value
+        ):
+            return
         if group := _AFTER.get(name):
             self._counts[group] += 1
         if error or not isinstance(value, dict):
