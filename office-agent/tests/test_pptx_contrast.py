@@ -1,0 +1,69 @@
+"""CheckDocument must inspect the paint under the letters in a wide text frame."""
+
+from pathlib import Path
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
+from pptx.util import Inches, Pt
+
+from tests.test_check_document import _check
+
+
+def _controls(path: Path) -> None:
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Inches(40 / 3), Inches(7.5)
+    dark = RGBColor.from_string("12304E")
+    white = RGBColor.from_string("FFFFFF")
+    for number, rect in enumerate(((0.78, 3.8), (0.78, 9), None, (3.9, 3), None), 1):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = white
+        if rect:
+            x, width = rect
+            shape = slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE, Inches(x), Inches(1.7), Inches(width), Inches(1.6)
+            )
+            shape.fill.solid()
+            shape.fill.fore_color.rgb = dark
+            shape.line.fill.background()
+        box = slide.shapes.add_textbox(Inches(1), Inches(2), Inches(8), Inches(1.3))
+        if number == 5:
+            box.fill.solid()
+            box.fill.fore_color.rgb = dark
+        para = box.text_frame.paragraphs[0]
+        para.alignment = PP_ALIGN.LEFT
+        run = para.add_run()
+        run.text = "Invisible left of fill" if number == 4 else "Visible sibling"
+        run.font.name, run.font.size, run.font.color.rgb = "Liberation Sans", Pt(28), white
+    deck.save(str(path))
+
+
+def test_layout_controls(tmp_path: Path) -> None:
+    path = tmp_path / "layout-controls.pptx"
+    _controls(path)
+    original = path.read_bytes()
+    findings = _check(tmp_path, path.name)["findings"]
+    assert path.read_bytes() == original
+    assert [f["where"]["slide"] for f in findings if "cannot be read" in f["problem"]] == [3, 4]
+    assert not any(
+        f["where"].get("slide") in (1, 2, 5) and "contrast" in f["problem"] for f in findings
+    )
+    assert any(
+        f["where"].get("slide") == 4 and "contrast unverified" in f["problem"] for f in findings
+    )
+
+
+def test_mixed_or_unknown_paint_has_no_invented_ratio(tmp_path: Path) -> None:
+    path = tmp_path / "layout-controls.pptx"
+    _controls(path)
+    deck = Presentation(str(path))
+    deck.slides[0].shapes[0].width = Inches(0.7)
+    deck.slides[4].shapes[0].fill.gradient()
+    deck.save(str(path))
+    findings = _check(tmp_path, path.name)["findings"]
+    for number in (1, 5):
+        problems = [f["problem"] for f in findings if f["where"].get("slide") == number]
+        assert any("contrast unverified" in problem for problem in problems)
+        assert not any("cannot be read" in problem for problem in problems)
