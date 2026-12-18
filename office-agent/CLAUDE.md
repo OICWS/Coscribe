@@ -171,8 +171,8 @@ Nothing is pushed to `main` directly.
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never enable auto-merge or push to `main`.** Only the merger named in `docs/workflow.md` merges an
-  accepted PR, never its own,, once its checks and `main`'s latest run are green.
+- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR,
+  never its own, or turns on its auto-merge after reading the diff (decision 0085).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 

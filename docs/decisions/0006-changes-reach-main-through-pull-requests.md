@@ -1,6 +1,6 @@
 # 0006: Changes reach `main` only through pull requests
 
-Status: accepted (2026-10-08); who merges narrowed by 0070.
+Status: accepted (2026-10-08); who merges narrowed by 0070; auto-merge changed by 0085.
 
 ## Context
 One human maintainer and several AI sessions share one GitHub identity. `main`
