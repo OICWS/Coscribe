@@ -261,7 +261,7 @@ function EditorFooter({
   deletable: boolean;
   saving: boolean;
   creating: boolean;
-  onDelete: () => void;
+  onDelete: (button: HTMLButtonElement) => void;
   onCancel: () => void;
   onSave: () => void;
 }) {
@@ -271,7 +271,7 @@ function EditorFooter({
         <button
           type="button"
           className="mr-auto rounded-lg px-1 text-sm text-[var(--danger)] hover:underline"
-          onClick={onDelete}
+          onClick={event => onDelete(event.currentTarget)}
         >
           Delete workspace
         </button>
@@ -352,11 +352,39 @@ function WorkspaceBackdrop({ dirty, onClose, children }: {
     <div
       className={EDITOR_BACKDROP_CLASS}
       onMouseDown={event => { if (dirty && event.target === event.currentTarget) event.preventDefault(); }}
-      onClick={() => !dirty && onClose()}
+      onClick={event => { if (!dirty && event.target === event.currentTarget) onClose(); }}
     >
       {children}
     </div>
   );
+}
+
+// ConfirmDialog portals to the body. Its description anchors this focus scope
+// to the workspace confirmation without changing any other confirmation.
+function useWorkspaceDeleteFocus() {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const description = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const dialog = description.current?.closest('[role="dialog"]');
+    if (!trigger || !dialog) return;
+    const [cancel, confirm] = dialog.querySelectorAll("button");
+    cancel.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setTrigger(null);
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        (document.activeElement === cancel ? confirm : cancel).focus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [trigger]);
+  return { trigger, setTrigger, description };
 }
 
 function EnvironmentEditor({
@@ -372,7 +400,7 @@ function EnvironmentEditor({
   const limits = useMachineLimits();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const deletion = useWorkspaceDeleteFocus();
   const deletable = environment !== null && environment.id !== DEFAULT_ENVIRONMENT;
 
   const save = async () => {
@@ -406,7 +434,7 @@ function EnvironmentEditor({
   const remove = async () => {
     if (!environment) return;
     const result = await deleteEnvironment(environment.id);
-    setConfirmDelete(false);
+    deletion.setTrigger(null);
     if ("error" in result) {
       setError(result.error);
       return;
@@ -421,7 +449,8 @@ function EnvironmentEditor({
         role="dialog"
         aria-modal="true"
         tabIndex={0}
-        onKeyDown={confirmDelete ? undefined : cycleWorkspaceFocus}
+        inert={!!deletion.trigger}
+        onKeyDown={cycleWorkspaceFocus}
         aria-label={environment ? "Edit workspace" : "New workspace"}
         className={dialogClass}
         onClick={(e) => e.stopPropagation()}
@@ -440,17 +469,17 @@ function EnvironmentEditor({
           deletable={deletable}
           saving={saving}
           creating={environment === null}
-          onDelete={() => setConfirmDelete(true)}
+          onDelete={deletion.setTrigger}
           onCancel={onClose}
           onSave={() => void save()}
         />
       </div>
-      {confirmDelete && environment && (
+      {deletion.trigger && environment && (
         <ConfirmDialog
           title={`Delete ${environment.name}?`}
-          description={whereItsConversationsGo(environment)}
+          description={<span ref={deletion.description}>{whereItsConversationsGo(environment)}</span>}
           confirmLabel="Delete"
-          onCancel={() => setConfirmDelete(false)}
+          onCancel={() => deletion.setTrigger(null)}
           onConfirm={() => void remove()}
         />
       )}

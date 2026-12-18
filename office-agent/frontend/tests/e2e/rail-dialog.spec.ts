@@ -87,19 +87,39 @@ test("the workspace picker makes, chooses, edits and deletes a workspace", async
   await expect(dialog.getByRole("switch", { name: "Commands" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Back" }).click();
 
-  await dialog.getByRole("button", { name: "Delete workspace" }).press("Enter");
+  const remove = dialog.getByRole("button", { name: "Delete workspace" });
   const confirm = page.getByRole("dialog", { name: `Delete ${name}?` });
-  await expect(confirm).toBeVisible();
-  // The editor must not wrap focus away from its portaled confirmation.
-  for (let i = 0; i < 4 && !await confirm.evaluate(el => el.contains(document.activeElement)); i++) {
-    await page.keyboard.press("Tab");
-  }
-  await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused({ timeout: 2000 });
+  const cancel = confirm.getByRole("button", { name: "Cancel" });
+  const accept = confirm.getByRole("button", { name: "Delete", exact: true });
+  await remove.press("Enter");
+  await expect(cancel).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(confirm.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
+  await expect(accept).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(accept).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.mouse.click(6, 6);
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(accept).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(picker).toHaveText(defaultName);
+  await expect(picker).toBeFocused();
   expect(await environmentNamed(request, name)).toBeUndefined();
   await request.delete(`/api/threads/${threadId}`);
 });
