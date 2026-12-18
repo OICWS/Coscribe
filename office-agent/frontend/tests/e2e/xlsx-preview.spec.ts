@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,4 +67,56 @@ test("reads a workbook attachment and a generated workbook in the side panel", a
   await expect(preview.getByRole("grid")).toBeVisible();
   await expect(preview.getByText("Read-only")).toHaveCount(0);
   expect(hash()).toBe(before);
+});
+
+test("#1609 implicit rows fit large titles without overriding fixed heights", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE;
+  test.skip(!workspace, "The backend needs a workspace for the workbook.");
+  const name = `height-${crypto.randomUUID()}.xlsx`;
+  const path = join(workspace!, name);
+  execFileSync("python", ["-c", `
+import sys
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
+
+w = Workbook()
+s = w.active
+s.title = "Row height"
+s.column_dimensions["A"].width = 42
+s.column_dimensions["B"].width = 28
+labels = ("默认行高｜大字号标题", "手动加高｜大字号标题", "合并区域｜大字号标题",
+          "普通字号控制", "固定过矮｜大字号标题")
+for i, title in enumerate(labels, 1):
+    cell = s.cell(i, 1, title)
+    cell.font = Font(name="Arial", size=11 if i == 4 else 26, bold=True, color="123958")
+    cell.alignment = Alignment(vertical="center")
+    if i != 3:
+        s.cell(i, 2, f"row {i}")
+s.row_dimensions[2].height = 40
+s.row_dimensions[5].height = 12
+s.merge_cells("A3:B3")
+w.save(sys.argv[1])
+`, path]);
+  const original = readFileSync(path);
+  await page.goto(freshThreadPath("height"));
+  await waitForConnected(page);
+  await page.locator('input[type="file"]').first().setInputFiles(path);
+  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name });
+  const grid = dialog.getByRole("grid", { name: "Row height" });
+  const cell = (name: string) => grid.getByRole("gridcell", { name, exact: true });
+  await cell("A1").click();
+  await expect(dialog.getByLabel("Cell formula or value")).toHaveValue("默认行高｜大字号标题");
+  const sizes = await Promise.all([1, 2, 3, 4, 5].map(i => cell("A" + i).evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector("span")!);
+    const { height, width } = el.getBoundingClientRect();
+    return { height, width, text: range.getBoundingClientRect().height };
+  })));
+  expect([sizes[1].height, sizes[3].height, sizes[4].height]).toEqual([53, 20, 16]);
+  await expect(cell("A3")).toHaveAttribute("aria-colspan", "2");
+  await expect(grid.locator("[contenteditable]")).toHaveCount(0);
+  expect(sizes[2].width).toBeGreaterThan(sizes[0].width);
+  for (const i of [0, 1, 2, 3]) expect.soft(sizes[i].height).toBeGreaterThanOrEqual(sizes[i].text);
+  expect(readFileSync(path)).toEqual(original);
 });

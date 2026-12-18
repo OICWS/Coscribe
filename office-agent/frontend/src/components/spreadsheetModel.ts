@@ -40,6 +40,21 @@ export type Axis = { offsets: Float64Array; sizes: Uint16Array; frozen: number; 
 
 const MAX_SCROLL_SIZE = 28_000_000;
 
+/** Reserve one line for large titles before computing offsets. Explicit sizes,
+ * including zero for hidden rows, take precedence over every inferred height. */
+export function previewRows(sheet: Pick<Sheet, "cells" | "styles" | "rowHeight" | "rows">): Span[] {
+  const heights = new Map<number, number>();
+  for (const [row, , value, , style] of sheet.cells) {
+    const size = sheet.styles[style]?.fontSize;
+    // The usual 11 pt font rounds to 15 px. Keep ordinary rows at the sheet default.
+    if (!value || !size || size <= 15) continue;
+    // spreadsheetPreview.css uses 1.25 line spacing, 2 px padding and a bottom border.
+    const height = Math.ceil(size * 1.25) + 3;
+    if (height > (heights.get(row) ?? sheet.rowHeight)) heights.set(row, height);
+  }
+  return [...Array.from(heights, ([row, height]): Span => [row, row, height]), ...sheet.rows];
+}
+
 export function axis(count: number, size: number, spans: Span[], freeze: number): Axis {
   const sizes = new Uint16Array(count + 1);
   sizes.fill(size, 1);
