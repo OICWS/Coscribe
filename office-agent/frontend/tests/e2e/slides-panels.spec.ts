@@ -447,7 +447,10 @@ test("the source title and mixed text keep their in-place controls at 25% zoom",
 </section>`;
   await openSectionDeck(page, name, source);
   const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  // Both the fixture and the editor use Path.write_text, which writes CRLF on Windows.
+  const section = () => readFileSync(join(WORKSPACE!, name + "-pages", "01.html"));
   const original = file();
+  const seeded = section();
   await page.getByRole("button", { name: /^Zoom / }).click();
   await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
   const editor = page.locator('[contenteditable="true"]');
@@ -466,12 +469,13 @@ test("the source title and mixed text keep their in-place controls at 25% zoom",
   await page.keyboard.press("Escape");
   await settled(page);
   expect(file()).toEqual(original);
-  expect(pageSource(name, "01.html")).toBe(source);
+  expect(section()).toEqual(seeded);
   await clickSlide(page, 400, 100, { dbl: true });
   await editor.fill("Annual results");
   await page.keyboard.press("Escape");
   await settled(page);
-  expect(pageSource(name, "01.html")).toBe(source.replace("Quarterly results", "Annual results"));
+  const expected = seeded.toString("utf8").replace("Quarterly results", "Annual results");
+  expect(section()).toEqual(Buffer.from(expected));
   await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
   await page.getByRole("button", { name: `${name}.pptx Read` }).click();
   await expect(page.getByLabel("Edit the slide")).toBeVisible();
