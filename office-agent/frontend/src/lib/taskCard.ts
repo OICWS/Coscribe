@@ -70,6 +70,10 @@ const allDone = (tasks: ProgressItem[]) => tasks.length > 0 && tasks.every((task
 
 const isTaskTool = (name: string) => name === "TaskCreate" || name === "TaskUpdate" || name === "TaskList";
 
+export function isFailedTaskUpdate(item: ToolOrApprovalItem): boolean {
+  return item.kind === "tool" && item.toolName === "TaskUpdate" && item.isError === true;
+}
+
 /** One task call applied to the list. A call still running counts from its
  * arguments, so the card moves as soon as the model acts. */
 function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): ProgressItem[] {
@@ -84,7 +88,10 @@ function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): Progres
     return [...kept, created];
   }
   if (item.toolName === "TaskUpdate") {
+    if (item.isError) return tasks;
     const updated = taskOf(item.result);
+    // Only a call still awaiting its result can borrow the requested status.
+    if (!updated && (item.result !== undefined || item.isError !== undefined)) return tasks;
     const id = updated?.id ?? String(item.arguments.task_id ?? "");
     const status = updated?.status ?? (STATUSES.includes(String(item.arguments.status)) ? (item.arguments.status as ProgressStatus) : null);
     return status ? tasks.map((task) => (task.id === id ? { ...task, status } : task)) : tasks;
@@ -189,7 +196,11 @@ export function foldTaskCard(entries: TranscriptEntry[], places: Record<string, 
       run = [];
     };
     for (const item of entry.items) {
-      if (item.kind !== "tool" || !isTaskTool(item.toolName)) run.push(item);
+      // Keep the failure independently expandable, even among unrelated calls.
+      if (isFailedTaskUpdate(item)) {
+        flush();
+        out.push({ kind: "tool_run", id: `run-${item.id}`, items: [item] });
+      } else if (item.kind !== "tool" || !isTaskTool(item.toolName)) run.push(item);
       if (places[item.id]) {
         flush();
         out.push(places[item.id]);
