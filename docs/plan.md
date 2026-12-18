@@ -416,10 +416,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
   Under eight characters, a password without its connection string can be an ordinary word.
   A neutral flag alone also cannot identify an arbitrary plain value as a password.
 
-- **A reply's time after a reload** (`docs/log/2026-11-18-rewind-on-user-messages.md`): user
-  messages keep their send time, replies don't, so a replayed reply's footer shows Copy alone.
-  Needs a time on the AI message that no provider is sent.
-
 - **Composer draft across pages:** opening Artifacts discards unsent text when the composer
   unmounts; reproduce/check noted in `docs/log/2026-11-18-artifacts-return.md`.
 
