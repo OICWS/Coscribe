@@ -192,10 +192,12 @@ directory and `--check-only` without a key, CLI or skills.
 ### Stop on the first provider warning
 
 Run shared-subscription tasks with `--jobs 1`. In any arm (`coscribe`, `bare`,
-`officecli` or `anthropic`), a 429, quota warning or billing warning stops
-`evals.run`. Coscribe disables SDK retries and checks model errors. The adapter
-watches both stdout and stderr and kills OpenCode as soon as it sees the warning,
-even before a newline. The task's `result.json` records the warning in `error`.
+`officecli` or `anthropic`), HTTP 402 or 429, “Insufficient Balance”, quota
+and billing warnings stop `evals.run`. Coscribe disables SDK retries and checks
+model, tool and session errors as they arrive. A warning blocks the next model
+request even if the session tries to recover. The adapter watches both stdout
+and stderr and kills OpenCode as soon as it sees the warning, even before a
+newline. The task's `result.json` records the warning in `error`.
 The runner skips retries and queued tasks, writes the partial summary and exits
 with status 1. Stop the sequence of arms on that exit. Separate invocations share
 no state, and parallel jobs may already have started when a warning arrives.

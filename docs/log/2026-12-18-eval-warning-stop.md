@@ -7,9 +7,12 @@ Coscribe attempts and all four arms continued to the next task.
 
 - `evals.run` now records the warning on the task, skips retries and queued
   work and returns exit code 1 after the partial summary.
-- The model callback catches provider errors before session recovery. OpenCode
-  is killed on a warning from either pipe, including a partial line.
-- Offline tests cover 429, quota and billing warnings for all four arms.
+- Coscribe checks model, tool and session errors before a recovery request can
+  reach the provider. OpenCode is killed on a warning from either pipe, including
+  a partial line.
+- Offline tests cover HTTP 402 and 429, “Insufficient Balance”, quota and billing
+  warnings in all four arms. They also check that a 429 in a tool error blocks
+  the next model request, even when the warning falls beyond the saved excerpt.
 
 ## Not verified
 

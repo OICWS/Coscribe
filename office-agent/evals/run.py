@@ -191,6 +191,14 @@ class Recorder:
     workspace: Path | None = None
     delivery: Delivery = field(default_factory=Delivery)
 
+    def _observe_error(self, source: str, value: Any) -> str:
+        # A session may ask the model to recover before handle_user_message returns.
+        message = str(value)
+        limit = CURRENT.get()
+        if limit and not limit.warning:
+            limit.observe(message.encode(), source)
+        return message
+
     def reply(self, text: str) -> None:
         self.messages.append(text)
         if self.workspace:
@@ -212,7 +220,8 @@ class Recorder:
                     self.workspace, None if data.get("is_error") else data.get("result")
                 )
             if data.get("is_error"):
-                self.tool_errors.append(f"{data['tool_name']}: {str(data.get('result'))[:300]}")
+                error = self._observe_error("tool", data.get("result"))
+                self.tool_errors.append(f"{data['tool_name']}: {error[:300]}")
             elif name == "BuildPresentation":
                 self.builds.append(_build_findings(data.get("result")))
         elif kind == "question_required":
@@ -226,7 +235,7 @@ class Recorder:
         elif kind == "agent_message":
             self.reply(data["text"])
         elif kind == "error":
-            self.errors.append(str(data.get("message")))
+            self.errors.append(self._observe_error("session", data.get("message")))
 
 
 class _FixedWindow:

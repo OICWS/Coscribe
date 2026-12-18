@@ -14,7 +14,17 @@ import pytest
 from evals import run
 from evals.fidelity import opencode
 
-WARNINGS = ("HTTP 429", "Quota warning", "BILLING warning")
+WARNINGS = (
+    "HTTP 429",
+    "Quota warning",
+    "BILLING warning",
+    "402 Insufficient Balance",
+    "Insufficient Balance",
+)
+
+
+def _reason(warning: str) -> str:
+    return "HTTP 402" if warning.startswith("402") else warning
 
 
 @pytest.mark.parametrize("arm", ["coscribe", "bare", "officecli", "anthropic"])
@@ -92,15 +102,18 @@ Path("retry").touch()
     [path] = tmp_path.glob("*/result.json")
     result = json.loads(path.read_text(encoding="utf-8"))
     assert result["status"] == "error"
-    assert warning.lower() in result["error"].lower()
+    assert _reason(warning).lower() in result["error"].lower()
     assert stream in result["error"] and "secret" not in result["error"]
     assert not (path.parent / "workspace/retry").exists()
 
 
-@pytest.mark.parametrize("warning", WARNINGS)
+@pytest.mark.parametrize(
+    "source,warning",
+    [("model", warning) for warning in WARNINGS] + [("tool", "HTTP 429"), ("session", "HTTP 429")],
+)
 @pytest.mark.parametrize("provider", ["opencode", "deepseek"])
 def test_client_warning_survives_session_recovery(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warning: str, provider: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, warning: str, provider: str
 ) -> None:
     import httpx
     from openai import APIStatusError, AsyncOpenAI, BadRequestError, RateLimitError
@@ -110,35 +123,58 @@ def test_client_warning_survives_session_recovery(
     def offline(*args: Any, **kwargs: Any) -> None:
         pytest.fail("unexpected network access")
 
-    monkeypatch.setattr(socket.socket, "connect", offline)
-    monkeypatch.setattr(socket, "getaddrinfo", offline)
     calls = []
+    blocked = []
     model = f"{provider}:deepseek-v4.1-flash"
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
     monkeypatch.setenv("OPENCODE_GO_API_KEY", "fake")
 
     async def reject(client: Any, *args: Any, **kwargs: Any) -> None:
         calls.append(client.max_retries)
-        limited = warning == "HTTP 429"
-        response = httpx.Response(
-            429 if limited else 400, request=httpx.Request("POST", "https://example.invalid")
-        )
-        exception = RateLimitError if limited else BadRequestError
-        raise exception("slow down" if limited else warning, response=response, body=None)
+        if source != "model":
+            raise RuntimeError("unexpected SDK request")
+        status, exception, message = 400, BadRequestError, warning
+        if warning == "HTTP 429":
+            status, exception, message = 429, RateLimitError, "slow down"
+        elif warning.startswith("402"):
+            status, exception, message = 402, APIStatusError, "Insufficient Balance"
+        response = httpx.Response(status, request=httpx.Request("POST", "https://example.invalid"))
+        raise exception(message, response=response, body=None)
 
     class Recover:
-        async def handle_user_message(self, *args: Any) -> None:
+        async def handle_user_message(self, _brief: str, recorder: run.Recorder) -> None:
             chat = session.resolve_chat_model(model, run.eval_providers())
             assert isinstance(chat.root_async_client, AsyncOpenAI)
             monkeypatch.setattr(type(chat.root_async_client), "request", reject)
-            with pytest.raises(APIStatusError):
+            if source == "tool":
+                tool = {"tool_name": "UseTool", "arguments": {"name": "Fetch"}}
+                await recorder.send_json({"type": "tool_started", **tool})
+                await recorder.send_json(
+                    {
+                        "type": "tool_result",
+                        **tool,
+                        "is_error": True,
+                        "result": "x" * 301 + " " + warning,
+                    }
+                )
+            elif source == "session":
+                await recorder.send_json({"type": "error", "message": warning})
+            else:
+                with pytest.raises(APIStatusError):
+                    await chat.ainvoke("test")
+            try:
                 await chat.ainvoke("test")
-            with pytest.raises(RuntimeError, match="evaluation stopped"):
-                await chat.ainvoke("test")
+            except RuntimeError as exc:
+                blocked.append(str(exc))
 
     monkeypatch.setattr(run, "_build_session", lambda *_: Recover())
-    assert (
-        run.main(
+    # On Windows asyncio needs socket.connect to create its own wakeup socket pair.
+    with asyncio.Runner() as runner:
+        monkeypatch.setattr(asyncio, "run", runner.run)
+        monkeypatch.setattr(socket.socket, "connect", offline)
+        monkeypatch.setattr(socket.socket, "connect_ex", offline)
+        monkeypatch.setattr(socket, "getaddrinfo", offline)
+        exit_code = run.main(
             [
                 "--kind",
                 "docx",
@@ -152,20 +188,23 @@ def test_client_warning_survives_session_recovery(
                 "1",
             ]
         )
-        == 1
-    )
-    assert calls == [0]
+    assert calls == ([0] if source == "model" else [])
+    assert blocked == ["evaluation stopped"]
+    assert exit_code == 1
     [path] = tmp_path.glob("*/result.json")
     result = json.loads(path.read_text(encoding="utf-8"))
     assert result["status"] == "error"
-    assert warning.lower() in result["error"].lower()
+    assert _reason(warning).lower() in result["error"].lower()
 
 
-def test_token_counts_are_not_status_codes() -> None:
+@pytest.mark.parametrize("status", [402, 429])
+def test_token_counts_are_not_status_codes(status: int) -> None:
     from threading import Event
 
     from evals.limits import Limit
 
     limit = Limit(Event())
-    assert not limit.observe(b'{"input": 429, "output":429, "cost":0.429}', "stdout")
-    assert limit.observe(b'{"statusCode":429}', "stdout")
+    counts = f'{{"input": {status}, "output":{status}, "cost":0.{status}}}'
+    assert not limit.observe(counts.encode(), "stdout")
+    assert limit.observe(f'{{"statusCode":{status}}}'.encode(), "stdout")
+    assert limit.warning == f"stdout: HTTP {status} warning"
