@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ToolRunGroup } from "../../lib/transcriptGrouping";
@@ -18,7 +20,8 @@ function collapsedTitle(names: string[], live = false) {
   const html = renderToStaticMarkup(
     <ToolRunGroupView group={group} live={live} onApprove={() => {}} onPptxShapePicked={() => {}} />,
   );
-  return html.replace(/<[^>]+>/g, "");
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return doc.querySelector('button[aria-expanded="false"]')?.textContent;
 }
 
 describe("collapsed tool titles", () => {
