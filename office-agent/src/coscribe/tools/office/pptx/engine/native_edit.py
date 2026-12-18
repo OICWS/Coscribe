@@ -54,6 +54,20 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _text_notice(obj: Any, shape: Any) -> dict[str, str]:
+    reason = obj.refusals.get("text")
+    if not reason:
+        return {}
+    # Pictures and empty shapes also have a text refusal. Read only the shape's own
+    # text nodes, without creating a text frame or returning unsupported content.
+    body = shape._element
+    if not any(t.strip() for t in body.xpath("./p:txBody/a:p/*/a:t/text()")):
+        return {}
+    if len(body.xpath("./p:txBody/a:p/a:r")) > 1:
+        reason = "This box contains multiple text runs, which cannot be edited here."
+    return {"textRefusal": reason}
+
+
 def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any] | None:
     snapshot = inspect_deck(data, presentation=prs)
     if snapshot.reason:
@@ -73,12 +87,13 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
                         "id": obj.id,
                         "name": obj.name,
                         "actions": list(obj.actions),
+                        **_text_notice(obj, shape),
                         **({"text": obj.text} if obj.text is not None else {}),
                     }
-                    for obj in slide.objects
+                    for obj, shape in zip(slide.objects, page.shapes, strict=True)
                 ],
             }
-            for slide in snapshot.slides
+            for slide, page in zip(snapshot.slides, prs.slides, strict=True)
         ],
     }
 
