@@ -102,9 +102,8 @@ def _run_python_script(
         "PYTHONDONTWRITEBYTECODE": "1",
         "MPLCONFIGDIR": str(scratch_dir),
     }
-    if isolation is not None:
-        # The system temp folder is outside what the container may reach.
-        env |= {"TEMP": str(scratch_dir), "TMP": str(scratch_dir)}
+    # A caller's temp folder can be inside the workspace. Only our own run folder is disposable.
+    env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch_dir)))
     wrapper, guard_config = write_python_wrapper(
         script_path.parent, writable_roots(workspace_root, [*extra_writable, scratch_dir])
     )

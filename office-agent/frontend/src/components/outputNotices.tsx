@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { KINDS } from "../lib/artifacts";
 import { copyImage } from "../lib/copyImage";
 import { getDoc } from "../lib/docFile";
-import { KIND_WORDS } from "../lib/fileMentions";
-import { changedWhen, closeKey, folderOf, isImageFile, madeOutputs, titleOf, type MadeOutput } from "../lib/madeOutputs";
+import { filesPending, KIND_WORDS, scriptFiles } from "../lib/fileMentions";
+import { changedWhen, closeKey, folderOf, isImageFile, madeOutputs, sentPaths, titleOf, type MadeOutput } from "../lib/madeOutputs";
 import { getThreadActivity, openThreadFile, setThreadMeta, threadFileDownloadUrl } from "../lib/rest";
 import { readStored, writeStored } from "../lib/storage";
 import { isDocMarkdown, isDocx, isXlsx } from "../lib/viewers";
-import type { ActivityFile } from "../types/session";
+import { groupTurns } from "../lib/transcriptGrouping";
+import type { LogItem } from "../state/reducer";
+import type { ActivityFile, ThreadActivity } from "../types/session";
 import { KindIcon } from "./artifacts";
 import { FolderIcon } from "./icons";
 import { ImageGallery } from "./ImageGallery";
@@ -79,32 +81,48 @@ function useDocs(threadId: string, outputs: ActivityFile[]): Set<string> {
 
 const NONE: ActivityFile[] = [];
 
-/** What the conversation made, fetched again a moment after each finished call, with when it was
+/** What the conversation made, fetched after the turn settles, with when it was
  * fetched to say how long ago each file changed. */
-function useOutputs(threadId: string, refreshKey: string, turnInFlight: boolean): { outputs: ActivityFile[]; references: ActivityFile[]; at: Date } {
-  const [fetched, setFetched] = useState({ threadId: "", outputs: NONE, references: NONE, at: new Date(0) });
+function useOutputs(threadId: string, refreshKey: string, turnInFlight: boolean, items: LogItem[]) {
+  const [fetched, setFetched] = useState({ threadId: "", outputs: NONE, references: NONE, sent: [] as string[], at: new Date(0) });
   const request = useRef(0);
+  const snapshot = useEffectEvent((activity: ThreadActivity) => {
+    // Only the turn with an explicit handoff excludes its intermediate script files.
+    const working = new Set<string>();
+    for (const turn of groupTurns(items)) {
+      const sent = sentPaths(turn.items);
+      for (const call of turn.items) {
+        if ((call.kind !== "tool" && call.kind !== "approval") || call.isError) continue;
+        if (call.toolName !== "RunPython" && call.toolName !== "RunNode") continue;
+        for (const path of scriptFiles(call.result)) {
+          if (sent.length) working.add(path);
+          else working.delete(path);
+        }
+      }
+      for (const path of sent) working.delete(path);
+    }
+    const open = (file: ActivityFile) => activity.closed_outputs?.[file.path] !== (file.modified_at ?? "");
+    setFetched({
+      threadId,
+      outputs: activity.outputs.filter((file) => !file.presentation_source && !working.has(file.path) && open(file)),
+      references: activity.references.filter(open),
+      sent: sentPaths(items),
+      at: new Date(),
+    });
+  });
   useEffect(() => {
     const mine = ++request.current;
+    // A live snapshot can include an unedited copy or files that only exist during a check.
+    if (turnInFlight) return;
     const timer = window.setTimeout(() => {
       getThreadActivity(threadId).then(
-        (activity) => mine === request.current && setFetched((previous) => ({
-          threadId,
-          outputs: activity.outputs.filter((file) => {
-            if (file.presentation_source || activity.closed_outputs?.[file.path] === (file.modified_at ?? "")) return false;
-            // New SVGs may still become build inputs later in this turn.
-            return !turnInFlight || !/\.svg$/i.test(file.path) || (previous.threadId === threadId
-              && previous.outputs.some((old) => old.path === file.path && old.modified_at === file.modified_at));
-          }),
-          references: activity.references.filter((file) => activity.closed_outputs?.[file.path] !== (file.modified_at ?? "")),
-          at: new Date(),
-        })),
+        (activity) => mine === request.current && snapshot(activity),
         () => undefined,
       );
     }, REFRESH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [threadId, refreshKey, turnInFlight]);
-  return fetched.threadId === threadId ? fetched : { outputs: NONE, references: NONE, at: fetched.at };
+  return fetched.threadId === threadId ? fetched : { outputs: NONE, references: NONE, sent: [], at: fetched.at };
 }
 
 interface OutputActions {
@@ -119,10 +137,10 @@ export function useOutputNotices(
   threadId: string,
   refreshKey: string,
   turnInFlight: boolean,
-  sent: readonly string[],
+  items: LogItem[],
   on: OutputActions,
 ): { notices: Notice[]; overlay: ReactNode } {
-  const { outputs, references, at: now } = useOutputs(threadId, refreshKey, turnInFlight);
+  const { outputs, references, sent, at: now } = useOutputs(threadId, refreshKey, filesPending(items, turnInFlight), items);
   const docs = useDocs(threadId, outputs);
   const [closed, close] = useClosed(threadId);
   const [gallery, setGallery] = useState<{ files: ActivityFile[]; index: number } | null>(null);
