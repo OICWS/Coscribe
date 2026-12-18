@@ -15,6 +15,8 @@ in live chat and history. A later edit then depended on the model copying the ID
 - A scripted local MCP server supplied a separate ID and link. The ID survived an
   application restart, appeared in the Word edit approval and was present in the
   reopened document. A different conversation could not use the reference.
+- With 14 tool results, context editing hid the oldest result from the model.
+  Its reference still resolved to the saved ID at Word approval.
 
 ## Not verified
 

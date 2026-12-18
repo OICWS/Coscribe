@@ -506,10 +506,13 @@ def renamed_tools_in_reply(
 ) -> ModelResponse[Any] | AIMessage:
     """The model's reply with a call by a tool's old id made under its current one, so the
     approvals and the tool node see a tool they know."""
+    # Context editing clears older artifacts from request.messages. Only the conversation's
+    # retained results can establish what a connector reference means.
+    history = request.state["messages"]
     if isinstance(response, AIMessage):
-        return _with_current_call_names(response, request.messages)
+        return _with_current_call_names(response, history)
     result = [
-        _with_current_call_names(m, request.messages) if isinstance(m, AIMessage) else m
+        _with_current_call_names(m, history) if isinstance(m, AIMessage) else m
         for m in response.result
     ]
     return replace(response, result=result)

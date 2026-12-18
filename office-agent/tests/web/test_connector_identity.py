@@ -8,11 +8,14 @@ from typing import Any
 
 import pytest
 from docx import Document
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.tools import tool
 from langchain_mcp_adapters import sessions
 
 from coscribe.runtime_lg import mcp
+from coscribe.runtime_lg.agent import build_langgraph_agent
 from coscribe.runtime_lg.connector_results import identity, selected_arguments
+from coscribe.runtime_lg.context_editing import PLACEHOLDER
 
 from .helpers import FakeToolCallingChatModel, _client_lg, _receive_until, _tool_call
 
@@ -149,6 +152,59 @@ def test_structured_connector_result_live_after_reload_and_into_word(
                     break
                 assert message["type"] != "tasks_changed"
     assert path.read_bytes() == before
+
+
+def test_clearing_an_old_result_from_the_model_request_keeps_its_reference_for_approval() -> None:
+    @tool("InsertDocumentText")
+    def insert(text: str) -> str:
+        """Insert text after approval."""
+        pytest.fail("The tool ran before approval")
+
+    artifact = {
+        "coscribe_connector": "catalog",
+        "coscribe_ref": "host-token",
+        "structured_content": {"id": _ID},
+    }
+    found = ToolMessage(
+        "Dispatch found", name="catalog_lookup", tool_call_id="find", artifact=artifact
+    )
+    record = identity(found)
+    assert record
+    reference = record["references"]["id"]
+    history: list[BaseMessage] = [
+        HumanMessage("Find the dispatch and read the reports"),
+        AIMessage("", tool_calls=[_tool_call("find", "catalog_lookup", {})]),
+        found,
+    ]
+    # Fourteen results cross the first clearing boundary without compacting the conversation.
+    for i in range(13):
+        call = _tool_call(f"read{i}", "Read", {"path": f"r{i}.docx"})
+        history.append(AIMessage("", tool_calls=[call]))
+        history.append(ToolMessage("x " * 3000, name="Read", tool_call_id=f"read{i}"))
+    model = FakeToolCallingChatModel(
+        responses=[_call("insert", "InsertDocumentText", text=reference)]
+    )
+    agent = build_langgraph_agent(
+        model,
+        [insert],
+        "Be helpful",
+        defer_tools=True,
+        auto_compact_tokens=30_000,
+        extra_interrupt_tool_names=["InsertDocumentText"],
+    )
+    config = {"configurable": {"thread_id": "dispatch"}}
+    agent.invoke({"messages": [*history, HumanMessage("Insert the dispatch ID")]}, config=config)
+
+    shown = next(m for m in model.received[-1] if isinstance(m, ToolMessage))
+    assert shown.tool_call_id == "find"
+    assert shown.content == PLACEHOLDER and shown.artifact is None
+    state = agent.get_state(config)
+    saved = next(m for m in state.values["messages"] if isinstance(m, ToolMessage))
+    assert identity(saved) == record
+    assert state.tasks, state.values["messages"][-1]
+    pending = state.tasks[0].interrupts[0].value["action_requests"]
+    assert pending[0]["name"] == "InsertDocumentText"
+    assert pending[0]["args"] == {"text": _ID}
 
 
 def test_only_successful_connector_identity_fields_can_fill_whole_office_arguments() -> None:
