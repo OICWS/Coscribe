@@ -2,12 +2,14 @@
 
 import json
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from docx import Document
 from langchain_core.messages import AIMessage, ToolMessage
+from langchain_mcp_adapters import sessions
 
 from coscribe.runtime_lg import mcp
 from coscribe.runtime_lg.connector_results import identity, selected_arguments
@@ -84,8 +86,17 @@ def test_structured_connector_result_live_after_reload_and_into_word(
     model = FakeToolCallingChatModel(
         responses=[_call("find", "catalog_lookup"), AIMessage(content="Found it")]
     )
-    with _client_lg(tmp_path, monkeypatch, model) as client:
-        monkeypatch.setattr(mcp, "connect_one_mcp_server_lg", real_connect)
+    # mutmut runs pytest repeatedly in one process. The SDK's default errlog retains
+    # the first run's closed capture stream, so give the real child its own descriptor.
+    with (
+        (tmp_path / "dispatch.stderr").open("w", encoding="utf-8") as errlog,
+        monkeypatch.context() as server_patch,
+        _client_lg(tmp_path, server_patch, model) as client,
+    ):
+        server_patch.setattr(
+            sessions, "stdio_client", partial(sessions.stdio_client, errlog=errlog)
+        )
+        server_patch.setattr(mcp, "connect_one_mcp_server_lg", real_connect)
         server = {"name": "catalog", "command": sys.executable, "args": [str(script), _ID, _LINK]}
         connected = client.post("/api/mcp/servers", json=server).json()
         assert connected["connected"], connected
