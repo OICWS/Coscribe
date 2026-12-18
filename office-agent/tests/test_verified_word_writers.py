@@ -205,3 +205,41 @@ def test_comment_does_not_authorize_rewriting_its_insertion(
             report.name, [{"op": "comment", "on": "na", "text": "Check"}]
         )
     assert report.read_bytes() == original
+
+
+@pytest.mark.parametrize("fault", ["none", "extra", "redirect"])
+def test_structure_insertion_binds_the_planned_hyperlink(
+    report: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    original = report.read_bytes()
+    save = WordDocument.save
+
+    def serialize(doc: WordDocument, target: Any) -> None:
+        url = "https://example.org/unrequested"
+        if fault == "extra":
+            doc.part.relate_to(url, RT.HYPERLINK, is_external=True)
+        elif fault == "redirect":
+            rid = doc.element.xpath(".//w:hyperlink/@r:id")[0]
+            doc.part.rels.add_relationship(RT.HYPERLINK, url, rid, is_external=True)
+        save(doc, target)
+
+    monkeypatch.setattr(WordDocument, "save", serialize)
+    operation = {
+        "op": "insert",
+        "after": "Keep this",
+        "content": "[Reference](https://example.com)",
+    }
+    tool = DocxToolkit(report.parent)
+    if fault != "none":
+        with pytest.raises(ValueError, match="collateral.*relationship"):
+            tool.edit_docx_structure(report.name, [operation])
+        assert report.read_bytes() == original
+        return
+    receipt = tool.edit_docx_structure(report.name, [operation])["receipt"]
+    doc = Document(report)
+    rid = doc.element.xpath(".//w:hyperlink/@r:id")[0]
+    assert doc.paragraphs[-1].hyperlinks[0].url == "https://example.com"
+    assert f"relationship {rid}" in receipt["allowed_consequences"]
+    assert receipt["collateral"] == []

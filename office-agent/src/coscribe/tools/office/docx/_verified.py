@@ -20,6 +20,7 @@ from ._xml import _locate_paragraph, _TrackedDocxHost
 
 _ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
 _RELATIONS = {
+    "EditDocumentStructure": {"hyperlink"},
     "AddDocumentChart": {"chart"},
     "AddDocumentImage": {"image"},
     "EmbedDocumentFile": {"image", "oleObject"},
@@ -182,6 +183,7 @@ class WordEdit(SingleFileCommit):
         self.planned = body_fields(doc.part.blob)
         if self.action in _RELATIONS:
             self._plan_links(etree.fromstring(doc.part.rels.xml))
+        if self.action in ("AddDocumentChart", "AddDocumentImage", "EmbedDocumentFile"):
             self.parts = {
                 str(part.partname)[1:]: part.blob
                 for part in doc.part.package.iter_parts()
