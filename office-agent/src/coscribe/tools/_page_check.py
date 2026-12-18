@@ -140,7 +140,7 @@ def _visible_body(page: Any) -> bool:
             image = bitmap.to_pil()
             band = round(image.height * _MARGIN_BAND)
             body = image.crop((0, band, image.width, image.height - band))
-            return body.getextrema()[0] < 255
+            return bool(body.getextrema()[0] < 255)
         finally:
             bitmap.close()
     except (OSError, RuntimeError, ValueError, ZeroDivisionError):
