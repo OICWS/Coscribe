@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -466,6 +467,75 @@ def test_a_stop_ends_the_container_and_its_children(folders: tuple[Path, ...]) -
     assert str(child) not in listed
 
 
+def test_pre_mutex_probe_result_is_rechecked_once_and_failure_still_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    python = isolation.venv_python(tmp_path / "script-env")
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(isolation, "available", lambda: True)
+    monkeypatch.setattr(isolation, "_tested", {})
+    old = {**isolation._machine_key(python), "probe": "1"}
+    cached = {"key": old, "result": vars(SelfTest(False, "start a script in isolation"))}
+    (tmp_path / "isolation-self-test.json").write_text(json.dumps(cached), encoding="utf-8")
+    calls = []
+
+    def probe(state: Path, executable: Path, runtime: list[Path]) -> SelfTest:
+        calls.append(executable)
+        return SelfTest(False, "read outside")
+
+    monkeypatch.setattr(isolation, "_run_self_test", probe)
+    for _ in range(2):
+        with pytest.raises(IsolationRefused):
+            isolation.for_scripts(tmp_path, writable=[tmp_path])
+    assert calls == [python]
+    assert isolation_status(tmp_path)["failed"] == "read outside"
+
+
+def _probe_worker(state: Path, profile: str, barrier: Barrier) -> None:
+    from coscribe.tools.exec import _appcontainer
+
+    # Each child has its own memo and state folder. Meet after the ACL grants,
+    # just before all four workers try the same unused profile name.
+    _appcontainer.PROFILE = profile
+    original = _appcontainer._container_sid
+
+    def together() -> int:
+        barrier.wait(60)
+        return original()
+
+    _appcontainer._container_sid = together
+    result = self_test(state, Path(sys.executable), _runtime())
+    assert result.ok, result
+
+
+@windows
+def test_concurrent_first_probes_share_one_appcontainer_profile(tmp_path: Path) -> None:
+    import ctypes
+    import multiprocessing
+    import uuid
+
+    profile = "coscribe.test." + uuid.uuid4().hex
+    ctx = multiprocessing.get_context("spawn")
+    barrier = ctx.Barrier(4)
+    workers = [
+        ctx.Process(target=_probe_worker, args=(tmp_path / str(i), profile, barrier))
+        for i in range(4)
+    ]
+    try:
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(120)
+        assert [worker.exitcode for worker in workers] == [0] * len(workers)
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        ctypes.WinDLL("userenv").DeleteAppContainerProfile(profile)
+
+
 @windows
 def test_the_self_test_passes_and_is_cached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -690,6 +760,7 @@ def test_container_reads_only_its_own_run_inputs_and_cannot_change_either(
     probe = """
 import sys
 from pathlib import Path
+from threading import Barrier
 temp = Path(sys.argv[1]) / 'temp'
 temp.write_bytes(b'temporary')
 temp.unlink()
