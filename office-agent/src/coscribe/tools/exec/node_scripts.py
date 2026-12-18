@@ -93,12 +93,11 @@ def _run_node_script(
         **child_env(session_env),
         "NODE_PATH": str(node_env_dir / "node_modules"),
     }
-    # A caller's temp folder can be inside the workspace. Only our own run folder is disposable.
+    # Only our own TEMP can safely pass to background or turn cleanup.
     env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch_dir)))
     guard = node_guard_args(node, writable_roots(workspace_root, [*extra_writable, scratch_dir]))
     before = snapshot_workspace(workspace_root)
     keep = detachable.cut_output_dir(state_dir) if detachable else None
-    # A command let go on in the background owns the scratch directory from then on.
     handed_over = False
     try:
         outputs = ScriptOutputs(revisions)
@@ -149,6 +148,9 @@ def _run_node_script(
         result = with_files_written(finished, before, workspace_root)
         if not blocked and ran.returncode == 0:
             outputs.confirm(scratch_dir, workspace_root, extra_writable)
+            handed_over = WorkspaceScope.keep_scratch_for_images(
+                workspace_root, scratch_dir, Isolation.remove_run_dirs
+            )
         return result
     finally:
         if not handed_over:

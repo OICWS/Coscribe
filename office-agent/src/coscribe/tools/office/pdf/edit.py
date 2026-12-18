@@ -142,6 +142,11 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
         if not 1 <= at <= len(order) + 1:
             raise ValueError(f"at {at}: use 1 to {len(order) + 1}")
         return order[: at - 1] + chosen + order[at - 1 :]
+    if kind == "keep":
+        selected = page_numbers(op["pages"], len(order))
+        if len(set(selected)) != len(selected):
+            raise ValueError("list each page only once")
+        return [order[i] for i in selected]
     if kind == "delete":
         gone = set(page_numbers(op["pages"], len(order)))
         if len(gone) == len(order):
@@ -260,7 +265,7 @@ def _prune_deleted_widgets(writer: Any, order: list[Any]) -> None:
         return
     form = form.get_object()
     if "/XFA" in form:
-        raise ValueError("Cannot delete pages in XFA forms: field synchronization is unsupported")
+        raise ValueError("Cannot safely split an XFA form: field synchronization is unsupported")
     removed, live = _widget_changes(writer, order)
     if not removed:
         return
@@ -327,8 +332,10 @@ def apply_edits(
     writer = PdfWriter(clone_from=PdfReader(source))
     order: list[Any] = list(writer.pages)
     before = [id(page) for page in order]
-    page_ops = [op for op in ops if op.get("op") in ("insert", "delete", "move")]
-    moves = bool(page_ops) and all(op.get("renumber", True) is not False for op in page_ops)
+    page_ops = [op for op in ops if op.get("op") in ("insert", "delete", "keep", "move")]
+    moves = bool(page_ops) and all(
+        op.get("renumber", op["op"] != "keep") is not False for op in page_ops
+    )
     renumbered = any(
         "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
     )
@@ -340,7 +347,7 @@ def apply_edits(
     for index, op in enumerate(ops):
         kind = op.get("op")
         try:
-            if kind in ("insert", "delete", "move"):
+            if kind in ("insert", "delete", "keep", "move"):
                 order = _reordered(order, op, resolve)
             elif kind == "properties":
                 unknown = set(op) - {"op", *_PROPERTIES}
@@ -356,23 +363,32 @@ def apply_edits(
                 running.append((index, op))
             else:
                 raise ValueError(
-                    "op must be insert, delete, move, properties or running_text, or copy_header"
+                    "op must be keep, copy_header, insert, delete, move, properties or running_text"
                 )
         except KeyError as exc:
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
-    if any(op["op"] == "delete" for op in page_ops):
+    extract = any(op["op"] == "keep" for op in page_ops)
+    if extract or any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)
-        keep_navigation(writer, order)
+        keep_navigation(writer, order, extract=extract)
+    kept = {id(page) for page in order} if extract else set()
     for i in range(len(writer.pages) - 1, -1, -1):
-        writer.remove_page(i)
+        # Also break less common references to an omitted page, such as an opening action.
+        writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
     for page in order:
         writer.add_page(page)
     # Read before a label is copied onto a page that went in, which would read as an entry.
     note = _stale_contents(writer, order, set(before)) if page_ops else ""
     texts = _running_edits(writer, running, order, before, label, header)
     repaired = repair_text(writer)
+    if extract:
+        # Removing a field from the tree still leaves its object in the writer. Clone only
+        # objects reachable from the extracted document so orphan widgets don't travel with it.
+        extracted = BytesIO()
+        writer.write(extracted)
+        writer = PdfWriter(clone_from=PdfReader(extracted))
     with target.open("wb") as handle:
         writer.write(handle)
     info: dict[str, Any] = dict(writer.metadata or {})
