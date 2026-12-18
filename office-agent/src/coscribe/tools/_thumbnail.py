@@ -65,7 +65,12 @@ def _draw(
             except _DRAW_ERRORS:  # the preview is still worth drawing
                 check["failed"] = f"{program} laid it out, but its PDF could not be read"
         if layout is not None:
-            layout.extend(measure_page_words(pdf_path, last))
+            try:
+                measured = measure_page_words(pdf_path, last)
+            except Exception:  # noqa: BLE001 -- a measurement failure must not discard the PNGs
+                measured = None
+            if measured is not None:
+                layout.extend(measured)
         return _render_pdf_pages(pdf_path, out_dir, first, last)
     from ._svg_preview import render_page
     from .office.pptx.engine.build import built_slide_svg
@@ -150,24 +155,24 @@ def render_thumbnail(
     return (names[0] if names else None), reason
 
 
-def measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]]:
+def measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]] | None:
     """Per page: {"width", "height", "words": [(x0, y0, x1, y1)]} in points
     with y measured down from the top, from PDFium's character boxes -- where
     the text really landed once rendered, which the file alone can't say
     (inherited sizes, autofit). The loose box is the font's own ascent to
     descent, about 1.2x the size, the same box poppler's word boxes gave.
-    Empty on any failure: a measurement is never worth failing a preview."""
+    One entry per page even without words. None if measurement is incomplete."""
     with PDFIUM_LOCK:
         return _measure_page_words(pdf_path, max_pages)
 
 
-def _measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]]:
+def _measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]] | None:
     try:
         import pypdfium2 as pdfium
 
         document = pdfium.PdfDocument(str(pdf_path))
     except Exception:  # noqa: BLE001 -- see docstring
-        return []
+        return None
     pages: list[dict[str, Any]] = []
     try:
         for index in range(min(max_pages, len(document))):
@@ -198,7 +203,7 @@ def _measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]]:
                 words.append((current[0], current[1], current[2], current[3]))
             pages.append({"width": float(width), "height": float(height), "words": words})
     except Exception:  # noqa: BLE001 -- see docstring
-        return []
+        return None
     finally:
         document.close()
     return pages
