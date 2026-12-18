@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -64,15 +64,41 @@ def _separate_text(node: Any, words: list[str]) -> Any:
     return tag, attrs, value, tuple(_separate_text(child, words) for child in children)
 
 
-def _styles(node: Any, style: Any = None) -> Iterator[Any]:
-    """Yield the run properties for each text node in _separate_text order."""
-    tag, _, _, children = node
-    if tag == W + "r":
-        style = next((child for child in children if child[0] == W + "rPr"), None)
-    if tag == W + "t":
-        yield style
-    for child in children:
-        yield from _styles(child, style)
+_WRAPPERS = {
+    W + name for name in ("hyperlink", "fldSimple", "sdt", "sdtContent", "smartTag", "ins", "del")
+}
+_Span = tuple[Any, ...]
+
+
+def _span_keys(markup: Any) -> list[_Span | None]:
+    """Keep the ancestry of each w:t in the same order as _separate_text."""
+    keys: list[_Span | None] = []
+    field_boundary = 0
+
+    def visit(node: Any, context: _Span | None, position: int) -> None:
+        nonlocal field_boundary
+        tag, attrs, _, children = node
+        if tag == W + "t":
+            keys.append(None if context is None else (field_boundary, context))
+            return
+        if tag == W + "fldChar":
+            # Complex fields use sibling markers, sometimes inside the same run.
+            field_boundary += 1
+        if context is not None:
+            if tag == W + "r":
+                properties = next((child for child in children if child[0] == W + "rPr"), None)
+                context += (properties,)
+            elif tag in _WRAPPERS:
+                # Attributes include r:id and w:anchor. Position distinguishes sibling
+                # controls whose identities live in child properties such as w:sdtPr.
+                context += ((tag, attrs, position),)
+            elif tag != W + "p":
+                context = None
+        for i, child in enumerate(children):
+            visit(child, context, i)
+
+    visit(markup, (), 0)
+    return keys
 
 
 def _retained(old: str, new: str) -> int:
@@ -89,10 +115,10 @@ def _retained(old: str, new: str) -> int:
     return row[-1]
 
 
-def _restyled(markup: Any, old: list[str], new: list[str]) -> bool | None:
+def _restyled(keys: list[_Span | None], old: list[str], new: list[str]) -> bool | None:
     """Return whether retaining the text requires crossing a formatting boundary."""
     spans = []
-    nodes = zip(_styles(markup), old, new, strict=True)
+    nodes = zip(keys, old, new, strict=True)
     for _, group in groupby(nodes, key=lambda node: node[0]):
         _, left, right = zip(*group, strict=True)
         spans.append(("".join(left), "".join(right)))
@@ -163,12 +189,17 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         new_markup = _separate_text(after[key], new_words)
         before[key + " text"] = "".join(old_words)
         after[key + " text"] = "".join(new_words)
-        if before[key + " text"] != after[key + " text"] and old_markup == new_markup:
-            moved = _restyled(old_markup, old_words, new_words)
-            if moved is None:
-                gaps.append(f"Unverified run formatting in {key}")
+        keys = _span_keys(old_markup)
+        uncertain = None in keys
+        if old_markup != new_markup:
+            uncertain |= None in _span_keys(new_markup)
+        elif before[key + " text"] != after[key + " text"]:
+            moved = _restyled(keys, old_words, new_words)
+            uncertain |= moved is None
             if not moved:
                 before[key], after[key] = old_markup, new_markup
+        if uncertain:
+            gaps.append(f"Unverified run formatting in {key}")
         selected.add(key + " text")
     report = differences(before, after, selected, set())
     report.unverified = sorted(gaps)

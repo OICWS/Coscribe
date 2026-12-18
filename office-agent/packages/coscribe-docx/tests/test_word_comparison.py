@@ -3,17 +3,22 @@
 from io import BytesIO
 from zipfile import ZipFile
 
+import pytest
 from coscribe_docx import Target, compare
 
 
 def _document(
     text: str, *, bold: bool = False, bold_tail: str | None = None, header: str = "Cover"
 ) -> bytes:
-    data = BytesIO()
     style = "<w:rPr><w:b/></w:rPr>" if bold else ""
     runs = f"<w:r>{style}<w:t>{text}</w:t></w:r>"
     if bold_tail is not None:
         runs += f"<w:r><w:rPr><w:b/></w:rPr><w:t>{bold_tail}</w:t></w:r>"
+    return _package(runs, header=header)
+
+
+def _package(runs: str, *, header: str = "Cover") -> bytes:
+    data = BytesIO()
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
     rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     with ZipFile(data, "w") as package:
@@ -31,7 +36,9 @@ def _document(
         package.writestr(
             "word/_rels/document.xml.rels",
             f'<Relationships><Relationship Id="r1" Type="{rel}/header" '
-            'Target="header1.xml"/></Relationships>',
+            'Target="header1.xml"/>'
+            f'<Relationship Id="r2" Type="{rel}/hyperlink" TargetMode="External" '
+            'Target="https://example.org/report"/></Relationships>',
         )
         package.writestr("word/header1.xml", f"<w:hdr {ns}><w:p>{header}</w:p></w:hdr>")
     return data.getvalue()
@@ -59,6 +66,59 @@ def test_text_edit_cannot_hide_a_character_losing_bold() -> None:
     clean = compare(original, _document("a?", bold_tail="bc!"), [target])
     assert clean.requested == ["paragraph 1 text"]
     assert clean.collateral == clean.unverified == []
+
+
+def _run(text: str) -> str:
+    return f"<w:r><w:t>{text}</w:t></w:r>"
+
+
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        '<w:hyperlink r:id="r2">{}</w:hyperlink>',
+        '<w:fldSimple w:instr="AUTHOR">{}</w:fldSimple>',
+        '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText>AUTHOR</w:instrText>'
+        '<w:fldChar w:fldCharType="separate"/></w:r>{}'
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+        "<w:sdt><w:sdtContent>{}</w:sdtContent></w:sdt>",
+        '<w:smartTag w:uri="urn:test" w:element="item">{}</w:smartTag>',
+        '<w:ins w:id="1" w:author="A">{}</w:ins>',
+        '<w:del w:id="2" w:author="A">{}</w:del>',
+    ],
+)
+def test_text_edit_cannot_hide_leaving_a_wrapper(wrapper: str) -> None:
+    original = _package(_run("a") + wrapper.format(_run("bc")))
+    candidate = _package(_run("ab") + wrapper.format(_run("c!")))
+    report = compare(original, candidate, [Target(anchor="abc")])
+    assert report.requested == ["paragraph 1 text"]
+    assert report.collateral == ["paragraph 1"]
+    assert report.unverified == []
+
+
+def test_adjacent_links_keep_their_anchors_inside_a_content_control() -> None:
+    def linked(first: str, second: str) -> bytes:
+        return _package(
+            "<w:sdt><w:sdtContent>"
+            f'<w:hyperlink w:anchor="first">{_run(first)}</w:hyperlink>'
+            f'<w:hyperlink w:anchor="second">{_run(second)}</w:hyperlink>'
+            "</w:sdtContent></w:sdt>"
+        )
+
+    original = linked("a", "bc")
+    target = Target(anchor="abc")
+    assert compare(original, linked("ab", "c!"), [target]).collateral == ["paragraph 1"]
+    clean = compare(original, linked("a?", "bc!"), [target])
+    assert clean.collateral == clean.unverified == []
+
+
+def test_unknown_wrapper_keeps_unverified_and_known_damage_together() -> None:
+    wrapper = "<w:customXml>{}</w:customXml>"
+    original = _package(wrapper.format(_run("Draft")))
+    candidate = _package(wrapper.format(_run("Final")), header="Other")
+    report = compare(original, candidate, [Target(anchor="Draft")])
+    assert report.requested == ["paragraph 1 text"]
+    assert report.unverified == ["Unverified run formatting in paragraph 1"]
+    assert report.collateral == ["header section 1 default"]
 
 
 def test_repeated_characters_can_stay_in_their_original_runs() -> None:
