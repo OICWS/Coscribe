@@ -345,14 +345,14 @@ _Revision = tuple[_Location, etree._Element]
 
 
 def _revision_state(
-    document: Document,
+    stories: dict[str, etree._Element],
 ) -> tuple[dict[str, list[_Revision]], dict[_Location, etree._Element]]:
     from coscribe.tools.office.docx import REVISION_KINDS
 
     tags = tuple(_q(kind) for kind in REVISION_KINDS)
     changes: dict[str, list[_Revision]] = {}
     paragraphs: dict[_Location, etree._Element] = {}
-    for name, root in document.xml.items():
+    for name, root in stories.items():
         positions = {p: (name, i) for i, p in enumerate(root.iter(_q("p")), 1)}
         paragraphs.update({location: p for p, location in positions.items()})
         for node in root.iter(*tags):
@@ -363,31 +363,27 @@ def _revision_state(
     return changes, paragraphs
 
 
-def _settled_text(paragraph: Any, decisions: dict[str, str]) -> tuple[str, str]:
-    # Comparing both views catches hidden delText in place of a restored deletion.
-    if not decisions:
-        return _text(paragraph, "accepted"), _text(paragraph, "rejected")
-    copy = deepcopy(paragraph)
-    for node in list(copy.iter(_q("ins"), _q("del"))):
-        direction = decisions.get(node.get(_q("id")))
-        if direction is None:
-            continue
-        if (node.tag == _q("ins")) == (direction == "accept"):
+def _settle(node: etree._Element, direction: str) -> None:
+    if (node.tag == _q("ins")) == (direction == "accept"):
+        if node.tag == _q("del"):
             for deleted in node.iter(_q("delText")):
-                deleted.tag = _q("t")
-            for child in list(node):
-                node.addprevious(child)
-        node.getparent().remove(node)
-    return _text(copy, "accepted"), _text(copy, "rejected")
+                if next(deleted.iterancestors(_q("del"))) is node:
+                    deleted.tag = _q("t")
+        for child in list(node):
+            node.addprevious(child)
+    node.getparent().remove(node)
 
 
 def _check_decisions(
     document: Document, original: Document, decisions: dict[str, str]
 ) -> dict[str, Any]:
-    before, source = _revision_state(original)
-    after, candidate = _revision_state(document)
+    # Keep the original index even when settling an outer revision detaches an
+    # unnamed child. That child's ID must still be pending in the candidate.
+    before, source = _revision_state(deepcopy(original.xml))
+    after, candidate = _revision_state(document.xml)
     targets = set()
-    for ident in decisions:
+    selected = []
+    for ident, direction in decisions.items():
         if len(before.get(ident, [])) != 1:
             return {"ok": False, "error": f"revision {ident} is missing or ambiguous in original"}
         location, node = before.pop(ident)[0]
@@ -398,6 +394,11 @@ def _check_decisions(
         ):
             return {"ok": False, "error": f"revision {ident} is not a text insertion or deletion"}
         targets.add(location)
+        selected.append((node, direction))
+
+    # A pending ancestor must contain the result of its child's decision.
+    for node, direction in selected:
+        _settle(node, direction)
 
     def pending(changes: list[_Revision]) -> list[tuple[_Location, bytes]]:
         return [(at, etree.tostring(n, method="c14n", exclusive=True)) for at, n in changes]
@@ -411,7 +412,10 @@ def _check_decisions(
         f"{name} paragraph {i}"
         for name, i in sorted(targets)
         if (name, i) not in candidate
-        or _settled_text(source[name, i], decisions) != _settled_text(candidate[name, i], {})
+        or any(
+            _text(source[name, i], view) != _text(candidate[name, i], view)
+            for view in ("accepted", "rejected")
+        )
     ]
     return {"ok": not changed and not wrong, "pending_mismatch": changed, "wrong_text": wrong}
 

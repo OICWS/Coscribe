@@ -318,6 +318,35 @@ def test_only_the_named_insertion_is_settled_in_a_replacement(tmp_path: Path) ->
             assert report["ok"] is (requested == direction)
 
 
+def test_nested_deletion_can_be_settled_inside_a_pending_insertion(tmp_path: Path) -> None:
+    from docx.oxml import parse_xml
+
+    def read(content: str) -> docx_checks.Document:
+        document = Document()
+        paragraph = document.add_paragraph()
+        if content:
+            paragraph._p.append(
+                parse_xml(
+                    f'<w:ins xmlns:w="{docx_checks.W}" w:id="1" w:author="Ana">{content}</w:ins>'
+                )
+            )
+        return docx_checks.read_document(_save(document, tmp_path))
+
+    prefix = "<w:r><w:t>Plan</w:t></w:r>"
+    deletion = '<w:del w:id="2" w:author="Ben"><w:r><w:delText>B</w:delText></w:r></w:del>'
+    original = read(prefix + deletion)
+    restored = read(prefix + "<w:r><w:t>B</w:t></w:r>")
+    removed = read(prefix)
+    assert docx_checks.check_tracked(restored, {"reject": [2]}, original)["ok"]
+    assert docx_checks.check_tracked(removed, {"accept": [2]}, original)["ok"]
+    assert not docx_checks.check_tracked(removed, {"reject": [2]}, original)["ok"]
+    assert not docx_checks.check_tracked(original, {"reject": [2]}, original)["ok"]
+
+    dropped = docx_checks.check_tracked(read(""), {"reject": [1]}, original)
+    assert not dropped["ok"]
+    assert dropped["decisions"]["pending_mismatch"] == ["2"]
+
+
 def test_unrelated_revision_ids_must_survive_outside_the_body(tmp_path: Path) -> None:
     document = Document()
     active = document.add_paragraph("Draft")

@@ -304,11 +304,13 @@ key left out of `expect.json` is not checked:
 | `original` + `styles`, `header_has`, `footer_has`, `style_uses`, `keep_styles` | the user's file is still the base: its styles are defined, its header and footer text is there, the text is set in its styles (at least that many paragraphs) and every style the original used is still used |
 | `unchanged` | `{"may_change": [...]}`: every paragraph of the original holding none of these strings is still in the document (it may move), with the same words, style and run format; the missing and restyled ones are listed |
 
-For review tasks, the scorer applies only the named decisions to a copy of each
-affected paragraph and checks both text views against the result. It compares the
-remaining revision markup by ID and location in the body, headers, footers, notes
-and comments. `checks.json` lists mismatched pending IDs and paragraphs with the
-wrong text under `tracked.decisions`.
+For review tasks, the scorer applies the named decisions to a copy of the original
+and checks both text views in each affected paragraph. A pending parent revision
+must reflect any requested decisions inside it. Every unnamed revision from the
+original must stay pending, even when nested. The scorer compares their markup by
+ID and location in the body, headers, footers, notes and comments. `checks.json`
+lists mismatched pending IDs and paragraphs with the wrong text under
+`tracked.decisions`.
 
 `markdown` runs on every task: `#`, `**`, `-` bullets, table rules or backticks typed into the text
 instead of applied as formatting, the sign of markdown pasted into paragraphs. `inventions` lists the
