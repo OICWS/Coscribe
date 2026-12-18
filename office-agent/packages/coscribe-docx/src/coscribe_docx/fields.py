@@ -87,6 +87,11 @@ def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
         kind = attrs["Type"].rsplit("/", 1)[-1]
         if kind in ("styles", "numbering"):
             parts[kind] = package.read(path)
+        elif kind == "settings":
+            # Sections keep both references even when Word stops using the even story.
+            flag = _parse(package.read(path)).find(W + "evenAndOddHeaders")
+            if flag is not None and flag.get(W + "val", "true") not in ("false", "off", "0"):
+                fields["settings evenAndOddHeaders"] = True
         elif kind in ("header", "footer"):
             stories[rid] = path
     # An absent reference means inheritance. Never materialize the effective

@@ -6,7 +6,9 @@ It runs without the Coscribe desktop app, its web server or an AI provider accou
 The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
 return the same result. The engines are
 [PDF](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pdf/),
-[PowerPoint](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pptx/)
+[PowerPoint](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pptx/),
+[Word](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-docx/),
+[Excel](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-xlsx/)
 and [Dashboard](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-dashboard/).
 
 ## What you get, and what the Coscribe app adds
@@ -26,26 +28,28 @@ beside the conversation.
 
 Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installation
 includes PDF reading, PowerPoint creation, checking and editing, and Dashboard
-validation and offline export. The three engines are pinned to 0.1.0.
+validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
 
-Once 0.1.0 is available on PyPI, install it and check that the command runs.
+Once 0.2.0 is available on PyPI, install it and check that the command runs.
 
 ```sh
-uv tool install coscribe-mcp==0.1.0
+uv tool install coscribe-mcp==0.2.0
 coscribe-mcp --help
 ```
 
-For a single run, use `uvx coscribe-mcp@0.1.0 --root /path/to/shared-documents`.
+For a single run, use `uvx coscribe-mcp@0.2.0 --root /path/to/shared-documents`.
 
-To try the release before publication, build and install the four matching
+To try the release before publication, build and install the six matching
 packages from the repository root.
 
 ```sh
 uv build office-agent/packages/coscribe-pdf --out-dir dist
 uv build office-agent/packages/coscribe-pptx --out-dir dist
 uv build office-agent/packages/coscribe-dashboard --out-dir dist
+uv build office-agent/packages/coscribe-docx --out-dir dist
+uv build office-agent/packages/coscribe-xlsx --out-dir dist
 uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl --with dist/coscribe_pptx-0.1.0-py3-none-any.whl --with dist/coscribe_dashboard-0.1.0-py3-none-any.whl
+uv tool install dist/coscribe_mcp-0.2.0-py3-none-any.whl --find-links dist
 ```
 
 ### Configure the shared folder
@@ -103,7 +107,7 @@ the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-serve
 
 ### Install optional plugin guides
 
-The server already provides all eight tools. Use local stdio for the writing tools.
+The server already provides all nine tools. Use local stdio for the writing tools.
 Plugins teach a client how to use them and grant no folder access.
 
 In Claude Code, add the marketplace once and run the install command for each
@@ -149,6 +153,7 @@ take paths inside the shared folder (decision 0069).
 | `list_files` | List folders and the files Coscribe can read, one directory at a time. |
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
+| `check_edit` (local stdio only) | Compare two XLSX, PPTX or DOCX files against the declared edit without writing. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
 | `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
 | `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |

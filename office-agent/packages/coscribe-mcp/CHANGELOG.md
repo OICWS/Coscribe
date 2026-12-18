@@ -1,5 +1,9 @@
 # Coscribe MCP changelog
 
+## 0.2.0 (unreleased)
+
+- `check_edit` (local stdio only) — Compare two XLSX, PPTX or DOCX files against the declared edit without writing.
+
 ## 0.1.0 (unreleased)
 
 The first standalone adapter pins `coscribe-dashboard`, `coscribe-pdf` and `coscribe-pptx`

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import zipfile
+from copy import copy
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from .parts import REL_ID, rels_path, resolve_part, sheet_parts
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
 Key = tuple[str, str, str]
 Fields = dict[Key, Any]
+_Gaps = dict[Key, str]
 
 
 def describe(key: Key) -> str:
@@ -69,7 +72,7 @@ def table_binding(table: Any) -> tuple[Any, ...]:
     )
 
 
-def _layout(path: Path, sheet: Any, fields: Fields) -> None:
+def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
     from openpyxl.utils import get_column_letter
 
     name = sheet.title
@@ -96,6 +99,8 @@ def _layout(path: Path, sheet: Any, fields: Fields) -> None:
         tuple(sorted(area.coord for area in sheet._print_area.ranges)),
     )
     fields[name, "visibility", ""] = sheet.sheet_state
+    if sheet.auto_filter.ref:
+        fields[name, "filter", ""] = _xml(sheet.auto_filter)
     for table in sheet.tables.values():
         fields[name, "table", table.displayName] = table_binding(table)
     for area in sheet.conditional_formatting:
@@ -122,7 +127,9 @@ def _links(archive: zipfile.ZipFile, part: str, kind: str | None = None) -> dict
     }
 
 
-def _charts(archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields) -> None:
+def _charts(
+    archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields, gaps: _Gaps | None
+) -> None:
     """Follow worksheet → drawing → chart. File numbers can change when sheets move."""
     from lxml import etree
     from openpyxl.utils import get_column_letter
@@ -139,6 +146,9 @@ def _charts(archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields) -> 
             row = int(anchor.findtext("{*}from/{*}row", "0")) + 1
             at = f"{get_column_letter(col)}{row}"
             if (sheet, "chart", at) in fields:
+                if gaps is not None:
+                    gaps[sheet, "chart", at] = "ambiguous_chart"
+                    continue
                 raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
             tree = etree.fromstring(archive.read(links[chart.get(REL_ID)]))
             # txPr holds formatting, not label or title content. An empty placeholder
@@ -203,7 +213,13 @@ def full_calc_on_load(root: Any) -> bool | None:
     return props.get("fullCalcOnLoad") in ("1", "true")
 
 
-def _pivots(archive: zipfile.ZipFile, workbook: Any, parts: dict[str, str], fields: Fields) -> None:
+def _pivots(
+    archive: zipfile.ZipFile,
+    workbook: Any,
+    parts: dict[str, str],
+    fields: Fields,
+    gaps: _Gaps | None,
+) -> None:
     from lxml import etree
 
     # openpyxl loads cache objects separately for each sheet. Object identity
@@ -230,9 +246,16 @@ def _pivots(archive: zipfile.ZipFile, workbook: Any, parts: dict[str, str], fiel
             # leaves the shared state ambiguous even if cacheId looks right.
             direct = _links(archive, definitions[name], "pivotCacheDefinition")
             if set(direct.values()) != {part}:
-                raise ValueError(f"Unverified pivot cache at {sheet.title}!{name}")
+                if gaps is None:
+                    raise ValueError(f"Unverified pivot cache at {sheet.title}!{name}")
+                gaps[sheet.title, "pivot cache", name] = "ambiguous_pivot_cache"
             groups.setdefault(part, set()).add((sheet.title, name))
-            fields[sheet.title, "pivot filter", name] = _hidden_members(report)
+            try:
+                fields[sheet.title, "pivot filter", name] = _hidden_members(report)
+            except ValueError:
+                if gaps is None:
+                    raise
+                gaps[sheet.title, "pivot filter", name] = "ambiguous_pivot_filter"
             fields[sheet.title, "refreshOnLoad", name] = bool(report.cache.refreshOnLoad)
             fields[sheet.title, "fullCalcOnLoad", name] = on_load
 
@@ -242,16 +265,18 @@ def _pivots(archive: zipfile.ZipFile, workbook: Any, parts: dict[str, str], fiel
             fields[title, "pivot cache", name] = members
 
 
-def _package_fields(path: Path, workbook: Any, fields: Fields) -> None:
+def _package_fields(
+    path: Path | BytesIO, workbook: Any, fields: Fields, gaps: _Gaps | None
+) -> None:
     from lxml import etree
 
     with zipfile.ZipFile(path) as archive:
         names = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
         parts = sheet_parts({n: archive.read(n) for n in names})
         if any(sheet._pivots for sheet in workbook.worksheets):
-            _pivots(archive, workbook, parts, fields)
+            _pivots(archive, workbook, parts, fields, gaps)
         for name, part in parts.items():
-            _charts(archive, part, name, fields)
+            _charts(archive, part, name, fields, gaps)
             sheet = etree.fromstring(archive.read(part))
             for formula in sheet.iterfind(".//{*}c/{*}f"):
                 cell = formula.getparent()
@@ -260,12 +285,17 @@ def _package_fields(path: Path, workbook: Any, fields: Fields) -> None:
                     fields[name, "recalculated", cell.get("r")] = (cell.get("t", "n"), value)
 
 
-def snapshot(path: Path, workbook: Any = None) -> Fields:
-    """Read workbook fields. A caller that already loaded this file can reuse its workbook."""
+def snapshot(path: Path | bytes, workbook: Any = None) -> Fields:
+    """Read fields from an XLSX path or its bytes, optionally reusing a loaded workbook."""
+    return _snapshot(path, workbook, None)
+
+
+def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
+    source = BytesIO(path) if isinstance(path, bytes) else path
     if workbook is None:
         from openpyxl import load_workbook
 
-        workbook = load_workbook(path)
+        workbook = load_workbook(source)
     # Style zero applies even to cells with no explicit style reference.
     fields: Fields = {
         ("", "style", "default"): (
@@ -279,8 +309,34 @@ def snapshot(path: Path, workbook: Any = None) -> Fields:
     for sheet in workbook.worksheets:
         fields[sheet.title, "sheet", ""] = True
         _cells(sheet, fields)
-        _layout(path, sheet, fields)
+        _layout(source, sheet, fields)
+        # A local name shadows a workbook name even when the formula text is unchanged.
+        for name, definition in sheet.defined_names.items():
+            # The key identifies the owner. Removing an earlier sheet only renumbers it.
+            local = copy(definition)
+            local.localSheetId = None
+            fields[sheet.title, "name", name] = _xml(local)
     for name, definition in workbook.defined_names.items():
         fields["", "name", name] = _xml(definition)
-    _package_fields(path, workbook, fields)
+    _package_fields(source, workbook, fields, gaps)
     return fields
+
+
+def compare_fields(original: bytes, candidate: bytes) -> tuple[Fields, Fields, _Gaps]:
+    """Retain independent findings on a read-only check. Writers use strict snapshot()."""
+    gaps: _Gaps = {}
+    before = _snapshot(original, None, gaps)
+    after = _snapshot(candidate, None, gaps)
+    # An ambiguous chart also owns its series and caches. Omit those fields on
+    # both sides so a missing observation cannot look like an addition or loss.
+    if gaps:
+        for fields in (before, after):
+            for key in list(fields):
+                sheet, kind, address = key
+                if kind in ("chart cache", "series"):
+                    owner = (sheet, "chart", address.split()[0])
+                else:
+                    owner = key
+                if owner in gaps:
+                    del fields[key]
+    return before, after, gaps
