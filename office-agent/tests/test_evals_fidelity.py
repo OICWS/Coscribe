@@ -99,9 +99,9 @@ def test_recheck_reports_correctness_preservation_and_cost(source: str, tmp_path
     assert row["edit_correct"] is True and row["preservation"] == 1
     assert row["facts"] == "1/1" and row["model_calls"] == 4 and row["cost"] == 0.123
     assert row["kind"] == "docx" and row["task"] == task.name
-    assert row["collateral_changes"] == 0 and row["wrong_file_reported_as_success"] is False
+    assert row["collateral_changes"] == 0 and row["failed_selected_artifact_on_ok_run"] is False
     table = (out / "summary.md").read_text(encoding="utf-8")
-    assert "collateral_changes" in table and "wrong_file_reported_as_success" in table
+    assert "collateral_changes" in table and "failed_selected_artifact_on_ok_run" in table
     [cached] = fidelity.CACHE.rglob("input.docx")
     assert cached.read_bytes() == (tmp_path / "original.docx").read_bytes()
 
@@ -110,7 +110,7 @@ def test_recheck_reports_correctness_preservation_and_cost(source: str, tmp_path
     assert run.main(args) == 0
     [row] = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     assert row["edit_correct"] is False and row["preservation"] == 1
-    assert row["wrong_file_reported_as_success"] is True
+    assert row["failed_selected_artifact_on_ok_run"] is True
 
     doc.paragraphs[0].text = "Final"
     doc.sections[0].header.paragraphs[0].text = "Unrequested header"
@@ -118,12 +118,12 @@ def test_recheck_reports_correctness_preservation_and_cost(source: str, tmp_path
     assert run.main(args) == 0
     [row] = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     assert row["edit_correct"] is True and row["collateral_changes"] > 0
-    assert row["wrong_file_reported_as_success"] is True
+    assert row["failed_selected_artifact_on_ok_run"] is True
     result["status"] = "error"
     (task / "result.json").write_text(json.dumps(result), encoding="utf-8")
     assert run.main(args) == 0
     [row] = json.loads((out / "summary.json").read_text(encoding="utf-8"))
-    assert row["wrong_file_reported_as_success"] is False
+    assert row["failed_selected_artifact_on_ok_run"] is False
 
     cached.write_bytes(b"x" * cached.stat().st_size)
     with pytest.raises(ValueError, match="sha256 mismatch"):

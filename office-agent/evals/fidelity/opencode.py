@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -89,6 +90,7 @@ class OpenCode:
             env.update(HOME=str(home), USERPROFILE=str(home), EVAL_MODEL_KEY=self.key)
             cwd = home / "workspace"
             shutil.move(workspace, cwd)
+            recorder.workspace = cwd
             try:
                 with subprocess.Popen(
                     [
@@ -110,27 +112,34 @@ class OpenCode:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                 ) as process:
-                    try:
-                        stdout, _ = process.communicate(brief.encode(), timeout=timeout)
-                    except subprocess.TimeoutExpired:
-                        if os.name == "posix":
-                            os.killpg(process.pid, signal.SIGKILL)
-                        else:
+                    # A later tool may replace a linked file before process exit.
+                    with ThreadPoolExecutor(max_workers=1) as reader:
+                        events = reader.submit(_record, process, brief, recorder, usage)
+                        try:
+                            events.result(timeout=timeout)
+                        except TimeoutError:
+                            if os.name == "posix":
+                                os.killpg(process.pid, signal.SIGKILL)
+                            else:
+                                process.kill()
+                            raise
+                        except Exception:
                             process.kill()
-                        stdout, _ = process.communicate()
-                        _record(stdout, recorder, usage)
-                        raise TimeoutError from None
-                _record(stdout, recorder, usage)
+                            raise
                 if process.returncode:
                     recorder.errors.append(f"opencode exited with {process.returncode}")
                 elif not usage.model_calls:
                     recorder.errors.append("opencode returned no model usage")
             finally:
                 shutil.move(cwd, workspace)
+                recorder.workspace = workspace
 
 
-def _record(stdout: bytes, recorder: Recorder, usage: Usage) -> None:
-    for line in stdout.splitlines():
+def _record(process: subprocess.Popen[bytes], brief: str, recorder: Recorder, usage: Usage) -> None:
+    assert process.stdin and process.stdout
+    with process.stdin:
+        process.stdin.write(brief.encode())
+    for line in process.stdout:
         if not line.strip():
             continue
         event = json.loads(line)
@@ -148,13 +157,18 @@ def _record(stdout: bytes, recorder: Recorder, usage: Usage) -> None:
                 }
             )
         elif kind == "text":
-            recorder.messages.append(part["text"])
+            recorder.reply(part["text"])
         elif kind == "tool_use":
             name, state = part["tool"], part["state"]
+            recorder.delivery.start_tool()
             recorder.tool_calls[name] += 1
+            if name == "SendUserFile" and recorder.workspace:
+                body = state.get("output") if state["status"] == "completed" else None
+                recorder.delivery.send(recorder.workspace, body)
             if state["status"] == "error":
                 recorder.tool_errors.append(f"{name}: {state['error'][:300]}")
             if timing := state.get("time"):
                 recorder.tool_seconds[name] += (timing["end"] - timing["start"]) / 1000
         elif kind == "error":
             recorder.errors.append(str(event["error"]))
+    process.wait()
