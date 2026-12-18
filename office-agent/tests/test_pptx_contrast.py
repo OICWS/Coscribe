@@ -67,3 +67,31 @@ def test_mixed_or_unknown_paint_has_no_invented_ratio(tmp_path: Path) -> None:
         problems = [f["problem"] for f in findings if f["where"].get("slide") == number]
         assert any("contrast unverified" in problem for problem in problems)
         assert not any("cannot be read" in problem for problem in problems)
+
+
+def test_check_document_distinguishes_text_from_intersecting_frames(tmp_path: Path) -> None:
+    path = tmp_path / "layout-controls.pptx"
+    _controls(path)
+    deck = Presentation(str(path))
+    # LibreOffice PDF span gaps for controls 6–8: +26.3, -26.2 and +141.5 pt.
+    for offset in (0.8, 0.07, 2.4):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = RGBColor.from_string("FFFFFF")
+        for y, label, colour in ((2, "ALPHA ROW", "000000"), (2 + offset, "BRAVO ROW", "800000")):
+            box = slide.shapes.add_textbox(Inches(1), Inches(y), Inches(6), Inches(2))
+            para = box.text_frame.paragraphs[0]
+            para.alignment = PP_ALIGN.LEFT
+            run = para.add_run()
+            run.text = label
+            run.font.name, run.font.size = "Liberation Sans", Pt(28)
+            run.font.color.rgb = RGBColor.from_string(colour)
+    deck.save(str(path))
+
+    original = path.read_bytes()
+    findings = _check(tmp_path, path.name)["findings"]
+    assert path.read_bytes() == original
+    pairs = [f for f in findings if "ALPHA ROW" in f["problem"] and "BRAVO ROW" in f["problem"]]
+    assert [f["where"]["slide"] for f in pairs] == [7]
+    assert pairs[0]["severity"] == "warning" and "may overlap" in pairs[0]["problem"]
+    assert [f["where"]["slide"] for f in findings if "cannot be read" in f["problem"]] == [3, 4]
