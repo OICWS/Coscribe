@@ -199,18 +199,19 @@ class VideoMixin(ToolkitBase):
         if mime is None:
             raise ValueError(f"{video_file.name}: use one of {', '.join(sorted(VIDEO_TYPES))}")
         poster = str(self._check_readable(poster_path)) if poster_path else None
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
         from pptx.util import Inches
 
-        movie = target_slide.shapes.add_movie(
-            str(video_file),
-            Inches(left_in),
-            Inches(top_in),
-            Inches(width_in),
-            Inches(height_in),
-            poster_frame_image=poster,
-            mime_type=mime,
-        )
+        with edit.related_parts(target_slide.part):
+            movie = target_slide.shapes.add_movie(
+                str(video_file),
+                Inches(left_in),
+                Inches(top_in),
+                Inches(width_in),
+                Inches(height_in),
+                poster_frame_image=poster,
+                mime_type=mime,
+            )
         if rounded or frame:
             _round_corners(movie)
         drawn = _phone_frame(target_slide.shapes, movie) if frame == "phone" else []
@@ -228,8 +229,11 @@ class VideoMixin(ToolkitBase):
                 _play_command(movie.shape_id, next_timing_id(timing), duration_ms or 0)
             )
         assert_ooxml_valid(target_slide.element, "AddVideo")
-        prs.save(str(file_path))
+        for shape in (movie, *drawn):
+            edit.scope.request(slide, shape.shape_id, "shape")
+        edit.scope.slide_field(slide, "timing")
         result: dict[str, object] = {
+            **edit.commit(edit.files),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": list(target_slide.shapes).index(movie),

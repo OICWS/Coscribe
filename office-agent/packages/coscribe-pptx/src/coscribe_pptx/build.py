@@ -130,10 +130,16 @@ def compile_sources(
     template: Path | None = None,
     source_texts: Sequence[str] | None = None,
     svg_compiler: Callable[..., CompileReport] = compile_pages,
+    before_save: Callable[[Any], None] | None = None,
 ) -> CompileReport:
     if sections:
         compiled = compile_sections(
-            texts, candidate, resource_root=resource_root, sections_dir=assets, template=template
+            texts,
+            candidate,
+            resource_root=resource_root,
+            sections_dir=assets,
+            template=template,
+            before_save=before_save,
         )
     else:
         compiled = svg_compiler(
