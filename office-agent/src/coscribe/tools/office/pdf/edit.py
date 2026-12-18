@@ -155,6 +155,63 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
     return rest[: to - 1] + moving + rest[to - 1 :]
 
 
+def _widget_changes(writer: Any, order: list[Any]) -> tuple[set[int], set[int]]:
+    """Compare widget identities in the cloned document before rebuilding its page tree."""
+    from pypdf.generic import DictionaryObject
+
+    retained = {id(page) for page in order}
+    removed: set[int] = set()
+    live: set[int] = set()
+    for page in writer.pages:
+        annotations = page.annotations
+        if not annotations:
+            continue
+        target = live if id(page) in retained else removed
+        for ref in annotations:
+            annotation = ref.get_object()
+            if isinstance(annotation, DictionaryObject) and annotation.get("/Subtype") == "/Widget":
+                target.add(id(annotation))
+    return removed - live, live
+
+
+def _prune_deleted_widgets(writer: Any, order: list[Any]) -> None:
+    """Drop only registrations lost with a page. A field may have no widget at all."""
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    form = writer.root_object.get("/AcroForm")
+    if not form or not isinstance(form.get_object(), DictionaryObject):
+        return
+    form = form.get_object()
+    removed, live = _widget_changes(writer, order)
+    if not removed:
+        return
+
+    # Keep the original references and inherited field data. Only collapse a
+    # parent if pruning its children actually emptied it.
+    visited: set[int] = set()
+
+    def prune(fields: Any) -> None:
+        if not isinstance(fields, ArrayObject) or id(fields) in visited:
+            return
+        visited.add(id(fields))
+        for index in reversed(range(len(fields))):
+            field = fields[index].get_object()
+            if isinstance(field, DictionaryObject) and "/Kids" in field:
+                kids = field["/Kids"]
+                if kids:
+                    prune(kids)
+                    if not kids and id(field) not in live:
+                        removed.add(id(field))
+            if id(field) in removed:
+                del fields[index]
+
+    if "/Fields" in form:
+        prune(form["/Fields"])
+    if "/CO" in form:
+        # The calculation order can also reference a discarded field.
+        prune(form["/CO"])
+
+
 def _stale_contents(writer: Any, order: list[Any], before: set[int]) -> str:
     """A note when a page that went in lists entries at its own number or earlier: a contents
     page whose numbers were taken from the pages before it was put in."""
@@ -223,6 +280,8 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    if any(op["op"] == "delete" for op in page_ops):
+        _prune_deleted_widgets(writer, order)
     for i in range(len(writer.pages) - 1, -1, -1):
         writer.remove_page(i)
     for page in order:

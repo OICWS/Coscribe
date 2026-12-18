@@ -190,3 +190,86 @@ def test_unpositioned_save_cannot_refresh_a_stale_page_selection(
     reader["ReadPdf"](path=book.name)
     reader["EditPdf"](path=book.name, ops=[{"op": "delete", "pages": "3"}])
     assert _texts(book)[:2] == ["preface", "cover"]
+
+
+def _first_only(root: Path) -> PdfReader:
+    source = root / "fields.pdf"
+    original = source.read_bytes()
+    _tools(root)["EditPdf"](
+        path="fields.pdf",
+        ops=[{"op": "delete", "pages": "2-3", "renumber": False}],
+        save_as="first-only.pdf",
+    )
+    assert source.read_bytes() == original
+    result = PdfReader(root / "first-only.pdf")
+    assert len(result.pages) == 1
+    before = PdfReader(source).pages[0]
+    after = result.pages[0]
+    assert after.extract_text() == before.extract_text()
+    assert after.mediabox == before.mediabox
+    assert after.get_contents().get_data() == before.get_contents().get_data()
+    return result
+
+
+def test_delete_prunes_form_and_keeps_first_field_fillable(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "fields.pdf"))
+    for i, name in enumerate(("KeepOne", "DropTwo", "DropThree"), 1):
+        sheet.drawString(72, 745, f"Page {i}: internal form")
+        sheet.acroForm.textfield(
+            name=name, tooltip=name, x=72, y=690, width=150, height=25, value=""
+        )
+        sheet.showPage()
+    sheet.save()
+
+    result = _first_only(tmp_path)
+    (widget,) = result.pages[0]["/Annots"]
+    assert widget.get_object()["/T"] == "KeepOne"
+    assert set(result.get_fields() or {}) == {"KeepOne"}
+    assert result.root_object["/AcroForm"]["/Fields"] == [widget]
+    assert widget.get_object()["/DV"] == ""
+    assert widget.get_object().get("/P") == result.pages[0].indirect_reference
+    original = PdfReader(tmp_path / "fields.pdf").pages[0]["/Annots"][0].get_object()
+    assert widget.get_object()["/AP"]["/N"].get_data() == original["/AP"]["/N"].get_data()
+
+    copy = PdfWriter(clone_from=result)
+    copy.update_page_form_field_values(copy.pages[0], {"KeepOne": "Filled"}, auto_regenerate=False)
+    copy.write(tmp_path / "filled.pdf")
+    reopened = PdfReader(tmp_path / "filled.pdf")
+    assert reopened.get_form_text_fields() == {"KeepOne": "Filled"}
+    assert b"Filled" in reopened.pages[0]["/Annots"][0].get_object()["/AP"]["/N"].get_data()
+
+
+def test_delete_keeps_radio_parent_and_surviving_widget(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "fields.pdf"))
+    for i, choice in enumerate(("First", "Second", "Third")):
+        sheet.drawString(72, 745, "Choose")
+        if i:
+            sheet.acroForm.radio(name="Gone", value=choice, selected=i == 1, x=100, y=690)
+        sheet.acroForm.radio(name="Choice", value=choice, selected=i == 0, x=72, y=690)
+        sheet.showPage()
+    sheet.save()
+
+    result = _first_only(tmp_path)
+    (parent,) = result.root_object["/AcroForm"]["/Fields"]
+    (widget,) = result.pages[0]["/Annots"]
+    assert parent.get_object()["/Kids"] == [widget]
+    assert widget.get_object().get("/Parent") == parent
+    assert parent.get_object()["/FT"] == "/Btn"
+    assert parent.get_object()["/T"] == "Choice"
+    assert parent.get_object()["/V"] == widget.get_object()["/AS"] == "/First"
+    assert widget.get_object()["/AP"]["/N"]["/First"].get_data()
+
+
+def test_delete_plain_pdf_preserves_link_without_adding_form(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "fields.pdf"))
+    for i in range(3):
+        sheet.drawString(72, 745, f"Link {i}")
+        sheet.linkURL("https://example.org/", (72, 740, 152, 760))
+        sheet.showPage()
+    sheet.save()
+
+    result = _first_only(tmp_path)
+    assert "/AcroForm" not in result.root_object
+    (link,) = result.pages[0]["/Annots"]
+    assert link.get_object()["/A"]["/URI"] == "https://example.org/"
+    assert link.get_object()["/Rect"] == [72, 740, 152, 760]
