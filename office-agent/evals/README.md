@@ -152,9 +152,10 @@ temporary directory outside any project. Supply only the extra files for that ar
 - `bare` uses OpenCode's built-in tools.
 - `officecli` adds an MCP server running `officecli mcp`. Pass the path to the installed
   binary with `--officecli` or put it on `PATH` in this container only.
-- `anthropic` adds three local skill directories. Check their licences first. Mount
-  the folder containing `docx/SKILL.md`, `xlsx/SKILL.md` and `pptx/SKILL.md` read-only
-  outside the checkout. The runner references them in place. Never commit them.
+- `anthropic` uses skills you supply. Check their licences first. Mount their parent
+  folder read-only outside the checkout and pass it to `--skills-dir`. It must contain
+  three subdirectories named `docx`, `xlsx` and `pptx`, each with a `SKILL.md` file.
+  The runner reads them in place. Never commit them.
 
 Each task starts a standalone OpenCode process with a fresh home, workspace and
 configuration. The original brief goes to stdin. OpenCode uses the same provider
