@@ -57,7 +57,7 @@ original have no score. Re-check saved outputs with `--check-only`.
   styles and numbering remain protected.
 - Excel scope uses sheet-qualified cell ranges. Fitting targeted columns, recalculated
   results and refreshed chart caches are allowed. Losing a cache on a retained series
-  counts as damage. The scorer also checks worksheet extensions.
+  counts as damage. The scorer also checks worksheet extensions and names scoped to a sheet.
 - PowerPoint scope tokens identify whole shapes by original text or name and slide-local
   ID. The scorer checks the remaining package fields, including slide masters and notes.
   `theme:*` permits theme changes and `appearance:*` allows redesign with the original text runs.

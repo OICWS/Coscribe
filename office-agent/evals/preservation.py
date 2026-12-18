@@ -97,11 +97,21 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     from openpyxl.utils import column_index_from_string
     from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 
+    from coscribe.tools.office.xlsx.compare import Fields as ExcelFields
     from coscribe.tools.office.xlsx.compare import describe, snapshot
     from coscribe.tools.office.xlsx.scope import Scope
 
-    original = snapshot(source, load_workbook(source))
-    candidate = snapshot(result, load_workbook(result))
+    def workbook_fields(path: Path) -> ExcelFields:
+        book = load_workbook(path)
+        fields = snapshot(path, book)
+        # Local names can shadow workbook names with the same spelling.
+        for sheet in book.worksheets:
+            for name, definition in sheet.defined_names.items():
+                fields[sheet.title, "name", name] = ET.tostring(definition.to_tree())
+        return fields
+
+    original = workbook_fields(source)
+    candidate = workbook_fields(result)
     edit = Scope(original)
     ranges = [CellRange(item) for item in scope]
     edit.added.update(r.title for r in ranges if (r.title, "sheet", "") not in original)

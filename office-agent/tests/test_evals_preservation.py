@@ -134,3 +134,27 @@ def test_slide_master_is_protected_during_a_text_edit(tmp_path: Path) -> None:
     deck.save(edited)
     result = preservation(task, edited)["preservation"]
     assert result["changed"]["ppt/slideMasters/slideMaster1.xml"] == 1
+
+
+def test_local_name_is_protected_even_with_a_workbook_namesake(tmp_path: Path) -> None:
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.workbook.defined_name import DefinedName
+
+    task = tasks.discover("05", kind="xlsx")[0]
+    original = tmp_path / task.expect.original
+    edited = tmp_path / "output.xlsx"
+    task = replace(task, inputs=[original])
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Budget"
+    book.defined_names.add(DefinedName("Total", attr_text="Budget!$B$1"))
+    sheet.defined_names.add(DefinedName("Total", attr_text="Budget!$A$1"))
+    book.save(original)
+
+    book = load_workbook(original)
+    book.active["D1"] = "Variance"
+    book.save(edited)
+    assert preservation(task, edited)["preservation"]["collateral_changes"] == 0
+    book.active.defined_names["Total"].attr_text = "Budget!$A$2"
+    book.save(edited)
+    assert preservation(task, edited)["preservation"]["changed"] == {"name Budget!Total": 1}
