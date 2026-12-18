@@ -95,7 +95,7 @@ def _layout(path: Path, sheet: Any, fields: Fields) -> None:
         fields[name, "validation", str(rule.sqref)] = _xml(rule)
 
 
-def _links(archive: zipfile.ZipFile, part: str) -> dict[str, str]:
+def _links(archive: zipfile.ZipFile, part: str, kind: str | None = None) -> dict[str, str]:
     from lxml import etree
 
     rels = _rels_path(part)
@@ -105,6 +105,7 @@ def _links(archive: zipfile.ZipFile, part: str) -> dict[str, str]:
         rel.get("Id"): _resolve(part, rel.get("Target"))
         for rel in etree.fromstring(archive.read(rels))
         if rel.get("TargetMode") != "External"
+        and (kind is None or rel.get("Type", "").endswith("/" + kind))
     }
 
 
@@ -163,12 +164,80 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
         series.getparent().remove(series)
 
 
-def _package_fields(path: Path, fields: Fields) -> None:
+def _hidden_members(report: Any) -> frozenset[tuple[str, str, Any]]:
+    # x refers to the cache field's shared items. Captions and item order can
+    # change independently, and an Excel string "1" differs from the number 1.
+    hidden = set()
+    for i, field in enumerate(report.pivotFields):
+        for item in field.items:
+            if not item.h:
+                continue
+            if i >= len(report.cache.cacheFields):
+                raise ValueError(f"Unverified pivot filter field on {report.name}")
+            source = report.cache.cacheFields[i]
+            members = source.sharedItems
+            if members is None or item.x is None or not 0 <= item.x < len(members._fields):
+                raise ValueError(f"Unverified pivot filter on {report.name} ({source.name})")
+            member = members._fields[item.x]
+            hidden.add((source.name, member.tagname, getattr(member, "v", None)))
+    return frozenset(hidden)
+
+
+def full_calc_on_load(root: Any) -> bool | None:
+    props = root.find("{*}calcPr")
+    if props is None or "fullCalcOnLoad" not in props.attrib:
+        return None
+    return props.get("fullCalcOnLoad") in ("1", "true")
+
+
+def _pivots(archive: zipfile.ZipFile, workbook: Any, parts: dict[str, str], fields: Fields) -> None:
+    from lxml import etree
+
+    # openpyxl loads cache objects separately for each sheet. Object identity
+    # would split shared caches and equality would merge identical clones.
+    root = etree.fromstring(archive.read("xl/workbook.xml"))
+    links = _links(archive, "xl/workbook.xml", "pivotCacheDefinition")
+    bindings = {
+        int(node.get("cacheId")): links[node.get(_R)]
+        for node in root.findall("{*}pivotCaches/{*}pivotCache")
+    }
+    on_load = full_calc_on_load(root)
+    groups: dict[str, set[tuple[str, str]]] = {}
+    for sheet in workbook.worksheets:
+        if not sheet._pivots:
+            continue
+        reports = _links(archive, parts[sheet.title], "pivotTable")
+        definitions = {
+            etree.fromstring(archive.read(part)).get("name"): part for part in reports.values()
+        }
+        for report in sheet._pivots:
+            name = report.name
+            part = bindings[report.cacheId]
+            # A report also links to the cache directly. A conflicting link
+            # leaves the shared state ambiguous even if cacheId looks right.
+            direct = _links(archive, definitions[name], "pivotCacheDefinition")
+            if set(direct.values()) != {part}:
+                raise ValueError(f"Unverified pivot cache at {sheet.title}!{name}")
+            groups.setdefault(part, set()).add((sheet.title, name))
+            fields[sheet.title, "pivot filter", name] = _hidden_members(report)
+            fields[sheet.title, "refreshOnLoad", name] = bool(report.cache.refreshOnLoad)
+            fields[sheet.title, "fullCalcOnLoad", name] = bool(on_load)
+
+    for reports_sharing_cache in groups.values():
+        members = frozenset(reports_sharing_cache)
+        for title, name in members:
+            fields[title, "pivot cache", name] = members
+
+
+def _package_fields(path: Path, workbook: Any, fields: Fields) -> None:
     from lxml import etree
 
     with zipfile.ZipFile(path) as archive:
         names = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
-        for name, part in sheet_parts({n: archive.read(n) for n in names}).items():
+        parts = sheet_parts({n: archive.read(n) for n in names})
+        if any(sheet._pivots for sheet in workbook.worksheets):
+            _pivots(archive, workbook, parts, fields)
+        for name, part in parts.items():
             _charts(archive, part, name, fields)
             sheet = etree.fromstring(archive.read(part))
             for formula in sheet.iterfind(".//{*}c/{*}f"):
@@ -195,5 +264,5 @@ def snapshot(path: Path, workbook: Any) -> Fields:
         _layout(path, sheet, fields)
     for name, definition in workbook.defined_names.items():
         fields["", "name", name] = _xml(definition)
-    _package_fields(path, fields)
+    _package_fields(path, workbook, fields)
     return fields

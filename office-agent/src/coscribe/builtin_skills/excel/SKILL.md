@@ -50,6 +50,13 @@ directly for deferred tools, e.g.
 4. **SendUserFile(paths)** as soon as the check is clean. Send just the finished file
    (e.g. `paths=["orders.xlsx"]`) and give a brief answer.
 
+## Refresh an existing PivotTable
+
+For a one-time refresh, preserve the original `refreshOnLoad` and `fullCalcOnLoad`
+settings, including omitted attributes. Check the saved cache records, filtered totals
+and dependent formulas. Recalculating worksheet formulas alone cannot refresh a
+PivotTable. Keep each report's hidden members and shared cache bindings intact.
+
 ## What verifies the edit
 
 For an existing XLSX, check the returned `receipt`. Its `requested` list names the actual

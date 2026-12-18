@@ -2,8 +2,8 @@
 workbook in-process, and each formula cell gets its computed value written into the file.
 
 openpyxl writes a formula with no cached value, so a viewer that does not calculate (a file
-preview, a phone, a script reading values) saw blanks; the values written here fill that, and
-the file keeps `fullCalcOnLoad`, so Excel still recalculates on open."""
+preview, a phone, a script reading values) saw blanks. Writing the values here fills that
+gap without changing the workbook's on-open calculation policy."""
 
 from __future__ import annotations
 
