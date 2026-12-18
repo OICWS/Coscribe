@@ -37,9 +37,9 @@ rules, when it changes.
 **dots** (label `dots`, since 2026-12-17) is an always-on OpenAI agent with a Linux computer and a
 browser: researcher, experimenter and worker. It is not an executor: it tests the web app as a user would, runs the office
 evaluations (#1533 job 0), runs research experiments, watches competitors, collects real test files and chases flaky tests, and
-reports only in its two long-lived issues (#1533, #1539).
+reports only in its two long-lived issues (#1533, #1539) and records bugs in the bug tracker (#1609).
 It writes nothing else on GitHub and never addresses an executor; what it finds reaches the work
-only through the planner, except a bug, whose fix dots plans itself ("Reports from dots" below).
+only through the planner, except a bug, whose fix dots plans itself in #1609 ("Reports from dots" below).
 
 ## Where each kind of information lives
 
@@ -261,13 +261,15 @@ Today Duet does this triage. A `[dots] Proposal` and the office evaluation resul
 overseer instead: it reads them, turns a proposal into an issue or drops it, and orders the work
 that follows ("Today" under "Roles").
 
-Bugs skip the triage (maintainer, 2026-12-18, #1341 "Decided"): dots writes the fix plan for a bug
-it found in its own issue and writes the prompt for the Codex chat for bug fixes itself; Duet
-writes none. That chat is one of three, beside the main chat (batches from #1341) and the
-quality-control chat. A bug-fix PR follows
-the merge checklist like any other; when it touches a file a batch PR also touches, the batch PR
-merges first. A new feature, a direction change or a looser done-when is not a bug and still goes to
-the overseer. The triage table above then covers dots's other findings.
+Bugs skip the triage (maintainer, 2026-12-18, #1341 "Decided"): dots records each bug it confirms
+in the bug tracker, #1609 (symptom, sample file, status, the PR that fixes it), with its fix plan,
+and writes the prompt for the Codex chat for bug fixes itself; Duet writes none. That chat is one
+of three, beside the main chat (batches from #1341) and the quality-control chat. dots opens no
+PRs: Codex alone writes the code. A bug-fix PR says `Fixes bug N in #1609` and adds a regression
+test that reproduces the bug with dots's sample file; it then follows the merge checklist like any
+other, and when it touches a file a batch PR also touches, the batch PR merges first. A new
+feature, a direction change or a looser done-when is not a bug and still goes to the overseer. The
+triage table above then covers dots's other findings.
 
 ## Comments
 
@@ -339,6 +341,8 @@ session must act on also changes a field they will see: a status, a label, a blo
       executor's answer; an unfixed finding the executor explained waits for the planner.
    5. *Scope.* The diff stays inside the issue's done-when and the PR text checks pass. Read the
       diff: this is the other model family's review of Codex's code (rule 3).
+      A bug-fix PR from dots's plans also says `Fixes bug N in #1609` and adds a regression
+      test that reproduces the bug with dots's sample file; without both it is not merged.
    6. *Together.* When several PRs are ready at once, run the merge candidate for them in #1341
       queue order (rule 4), or merge them locally on `main` and run the tests they touch. A
       single PR needs neither: its green CI on the head is the evidence, so do not run the suite
