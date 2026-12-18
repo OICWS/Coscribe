@@ -208,9 +208,10 @@ def _sync_named_buttons(field: Any, original: list[Any], removed: set[int]) -> N
         widget = ref.get_object()
         if not isinstance(widget, DictionaryObject) or widget.get("/Subtype") != "/Widget":
             return
-        if "/AP" not in widget or "/N" not in widget["/AP"]:
+        appearances = widget["/AP"] if "/AP" in widget else None
+        if not isinstance(appearances, DictionaryObject) or "/N" not in appearances:
             return
-        states = widget["/AP"]["/N"]
+        states = appearances["/N"]
         if not isinstance(states, DictionaryObject) or "/Off" not in states:
             return
         target = lost if id(widget) in removed else live
