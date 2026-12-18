@@ -11,6 +11,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Inches
 
+from coscribe.tools._pptx_text import replace_text
 from coscribe.tools.presentations import build_presentation_tools
 
 
@@ -69,6 +70,27 @@ def test_a_phrase_across_runs_takes_the_format_it_starts_in(tmp_path: Path) -> N
     label, price, unit = _runs(tmp_path)
     assert (label.text, price.text, unit.text) == ("现价 349", "", " 元")
     assert label.font.bold is None
+
+
+def test_replace_records_only_the_matching_cell_and_text_box(tmp_path: Path) -> None:
+    _deck(tmp_path)
+    deck = Presentation(tmp_path / "deck.pptx")
+    table, box = deck.slides[1].shapes
+    table.table.cell(0, 0).text = "Price"
+    targets: list[tuple[int, int, tuple[int, int] | None]] = []
+
+    replace_text(
+        deck,
+        2,
+        "399",
+        "349",
+        record=lambda slide, shape, cell: targets.append((slide, shape, cell)),
+    )
+
+    assert targets == [(2, table.shape_id, (0, 1)), (2, box.shape_id, None)]
+    assert [c.text for c in table.table.rows[0].cells] == ["Price", "349 元"]
+    assert box.text == "首发 349 元"
+    assert deck.slides[0].shapes.title.text == "云朵 Pro 399 元"
 
 
 def test_every_slide_with_slide_zero_table_cells_included(tmp_path: Path) -> None:

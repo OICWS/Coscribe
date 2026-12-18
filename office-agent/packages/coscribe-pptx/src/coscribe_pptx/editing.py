@@ -7,7 +7,7 @@ import io
 import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -20,6 +20,7 @@ from pptx.oxml.shapes.picture import CT_Picture
 
 from ._ooxml_validate import assert_ooxml_valid
 from .inspection import MAX_DECK_BYTES, inspect_deck
+from .verification import EditScope
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 MAX_ASSET_BYTES = 15 * 1024 * 1024
@@ -59,7 +60,7 @@ def _xml(node: Any) -> bytes:
 
 def _picture(
     package: ZipFile, slide: Any, data: bytes, prs: Any, changes: dict[str, bytes], shape_id: int
-) -> None:
+) -> tuple[str, str, str]:
     record = validated_picture(data, native=True)
     suffix = record["format"].lower()
     width, height = record["width"], record["height"]
@@ -103,6 +104,7 @@ def _picture(
     )
     tree.insert_element_before(pic, "p:extLst")
     changes.update({media: data, rels: _xml(links), "[Content_Types].xml": _xml(types)})
+    return media, rels, "[Content_Types].xml"
 
 
 class StaleRevision(ValueError):
@@ -127,6 +129,7 @@ class EditResult:
     affected: tuple[tuple[int, int], ...]
     changed_members: tuple[str, ...]
     diagnostics: tuple[str, ...] = ()
+    receipt: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _change(slide: Any, op: EditOperation) -> None:
@@ -169,6 +172,7 @@ def edit_deck(
         raise ValueError(snapshot.reason)
     # Accessing prs.slides renames parts on reordered decks.
     slides = {ref.id: prs.part.related_slide(ref.rId) for ref in prs._element.sldIdLst}
+    scope = EditScope(prs)
     allowed = {(page.id, obj.id): obj.actions for page in snapshot.slides for obj in page.objects}
     changes: dict[str, bytes] = {}
     affected: dict[tuple[int, int], None] = {}
@@ -188,7 +192,7 @@ def edit_deck(
                     raise ValueError("picture requires only image bytes")
                 last_id[sid] += 1
                 target = last_id[sid]
-                _picture(package, slide, op.image, prs, changes, target)
+                scope.picture_parts.update(_picture(package, slide, op.image, prs, changes, target))
                 pictures[sid, target] = op.image
             else:
                 if (
@@ -198,6 +202,8 @@ def edit_deck(
                 ):
                     raise ValueError("unsupported object")
                 _change(slide, op)
+            number = scope.slides[str(slide.part.partname).lstrip("/")]
+            scope.request(number, target, op.action)
             affected[sid, target] = None
         for sid in last_id:
             slide = slides[sid]
@@ -214,6 +220,7 @@ def edit_deck(
     candidate = out.getvalue()
     if len(candidate) > MAX_DECK_BYTES:
         raise ValueError("presentation too large")
+    receipt = scope.verify(data, candidate, changes)
     reopened: Any = Presentation(io.BytesIO(candidate))
     for (sid, target), image in pictures.items():
         page = reopened.slides.get(sid)
@@ -221,5 +228,9 @@ def edit_deck(
         if pic.image.blob != image:
             raise ValueError("picture relationship mismatch")
     return EditResult(
-        candidate, hashlib.sha256(candidate).hexdigest(), tuple(affected), tuple(sorted(changes))
+        candidate,
+        hashlib.sha256(candidate).hexdigest(),
+        tuple(affected),
+        tuple(sorted(changes)),
+        receipt=receipt,
     )

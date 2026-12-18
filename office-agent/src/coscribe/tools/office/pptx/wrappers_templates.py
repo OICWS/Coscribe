@@ -185,45 +185,44 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
 
     def edit_pptx_text(
         path: str,
-        slide: int,
+        slide: int | None = None,
         title: Optional[str] = None,  # noqa: UP045
         content: Optional[str] = None,  # noqa: UP045
         placeholder_index: int = 0,
         find: str = "",
         replace: str = "",
         remove: bool = False,
+        edits: str = "",
     ) -> dict[str, object]:
         """Change what an existing slide *says*, without touching how it
-        looks, in any .pptx in the workspace (the user's own, a deck someone
-        sent, one built from pages): one slide's title and/or one content
+        looks. Use edits for several targets in one save. Change a title or content
         placeholder's text, or with `find` every occurrence of a phrase in
         any shape (text boxes, group members, table cells) on one slide or
         on all, each keeping its font, size and colour. The theme, images and
-        other shapes stay as they were. Read(path, slide=n) first shows
-        what a slide says.
+        other shapes stay as they were. Read(path, slide=n) shows the slide.
 
         Args:
             path: path to an existing .pptx already in the workspace
+            edits: JSON array string for several targets in one save. Each entry
+                gives slide and the same edit fields as a single call. Pass only path
+                and edits. Any invalid entry cancels the batch. Example:
+                [{"slide":1,"title":"Plan"},{"slide":2,"content":"- Budget"}]
             slide: 1-based slide index to edit; with `find`, 0 for every slide
-            title: new title text, completely replacing the slide's
-                existing title. Omit to leave the title untouched. Raises
-                if this slide has no title placeholder at all.
+            title: replace the title placeholder. Omit to keep the existing title.
             content: new body text (markdown bullets/paragraphs -- same
                 convention as WritePresentation, but no tables and no `layout:`
                 directives), completely replacing one content
                 placeholder's existing text. Omit to leave all content
                 placeholders on this slide untouched.
-            placeholder_index: which content placeholder `content` targets,
-                0-based; leave it at 0 unless the slide has a "two column"
-                layout and you also change its second area (call again
-                with placeholder_index=1).
+            placeholder_index: 0-based body slot. Use 1 for the second column.
             find: exact text to replace (instead of title/content), as
                 Read shows it; the result lists where it was
             replace: the one-line text `find` becomes; remove: true deletes it
         """
         return toolkit.edit_pptx_text(
             path=path, slide=slide, title=title, content=content,
-            placeholder_index=placeholder_index, find=find, replace=replace, remove=remove,
+            placeholder_index=placeholder_index, find=find, replace=replace,
+            remove=remove, edits=edits,
         )
 
     return {
