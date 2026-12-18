@@ -346,6 +346,10 @@ def _footprints(element: Any, box: _Box) -> Iterator[tuple[_Box, str]]:
 
 
 def _single_line(element: Any, box: _Box) -> _Box | None:
+    # Placement transforms grouped frames into slide coordinates, but their font
+    # sizes and insets stay in the group's coordinates.
+    if element.getparent().tag != f"{_P}spTree":
+        return None
     # Only the full, unwrapped line can rule out a collision. A first word sufficient
     # for a contrast check says nothing about where the rest of the text lies.
     body = element.find(f"{_P}txBody")

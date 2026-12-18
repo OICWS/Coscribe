@@ -95,3 +95,20 @@ def test_check_document_distinguishes_text_from_intersecting_frames(tmp_path: Pa
     assert [f["where"]["slide"] for f in pairs] == [7]
     assert pairs[0]["severity"] == "warning" and "may overlap" in pairs[0]["problem"]
     assert [f["where"]["slide"] for f in findings if "cannot be read" in f["problem"]] == [3, 4]
+
+
+def test_enlarged_group_keeps_a_possible_collision(tmp_path: Path) -> None:
+    path = tmp_path / "scaled-group.pptx"
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    group = slide.shapes.add_group_shape()
+    for y, label in ((1.0, "Alpha"), (1.3, "Bravo")):
+        box = group.shapes.add_textbox(Inches(1), Inches(y), Inches(3), Inches(2))
+        run = box.text_frame.paragraphs[0].add_run()
+        run.text, run.font.size = label, Pt(28)
+    group.width = Inches(6)
+    group.height = Inches(4.6)
+    deck.save(str(path))
+
+    findings = _check(tmp_path, path.name)["findings"]
+    assert any("may overlap" in f["problem"] and f["severity"] == "warning" for f in findings)
