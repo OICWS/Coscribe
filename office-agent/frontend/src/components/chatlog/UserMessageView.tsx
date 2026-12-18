@@ -210,13 +210,13 @@ export function UserMessageView({
         sentAt={item.sentAt}
         now={now}
         leavesChanges={leavesChanges}
-        {...(actions?.blocked === null
+        {...(actions?.blocked === null && item.turnIndex >= 0
           ? {
               blocked: null,
               onRewind: () => actions.rewind(item.turnIndex, item.text),
               onEdit: () => setEditing(true),
             }
-          : { blocked: actions?.blocked })}
+          : { blocked: item.turnIndex < 0 ? "This message is outside the active history." : actions?.blocked })}
       />
     </div>
   );

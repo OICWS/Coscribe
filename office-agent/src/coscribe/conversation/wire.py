@@ -1,22 +1,13 @@
-"""The chat WebSocket's messages, one TypedDict per `type`.
+"""Chat WebSocket messages for /ws/{thread_id}, one TypedDict per `type`.
 
-This is the per-thread chat socket (`/ws/{thread_id}`); the browser panel's socket and the
-desktop shell's background-event stream speak their own protocols. The server sends plain
-dicts, so this module is the one place their shape is written down: `tests/wire_check.py`
-validates every payload the test suite sends against it, and a field renamed in
-`session.py` without a change here fails a test. A new event is added here first, then sent.
-
-Stdlib only: `conversation` must not import FastAPI or pydantic. A docstring on a
-TypedDict says what the message means; keep the types to what a TypeScript
-interface can say (str, bool, int, float, None, list, dict, Literal, unions and
-other TypedDicts).
+Add events here first. tests/wire_check.py validates chat payloads. The browser panel and
+desktop background events have separate protocols. Use only stdlib types the TypeScript
+generator supports (scalars, list, dict, Literal, unions and nested TypedDicts).
 """
 
 from typing import Any, Literal, NotRequired, TypedDict, get_args, get_type_hints
 
-# ---------------------------------------------------------------------------
 # Server -> client
-# ---------------------------------------------------------------------------
 
 # How hard the model thinks (runtime_lg/effort.py LEVELS; a test keeps the two equal).
 Effort = Literal["low", "medium", "high", "extra", "max", "ultra"]
@@ -83,9 +74,18 @@ class StateEvent(TypedDict):
     turn_started_at: NotRequired[float]
 
 
+class OpenFile(TypedDict):
+    """The workspace file verified at viewer open and checked again when the turn runs."""
+
+    path: str
+    type: str
+    revision: str
+
+
 class UserEntry(TypedDict):
     kind: Literal["user"]
     text: str
+    open_file: NotRequired[OpenFile]
     images: NotRequired[list[str]]
     # Workspace paths of the files sent with the message: shown as cards, not as text.
     files: NotRequired[list[str]]
@@ -516,6 +516,7 @@ class SaveOfferEvent(TypedDict):
 class ErrorEvent(TypedDict):
     type: Literal["error"]
     message: str
+    stale_open_file: NotRequired[bool]
 
 
 class AgentMessageEvent(TypedDict):
@@ -609,9 +610,7 @@ ServerEvent = (
     | SteersRequeuedEvent
 )
 
-# ---------------------------------------------------------------------------
 # Client -> server (parsed in web/routes/ws.py)
-# ---------------------------------------------------------------------------
 
 
 class UserMessageOut(TypedDict):
@@ -620,6 +619,7 @@ class UserMessageOut(TypedDict):
 
     type: Literal["user_message"]
     text: str
+    open_file: NotRequired[OpenFile]
     images: NotRequired[list[str]]
     # The first message of a conversation started from the Artifacts page: what it is to make.
     artifact: NotRequired[Literal["docs", "slides", "design", "dashboard", "design-system"]]

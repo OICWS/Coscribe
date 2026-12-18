@@ -119,6 +119,7 @@ from .turn_text import (
     PermissionModes,
     design_system_for_start,
     open_question_note,
+    reject_stale_file,
     title_for_goal,
     usage_event,
 )
@@ -1022,10 +1023,8 @@ class ChatSessionLG(PermissionModes):
         images: list[str] | None = None,
         artifact: str | None = None,
         design_system: str | None = None,
+        open_file: dict[str, str] | None = None,
     ) -> None:
-        # See _turn_lock's docstring in __init__: this serializes turns so a
-        # message sent while one is still running waits its turn instead of
-        # racing it.
         if self.is_workflow_run():
             await websocket.send_json(
                 {"type": "error", "message": "A workflow run doesn't take messages."}
@@ -1042,6 +1041,8 @@ class ChatSessionLG(PermissionModes):
             meta.update(self.thread_id, archived=False)
         try:
             async with self._turn_lock:
+                if open_file is not None and await reject_stale_file(self, open_file, websocket):
+                    return
                 self._current_turn_task = asyncio.current_task()
                 if self._suggestion_task is not None:
                     self._suggestion_task.cancel()
@@ -1053,6 +1054,7 @@ class ChatSessionLG(PermissionModes):
                     images=images,
                     artifact=artifact,
                     design_system=design_system_for_start(self, artifact, design_system),
+                    open_file=open_file,
                 )
         finally:
             self.turn_running = False
@@ -1074,6 +1076,7 @@ class ChatSessionLG(PermissionModes):
         notice: bool = False,
         artifact: str | None = None,
         design_system: dict[str, Any] | None = None,
+        open_file: dict[str, str] | None = None,
     ) -> None:
         await self._run_observational_hooks(
             "UserPromptSubmit",
@@ -1157,6 +1160,7 @@ class ChatSessionLG(PermissionModes):
             + mode_note
             + artifact_note(artifact, design_system)
             + language_note(text)
+            + chat_turn.viewer_note(open_file)
             + open_question_note(history, text)
             + deck_note
             + ("" if told else context_note(context))
@@ -1167,10 +1171,8 @@ class ChatSessionLG(PermissionModes):
         if images:
             content = [{"type": "text", "text": model_input}]
             content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
-        turn_input = chat_turn.ChatInput(content, notice, self.workspace_root)
+        turn_input = chat_turn.ChatInput(content, notice, self.workspace_root, open_file=open_file)
 
-        # Reset for this turn (see _stream_turn's docstring): a stale entry from a previous
-        # turn would pop for the wrong call.
         self._pending_tool_args = defaultdict(list)
         # Fresh start for /stop each turn: a stop requested during a previous turn (or left over
         # from one that already finished) must not immediately halt this new one.

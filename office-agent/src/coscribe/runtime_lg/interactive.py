@@ -31,6 +31,7 @@ from ..workflows import AgentCall
 from .agent_stream import RunRecord
 from .conversation_source import CheckpointConversations, Transcript
 from .messages import extract_text, tool_result_value
+from .messages import viewer_note as viewer_note
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
 from .tool_deferral import unwrap_use_tool_call
 
@@ -59,6 +60,7 @@ class ChatInput:
     notice: bool
     root: Path
     sent_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+    open_file: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -299,7 +301,10 @@ class ChatPass:
             message = HumanMessage(
                 request.content,
                 additional_kwargs={"notice": request.notice, "sent_at": request.sent_at},
-                response_metadata={"coscribe_root": str(request.root.resolve())},
+                response_metadata={
+                    "coscribe_root": str(request.root.resolve()),
+                    **({"coscribe_open_file": request.open_file} if request.open_file else {}),
+                },
             )
             data: Any = {"messages": [message]}
         else:
