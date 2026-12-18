@@ -376,3 +376,53 @@ def test_a_quoted_picture_leaves_room_for_the_paragraph_indent() -> None:
     (image,) = doc.inline_shapes
     assert doc.paragraphs[0].paragraph_format.left_indent == Twips(720)
     assert image.width == available - Twips(720)
+
+
+def _doc_faces(body: str) -> list[tuple[str, str, str]]:
+    source = f"---\ncoscribe: doc\n---\n\n{body}\n"
+    doc = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    defaults = doc.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault"))
+    styles = [
+        defaults,
+        *(doc.styles[key].element for key in ("Title", "Heading 1", "Heading 2", "Heading 3")),
+    ]
+    faces = []
+    for style in styles:
+        fonts = style.find(qn("w:rPr")).find(qn("w:rFonts"))
+        faces.append(
+            (fonts.get(qn("w:ascii")), fonts.get(qn("w:hAnsi")), fonts.get(qn("w:eastAsia")))
+        )
+    return faces
+
+
+def test_doc_matches_chinese_headings_and_body_digits() -> None:
+    faces = _doc_faces(
+        "## 第 1 页 · 封面\n\n2026 年 12 月 18 日\n\n"
+        "## 第 2 页 · 执行进度 74%\n\n已完成 74 项，共 100 项。"
+    )
+    face = faces[0][2]
+    assert face in ("微软雅黑", "PingFang SC", "Noto Sans CJK SC")
+    assert faces == [(face, face, face)] * 5
+
+
+def test_english_doc_keeps_latin_fonts() -> None:
+    assert (
+        _doc_faces("## Page 2 · Progress 74%\n\n74 of 100")
+        == [("Calibri", "Calibri", "微软雅黑")] * 5
+    )
+
+
+def test_doc_word_face_follows_installed_fonts(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from coscribe.tools.office.docx._style import _chinese_doc_face
+
+    installed: set[str] = set()
+    monkeypatch.setattr(Path, "is_file", lambda path: path.name in installed)
+    assert _chinese_doc_face() == "微软雅黑"
+    installed.add("NotoSansCJK-Regular.ttc")
+    assert _chinese_doc_face() == "Noto Sans CJK SC"
+    installed.add("PingFang.ttc")
+    assert _chinese_doc_face() == "PingFang SC"
+    installed.add("msyh.ttc")
+    assert _chinese_doc_face() == "微软雅黑"

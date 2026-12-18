@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Any
 
 ACCENT = "1F4E79"
@@ -119,7 +121,42 @@ def apply_house_style(document: Any, *, language: str) -> None:
     _add_page_number_footer(document)
 
 
-def _set_fonts(r_pr: Any, east_asian_face: str) -> None:
+def _chinese_doc_face() -> str:
+    # Word accepts one family per script. Prefer the installed system face, or name
+    # YaHei for the reader's machine when the exporter has no CJK fonts.
+    windows = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    yahei = _EAST_ASIAN["zh-CN"][0]
+    for path, face in (
+        (windows / "msyh.ttc", yahei),
+        (windows / "msyh.ttf", yahei),
+        (Path("/System/Library/Fonts/PingFang.ttc"), "PingFang SC"),
+        (Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"), "Noto Sans CJK SC"),
+        (Path("/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc"), "Noto Sans CJK SC"),
+    ):
+        if path.is_file():
+            return face
+    return yahei
+
+
+def match_doc_digits(document: Any) -> None:
+    """Match digits to Han in fresh Doc exports. Inspect visible text, excluding picture paths."""
+    from docx.oxml.ns import qn
+
+    text = "".join(node.text or "" for node in document.element.iter(qn("w:t")))
+    if (
+        not re.search(r"[\u3400-\u4dbf\u4e00-\u9fff]", text)
+        or document_language("", text) != "zh-CN"
+    ):
+        return
+    face = _chinese_doc_face()
+    defaults = document.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault"))
+    _set_fonts(defaults.find(qn("w:rPr")), face, face)
+    for name in (TITLE_STYLE, "Heading 1", "Heading 2", "Heading 3"):
+        _set_fonts(document.styles[name].element.get_or_add_rPr(), face, face)
+    _set_theme_east_asian_font(document, face, "Hans")
+
+
+def _set_fonts(r_pr: Any, east_asian_face: str, latin_face: str = LATIN_FONT) -> None:
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
@@ -130,8 +167,8 @@ def _set_fonts(r_pr: Any, east_asian_face: str) -> None:
     # A theme attribute wins over the explicit font on the same element.
     for theme in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
         fonts.attrib.pop(qn(theme), None)
-    fonts.set(qn("w:ascii"), LATIN_FONT)
-    fonts.set(qn("w:hAnsi"), LATIN_FONT)
+    fonts.set(qn("w:ascii"), latin_face)
+    fonts.set(qn("w:hAnsi"), latin_face)
     fonts.set(qn("w:cs"), LATIN_FONT)
     fonts.set(qn("w:eastAsia"), east_asian_face)
 

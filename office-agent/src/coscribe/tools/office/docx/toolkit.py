@@ -22,7 +22,14 @@ from ._structure import (
     finish_tocs,
     summary,
 )
-from ._style import EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE, apply_house_style, document_language
+from ._style import (
+    EAST_ASIAN_FONT,
+    LATIN_FONT,
+    TITLE_STYLE,
+    apply_house_style,
+    document_language,
+    match_doc_digits,
+)
 from ._tables import tables_in_two_pieces
 from ._unshown import unshown_objects
 from ._verified import ParagraphEdit
@@ -86,6 +93,7 @@ def docx_from_markdown(
     apply_markers(document)
     if pictures:
         apply_pictures(document, pictures)
+    match_doc_digits(document)
     assert_wml_valid(document.element, "docx_from_markdown")
     out = io.BytesIO()
     document.save(out)

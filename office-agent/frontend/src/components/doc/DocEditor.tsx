@@ -1,4 +1,4 @@
-import { EditorContent, useEditor } from "@tiptap/react";
+import { useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DocCommentMarks } from "../../lib/docCommentMarks";
@@ -118,7 +118,7 @@ export function DocEditor({
             onDelete={(id) => void store.act(deleteDocComment(threadId, path, id))}
             onClose={() => comments.setShow(false)}
           />, frame)}
-      {scroll && createPortal(<DocPage hidden={previewing} look={look}><EditorContent editor={editor} /></DocPage>, scroll)}
+      {scroll && createPortal(<DocPage hidden={previewing} look={look} editor={editor} />, scroll)}
     </>
   );
 }

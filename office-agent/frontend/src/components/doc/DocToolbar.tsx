@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import { useState } from "react";
-import type { DocLook, Face } from "../../lib/docLook";
+import { headingFace, isChineseDoc, type DocLook, type Face } from "../../lib/docLook";
 import { ChevronDownIcon, MoreIcon, PlusIcon, RedoIcon, UndoIcon } from "../icons";
 import { SlideMenu, type MenuEntry } from "../slides";
 import { TableIcon } from "../slides";
@@ -13,10 +13,10 @@ const button = (active = false) =>
 
 type Menu = "font" | "insert" | "table" | "callout";
 
-function fontEntries(look: DocLook, onLook: (look: DocLook) => void): MenuEntry[] {
+function fontEntries(chinese: boolean, look: DocLook, onLook: (look: DocLook) => void): MenuEntry[] {
   const face = (group: "headings" | "text", name: Face): MenuEntry => ({
     label: name === "serif" ? "Serif" : "Sans",
-    checked: look[group] === name,
+    checked: (group === "headings" ? headingFace(look, chinese) : look.text) === name,
     onSelect: () => onLook({ ...look, [group]: name }),
   });
   return [{ note: "Headings" }, face("headings", "serif"), face("headings", "sans"), "divider", { note: "Text" }, face("text", "serif"), face("text", "sans")];
@@ -31,7 +31,7 @@ export function DocToolbar({ editor, look, onLook, onPicture }: { editor: Editor
     selector: ({ editor: e }) => ({ inTable: e.isActive("table"), inCallout: e.isActive("callout"), tasks: e.isActive("taskList"), undo: e.can().undo(), redo: e.can().redo() }),
   });
   const open = (kind: Menu) => (e: React.MouseEvent<HTMLButtonElement>) => setMenu({ kind, anchor: e.currentTarget.getBoundingClientRect() });
-  const entries = menu?.kind === "font" ? fontEntries(look, onLook) : menu?.kind === "table" ? tableEntries(editor) : menu?.kind === "callout" ? calloutEntries(editor) : insertEntries(editor);
+  const entries = menu?.kind === "font" ? fontEntries(isChineseDoc(editor.state.doc), look, onLook) : menu?.kind === "table" ? tableEntries(editor) : menu?.kind === "callout" ? calloutEntries(editor) : insertEntries(editor);
   return (
     <div className="flex h-11 shrink-0 items-center gap-0.5 border-y border-[var(--border)] px-2" role="toolbar" aria-label="Document tools" onPointerDown={(e) => e.preventDefault()}>
       <button type="button" title="Undo" aria-label="Undo" className={button()} disabled={!now.undo} onClick={() => editor.chain().focus().undo().run()}>
