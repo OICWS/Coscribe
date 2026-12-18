@@ -64,6 +64,7 @@ dependencies = [
     # deck checker, shared with the standalone MCP server so the two read PDFs the same way.
     "coscribe-pdf",
     "coscribe-pptx",
+    "coscribe-xlsx",
     # Page images and thumbnails (tools/pdf_pages.py, _thumbnail.py) import it directly.
     "pypdfium2>=4.18.0",
     # EditPdf: pages in, out and moved, properties, ToUnicode maps; pure Python, BSD.
@@ -193,6 +194,7 @@ members = [
     "packages/coscribe-dashboard",
     "packages/coscribe-pdf",
     "packages/coscribe-pptx",
+    "packages/coscribe-xlsx",
     "packages/coscribe-mcp",
 ]
 
@@ -200,6 +202,7 @@ members = [
 coscribe-dashboard = { workspace = true }
 coscribe-pdf = { workspace = true }
 coscribe-pptx = { workspace = true }
+coscribe-xlsx = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -284,19 +287,24 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx"]
+root_packages = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
 [[tool.importlinter.contracts]]
 name = "Office engines import neither the app nor a transport"
 type = "forbidden"
-source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx"]
+source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx"]
 forbidden_modules = [
-    "coscribe", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
+    "coscribe", "evals", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
     "langchain", "langchain_core", "langgraph",
 ]
 broken_contract_guidance = "An engine in packages/ is installed without the app (decision 0069). Pass what it needs in as an argument, and keep MCP, HTTP and agent code in an adapter."
+
+[[tool.importlinter.contracts]]
+name = "Office engines are independent of one another"
+type = "independence"
+modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx"]
 
 [[tool.importlinter.contracts]]
 name = "The app does not import the MCP adapter"

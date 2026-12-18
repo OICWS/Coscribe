@@ -40,6 +40,27 @@ def _write(tools: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def test_public_comparison_matches_the_writer_for_checked_results(tmp_path: Path) -> None:
+    from coscribe_xlsx import Scope, snapshot
+
+    path, tools = _book(tmp_path)
+    scope = Scope(snapshot(path), requested={("Inputs", "cell", "B2")})
+    scope.allowed.add(("Inputs", "width", "B"))
+    receipt = _write(tools)["receipt"]
+    after = snapshot(path)
+    report = scope.differences(after, verified_caches=True)
+    assert receipt == {
+        "requested": report.requested,
+        "allowed_consequences": report.allowed_consequences,
+        "collateral": report.collateral,
+    }
+    assert not report.unverified
+    # Reading a pair alone cannot attest to the writer's calculated numbers.
+    assert scope.differences(after).unverified == {
+        ("Summary", "recalculated", address): "unchecked_cache" for address in ("B2", "B3")
+    }
+
+
 def test_multi_area_conditional_rule_uses_the_saved_range_in_the_receipt(tmp_path: Path) -> None:
     path, tools = _book(tmp_path)
     rule = {"op": "conditional", "sheet": "Inputs", "range": "D2:D10 B2:B10", "rule": "data_bar"}
@@ -139,7 +160,7 @@ def test_unknown_value_does_not_replace_the_original(tmp_path: Path) -> None:
 
 
 def test_hiding_a_column_keeps_its_inherited_width(tmp_path: Path) -> None:
-    from coscribe.tools.office.xlsx.column_layout import explicit_width_starts
+    from coscribe_xlsx.columns import explicit_width_starts
 
     path, tools = _book(tmp_path)
     hide = {"op": "cols", "sheet": "Inputs", "cols": "B", "hidden": True}

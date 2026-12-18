@@ -5,6 +5,7 @@ from typing import Any
 from zipfile import ZipFile
 
 import pytest
+from coscribe_xlsx import snapshot
 from lxml import etree
 from openpyxl import Workbook, load_workbook
 from openpyxl.pivot import cache, record, table
@@ -13,7 +14,6 @@ from coscribe.tools.office.xlsx import build_spreadsheet_tools
 from coscribe.tools.office.xlsx.blocks import Block, Cell
 from coscribe.tools.office.xlsx.build import _save
 from coscribe.tools.office.xlsx.calc import recalculate
-from coscribe.tools.office.xlsx.compare import snapshot
 from coscribe.tools.office.xlsx.guard import WorkbookEdit
 
 ROWS = [

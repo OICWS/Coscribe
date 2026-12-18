@@ -13,17 +13,18 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from coscribe_xlsx import full_calc_on_load, snapshot
+from coscribe_xlsx.columns import explicit_width_starts
+
 from ..._file_locks import write_atomically
 from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
 from .chart_values import fill_chart_values
 from .column_layout import (
-    explicit_width_starts,
     restore_inherited_widths,
     widen_after_recalc,
     widen_for_values,
 )
-from .compare import full_calc_on_load, snapshot
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
 from .findings import Written, check

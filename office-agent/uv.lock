@@ -18,6 +18,7 @@ members = [
     "coscribe-mcp",
     "coscribe-pdf",
     "coscribe-pptx",
+    "coscribe-xlsx",
 ]
 
 [[package]]
@@ -473,6 +474,7 @@ dependencies = [
     { name = "coscribe-dashboard" },
     { name = "coscribe-pdf" },
     { name = "coscribe-pptx" },
+    { name = "coscribe-xlsx" },
     { name = "ddgs" },
     { name = "google-genai" },
     { name = "httpx" },
@@ -545,6 +547,7 @@ requires-dist = [
     { name = "coscribe-dashboard", editable = "packages/coscribe-dashboard" },
     { name = "coscribe-pdf", editable = "packages/coscribe-pdf" },
     { name = "coscribe-pptx", editable = "packages/coscribe-pptx" },
+    { name = "coscribe-xlsx", editable = "packages/coscribe-xlsx" },
     { name = "ddgs", specifier = ">=9.0.0" },
     { name = "fastapi", marker = "extra == 'web'", specifier = ">=0.132.0" },
     { name = "google-genai", specifier = ">=2.13.0,<2.14.0" },
@@ -670,6 +673,21 @@ requires-dist = [
     { name = "python-pptx", specifier = ">=1.0.0" },
     { name = "resvg-py", specifier = "==0.5.0" },
     { name = "xlsxwriter" },
+]
+
+[[package]]
+name = "coscribe-xlsx"
+version = "0.2.0"
+source = { editable = "packages/coscribe-xlsx" }
+dependencies = [
+    { name = "lxml" },
+    { name = "openpyxl" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lxml" },
+    { name = "openpyxl", specifier = ">=3.1.0" },
 ]
 
 [[package]]

@@ -93,13 +93,11 @@ def _word(
 
 
 def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields]:
+    from coscribe_xlsx import Fields as ExcelFields
+    from coscribe_xlsx import Scope, describe, snapshot
     from openpyxl import load_workbook
     from openpyxl.utils import column_index_from_string
     from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
-
-    from coscribe.tools.office.xlsx.compare import Fields as ExcelFields
-    from coscribe.tools.office.xlsx.compare import describe, snapshot
-    from coscribe.tools.office.xlsx.scope import Scope
 
     def workbook_fields(path: Path) -> ExcelFields:
         book = load_workbook(path)
@@ -132,13 +130,7 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     before: Fields = {}
     after: Fields = {}
     for key in original.keys() | candidate.keys():
-        sheet, kind, address = key
-        lost_cache = (
-            kind == "chart cache"
-            and key not in candidate
-            and (sheet, "series", address) in candidate
-        )
-        if not lost_cache and edit._class(key) != "collateral":
+        if edit.classify(key, candidate) not in {"collateral", "unverified"}:
             continue
         if key in original:
             before[describe(key)] = original[key]

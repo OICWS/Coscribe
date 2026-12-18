@@ -1,0 +1,26 @@
+# coscribe-xlsx
+
+Read-only Excel field comparison for Python 3.11.5 and later. This package reads
+OOXML workbooks with openpyxl and lxml. It does not launch Excel or write files.
+
+```python
+from pathlib import Path
+from coscribe_xlsx import Scope, snapshot
+
+scope = Scope(snapshot(Path("original.xlsx")))
+scope.requested.add(("Sales", "cell", "B4"))
+report = scope.differences(snapshot(Path("candidate.xlsx")))
+print(report.requested, report.collateral, report.unverified)
+```
+
+Fields have a sheet, a kind and a location. A cell value and its style are separate.
+An unchanged target contributes no change. Differences include requested fields,
+allowed consequences, collateral changes, unverified locations with reasons and
+new formula errors. The comparison reports findings together, even if a writer
+would refuse the edit. It does not prove that the new values are correct.
+
+The app binds operations, runs the calculator and feature guard, and decides
+whether to commit. Only after checking staged caches can the writer use
+`verified_caches=True`. A standalone caller must leave that flag unset. When the
+snapshots differ, the read-only report treats even unchanged cache bytes as
+unverified because an input could have changed.
