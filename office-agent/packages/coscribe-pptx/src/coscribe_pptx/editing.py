@@ -192,7 +192,7 @@ def edit_deck(
                     raise ValueError("picture requires only image bytes")
                 last_id[sid] += 1
                 target = last_id[sid]
-                scope.picture_parts.update(_picture(package, slide, op.image, prs, changes, target))
+                scope.consequences.update(_picture(package, slide, op.image, prs, changes, target))
                 pictures[sid, target] = op.image
             else:
                 if (

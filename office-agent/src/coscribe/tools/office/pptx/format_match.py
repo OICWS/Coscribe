@@ -178,16 +178,17 @@ class FormatMatchMixin(ToolkitBase):
             raise ValueError(f"parts {unknown} are not among {list(PARTS)}")
         if not targets:
             raise ValueError("Name at least one target shape.")
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
         model = th.get_shape_at_index(target_slide, slide, source)
         shapes = [(t, th.get_shape_at_index(target_slide, slide, t)) for t in targets]
         if any(shape._element is model._element for _, shape in shapes):
             raise ValueError("The source is among the targets; name the shapes to change only.")
         for _, shape in shapes:
+            edit.scope.request(slide, shape.shape_id, "shape")
             match_format(model, shape, chosen)
         assert_ooxml_valid(target_slide.element, "CopyShapeFormat")
-        prs.save(str(file_path))
         return {
+            **edit.commit(edit.files),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "copied": list(chosen),

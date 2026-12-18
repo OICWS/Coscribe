@@ -110,7 +110,16 @@ def test_delete_pptx_shape_removes_smartart_and_survives_round_trip(tmp_path: Pa
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
     result = tools["DeleteShape"](path="smartart.pptx", slide=1, shape_index=0)
-    assert result == {"path": "smartart.pptx", "slide": 1, "shape_index": 0}
+    assert result == {
+        "path": "smartart.pptx",
+        "slide": 1,
+        "shape_index": 0,
+        "receipt": {
+            "requested": ["slide 1 shape 99"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
+    }
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")

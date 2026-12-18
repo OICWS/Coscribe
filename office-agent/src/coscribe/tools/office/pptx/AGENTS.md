@@ -34,7 +34,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Read the numbered design decisions in `office-agent/PPTX_DESIGN.md` before changing a tool.
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
 - `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
-  Check all targets on one deck. Verify staged fields with `coscribe_pptx.verification` before replacement (`edit_commit.py`).
+  Verify their fields, slide list and shape tools on staged copies with `coscribe_pptx.verification` in `edit_commit.py`.
 - Every write is validated against the OOXML schemas before the file is touched.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-17 (verified PowerPoint edits, #1549).
+2026-12-18 (slide and shape receipts, #1381).
