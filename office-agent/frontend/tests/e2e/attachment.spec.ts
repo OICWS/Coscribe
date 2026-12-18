@@ -240,11 +240,11 @@ pdf.save()
     await expect(trigger(page)).toBeFocused({ timeout: 2000 });
     await page.keyboard.press("Enter");
     await expect(dialog.getByText("3 pages")).toBeVisible();
-    await dialog.getByAltText("Page 1").hover();
+    await dialog.getByAltText("Page 1").click({ button: "right" });
+    await expect(dialog.getByRole("menuitem", { name: "Copy Image", exact: true })).toBeVisible();
+    await dialog.getByAltText("Page 1").click({ position: { x: 25, y: 25 } });
     await page.mouse.wheel(0, 2000);
     await expect(dialog.getByAltText("Page 3")).toBeInViewport({ ratio: 0.6 });
     await expect(dialog.getByAltText("Page 1")).not.toBeInViewport();
-    await dialog.getByAltText("Page 3").click({ button: "right" });
-    await expect(dialog.getByRole("menuitem", { name: "Copy Image", exact: true })).toBeVisible();
   });
 });
