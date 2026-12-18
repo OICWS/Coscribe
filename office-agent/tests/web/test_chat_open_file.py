@@ -129,3 +129,40 @@ def test_stop_while_checking_the_file_never_submits_it(
             finally:
                 release.set()
         assert not model.received
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_edit_keeps_the_original_binding_or_refuses_before_truncating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stale: bool
+) -> None:
+    model = FakeToolCallingChatModel(responses=[AIMessage(content=t) for t in ("first", "edited")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        file = tmp_path / "workspace" / "North.md"
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("first version", encoding="utf-8")
+        opened = client.get(_OPEN, params={"path": file.name}).json()
+        with client.websocket_connect("/ws/bound") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "Read this", "open_file": opened})
+            _receive_until(ws, "tasks_changed")
+            if stale:
+                file.write_text("changed outside the viewer", encoding="utf-8")
+            ws.send_json({"type": "edit_message", "index": 0, "text": "Summarize this"})
+            if stale:
+                assert ws.receive_json().get("stale_open_file") is True
+                restored = ws.receive_json()
+                assert restored["type"] == "history"
+                assert restored["entries"][0]["text"] == "Read this"
+                assert len(model.received) == 1
+            else:
+                _receive_until(ws, "tasks_changed")
+                assert model.received[1][-1].response_metadata["coscribe_open_file"] == opened
+                assert opened["revision"] in model.received[1][-1].content
+        with client.websocket_connect("/ws/bound") as ws:
+            entries = _unstamped(_receive_until(ws, "history")[-1]["entries"])
+        assert entries[0] == {
+            "kind": "user",
+            "text": "Read this" if stale else "Summarize this",
+            "open_file": opened,
+        }
+        assert entries[1]["text"] == ("first" if stale else "edited")

@@ -1,3 +1,4 @@
+import { useViewerContent } from "../lib/useOpenFile";
 import { useEffect, useState } from "react";
 import { SpreadsheetGrid } from "./SpreadsheetGrid";
 import type { WorkbookPreview } from "./spreadsheetModel";
@@ -21,6 +22,7 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
     if (at?.sheet) setRequested(at.sheet);
   }
   const [loaded, setLoaded] = useState<WorkbookPreview | null>(null);
+  useViewerContent(threadId, path, loaded);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {

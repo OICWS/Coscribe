@@ -15,6 +15,7 @@ import { BackgroundTasksPanel } from "../BackgroundTasksPanel";
 import { BrowserPanel } from "../BrowserPanel";
 import { FilesPanel } from "../files";
 import { PlanPanel } from "../PlanPanel";
+import { ViewerAdopted } from "../../lib/useOpenFile";
 import { ViewerPanel } from "../ViewerPanel";
 import { DockBackIcon, PinIcon } from "./windowIcons";
 import { TaskPanel } from "../TaskPanel";
@@ -28,6 +29,12 @@ const noop = () => {};
 function preview(threadId: string, path: string | null) {
   sendPanelWindowAction({ type: "preview", threadId, path });
 }
+
+const renewPreview = (threadId: string, path: string) =>
+  sendPanelWindowAction({ type: "adopted", threadId, path, inline: true });
+
+const adopted = (threadId: string, path: string, docVersion?: string) =>
+  sendPanelWindowAction({ type: "adopted", threadId, path, docVersion });
 
 /** One panel filling a window of its own. Its header is the window's title
  * bar; the main window sends what it shows and gets back what the user does. */
@@ -158,20 +165,24 @@ function PanelContent({ state }: { state: PanelWindowState }) {
   }
   if (state.panel === "files") {
     const onView = (path: string) => isViewable(path) && (sendPanelWindowAction({ type: "view", path }), true);
-    return <FilesPanel threadId={state.threadId} refreshKey={state.refreshKey} onView={onView} onPreview={preview} />;
+    return <ViewerAdopted.Provider value={renewPreview}>
+      <FilesPanel threadId={state.threadId} refreshKey={state.refreshKey} onView={onView} onPreview={preview} />
+    </ViewerAdopted.Provider>;
   }
   if (state.panel === "side") return <SideChatPanel key={state.threadId} threadId={state.threadId} />;
   if (state.path) {
     return (
-      <ViewerPanel
-        onSendComment={(text, link) => sendPanelWindowAction({ type: "sendComment", text, link })}
-        key={`${state.threadId}:${state.path}`}
-        threadId={state.threadId}
-        path={state.path}
-        at={state.at}
-        draft={state.draft}
-        refreshKey={state.refreshKey}
-      />
+      <ViewerAdopted.Provider value={adopted}>
+        <ViewerPanel
+          onSendComment={(text, link) => sendPanelWindowAction({ type: "sendComment", text, link })}
+          key={`${state.threadId}:${state.path}`}
+          threadId={state.threadId}
+          path={state.path}
+          at={state.at}
+          draft={state.draft}
+          refreshKey={state.refreshKey}
+        />
+      </ViewerAdopted.Provider>
     );
   }
   return <EmptyViewer />;

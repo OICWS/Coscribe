@@ -454,17 +454,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // same turnIndex -- mirrors what the backend does to its own
       // checkpointed history (see EditMessageOut's docstring in wire.ts),
       // so the two stay in sync without waiting for a round trip. If the
-      // edit is rejected server-side (out-of-range index, pending
-      // approval), the "error" case below surfaces it same as any other
-      // failed turn -- this optimistic truncation isn't rolled back, the
-      // same posture local_user_message already takes.
+      // original file is stale, the server replays the intact history.
       const cutIndex = state.items.findIndex((item) => item.kind === "user" && item.turnIndex === action.turnIndex);
+      const original = state.items[cutIndex];
+      const binding = original?.kind === "user" && original.openFile ? { openFile: original.openFile } : {};
       const kept = cutIndex === -1 ? state.items : state.items.slice(0, cutIndex);
       return {
         ...state,
         turnInFlight: true,
         error: null,
-        items: [...kept, { id: genId(), kind: "user", ...splitText(action.text), turnIndex: action.turnIndex, sentAt: new Date().toISOString() }],
+        items: [...kept, { id: genId(), kind: "user", ...splitText(action.text), ...binding, turnIndex: action.turnIndex, sentAt: new Date().toISOString() }],
       };
     }
 

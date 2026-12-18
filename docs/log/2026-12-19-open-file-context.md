@@ -13,6 +13,9 @@ without a source.
 - The model sees a note on the message. Replay keeps the original words and separate
   file metadata, subject to the conversation's folder grants. Closing the viewer leaves
   later messages unbound.
+- A viewer updates the file record when it loads a new revision or acknowledges a
+  save. Editing a chat message revalidates its original file before truncating the
+  conversation. If that file is stale, the server restores the original transcript.
 
 ## Not verified
 
