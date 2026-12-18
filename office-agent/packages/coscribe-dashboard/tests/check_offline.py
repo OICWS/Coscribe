@@ -9,27 +9,26 @@ from html import escape
 from pathlib import Path
 
 from coscribe_dashboard import build_dashboard, render_dashboard
-from playwright.sync_api import Browser, expect, sync_playwright
+from playwright.sync_api import Page, expect, sync_playwright
 
 
-def check_placement(browser: Browser, folder: Path) -> None:
-    page = Path(__file__).parent / "sample/provenance.html"
+def check_placement(tab: Page, folder: Path) -> None:
+    page = Path(__file__).parent / "placement/provenance.html"
     embedded = render_dashboard(page, page.read_bytes()).decode()
     output = folder / "provenance.offline.html"
     assert build_dashboard(page, output)["ok"]
+    preview = folder / "preview.html"
+    preview.write_text(
+        '<meta charset="utf-8"><body style="margin:0"><iframe sandbox="allow-scripts" '
+        f'style="border:0;width:100%;height:100%" srcdoc="{escape(embedded)}"></iframe>',
+        encoding="utf-8",
+    )
     overlaps = []
-    for mode in ("embedded", "exported"):
+    for mode, path in (("embedded", preview), ("exported", output)):
         for width in (800, 360):
-            tab = browser.new_page(offline=True, viewport={"width": width, "height": 440})
-            if mode == "embedded":
-                tab.set_content(
-                    '<body style="margin:0"><iframe sandbox="allow-scripts" '
-                    f'style="border:0;width:100%;height:100%" srcdoc="{escape(embedded)}"></iframe>'
-                )
-                frame = tab.frames[1]
-            else:
-                tab.goto(output.as_uri())
-                frame = tab.main_frame
+            tab.set_viewport_size({"width": width, "height": 440})
+            tab.goto(path.as_uri())
+            frame = tab.frames[1] if mode == "embedded" else tab.main_frame
             why = frame.locator(".cs-why")
             dialog = frame.get_by_role("dialog")
             for selector in ("#amount", "#count"):
@@ -68,7 +67,6 @@ def check_placement(browser: Browser, folder: Path) -> None:
                 expect(dialog).to_contain_text("Q3 sales")
                 expect(dialog).to_contain_text("Source example.csv")
                 expect(dialog).to_contain_text("Rows 1")
-            tab.close()
     assert not overlaps, overlaps
 
 
@@ -97,7 +95,7 @@ def main() -> None:
         expect(tab.get_by_role("dialog")).to_contain_text("orders.csv")
         assert not failures, failures
         assert requests == [output.as_uri()], requests
-        check_placement(browser, Path(tmp))
+        check_placement(tab, Path(tmp))
         browser.close()
 
 
