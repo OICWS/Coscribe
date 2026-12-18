@@ -160,6 +160,42 @@ take paths inside the shared folder (decision 0069).
 | `check_dashboard` | Check a Dashboard source page and its datasets without writing a file. |
 | `build_dashboard` (local stdio only) | Check a Dashboard and export it as one offline HTML file. |
 
+### Reading edit receipts
+
+Use `check_edit` to compare an original with a copy made by any editor. Use `edit_deck`
+to make a new PowerPoint copy from operations you specify. Both return a `receipt`
+over local stdio only.
+
+| What to check | `check_edit` (XLSX, PPTX, DOCX) | `edit_deck` (PPTX) |
+| --- | --- | --- |
+| Which files? | The version 1 receipt identifies the inputs by `before_sha256` and `after_sha256`. | The result's `path` and `revision` identify the new copy alongside the receipt. |
+| What changed? | `requested` lists changed targets. `unchanged` lists declared targets that stayed the same. | `requested` lists changes from the supplied operations. The writer checks the saved values against its plan before creating the copy. |
+| Which side effects did the engine allow? | `allowed` | `allowed_consequences` |
+| What else changed? | `collateral` lists unexpected changes even when other checks are inconclusive. | A collateral change or missing planned edit stops the save with an error. A successful receipt has `collateral: []`. |
+| What remains uncertain? | `unverified` lists gaps and reasons to investigate. | The receipt has no `unverified` or `unchanged` field. |
+
+For `check_edit`, choose targets from the original file. An empty `scope` asks
+whether all fields the engine compares were preserved. Suppose the title on
+slide 2 of `board.pptx` should change from March to April. If `inspect_deck`
+returns slide ID 257 and title shape ID 3, check the copy with these arguments.
+
+```json
+{
+  "before": "board.pptx",
+  "after": "board-april.pptx",
+  "scope": [{"slide_id": 257, "shape_id": 3, "field": "text"}]
+}
+```
+
+Both receipts can list `text slide 2 shape 3` under `requested` even if the agent
+chose May. **A change at a requested target does not prove the edit is right.**
+Read the saved title and check that it says April.
+
+**An `unverified` finding is not a pass**, even when `collateral` is empty. For
+example, after a change to `Sales!B2`, `recalculated Sales!C2: unchecked_cache`
+means the stored formula result in C2 still needs checking. Recalculate it and
+compare the result with the expected value.
+
 ### Dashboard plugin
 
 Copy [sales.html and sales.dashboard](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-dashboard/tests/sample/) into the
