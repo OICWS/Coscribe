@@ -198,11 +198,37 @@ def _reindex_widget(widget: Any, old: str, new: str) -> None:
         raise ValueError(unsupported)
 
 
+def _sync_named_buttons(field: Any, original: list[Any], removed: set[int]) -> None:
+    """A named on-state can be shared by more than one radio widget."""
+    from pypdf.generic import DictionaryObject, NameObject
+
+    lost: set[str] = set()
+    live: set[str] = set()
+    for ref in original:
+        widget = ref.get_object()
+        if not isinstance(widget, DictionaryObject) or widget.get("/Subtype") != "/Widget":
+            return
+        if "/AP" not in widget or "/N" not in widget["/AP"]:
+            return
+        states = widget["/AP"]["/N"]
+        if not isinstance(states, DictionaryObject) or "/Off" not in states:
+            return
+        target = lost if id(widget) in removed else live
+        target.update(states)
+    for key in ("/V", "/DV"):
+        if key in field and field[key] in lost - live:
+            field[NameObject(key)] = NameObject("/Off")
+
+
 def _sync_button_options(field: Any, original: list[Any], removed: set[int]) -> None:
     """Button /Opt exports follow /Kids order, unlike the choices of a list box."""
     from pypdf.generic import ArrayObject, NameObject
 
-    if "/Opt" not in field or field.get("/FT") == "/Ch":
+    if "/Opt" not in field:
+        if field.get_inherited("/FT") == "/Btn":
+            _sync_named_buttons(field, original, removed)
+        return
+    if field.get_inherited("/FT") == "/Ch":
         return
     options = field["/Opt"]
     if not isinstance(options, ArrayObject) or len(options) != len(original):

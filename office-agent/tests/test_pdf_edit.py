@@ -357,3 +357,23 @@ def test_delete_middle_option_remaps_value_and_default_independently(tmp_path: P
     assert parent["/V"] == "/1"
     assert parent["/DV"] == "/Off"
     assert [kid.get_object()["/AS"] for kid in parent["/Kids"]] == ["/Off", "/1"]
+
+
+def test_delete_named_radio_selection_keeps_supported_default(tmp_path: Path):
+    sheet = canvas.Canvas(str(tmp_path / "buttons.pdf"))
+    for name in ("First", "Second", "Third"):
+        sheet.drawString(72, 745, name)
+        sheet.acroForm.radio(name="Choice", value=name, selected=name == "Second", x=72, y=690)
+        sheet.showPage()
+    sheet.save()
+    writer = PdfWriter(clone_from=tmp_path / "buttons.pdf")
+    field = writer.root_object["/AcroForm"]["/Fields"][0].get_object()
+    field[NameObject("/DV")] = NameObject("/First")
+    writer.write(tmp_path / "fields.pdf")
+
+    result = _first_only(tmp_path)
+    (widget,) = result.pages[0]["/Annots"]
+    parent = widget.get_object()["/Parent"]
+    assert "/Opt" not in parent
+    assert parent["/V"] == widget.get_object()["/AS"] == "/Off"
+    assert parent["/DV"] == "/First"
