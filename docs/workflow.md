@@ -262,8 +262,9 @@ overseer instead: it reads them, turns a proposal into an issue or drops it, and
 that follows ("Today" under "Roles").
 
 Bugs skip the triage (maintainer, 2026-12-18, #1341 "Decided"): dots writes the fix plan for a bug
-it found in its own issue, and the maintainer hands it to the Codex chat for bug fixes, one of
-three beside the main chat (batches from #1341) and the quality-control chat. A bug-fix PR follows
+it found in its own issue and writes the prompt for the Codex chat for bug fixes itself; Duet
+writes none. That chat is one of three, beside the main chat (batches from #1341) and the
+quality-control chat. A bug-fix PR follows
 the merge checklist like any other; when it touches a file a batch PR also touches, the batch PR
 merges first. A new feature, a direction change or a looser done-when is not a bug and still goes to
 the overseer. The triage table above then covers dots's other findings.
