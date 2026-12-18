@@ -159,7 +159,7 @@ class TurnStreamer:
                                 "type": "tool_result",
                                 "tool_name": name,
                                 "arguments": args,
-                                "result": result.value,
+                                "result": result.shown,
                                 "is_error": result.error,
                             }
                         )
