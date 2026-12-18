@@ -50,3 +50,16 @@ def test_missing_chart_cache_and_pivot_loss_are_both_reported() -> None:
     report = Scope(before).differences({series: "A1:A3"})
     assert report.collateral == ["pivot cache Data!Sales"]
     assert report.unverified == {("Data", "chart cache", "D4 #1"): "missing_chart_cache"}
+
+
+def test_read_only_comparison_reports_new_errors_without_verifying_caches() -> None:
+    changed = ("Sheet", "recalculated", "B1")
+    existing = ("Sheet", "recalculated", "B2")
+    scope = Scope({changed: ("n", "14"), existing: ("e", "#N/A")})
+    after = {changed: ("e", "#DIV/0!"), existing: ("e", "#N/A")}
+
+    report = scope.differences(after)
+
+    assert report.new_errors == ["Sheet!B1 #DIV/0!"]
+    assert report.unverified == {changed: "unchecked_cache", existing: "unchecked_cache"}
+    assert report.allowed_consequences == []

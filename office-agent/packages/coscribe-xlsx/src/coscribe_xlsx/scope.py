@@ -66,19 +66,21 @@ class Scope:
                     report.unverified[cache] = "missing_formula_cache"
             if uncertain and kind in ("recalculated", "chart cache") and key in after:
                 report.unverified[key] = "unchecked_cache"
-                continue
             if self.before.get(key, absent) == after.get(key, absent):
+                continue
+            # A newly stored error is observable even when the cache is unverified.
+            if kind == "recalculated" and key in after and after[key][0] == "e":
+                code = after[key][1]
+                if code == "#ERROR!":
+                    report.unverified.setdefault(key, "unknown_formula_error")
+                    continue
+                report.new_errors.append(f"{sheet}!{address} {code}")
+                continue
+            if key in report.unverified:
                 continue
             group = self.classify(key, after)
             if group == "unverified":
                 report.unverified[key] = "missing_chart_cache"
-                continue
-            if kind == "recalculated" and key in after and after[key][0] == "e":
-                code = after[key][1]
-                if code == "#ERROR!":
-                    report.unverified[key] = "unknown_formula_error"
-                    continue
-                report.new_errors.append(f"{sheet}!{address} {code}")
                 continue
             groups[group].append(describe(key))
         for names in (*groups.values(), report.new_errors):
