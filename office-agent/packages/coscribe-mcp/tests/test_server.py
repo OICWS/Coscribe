@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import shutil
 import subprocess
@@ -141,6 +142,12 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
             "build_dashboard",
             "check_dashboard",
         }
+        snapshot = Path(__file__).with_name("tool_schemas") / "check_edit.txt"
+        expected = snapshot.read_text(encoding="utf-8").strip()
+        assert inspect.cleandoc(tools["check_edit"].description or "") == expected
+        readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+        limit = expected.rsplit("\n\n", 1)[-1]
+        assert " ".join(limit.split()) in " ".join(readme.split())
         assert {name for name, tool in tools.items() if not tool.annotations.readOnlyHint} == {
             "build_deck",
             "edit_deck",
