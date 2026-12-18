@@ -24,8 +24,13 @@ from decimal import Decimal
 from typing import Any
 
 from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml import parse_xml
 
-from ._native_svg.svg_to_pptx.drawingml.utils import estimate_text_width
+from ._native_svg.svg_to_pptx.drawingml.utils import (
+    estimate_text_cluster_widths,
+    estimate_text_width,
+)
 from ._ooxml_validate import ooxml_errors
 from ._placement import place_shapes
 from .compiler import EMU_PER_PX, CompileReport, PageReport
@@ -114,6 +119,8 @@ class _Text:
     contrast: float | None
     colour: str
     behind: str | None
+    unverified: bool = False
+    checked_text: str = ""
 
 
 def check_deck(
@@ -146,7 +153,7 @@ def _check(prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | N
     page.unsafe_to_publish = len(page.errors) > page.layout_errors
     # Check the original XML before resolving geometry on this private copy.
     place_shapes(slide)
-    texts = _texts(slide._element)
+    texts = _texts(slide._element, _background(slide))
     page.errors.extend(_outside(texts, width, height))
     page.errors.extend(_overlaps(texts))
     page.errors.extend(_grown_tables(slide._element, texts, height))
@@ -204,31 +211,124 @@ def _schema(slide: Any) -> Iterator[str]:
         yield f"the slide breaks PowerPoint's file format: {_SCHEMA_PREFIX.sub('', error)}"
 
 
-def _texts(slide: Any) -> list[_Text]:
+def _texts(slide: Any, background: str | None) -> list[_Text]:
     """The slide's text frames, with what is painted behind each. Drawing order is document
     order, and the compiler writes each group with its child frame equal to its own, so every
     offset is already a position on the slide."""
     painted: list[tuple[_Box, Any]] = []
     texts: list[_Text] = []
-    background = _background(slide)
     for element in slide.iter(*_DRAWN):
         box = _box(element)
         if box is None:
             continue
         text = "".join(t.text or "" for t in element.iter(f"{_A}t")).strip()
         if text:
-            x, y = (box.left + box.right) / 2, (box.top + box.bottom) / 2
-            behind: str | None = background
-            for under, under_element in painted:
-                if under.contains(x, y):
-                    behind = _paint_over(behind, under_element)
+            behind = _backing(box, background, painted, element)
+            checked = text
+            partial = False
+            if behind is None:
+                for area, words in _footprints(element, box):
+                    behind = _backing(area, background, painted, element)
+                    if behind is not None:
+                        checked, partial = words, words != text
+                        break
             colours = [_effective(c, behind) for c in _run_colours(element)]
             contrast, colour = None, ""
             if behind is not None and colours:
                 contrast, colour = min((_contrast_ratio(c, behind), c) for c in colours)
-            texts.append(_Text(text, _ink(element, box), contrast, colour, behind))
+            texts.append(
+                _Text(
+                    text,
+                    _ink(element, box),
+                    contrast,
+                    colour,
+                    behind,
+                    partial or behind is None,
+                    checked,
+                )
+            )
         painted.append((box, element))
     return texts
+
+
+def _backing(
+    area: _Box, background: str | None, painted: list[tuple[_Box, Any]], element: Any
+) -> str | None:
+    """A later opaque layer can restore certainty after a partial cover or a picture."""
+    behind = background
+    for box, shape in painted:
+        if (
+            box.right <= area.left
+            or area.right <= box.left
+            or box.bottom <= area.top
+            or area.bottom <= box.top
+        ):
+            continue
+        colour = _paint_over(behind, shape, area)
+        if colour != behind:
+            covers = box.contains(area.left, area.top) and box.contains(area.right, area.bottom)
+            behind = colour if covers else None
+    return _paint_over(behind, element, area)
+
+
+def _footprints(element: Any, box: _Box) -> Iterator[tuple[_Box, str]]:
+    """Narrow a mixed frame only for a simple horizontal line with known alignment.
+    If the line crosses a boundary, its anchored first word can still prove a failure.
+    """
+    body = element.find(f"{_P}txBody")
+    if body is None or len(body.findall(f"{_A}p")) != 1:
+        return
+    props = body.find(f"{_A}bodyPr")
+    runs = body.findall(f"{_A}p/{_A}r")
+    xfrm = element.find(f"{_P}spPr/{_A}xfrm")
+    if (
+        props is None
+        or len(runs) != 1
+        or body.find(f".//{_A}br") is not None
+        or props.get("vert", "horz") != "horz"
+        or props.get("rot", "0") != "0"
+        or (xfrm is not None and xfrm.get("rot", "0") != "0")
+    ):
+        return
+    para = body.find(f"{_A}p/{_A}pPr")
+    align = para.get("algn", "l") if para is not None else "l"
+    if para is not None and any(para.get(k) for k in ("marL", "marR", "indent", "rtl")):
+        return
+    run = runs[0].find(f"{_A}rPr")
+    if run is None or not run.get("sz") or run.get("spc"):
+        return
+    text = _cell_text(runs[0])
+    if not text.strip() or align not in ("l", "ctr", "r"):
+        return
+    em = int(run.get("sz")) / 100 * _px_per_pt()
+    latin = run.find(f"{_A}latin")
+    family = latin.get("typeface") if latin is not None else None
+    left = box.left + _px(props.get("lIns", 91440))
+    right = box.right - _px(props.get("rIns", 91440))
+    top = box.top + _px(props.get("tIns", 45720))
+    bottom = box.bottom - _px(props.get("bIns", 45720))
+    height = 1.5 * em
+    if em <= 0 or height > bottom - top:
+        return
+    anchor = props.get("anchor", "t")
+    if anchor == "ctr":
+        top = (top + bottom - height) / 2
+    elif anchor == "b":
+        top = bottom - height
+    elif anchor != "t":
+        return
+    for words in (text, text.split()[0]):
+        advances = estimate_text_cluster_widths(
+            words, em, "700" if run.get("b") in ("1", "true") else "400", font_family=family
+        )
+        # Leave room for font substitution and side bearings.
+        width = sum(advances) * 1.15
+        if width > right - left:
+            return
+        start = {"l": left, "ctr": (left + right - width) / 2, "r": right - width}[align]
+        yield _Box(start, top, start + width, top + height), words.strip()
+        if align != "l" or text != text.strip() or words == text.split()[0]:
+            return
 
 
 def _box(element: Any) -> _Box | None:
@@ -368,7 +468,9 @@ def _contrast(texts: list[_Text]) -> tuple[list[str], list[str]]:
     for t in texts:
         if t.contrast is None or t.contrast >= _MIN_CONTRAST:
             continue
-        described = f"{_quote(t.text)} #{t.colour} on #{t.behind} ({t.contrast:.1f}:1)"
+        described = (
+            f"{_quote(t.checked_text or t.text)} #{t.colour} on #{t.behind} ({t.contrast:.1f}:1)"
+        )
         if t.contrast < _UNREADABLE:
             # A watermark digit or two is drawn this faint on purpose.
             if len(t.text) > _WATERMARK_CHARS:
@@ -377,7 +479,11 @@ def _contrast(texts: list[_Text]) -> tuple[list[str], list[str]]:
                 )
         else:
             faint.append((t.contrast, described))
-    warnings = []
+    warnings = [
+        f"contrast unverified for {_quote(t.text)}: inspect the background behind the text"
+        for t in texts
+        if t.unverified
+    ]
     if faint:
         faint.sort()
         more = f" and {len(faint) - _LISTED} more" if len(faint) > _LISTED else ""
@@ -390,34 +496,93 @@ def _contrast(texts: list[_Text]) -> tuple[list[str], list[str]]:
     return unreadable, warnings
 
 
-def _background(slide: Any) -> str:
-    colour = slide.find(f"{_P}cSld/{_P}bg//{_A}srgbClr")
-    return str(colour.get("val")).upper() if colour is not None else "FFFFFF"
+def _background(slide: Any) -> str | None:
+    layout = slide.slide_layout
+    master = layout.slide_master
+    for layer in (slide, layout, master):
+        bg = layer.element.find(f"{_P}cSld/{_P}bg")
+        if bg is not None:
+            break
+    else:
+        return None
+    colour = bg.find(f"{_P}bgPr/{_A}solidFill/{_A}srgbClr")
+    if colour is not None and not len(colour):
+        return str(colour.get("val")).upper()
+    # The standard blank layout inherits the master's first background style.
+    ref = bg.find(f"{_P}bgRef[@idx='1001']/{_A}schemeClr")
+    if ref is None or len(ref) or ref.get("val") != "bg1":
+        return None
+    mapping = master.element.find(f"{_P}clrMap")
+    for layer in (layout, slide):
+        override = layer.element.find(f"{_P}clrMapOvr/{_A}overrideClrMapping")
+        if override is not None:
+            mapping = override
+    if mapping is None or mapping.get("bg1") != "lt1":
+        return None
+    try:
+        theme = parse_xml(master.part.part_related_by(RT.THEME).blob)
+    except (KeyError, ValueError):
+        return None
+    styles = theme.find(f".//{_A}bgFillStyleLst")
+    if styles is None or not len(styles) or styles[0].tag != f"{_A}solidFill":
+        return None
+    placeholder = styles[0].find(f"{_A}schemeClr")
+    if placeholder is None or len(placeholder) or placeholder.get("val") != "phClr":
+        return None
+    light = theme.find(f".//{_A}clrScheme/{_A}lt1")
+    if light is None or len(light) != 1 or len(light[0]):
+        return None
+    if light[0].tag == f"{_A}srgbClr":
+        return str(light[0].get("val")).upper()
+    return light[0].get("lastClr") if light[0].tag == f"{_A}sysClr" else None
 
 
-def _paint_over(below: str | None, element: Any) -> str | None:
-    """The colour seen through `element` drawn over `below`. A picture hides what is under it
-    (None: unknown), a translucent fill is blended, a gradient counts as the mean of its stops,
-    and a shape without a fill (an outline, a text frame) leaves `below` as it was."""
+def _rectangular(element: Any, geom: Any, area: _Box) -> bool:
+    if geom is None or geom.get("prst") == "rect":
+        return True
+    box = _box(element)
+    if geom.get("prst") != "roundRect" or box is None:
+        return False
+    # The central horizontal and vertical strips exclude all four rounded corners.
+    adj = geom.find(f"{_A}avLst/{_A}gd[@name='adj']")
+    formula = adj.get("fmla", "") if adj is not None else "val 16667"
+    if not re.fullmatch(r"val [0-9]+", formula):
+        return False
+    radius = min(box.right - box.left, box.bottom - box.top) * int(formula[4:]) / 100000
+    return (box.left + radius <= area.left and area.right <= box.right - radius) or (
+        box.top + radius <= area.top and area.bottom <= box.bottom - radius
+    )
+
+
+def _paint_over(below: str | None, element: Any, area: _Box) -> str | None:
+    """Only uniform rectangular paint can establish a known colour across the area."""
     if element.tag == f"{_P}pic":
         return None
-    sp_pr = element.find(f"{_P}spPr")
-    if sp_pr is None:
+    props = element.find(f"{_P}spPr")
+    if props is None or props.find(f"{_A}noFill") is not None:
         return below
-    solid = sp_pr.find(f"{_A}solidFill/{_A}srgbClr")
-    paints = (
-        [solid]
-        if solid is not None
-        else sp_pr.findall(f"{_A}gradFill/{_A}gsLst/{_A}gs/{_A}srgbClr")
-    )
-    if not paints:
+    solid = props.find(f"{_A}solidFill/{_A}srgbClr")
+    if solid is None:
+        if (
+            any(child.tag.endswith("Fill") for child in props)
+            or element.find(f"{_P}style/{_A}fillRef") is not None
+        ):
+            return None
         return below
-    rgb = [_rgb(str(c.get("val"))) for c in paints]
-    mean = "".join(f"{round(sum(c[i] for c in rgb) / len(rgb)):02X}" for i in range(3))
-    alpha = sum(_alpha(c) for c in paints) / len(paints)
-    if alpha >= 1:
-        return mean
-    return None if below is None else _blend(mean, alpha, below)
+    geom = props.find(f"{_A}prstGeom")
+    xfrm = props.find(f"{_A}xfrm")
+    if (
+        not _rectangular(element, geom, area)
+        or props.find(f"{_A}custGeom") is not None
+        or (xfrm is not None and xfrm.get("rot", "0") != "0")
+        or any(c.tag not in (f"{_A}alpha", f"{_A}alphaMod") for c in solid)
+    ):
+        return None
+    if _alpha(solid) == 0:
+        return below
+    if _alpha(solid) < 1 and below is None:
+        return None
+    return _effective(solid, below)
 
 
 def _run_colours(element: Any) -> Iterator[Any]:
