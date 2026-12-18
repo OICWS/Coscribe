@@ -14,7 +14,7 @@ import hashlib
 import os
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path, PureWindowsPath
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -145,6 +145,7 @@ def build_deck(
     template: Path | None = None,
     recorded_as: str | None = "coscribe",
     panel_assets: Path | None = None,
+    before_save: Callable[[Any], None] | None = None,
 ) -> BuildReport:
     """Compile every page in `pages_dir` into `out`, check it and record the build.
 
@@ -166,6 +167,7 @@ def build_deck(
             template=template,
             recorded_as=recorded_as,
             panel_assets=panel_assets,
+            before_save=before_save,
         )
 
 
@@ -235,6 +237,7 @@ def _build_and_publish(
     template: Path | None,
     recorded_as: str | None,
     panel_assets: Path | None,
+    before_save: Callable[[Any], None] | None,
 ) -> BuildReport:
     expected = _output_digest(out)
     manifest_path = pages_dir / MANIFEST
@@ -266,6 +269,7 @@ def _build_and_publish(
         template=template,
         source_texts=source_texts if sources else None,
         svg_compiler=compile_pages,
+        before_save=before_save,
     )
     report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)

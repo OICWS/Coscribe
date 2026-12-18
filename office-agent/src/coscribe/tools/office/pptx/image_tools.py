@@ -4,21 +4,19 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import Optional
 
 from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
 )
 
-from ..._file_locks import locked_by_path, write_atomically
+from ..._file_locks import locked_by_path
 from ..._thumbnail import render_thumbnail
 from . import toolkit_helpers as th
+from .edit_commit import DeckEdit
 from .effects import SHAPE_EFFECT_TYPES, apply_shape_effect
 from .toolkit_base import ToolkitBase
-
-if TYPE_CHECKING:
-    pass
 
 
 class ImageToolsMixin(ToolkitBase):
@@ -36,15 +34,18 @@ class ImageToolsMixin(ToolkitBase):
         (PNG/JPEG/GIF/BMP/TIFF -- same formats
         `AddSlideImage` supports); not SVG."""
         image_file = self._check_readable(image_path)
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
-        _image_part, r_id = shape.part.get_or_add_image_part(str(image_file))
-        shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
-        prs.save(str(file_path))
+        with edit.related_parts(target_slide.part):
+            _image_part, r_id = shape.part.get_or_add_image_part(str(image_file))
+            shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
+        edit.scope.request(slide, shape.shape_id, "shape")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
@@ -88,17 +89,19 @@ class ImageToolsMixin(ToolkitBase):
                 f"crop_top ({crop_top}) + crop_bottom ({crop_bottom}) must be < 1.0 "
                 f"-- otherwise no part of the image's height would remain visible."
             )
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
         shape.crop_left = crop_left
         shape.crop_right = crop_right
         shape.crop_top = crop_top
         shape.crop_bottom = crop_bottom
-        prs.save(str(file_path))
+        edit.scope.request(slide, shape.shape_id, "shape")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
@@ -143,7 +146,7 @@ class ImageToolsMixin(ToolkitBase):
             )
         if not THEME_HEX_RE.match(color):
             raise ValueError(f"color {color!r} must be a 6-hex-digit color (no '#').")
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
 
         from pptx.util import Inches
 
@@ -151,14 +154,18 @@ class ImageToolsMixin(ToolkitBase):
         buffer = BytesIO()
         recolored.save(buffer, format="PNG")
         buffer.seek(0)
-        target_slide.shapes.add_picture(
-            buffer, Inches(left_in), Inches(top_in), width=Inches(size_in), height=Inches(size_in)
-        )
-        prs.save(str(file_path))
+        with edit.related_parts(target_slide.part):
+            shape = target_slide.shapes.add_picture(
+                buffer, Inches(left_in), Inches(top_in),
+                width=Inches(size_in), height=Inches(size_in)
+            )
+        edit.scope.request(slide, shape.shape_id, "shape")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "icon_name": icon_name,
@@ -172,7 +179,7 @@ class ImageToolsMixin(ToolkitBase):
     ) -> dict[str, object]:
         if not THEME_HEX_RE.match(color):
             raise ValueError(f"color {color!r} must be a 6-hex-digit color (no '#').")
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
 
         from PIL import Image
@@ -182,13 +189,16 @@ class ImageToolsMixin(ToolkitBase):
         buffer = BytesIO()
         recolored.save(buffer, format="PNG")
         buffer.seek(0)
-        _image_part, r_id = shape.part.get_or_add_image_part(buffer)
-        shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
-        prs.save(str(file_path))
+        with edit.related_parts(target_slide.part):
+            _image_part, r_id = shape.part.get_or_add_image_part(buffer)
+            shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
+        edit.scope.request(slide, shape.shape_id, "shape")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
@@ -218,38 +228,30 @@ class ImageToolsMixin(ToolkitBase):
         with image_file.open("rb") as stream:
             data = stream.read(MAX_ASSET_BYTES + 1)
         if pages_folder(file_path) is not None:
-            asset = _insert_page_picture(
-                file_path, slide, image_file.name, data, self._scope.root, left, top, width, height
+            asset, result = _insert_page_picture(
+                DeckEdit(self._scope, path), slide, image_file.name, data, left, top, width, height
             )
         else:
             asset = validated_picture(data, native=True)
-            original = file_path.read_bytes()
-            from pptx import Presentation
+            edit, file_path, target_slide = self._edit_slide(path, slide)
+            with edit.related_parts(target_slide.part):
+                picture = target_slide.shapes.add_picture(
+                    BytesIO(data),
+                    Inches(left),
+                    Inches(top),
+                    width=Inches(width) if width is not None else None,
+                    height=Inches(height) if height is not None else None,
+                )
 
-            prs = Presentation(BytesIO(original))
-            if not 1 <= slide <= len(prs.slides):
-                raise ValueError(f"Slide {slide} out of range: deck has {len(prs.slides)} slides")
-            picture = prs.slides[slide - 1].shapes.add_picture(
-                BytesIO(data),
-                Inches(left),
-                Inches(top),
-                width=Inches(width) if width is not None else None,
-                height=Inches(height) if height is not None else None,
-            )
-
-            # The validated byte stream has no filename for python-pptx to use as alt text.
+            # The validated stream has no filename for python-pptx to use as alt text.
             picture.element.nvPicPr.cNvPr.set("descr", image_file.name)
-
-            def publish(stage: Path) -> None:
-                prs.save(str(stage))
-                if file_path.read_bytes() != original:
-                    raise ValueError("The presentation changed. Read it again.")
-
-            write_atomically(file_path, publish)
+            edit.scope.request(slide, picture.shape_id, "picture")
+            result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "asset": asset,
             "slide": slide,
@@ -277,13 +279,13 @@ class ImageToolsMixin(ToolkitBase):
         from pptx.oxml.ns import qn
 
         image_file = self._check_readable(image_path)
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
 
         with Image.open(image_file) as image:
             image_width, image_height = image.size
 
-        slide_width = prs.slide_width
-        slide_height = prs.slide_height
+        slide_width = edit.prs.slide_width
+        slide_height = edit.prs.slide_height
         image_ratio = image_width / image_height
         slide_ratio = slide_width / slide_height
 
@@ -297,9 +299,10 @@ class ImageToolsMixin(ToolkitBase):
             visible_fraction = image_ratio / slide_ratio
             crop_top = crop_bottom = (1 - visible_fraction) / 2
 
-        picture = target_slide.shapes.add_picture(
-            str(image_file), 0, 0, width=slide_width, height=slide_height
-        )
+        with edit.related_parts(target_slide.part):
+            picture = target_slide.shapes.add_picture(
+                str(image_file), 0, 0, width=slide_width, height=slide_height
+            )
         picture.crop_left = crop_left
         picture.crop_right = crop_right
         picture.crop_top = crop_top
@@ -312,11 +315,13 @@ class ImageToolsMixin(ToolkitBase):
         insert_at = list(sp_tree).index(group_props) + 1 if group_props is not None else 0
         sp_tree.insert(insert_at, pic_element)
 
-        prs.save(str(file_path))
+        edit.scope.request(slide, picture.shape_id, "picture")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "preview_path": preview_path,
@@ -345,10 +350,10 @@ class ImageToolsMixin(ToolkitBase):
         from pptx.oxml.ns import qn
         from pptx.oxml.xmlchemy import OxmlElement
 
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
 
         shape = target_slide.shapes.add_shape(
-            MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, prs.slide_height
+            MSO_SHAPE.RECTANGLE, 0, 0, edit.prs.slide_width, edit.prs.slide_height
         )
         shape.fill.solid()
         shape.fill.fore_color.rgb = RGBColor.from_string(color)  # type: ignore[no-untyped-call]
@@ -371,11 +376,13 @@ class ImageToolsMixin(ToolkitBase):
             insert_at = list(sp_tree).index(group_props) + 1 if group_props is not None else 0
         sp_tree.insert(insert_at, scrim_element)
 
-        prs.save(str(file_path))
+        edit.scope.request(slide, shape.shape_id, "shape")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "preview_path": preview_path,
@@ -424,15 +431,17 @@ class ImageToolsMixin(ToolkitBase):
             if effect == "shadow" and distance_pt < 0:
                 raise ValueError(f"distance_pt {distance_pt} must be non-negative.")
 
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         apply_shape_effect(shape, effect, color.upper(), opacity, size_pt, distance_pt, direction)
         assert_ooxml_valid(target_slide.element, "AddShapeEffect")
-        prs.save(str(file_path))
+        edit.scope.request(slide, shape.shape_id, "shape")
+        result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         preview_path, preview_skipped_reason = render_thumbnail(file_path, state_dir)
         return {
+            **result,
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
@@ -443,16 +452,15 @@ class ImageToolsMixin(ToolkitBase):
 
 
 def _insert_page_picture(
-    deck: Path,
+    edit: DeckEdit,
     slide: int,
     name: str,
     data: bytes,
-    root: Path,
     left: float,
     top: float,
     width: float | None,
     height: float | None,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, object]]:
     from xml.etree import ElementTree as ET
 
     from coscribe_pptx.text_box import EMU_PER_PX
@@ -461,6 +469,7 @@ def _insert_page_picture(
 
     from .engine.view_edit import add_slide_asset, save_slide, slide_parts
 
+    deck, root = edit.files.target, edit.workspace.root
     index = slide - 1
     read = slide_parts(deck, index, root)
     version = read["version"]
@@ -479,5 +488,7 @@ def _insert_page_picture(
         style += ";object-fit:fill"
     ET.SubElement(section, "img", src=asset["src"], style=style)
     source = ET.tostring(section, encoding="unicode")
-    save_slide(deck, index, source=source, version=version, resource_root=root)
-    return asset
+    saved = save_slide(
+        deck, index, source=source, version=version, resource_root=root, picture_edit=edit
+    )
+    return asset, {"receipt": saved["receipt"]}

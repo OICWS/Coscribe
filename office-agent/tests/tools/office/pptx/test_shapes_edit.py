@@ -198,6 +198,11 @@ def test_edit_pptx_xml_smartart_node_text_persists_and_round_trips(tmp_path: Pat
         "slide": 1,
         "shape_index": 0,
         "source": "smartart_data",
+        "receipt": {
+            "requested": ["ppt/diagrams/data1.xml", "slide 1 shape 99"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
     }
 
     # Read back through the same path a real conversation would use --
@@ -242,7 +247,17 @@ def test_edit_pptx_xml_shape_text_persists_and_stays_schema_valid(tmp_path: Path
     result = tools["EditSlideXml"](
         path="deck.pptx", slide=1, shape_index=0, xpath=".//a:t", new_text="Edited Title"
     )
-    assert result == {"path": "deck.pptx", "slide": 1, "shape_index": 0, "source": "shape"}
+    assert result == {
+        "path": "deck.pptx",
+        "slide": 1,
+        "shape_index": 0,
+        "source": "shape",
+        "receipt": {
+            "requested": ["slide 1 shape 2"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
+    }
 
     shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert shapes[0]["text_preview"] == "Edited Title"

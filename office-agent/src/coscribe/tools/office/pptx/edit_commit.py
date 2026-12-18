@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from coscribe_pptx.verification import EditScope
+from coscribe_pptx.verification import EditScope, VerificationError
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
@@ -37,10 +37,17 @@ class DeckEdit(SingleFileCommit):
         self.prs = Presentation(BytesIO(data))
         self.scope = EditScope(self.prs)
         self.related: dict[str, bytes | None] = {}
+        self.check_stage: Callable[[Path], None] | None = None
         # python-pptx renumbers parts on first access to .slides. Keep the
         # original member names even when the deck was previously reordered.
         for slide, name in zip(self.prs.slides, self.scope.slides, strict=True):
             slide.part.partname = type(slide.part.partname)("/" + name)
+
+    def target_part(self, part: Any) -> None:
+        """A theme, notes slide or SmartArt data part edited in place."""
+        name = str(part.partname).lstrip("/")
+        self.scope.requested.add(name)
+        self.related[name] = part.blob
 
     def relationships(self, owner: Any) -> None:
         self.related[str(owner.partname.rels_uri).lstrip("/")] = (
@@ -50,9 +57,6 @@ class DeckEdit(SingleFileCommit):
     @contextmanager
     def related_parts(self, owner: Any) -> Iterator[None]:
         """Bind parts gained or lost through this operation before the serializer runs."""
-        from lxml import etree
-        from pptx.opc.serialized import _ContentTypesItem
-
         package = self.prs.part.package
         before = set(package.iter_parts())
         yield
@@ -67,9 +71,60 @@ class DeckEdit(SingleFileCommit):
                     part.rels.xml if part in after else None
                 )
         if before != after:
-            self.related["[Content_Types].xml"] = etree.tostring(
-                _ContentTypesItem.xml_for(list(after))
-            )
+            self.content_types(after)
+
+    def content_types(self, parts: set[Any]) -> None:
+        from lxml import etree
+        from pptx.opc.serialized import _ContentTypesItem
+
+        self.related["[Content_Types].xml"] = etree.tostring(_ContentTypesItem.xml_for(list(parts)))
+
+    def plan_picture_page(self, index: int, rendered: Any) -> None:
+        """A first insert can convert SVG into a section. Bind that page before serialization."""
+        from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+        def destinations(part: Any) -> dict[str, tuple[str, str | bytes]]:
+            return {
+                rel.rId: (
+                    rel.reltype,
+                    rel.target_part.blob if rel.reltype == RT.IMAGE and not rel.is_external
+                    else rel.target_ref,
+                )
+                for rel in part.rels.values()
+            }
+
+        slide = rendered.slides[index]
+        if not slide.shapes or not hasattr(slide.shapes[-1], "image"):
+            raise VerificationError("PowerPoint save refused, missing inserted picture")
+        page = slide.part
+        self.target_part(page)
+        self.relationships(page)
+        after = set(rendered.part.package.iter_parts())
+        self.content_types(after)
+        # The compiler numbers media by first use. A new image on page 1 can
+        # renumber page 2's media, but it must never substitute a different image.
+        before = {p.partname: p for p in self.prs.part.package.iter_parts()}
+        for owner in after:
+            if owner.partname.startswith("/ppt/media/") and owner.content_type.startswith("image/"):
+                self.related[str(owner.partname).lstrip("/")] = owner.blob
+            if owner == page or owner.partname not in before:
+                continue
+            old = before[owner.partname]
+            if not any(rel.reltype == RT.IMAGE for rel in old.rels.values()):
+                continue
+            if destinations(old) != destinations(owner):
+                raise VerificationError(
+                    f"PowerPoint save refused, collateral relationship in {old.partname}"
+                )
+            self.relationships(owner)
+
+    def verify_picture_page(self, candidate: Path) -> dict[str, list[str]]:
+        """The panel owns the version check and grouped publication of deck and page sources."""
+        original = self.files.target.read_bytes()
+        if sha256(original).hexdigest() != self.evidence["base"]["source"]:
+            raise ValueError(self.changed)
+        self.scope.consequences.update(self.related)
+        return self.scope.verify(original, candidate.read_bytes(), self.related)
 
     def resolve(self) -> CommitFiles:
         target = self.workspace.resolve(self.path, write=True)
@@ -85,6 +140,8 @@ class DeckEdit(SingleFileCommit):
             if name in self.scope.slides:
                 planned[name] = slide.part.blob
         self.prs.save(str(stage))
+        if self.check_stage is not None:
+            self.check_stage(stage)
         candidate = stage.read_bytes()
         self.checked = sha256(candidate).digest()
         return {"receipt": self.scope.verify(inputs["source"].getvalue(), candidate, planned)}

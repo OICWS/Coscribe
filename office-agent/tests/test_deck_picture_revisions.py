@@ -316,6 +316,9 @@ def test_agent_insert_uses_panel_asset_and_undo_restores_deleted_picture(tmp_pat
         path=deck.name, slide=1, image_path=image.name, left=1, top=2, width=3
     )
     assert result["asset"] == {**panel, "src": "assets/red.png"}
+    assert result["receipt"]["requested"] == ["ppt/slides/slide1.xml"]
+    assert result["receipt"]["collateral"] == []
+    assert "ppt/slides/_rels/slide2.xml.rels" in result["receipt"]["allowed_consequences"]
     [picture] = [s for s in Presentation(deck).slides[0].shapes if hasattr(s, "image")]
     assert (picture.left.inches, picture.top.inches, picture.width.inches) == (1, 2, 3)
     assert picture.height.inches == pytest.approx(3 * 44 / 96, abs=0.01)
@@ -379,3 +382,20 @@ def test_agent_adds_a_picture_to_a_self_closing_section(tmp_path: Path) -> None:
     )
     assert _colours(deck) == [_BLUE]
     assert "background:#123456" in slide_parts(deck, 0, tmp_path)["source"]
+
+def test_agent_insert_refuses_a_change_to_a_sibling_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .tools.office.pptx.helpers import _tools_by_name
+    from .tools.office.pptx.test_verified_edits import _change_member
+
+    deck = _photo_deck(tmp_path)
+    image = tmp_path / "red.png"
+    Image.new("RGB", (96, 44), _RED).save(image)
+    before = deck.read_bytes()
+    source = slide_parts(deck, 0, tmp_path)
+    _change_member(monkeypatch, "ppt/slides/slide2.xml", "第三季度汇报".encode(), b"Lost")
+    with pytest.raises(ValueError, match="collateral"):
+        _tools_by_name(tmp_path)["AddSlideImage"](path=deck.name, slide=1, image_path=image.name)
+    assert deck.read_bytes() == before
+    assert slide_parts(deck, 0, tmp_path) == source

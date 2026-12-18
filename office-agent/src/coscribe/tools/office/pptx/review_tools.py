@@ -119,14 +119,15 @@ class ReviewToolsMixin(ToolkitBase):
     @locked_by_path
     def edit_pptx_theme_colors(self, path: str, colors: str) -> dict[str, object]:
         from lxml import etree
-        from pptx import Presentation
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
         from pptx.oxml.ns import qn
 
+        from .edit_commit import DeckEdit
+
         tokens = parse_theme_color_slots(colors)
         file_path = self._check_readable(path)
-        prs = Presentation(str(file_path))
-        for master in prs.slide_masters:
+        edit = DeckEdit(self._scope, path)
+        for master in edit.prs.slide_masters:
             theme_part = master.part.part_related_by(RT.THEME)
             root = etree.fromstring(theme_part.blob)
             clr_scheme = root.find(f".//{qn('a:clrScheme')}")
@@ -138,8 +139,12 @@ class ReviewToolsMixin(ToolkitBase):
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
-        prs.save(str(file_path))
-        return {"path": self._scope.relative(file_path), "colors": tokens}
+            edit.target_part(theme_part)
+        return {
+            **edit.commit(edit.files),
+            "path": self._scope.relative(file_path),
+            "colors": tokens,
+        }
 
     @locked_by_path
     def read_pptx(self, path: str, slide: Optional[int] = None) -> str:  # noqa: UP045

@@ -9,7 +9,7 @@ per section, as for the pages, for the model to repair.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -111,6 +111,7 @@ def compile_sections(
     resource_root: Path | None = None,
     sections_dir: Path | None = None,
     template: Path | None = None,
+    before_save: Callable[[Any], None] | None = None,
 ) -> CompileReport:
     """Write `out` from `(name, section_text)` pairs, one slide each, in order. A picture's
     path is resolved against `sections_dir`, the folder the sections are in. A name ending in
@@ -160,6 +161,8 @@ def compile_sections(
         _compile(slide, section, report, resource_root, folder, canvas)
         renumber(slide, copied)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if before_save is not None:
+        before_save(prs)
     write_atomically(out, lambda tmp: prs.save(str(tmp)))
     return CompileReport(out, reports)
 
