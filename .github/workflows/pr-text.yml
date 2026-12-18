@@ -12,7 +12,7 @@ name: PR text
 
 permissions:
   contents: read
-  # independent-review reads the reviews and comments posted on the pull request.
+  # independent-review reads the Codex comments on this pull request.
   pull-requests: read
 
 jobs:
@@ -171,10 +171,8 @@ jobs:
           python office-agent/scripts/loosened.py \
             --base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" --head "$HEAD_SHA"
 
-  # A change to an invariant path has an independent review: Codex's of the head commit with no
-  # unresolved findings, or a linked GitHub review posted on this pull request
-  # (office-agent/CLAUDE.md, "Code review"; scripts/pr_gates.py). codex-review-rerun.yml runs
-  # this job again when Codex finishes.
+  # The base owns both the docs exemption and the review policy. The merge
+  # checkout supplies both commits, including heads from forks.
   independent-review:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -182,15 +180,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: The review is linked and on this pull request
+      - name: Require a clean Codex review of the PR head for code changes
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          git switch --detach "$BASE_SHA"
           python office-agent/scripts/pr_gates.py review --pr ${{ github.event.pull_request.number }} \
             --base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" --head "$HEAD_SHA"
