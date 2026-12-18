@@ -87,8 +87,17 @@ test("the workspace picker makes, chooses, edits and deletes a workspace", async
   await expect(dialog.getByRole("switch", { name: "Commands" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Back" }).click();
 
-  await dialog.getByRole("button", { name: "Delete workspace" }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await dialog.getByRole("button", { name: "Delete workspace" }).press("Enter");
+  const confirm = page.getByRole("dialog", { name: `Delete ${name}?` });
+  await expect(confirm).toBeVisible();
+  // The editor must not wrap focus away from its portaled confirmation.
+  for (let i = 0; i < 4 && !await confirm.evaluate(el => el.contains(document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused({ timeout: 2000 });
+  await page.keyboard.press("Tab");
+  await expect(confirm.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(picker).toHaveText(defaultName);
   expect(await environmentNamed(request, name)).toBeUndefined();

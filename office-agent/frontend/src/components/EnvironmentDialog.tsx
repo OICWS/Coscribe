@@ -421,7 +421,7 @@ function EnvironmentEditor({
         role="dialog"
         aria-modal="true"
         tabIndex={0}
-        onKeyDown={cycleWorkspaceFocus}
+        onKeyDown={confirmDelete ? undefined : cycleWorkspaceFocus}
         aria-label={environment ? "Edit workspace" : "New workspace"}
         className={dialogClass}
         onClick={(e) => e.stopPropagation()}
