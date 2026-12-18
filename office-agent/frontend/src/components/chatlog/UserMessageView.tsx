@@ -217,7 +217,7 @@ export function UserMessageView({
               onRewind: () => actions.rewind(item.turnIndex, item.text),
               onEdit: () => setEditing(true),
             }
-          : { blocked })}
+          : { blocked: blocked ?? undefined })}
       />
     </div>
   );
