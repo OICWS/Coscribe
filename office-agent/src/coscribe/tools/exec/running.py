@@ -311,6 +311,8 @@ def run_to_end(
     detachable: Detachable | None,
     isolation: Isolation | None = None,
 ) -> Ran:
+    if isolation is not None:
+        isolation = isolation.with_run_inputs(scratch_dir)
     command = RunningCommand(argv, cwd, env, isolation)
     # Without a way to hand it over there is nothing for a button to do.
     key = (detachable.thread_id, script) if detachable is not None else None

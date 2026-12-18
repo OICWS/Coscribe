@@ -11,5 +11,10 @@
     "source": {"source": "local", "path": "./plugins/dashboard"},
     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
     "category": "Productivity"
+  }, {
+    "name": "pptx-editing",
+    "source": {"source": "local", "path": "./plugins/pptx-editing"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Productivity"
   }]
 }

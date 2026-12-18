@@ -123,10 +123,12 @@ async def _spreadsheet_response(
     return JSONResponse(preview, headers={"Cache-Control": "no-store"})
 
 
-def _file_scope(state: AppState, thread_id: str, *, include_grants: bool = False) -> WorkspaceScope:
+async def _file_scope(
+    state: AppState, thread_id: str, *, include_grants: bool = False
+) -> WorkspaceScope:
     if not thread_id:
         return WorkspaceScope(state.settings.workspace_root)
-    current = state.get_session(thread_id).workspace_scope()
+    current = (await state.get_session(thread_id)).workspace_scope()
     if include_grants:
         grants = Environments(state.settings.state_dir).thread_folders(thread_id)
         current = WorkspaceScope(
@@ -157,7 +159,7 @@ def _cell_routes(router: APIRouter, state: AppState) -> None:
         try:
             result = await asyncio.to_thread(
                 drafts.recover,
-                _file_scope(state, thread_id, include_grants=True),
+                await _file_scope(state, thread_id, include_grants=True),
                 path,
                 apply=apply,
             )
@@ -203,7 +205,7 @@ def router(state: AppState) -> APIRouter:
         content = await file.read()
         if len(content) > MAX_UPLOAD_BYTES:
             return JSONResponse({"error": "file too large (max 25MB)"}, status_code=413)
-        scope = _scope(thread_id)
+        scope = await _scope(thread_id)
         try:
             path = _save_upload(scope.root, file.filename or "upload", content, pasted=pasted)
         except OSError:
@@ -215,9 +217,9 @@ def router(state: AppState) -> APIRouter:
             record.uploaded(path)
         return JSONResponse({"path": scope.relative(path), "bytes_written": len(content)})
 
-    def _attachment_pdf(path: str, thread_id: str) -> Path | JSONResponse:
+    async def _attachment_pdf(path: str, thread_id: str) -> Path | JSONResponse:
         try:
-            file_path = _scope(thread_id).resolve(path)
+            file_path = (await _scope(thread_id)).resolve(path)
         except PermissionError:
             return JSONResponse({"error": "Path is outside the workspace."}, status_code=400)
         if file_path.suffix.lower() != ".pdf" or not file_path.is_file():
@@ -227,7 +229,7 @@ def router(state: AppState) -> APIRouter:
     @router.get("/api/attachment/pdf")
     async def get_attachment_pdf_info(path: str, thread_id: str = "") -> JSONResponse:
         """How many pages an attached PDF has, for the preview dialog."""
-        found = _attachment_pdf(path, thread_id)
+        found = await _attachment_pdf(path, thread_id)
         if isinstance(found, JSONResponse):
             return found
         try:
@@ -236,7 +238,7 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse({"error": "This PDF can't be opened."}, status_code=422)
 
     async def spreadsheet(path: str, thread_id: str = "", sheet: str | None = None) -> JSONResponse:
-        return await _spreadsheet_response(_scope(thread_id), path, sheet)
+        return await _spreadsheet_response(await _scope(thread_id), path, sheet)
 
     router.add_api_route("/api/attachment/xlsx", spreadsheet, methods=["POST"])
 
@@ -244,7 +246,7 @@ def router(state: AppState) -> APIRouter:
     async def get_attachment_pdf_page(
         path: str, page: int = 1, width: int = 600, thread_id: str = ""
     ) -> Response:
-        found = _attachment_pdf(path, thread_id)
+        found = await _attachment_pdf(path, thread_id)
         if isinstance(found, JSONResponse):
             return found
         try:
@@ -286,7 +288,7 @@ def router(state: AppState) -> APIRouter:
         # ListShapes tool calls -- this is a plain, ungated REST
         # read, not a tool call, since it's UI-only (never reaches the
         # model, never touches the audit log a real tool call would).
-        scope = _scope(thread_id)
+        scope = await _scope(thread_id)
         toolkit = PresentationToolkit(
             scope.root,
             state_dir=settings.state_dir,

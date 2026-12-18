@@ -44,6 +44,8 @@ async def check() -> None:
                 "read_pdf",
                 "build_deck",
                 "check_deck",
+                "inspect_deck",
+                "edit_deck",
                 "build_dashboard",
                 "check_dashboard",
             }, tools

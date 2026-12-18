@@ -97,15 +97,28 @@ test("a deleted session shows it is being deleted, then leaves; a failed delete 
     const deleteRow = async (id: string) => {
       await row(id).click({ button: "right" });
       await page.getByRole("menuitem", { name: "Delete" }).click();
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      const [sent] = await Promise.all([
+        page.waitForRequest((req) =>
+          req.method() === "DELETE" && new URL(req.url()).pathname === `/api/threads/${id}`,
+        ),
+        page.getByRole("button", { name: "Delete", exact: true }).click(),
+      ]);
+      return sent;
     };
 
-    await deleteRow(first);
-    await expect(page.locator('[data-deleting="true"]')).toHaveText(/Deleting…/);
-    release();
+    const removing = await deleteRow(first);
+    try {
+      await expect(row(first)).toHaveAttribute("data-deleting", "true");
+      await expect(row(first)).toHaveText(/Deleting…/);
+    } finally {
+      release();
+    }
+    expect((await removing.response())?.ok()).toBe(true);
+    await expect(row(first)).toHaveCount(0);
     await expect(rows).toHaveCount(before - 1);
 
-    await deleteRow(second);
+    const failing = await deleteRow(second);
+    expect((await failing.response())?.status()).toBe(500);
     await expect(row(second)).toContainText("Not deleted");
     await expect(rows).toHaveCount(before - 1);
   } finally {

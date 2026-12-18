@@ -352,3 +352,36 @@ def test_doc_drafts_require_current_access_to_the_original_file(
         assert client.get(url, params={"path": str(original)}).status_code == 404
         assert client.put(url, json=draft).status_code == 404
         assert client.get(url, params={"path": "plan.md"}).json() == []
+
+
+@pytest.mark.parametrize("destination", ["{src}", '{src} "Quarterly sales"', "<{src}>"])
+def test_doc_word_export_keeps_picture_size_and_missing_picture_note_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, destination: str
+) -> None:
+    import io
+
+    from docx import Document
+    from docx.shared import Inches
+    from PIL import Image
+
+    workspace = _workspace(tmp_path)
+    picture = io.BytesIO()
+    Image.new("RGB", (192, 96), "blue").save(picture, "PNG", dpi=(300, 300))
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        upload = client.post(
+            "/api/threads/t_one/doc/asset",
+            data={"path": "plan.md"},
+            files={"file": ("chart.png", picture.getvalue())},
+        )
+        src = destination.format(src=upload.json()["src"])
+        body = CONTENT + f"\nBefore ![chart]({src}) after\n\n![gone](plan.doc/assets/gone.png)\n"
+        (workspace / "plan.md").write_text(body, encoding="utf-8")
+        result = client.post("/api/threads/t_one/doc/export", json={"path": "plan.md"})
+
+    assert result.status_code == 200
+    doc = Document(io.BytesIO(result.content))
+    (image,) = doc.inline_shapes
+    assert (image.width, image.height) == (Inches(2), Inches(1))
+    assert doc.paragraphs[-2].text == "Before  after"
+    assert doc.paragraphs[-1].text == "[Picture: gone]"
+    assert next(iter(doc.part.package.image_parts)).blob == picture.getvalue()

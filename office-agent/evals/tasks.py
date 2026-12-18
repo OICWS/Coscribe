@@ -133,6 +133,7 @@ class Task:
     inputs: list[Path]
     expect: Expect | XlsxExpect | DocxExpect
     kind: str = "pptx"
+    edit_checks: tuple[str, ...] = ()
 
     def source_texts(self) -> list[str]:
         """Everything a number in the deck may legitimately come from."""
@@ -376,6 +377,16 @@ def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
     )
 
 
+def parse_expect(
+    raw: dict[str, object], where: Path, kind: str
+) -> Expect | XlsxExpect | DocxExpect:
+    if kind == "xlsx":
+        return _parse_xlsx_expect(raw, where)
+    if kind == "docx":
+        return _parse_docx_expect(raw, where)
+    return _parse_expect(raw, where)
+
+
 def load_task(directory: Path, kind: str = "pptx") -> Task:
     brief_path = directory / "brief.md"
     expect_path = directory / "expect.json"
@@ -387,10 +398,9 @@ def load_task(directory: Path, kind: str = "pptx") -> Task:
     inputs_dir = directory / "inputs"
     inputs = sorted(p for p in inputs_dir.rglob("*") if p.is_file()) if inputs_dir.is_dir() else []
     raw = json.loads(expect_path.read_text(encoding="utf-8"))
-    parse = {"xlsx": _parse_xlsx_expect, "docx": _parse_docx_expect}.get(kind, _parse_expect)
-    expect = parse(raw, expect_path)
-    if getattr(expect, "original", None) and expect.original not in {p.name for p in inputs}:  # type: ignore[union-attr]
-        raise ValueError(f"{expect_path}: original {expect.original!r} is not among the inputs")  # type: ignore[union-attr]
+    expect = parse_expect(raw, expect_path, kind)
+    if expect.original and expect.original not in {p.name for p in inputs}:
+        raise ValueError(f"{expect_path}: original {expect.original!r} is not among the inputs")
     return Task(
         name=directory.name,
         directory=directory,
@@ -407,17 +417,15 @@ def discover(selector: str = "all", root: Path | None = None, kind: str = "pptx"
         raise ValueError(f"no such kind: {kind}; use one of {', '.join(KINDS)}")
     root = root or TASK_ROOTS[kind]
     directories = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
-    if selector != "all":
-        wanted = [s.strip() for s in selector.split(",") if s.strip()]
-        chosen = [
-            d for d in directories if any(d.name == w or d.name.startswith(f"{w}-") for w in wanted)
-        ]
-        unknown = [
-            w
-            for w in wanted
-            if not any(d.name == w or d.name.startswith(f"{w}-") for d in directories)
-        ]
-        if unknown:
-            raise ValueError(f"no such task: {', '.join(unknown)}")
-        directories = chosen
-    return [load_task(d, kind) for d in directories]
+    names = select_names([d.name for d in directories], selector)
+    return [load_task(root / name, kind) for name in names]
+
+
+def select_names(names: list[str], selector: str) -> list[str]:
+    if selector == "all":
+        return names
+    wanted = [s.strip() for s in selector.split(",") if s.strip()]
+    unknown = [w for w in wanted if not any(n == w or n.startswith(f"{w}-") for n in names)]
+    if unknown:
+        raise ValueError(f"no such task: {', '.join(unknown)}")
+    return [n for n in names if any(n == w or n.startswith(f"{w}-") for w in wanted)]

@@ -63,9 +63,9 @@ yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) lets other
 agents read PDFs, check presentations and validate Dashboard sources. Over local stdio they can
-also build editable PowerPoint decks and export a Dashboard as one offline HTML file. Coscribe
+also build PowerPoint decks, edit existing presentations in new copies and export a Dashboard as one offline HTML file. Coscribe
 adds a live Dashboard panel that shows the sources behind each figure. Claude Code and Codex can
-install the PPTX Pages and Dashboard plugins from this repository's marketplace; the server's
+install the PPTX Pages, PPTX Editing and Dashboard plugins from this repository's marketplace; the server's
 README says how.
 
 ## What makes it different
@@ -142,7 +142,7 @@ feature in detail.
 |---|---|
 | `office-agent/` | The Python backend, the React frontend and the tests |
 | `office-agent-desktop/` | The Electron desktop shell |
-| `plugins/` | The PPTX Pages and Dashboard plugins for Claude Code and Codex |
+| `plugins/` | The PPTX Pages, PPTX Editing and Dashboard plugins for Claude Code and Codex |
 | `docs/` | Engineering docs: the plan, decisions, the log of what shipped, the scores |
 | `site/` | The project website (GitHub Pages) |
 

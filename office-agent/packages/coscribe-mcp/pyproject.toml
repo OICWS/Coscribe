@@ -23,6 +23,10 @@ dependencies = [
     "uvicorn>=0.31",
 ]
 
+[project.urls]
+Repository = "https://github.com/OICWS/Coscribe"
+Changelog = "https://github.com/OICWS/Coscribe/blob/main/office-agent/packages/coscribe-mcp/CHANGELOG.md"
+
 [project.scripts]
 coscribe-mcp = "coscribe_mcp.server:main"
 

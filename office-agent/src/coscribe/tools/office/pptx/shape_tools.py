@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 from coscribe_pptx.theme import (
@@ -28,15 +28,30 @@ from .qa import (
 )
 from .shape_description import describe_shape as _describe_shape
 from .shape_description import emu_to_inches
-from .table_tools import replace_cell_text, table_cell
 from .template_slides import duplicate_slide_part
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
-    pass
+    from .edit_commit import DeckEdit
 
 
-
+def _bind_shape_fields(
+    edit: DeckEdit,
+    slide: int,
+    shape_id: int,
+    geometry: tuple[float | None, ...],
+    rotation: float | None,
+    fill_color: str,
+    text_color: str,
+) -> None:
+    fields = ("left", "top", "width", "height", "rotation")
+    for field, value in zip(fields, (*geometry, rotation), strict=True):
+        if value is not None:
+            edit.scope.request(slide, shape_id, field)
+    if fill_color:
+        edit.scope.request(slide, shape_id, "fill")
+    if text_color:
+        edit.scope.request(slide, shape_id, "text")
 
 
 class ShapeToolsMixin(ToolkitBase):
@@ -84,8 +99,8 @@ class ShapeToolsMixin(ToolkitBase):
     def edit_pptx_shape(
         self,
         path: str,
-        slide: int,
-        shape_index: int | str,
+        slide: int | None = None,
+        shape_index: int | str | None = None,
         left_in: Optional[float] = None,  # noqa: UP045
         top_in: Optional[float] = None,  # noqa: UP045
         width_in: Optional[float] = None,  # noqa: UP045
@@ -95,33 +110,56 @@ class ShapeToolsMixin(ToolkitBase):
         fill_color_2: str = "",
         gradient_angle: Optional[float] = None,  # noqa: UP045
         text_color: str = "",
+        edits: str = "",
     ) -> dict[str, object]:
-        """Change an existing shape's geometry, fill color, and/or text
-        color in place, on any already-existing .pptx -- call
-        `ListShapes` first to find `shape_index` (this is that
-        list's own `index`, 0-based in on-slide order) and confirm
-        you're targeting the right shape; text *content*, other shapes,
-        and the rest of the deck are untouched. Every parameter is
-        optional -- only the ones given are changed.
+        single = None
+        values = (
+            slide,
+            shape_index,
+            left_in,
+            top_in,
+            width_in,
+            height_in,
+            rotation,
+            gradient_angle,
+        )
+        if any(v is not None for v in values) or fill_color or fill_color_2 or text_color:
+            if slide is None or shape_index is None:
+                raise ValueError("EditShape requires slide and shape_index for a single edit.")
+            single = dict(
+                slide=slide,
+                shape_index=shape_index,
+                left_in=left_in,
+                top_in=top_in,
+                width_in=width_in,
+                height_in=height_in,
+                rotation=rotation,
+                fill_color=fill_color,
+                fill_color_2=fill_color_2,
+                gradient_angle=gradient_angle,
+                text_color=text_color,
+            )
+        _, _, result = self._edit_targets(path, edits, self._change_shape, single)
+        return result
 
-        `fill_color` alone sets a plain solid fill, same as before. Give
-        `fill_color_2` too for a two-stop linear gradient (`fill_color`
-        is the first stop, `fill_color_2` the second) -- real OOXML
-        `<a:gradFill>` via python-pptx's own native gradient API, not a
-        picture or hand-built XML. `gradient_angle` (degrees, 0 =
-        left-to-right, 90 = top-to-bottom, increasing clockwise) only
-        applies alongside `fill_color_2`; omit it to keep python-pptx's
-        own default 90-degree (top-to-bottom) gradient.
-
-        `text_color` recolors every run of text already inside the
-        shape (a title/body placeholder counts -- it's a shape like any
-        other via `ListShapes`) -- this is the tool for "make this
-        title/paragraph a different color," not `EditThemeColors`
-        (see that tool's own docstring: changing a theme accent color
-        only recolors elements that explicitly *reference* that theme
-        color -- coscribe's own decorative shapes and, just as often,
-        plain title/body text, do not -- so it routinely leaves text
-        exactly the color it already was)."""
+    def _change_shape(
+        self,
+        edit: Any,
+        path: str,
+        /,
+        *,
+        slide: int,
+        shape_index: int | str,
+        left_in: float | None = None,
+        top_in: float | None = None,
+        width_in: float | None = None,
+        height_in: float | None = None,
+        rotation: float | None = None,
+        fill_color: str = "",
+        fill_color_2: str = "",
+        gradient_angle: float | None = None,
+        text_color: str = "",
+    ) -> dict[str, object]:
         from pptx.dml.color import RGBColor
         from pptx.util import Emu, Inches
 
@@ -141,21 +179,16 @@ class ShapeToolsMixin(ToolkitBase):
                 "EditShape needs at least one property to change (position, "
                 "size, rotation, fill_color, or text_color)."
             )
-        if fill_color and not THEME_HEX_RE.match(fill_color):
-            raise ValueError(
-                f"fill_color {fill_color!r} must be a 6-hex-digit color (no '#'), e.g. '38BDF8'."
-            )
-        if fill_color_2 and not THEME_HEX_RE.match(fill_color_2):
-            raise ValueError(
-                f"fill_color_2 {fill_color_2!r} must be a 6-hex-digit color (no '#'), "
-                f"e.g. '38BDF8'."
-            )
-        if text_color and not THEME_HEX_RE.match(text_color):
-            raise ValueError(
-                f"text_color {text_color!r} must be a 6-hex-digit color (no '#'), e.g. '38BDF8'."
-            )
-        prs, file_path, target_slide = self._open_slide(path, slide)
+        for key, color in (
+            ("fill_color", fill_color), ("fill_color_2", fill_color_2), ("text_color", text_color)
+        ):
+            if color and not THEME_HEX_RE.match(color):
+                raise ValueError(
+                    f"{key} {color!r} must be a 6-hex-digit color (no '#'), e.g. '38BDF8'."
+                )
+        target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
+        _bind_shape_fields(edit, slide, shape.shape_id, geometry, rotation, fill_color, text_color)
         set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
         keys = ("left_in", "top_in", "width_in", "height_in")
         written: dict[str, object] = {
@@ -200,10 +233,7 @@ class ShapeToolsMixin(ToolkitBase):
                 for run in paragraph.runs:
                     run.font.color.rgb = rgb
                     written["text_color"] = str(rgb)
-        prs.save(str(file_path))
-
         return {
-            "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
             "shape": _describe_shape(shape_index, shape),
@@ -392,30 +422,6 @@ class ShapeToolsMixin(ToolkitBase):
             "display": display,
             "preview_path": preview_path,
             "preview_skipped_reason": preview_skipped_reason,
-        }
-
-    @locked_by_path
-    def edit_pptx_table_cell(
-        self, path: str, slide: int, shape_index: int | str, row: int, col: int, text: str
-    ) -> dict[str, object]:
-        """Replace one cell's text in an existing table, in place, on
-        any already-existing .pptx -- call `ListShapes` first to
-        find the table's `shape_index` and its `table_dimensions`
-        (rows/cols); `row`/`col` are 0-based. Every other cell, and the
-        rest of the deck, is untouched."""
-        prs, file_path, target_slide = self._open_slide(path, slide)
-        shape = th.get_table_shape(target_slide, slide, shape_index)
-        replace_cell_text(table_cell(shape.table, row, col), text)
-        assert_ooxml_valid(target_slide.element, "EditTableCell")
-        prs.save(str(file_path))
-
-        return {
-            "path": self._scope.relative(file_path),
-            "slide": slide,
-            "shape_index": shape_index,
-            "row": row,
-            "col": col,
-            "text": text,
         }
 
     @locked_by_path

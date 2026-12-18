@@ -3,6 +3,7 @@
 
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 from dotenv import dotenv_values
@@ -30,11 +31,97 @@ from .helpers import (
     _flagged,
     _move_call,
     _receive_until,
+    _settings,
     _start_mode,
     _tool_call,
     _verdict,
     _write_call,
 )
+
+
+def test_thread_list_answers_during_a_shared_session_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, release, expired = Event(), Event(), Event()
+    builds = []
+    original = web_app.ChatSessionLG
+
+    def slow(**kwargs: Any) -> Any:
+        builds.append(kwargs["thread_id"])
+        started.set()
+        if not release.wait(5):
+            expired.set()
+        return original(**kwargs)
+
+    monkeypatch.setattr(web_app, "ChatSessionLG", slow)
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="ready")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        idle = client.get("/api/threads")
+        assert idle.status_code == 200
+        with client.websocket_connect("/ws/build") as first:
+            try:
+                assert started.wait(5)
+                listing = client.get("/api/threads")
+                assert not expired.is_set(), "the list could not run until construction returned"
+                assert listing.status_code == 200 and listing.json() == idle.json()
+                with client.websocket_connect("/ws/build") as second:
+                    release.set()
+                    assert first.receive_json()["type"] == "state"
+                    assert second.receive_json()["type"] == "state"
+                    assert second.receive_json()["type"] == "history"
+                    second.send_json({"type": "user_message", "text": "hello"})
+                    assert _receive_until(second, "agent_message")[-1]["text"] == "ready"
+            finally:
+                release.set()
+    assert builds == ["build"]
+
+
+def test_timeout_handoff_from_a_worker_notifies_the_open_chat_and_starts_supervision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from coscribe.tools.bookkeeping import background_tasks
+
+    watched = Event()
+    monkeypatch.setattr(background_tasks, "_watch", lambda *_: watched.set())
+    monkeypatch.setattr(background_tasks, "_LIVE", {})
+    command = SimpleNamespace(pid=123, loop=None, adopt=lambda _: None)
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/handoff") as ws:
+            assert ws.receive_json()["type"] == "state"
+            assert ws.receive_json()["type"] == "history"
+            # A timeout detaches from a synchronous tool with no loop of its own.
+            task_id = background_tasks.adopt_running_command(
+                tmp_path / "state", "handoff", command, "python", "Check rows", None
+            )
+            assert watched.wait(5)
+            assert command.loop is not None
+            assert ws.receive_json() == {
+                "type": "background_tasks_changed",
+                "task_id": task_id,
+                "status": "running",
+            }
+
+
+def test_configured_model_names_do_not_resolve_provider_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = web_app.BUILTIN_PROVIDERS[0]
+    env = {provider["api_key_env"]: "configured", provider["models_env"]: "chosen"}
+    monkeypatch.setattr(web_app, "dotenv_values", lambda _: env)
+    monkeypatch.setattr(
+        web_app, "env_resolve_secret_for_display", lambda _: pytest.fail("key read")
+    )
+    config = tmp_path / "providers.json"
+    config.write_text(
+        '{"providers":{"custom":{"models":["own"],"api_key":{"keyring_ref":"name"}}}}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(web_app, "resolve_secret", lambda _: pytest.fail("key read"))
+    settings = _settings(tmp_path, providers_config_path=config)
+    assert web_app._configured_models(settings) == [f"{provider['key']}:chosen", "custom:own"]
 
 
 def test_slow_session_start_hook_does_not_hold_history_or_settings(

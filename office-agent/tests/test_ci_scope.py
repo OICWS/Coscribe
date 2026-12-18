@@ -60,7 +60,7 @@ def test_the_listed_tests_exist() -> None:
     assert all((root / name).is_file() for name in ci_scope.ALWAYS)
 
 
-# A small tree laid out like the repository: office-agent/{src/coscribe,tests}.
+# A small tree laid out like the repository: office-agent/{src/coscribe,packages,tests}.
 TREE = {
     "src/coscribe/__init__.py": "",
     "src/coscribe/base.py": "def helper():\n    return 1\n",
@@ -78,6 +78,14 @@ TREE = {
     "src/coscribe/wired/__init__.py": "from .parts import part\nREGISTRY = [part]\n",
     "src/coscribe/wired/parts.py": "def part(): ...\n",
     "src/coscribe/wired/other.py": "def other(): ...\n",
+    "packages/coscribe-pdf/src/coscribe_pdf/__init__.py": "from .text import read_pages\n",
+    "packages/coscribe-pdf/src/coscribe_pdf/text.py": "def read_pages(): ...\n",
+    "packages/coscribe-pdf/tests/test_sheet.py": "from coscribe_pdf import read_pages\n",
+    "packages/coscribe-mcp/src/coscribe_mcp/server.py": "import coscribe_pdf\n",
+    "src/coscribe/reader.py": "from coscribe_pdf import read_pages\n",
+    "tests/test_reader.py": "import coscribe.reader\n",
+    "tests/test_direct.py": "from coscribe_pdf.text import read_pages\n",
+    "tests/test_server.py": 'COMMAND = ["-m", "coscribe_mcp.server"]\n',
     "tests/__init__.py": "",
     "tests/conftest.py": "from coscribe import fixture_target\n",
     "tests/helpers.py": "from coscribe.office import make_deck\n",
@@ -118,6 +126,13 @@ def test_a_module_behind_an_interface_selects_only_the_tests_that_use_it(graph: 
         "test_app",
         "test_by_string",
     }
+
+
+def test_workspace_sources_reach_the_app_and_the_mcp_subprocess(graph: Any) -> None:
+    root = "packages/coscribe-pdf/src/coscribe_pdf/"
+    for path in ("text.py", "__init__.py", "assets/data.json"):
+        assert _selected(graph, root + path) == {"test_reader", "test_server", "test_direct"}
+    assert _selected(graph, "packages/coscribe-mcp/src/coscribe_mcp/server.py") == {"test_server"}
 
 
 def test_the_interface_itself_selects_every_test_that_imports_it(graph: Any) -> None:
@@ -176,6 +191,13 @@ def test_the_real_tree_places_a_change_to_one_office_format_away_from_the_others
     graph = ci_scope.Graph.build(ci_scope.ROOT)
     tests = graph.select(["office-agent/src/coscribe/tools/office/pdf/__init__.py"])
     assert tests is not None
+    assert "tests/test_xlsx_golden.py" not in tests
+
+    scope, tests = ci_scope.plan(
+        ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/dashes.py"], graph
+    )
+    assert scope == "selected"
+    assert "tests/test_deck_dashes.py" in tests
     assert "tests/test_xlsx_golden.py" not in tests
 
 

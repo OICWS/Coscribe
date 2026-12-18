@@ -135,7 +135,7 @@ an AppContainer when the machine passed coscribe's self-test (decision 0021):
 they reach only the conversation's folders (read only, or read and write without
 delete) and what their interpreter needs, and their children inherit
 that. The server stages scripts, wrappers and guard configuration under
-`script-inputs` with a read grant for the container. Only temporary files and
+`script-inputs` with read access limited to the folder for that run. Only temporary files and
 output receipts go under the writable `script-scratch` (decision 0056).
 To let a script read another place, the person adds it as a read-only folder. coscribe's own process and its
 trusted tools stay outside. Where the self-test failed, scripts are refused

@@ -192,12 +192,10 @@ def test_partial_office_zip_preserves_report_and_previous_copy(
     assert undo.read_bytes() == first
 
 
-def test_published_workbook_keeps_undo_when_recalculation_fails(
+def test_failed_recalculation_leaves_both_the_workbook_and_previous_undo_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from contextvars import copy_context
-
-    from openpyxl import load_workbook
 
     from coscribe.tools.office.xlsx import build
     from tests.test_office_revision_checks import _cells, _conversation
@@ -212,12 +210,16 @@ def test_published_workbook_keeps_undo_when_recalculation_fails(
     run = copy_context()
     run.run(store.reserve_report_undo, "sales", report, True)
 
+    undo = store.root / "sales.previous.xlsx"
+    undo.write_bytes(b"earlier undo")
+
     def fail(target: Path) -> None:
-        assert target == report
+        assert target != report and target.is_file()
+        assert report.read_bytes() == original
         raise OSError("formula cache failed")
 
     monkeypatch.setattr(build, "recalculate", fail)
     with pytest.raises(OSError, match="formula cache failed"):
         run.run(tools["WriteCells"], path=report.name, blocks=_cells("Second"), overwrite=True)
-    assert load_workbook(report).active["A1"].value == "Second"
-    assert (store.root / "sales.previous.xlsx").read_bytes() == original
+    assert report.read_bytes() == original
+    assert undo.read_bytes() == b"earlier undo"

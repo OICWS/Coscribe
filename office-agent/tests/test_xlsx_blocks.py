@@ -592,7 +592,7 @@ def test_a_pies_labels_name_each_slice_and_give_its_percent(tmp_path: Path) -> N
     assert '<showVal val="1"/>' in column and '<showPercent val="0"/>' in column
 
 
-def test_a_series_of_formulas_carries_no_values_it_cannot_know(tmp_path: Path) -> None:
+def test_a_series_of_formulas_carries_the_evaluated_values(tmp_path: Path) -> None:
     path = _table(tmp_path / "t.xlsx")
     write_cells(path, [{"sheet": "Data", "at": "C1", "rows": [["Twice"]]}])
     write_cells(path, [{"sheet": "Data", "at": "C2", "rows": [["=B2*2"]], "fill_down_to": 4}])
@@ -603,8 +603,8 @@ def test_a_series_of_formulas_carries_no_values_it_cannot_know(tmp_path: Path) -
 
     with zipfile.ZipFile(path) as archive:
         chart = archive.read("xl/charts/chart1.xml").decode()
-    assert chart.count("<numCache>") == 1 and "<v>1500</v>" in chart
-    assert "<v>3000</v>" not in chart
+    assert chart.count("<numCache>") == 2 and "<v>1500</v>" in chart
+    assert "<v>3000</v>" in chart and "<v>640</v>" in chart
 
 
 def test_a_chart_follows_its_cells_when_they_change_later(tmp_path: Path) -> None:
@@ -618,7 +618,8 @@ def test_a_chart_follows_its_cells_when_they_change_later(tmp_path: Path) -> Non
 
     with zipfile.ZipFile(path) as archive:
         pie = archive.read("xl/charts/chart1.xml").decode()
-    assert "<v>1500</v>" not in pie and "<numCache>" not in pie
+    assert "<v>1500</v>" not in pie and "<numCache>" in pie
+    assert "<v>320</v>" in pie and "<v>1600</v>" in pie
 
 
 def test_a_chart_on_a_sheet_with_an_apostrophe_in_its_name_is_made(tmp_path: Path) -> None:
@@ -1223,3 +1224,40 @@ def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -
     assert any("E2 and E8 overlap" in f for f in close["findings"])
     assert not any("overlap" in f for f in spaced["findings"])
     assert not any("overlap" in f for f in apart["findings"])
+
+
+@pytest.mark.parametrize("label", [None, "Travel & meals"])
+def test_write_cells_preserves_pie_of_pie_on_two_saves(tmp_path: Path, label: str | None) -> None:
+    from xml.etree import ElementTree as ET
+
+    path = tmp_path / "pie.xlsx"
+    book = Workbook()
+    for row in [("Item", "Cost"), ("Pay", 70), ("Hotel", 20), ("Meals", 10)]:
+        book.active.append(row)
+    book.save(path)
+    op = {
+        "op": "chart",
+        "sheet": "Sheet",
+        "kind": "pie_of_pie",
+        "source": "A1:B4",
+        "at": "E2",
+        "split": 2,
+        "labels": True,
+    }
+    if label:
+        op["combined_label"] = label
+    tools = _block_tools(tmp_path)
+    tools["EditSpreadsheet"](path=path.name, ops=[op])
+    for value in (71, 72):
+        tools["WriteCells"](
+            path=path.name,
+            blocks=[{"sheet": "Sheet", "at": "B2", "rows": [[value]]}],
+            overwrite=True,
+        )
+        assert load_workbook(path).active["B2"].value == value
+        with zipfile.ZipFile(path) as archive:
+            (part,) = _charts(path)
+            (pie,) = ET.fromstring(archive.read(part)).findall(".//{*}ofPieChart")
+        assert pie.find("{*}serLines") is not None
+        assert pie.find("{*}splitPos").get("val") == "2"
+        assert pie.findtext(".//{*}dLbl/{*}tx/{*}rich/{*}p/{*}r/{*}t") == label

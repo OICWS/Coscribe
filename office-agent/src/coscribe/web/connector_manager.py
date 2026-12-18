@@ -8,7 +8,7 @@ import asyncio
 import logging
 import weakref
 from collections import defaultdict
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from functools import partial
 from itertools import count
@@ -74,7 +74,7 @@ class ConnectorManager:
         self.reconnect_stale_connector = partial(self._reconnect_stale_connector, 0)
         # Run after every open conversation has the new tools, so a conversation woken by a
         # connection (a connector it offered) already has them.
-        self.after_refresh: Callable[[], None] | None = None
+        self.after_refresh: Callable[[], Awaitable[None]] | None = None
         # The folder and its connectors each open conversation was last given.
         self._given: weakref.WeakKeyDictionary[Any, tuple[Path, str]] = weakref.WeakKeyDictionary()
         self.workspaces = WorkspaceConnectors(
@@ -286,4 +286,4 @@ class ConnectorManager:
             own = self.workspaces.tools(root)
             await session.refresh_extra_tools(self.session_extra_tools(root) if own else tools)
         if self.after_refresh is not None:
-            self.after_refresh()
+            await self.after_refresh()

@@ -138,7 +138,7 @@ def _export_route(state: AppState) -> Any:
     async def export_board_file(thread_id: str, body: BoardExport) -> Response:
         """One artboard drawn in the computer's own browser and sent back as a PNG or an .ico.
         A POST, not a GET: it starts a browser, so it carries the launch token."""
-        page = _artboard_page(state, thread_id, body.page)
+        page = await _artboard_page(state, thread_id, body.page)
         if page is None:
             return JSONResponse({"error": "No page at that path"}, status_code=404)
         try:
@@ -166,7 +166,7 @@ def _element_routes(state: AppState) -> tuple[Any, Any, Any, Any]:
 
     async def element_steps(thread_id: str, page: str) -> JSONResponse:
         """How many of the panel's edits to the page can be undone and redone now."""
-        file = _artboard_page(state, thread_id, page)
+        file = await _artboard_page(state, thread_id, page)
         if file is None:
             return JSONResponse({"error": "No page at that path"}, status_code=404)
         directory = state.settings.state_dir
@@ -179,9 +179,9 @@ def _element_routes(state: AppState) -> tuple[Any, Any, Any, Any]:
     return put_element, undo_element, redo_element, element_steps
 
 
-def _artboard_page(state: AppState, thread_id: str, path: str) -> Path | None:
+async def _artboard_page(state: AppState, thread_id: str, path: str) -> Path | None:
     try:
-        page = state.get_session(thread_id).workspace_scope().resolve(path)
+        page = (await state.get_session(thread_id)).workspace_scope().resolve(path)
     except (PermissionError, OSError, ValueError):
         return None
     return page if page.is_file() else None
@@ -190,13 +190,15 @@ def _artboard_page(state: AppState, thread_id: str, path: str) -> Path | None:
 async def _put_element(state: AppState, thread_id: str, body: ElementEdit) -> JSONResponse:
     """One element of an artboard changed in the properties panel, written into its page and
     kept for coscribe's next turn and for undo."""
-    page = _artboard_page(state, thread_id, body.page)
+    page = await _artboard_page(state, thread_id, body.page)
     if page is None:
         return JSONResponse({"error": "No page at that path"}, status_code=404)
 
+    session = await state.get_session(thread_id)
+
     def commit() -> None:
         written, _ = board_edit_file(page, body.element)
-        scope = state.get_session(thread_id).workspace_scope()
+        scope = session.workspace_scope()
         if scope.resolve(str(written), write=True) != written:
             raise BoardElementChanged("The selected file changed")
         with tools.document_files.reserve_files(page.parent, page, written):
@@ -227,14 +229,16 @@ async def _step_element(
 ) -> JSONResponse:
     """The panel's last edit to the page taken back, or the last undo done again, while nothing
     else wrote the page."""
-    page = _artboard_page(state, thread_id, body.page)
+    page = await _artboard_page(state, thread_id, body.page)
     if page is None:
         return JSONResponse({"error": "No page at that path"}, status_code=404)
     step = redo_board_edit if redo else undo_board_edit
 
+    session = await state.get_session(thread_id)
+
     def commit() -> dict[str, int]:
         with tools.document_files.reserve_files(page.parent):
-            state.get_session(thread_id).workspace_scope().resolve(str(page), write=True)
+            session.workspace_scope().resolve(str(page), write=True)
             if (
                 steps_left(page, state.settings.state_dir, include_revision=True)["revision"]
                 != body.revision
@@ -268,7 +272,7 @@ def router(state: AppState) -> APIRouter:
         scheme: Literal["light", "dark"] | None = None,
     ) -> Response:
         try:
-            file = state.get_session(thread_id).workspace_scope().resolve(path)
+            file = (await state.get_session(thread_id)).workspace_scope().resolve(path)
         except (PermissionError, OSError, ValueError):
             return JSONResponse({"error": "No design at that path"}, status_code=404)
         return design_response(file, for_print=print, scheme=scheme)
@@ -277,7 +281,7 @@ def router(state: AppState) -> APIRouter:
         """What the panel shows above a dashboard: its datasets, where each came from and when;
         404 for a page that is not a dashboard."""
         try:
-            file = state.get_session(thread_id).workspace_scope().resolve(path)
+            file = (await state.get_session(thread_id)).workspace_scope().resolve(path)
             with file.open("rb") as page:
                 marked = is_dashboard(page.read(8192))
         except (PermissionError, OSError, ValueError):
@@ -301,16 +305,16 @@ def router(state: AppState) -> APIRouter:
         ]
         return JSONResponse({"datasets": datasets, "error": None})
 
-    def canvas_file(thread_id: str, path: str) -> Path | None:
+    async def canvas_file(thread_id: str, path: str) -> Path | None:
         try:
-            file = state.get_session(thread_id).workspace_scope().resolve(path)
+            file = (await state.get_session(thread_id)).workspace_scope().resolve(path)
         except (PermissionError, OSError, ValueError):
             return None
         return file if is_canvas(file) and file.is_file() else None
 
     async def get_canvas(thread_id: str, path: str) -> JSONResponse:
         """A Design canvas: its boards (each with the path its page is served by) and notes."""
-        file = canvas_file(thread_id, path)
+        file = await canvas_file(thread_id, path)
         if file is None:
             return JSONResponse({"error": "No canvas at that path"}, status_code=404)
         try:
@@ -323,10 +327,10 @@ def router(state: AppState) -> APIRouter:
     async def put_canvas(thread_id: str, path: str, body: CanvasPlacement) -> JSONResponse:
         """What the person did on the canvas: boards moved or resized, variables set, notes
         changed."""
-        file = canvas_file(thread_id, path)
+        file = await canvas_file(thread_id, path)
         if file is None:
             return JSONResponse({"error": "No canvas at that path"}, status_code=404)
-        scope = state.get_session(thread_id).workspace_scope()
+        scope = (await state.get_session(thread_id)).workspace_scope()
         return await asyncio.to_thread(_save_canvas, file, path, body, scope)
 
     router.add_api_route("/api/threads/{thread_id}/design", get_design, methods=["GET"])
