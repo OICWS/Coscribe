@@ -1,5 +1,5 @@
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DocCommentMarks } from "../../lib/docCommentMarks";
 import { askAboutWords, deleteDocComment, editDocComment, replyToDocComment, resolveDocComment } from "../../lib/docComments";
@@ -74,10 +74,7 @@ export function DocEditor({
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
   const { state, loaded, flush, recovery, forExport } = useDocSave(editor, threadId, path, version, initial, onReload);
-  useEffect(() => {
-    wordVersion.current = previewing ? null : forExport;
-    return () => { wordVersion.current = null; };
-  }, [wordVersion, previewing, forExport]);
+  useImperativeHandle(wordVersion, () => forExport, [forExport]);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
   useAddPicture(addPicture, editor, threadId, path, comments.setProblem);

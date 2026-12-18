@@ -105,19 +105,8 @@ export function useDocSave(editor: Editor | null, threadId: string, path: string
     };
   }, [editor, save, record, version]);
 
-  const forExport = useCallback(async () => {
-    const requested = generation.current;
-    // An older write can still own the block indexes needed for this edit.
-    do {
-      await save();
-      if (!editor || editor.isDestroyed || !mounted.current || stopped.current || !acknowledged.current) {
-        throw new Error("Word export stopped. Resolve the save problem and try again.");
-      }
-      if (requested !== generation.current) throw new Error("Word export stopped. The text changed. Try again.");
-    } while (dirty.current);
-    return version.current;
-  }, [editor, mounted, save, version]);
-
+  const ready = useCallback(() => !!editor && !editor.isDestroyed && mounted.current && !stopped.current && acknowledged.current, [editor, mounted]);
+  const forExport = useExportVersion(save, ready, generation, dirty, version);
   return { state, loaded, flush: save, recovery, forExport };
 }
 
@@ -129,4 +118,25 @@ function giveIndexes(editor: Editor, slots: { pos: number; key: string }[], save
     if (node && node.attrs.blockIndex !== saved.blocks[i].index) tr.setNodeMarkup(pos, undefined, { ...node.attrs, blockIndex: saved.blocks[i].index });
   });
   if (tr.docChanged) editor.view.dispatch(tr);
+}
+
+function useExportVersion(
+  save: () => Promise<void>,
+  ready: () => boolean,
+  generation: { current: number },
+  dirty: { current: boolean },
+  version: { current: string },
+) {
+  return useCallback(async () => {
+    const requested = generation.current;
+    // An older write can still own the block indexes needed for this edit.
+    do {
+      await save();
+      if (!ready()) {
+        throw new Error("Word export stopped. Resolve the save problem and try again.");
+      }
+      if (requested !== generation.current) throw new Error("Word export stopped. The text changed. Try again.");
+    } while (dirty.current);
+    return version.current;
+  }, [save, version, ready, generation, dirty]);
 }

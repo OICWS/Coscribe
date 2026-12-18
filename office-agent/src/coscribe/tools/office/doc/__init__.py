@@ -32,7 +32,7 @@ from .comments import (
     resolve_doc_comment,
 )
 from .export import docx_markdown
-from .files import DocFileChanged, read_doc_file, read_doc_source, save_doc_edits
+from .files import DocFileChanged, read_doc_file, save_doc_edits
 from .files import side_folder as doc_side_folder
 from .history import VersionGone as DocVersionGone
 from .history import remember_version as remember_doc_version
@@ -71,7 +71,6 @@ __all__ = [
     "mark_doc_comment_sent",
     "read_doc_comments",
     "read_doc_file",
-    "read_doc_source",
     "remember_doc_before_edit",
     "remember_doc_version",
     "reply_to_doc_comment",

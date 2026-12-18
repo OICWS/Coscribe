@@ -116,7 +116,7 @@ export function DocPanel(props: PanelProps) {
     icon: <DownloadIcon className="h-4 w-4" />,
     onSelect: () => {
       setProblem(null);
-      exportDoc(threadId, path, kind, wordVersion.current).catch((e: unknown) => setProblem(message(e)));
+      exportDoc(threadId, path, kind, visibleDraft ? null : wordVersion.current).catch((e: unknown) => setProblem(message(e)));
     },
   }));
   const visibleDraft = draft && readDraft !== draft.id && !unsaved.current ? draft : undefined;

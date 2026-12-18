@@ -33,7 +33,6 @@ from ...tools import (
     read_doc_asset,
     read_doc_comments,
     read_doc_file,
-    read_doc_source,
     remember_doc_before_edit,
     remember_doc_version,
     reply_to_doc_comment,
@@ -205,8 +204,7 @@ def _export_route(router: APIRouter, state: AppState) -> None:
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
-            source = await asyncio.to_thread(read_doc_source, file, body.version)
-            data = await asyncio.to_thread(_word_file, file, source)
+            data = await asyncio.to_thread(_word_file, file, body.version)
         except DocFileChanged:
             return JSONResponse(
                 {"error": "Word export stopped. The saved document changed. Reload and try again."},
@@ -221,7 +219,7 @@ def _export_route(router: APIRouter, state: AppState) -> None:
     router.add_api_route("/api/threads/{thread_id}/doc/export", export, methods=["POST"])
 
 
-def _word_file(file: Path, source: str) -> bytes:
+def _word_file(file: Path, version: str | None) -> bytes:
     from secrets import token_hex
     from urllib.parse import unquote
 
@@ -238,7 +236,7 @@ def _word_file(file: Path, source: str) -> bytes:
         pictures[marker] = (asset[0], alt)
         return marker
 
-    content = docx_markdown(source, picture=picture)
+    content = docx_markdown(file, expected=version, picture=picture)
     return docx_from_markdown(content, pictures=pictures)
 
 
