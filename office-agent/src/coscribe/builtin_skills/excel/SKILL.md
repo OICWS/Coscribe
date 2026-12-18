@@ -53,9 +53,10 @@ directly for deferred tools, e.g.
 ## What verifies the edit
 
 For an existing XLSX, check the returned `receipt`. Its `requested` list names the actual
-changes and `allowed_consequences` lists derived updates such as chart caches. If the tool
-refuses a collateral change or an unverified value, the original is intact. Explain the
-named problem before trying a different edit.
+changes and `allowed_consequences` lists derived updates such as chart caches. Check
+`new_errors` for formulas that now show an error. If the tool refuses a collateral change
+or an unverified value, the original is intact. Explain the named problem before trying a
+different edit. For unverified cells, avoid quoting stale totals or predicting results.
 
 A successful write has already saved, recalculated and checked the workbook. Compare `formula_results`
 with the inputs. Review `recalc`, `findings` and `saved_layout` (including the saved header

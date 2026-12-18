@@ -184,6 +184,7 @@ def recalculate_workbook(path: Path) -> dict[str, Any]:
         result = recalculate(temporary)
         if result["status"] == "skipped":
             return result
+        edit.require_checked(result)
         saved = load_workbook(temporary)
         fill_chart_values(temporary, saved, load_workbook(temporary, data_only=True))
         edit.verify(temporary, saved, result)
@@ -224,7 +225,9 @@ def _finish(
         if refused and not any("form controls" in item for item in lost):
             lost.append(f"form controls on {', '.join(refused)}")
         target = copy_path(path) if existed and lost else path
-        recalc = recalculate(temporary)
+        recalc = recalculate(temporary, before=edit.scope.before if edit else None)
+        if edit:
+            edit.require_checked(recalc)
         if recalc.get("status") != "skipped":
             _widen(temporary, _formula_cells(workbook, written))
         saved = load_workbook(str(temporary))

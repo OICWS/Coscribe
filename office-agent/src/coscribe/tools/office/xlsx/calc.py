@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,8 @@ _REFERENCE = re.compile(
     rf"^(?:.+!)?(?:{_CELL}(?::{_CELL})?|\$?[A-Z]{{1,3}}:\$?[A-Z]{{1,3}}|\$?\d+:\$?\d+)$",
     re.IGNORECASE,
 )
-_UNCHECKED = "uses a function the built-in formula engine does not have; Excel computes it"
+_UNCHECKED = "The built-in calculator could not verify these formulas."
+NO_PREDICTIONS = "Do not report cached values or predict results for these cells."
 _NAMESPACE = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 _RELATIONSHIP = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
@@ -79,10 +80,11 @@ def _patch(cell: Any, value: Any) -> None:
     stored.text = text
 
 
-def _formula_cells(path: Path) -> tuple[dict[str, list[tuple[int, int, str, str]]], set[str]]:
+def _formula_cells(
+    path: Path,
+) -> tuple[dict[str, list[tuple[int, int, str, str]]], set[str], bool]:
     """Each sheet's formula cells as (row, column, address, formula), and the workbook's defined
-    names in lower case, read from the file's XML so a large workbook is not loaded into
-    openpyxl a second time."""
+    names in lower case and 1904 calendar flag. Read the XML to avoid a second openpyxl load."""
     from lxml import etree
 
     with zipfile.ZipFile(path) as archive:
@@ -104,7 +106,8 @@ def _formula_cells(path: Path) -> tuple[dict[str, list[tuple[int, int, str, str]
                 address = cell.get("r", "")
                 row, col = _split(address)
                 found.setdefault(sheet, []).append((row, col, address, formula.text or ""))
-    return found, names
+    props = workbook.find(f"{_NAMESPACE}workbookPr")
+    return found, names, props is not None and props.get("date1904") in ("1", "true")
 
 
 def _names_excel_knows(formula: str, defined: set[str]) -> bool:
@@ -172,10 +175,15 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
     import ironcalc
 
     try:
+        cells, defined, date1904 = _formula_cells(path)
+        if date1904 and cells:
+            # IronCalc uses the 1900 calendar. Even plain numbers can depend on
+            # date functions across sheets, so a format-based correction is unsafe.
+            unknown = [f"{s}!{a}" for s, rows in cells.items() for _, _, a, _ in rows]
+            return {}, unknown, "The built-in calculator cannot verify the 1904 date system."
         with _engine_readable(path) as readable:
             model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")
         model.evaluate()
-        cells, defined = _formula_cells(path)
     except (
         ironcalc.WorkbookError,
         zipfile.BadZipFile,
@@ -195,7 +203,11 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
         for row, col, address, formula in formulas:
             value = model.get_cell_value(index, row, col)
             if model.get_cell_type(index, row, col) == ironcalc.CellType.ErrorValue:
-                if value == "#NAME?" and _names_excel_knows(formula, defined):
+                # IronCalc also propagates its parse failure to dependents.
+                # It cannot distinguish a bad formula from unsupported table syntax.
+                if value == "#ERROR!" or (
+                    value == "#NAME?" and _names_excel_knows(formula, defined)
+                ):
                     unchecked.append(f"{sheet}!{address}")
                     continue
                 value = _Error(value)
@@ -230,13 +242,15 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
     write_atomically(path, write)
 
 
-def recalculate(path: Path) -> dict[str, Any]:
+def recalculate(
+    path: Path, *, before: Mapping[tuple[str, str, str], Any] | None = None
+) -> dict[str, Any]:
     """Compute every formula of `path` and write the values into it. The report has the shape
     the xlsx tools always returned: `status`, `total_formulas`, `total_errors`,
     `error_locations` by error code, and `unchecked` for the cells the engine could not
-    compute, which keep no value."""
+    compute. For edits, report only errors absent from the original caches."""
     values, unchecked, problem = evaluate(path)
-    if problem is not None:
+    if problem is not None and not unchecked:
         return {"status": "skipped", "skipped_reason": problem}
     if values:
         _write_values(path, values)
@@ -244,16 +258,24 @@ def recalculate(path: Path) -> dict[str, Any]:
     for sheet, cells in values.items():
         for address, value in cells.items():
             if isinstance(value, _Error):
+                if before and before.get((sheet, "recalculated", address)) == ("e", value):
+                    continue
                 errors.setdefault(str(value), []).append(f"{sheet}!{address}")
     total_errors = sum(len(where) for where in errors.values())
-    return {
-        "status": "success" if total_errors == 0 else "errors_found",
-        "total_formulas": sum(len(cells) for cells in values.values()),
+    report: dict[str, Any] = {
+        "status": "errors_found" if total_errors else "success",
+        "total_formulas": sum(len(cells) for cells in values.values()) + len(unchecked),
         "total_errors": total_errors,
         "error_locations": {code: where[:_ERRORS_LISTED] for code, where in errors.items()},
-        **(
-            {"unchecked": {"cells": unchecked[:_ERRORS_LISTED], "why": _UNCHECKED}}
-            if unchecked
-            else {}
-        ),
     }
+    if unchecked:
+        if not total_errors:
+            report["status"] = "incomplete"
+        # A long calculated column can otherwise hide a later summary sheet.
+        why = problem or _UNCHECKED
+        if len(unchecked) > _ERRORS_LISTED:
+            why += f" {len(unchecked) - _ERRORS_LISTED} more cells are unverified."
+            half = _ERRORS_LISTED // 2
+            unchecked = unchecked[:half] + unchecked[-half:]
+        report["unchecked"] = {"cells": unchecked, "why": f"{why} {NO_PREDICTIONS}"}
+    return report
