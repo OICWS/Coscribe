@@ -119,6 +119,7 @@ if (!process.versions.electron) {
       results.set(id, resolve);
       stream.enqueue(Buffer.from(`data: ${JSON.stringify({ id, thread_id: group, action, args })}\n\n`));
     });
+    await require('./browser-office-form.cjs')(background, command);
     const fields = ['Company Code', 'Posting From', 'Posting To', 'Fiscal Year', 'Business Area', 'Document Type'];
     const values = ['1000', '2026-11-01', '2026-11-17', '2026', 'HQ', 'SA'];
     await background.view.webContents.loadURL('data:text/html,' + encodeURIComponent(
