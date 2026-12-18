@@ -17,7 +17,7 @@ def preview_version(path: Path) -> str:
     return _stamp(path.stat())
 
 
-def source_digest(path: Path, version: str) -> str | None:
+def _source_digest(path: Path, version: str) -> str | None:
     """A replacement during the read must never lend its digest to an older preview."""
     with path.open("rb") as stream:
         if _stamp(os.fstat(stream.fileno())) != version:
@@ -35,7 +35,7 @@ def read_preview(
     result = reader(path, *args)
     if result is None:
         return None
-    digest = source_digest(path, version)
+    digest = _source_digest(path, version)
     if not digest:
         raise ValueError("File changed during preview.")
     return {**result, "fileRevision": digest}
