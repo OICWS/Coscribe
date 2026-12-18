@@ -537,7 +537,7 @@ manifest groups, and future MCP writes (#1261). Keep pending
   log to export in place of Log level; Settings › Packages' Add field, once installing from the
   chat (decision 0057) has been used for a while; the models for code and for side jobs picked without a row; a proxy change that
   applies without a restart; with Artifacts off, "Make something new" still offers a Doc, a
-  design and a dashboard, and a refused write still reads "Wrote" in the conversation.
+  design and a dashboard.
 
 ## For the maintainer (settings and decisions)
 
