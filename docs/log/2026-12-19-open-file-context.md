@@ -14,7 +14,9 @@ without a source.
   file metadata, subject to the conversation's folder grants. Closing the viewer leaves
   later messages unbound.
 - A viewer updates the file record when it loads a new revision or acknowledges a
-  save. Editing a chat message revalidates its original file before truncating the
+  save. Excel, PowerPoint and Word carry the source digest with the preview. A newer
+  file seen only by the later identity check cannot replace what the user saw.
+- Editing a chat message revalidates its original file before truncating the
   conversation. If that file is stale, the server restores the original transcript.
 
 ## Not verified

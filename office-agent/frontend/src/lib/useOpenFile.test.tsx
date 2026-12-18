@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import SpreadsheetPreview from "../components/SpreadsheetPreview";
+import { useSlideDeck } from "../components/slides/useSlideDeck";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { chatReducer, historyToItems, initialChatState } from "../state/reducer";
@@ -22,6 +24,8 @@ it("keeps the selected PDF on this message, ignores late reads and clears a clos
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(<Probe thread="a" viewer="Rollup.xlsx" />));
   expect(selection.problem).toMatch(/Checking/);
+  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => selection.adopt("a", "Rollup.xlsx", "1"));
   await act(async () => selection.preview("a", "dock-checklist.pdf"));
   await act(async () => finish(Response.json({ path: "/Rollup.xlsx", type: "xlsx", revision: "1" })));
   expect(selection.file).toEqual(pdf);
@@ -93,5 +97,60 @@ it("pins the message to adopted content and keeps the binding through a message 
   await act(async () => root.render(<Probe />));
   await act(async () => bound.reopen());
   expect(bound.file).toEqual(read("reopened"));
+  act(() => root.unmount());
+});
+
+it.each(["xlsx", "pptx"])("does not bind unseen %s bytes after a preview response", async (type) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const path = `/Rollup.${type}`;
+  const shown = "a".repeat(64);
+  const saved = "b".repeat(64);
+  let preview = shown;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.includes("open-file?")) return Response.json({ path, type, revision: saved });
+    return Response.json({ fileRevision: preview, sheets: [], sheet: null, slides: [] });
+  });
+  let bound!: ReturnType<typeof useOpenFile>;
+  function Slides({ refresh }: { refresh: string }) {
+    useSlideDeck("a", path, refresh, 0);
+    return null;
+  }
+  function Probe({ refresh }: { refresh: string }) {
+    bound = useOpenFile("a", path, false);
+    return <ViewerAdopted.Provider value={bound.adopt}>
+      {type === "pptx" ? <Slides refresh={refresh} /> : <SpreadsheetPreview threadId="a" path={path} refreshKey={refresh} />}
+    </ViewerAdopted.Provider>;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe refresh="first" />));
+  expect(bound.file).toBeUndefined();
+  expect(bound.problem).toMatch(/stale/);
+  preview = saved;
+  await act(async () => root.render(<Probe refresh="next" />));
+  expect(bound.file).toEqual({ path, type, revision: saved });
+  act(() => root.unmount());
+});
+
+it("keeps the source digest of a Word preview in a detached Files tab", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const path = "/review.docx";
+  const file = { path, type: "docx", revision: "b".repeat(64) };
+  const fetch = vi.fn(async () => Response.json(file));
+  vi.stubGlobal("fetch", fetch);
+  let bound!: ReturnType<typeof useOpenFile>;
+  function Probe() {
+    bound = useOpenFile("a", undefined, true);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  await act(async () => bound.preview("a", path));
+  expect(fetch).not.toHaveBeenCalled();
+  const tab = { type: "adopted", threadId: "a", path, inline: true } as const;
+  await act(async () => bound.onPanelAction({ ...tab, fileRevision: "a".repeat(64) }));
+  expect(bound.problem).toMatch(/stale/);
+  expect(bound.file).toBeUndefined();
+  await act(async () => bound.onPanelAction({ ...tab, fileRevision: file.revision }));
+  expect(bound.file).toEqual(file);
   act(() => root.unmount());
 });

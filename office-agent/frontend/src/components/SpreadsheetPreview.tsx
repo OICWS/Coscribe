@@ -22,7 +22,7 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
     if (at?.sheet) setRequested(at.sheet);
   }
   const [loaded, setLoaded] = useState<WorkbookPreview | null>(null);
-  useViewerContent(threadId, path, loaded);
+  useViewerContent(threadId, path, loaded, loaded?.fileRevision);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {

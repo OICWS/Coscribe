@@ -23,6 +23,8 @@ from watchfiles import awatch
 
 from ..tools import WorkspaceScope, build_convert_tools
 from ..tools.office.docx import REVISION_KINDS, changes_outside_the_body
+from .preview_revision import preview_version as word_preview_version
+from .preview_revision import source_digest
 
 _MAX_DOCX_BYTES = 50 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -59,11 +61,6 @@ class _WordPreviewError(ValueError):
     def __init__(self, problem: _PreviewProblem) -> None:
         super().__init__(problem.value)
         self.problem = problem
-
-
-def word_preview_version(path: Path) -> str:
-    stat = path.stat()
-    return f'"{stat.st_size:x}-{stat.st_mtime_ns:x}-{stat.st_ctime_ns:x}-{stat.st_ino:x}"'
 
 
 def _body_has_revisions(archive: ZipFile) -> bool:
@@ -235,6 +232,10 @@ def add_word_preview_routes(
             if request.method == "HEAD":
                 return Response(headers=headers)
             pdf, tracked_changes = await asyncio.to_thread(word_previews.get, file_path, version)
+            digest = await asyncio.to_thread(source_digest, file_path, version)
+            if not digest:
+                raise _WordPreviewError(_PreviewProblem.CHANGED)
+            headers["X-Coscribe-File-Revision"] = digest
             headers["X-Coscribe-Has-Tracked-Changes"] = "true" if tracked_changes else "false"
             return Response(pdf, media_type="application/pdf", headers=headers)
         except PermissionError:
