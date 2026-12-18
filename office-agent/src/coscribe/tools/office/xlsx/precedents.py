@@ -150,8 +150,9 @@ class Precedents:
         """Only use the 1900 evaluator if every input is independent of the calendar."""
         from openpyxl.formula.tokenizer import TokenizerError
 
-        if cell.data_type != "f":
-            return cell.data_type != "d"
+        kind: str = cell.data_type
+        if kind != "f":
+            return kind != "d"
         key = cell.parent.title, cell.coordinate
         if key in self._independent:
             return self._independent[key]
