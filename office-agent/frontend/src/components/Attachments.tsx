@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnnotateEntry } from "./ImageAnnotator";
 import { ChevronDownIcon, CloseIcon } from "./icons";
@@ -37,7 +37,7 @@ interface MenuAt {
 const MENU_ITEM = "flex w-full items-center justify-between gap-8 px-5 py-2 text-left text-[15px] hover:bg-[var(--card-bg)]";
 
 /** Right-click menu of an image or a PDF's page. Other files have none. */
-function ImageMenu({ at, src, onClose }: { at: MenuAt; src: string; onClose: () => void }) {
+function ImageMenu({ at, src, onClose, inline }: { inline?: boolean; at: MenuAt; src: string; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (event: Event) => {
@@ -63,7 +63,7 @@ function ImageMenu({ at, src, onClose }: { at: MenuAt; src: string; onClose: () 
     onClose();
     void Promise.resolve(work()).catch(() => {});
   };
-  return createPortal(
+  const content = (
     <div
       ref={ref}
       role="menu"
@@ -96,9 +96,9 @@ function ImageMenu({ at, src, onClose }: { at: MenuAt; src: string; onClose: () 
         })}>
         Select All <span className="text-[var(--muted)]">Ctrl+A</span>
       </button>
-    </div>,
-    document.body,
+    </div>
   );
+  return inline ? content : createPortal(content, document.body);
 }
 
 /** One attached file in a row of them: a picture for an image or a PDF's
@@ -216,6 +216,38 @@ function usePdfPages(view: AttachmentView, threadId: string, initialPage?: numbe
   return { pages, start, error, failed };
 }
 
+function PdfModal({ children, className, ...props }: React.ComponentPropsWithoutRef<"dialog">) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    // Let the browser make the background inert and restore the opener before unmount.
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  const cycleFocus = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+    if (event.key !== "Tab") return;
+    const stops = event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, [tabindex='0']");
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    if (document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus({ preventScroll: true });
+    }
+  };
+
+  return (
+    <dialog
+      {...props}
+      ref={ref}
+      className={`${className} m-0 h-full w-full max-h-none max-w-none border-0 text-inherit backdrop:bg-transparent`}
+      onKeyDown={cycleFocus}
+    >
+      {children}
+    </dialog>
+  );
+}
+
 /** A file shown on its own: the picture or the pages when it has them, and a
  * plain line when it can't be shown here. */
 export function AttachmentDialog({
@@ -235,11 +267,14 @@ export function AttachmentDialog({
   const { pages, start, error, failed } = usePdfPages(view, threadId, initialPage);
   const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
 
+  const pdf = view.kind === "pdf";
+  const Frame = pdf ? PdfModal : "div";
   useEffect(() => {
+    if (pdf) return;
     const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, [onClose, pdf]);
 
   const showable = view.kind !== "file";
   const imageProps = (src: string, alt: string) => ({
@@ -253,10 +288,15 @@ export function AttachmentDialog({
   });
 
   return createPortal(
-    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 ${DIALOG_INSET_CLASS}`} onClick={onClose}>
+    <Frame
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/40 ${DIALOG_INSET_CLASS}`}
+      aria-label={pdf ? view.name : undefined}
+      onClick={onClose}
+      onCancel={pdf ? onClose : undefined}
+    >
       <div
-        role="dialog"
-        aria-label={view.name}
+        role={pdf ? undefined : "dialog"}
+        aria-label={pdf ? undefined : view.name}
         className={`flex max-h-full flex-col overflow-hidden rounded-3xl bg-[var(--panel-bg)] shadow-[var(--shadow)] ${attachmentFrame(view.kind)}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -266,14 +306,14 @@ export function AttachmentDialog({
           <button
             type="button"
             aria-label="Close"
-            autoFocus
+            autoFocus={!pdf}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] hover:bg-[var(--card-bg)]"
             onClick={onClose}
           >
             <CloseIcon className="h-5 w-5" />
           </button>
         </div>
-        <div className={`min-h-0 flex-1 ${view.kind === "docx" ? "overflow-hidden" : "overflow-y-auto px-7 pb-7"} ${showable ? "" : "flex items-center justify-center"}`}>
+        <div tabIndex={pdf ? 0 : undefined} className={`min-h-0 flex-1 ${view.kind === "docx" ? "overflow-hidden" : "overflow-y-auto px-7 pb-7"} ${showable ? "" : "flex items-center justify-center"}`}>
           {view.kind === "docx" && <Suspense fallback={<p className="p-6 text-sm">Loading preview…</p>}><WordPreview key={view.path} threadId={threadId} path={view.path} /></Suspense>}
           {view.kind === "image" && (
             <img {...imageProps(view.src, view.name)} className="mx-auto max-h-[70vh] max-w-full rounded-lg object-contain" />
@@ -309,8 +349,8 @@ export function AttachmentDialog({
           )}
         </div>
       </div>
-      {menu && <ImageMenu at={menu.at} src={menu.src} onClose={() => setMenu(null)} />}
-    </div>,
+      {menu && <ImageMenu inline={pdf} at={menu.at} src={menu.src} onClose={() => setMenu(null)} />}
+    </Frame>,
     document.body,
   );
 }
