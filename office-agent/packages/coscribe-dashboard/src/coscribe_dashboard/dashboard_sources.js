@@ -26,6 +26,7 @@
   document.body.appendChild(why);
   document.body.appendChild(pop);
   var target = null;
+  var anchor = null;
 
   function add(tag, text, cls) {
     var el = document.createElement(tag);
@@ -64,17 +65,46 @@
     });
     if (!pop.childNodes.length) add("div", "No dataset is named for this.", "cs-k");
   }
+  // Only clamp along an edge. If the button cannot fit beyond that edge,
+  // switch sides rather than pushing it back over the figure or heading.
+  function beside(r, w, h) {
+    var gap = 4;
+    var right = innerWidth - w - gap;
+    var bottom = innerHeight - h - gap;
+    var y = Math.max(gap, Math.min(bottom, r.top));
+    var x = Math.max(gap, Math.min(right, r.right - w));
+    if (r.right + gap <= right) return [r.right + gap, y];
+    if (r.left - gap - w >= gap) return [r.left - gap - w, y];
+    if (r.top - gap - h >= gap) return [x, r.top - gap - h];
+    if (r.bottom + gap <= bottom) return [x, r.bottom + gap];
+    return null;
+  }
+  function place() {
+    if (why.style.display !== "block") return;
+    var w = why.offsetWidth, h = why.offsetHeight;
+    var spot = beside(target.getBoundingClientRect(), w, h);
+    // A table can fill the viewport. In that case work around the hovered
+    // cell's contents, keeping the table itself as the provenance target.
+    if (!spot) {
+      var range = document.createRange();
+      range.selectNodeContents(anchor);
+      spot = beside(range.getBoundingClientRect(), w, h);
+    }
+    if (!spot) spot = [innerWidth - w - 4, innerHeight - h - 4];
+    why.style.left = spot[0] + "px";
+    why.style.top = spot[1] + "px";
+  }
   document.addEventListener("mouseover", function (e) {
     var t = e.target;
     if (!t.closest || t === why || t.closest(".cs-pop")) return;
     var el = t.closest("[data-figure],[data-source]");
     if (!el) return;
     target = el;
-    var r = el.getBoundingClientRect();
-    why.style.left = Math.max(4, Math.min(innerWidth - 26, r.right - 26)) + "px";
-    why.style.top = Math.max(4, r.top + 4) + "px";
+    anchor = t;
     why.style.display = "block";
+    place();
   });
+  addEventListener("resize", place);
   why.addEventListener("click", function (e) {
     e.stopPropagation();
     if (!target) return;

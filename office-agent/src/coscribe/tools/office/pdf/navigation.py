@@ -112,11 +112,7 @@ def _keep_outline(parent: Any, names: dict[str, Any], removed: set[Any], seen: s
     return count
 
 
-def _prune_extract_links(
-    writer: Any, order: list[Any], names: dict[str, Any], removed: set[Any]
-) -> None:
-    # Resolve named links before removing their destinations. Both a link and the catalog
-    # entry itself can pull a discarded page and its widgets into the new document.
+def _prune_links(order: list[Any], names: dict[str, Any], removed: set[Any]) -> None:
     for page in order:
         annotations = page.annotations
         if not annotations:
@@ -126,6 +122,9 @@ def _prune_extract_links(
             if item.get("/Subtype") == "/Link" and _local_target(item, names) in removed:
                 del annotations[index]
 
+
+def _prune_extract_destinations(writer: Any, names: dict[str, Any], removed: set[Any]) -> None:
+    # Catalog entries can also pull discarded pages and widgets into an extract.
     lost = {name for name, dest in names.items() if dest.raw_get("/Page") in removed}
     if not lost:
         return
@@ -147,13 +146,15 @@ def keep_navigation(writer: Any, order: list[Any], *, extract: bool = False) -> 
     positions = [original.get(id(page)) for page in order]
     if "/PageLabels" in root:
         _keep_labels(root, positions)
-    if extract or "/Outlines" in root:
-        kept = set(positions)
-        removed = {p.indirect_reference for i, p in enumerate(writer.pages) if i not in kept}
-        if not removed:
-            return
-        names = writer.named_destinations
-        if "/Outlines" in root:
-            _keep_outline(root["/Outlines"], names, removed, set())
-        if extract:
-            _prune_extract_links(writer, order, names, removed)
+    kept = set(positions)
+    removed = {p.indirect_reference for i, p in enumerate(writer.pages) if i not in kept}
+    if not removed:
+        return
+    names = writer.named_destinations if extract or "/Outlines" in root else {}
+    if "/Outlines" in root:
+        _keep_outline(root["/Outlines"], names, removed, set())
+    # Ordinary deletion handles explicit page targets only. Extraction also resolves
+    # named links before removing their catalog destinations.
+    _prune_links(order, names if extract else {}, removed)
+    if extract:
+        _prune_extract_destinations(writer, names, removed)
