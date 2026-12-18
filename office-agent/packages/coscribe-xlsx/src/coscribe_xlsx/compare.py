@@ -127,6 +127,27 @@ def _links(archive: zipfile.ZipFile, part: str, kind: str | None = None) -> dict
     }
 
 
+def _geometry(anchor: Any) -> tuple[Any, ...]:
+    """Normalize drawing units without rounding sub-cell movements to pixels."""
+    from lxml import etree
+
+    def marker(end: str) -> tuple[int, ...]:
+        point = anchor.find(f"{{*}}{end}")
+        return tuple(
+            int(point.findtext("{*}" + k, "0")) for k in ("col", "colOff", "row", "rowOff")
+        )
+
+    kind = etree.QName(anchor).localname
+    if kind == "twoCellAnchor":
+        return kind, marker("from"), marker("to"), anchor.get("editAs", "twoCell")
+    size = anchor.find("{*}ext")
+    extent = int(size.get("cx")), int(size.get("cy"))
+    if kind == "absoluteAnchor":
+        pos = anchor.find("{*}pos")
+        return kind, (int(pos.get("x")), int(pos.get("y"))), extent
+    return kind, marker("from"), extent
+
+
 def _charts(
     archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields, gaps: _Gaps | None
 ) -> None:
@@ -134,10 +155,9 @@ def _charts(
     from lxml import etree
     from openpyxl.utils import get_column_letter
 
-    for drawing in _links(archive, part).values():
-        if not drawing.startswith("xl/drawings/drawing") or not drawing.endswith(".xml"):
-            continue
-        links = _links(archive, drawing)
+    positions: dict[str, dict[tuple[Any, ...], str]] = {}
+    for drawing in _links(archive, part, "drawing").values():
+        links = _links(archive, drawing, "chart")
         for anchor in etree.fromstring(archive.read(drawing)):
             chart = anchor.find(".//{*}chart")
             if chart is None:
@@ -145,23 +165,28 @@ def _charts(
             col = int(anchor.findtext("{*}from/{*}col", "0")) + 1
             row = int(anchor.findtext("{*}from/{*}row", "0")) + 1
             at = f"{get_column_letter(col)}{row}"
-            if (sheet, "chart", at) in fields:
+            group = positions.setdefault(at, {})
+            geometry = _geometry(anchor)
+            if geometry in group:
                 if gaps is not None:
                     gaps[sheet, "chart", at] = "ambiguous_chart"
                     continue
                 raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
-            tree = etree.fromstring(archive.read(links[chart.get(REL_ID)]))
+            group[geometry] = links[chart.get(REL_ID)]
+
+    for at, group in positions.items():
+        # Keep single-chart receipts stable. Within a shared label, rank by position,
+        # never by XML order, file number or relationship ID.
+        for index, geometry in enumerate(sorted(group), 1):
+            address = at if len(group) == 1 else f"{at}@{index}"
+            tree = etree.fromstring(archive.read(group[geometry]))
             # txPr holds formatting, not label or title content. An empty placeholder
             # run round-trips as the string "None" in openpyxl.
             for node in tree.findall(".//{*}txPr//{*}t"):
                 if node.text == "None":
                     node.text = None
-            _series(tree, sheet, at, fields)
-            size = anchor.find("{*}ext")
-            fields[sheet, "chart", at] = (
-                _chart_fields(tree),
-                dict(size.attrib) if size is not None else None,
-            )
+            _series(tree, sheet, address, fields)
+            fields[sheet, "chart", address] = (_chart_fields(tree), geometry)
 
 
 def _chart_fields(node: Any) -> tuple[Any, ...]:
@@ -333,8 +358,9 @@ def compare_fields(original: bytes, candidate: bytes) -> tuple[Fields, Fields, _
         for fields in (before, after):
             for key in list(fields):
                 sheet, kind, address = key
-                if kind in ("chart cache", "series"):
-                    owner = (sheet, "chart", address.split()[0])
+                if kind in ("chart", "chart cache", "series"):
+                    # A shared cell can have ranked placements on the unambiguous side.
+                    owner = (sheet, "chart", address.split()[0].partition("@")[0])
                 else:
                     owner = key
                 if owner in gaps:
