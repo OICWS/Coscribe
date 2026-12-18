@@ -45,6 +45,13 @@ jobs:
           uv run --python 3.11 --no-project --isolated --with "${xlsx[0]}" --with pytest \
             python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-xlsx/pyproject.toml \
             packages/coscribe-xlsx/tests
+      - name: Compare documents using the DOCX wheel alone
+        run: |
+          uv build --python 3.11 --wheel packages/coscribe-docx --out-dir docx-dist
+          docx=(docx-dist/coscribe_docx-*.whl)
+          uv run --python 3.11 --no-project --isolated --with "${docx[0]}" --with pytest \
+            python -I -m pytest -q -p no:cacheprovider -c packages/coscribe-docx/pyproject.toml \
+            packages/coscribe-docx/tests
       - name: Render a page using the Dashboard wheel alone
         run: |
           dashboard=(dist/coscribe_dashboard-*.whl)

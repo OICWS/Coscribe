@@ -453,6 +453,24 @@ tests = ["packages/coscribe-xlsx/tests/test_*.py", "tests/test_verified_xlsx.py"
 requires = "Install the local workspace engines with the app."
 
 [[component]]
+name = "coscribe-docx"
+path = "office-agent/packages/coscribe-docx"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-docx/README.md"
+interface = "office-agent/packages/coscribe-docx/src/coscribe_docx/__init__.py"
+consumers = [
+  "office-agent/src/coscribe/tools/office/docx/_verified.py",
+  "office-agent/evals/preservation.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "python -m pytest -q packages/coscribe-docx/tests tests/test_verified_docx.py tests/test_evals_preservation.py"
+tests = ["packages/coscribe-docx/tests/test_*.py", "tests/test_verified_docx.py", "tests/test_evals_preservation.py"]
+requires = "Install the local workspace engines with the app."
+
+[[component]]
 name = "coscribe-mcp"
 path = "office-agent/packages/coscribe-mcp"
 layer = "adapter"

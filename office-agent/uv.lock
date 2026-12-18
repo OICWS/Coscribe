@@ -15,6 +15,7 @@ resolution-markers = [
 members = [
     "coscribe",
     "coscribe-dashboard",
+    "coscribe-docx",
     "coscribe-mcp",
     "coscribe-pdf",
     "coscribe-pptx",
@@ -472,6 +473,7 @@ source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "coscribe-dashboard" },
+    { name = "coscribe-docx" },
     { name = "coscribe-pdf" },
     { name = "coscribe-pptx" },
     { name = "coscribe-xlsx" },
@@ -545,6 +547,7 @@ sidecar = [
 requires-dist = [
     { name = "anthropic", specifier = ">=0.68.0,<3.0.0" },
     { name = "coscribe-dashboard", editable = "packages/coscribe-dashboard" },
+    { name = "coscribe-docx", editable = "packages/coscribe-docx" },
     { name = "coscribe-pdf", editable = "packages/coscribe-pdf" },
     { name = "coscribe-pptx", editable = "packages/coscribe-pptx" },
     { name = "coscribe-xlsx", editable = "packages/coscribe-xlsx" },
@@ -611,6 +614,17 @@ sidecar = [{ name = "pyinstaller", specifier = ">=6.0" }]
 name = "coscribe-dashboard"
 version = "0.1.0"
 source = { editable = "packages/coscribe-dashboard" }
+
+[[package]]
+name = "coscribe-docx"
+version = "0.2.0"
+source = { editable = "packages/coscribe-docx" }
+dependencies = [
+    { name = "lxml" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "lxml" }]
 
 [[package]]
 name = "coscribe-mcp"
