@@ -3,6 +3,7 @@ each tool's start and result, and the running token count."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -43,6 +44,14 @@ class TurnStreamHost(Protocol):
     async def _send_tool_started(
         self, name: str, args: dict[str, Any], websocket: EventSink
     ) -> None: ...
+
+
+def _timing_scope(host: TurnStreamHost) -> WorkspaceScope | None:
+    # Reopening the workspace can fail even if the turn log is still writable.
+    try:
+        return host.workspace_scope()
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 class TurnStreamer:
@@ -141,10 +150,8 @@ class TurnStreamer:
                     text_parts.clear()
                     name = result.name
                     args = _take_args(host._pending_tool_args[name], result.call_id)
-                    if self.record:
-                        self.record.result(
-                            name, result.value, result.error, host.workspace_scope(), args
-                        )
+                    if self.record and (scope := _timing_scope(host)) is not None:
+                        self.record.result(name, result.value, result.error, scope, args)
                     await host._run_post_tool_use_hooks(name, args, result.value)
                     if name not in QUESTION_TOOL_NAMES and name not in TASK_DRAFT_TOOL_NAMES:
                         await websocket.send_json(
@@ -206,8 +213,10 @@ def recorded_turn(run: _Turn) -> _Turn:
             raise
         finally:
             session._turn_streamer.record = None
-            recorder.finish(stopped=session._stop_requested, scope=session.workspace_scope())
             session._turn_streamer.doc_drafts = None
+            # A lost trace must never hide the turn's outcome or strand its preview (0045).
+            with contextlib.suppress(Exception):
+                recorder.finish(stopped=session._stop_requested, scope=_timing_scope(session))
             await drafts.close()
 
     return cast(_Turn, wrapper)

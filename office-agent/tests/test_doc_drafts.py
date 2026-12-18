@@ -3,11 +3,14 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.messages import AIMessageChunk
 
 from coscribe.conversation import doc_drafts
+from coscribe.conversation.turn_record import turns_path
+from coscribe.conversation.turn_stream import recorded_turn
 from coscribe.tools import WorkspaceScope
 
 
@@ -56,6 +59,47 @@ def test_doc_draft_streams_partial_writes_and_rolls_back_without_writing(tmp_pat
         assert not (tmp_path / "report.md").exists()
 
     asyncio.run(run())
+
+
+async def test_unwritable_workspace_at_turn_end_still_closes_the_doc_draft(tmp_path: Path) -> None:
+    sink = Events()
+    streamer = SimpleNamespace()
+
+    def unwritable() -> WorkspaceScope:
+        raise PermissionError("workspace no longer writable")
+
+    session = SimpleNamespace(
+        settings=SimpleNamespace(state_dir=tmp_path),
+        thread_id="draft",
+        permission_mode="manual",
+        extra_folders=[],
+        workspace_scope=unwritable,
+        _turn_streamer=streamer,
+        _model_string="fake:model",
+        _effort="low",
+        _stop_requested=False,
+    )
+
+    @recorded_turn
+    async def run(session: Any, text: str, websocket: Events) -> None:
+        streamer.record.model_call()
+        args = (
+            '{"name":"Write","arguments":{"path":"report.md",'
+            r'"content":"---\ncoscribe: doc\n---\n\n# Hello'
+        )
+        await streamer.doc_drafts.update(_chunk(args), lambda: WorkspaceScope(tmp_path))
+        assert sink.sent[-1]["type"] == "doc_draft"
+
+    await run(session, "draft", sink)
+    draft, finished = sink.sent
+    assert finished == {
+        "type": "doc_draft_finished",
+        "id": draft["id"],
+        "path": "report.md",
+        "committed": False,
+    }
+    assert streamer.record is None and streamer.doc_drafts is None
+    assert json.loads(turns_path(tmp_path).read_text(encoding="utf-8"))["outcome"] == "completed"
 
 
 def test_a_write_under_its_old_id_is_drafted_too(tmp_path: Path) -> None:

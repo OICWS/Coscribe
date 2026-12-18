@@ -188,6 +188,7 @@ class TurnRecorder:
         }
         with contextlib.suppress(OSError):
             if scope is not None:
+                line["file_timing"] = "last_observed_path_write_to_final_reply"
                 line["final_reply"] = self._reply
                 line["delivered" if self._sent else "candidates"] = self._files(scope)
             self._path.parent.mkdir(parents=True, exist_ok=True)

@@ -212,6 +212,36 @@ def test_stopped_script_counts_only_work_after_last_pdf_change(
     assert file["after"] == {"checks": 1, "renders": 2, "image_views": 11, "commands": 18}
 
 
+def test_file_timing_uses_the_last_write_to_a_delivered_path_even_after_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools import WorkspaceScope
+
+    scope = WorkspaceScope(tmp_path)
+    now = 0
+    monkeypatch.setattr(turn_record, "time", type("Clock", (), {"monotonic": lambda: now}))
+    recorder = _recorder(tmp_path)
+    recorder.model_call()
+    path = tmp_path / "report.pdf"
+    now = 10
+    recorder.wrote(path)
+    now = 15
+    recorder.result("SendUserFile", {"sent": [{"path": path.name}]}, False, scope)
+    recorder.result("CheckDocument", {}, False, scope)
+    now = 22
+    recorder.wrote(path)
+    recorder.result("ViewImage", {}, False, scope)
+    now = 30
+    recorder.reply()
+    recorder.finish(stopped=False, scope=scope)
+
+    [line] = _lines(tmp_path)
+    [file] = line["delivered"]
+    assert (file["first_write"], file["last_change"], line["final_reply"]) == (10, 22, 30)
+    assert file["after"] == {"checks": 0, "renders": 0, "image_views": 1, "commands": 0}
+    assert line["file_timing"] == "last_observed_path_write_to_final_reply"
+
+
 def test_handoff_order_and_per_file_counts_exclude_intermediate_workbook(tmp_path: Path) -> None:
     from coscribe.tools import WorkspaceScope
 
