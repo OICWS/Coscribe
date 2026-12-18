@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from "react";
+import { filesPending } from "../../lib/fileMentions";
 import { foldTaskCard } from "../../lib/taskCard";
 import { groupToolRuns, type Turn } from "../../lib/transcriptGrouping";
 import { takeReaction } from "../../lib/reactions";
@@ -56,6 +57,7 @@ const Markdown = lazy(() => import("../Markdown").then((m) => ({ default: m.Mark
 export function TurnView({
   turn,
   compactAfter = false,
+  building,
   onApprove,
   onAnswerPlan,
   onOpenPlan,
@@ -66,6 +68,7 @@ export function TurnView({
 }: {
   turn: Turn;
   compactAfter?: boolean;
+  building?: string[];
   /** This turn is the one a reply is still being generated for. */
   live?: boolean;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
@@ -122,8 +125,7 @@ export function TurnView({
           <LogItemView key={entry.id} item={entry} reaction={entry.kind === "user" ? reaction : null} />
         ),
       )}
-      {!live && !waiting && finalAgentItem && !finalAgentItem.streaming && !splitStopped(finalAgentItem.text).stopped &&
-        <FileCards items={calls} />}
+      {!waiting && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}
       {canFooter && !(simple && live) && (

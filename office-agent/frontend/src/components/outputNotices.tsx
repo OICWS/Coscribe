@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import { KINDS } from "../lib/artifacts";
 import { copyImage } from "../lib/copyImage";
 import { getDoc } from "../lib/docFile";
-import { KIND_WORDS, scriptFiles } from "../lib/fileMentions";
+import { filesPending, KIND_WORDS, scriptFiles } from "../lib/fileMentions";
 import { changedWhen, closeKey, folderOf, isImageFile, madeOutputs, sentPaths, titleOf, type MadeOutput } from "../lib/madeOutputs";
 import { getThreadActivity, openThreadFile, setThreadMeta, threadFileDownloadUrl } from "../lib/rest";
 import { readStored, writeStored } from "../lib/storage";
@@ -140,7 +140,7 @@ export function useOutputNotices(
   items: LogItem[],
   on: OutputActions,
 ): { notices: Notice[]; overlay: ReactNode } {
-  const { outputs, references, sent, at: now } = useOutputs(threadId, refreshKey, turnInFlight, items);
+  const { outputs, references, sent, at: now } = useOutputs(threadId, refreshKey, filesPending(items, turnInFlight), items);
   const docs = useDocs(threadId, outputs);
   const [closed, close] = useClosed(threadId);
   const [gallery, setGallery] = useState<{ files: ActivityFile[]; index: number } | null>(null);

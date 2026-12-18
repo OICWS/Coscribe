@@ -4,8 +4,10 @@ A copied deck looked ready before its edits, and a trial PDF and page renders ap
 message box while verification was running ([reports](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7813586165)).
 
 ## Shipped
-- Chat waits for the completed reply. Notices and the task panel take their output lists from
-  settled activity. A turn that sends files leaves its other script outputs in the steps.
+- Chat shows completed files when a turn ends, even after Stop or an error. Reopened
+  conversations recover notices when the completed answer is already in history.
+- A deck in an active build has one live preview marked “In progress”. A turn that
+  hands over files leaves its other script outputs in the steps.
 - RunPython and RunNode set the standard temporary directory variables to the disposable run
   folder even without isolation. Tests exercise the copy, edit, check and handoff in React and
   real scripts with the inherited temporary directory pointing into the workspace.

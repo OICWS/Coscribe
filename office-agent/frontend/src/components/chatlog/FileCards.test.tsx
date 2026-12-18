@@ -21,6 +21,8 @@ window.matchMedia ??= (query) => ({
   dispatchEvent: () => true,
 });
 
+vi.mock("../../lib/useFollowEnd", () => ({ useFollowEnd: () => undefined }));
+
 const { FileCards } = await import("./FileCards");
 
 const call = (toolName: string, args: Record<string, unknown>, result: unknown): ToolOrApprovalItem =>
@@ -124,6 +126,94 @@ it("waits through copying, editing and checking before offering just the finishe
     expect(cards).toHaveLength(1);
     expect(cards[0].title).toBe(`Open ${path}`);
     expect(host.querySelector("aside")?.textContent).toBe("census-resident-review");
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
+async function renderTurn(node: React.ReactNode) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(node));
+    return host.innerHTML;
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+}
+
+it.each(["tool-only history", "Stop", "error", "final reply"])("keeps a completed file after %s", async (end) => {
+  const { TurnView } = await import("./TurnView");
+  const items: LogItem[] = [
+    { kind: "user", id: "u", text: "Build a page", turnIndex: 0 },
+    call("Write", { path: "page.html" }, "ok"),
+  ];
+  if (end === "Stop" || end === "final reply") {
+    items.push({ kind: "agent", id: "a", text: end === "Stop" ? "[stopped]" : "Done", streaming: false });
+  }
+  if (end === "error") items.push({ ...call("CheckDocument", { path: "page.html" }, "failed"), isError: true });
+  const html = await renderTurn(
+    <ViewFile.Provider value={() => false}>
+      <TurnView turn={groupTurns(items)[0]} onApprove={() => {}} onPptxShapePicked={() => {}} />
+    </ViewFile.Provider>,
+  );
+  expect(html).toContain("Open page.html");
+});
+
+it("shows only the active build as a preview, even before its target exists", async () => {
+  const { ChatLog } = await import("../ChatLog");
+  const items: LogItem[] = [
+    { kind: "user", id: "u", text: "Prepare slides", turnIndex: 0 },
+    call("Write", { path: "pages/01-cover.svg" }, "ok"),
+    call("RunPython", {}, { files_written: ["copy.pptx", "trial.pdf", "render.png"] }),
+    call("BuildPresentation", { path: "deck.pptx", pages_dir: "pages" }, undefined),
+  ];
+  const html = await renderTurn(
+    <ViewFile.Provider value={() => false}>
+      <ChatLog items={items} turnInFlight olderItems={[]} olderStatus="none" onLoadOlder={() => {}}
+        onApprove={() => {}} onPptxShapePicked={() => {}} onReviewTaskDraft={() => {}} onDismissTaskDraft={() => {}} />
+    </ViewFile.Provider>,
+  );
+  expect(html).toContain("Open deck.pptx");
+  expect(html).toContain("In progress");
+  expect(html).not.toContain('aria-label="Result"');
+  for (const path of ["copy.pptx", "trial.pdf", "render.png"]) expect(html).not.toContain(`Open ${path}`);
+});
+
+it("restores settled output notices when history arrives before the turn lock clears", async () => {
+  const { useOutputNotices } = await import("../outputNotices");
+  const items: LogItem[] = [
+    { kind: "user", id: "u", text: "Update the budget", turnIndex: 0 },
+    { kind: "agent", id: "a", text: "OK", streaming: false },
+  ];
+  const files = ["budget.xlsx", "review.pptx"].map((name) => ({
+    path: name, name, exists: true, openable: true, modified_at: "2026-12-18T00:00:00Z",
+  }));
+  function Notices({ history }: { history: LogItem[] }) {
+    const { notices } = useOutputNotices("reload", "0:0", true, history, { view: () => false });
+    return <aside>{notices.map((notice) => notice.title)}</aside>;
+  }
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(rest, "getThreadActivity").mockResolvedValue({
+    outputs: files, closed_outputs: { "review.pptx": files[1].modified_at },
+    references: [], tasks: [], tools: [], connectors: [], skills: [],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Notices history={[]} />));
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(host.textContent).toBe("");
+    await act(async () => root.render(<Notices history={items} />));
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(host.textContent).toBe("budget.xlsx");
   } finally {
     act(() => root.unmount());
     vi.restoreAllMocks();

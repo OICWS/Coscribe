@@ -7,6 +7,12 @@ import { originalToolId } from "./toolLabels";
 /** What a message can mention: a file the app opens, or a Word file, which the person still names. */
 const isMentionable = (path: string) => isViewable(path);
 
+/** On reconnect a completed reply can arrive in history while the server still holds the turn lock. */
+export function filesPending(items: { kind: string; streaming?: boolean }[], live: boolean): boolean {
+  const last = items.at(-1);
+  return live && !(last?.kind === "agent" && last.streaming === false);
+}
+
 interface Call {
   toolName: string;
   arguments: Record<string, unknown>;
