@@ -142,7 +142,8 @@ def test_text_over_a_picture_is_left_to_a_person(tmp_path: Path) -> None:
     )
     check_deck(report)
 
-    assert report.pages[0].errors == [] and report.pages[0].warnings == []
+    assert report.pages[0].errors == []
+    assert "contrast unverified" in report.pages[0].warnings[0]
 
 
 def test_a_watermark_digit_behind_a_card_is_neither_unreadable_nor_an_overlap(

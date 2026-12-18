@@ -149,8 +149,8 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     return before, after
 
 
-def _slides(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields]:
-    from coscribe_pptx.verification import _MODIFIED, EditScope, _fields
+def _slides(source: Path, result: Path, scope: list[str]) -> tuple[set[str], set[str]]:
+    from coscribe_pptx.verification import EditScope
     from pptx import Presentation
 
     edit = EditScope(Presentation(source))
@@ -171,31 +171,35 @@ def _slides(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Field
                 if any(token in text or token in info.get("name", "") for token in scope):
                     edit.request(number, int(info.attrib["id"]), "delete")
 
-    def protected(path: Path) -> Fields:
-        fields: Fields = {}
-        words: Counter[str] = Counter()
-        with ZipFile(path) as package:
-            if len(package.namelist()) != len(package.NameToInfo):
-                raise ValueError("Duplicate PowerPoint package member")
-            for name in package.namelist():
-                if name.startswith("ppt/theme/") and "theme:*" in scope:
-                    continue
-                if redesign:
-                    if name.startswith(("ppt/slideLayouts/", "ppt/slideMasters/", "ppt/theme/")):
-                        continue
-                    if name in edit.slides:
-                        root = ET.fromstring(package.read(name))
-                        words.update(t.text or "" for t in root.iterfind(".//{*}t"))
-                        continue
-                fields.update(_fields(name, package.read(name), edit.slides.get(name), edit.whole))
-        for key in edit.requested | {_MODIFIED}:
-            fields.pop(key, None)
-        for text, count in words.items():
-            for i in range(count):
-                fields[f"slide text {text!r} #{i}"] = True
-        return fields
+    comparison = edit.compare(source.read_bytes(), result.read_bytes())
+    if comparison.unverified:
+        raise ValueError(", ".join(comparison.unverified))
+    keys = set()
+    for key, name in comparison.protected.items():
+        if name.startswith("ppt/theme/") and "theme:*" in scope:
+            continue
+        if redesign and (
+            name in edit.slides
+            or name.startswith(("ppt/slideLayouts/", "ppt/slideMasters/", "ppt/theme/"))
+        ):
+            continue
+        keys.add(key)
+    changed = keys.intersection(comparison.collateral)
 
-    return protected(source), protected(result)
+    if redesign:
+
+        def words(path: Path) -> set[str]:
+            counts: Counter[str] = Counter()
+            with ZipFile(path) as package:
+                for name in edit.slides.keys() & package.NameToInfo.keys():
+                    root = ET.fromstring(package.read(name))
+                    counts.update(t.text or "" for t in root.iterfind(".//{*}t"))
+            return {f"slide text {text!r} #{i}" for text, n in counts.items() for i in range(n)}
+
+        old, new = words(source), words(result)
+        keys.update(old | new)
+        changed.update(old ^ new)
+    return keys, changed
 
 
 def preservation(task: Task, result: Path | None) -> dict[str, Any]:
@@ -208,15 +212,17 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
     try:
         source = next(p for p in task.inputs if p.name == original)
         scope = task.expect.may_change or []
-        if task.kind == "docx":
-            before, after = _word(source, result, scope, allow_moves=not task.edit_checks)
-        elif task.kind == "xlsx":
-            before, after = _excel(source, result, scope)
+        if task.kind == "pptx":
+            keys, changed = _slides(source, result, scope)
         else:
-            before, after = _slides(source, result, scope)
-        keys = before.keys() | after.keys()
-        absent = object()
-        changes = {k: 1 for k in sorted(keys) if before.get(k, absent) != after.get(k, absent)}
+            if task.kind == "docx":
+                before, after = _word(source, result, scope, allow_moves=not task.edit_checks)
+            else:
+                before, after = _excel(source, result, scope)
+            keys = before.keys() | after.keys()
+            absent = object()
+            changed = {k for k in keys if before.get(k, absent) != after.get(k, absent)}
+        changes = {k: 1 for k in sorted(changed)}
         kept = len(keys) - len(changes)
         return {
             "preservation": {

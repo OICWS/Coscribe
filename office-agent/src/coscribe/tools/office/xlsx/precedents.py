@@ -1,4 +1,4 @@
-"""When an unsupported formula may keep its original value after an edit."""
+"""Resolve formula inputs for retaining caches and checking calendar dependencies."""
 
 from __future__ import annotations
 
@@ -9,6 +9,34 @@ from typing import Any
 Fields = Mapping[tuple[str, str, str], Any]
 # Only these functions have inputs fully described by the static ranges below.
 _STATIC = {"SUM", "SUMIF", "SUMIFS", "SUBTOTAL", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"}
+
+
+# Arithmetic and logical functions may be evaluated on either calendar even
+# when we cannot restore a previous cache for them.
+_NUMERIC = _STATIC | {
+    "ABS",
+    "AND",
+    "AVERAGEIF",
+    "AVERAGEIFS",
+    "CEILING",
+    "COUNTIF",
+    "COUNTIFS",
+    "FLOOR",
+    "IF",
+    "IFERROR",
+    "INT",
+    "MOD",
+    "NOT",
+    "OR",
+    "POWER",
+    "PRODUCT",
+    "ROUND",
+    "ROUNDDOWN",
+    "ROUNDUP",
+    "SQRT",
+    "SUMPRODUCT",
+    "TRUNC",
+}
 
 
 def table_binding(table: Any) -> tuple[Any, ...]:
@@ -41,13 +69,14 @@ class Precedents:
         self.before = before
         self.computed = computed
         self._seen: dict[tuple[str, str], bool] = {}
+        self._independent: dict[tuple[str, str], bool] = {}
         self.tables = {
             table.displayName.casefold(): (sheet, table)
             for sheet in book.worksheets
             for table in sheet.tables.values()
         }
 
-    def _column(self, owner: Any, ref: str) -> tuple[Any, int, int, int]:
+    def _column(self, owner: Any, ref: str, calendar: bool) -> tuple[Any, int, int, int]:
         from openpyxl.worksheet.cell_range import CellRange
 
         name, _, field = ref.partition("[")
@@ -56,7 +85,8 @@ class Precedents:
         else:
             sheet = owner.parent
             (table,) = [t for t in sheet.tables.values() if owner.coordinate in CellRange(t.ref)]
-        if self.before.get((sheet.title, "table", table.displayName)) != table_binding(table):
+        key = (sheet.title, "table", table.displayName)
+        if not calendar and self.before.get(key) != table_binding(table):
             raise ValueError
         left, top, _, bottom = _bounds(table.ref)
         first = top + (table.headerRowCount or 0)
@@ -73,7 +103,7 @@ class Precedents:
         column = left + table.column_names.index(label)
         return sheet, column, first, last
 
-    def _inputs(self, cell: Any) -> Iterator[Any]:
+    def _inputs(self, cell: Any, *, calendar: bool = False) -> Iterator[Any]:
         from openpyxl.formula import Tokenizer
 
         tokens = Tokenizer(cell.value).items
@@ -81,12 +111,12 @@ class Precedents:
         shape = None
         for token in tokens:
             if token.type == "FUNC" and token.subtype == "OPEN":
-                if token.value[:-1].upper() not in _STATIC:
+                if token.value[:-1].upper() not in (_NUMERIC if calendar else _STATIC):
                     raise ValueError
             if token.type != "OPERAND" or token.subtype != "RANGE":
                 continue
             if "[" in token.value:
-                sheet, left, top, bottom = self._column(cell, token.value)
+                sheet, left, top, bottom = self._column(cell, token.value, calendar)
                 right = left
             else:
                 name, _, ref = token.value.rpartition("!")
@@ -111,10 +141,30 @@ class Precedents:
                 # referenced cell is identical.
                 old = self.before.get((sheet.title, "row", str(row)), {})
                 current = sheet.row_dimensions.get(row)
-                if (old.get("hidden") == "1") != bool(current and current.hidden):
+                if not calendar and (old.get("hidden") == "1") != bool(current and current.hidden):
                     raise ValueError
                 for col in range(left, right + 1):
                     yield sheet.cell(row, col)
+
+    def epoch_independent(self, cell: Any) -> bool:
+        """Only use the 1900 evaluator if every input is independent of the calendar."""
+        from openpyxl.formula.tokenizer import TokenizerError
+
+        kind: str = cell.data_type
+        if kind != "f":
+            return kind != "d"
+        key = cell.parent.title, cell.coordinate
+        if key in self._independent:
+            return self._independent[key]
+        self._independent[key] = False
+        if isinstance(cell.value, str):
+            try:
+                self._independent[key] = all(
+                    self.epoch_independent(c) for c in self._inputs(cell, calendar=True)
+                )
+            except (ValueError, KeyError, TokenizerError, RecursionError):
+                return False
+        return self._independent[key]
 
     def unchanged(self, cell: Any) -> bool:
         from openpyxl.formula.tokenizer import TokenizerError
