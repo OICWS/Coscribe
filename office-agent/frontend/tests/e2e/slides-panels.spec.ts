@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   WORKSPACE,
@@ -475,3 +478,74 @@ for (const scenario of ["panel closes", "save reply is lost"]) {
     expect(pageSource(name, PANELS)).toContain("Sales forecast");
   });
 }
+
+test("#1609 table entry keeps row boundaries and the nearby line fixed", async ({ page }) => {
+  const name = freshDeckName();
+  const rows = [
+    ["方案", "测试要求"],
+    ["Baseline", "检查原始结果"],
+    ["Second row", "给每个地区的销售额加一条说明，另外把本月数据和去年同期逐项核对"],
+    ["Cell to edit", "只改一个格子，其他内容不动"],
+    ["Fourth row", "对照两套不同统计口径，补充部门之间的交叉影响和例外情况"],
+    ["Fifth row", "验证格式、位置和相邻图形"],
+    ["Sixth row", "输出最后版本"],
+  ];
+  const body = rows.map((row, i) => {
+    const tag = i ? "td" : "th";
+    const fill = !i ? "#14375E" : i % 2 ? "#FCFBFA" : "#F2F1EE";
+    const style = `background:${fill};color:${i ? "#142335" : "#FFFFFF"}`;
+    return "<tr>" + row.map(value => `<${tag} style="${style}">${value}</${tag}>`).join("") + "</tr>";
+  }).join("");
+  await openSectionDeck(page, name, `<section>
+    <table style="left:160px;top:160px;width:1030px;height:620px;font-size:32px;border-color:#A7A7A7">${body}</table>
+    <x-shape data-shape="line" style="left:160px;top:800px;width:1000px;height:0px;border:3px solid #000000"/>
+    <x-shape data-shape="rect" style="left:200px;top:822px;width:250px;height:30px;background:#FFA500"/>
+  </section>`);
+  const source = () => pageSource(name, "01.html");
+  const deck = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const original = [source(), deck()];
+  await clickSlide(page, 385, 480);
+  const slide = page.locator("[data-slide]");
+  const geometry = async () => {
+    const png = await slide.screenshot();
+    return JSON.parse(execFileSync("python", ["-c", `
+from PIL import Image
+import sys, json
+im = Image.open(sys.stdin.buffer).convert("RGB")
+scale = im.width / 1920
+def runs(x, lo, hi, test):
+    ys = [y for y in range(round(lo*scale), round(hi*scale)) if test(*im.getpixel((round(x*scale),y)))]
+    return [y for y in ys if y-1 not in ys]
+print(json.dumps([
+    runs(600, 180, 765, lambda r, g, b: r > 246 and b > 244),
+    runs(1000, 790, 840, lambda r, g, b: r < 100),
+]))
+`], { input: png }).toString()) as number[][];
+  };
+  await settled(page);
+  await page.locator("[data-slide] img").first().evaluate(img => (img as HTMLImageElement).decode());
+  const before = await geometry();
+  await clickSlide(page, 385, 480, { dbl: true });
+  const cell = page.locator("td:focus");
+  await expect(cell).toHaveText("Cell to edit");
+  const during = await geometry();
+  // Sample the three light bands through empty space, away from the words.
+  // Allow for the focused cell's outline, but no movement of the black line.
+  expect(before[0]).toHaveLength(3);
+  expect(before[1]).toHaveLength(1);
+  expect(during[1]).toEqual(before[1]);
+  expect(during[0]).toHaveLength(3);
+  before[0].forEach((y, i) => expect(Math.abs(during[0][i] - y)).toBeLessThanOrEqual(2));
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(await geometry()).toEqual(before);
+  expect([source(), deck()]).toEqual(original);
+  await clickSlide(page, 385, 480, { dbl: true });
+  await page.keyboard.press("Tab");
+  await expect(cell).toHaveText(rows[3][1]);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.type("Edited");
+  await clickSlide(page, 1700, 1000);
+  rows[3][0] = "Edited";
+  await expect.poll(async () => (await describeSource(page, source())).cells).toEqual(rows);
+});

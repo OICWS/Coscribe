@@ -40,10 +40,13 @@ workspace, name = Path(sys.argv[1]), sys.argv[2]
 folder = workspace / f"{name}-pages"
 shutil.rmtree(folder, ignore_errors=True)
 folder.mkdir(parents=True)
-(folder / "01-panels.html").write_text(PANELS, encoding="utf-8")
-(folder / "02-empty.html").write_text(EMPTY, encoding="utf-8")
-(folder / "03-row.html").write_text(ROW, encoding="utf-8")
-(folder / "04-line.html").write_text(LINE, encoding="utf-8")
+if len(sys.argv) > 3 and sys.argv[3]:
+    (folder / "01.html").write_text(sys.argv[3], encoding="utf-8")
+else:
+    (folder / "01-panels.html").write_text(PANELS, encoding="utf-8")
+    (folder / "02-empty.html").write_text(EMPTY, encoding="utf-8")
+    (folder / "03-row.html").write_text(ROW, encoding="utf-8")
+    (folder / "04-line.html").write_text(LINE, encoding="utf-8")
 report = build_deck(folder, workspace / f"{name}.pptx", resource_root=workspace)
 if not report.ok:
     sys.exit(f"the deck did not build: {report}")

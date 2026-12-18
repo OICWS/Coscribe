@@ -1,3 +1,4 @@
+import { tableEntry } from "./tableEntry";
 import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -611,6 +612,7 @@ function useSectionDom(doc: Document | null, parts: SlideParts["parts"], drawn: 
     if (!host || !doc) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     nodes.current = drawSection(root, doc, parts, editing, underlay);
+    if (editing !== null && !drawn) tableEntry(nodes.current[editing], parts[editing]?.picture);
   }, [doc, parts, drawn, editing, underlay]);
   return { hostRef, nodes };
 }
