@@ -182,6 +182,7 @@ class ChatSessionLG(PermissionModes):
         connector_directory: ConnectorDirectory | None = None,
         notify: Callable[[str, str], bool] | None = None,
         query_scope: Callable[[str], WorkspaceScope | None] | None = None,
+        loop: asyncio.AbstractEventLoop | None = None,
     ) -> None:
         self.thread_id = thread_id
         self._query_scope = query_scope or (
@@ -209,9 +210,10 @@ class ChatSessionLG(PermissionModes):
         # sub-agent, whose report starts another turn, with nobody there.
         self._report_turns_in_row = 0
         self._delivering_inbox = False
-        self._loop: asyncio.AbstractEventLoop | None = None
-        with contextlib.suppress(RuntimeError):
-            self._loop = asyncio.get_running_loop()
+        self._loop = loop
+        if self._loop is None:
+            with contextlib.suppress(RuntimeError):
+                self._loop = asyncio.get_running_loop()
         self.settings = settings
         # None falls back to settings.workspace_root, as build_coordinator_agent does.
         self.workspace_root: Path = workspace_root or settings.workspace_root
@@ -318,7 +320,6 @@ class ChatSessionLG(PermissionModes):
         self.config = {"configurable": {"thread_id": thread_id}}
         # Background turns and resyncs deliver to the tab most recently attached by watch().
         self._live_websocket: EventSink | None = None
-        self._subagents.listen()
         # A reply is being worked on -- unlike the turn lock, not held for the
         # moments a reconnect or a folder change takes it.
         self.turn_running = False
@@ -335,6 +336,12 @@ class ChatSessionLG(PermissionModes):
         # whoever started it for someone who isn't there to be asked.
         self.preapproved_tools: frozenset[str] = frozenset()
         self._offer_task: asyncio.Task[None] | None = None
+        # Timeout handoffs have no loop of their own. Registration must capture
+        # the server loop even when a worker constructed the session.
+        if loop is not None:
+            loop.call_soon_threadsafe(self._subagents.listen)
+        else:
+            self._subagents.listen()
 
     @property
     def model_string(self) -> str:

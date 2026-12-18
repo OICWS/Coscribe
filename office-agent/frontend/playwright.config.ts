@@ -16,12 +16,8 @@ export default defineConfig({
   // still set an even longer explicit timeout on top of this.
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  // All specs share one real dev backend process (no mocks) -- running
-  // them concurrently makes real LLM/tool-call turns contend with each
-  // other on that single process, which shows up as flaky timeouts on
-  // the slower round trips (persona selection, tool approval). A local
-  // smoke suite doesn't need parallel speed badly enough to trade away
-  // that reliability.
+  // CI splits files across runners with --shard. Within each shard the specs
+  // share a backend and workspace, so concurrent turns could interfere.
   workers: 1,
   retries: 0,
   use: {

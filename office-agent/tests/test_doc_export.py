@@ -176,6 +176,28 @@ def test_chinese_italic_inline_code_and_links_are_formatting_not_markers() -> No
     assert document.part.rels[link.get(qn("r:id"))].target_ref == "https://www.stats.gov.cn"
 
 
+def test_word_export_keeps_reference_targets_and_html_text() -> None:
+    source = """---
+coscribe: doc
+---
+
+See [details][REPORT], [report][] and [report]. Keep `[report]` literal.
+
+<div><p>Income &amp; <b>expenses</b></p><p>**Draft**<br>June</p></div>
+
+[report]: https://example.org/annual?y=2026&amp;m=6 "Annual report"
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraph, html = document.paragraphs
+    links = paragraph._p.findall(qn("w:hyperlink"))
+    assert [link.text for link in links] == ["details", "report", "report"]
+    assert [document.part.rels[link.get(qn("r:id"))].target_ref for link in links] == [
+        "https://example.org/annual?y=2026&m=6"
+    ] * 3
+    assert "[report]" in paragraph.text
+    assert html.text == "Income & expenses\n**Draft**\nJune"
+
+
 def test_a_paragraph_ending_in_a_colon_keeps_with_the_chart_it_introduces() -> None:
     source = (
         "---\ncoscribe: doc\n---\n\nAbove.\n\n构成比例用饼图：\n\n"
@@ -319,3 +341,38 @@ def test_headings_in_quotes_and_list_items_keep_both_levels() -> None:
     assert parent.text == "Parent"
     assert (detail.text, detail.style.name) == ("Detail", "Heading 4")
     assert detail._p.pPr.numPr.ilvl.val == 1
+
+
+def test_a_wide_picture_in_a_table_fits_its_cell_and_keeps_its_proportions() -> None:
+    from docx.shared import Twips
+    from PIL import Image
+
+    picture = io.BytesIO()
+    Image.new("RGB", (1200, 300), "blue").save(picture, "PNG")
+    marker = "§picture:" + "0" * 32 + "§"
+    table = f"| Chart | Explanation |\n| --- | --- |\n| {marker} | Details |\n"
+    data = docx_from_markdown(table, pictures={marker: (picture.getvalue(), "Sales")})
+    doc = Document(io.BytesIO(data))
+    (image,) = doc.inline_shapes
+    cell = doc.tables[0].cell(1, 0)
+    assert image.width == cell.width - Twips(200)
+    assert image.height == round(image.width / 4)
+
+
+def test_a_quoted_picture_leaves_room_for_the_paragraph_indent() -> None:
+    from docx.shared import Twips
+    from PIL import Image
+
+    picture = io.BytesIO()
+    Image.new("RGB", (1200, 300), "blue").save(picture, "PNG")
+    marker = "§picture:" + "1" * 32 + "§"
+    source = "---\ncoscribe: doc\n---\n\n> > ![Sales](plan.doc/assets/plot.png)\n"
+    text = docx_markdown(source, picture=lambda src, alt: marker)
+    doc = Document(
+        io.BytesIO(docx_from_markdown(text, pictures={marker: (picture.getvalue(), "Sales")}))
+    )
+    section = doc.sections[0]
+    available = section.page_width - section.left_margin - section.right_margin
+    (image,) = doc.inline_shapes
+    assert doc.paragraphs[0].paragraph_format.left_indent == Twips(720)
+    assert image.width == available - Twips(720)

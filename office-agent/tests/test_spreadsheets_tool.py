@@ -77,6 +77,9 @@ def test_recalc_xlsx_computes_a_workbook_written_some_other_way(tmp_path: Path) 
     result = _tools(tmp_path)["RecalculateSpreadsheet"](path="report.xlsx")  # type: ignore[operator]
 
     assert result["status"] == "success" and result["total_formulas"] == 1
+    assert result["receipt"] == {
+        "requested": [], "allowed_consequences": ["recalculated Sheet!C2"], "collateral": [],
+    }
     assert load_workbook(tmp_path / "report.xlsx", data_only=True)["Sheet"]["C2"].value == 7
 
 

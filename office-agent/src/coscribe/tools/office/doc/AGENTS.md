@@ -18,7 +18,8 @@ the note to coscribe (`conversation/docs_edits.py`), the editor, the card or the
 `add_doc_comment`, `reply_to_doc_comment`, `resolve_doc_comment`, `edit_doc_comment`,
 `mark_doc_comment_sent`, `delete_doc_comment`,
 `DocCommentNotFound`, `DocCommentRefused`, and for the pictures `add_doc_asset`, `read_doc_asset`,
-`DocAssetRefused`, `doc_side_folder`, and for the Word export `docx_markdown` (`export.py`). Import them from `coscribe.tools.office.doc`;
+`DocAssetRefused`, `doc_side_folder`, and for Word export `docx_markdown` with reference links, plain text
+for HTML blocks and an optional picture resolver (`export.py`). Import them from `coscribe.tools.office.doc`;
 the server and the conversation reach them through `coscribe.tools`.
 
 ## Depends on
@@ -43,6 +44,7 @@ the server and the conversation reach them through `coscribe.tools`.
 ## Tests
 `tests/test_doc_blocks.py` (kinds, line ranges, every edit, CRLF, property tests that a replace
 touches only its own lines and a replace by the same text changes nothing, the chart block),
+`tests/test_doc_export.py` (Word text, links, pictures and layout),
 `tests/test_doc_files.py` (read and save, versions, what the person changed),
 `tests/test_doc_comments.py` (the comments and their anchors), `tests/web/test_doc.py`, `tests/web/test_doc_commit.py`
 and `tests/web/test_chat_doc_edits.py` (the routes and the note to coscribe).

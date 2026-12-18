@@ -180,23 +180,13 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
-- **A code PR's CI takes about 30 minutes** (`docs/log/2026-12-17-no-ci-wait.md`). The Windows
-  `pytest` job runs all ~5,850 tests in ~27 minutes whenever `scripts/ci_scope.py` falls back to
-  `full`, and it does for every change under `office-agent/packages/` (the plugin engines), which
-  the import graph does not place. Two Codex tasks follow: place the packages in the graph, and
-  split the Windows full run into parallel shards. Then `PR text / independent-review` requires
-  Codex's clean review on every code PR, so the merger can turn on GitHub auto-merge after
-  reading the diff (Collins chose all four, 2026-12-17).
-- **The conversation list waits on a conversation being built** (#1451, part B; `docs/log/2026-12-15-thread-list-retry.md`). `_get_session` in `web/app.py` builds `ChatSessionLG`
-  on the event loop, so `GET /api/threads` sent at page load waits for it and can pass the 5 s
-  timeout on Windows. The frontend now retries (part A); the server side is still open.
+- **Review before auto-merge.** Require Codex's clean review of the head commit on every code
+  PR in `PR text / independent-review`, so the merger can turn on GitHub auto-merge after
+  reading the diff (Collins, 2026-12-17).
 - **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
-- **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
-  a picture as a one-line note and drops HTML and link definitions (blocks of kind `other`).
-  CheckDocument withholds the page count when the export loses that content.
 - **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
   two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
   Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,
@@ -315,8 +305,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-12-05-word-gallery-designs.md`).
   - WordEval (Word on Windows): crops and rotation pass in Word; grade the footnote rerun
     (`docs/log/2026-12-05-word-note-anchor.md`).
-  - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
-    (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
   - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
@@ -329,12 +317,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
-  - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
-    scope note only on the first read, `EditTableCells` updates many cells in one call and one
-    save, and the skill says read once / batch / trust the echo
-    (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
-    compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
-    batch edits for `EditSlideText` and `EditShape`.
   - PowerPoint pictures (#1359). The [shared insert operation](log/2026-12-15-slide-picture-operation.md)
     checks the target before upload. For external replacements, retain original bytes for undo without overwriting a user's replacement. Cover
     interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
@@ -424,10 +406,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
-- **No CI job runs Windows on Python 3.13+** (`docs/log/2026-11-22-scratch-dir-acl.md`): every
-  workflow pins 3.11, so a change in how newer Pythons behave on Windows (3.13's owner-only ACL
-  from `tempfile.mkdtemp` broke every contained script) is found only on a person's machine. A
-  Windows job on the newest Python, at least for `tests/test_isolation.py`, would catch it.
 - **Node's temp folder in the container** (`docs/log/2026-11-20-scratch-temp-delete.md`): Windows
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch

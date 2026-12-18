@@ -24,9 +24,8 @@ fail the same way, since that folder had no DELETE either, and `NamedTemporaryFi
 
 ## Consequences
 - Every run holds the same capability on `script-scratch`. As of 2026-12-17, the server keeps
-  executable inputs in a separate `script-inputs` tree with a read grant. This prevents the
-  shared scratch grant from modifying another run's code. Runs can still read one another's
-  inputs. See [the implementation note](../log/2026-12-17-read-only-run-inputs.md).
+  executable inputs under `script-inputs`. Each run holds read access to its own input
+  folder only. See [the per-run grant](../log/2026-12-17-private-run-inputs.md).
 - Native code and Node still get the container's `AC\Temp` from Windows; only Python's
   `tempfile` is pinned.
 - The old `write` ACE on `script-scratch` stays until the folder is swept; it is harmless.

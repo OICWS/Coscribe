@@ -64,6 +64,62 @@ score, model calls, token counts and cost, including a price lookup for older un
   the page looks identical. The score measures retention, not visual similarity or whether
   extra material was requested. See `changed` for counts by unit or part.
 
+### Edit fidelity on real files
+
+Use `evals/fidelity/tasks.toml` for edits to public Word, Excel and PowerPoint files.
+The manifest starts empty. A split with no matching tasks stops before a model call.
+Follow [the eval cost rules](AGENTS.md) and the container precautions above. Work on
+`dev` only during development. Reserve `held` for an approved run on a frozen version.
+
+```bash
+python -m evals.run --suite fidelity --split dev --out evals/runs/fidelity-dev
+python -m evals.run --suite fidelity --split dev --out evals/runs/fidelity-dev --check-only
+python -m evals.run --suite fidelity --split held --out evals/runs/fidelity-held
+```
+
+Both splits include all formats. Use `--kind docx`, `--kind xlsx` or `--kind pptx`
+to narrow one, and `--tasks 01,03` to select specific tasks. The summary covers the
+selection. Each row has the usual fields for its format, including calls, tokens and
+cost, plus `kind` and `edit_correct`. A correct edit opens and passes every declared
+check (including absent text), with successful recalculation for Excel.
+`checks.json` lists any failed or missing checks under `edit_correct.failed`.
+Preservation is scored separately, as above.
+
+To add a task, check that the licence allows redistribution and the file contains
+no personal data. Record the licence and a stable direct download URL. Measure the
+original file's byte count and SHA-256 digest. Append a block like this example,
+replacing the sample values. Commit only the manifest.
+
+```toml
+[[task]]
+name = "01-title"
+kind = "docx"
+split = "dev"
+url = "https://example.org/report.docx"
+licence = "CC-BY-4.0"
+size = 32768
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+prompt = "In input.docx replace Draft with Final."
+may_change = ["Draft"]
+[task.checks]
+facts = ["Final"]
+absent = ["Draft"]
+```
+
+Use a unique numbered lowercase slug across both splits. Name the file
+`input.<kind>` in the prompt. Use the scope syntax above for `may_change`.
+Write the requested result as for `expect.json` below, using TOML arrays and
+inline tables. For example, set `cells = [{at = "Plan!B2", value = 42}]`
+for Excel with `may_change = ["Plan!B2"]`. PowerPoint needs both `facts`
+and `pages`. For the supported check keys see `_CHECKS` in `fidelity/__init__.py`
+plus `facts` and `absent` for every kind. The runner supplies `original` and `unchanged`.
+
+Before running or rechecking, the runner downloads missing originals to the ignored
+`evals/runs/.fidelity-cache/<sha256>/inputs/`. It verifies size and digest even on
+cache hits. Any mismatch stops the selection before the first task. If a cached
+file is damaged, remove that copy and retry. If the remote file changed, review
+the new version and its licence before revising the manifest.
+
 ## A task
 
 `pptx/tasks/<NN-slug>/` holds:

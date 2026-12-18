@@ -1,0 +1,5 @@
+{
+  "name": "pptx-editing",
+  "version": "0.1.0",
+  "description": "Inspect an existing PowerPoint presentation and edit supported objects in a new copy using Coscribe MCP."
+}

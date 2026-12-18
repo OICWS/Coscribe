@@ -51,12 +51,14 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any
+from weakref import WeakValueDictionary
 
 from dotenv import dotenv_values, load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, WebSocketException
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import HTTPConnection
 
 from .. import __version__
@@ -328,11 +330,18 @@ def _make_lifespan(
 
 
 def _configured_models(settings: Settings) -> list[str]:
-    return [
-        f"{name}:{row['id']}"
-        for name, info in _providers_info(settings).items()
-        for row in info["models"]
-    ]
+    """Model membership only. The settings view separately resolves keys for display."""
+    env = dotenv_values(".env")
+    models = {
+        provider["key"]: builtin_models(provider, env)[0]
+        for provider in BUILTIN_PROVIDERS
+        if env.get(provider["api_key_env"])
+    }
+    path = settings.providers_config_path
+    if path is not None and path.is_file():
+        for name, entry in _read_providers_raw(path)["providers"].items():
+            models[name] = custom_models(entry)
+    return [f"{name}:{model}" for name, ids in models.items() for model in ids]
 
 
 def _providers_info(settings: Settings) -> dict[str, Any]:
@@ -441,8 +450,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # rather than module/globals, since create_app_lg() may be called more
     # than once (e.g. once per test). checkpointer_holder is always
     # populated before the app starts serving requests (see lifespan
-    # below) -- _get_session is only reachable from ws_endpoint, which
-    # can't run until the lifespan's own yield has happened.
+    # below), before a route can open a conversation.
     # connectors.tools does NOT have that same guarantee, deliberately:
     # see lifespan's own MCP-connect comment for why a session opened
     # very early may briefly see fewer tools than a slow-to-connect MCP
@@ -493,49 +501,56 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         # toggle applies to the next session without a restart.
         return enabled_skill_names(settings.skills_dir, settings.state_dir)
 
-    def _get_session(thread_id: str) -> ChatSessionLG:
-        if thread_id not in sessions:
-            # Re-read providers.json for every *new* session (unlike context_window_client's
-            # fixed custom_providers above): a provider added after startup is usable in the
-            # next new thread, with no second holder to keep in sync.
-            session_custom_providers = (
-                load_custom_providers(settings.providers_config_path)
-                if settings.providers_config_path is not None
-                else {}
-            )
-            folders = thread_files.resolve_folders(thread_id)
-            root = folders[0] if folders else settings.workspace_root
-            sessions[thread_id] = ChatSessionLG(
-                thread_id=thread_id,
-                settings=settings,
-                context_window_client=context_window_client,
-                custom_providers=session_custom_providers,
-                extra_tools=connectors.session_extra_tools(Path(root)),
-                checkpointer=checkpointer_holder["checkpointer"],
-                hooks_config=hooks_config,
-                enabled_skill_names=_enabled_skills(),
-                workspace_root=root,
-                workspace_explicit=bool(folders),
-                query_scope=thread_files.query_scope,
-                extra_folders=folders[1:],
-                configured_models=lambda: _configured_models(settings),
-                connector_directory=connector_directory,
-                notify=agent_notifier(background_events, thread_files.title_sidecar_path),
-            )
-            session_starts.start(thread_id, scheduler.track_background)
-        return sessions[thread_id]
+    # A socket and a panel can open the same thread together. A deletion also waits
+    # for its build so a late result cannot restore a session we just removed.
+    session_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+    def _build_session(
+        thread_id: str, folders: list[Path], tools: list[Any], loop: asyncio.AbstractEventLoop
+    ) -> ChatSessionLG:
+        providers = settings.providers_config_path
+        return ChatSessionLG(
+            thread_id=thread_id,
+            settings=settings,
+            context_window_client=context_window_client,
+            custom_providers=load_custom_providers(providers) if providers is not None else {},
+            extra_tools=tools,
+            checkpointer=checkpointer_holder["checkpointer"],
+            hooks_config=hooks_config,
+            enabled_skill_names=_enabled_skills(),
+            workspace_root=folders[0] if folders else settings.workspace_root,
+            workspace_explicit=bool(folders),
+            query_scope=thread_files.query_scope,
+            extra_folders=folders[1:],
+            configured_models=lambda: _configured_models(settings),
+            connector_directory=connector_directory,
+            notify=agent_notifier(background_events, thread_files.title_sidecar_path),
+            loop=loop,
+        )
+
+    async def _get_session(thread_id: str) -> ChatSessionLG:
+        async with session_locks.setdefault(thread_id, asyncio.Lock()):
+            if thread_id not in sessions:
+                folders = thread_files.resolve_folders(thread_id)
+                root = folders[0] if folders else settings.workspace_root
+                tools = connectors.session_extra_tools(Path(root))
+                sessions[thread_id] = await run_in_threadpool(
+                    _build_session, thread_id, folders, tools, asyncio.get_running_loop()
+                )
+                session_starts.start(thread_id, scheduler.track_background)
+            return sessions[thread_id]
 
     async def _get_session_async(thread_id: str) -> ChatSessionLG:
-        # poll_due_wakes takes an async get_session callback (see its own
-        # docstring for why -- runtime_lg can't import ChatSessionLG
-        # directly, that would be circular) -- _get_session itself is
-        # plain sync, this is just the async wrapper it needs.
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         await session_starts.wait(thread_id)
         await connectors.prepare(session)
         return session
 
     async def _delete_thread_data(thread_id: str) -> bool:
+        async with session_locks.setdefault(thread_id, asyncio.Lock()):
+            return await _delete_locked(thread_id)
+
+    async def _delete_locked(thread_id: str) -> bool:
         """Delete a thread's checkpoints plus every sidecar file that belongs
         to it -- otherwise a new thread later reusing the same id would
         inherit an old task list or workspace/skills choice. Returns

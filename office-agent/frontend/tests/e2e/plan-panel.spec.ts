@@ -46,18 +46,24 @@ test("an item lists the background task it started, and opens it", async ({ page
   await page.goto(freshThreadPath("plan-bg"));
   await waitForConnected(page);
   const log = page.getByTestId("chat-log");
-  const send = async (text: string) => {
-    await page.locator("textarea").fill(text);
+  // Send can still belong to the previous turn. Only this turn's reply can
+  // signal completion, including when a tool first needs approval.
+  const send = async (text: string, reply: string) => {
+    await page.locator("textarea").fill(`${text} [[stub-say ${reply}]]`);
     await page.keyboard.press("Enter");
     const approve = page.getByRole("button", { name: "Approve", exact: true });
-    await expect(approve.or(page.getByRole("button", { name: "Send", exact: true }))).toBeVisible({ timeout: 180_000 });
+    const answer = log.getByText(reply, { exact: true });
+    await expect(approve.or(answer)).toBeVisible({ timeout: 180_000 });
     if (await approve.isVisible()) await approve.click();
+    await expect(answer).toBeVisible({ timeout: 180_000 });
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 180_000 });
   };
 
-  await send('plan [[stub-tool task_create {"content":"Crunch the numbers"}]]');
-  await send('go [[stub-tool task_update {"task_id":"1","status":"in_progress"}]]');
-  await send('start [[stub-tool run_background_script {"language":"python","script":"print(42)","description":"Crunch"}]]');
+  await send('plan [[stub-tool task_create {"content":"Crunch the numbers"}]]', "Plan created");
+  await expect(log.getByText("Crunch the numbers", { exact: true })).toBeVisible();
+  await send('go [[stub-tool task_update {"task_id":"1","status":"in_progress"}]]', "Plan updated");
+  await expect(log.getByRole("img", { name: "In progress at last update" })).toBeVisible();
+  await send('start [[stub-tool run_background_script {"language":"python","script":"print(42)","description":"Crunch"}]]', "Script started");
 
   const started = log.getByRole("button", { name: /^Background task · / });
   await expect(started).toBeVisible({ timeout: 60_000 });
