@@ -213,7 +213,8 @@ def test_failed_recalculation_leaves_both_the_workbook_and_previous_undo_alone(
     undo = store.root / "sales.previous.xlsx"
     undo.write_bytes(b"earlier undo")
 
-    def fail(target: Path) -> None:
+    def fail(target: Path, *, before: dict[tuple[str, str, str], object]) -> None:
+        assert before["Sheet", "cell", "A1"] == ("s", "First")
         assert target != report and target.is_file()
         assert report.read_bytes() == original
         raise OSError("formula cache failed")

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .blocks import Block
+from .calc import NO_PREDICTIONS
 from .compare import Fields, Key, describe
 from .engine_objects import _text_number
 from .helpers import split_sheet_ref
@@ -217,6 +218,14 @@ class Scope:
             if kind == "chart cache" and key not in after and (sheet, "series", address) in after:
                 # Losing the last cache is not a refresh.
                 raise ValueError(f"Chart value unverified at {sheet}!{address}")
+            if kind == "recalculated" and key in after and after[key][0] == "e":
+                code = after[key][1]
+                if code == "#ERROR!":
+                    raise ValueError(
+                        f"Formula value unverified at {sheet}!{address}. {NO_PREDICTIONS}"
+                    )
+                groups.setdefault("new_errors", []).append(f"{sheet}!{address} {code}")
+                continue
             groups[self._class(key)].append(describe(key))
         for names in groups.values():
             names.sort()
