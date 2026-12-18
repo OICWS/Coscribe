@@ -1,6 +1,10 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, utimesSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { threadFileDownloadUrl } from "../../src/lib/rest";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
@@ -81,4 +85,134 @@ test("conversation files show sent attachments and use the same preview as the w
   await scope.selectOption("conversation");
   await expect(panel.getByText("No files recorded in this conversation yet.")).toBeVisible();
   await expect(file).toHaveCount(0);
+});
+
+function originals(path: string) {
+  const bytes = (label: string) => execFileSync("python", ["-c", `
+import sys
+from io import BytesIO
+from pptx import Presentation
+from openpyxl import Workbook
+
+buf = BytesIO()
+if sys.argv[1].endswith(".pptx"):
+    doc = Presentation()
+    slide = doc.slides.add_slide(doc.slide_layouts[5])
+    slide.shapes.title.text = sys.argv[2]
+else:
+    doc = Workbook()
+    doc.active["A1"] = sys.argv[2]
+doc.save(buf)
+sys.stdout.buffer.write(buf.getvalue())
+`, path, label]);
+  return [bytes("Regional review A"), bytes("Updated regional review B")];
+}
+
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+async function openOriginal(page: Page, name: string) {
+  await page.goto(freshThreadPath("download"));
+  await waitForConnected(page);
+  if (name.endsWith(".pptx")) {
+    await page.locator("textarea").fill(`send [[stub-tool SendUserFile {"paths":["${name}"]}]] [[stub-say Ready.]]`);
+    await page.keyboard.press("Enter");
+    await page.getByRole("group", { name: "Result", exact: true }).getByRole("button").click();
+    await page.getByRole("button", { name: "Expand Viewer" }).click();
+    return async () => {
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      await page.getByText("PowerPoint, current fonts (.pptx)", { exact: true }).click();
+    };
+  }
+  await page.locator("textarea").fill("Start [[stub-say Ready.]]");
+  await page.keyboard.press("Enter");
+  await page.getByTitle("Files", { exact: true }).click();
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  await files.getByLabel("Filter files").fill(name);
+  await files.getByRole("button", { name: new RegExp(name) }).click();
+  return async () => {
+    await files.getByTitle("More").click();
+    await files.getByRole("menuitem", { name: "Download", exact: true }).click();
+  };
+}
+
+for (const ext of ["pptx", "xlsx"]) {
+  test(`#1609 original download follows same-path replacements and removal (${ext})`, async ({ page }) => {
+    const name = `regional-review-${randomUUID().slice(0, 8)}.${ext}`;
+    const path = join(workspace, name);
+    const [a, b] = originals(path);
+    expect(sha(a)).not.toBe(sha(b));
+    const replace = (bytes: Buffer) => {
+      writeFileSync(path, bytes);
+      // A real Last-Modified in the past gives Chromium a heuristic freshness lifetime.
+      utimesSync(path, 1600000000, 1600000000);
+    };
+    replace(a);
+    const click = await openOriginal(page, name);
+    const thread = new URL(page.url()).searchParams.get("thread")!;
+    const current = new URL(threadFileDownloadUrl(thread, name), page.url()).href;
+    const requests: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "GET" && request.url().includes("/files/download?")) requests.push(request.url());
+    });
+    const save = async (bytes: Buffer) => {
+      const [download] = await Promise.all([page.waitForEvent("download"), click()]);
+      expect(download.suggestedFilename()).toBe(name);
+      const hash = sha(readFileSync(await download.path()));
+      test.info().annotations.push({ type: "SHA-256", description: hash });
+      expect.soft(hash).toBe(sha(bytes));
+    };
+    await save(a);
+    replace(b);
+    await save(b);
+    await save(b);
+    unlinkSync(path);
+    const downloads: string[] = [];
+    page.on("download", file => downloads.push(file.suggestedFilename()));
+    await click();
+    await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    expect(downloads).toEqual([]);
+    expect(requests).toEqual([current, current, current, current]);
+  });
+}
+
+// Use an HTTP origin, not Playwright routing (which disables the browser cache).
+test("original download bypasses an entry cached before the server upgrade", async ({ page }) => {
+  const name = "review.xlsx";
+  const [a, b] = originals(name);
+  let upgraded = false;
+  let hits = 0;
+  const server = createServer((req, res) => {
+    if (!req.url?.startsWith("/api/")) {
+      res.writeHead(200, { "Content-Type": "text/html" }).end("<title>Upgrade</title>");
+      return;
+    }
+    hits++;
+    res.setHeader("Last-Modified", new Date(1600000000000).toUTCString());
+    if (upgraded) res.setHeader("Cache-Control", "no-store");
+    res.end(upgraded ? b : a);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No TCP port");
+    await page.goto(`http://127.0.0.1:${address.port}/`);
+    const read = async (url: string) => {
+      const bytes = await page.evaluate(async path => {
+        const response = await fetch(path);
+        return Array.from(new Uint8Array(await response.arrayBuffer()));
+      }, url);
+      return sha(Buffer.from(bytes));
+    };
+    const old = "/api/threads/review/files/download?path=review.xlsx";
+    expect(await read(old)).toBe(sha(a));
+    upgraded = true;
+    expect(await read(old)).toBe(sha(a));
+    expect(hits).toBe(1);
+    const current = threadFileDownloadUrl("review", name);
+    expect(await read(current)).toBe(sha(b));
+    expect(await read(current)).toBe(sha(b));
+    expect(hits).toBe(3);
+  } finally {
+    server.close();
+  }
 });

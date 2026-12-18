@@ -4,7 +4,7 @@ import { copyImage } from "../lib/copyImage";
 import { getDoc } from "../lib/docFile";
 import { filesPending, KIND_WORDS, scriptFiles } from "../lib/fileMentions";
 import { changedWhen, closeKey, folderOf, isImageFile, madeOutputs, sentPaths, titleOf, type MadeOutput } from "../lib/madeOutputs";
-import { getThreadActivity, openThreadFile, setThreadMeta, threadFileDownloadUrl } from "../lib/rest";
+import { getThreadActivity, openThreadFile, setThreadMeta, threadFileDownloadUrl, threadFileUrl } from "../lib/rest";
 import { readStored, writeStored } from "../lib/storage";
 import { isDocMarkdown, isDocx, isXlsx } from "../lib/viewers";
 import { groupTurns } from "../lib/transcriptGrouping";
@@ -31,7 +31,7 @@ const EXTERNAL_COLOURS: Record<string, string> = {
 const result = (output: MadeOutput) => (output.sent ? ["Result"] : []);
 
 const imageSrc = (threadId: string, file: ActivityFile) =>
-  `${threadFileDownloadUrl(threadId, file.path)}&v=${encodeURIComponent(file.modified_at ?? "")}`;
+  `${threadFileUrl(threadId, file.path)}&v=${encodeURIComponent(file.modified_at ?? "")}`;
 
 function downloadFile(threadId: string, file: ActivityFile) {
   const link = document.createElement("a");

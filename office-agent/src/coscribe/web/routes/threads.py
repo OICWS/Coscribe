@@ -483,11 +483,13 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         return JSONResponse({"opened": body.path})
 
     @router.get("/api/threads/{thread_id}/files/download")
-    async def download_thread_file(thread_id: str, path: str) -> Response:
+    async def download_thread_file(thread_id: str, path: str, v: str | None = None) -> Response:
+        # Only versioned image previews have a content revision in the URL.
+        headers = {"Cache-Control": "no-store"} if v is None else {}
         resolved = await _thread_file(state, thread_id, path)
         if resolved is None:
-            return JSONResponse({"error": f"No file {path!r}"}, status_code=404)
-        return FileResponse(resolved, filename=resolved.name)
+            return JSONResponse({"error": f"No file {path!r}"}, status_code=404, headers=headers)
+        return FileResponse(resolved, filename=resolved.name, headers=headers)
 
     router.add_api_route(
         "/api/threads/{thread_id}/files/download", download_thread_file, methods=["HEAD"]
