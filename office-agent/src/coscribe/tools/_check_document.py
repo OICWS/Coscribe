@@ -192,7 +192,8 @@ class _Report:
         report = check_file(path, expected_charts)
         self.charts = report.charts
         for chart in self.charts:
-            if "unchecked" in (chart["data"], chart["schema"]):
+            # A confirmed mismatch can coexist with another binding we could not check.
+            if chart.get("incomplete") or "unchecked" in (chart["data"], chart["schema"]):
                 name = f"slide {chart['slide']} chart shape {chart['shape']}"
                 self.not_checked[name] = "incomplete chart check, see slide warnings"
         return deck_findings(report)
