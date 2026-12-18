@@ -90,3 +90,19 @@ def test_the_editor_reads_each_texts_first_baseline(tmp_path: Path) -> None:
     expected = sorted(y * _SCALE for y in BASELINES.values())
     assert sorted(round(p["baseline"]) for p in texts) == [round(y) for y in expected]
     assert all("baseline" not in p for p in parts if p["kind"] != "text")
+
+
+def test_editor_receives_the_chinese_preview_lines(tmp_path: Path) -> None:
+    folder = tmp_path / "pages"
+    folder.mkdir()
+    lines = ["研究笔记：行数不能反映质量，能读懂的代码", "今天就可以交付，明天也能快速修订。"]
+    source = (
+        '<section><p style="left:160px;top:562px;width:630px;height:118px;'
+        'font-size:30px;font-family:SimSun,serif;color:#14375E">'
+        + "".join(lines)
+        + "</p></section>"
+    )
+    (folder / "01.html").write_text(source, encoding="utf-8")
+    deck = tmp_path / "wrap.pptx"
+    assert build_deck(folder, deck, resource_root=tmp_path).ok
+    assert slide_parts(deck, 0, tmp_path)["parts"][0]["previewLines"] == lines
