@@ -73,7 +73,6 @@ from .plan_mode_entry import build_plan_mode_entry_tools
 from .provenance import CARRIERS
 from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
-from .turn_stream import TurnStreamer
 from .turn_text import build_instructions
 from .workspace_folder import WorkspaceFolders, under_own_variables
 
@@ -103,6 +102,10 @@ def providers_for_session(
 
 # The model calls a scheduled run may make when its task can't be read for its own number.
 UNATTENDED_MAX_TURNS = 150
+
+
+class WriteObserver(Protocol):
+    def wrote(self, path: Path) -> None: ...
 
 
 class AssemblyHost(Protocol):
@@ -138,7 +141,7 @@ class AssemblyHost(Protocol):
     def tell(self, key: str, text: str) -> bool: ...
 
     @property
-    def _turn_streamer(self) -> TurnStreamer: ...
+    def _turn_streamer(self) -> WriteObserver: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -382,8 +385,7 @@ class AgentAssembly:
         made = MadeFiles(self._host.settings.state_dir, self._host.thread_id)
 
         def wrote(path: Path, created: bool) -> None:
-            if record := self._host._turn_streamer.record:
-                record.wrote(path)
+            self._host._turn_streamer.wrote(path)
             made.wrote(path, created)
 
         plan = chat_turn.ChatPlan(

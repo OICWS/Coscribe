@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
@@ -57,6 +58,10 @@ class TurnStreamer:
         # The turn ended at the result of a tool that ends it (an emoji on the user's message),
         # which runtime_lg's turn_checks marks "ends_turn" in the result's response_metadata.
         self.ended_at_tool = False
+
+    def wrote(self, path: Path) -> None:
+        if self.record:
+            self.record.wrote(path)
 
     def reply(self, text: str) -> str:
         """The finished turn's reply as the page shows it. A turn a tool ended has said what it
