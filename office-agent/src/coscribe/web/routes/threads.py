@@ -89,9 +89,9 @@ def _thread_status(state: AppState, thread_id: str, waiting: set[str], meta: dic
     return "ready" if meta["unseen"] else "idle"
 
 
-def _thread_file(state: AppState, thread_id: str, path: str) -> Path | None:
+async def _thread_file(state: AppState, thread_id: str, path: str) -> Path | None:
     try:
-        session = state.get_session(thread_id)
+        session = await state.get_session(thread_id)
         scope = state.thread_files.review_scope(thread_id, session.workspace_scope())
         if scope is None:
             return None
@@ -341,7 +341,7 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
 
     @router.get("/api/threads/{thread_id}/activity")
     async def get_thread_activity(thread_id: str) -> dict[str, Any]:
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         activity = await session.get_activity(
             lambda scope: state.thread_files.review_scope(thread_id, scope)
         )
@@ -356,7 +356,7 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
         thread_id: str, body: FolderBriefRequest
     ) -> dict[str, Any] | JSONResponse:
         """Writes the brief of one of the conversation's folders again."""
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         folder = next((f for f in session._assembly.folders() if str(f) == body.path), None)
         if folder is None:
             return JSONResponse({"error": "Not a folder of this conversation"}, status_code=404)
@@ -374,7 +374,7 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
     ) -> dict[str, Any] | JSONResponse:
         """The person accepts the notes and skills one of the conversation's folders keeps in
         `.coscribe/`, as they are now (decision 0044)."""
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         folder = next((f for f in session._assembly.folders() if str(f) == body.path), None)
         if folder is None:
             return JSONResponse({"error": "Not a folder of this conversation"}, status_code=404)
@@ -463,7 +463,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
 
     @router.post("/api/threads/{thread_id}/files/open")
     async def open_thread_file(thread_id: str, body: OpenFileRequest) -> JSONResponse:
-        resolved = _thread_file(state, thread_id, body.path)
+        resolved = await _thread_file(state, thread_id, body.path)
         if resolved is None:
             return JSONResponse({"error": f"No file {body.path!r}"}, status_code=404)
         if not body.reveal and resolved.suffix.lower() not in OPENABLE_EXTENSIONS:
@@ -484,7 +484,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
 
     @router.get("/api/threads/{thread_id}/files/download")
     async def download_thread_file(thread_id: str, path: str) -> Response:
-        resolved = _thread_file(state, thread_id, path)
+        resolved = await _thread_file(state, thread_id, path)
         if resolved is None:
             return JSONResponse({"error": f"No file {path!r}"}, status_code=404)
         return FileResponse(resolved, filename=resolved.name)
@@ -500,7 +500,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         # ChatSessionLG -- the whole point is reporting *this* thread's
         # real, currently-bound tool/skill/MCP set and its actual last
         # usage report, not a generic recomputation from scratch.
-        session = _get_session(thread_id)
+        session = await _get_session(thread_id)
         return await session.get_context_breakdown()
 
 

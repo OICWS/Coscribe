@@ -1,6 +1,8 @@
 name: coscribe CI
 
 "on":
+  schedule:
+    - cron: "37 22 * * *"
   push:
     # A pull request is checked by the pull_request run below; running both
     # on every push to its branch doubled the work.
@@ -11,7 +13,7 @@ name: coscribe CI
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -58,18 +60,46 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A pull request runs the tests its change can reach (scripts/ci_scope.py, decision
-      # 0059); one that changes documentation only runs the documentation tests. The job still
-      # runs and reports, because `test` is a required check; main always runs every test.
+      # Check the entire push, including both sides of renames. If the previous
+      # tree is unavailable or the diff is empty, leave the full suite enabled.
+      - &main-docs
+        name: Check for a documentation-only push
+        id: docs
+        if: github.event_name == 'push'
+        working-directory: office-agent
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          from scripts.ci_scope import DOCS_TESTS, is_docs
+
+          diff = subprocess.run(
+              ["git", "diff", "--no-renames", "--name-only", "-z", os.environ["BEFORE"], "HEAD", "--"],
+              stdout=subprocess.PIPE,
+          )
+          paths = diff.stdout.split(b"\0")[:-1]
+          if diff.returncode == 0 and paths and all(is_docs(os.fsdecode(p)) for p in paths):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print("tests=" + " ".join(DOCS_TESTS), file=output)
+          PY
+
+      # Only PRs can select a subset of the code tests. Scheduled runs always run everything.
       - name: Decide what to check
         id: scope
+        env:
+          DOC_TESTS: ${{ steps.docs.outputs.tests }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git diff --name-only "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/changed.txt"
           else
             : > "$RUNNER_TEMP/changed.txt"
           fi
-          if [ -s "$RUNNER_TEMP/changed.txt" ]; then
+          if [ -n "$DOC_TESTS" ]; then
+            echo "scope=docs" >> "$GITHUB_OUTPUT"
+            echo "tests=$DOC_TESTS" >> "$GITHUB_OUTPUT"
+          elif [ -s "$RUNNER_TEMP/changed.txt" ]; then
             python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
             echo "tests=$(python3 scripts/ci_scope.py --tests < "$RUNNER_TEMP/changed.txt")" >> "$GITHUB_OUTPUT"
           else
@@ -165,8 +195,12 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+      - *main-docs
 
       - uses: actions/setup-node@v4
+        if: steps.docs.outputs.tests == ''
         with:
           # tar 8 (forced under electron-builder for its extraction fixes) needs Node 22.
           node-version: "22"
@@ -174,7 +208,10 @@ jobs:
           cache-dependency-path: office-agent-desktop/package-lock.json
 
       - run: npm ci
+        if: steps.docs.outputs.tests == ''
 
       - run: npm run typecheck
+        if: steps.docs.outputs.tests == ''
 
       - run: npm run test:browser
+        if: steps.docs.outputs.tests == ''

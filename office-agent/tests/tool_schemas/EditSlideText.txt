@@ -1,6 +1,6 @@
 EditSlideText
 found through ToolSearch
 WRITE_LOCAL | documents
-parameters: content?:string|null, find?:string, path:string, placeholder_index?:integer, remove?:boolean, replace?:string, slide:integer, title?:string|null
-parameter schema: 1462 chars, sha256 aa4da8a9fa
-description: 483 chars, sha256 dcf487e13c
+parameters: content?:string|null, edits?:string, find?:string, path:string, placeholder_index?:integer, remove?:boolean, replace?:string, slide?:integer|null, title?:string|null
+parameter schema: 1596 chars, sha256 61d464242d
+description: 410 chars, sha256 26e3fd3025

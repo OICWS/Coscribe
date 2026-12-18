@@ -436,7 +436,8 @@ async def test_a_refusal_carries_the_reason_the_model_is_told(
     script = await session._decide_action_request({"name": EXEC, "args": {"script": "x"}}, socket)
 
     assert "Plan mode is active" in plan["message"]
-    assert script == {"type": "reject", "message": "no"}
+    assert script["type"] == "reject"
+    assert script["message"] == "Auto mode blocked this: no"
 
 
 async def test_a_write_whose_switch_is_off_is_refused_before_anyone_is_asked(

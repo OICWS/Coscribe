@@ -8,7 +8,8 @@ time given. Tick the check on #844 and say what you saw; a failure becomes its o
 Scripted parts run in `.github/workflows/windows-more-checks.yml` (`real-windows`, the tests in
 `office-agent/tests/test_windows_real.py`; `codeowners`), nightly and on a pull request that
 changes it. The existing jobs stay: `windows.yml` (the whole pytest suite nightly, and on a pull request the tests its change can reach, decision 0059) and
-`windows-checks.yml` (the repository's scripts).
+`windows-checks.yml` (the repository's scripts). The separate `windows-python.yml` runs isolation
+and script-guard tests on the latest stable CPython nightly and on relevant pull requests.
 
 Each scripted test was shown to fail when its thing breaks (PR #408, closed). On the Windows
 runner four changes were made on purpose: taskkill without `/T`, the keychain store returning the

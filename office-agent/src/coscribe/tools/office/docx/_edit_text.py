@@ -165,7 +165,9 @@ def _searchable(old: str, label: str) -> str:
     return find
 
 
-def _one_edit(paragraphs: list[Any], label: str, edit: Mapping[str, Any]) -> tuple[int, bool]:
+def _one_edit(
+    paragraphs: list[Any], label: str, edit: Mapping[str, Any], targets: set[Any]
+) -> tuple[int, bool]:
     """`label` names the edit in an error: "old_text" for Edit, "edit 2's old_text" for
     MultiEdit."""
     old, new = edit.get("old_text"), edit.get("new_text")
@@ -198,12 +200,13 @@ def _one_edit(paragraphs: list[Any], label: str, edit: Mapping[str, Any]) -> tup
             f"{label} appears {total} times in the document: add surrounding text "
             "from the same paragraph to make it unique, or set replace_all."
         )
+    targets.update(paragraph for paragraph, _ in counted)
     _apply(counted, old, new)
     return total, plain
 
 
 def edit_paragraph_text(
-    document_element: Any, edits: Sequence[Mapping[str, Any]]
+    document_element: Any, edits: Sequence[Mapping[str, Any]], targets: set[Any]
 ) -> tuple[int, bool]:
     """Apply Edit's `{old_text, new_text, replace_all}` edits to the body of a Word document
     in order, each against the result of the ones before it, and return how many replacements
@@ -215,5 +218,8 @@ def edit_paragraph_text(
     labels = (
         ["old_text"] if len(edits) == 1 else [f"edit {i}'s old_text" for i in range(len(edits))]
     )
-    done = [_one_edit(paragraphs, label, edit) for label, edit in zip(labels, edits, strict=True)]
+    done = [
+        _one_edit(paragraphs, label, edit, targets)
+        for label, edit in zip(labels, edits, strict=True)
+    ]
     return sum(total for total, _ in done), any(plain for _, plain in done)

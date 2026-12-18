@@ -119,6 +119,17 @@ def test_only_the_scratch_access_carries_delete(
     assert FolderGrants(tmp_path / "state").entries() == []
 
 
+def test_failed_input_grant_refuses_launch_without_granting_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_icacls: list[tuple[str, ...]]
+) -> None:
+    scratch = isolation.new_scratch_dir(tmp_path, "run_")
+    spec = Isolation(tmp_path).with_run_inputs(scratch)
+    monkeypatch.setattr(isolation, "_icacls", lambda *args: False)
+    with pytest.raises(IsolationRefused, match="this run"):
+        isolation.capabilities_for(spec)
+    assert FolderGrants(tmp_path).entries() == []
+
+
 def test_a_run_holds_its_scratch_folder_with_delete_and_its_folders_without(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_icacls: list[tuple[str, ...]]
 ) -> None:
@@ -130,11 +141,14 @@ def test_a_run_holds_its_scratch_folder_with_delete_and_its_folders_without(
     monkeypatch.setattr(isolation, "available", lambda: True)
     monkeypatch.setattr(isolation, "self_test", lambda *a, **k: SelfTest(True, "", ""))
     monkeypatch.setattr(isolation, "venv_runtime", lambda venv: ())
+    run = isolation.new_scratch_dir(state, "run_")
     spec = isolation.for_scripts(state, writable=[work])
     assert spec is not None
     assert spec.writable == (work,)
     assert spec.scratch == (isolation.scratch_root(state),)
-    names, _ = isolation.capabilities_for(spec)
+    names, _ = isolation.capabilities_for(spec.with_run_inputs(run))
+    assert isolation.capability_name(Isolation.script_inputs(run), "read") in names
+    assert isolation.capability_name(state / "script-inputs", "read") not in names
     assert names[:2] == [
         isolation.capability_name(work, "write"),
         isolation.capability_name(isolation.scratch_root(state), "scratch"),
@@ -352,7 +366,8 @@ def test_a_script_is_held_to_its_folders(folders: tuple[Path, ...], tmp_path: Pa
     spec = Isolation(
         state, writable=(work,), readable=(ref,), runtime=(*_runtime(), probe), network=False
     )
-    argv = [sys.executable, str(probe / "probe.py"), str(work), str(ref), str(outside)]
+    # No site packages needed. Editable .pth files point outside the container.
+    argv = [sys.executable, "-S", str(probe / "probe.py"), str(work), str(ref), str(outside)]
     command = RunningCommand(argv, str(work), dict(os.environ), spec)
     assert command.wait(120) == "exited"
     rows: dict[str, bool] = {}
@@ -371,15 +386,13 @@ def test_a_script_is_held_to_its_folders(folders: tuple[Path, ...], tmp_path: Pa
         "child writes outside": False,
         "network": False,
     }, command.stderr_text()
-    assert command.stderr_text().strip() == "to stderr"
+    assert isolation.quiet_stderr(command.stderr_text()).strip() == "to stderr"
     assert command.returncode == 0
     assert sorted(p.name for p in outside.iterdir()) == ["secret.txt"]
 
 
 _TEMP_USER = r"""
 import os, sys, tempfile
-if len(sys.argv) > 1:
-    tempfile.tempdir = sys.argv[1]
 with tempfile.NamedTemporaryFile() as fh:
     fh.write(b"x")
 with tempfile.TemporaryDirectory() as folder:
@@ -396,9 +409,16 @@ def test_temp_files_work_in_the_scratch_folder_and_none_land_in_the_workspace(
     scratch = isolation.scratch_root(state)
     run_dir = scratch / "run"
     run_dir.mkdir()
-    spec = Isolation(state, writable=(work,), scratch=(scratch,), runtime=_runtime())
-    env = dict(os.environ)
-    argv = [sys.executable, "-I", "-c", _TEMP_USER, str(run_dir)]
+    from coscribe.tools.exec import write_python_wrapper
+
+    # Exercise the same tempfile setup as a contained run, with this interpreter.
+    probe = tmp_path / "probe"
+    wrapper, config = write_python_wrapper(probe, [str(run_dir)])
+    script = probe / "temp.py"
+    script.write_text(_TEMP_USER, encoding="utf-8")
+    spec = Isolation(state, writable=(work,), scratch=(scratch,), runtime=(*_runtime(), probe))
+    env = {**os.environ, "TEMP": str(run_dir), "TMP": str(run_dir)}
+    argv = [sys.executable, "-I", str(wrapper), str(config), str(script)]
     command = RunningCommand(argv, str(work), env, spec)
     assert command.wait(120) == "exited"
     assert command.returncode == 0, command.stderr_text()
@@ -629,3 +649,70 @@ def test_the_container_gets_its_temp_folder_under_a_name_windows_leaves_alone(
     isolation.start(["python.exe", "s.py"], str(tmp_path), {"TEMP": "S"}, Isolation(tmp_path))
     isolation.start(["python.exe", "s.py"], str(tmp_path), {}, Isolation(tmp_path))
     assert envs == [{"TEMP": "S", "COSCRIBE_SCRATCH_TEMP": "S"}, {}]
+
+
+def _prepared_python(state: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[list[Path], Path]:
+    from coscribe.tools.bookkeeping import background_tasks
+
+    monkeypatch.setattr(background_tasks, "ensure_script_env", lambda _: Path(sys.prefix))
+    argv, _, scratch, _ = background_tasks._prepare_script("python", "print(42)", state, [], {})
+    return [Path(arg) for arg in argv[1:]], scratch
+
+
+def test_a_runs_script_wrapper_and_config_are_outside_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs, scratch = _prepared_python(tmp_path, monkeypatch)
+    assert {p.name for p in inputs} == {"script.py", "guard_runner.py", "guard.json"}
+    assert all(p.is_file() and not p.is_relative_to(scratch.parent) for p in inputs)
+    assert not list(scratch.iterdir())
+    assert str(scratch) in json.loads((inputs[0].parent / "guard.json").read_text())["write"]
+    Isolation.remove_run_dirs(scratch)
+    assert not scratch.exists() and not inputs[0].parent.exists()
+
+
+@windows
+def test_container_reads_only_its_own_run_inputs_and_cannot_change_either(
+    folders: tuple[Path, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, work, *_ = folders
+    inputs, scratch = _prepared_python(state, monkeypatch)
+    other, sibling = _prepared_python(state, monkeypatch)
+    original = {p: p.read_bytes() for p in inputs + other}
+    monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
+    monkeypatch.setattr(isolation, "self_test", lambda *a: SelfTest(True, "", ""))
+    spec = isolation.for_scripts(state, writable=[work], runtime=_runtime())
+    assert spec is not None
+    # Give the sibling a real read grant before the probe tries its files.
+    isolation.capabilities_for(spec.with_run_inputs(sibling))
+    spec = spec.with_run_inputs(scratch)
+    # No Python folder guard here. Windows itself must enforce both limits.
+    probe = """
+import sys
+from pathlib import Path
+temp = Path(sys.argv[1]) / 'temp'
+temp.write_bytes(b'temporary')
+temp.unlink()
+own, other = sys.argv[2:5], sys.argv[5:]
+for name in own:
+    assert Path(name).read_bytes()
+for name in other:
+    try:
+        Path(name).read_bytes()
+    except PermissionError:
+        continue
+    raise AssertionError(name)
+for name in own + other:
+    path = Path(name)
+    try:
+        path.write_bytes(b'changed')
+    except PermissionError:
+        continue
+    raise AssertionError(path.name)
+print('denied')
+"""
+    argv = [sys.executable, "-I", "-c", probe, str(scratch), *map(str, inputs + other)]
+    command = RunningCommand(argv, str(work), dict(os.environ), spec)
+    assert command.wait(120) == "exited"
+    assert "denied" in command.stdout_text(), command.stderr_text()
+    assert {p: p.read_bytes() for p in original} == original

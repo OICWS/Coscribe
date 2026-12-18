@@ -21,13 +21,29 @@ test("a running script can be moved to the background and keeps running", async 
     await page.getByRole("button", { name: "Approve", exact: true }).click({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 180_000 });
 
-    const script = "import time\\nprint('started', flush=True)\\ntime.sleep(40)\\nprint('finished')";
-    await textarea.fill(`slow one [[stub-tool run_python_script {"script":"${script}","description":"A slow script"}]]`);
+    // Approval can expose the button before there is a process to detach.
+    // A per-thread marker lets even a remote runner observe script startup.
+    const marker = `${threadId}-started.txt`;
+    const script = `import time
+from pathlib import Path
+marker = Path('${marker}')
+marker.touch()
+try:
+    print('started', flush=True)
+    time.sleep(40)
+    print('finished')
+finally:
+    marker.unlink()`;
+    await textarea.fill(`slow one [[stub-tool run_python_script ${JSON.stringify({ script, description: "A slow script" })}]]`);
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "Approve", exact: true }).click({ timeout: 30_000 });
 
     const move = page.getByRole("button", { name: "Run in background" });
     await expect(move).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => {
+      const response = await page.request.head(`/api/threads/${threadId}/files/download?path=${marker}`);
+      return response.status();
+    }, { timeout: 30_000 }).toBe(200);
     await move.click();
 
     // The call returned, so the turn is over while the script is not.

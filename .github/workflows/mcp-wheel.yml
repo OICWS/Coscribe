@@ -94,19 +94,28 @@ jobs:
         with:
           name: coscribe-mcp-${{ matrix.os }}
           path: office-agent/dist
-      - name: Validate the pinned MCP Registry schema
+      - name: Check the packaged release notes and validate the Registry manifest
         run: |
           python -m pip install jsonschema
           curl --fail --silent --show-error --retry 2 \
             https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json -o server.schema.json
           python - <<'PY'
-          import json, pathlib, jsonschema
-          schema = json.loads(pathlib.Path("server.schema.json").read_bytes())
-          manifest = json.loads(pathlib.Path("packages/coscribe-mcp/server.json").read_bytes())
+          import json, tarfile
+          from pathlib import Path
+          import jsonschema
+
+          # The maintainer publishes the manifest from the same archive as the wheel build.
+          package = Path("packages/coscribe-mcp")
+          with tarfile.open("dist/coscribe_mcp-0.1.0.tar.gz") as archive:
+              for name in ("README.md", "CHANGELOG.md", "server.json"):
+                  data = archive.extractfile(f"coscribe_mcp-0.1.0/{name}").read()
+                  assert data.splitlines() == (package / name).read_bytes().splitlines(), name
+          schema = json.loads(Path("server.schema.json").read_bytes())
+          manifest = json.loads((package / "server.json").read_bytes())
           assert manifest["$schema"] == schema["$id"]
           jsonschema.validate(manifest, schema)
           PY
-      - name: Install by version in a fresh environment and exercise all tools
+      - name: Install by version in a fresh environment and check all eight tool summaries
         run: |
           # Resolve third-party dependencies first. The local wheels are explicit
           # inputs so a similarly named public distribution cannot replace them.

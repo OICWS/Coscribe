@@ -22,7 +22,7 @@ from langchain.agents.middleware import (
     SummarizationMiddleware,
     hook_config,
 )
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.memory import InMemorySaver
@@ -131,6 +131,22 @@ def _tool_error_message(request: Any, exc: Exception) -> ToolMessage:
         name=tool_call["name"],
         status="error",
     )
+
+
+class _ApprovalMiddleware(HumanInTheLoopMiddleware):
+    # Paused conversations resume at the node named in their checkpoint.
+    name = "HumanInTheLoopMiddleware"
+
+    @staticmethod
+    def _process_decision(
+        decision: Any, tool_call: ToolCall, config: Any
+    ) -> tuple[ToolCall | None, ToolMessage | None]:
+        call, result = HumanInTheLoopMiddleware._process_decision(decision, tool_call, config)
+        # LangChain attributes every rejection to the person. A "respond" decision would
+        # lose the error status and the rejection metadata used by delegated tasks.
+        if result is not None and decision.get("automatic"):
+            result.content = decision["message"]
+        return call, result
 
 
 class _CatchToolErrorsMiddleware(AgentMiddleware):
@@ -660,7 +676,7 @@ def build_langgraph_agent(
         interrupt_on.update(
             dict.fromkeys(question_tool_names_set, {"allowed_decisions": ["respond"]})
         )
-        middleware.append(HumanInTheLoopMiddleware(interrupt_on=interrupt_on))
+        middleware.append(_ApprovalMiddleware(interrupt_on=interrupt_on))
     if take_steers is not None:
         middleware.append(_SteerMiddleware(take_steers))
     if max_turns is not None:

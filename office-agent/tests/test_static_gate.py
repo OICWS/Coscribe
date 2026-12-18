@@ -189,6 +189,7 @@ async def test_auto_mode_refuses_a_wipe_without_asking_anyone(
     result = await _decide(session, COMMAND, socket, args={"command": "format D: /q /y"})
 
     assert result["type"] == "reject"
+    assert result["message"].startswith("Auto mode blocked this:")
     assert reviewer.asked == []
     assert not [e for e in socket.sent if e["type"] == "approval_required"]
     assert [e.reason for e in AuditLog(session.settings.state_dir).read_all()] == ["static_refuse"]

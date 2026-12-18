@@ -50,9 +50,22 @@ directly for deferred tools, e.g.
 4. **SendUserFile(paths)** as soon as the check is clean. Send just the finished file
    (e.g. `paths=["orders.xlsx"]`) and give a brief answer.
 
+## Refresh an existing PivotTable
+
+For a one-time refresh, preserve the original `refreshOnLoad` and `fullCalcOnLoad`
+settings, including omitted attributes. Check the saved cache records, filtered totals
+and dependent formulas. Recalculating worksheet formulas alone cannot refresh a
+PivotTable. Keep each report's hidden members and shared cache bindings intact.
+
 ## What verifies the edit
 
-The write has already saved, recalculated and checked the workbook. Compare `formula_results`
+For an existing XLSX, check the returned `receipt`. Its `requested` list names the actual
+changes and `allowed_consequences` lists derived updates such as chart caches. Check
+`new_errors` for formulas that now show an error. If the tool refuses a collateral change
+or an unverified value, the original is intact. Explain the named problem before trying a
+different edit. For unverified cells, avoid quoting stale totals or predicting results.
+
+A successful write has already saved, recalculated and checked the workbook. Compare `formula_results`
 with the inputs. Review `recalc`, `findings` and `saved_layout` (including the saved header
 and final row label). Fix concrete errors before delivery. Report checks that did not run.
 Skip extra reads, scripts, scratch copies, cosmetic passes and separate recalculation.

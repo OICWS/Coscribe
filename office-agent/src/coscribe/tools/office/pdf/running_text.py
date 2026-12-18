@@ -500,10 +500,11 @@ def _height(page: Any) -> float:
 class _Pages:
     """Each page's content stream and where the label is on it, read again after a change."""
 
-    def __init__(self, writer: Any, pattern: re.Pattern[str]) -> None:
+    def __init__(self, writer: Any, pattern: re.Pattern[str], header_only: bool) -> None:
         from pypdf.generic import ContentStream
 
         self.writer, self.pattern = writer, pattern
+        self.header_only = header_only
         self.pages = list(writer.pages)
         self.streams: list[Any] = []
         for page in self.pages:
@@ -517,7 +518,10 @@ class _Pages:
             return None, [], {}
         fonts = _fonts_of(self.pages[index])
         runs, ctms = _runs(stream.operations, fonts)
-        return _find(runs, self.pattern, _height(self.pages[index])), ctms, fonts
+        height = _height(self.pages[index])
+        if self.header_only:
+            runs = [run for run in runs if run.y >= 0.9 * height]
+        return _find(runs, self.pattern, height), ctms, fonts
 
     def copy(self, source: int, index: int) -> tuple[bool, str]:
         """The label copied from page `source` onto page `index`: whether it was, and why it
@@ -542,7 +546,13 @@ class _Pages:
 
 
 def apply_running_text(
-    writer: Any, chosen: list[int], text: str, first: int, copy_to: set[int] | None = None
+    writer: Any,
+    chosen: list[int],
+    text: str,
+    first: int,
+    copy_to: set[int] | None = None,
+    *,
+    header_only: bool = False,
 ) -> dict[str, Any]:
     """`text` on each chosen page (0-based) found and, where it holds `{n}`, set to that page's
     number (`first` for page 1); a chosen page that lacks it gets the nearest page's copy, when
@@ -552,9 +562,11 @@ def apply_running_text(
     if text.count(_NUMBER) > 1:
         raise ValueError("text holds {n} more than once")
     chosen = sorted(set(chosen))  # overlapping ranges name a page once
-    state = _Pages(writer, _pattern(text))
+    state = _Pages(writer, _pattern(text), header_only)
     holders = [i for i, (found, _, _) in enumerate(state.found) if found is not None]
     report: dict[str, Any] = {"text": text, "changed": [], "copied_to": [], "not_changed": {}}
+    if header_only and copy_to:
+        holders = [i for i in holders if i not in copy_to]
     if not holders:
         report["not_changed"] = {"all": "no page draws this text"}
         return report
@@ -585,28 +597,43 @@ def apply_running_text(
     return report
 
 
+def _margin_lines(page: Any, writer: Any, header_only: bool) -> list[str]:
+    from pypdf.generic import ContentStream
+
+    contents = page.get_contents()
+    if contents is None:
+        return []
+    runs, _ = _runs(ContentStream(contents, writer).operations, _fonts_of(page))
+    height = _height(page)
+    lines: dict[int, str] = {}
+    for run in runs:
+        if run.y >= 0.9 * height or (not header_only and run.y <= 0.1 * height):
+            key = round(run.y)
+            lines[key] = lines.get(key, "") + "".join(run.chars)
+    return [" ".join(lines[key].split()) for key in sorted(lines, reverse=True)]
+
+
+def running_header(writer: Any) -> str | None:
+    """Find a repeated top line on the original pages. Count each page only once."""
+    seen: dict[str, int] = {}
+    for page in writer.pages:
+        for text in dict.fromkeys(_margin_lines(page, writer, header_only=True)):
+            if text and _NUMBER not in text:
+                seen[text] = seen.get(text, 0) + 1
+    if not seen:
+        return None
+    header = max(seen, key=lambda line: seen[line])
+    return header if seen[header] >= 2 and seen[header] * 2 >= len(writer.pages) else None
+
+
 def page_label(writer: Any) -> str | None:
     """How the document labels its page numbers ("第 {n} 页", "Page {n}"), when most pages draw
     their own number in the same words near the top or bottom edge."""
-    from pypdf.generic import ContentStream
-
     seen: dict[str, int] = {}
     pages = list(writer.pages)
     for index, page in enumerate(pages):
-        contents = page.get_contents()
-        if contents is None:
-            continue
-        runs, _ = _runs(ContentStream(contents, writer).operations, _fonts_of(page))
-        height = _height(page)
-        lines: dict[int, str] = {}
-        for run in runs:
-            if 0.1 * height < run.y < 0.9 * height:
-                continue
-            key = round(run.y)
-            lines[key] = lines.get(key, "") + "".join(run.chars)
         number = re.compile(rf"(?<!\d){index + 1}(?!\d)")
-        for text in lines.values():
-            words = " ".join(text.split())
+        for words in _margin_lines(page, writer, header_only=False):
             if len(words) <= 40 and len(number.findall(words)) == 1:
                 label = number.sub(_NUMBER, words)
                 seen[label] = seen.get(label, 0) + 1

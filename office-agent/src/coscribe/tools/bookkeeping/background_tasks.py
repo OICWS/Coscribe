@@ -56,6 +56,7 @@ from ...runtime import tool_metadata
 from .._file_locks import read_text_with_retry, replace_with_retry
 from .._workspace import WorkspaceScope
 from ..exec import (
+    Isolation,
     RunningCommand,
     blocked_write,
     child_env,
@@ -351,7 +352,7 @@ async def _supervise(
     finally:
         _LIVE.pop(task.task_id, None)
         if scratch_dir is not None:
-            shutil.rmtree(scratch_dir, ignore_errors=True)
+            Isolation.remove_run_dirs(scratch_dir)
 
     _settle(store, task, exit_code, timed_out)
 
@@ -424,12 +425,12 @@ def _prepare_script(
     base_env: dict[str, str],
 ) -> tuple[list[str], dict[str, str], Path, list[Path]]:
     """The argv, environment, scratch folder and runtime folders of a background script, with
-    the script written into its scratch folder."""
+    the script in the paired input folder."""
     require_capability(state, "scripts")
     if language == "python":
         interpreter = str(venv_python(ensure_script_env(state)))
         scratch_dir = new_scratch_dir(state, "coscribe_bg_script_")
-        script_path = scratch_dir / "script.py"
+        script_path = Isolation.script_inputs(scratch_dir) / "script.py"
         # PYTHONIOENCODING/PYTHONUTF8 forced for the same reason
         # tools/exec/scripts.py's _run_python_script does -- without them, a
         # background script's own print() of non-Latin1 text (Chinese,
@@ -444,14 +445,16 @@ def _prepare_script(
             "PYTHONDONTWRITEBYTECODE": "1",
             "MPLCONFIGDIR": str(scratch_dir),
         }
-        wrapper, guard_config = write_python_wrapper(scratch_dir, [*write_roots, str(scratch_dir)])
+        wrapper, guard_config = write_python_wrapper(
+            Isolation.script_inputs(scratch_dir), [*write_roots, str(scratch_dir)]
+        )
         guard_args = [str(wrapper), str(guard_config)]
         runtime: list[Path] = []
     else:
         node_env_dir = ensure_node_env(state)
         interpreter = shutil.which("node") or "node"
         scratch_dir = new_scratch_dir(state, "coscribe_bg_node_")
-        script_path = scratch_dir / "script.js"
+        script_path = Isolation.script_inputs(scratch_dir) / "script.js"
         env = {**base_env, "NODE_PATH": str(node_env_dir / "node_modules")}
         guard_args = node_guard_args(interpreter, [*write_roots, str(scratch_dir)]) or []
         runtime = [node_env_dir, Path(interpreter).resolve().parent]
@@ -482,6 +485,7 @@ async def _start_contained(
     if isolation is None:
         return None
     if scratch_dir is not None:
+        isolation = isolation.with_run_inputs(scratch_dir)
         env = env | {"TEMP": str(scratch_dir), "TMP": str(scratch_dir)}
     loop = asyncio.get_running_loop()
 
@@ -525,7 +529,7 @@ def _watch(
     finally:
         _LIVE.pop(task.task_id, None)
         if scratch_dir is not None:
-            shutil.rmtree(scratch_dir, ignore_errors=True)
+            Isolation.remove_run_dirs(scratch_dir)
 
 
 def stop_background_task(

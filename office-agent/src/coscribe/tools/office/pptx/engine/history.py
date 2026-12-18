@@ -67,6 +67,26 @@ def actions(log: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _next_number(log: dict[str, Any]) -> int:
+    return max((int(s["dir"]) for s in log["states"]), default=0) + 1
+
+
+def build_records(folder: Path) -> list[Path]:
+    """The metadata and undo copies a build can create, for the chat's before-write check."""
+    from .build import page_files
+    from .design_check import DESIGN_SYSTEM
+
+    root = folder / HISTORY
+    target = root / str(_next_number(read_log(folder)))
+    pages = page_files(folder, (".svg", ".html"))
+    return [
+        folder / MANIFEST,
+        folder / DESIGN_SYSTEM,
+        root / _STATES,
+        *(target / p.name for p in [*pages, folder / COMMENTS] if p.is_file()),
+    ]
+
+
 def record_state(folder: Path, pages: list[Path], by: str) -> None:
     root = folder / HISTORY
     log = read_log(folder)
@@ -75,7 +95,7 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
     states = log["states"][: log["at"] + 1]
     if states and states[-1]["digest"] == digest:
         return
-    number = max((int(s["dir"]) for s in log["states"]), default=0) + 1
+    number = _next_number(log)
     target = root / str(number)
     target.mkdir(parents=True)
     for page in [*pages, folder / COMMENTS]:

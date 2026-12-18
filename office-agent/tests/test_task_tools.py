@@ -256,3 +256,27 @@ def test_a_list_written_before_the_next_id_was_kept_still_loads(tmp_path: Path) 
 
     assert toolkit.list_tasks()[0]["content"] == "two"
     assert toolkit.create("three")["id"] == "3"
+
+
+@pytest.mark.parametrize("name", ["", "a/b", "a\\b", "bad:name", "end."])
+def test_task_store_refuses_invalid_thread_names(tmp_path: Path, name: str) -> None:
+    from coscribe.thread_paths import InvalidThreadId
+
+    with pytest.raises(InvalidThreadId):
+        TaskToolkit(name, tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_task_store_rejects_a_redirected_thread_file(tmp_path: Path) -> None:
+    from coscribe.thread_paths import InvalidThreadId
+
+    state = tmp_path / "state"
+    state.mkdir()
+    other = tmp_path / "other.json"
+    other.write_text("[]", encoding="utf-8")
+    try:
+        (state / "sample.tasks.json").symlink_to(other)
+    except OSError:
+        pytest.skip("file links unavailable")
+    with pytest.raises(InvalidThreadId):
+        TaskToolkit("sample", state)

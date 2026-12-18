@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import zlib
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from enum import Enum
 from pathlib import Path
 from threading import Lock
@@ -165,7 +165,9 @@ def _source(scope: WorkspaceScope, path: str) -> Path:
     return file
 
 
-async def _word_versions(source: Path, current: Callable[[], Path]) -> AsyncIterator[str]:
+async def _word_versions(
+    source: Path, current: Callable[[], Awaitable[Path]]
+) -> AsyncIterator[str]:
     # Office commonly saves by replacing the source. Watch its directory, not its old inode.
     previous: str | None = ""
     try:
@@ -179,7 +181,7 @@ async def _word_versions(source: Path, current: Callable[[], Path]) -> AsyncIter
             watch_filter=lambda _, name: Path(name) == source,
         ):
             try:
-                version = await asyncio.to_thread(lambda: word_preview_version(current()))
+                version = await asyncio.to_thread(word_preview_version, await current())
             except (OSError, ValueError):
                 version = None
             if version != previous:
@@ -193,16 +195,16 @@ async def _word_versions(source: Path, current: Callable[[], Path]) -> AsyncIter
 
 
 def add_word_preview_routes(
-    router: APIRouter, _scope: Callable[[str], WorkspaceScope], state_dir: Path
+    router: APIRouter, _scope: Callable[[str], Awaitable[WorkspaceScope]], state_dir: Path
 ) -> None:
     word_previews = WordPreviews(state_dir)
 
     async def word_versions(path: str, thread_id: str) -> Response:
-        def current() -> Path:
-            return _source(_scope(thread_id), path)
+        async def current() -> Path:
+            return _source(await _scope(thread_id), path)
 
         try:
-            source = _scope(thread_id).resolve(path)
+            source = (await _scope(thread_id)).resolve(path)
             if source.suffix.lower() != ".docx" or not source.parent.is_dir():
                 return Response(status_code=404)
         except PermissionError:
@@ -225,7 +227,7 @@ def add_word_preview_routes(
     @router.post("/api/attachment/docx", response_class=Response)
     async def get_word_preview(request: Request, path: str, thread_id: str) -> Response:
         try:
-            file_path = _source(_scope(thread_id), path)
+            file_path = _source(await _scope(thread_id), path)
             if file_path.stat().st_size > _MAX_DOCX_BYTES:
                 raise _WordPreviewError(_PreviewProblem.TOO_LARGE)
             version = word_preview_version(file_path)

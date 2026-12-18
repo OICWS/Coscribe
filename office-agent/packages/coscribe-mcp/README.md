@@ -4,8 +4,10 @@ Coscribe's office engines as tools for any MCP client (Claude Code, Codex, OpenC
 It runs without the Coscribe desktop app, its web server or an AI provider account.
 
 The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
-return the same result. The engines are [PDF](../coscribe-pdf/), [PPTX Pages](../coscribe-pptx/)
-and [Dashboard](../coscribe-dashboard/).
+return the same result. The engines are
+[PDF](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pdf/),
+[PowerPoint](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pptx/)
+and [Dashboard](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-dashboard/).
 
 ## What you get, and what the Coscribe app adds
 
@@ -20,13 +22,23 @@ beside the conversation.
 
 ## Install and configure
 
-Use Python 3.11.5 or later. One installation includes the PDF, PowerPoint and Dashboard
-engines. After 0.1.0 is published on PyPI, install the pinned release with
-`uv tool install coscribe-mcp==0.1.0`. To run it once, use
-`uvx coscribe-mcp@0.1.0 --root /path/to/shared-documents`.
+### Install the server
 
-Before publication, run these commands from the repository root to build
-and install the four matching packages locally.
+Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installation
+includes PDF reading, PowerPoint creation, checking and editing, and Dashboard
+validation and offline export. The three engines are pinned to 0.1.0.
+
+Once 0.1.0 is available on PyPI, install it and check that the command runs.
+
+```sh
+uv tool install coscribe-mcp==0.1.0
+coscribe-mcp --help
+```
+
+For a single run, use `uvx coscribe-mcp@0.1.0 --root /path/to/shared-documents`.
+
+To try the release before publication, build and install the four matching
+packages from the repository root.
 
 ```sh
 uv build office-agent/packages/coscribe-pdf --out-dir dist
@@ -35,6 +47,8 @@ uv build office-agent/packages/coscribe-dashboard --out-dir dist
 uv build office-agent/packages/coscribe-mcp --out-dir dist
 uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl --with dist/coscribe_pptx-0.1.0-py3-none-any.whl --with dist/coscribe_dashboard-0.1.0-py3-none-any.whl
 ```
+
+### Configure the shared folder
 
 The MCP client launches the installed `coscribe-mcp` command. Use its absolute path if the
 client's PATH differs from your terminal's.
@@ -87,6 +101,25 @@ For OpenCode V2, place `coscribe` under `mcp.servers` and omit `enabled`. Run
 folder and read page 2 of a sample PDF through Coscribe. The result should identify
 the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/)
 
+### Install optional plugin guides
+
+The server already provides all eight tools. Use local stdio for the writing tools.
+Plugins teach a client how to use them and grant no folder access.
+
+In Claude Code, add the marketplace once and run the install command for each
+guide you want.
+
+```text
+/plugin marketplace add OICWS/Coscribe
+/plugin install pptx-pages@coscribe
+/plugin install pptx-editing@coscribe
+/plugin install dashboard@coscribe
+```
+
+In Codex, add the [Coscribe marketplace](https://github.com/OICWS/Coscribe/blob/main/.agents/plugins/marketplace.json)
+and select [PPTX Pages](#pptx-pages-plugin), [PPTX Editing](#pptx-editing-plugin)
+or [Dashboard](#dashboard-plugin). PDF reading needs only the server.
+
 ## Connect over Streamable HTTP
 
 Set `COSCRIBE_MCP_TOKEN` in the server process environment to a randomly generated bearer
@@ -117,18 +150,15 @@ take paths inside the shared folder (decision 0069).
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
+| `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
+| `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |
 | `check_dashboard` | Check a Dashboard source page and its datasets without writing a file. |
 | `build_dashboard` (local stdio only) | Check a Dashboard and export it as one offline HTML file. |
 
 ### Dashboard plugin
 
-In Claude Code run `/plugin marketplace add OICWS/Coscribe` and
-`/plugin install dashboard@coscribe`. In Codex install Dashboard from this repository's
-`.agents/plugins/marketplace.json`. Both install the same [guide](../../../plugins/dashboard/skills/dashboard/SKILL.md).
-Configure the server's shared folder separately.
-
-Copy [sales.html and sales.dashboard](../coscribe-dashboard/tests/sample/) into that
-folder. Ask the agent to check `sales.html`, report the order count, then export
+Copy [sales.html and sales.dashboard](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-dashboard/tests/sample/) into the
+shared folder. Ask the agent to check `sales.html`, report the order count, then export
 `report.html` over local stdio. The result contains both orders and the total of 42,
 including the underlying data needed offline. Use a new output name for each export.
 Keep the source files for edits. The Coscribe app adds a live Dashboard panel where you
@@ -142,11 +172,17 @@ client should be able to change. A shared HTTP token grants no build access.
 A local build and a Slides panel edit cannot publish the same pages folder concurrently.
 On a deck conflict, reopen the current deck and pages before deciding whether to retry.
 
-In Claude Code run `/plugin marketplace add OICWS/Coscribe` and
-`/plugin install pptx-pages@coscribe`. In Codex add this repository's marketplace
-(`.agents/plugins/marketplace.json`) and install PPTX Pages. The plugin supplies the guide.
-The client controls the server and its folder grant. The Coscribe app adds the Slides panel,
-slide-by-slide editing and history.
+The Coscribe app adds the Slides panel, slide-by-slide editing and history.
+
+### PPTX Editing plugin
+
+Connect the local stdio server to a dedicated folder with
+an existing PPTX. The folder must support hard links for safe creation of new copies.
+
+For example, ask an outside agent to “Open board.pptx, change the editable title
+on slide 2 from March to April, and save board-april.pptx. Check the copy and leave
+the original alone.” The guide uses the IDs and revision from `inspect_deck` for
+`edit_deck`. Reinspect the source if it changes. Both tools are local only.
 
 PDF reads are bounded in size, and image-only pages have empty text. The HTTP
 transport uses an administrator token and a fixed server-side root. OAuth, per-user

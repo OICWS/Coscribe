@@ -16,8 +16,8 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0003](0003-secrets-promise.md) | Secrets: the model cannot see a value; nothing more is promised (narrowed by 0064) |
 | [0004](0004-connectors-sign-in-once-in-the-browser.md) | Connectors sign in once, in the user's own browser |
 | [0005](0005-code-is-a-second-runtime.md) | Code is a second runtime, never inside a fixed workflow (agent part superseded by 0028) |
-| [0006](0006-changes-reach-main-through-pull-requests.md) | Changes reach `main` only through pull requests (who merges narrowed by 0070) |
-| [0007](0007-working-with-more-than-one-human.md) | Working with more than one human and their AI sessions |
+| [0006](0006-changes-reach-main-through-pull-requests.md) | Changes reach `main` only through pull requests (who merges narrowed by 0070; auto-merge changed by 0085) |
+| [0007](0007-working-with-more-than-one-human.md) | Working with more than one human and their AI sessions (auto-merge changed by 0085) |
 | [0008](0008-conversations-can-message-each-other.md) | Conversations can message each other (opt-in replaced by 0023) |
 | [0009](0009-a-structure-period-then-growth-for-ai-sessions.md) | A structure period, so AI sessions can keep up with growth to 1M lines (narrowed by 0059) |
 | [0010](0010-office-files-are-compiled-from-whole-page-sources.md) | Office files are compiled from whole-page sources; open-source code is reused as owned copies |
@@ -87,8 +87,10 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0075](0075-advisory-checks-for-shared-work.md) | Verify shared work from GitHub and the repository (accepted, builds on 0071) |
 | [0076](0076-document-commits.md) | One commit protocol for changes to local documents (accepted design, builds on 0074) |
 | [0077](0077-office-job-recovery.md) | Recover Office jobs from decisions and verified effects (accepted design, narrows 0035 for paused approvals; host narrowed by 0079) |
-| [0078](0078-the-planner-merges-frontend-pull-requests-after-the-batch-hand-over.md) | The planner merges frontend pull requests after the maintainer's batch hand-over (accepted; changes 0070; changed by 0080) |
+| [0078](0078-the-planner-merges-frontend-pull-requests-after-the-batch-hand-over.md) | The planner merges frontend pull requests after the maintainer's batch hand-over (accepted; changes 0070; changed by 0080; auto-merge changed by 0085) |
 | [0079](0079-the-office-runtime-host-stays-in-python.md) | The Office runtime host stays in Python; only a measured component may move to Rust (accepted; narrows 0077) |
 | [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081) |
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080) |
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
+| [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |
+| [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |

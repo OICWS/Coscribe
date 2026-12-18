@@ -14,7 +14,7 @@ Rights, per folder:
   (`scratch_temp_env`), and Windows opens `NamedTemporaryFile` with delete-on-close, so they
   need DELETE.
 
-Every grant is recorded in `folder-grants.json` before `icacls` writes it, so a crash between the
+Save each lasting grant in `folder-grants.json` before `icacls` writes it. A crash between the
 two leaves an entry that `revoke` still removes. Volumes without ACLs (FAT, exFAT) cannot be
 closed this way; SMB shares are not reachable from a container at all.
 """
@@ -33,7 +33,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 from typing import Literal
 
@@ -57,7 +57,7 @@ _lock = threading.Lock()
 class Isolation:
     """The folders and the network one run may use. `runtime` is what the interpreter needs to
     start (the venv, its base installation, the npm directory): read only, like `readable`.
-    `scratch` is coscribe's own folder for the run's files and TEMP: writable, and deletable."""
+    `scratch` is coscribe's own folder for TEMP: writable, and deletable."""
 
     state_dir: Path
     writable: tuple[Path, ...] = ()
@@ -65,6 +65,23 @@ class Isolation:
     readable: tuple[Path, ...] = ()
     runtime: tuple[Path, ...] = ()
     network: bool = True
+    inputs: Path | None = None
+
+    def with_run_inputs(self, scratch: Path) -> Isolation:
+        """Bind the launch to the input folder paired by the server, never by child env."""
+        return replace(self, inputs=self.script_inputs(scratch))
+
+    @staticmethod
+    def script_inputs(scratch: Path) -> Path:
+        """Pair the two directories by the server's run name, never by following scratch links."""
+        return scratch.parent.parent / "script-inputs" / scratch.name
+
+    @staticmethod
+    def remove_run_dirs(scratch: Path) -> None:
+        """The foreground owner or its background successor removes both after exit."""
+        if scratch.parent.name == "script-scratch":
+            shutil.rmtree(Isolation.script_inputs(scratch), ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def available() -> bool:
@@ -217,6 +234,14 @@ def capabilities_for(isolation: Isolation) -> tuple[list[str], list[Path]]:
             names.append(name)
         else:
             failed.append(path)
+    if isolation.inputs is not None:
+        # This folder lasts only until process exit. The directory and its ACE go
+        # away together, so a registry sweep cannot revoke it during a long run.
+        name = capability_name(isolation.inputs, "read")
+        sid = _appcontainer.capability_sid(name)
+        if not _icacls(str(isolation.inputs), "/grant", f"*{sid}:(OI)(CI)(RX)"):
+            raise IsolationRefused("Windows could not grant access to this run's script.")
+        names.append(name)
     if isolation.network:
         names.extend(NETWORK_CAPABILITIES)
     return names, failed
@@ -374,7 +399,7 @@ def sweep_folder_grants(state_dir: Path, folders: Sequence[Path] | None) -> list
 
 
 def scratch_root(state_dir: Path) -> Path:
-    """Where a run's own files go (the script text, TEMP): one folder granted once, instead of
+    """Where a run's temporary files go: one folder granted once, instead of
     the system temp folder, which a container cannot reach."""
     # Child processes start in the workspace, which can differ from the CLI launch folder.
     root = state_dir.absolute() / "script-scratch"
@@ -387,11 +412,18 @@ def new_scratch_dir(state_dir: Path, prefix: str) -> Path:
     Windows its mode 0o700 gives the folder an owner-only ACL that drops the inherited container
     grant, so a contained run cannot open its own script."""
     root = scratch_root(state_dir)
+    # The server grants read access on the individual input folder at launch.
+    (root.parent / "script-inputs").mkdir(mode=0o700, exist_ok=True)
     while True:
         folder = root / f"{prefix}{secrets.token_hex(6)}"
         try:
             folder.mkdir()
         except FileExistsError:
+            continue
+        try:
+            Isolation.script_inputs(folder).mkdir(mode=0o700)
+        except FileExistsError:
+            folder.rmdir()
             continue
         return folder
 

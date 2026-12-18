@@ -24,7 +24,6 @@ docstring.
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -37,7 +36,13 @@ from .._workspace import WorkspaceScope
 from . import _office_outputs
 from .capabilities import require_capability
 from .env_allowlist import child_env
-from .isolation import denied_note, for_scripts, new_scratch_dir, quiet_stderr
+from .isolation import (
+    Isolation,
+    denied_note,
+    for_scripts,
+    new_scratch_dir,
+    quiet_stderr,
+)
 from .running import Detachable, run_to_end, timed_out_result
 from .script_env import ensure_script_env, venv_python
 from .script_guard import (
@@ -83,7 +88,7 @@ def _run_python_script(
     )
 
     scratch_dir = new_scratch_dir(state_dir, "coscribe_script_")
-    script_path = scratch_dir / "script.py"
+    script_path = Isolation.script_inputs(scratch_dir) / "script.py"
     script_path.write_text(script, encoding="utf-8")
     # Windows may default to cp1252 or cp936. Both the script and the child's
     # stdio need UTF-8 for non-Latin text, including comments and tracebacks.
@@ -101,7 +106,7 @@ def _run_python_script(
         # The system temp folder is outside what the container may reach.
         env |= {"TEMP": str(scratch_dir), "TMP": str(scratch_dir)}
     wrapper, guard_config = write_python_wrapper(
-        scratch_dir, writable_roots(workspace_root, [*extra_writable, scratch_dir])
+        script_path.parent, writable_roots(workspace_root, [*extra_writable, scratch_dir])
     )
     before = snapshot_workspace(workspace_root)
     keep = detachable.cut_output_dir(state_dir) if detachable else None
@@ -109,11 +114,9 @@ def _run_python_script(
     handed_over = False
     try:
         outputs = ScriptOutputs(revisions)
-        preload = []
-        if outputs.watched:
-            probe = scratch_dir / "output.py"
-            probe.write_text(_office_outputs.PYTHON, encoding="utf-8")
-            preload = ["--office-outputs"]
+        preload = (
+            _office_outputs.preload(script_path, scratch_dir, env) if outputs.watched else []
+        )
         ran = run_to_end(
             [str(python), str(wrapper), str(guard_config), str(script_path), *preload],
             str(workspace_root),
@@ -157,7 +160,7 @@ def _run_python_script(
         return result
     finally:
         if not handed_over:
-            shutil.rmtree(scratch_dir, ignore_errors=True)
+            Isolation.remove_run_dirs(scratch_dir)
 
 
 def build_script_tools(

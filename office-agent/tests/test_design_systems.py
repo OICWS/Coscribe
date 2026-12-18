@@ -227,3 +227,29 @@ def test_lookup_and_copy_require_a_registered_asset(tmp_path: Path) -> None:
     assert store.copy_assets(system, workspace) == []
     assert target.read_bytes() == (tmp_path / "moved.png").read_bytes()
     assert other.read_bytes() == before
+
+
+@pytest.mark.parametrize("source", [True, False])
+def test_redirected_brand_folders_are_skipped(tmp_path: Path, source: bool) -> None:
+    store = DesignSystemStore(tmp_path / "library")
+    system = store.create("Brand")["id"]
+    asset = store.add_asset(system, _png(8, 8), "Badge.png")
+    assert asset is not None
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    other = tmp_path / "other"
+    if source:
+        folder = store.root / system / "assets"
+        folder.rename(other)
+    else:
+        folder = workspace / "brand"
+        other.mkdir()
+    try:
+        folder.symlink_to(other, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory links unavailable")
+    if source:
+        assert store.asset_file(system, asset["id"]) is None
+    assert store.copy_assets(system, workspace) == []
+    if not source:
+        assert not list(other.iterdir())

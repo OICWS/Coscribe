@@ -1,8 +1,9 @@
-"""Count original Office units that survived an edit, independently of task correctness."""
+"""Score protected Office fields with the same comparisons used before publication."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -11,170 +12,220 @@ from zipfile import ZipFile
 
 from .tasks import Task
 
-Units = Counter[tuple[str, str]]
+Fields = dict[str, Any]
 
 
-def _xml(node: Any) -> str:
-    # Ignore prefixes, attribute order and indentation, but preserve run whitespace.
-    record = (
-        node.tag,
-        sorted(node.attrib.items()),
-        node.text if not len(node) else None,
-        tuple(_xml(child) for child in node),
-    )
-    return hashlib.sha256(repr(record).encode()).hexdigest()
-
-
-def _word(archive: ZipFile, scope: list[str]) -> Units:
-    units: Units = Counter()
-    body = ET.fromstring(archive.read("word/document.xml"))
-    for paragraph in body.iterfind(".//{*}p"):
-        text = "".join(t.text or "" for t in paragraph.iterfind(".//{*}t"))
-        if "body:*" not in scope and not any(token in text for token in scope):
-            units["paragraph with runs", _xml(paragraph)] += 1
-    for section in body.iterfind(".//{*}sectPr"):
-        units["section", _xml(section)] += 1
-    for name in archive.namelist():
-        if name.startswith(("word/header", "word/footer")) and name.endswith(".xml"):
-            units[name, _xml(ET.fromstring(archive.read(name)))] += 1
-        if name in {"word/styles.xml", "word/numbering.xml"}:
-            for node in ET.fromstring(archive.read(name)):
-                units[name, _xml(node)] += 1
-    return units
-
-
-def _excel(path: Path, scope: list[str]) -> Units:
-    from openpyxl import load_workbook
-    from openpyxl.worksheet.cell_range import CellRange
-
-    book = load_workbook(path, data_only=False)
-    ranges = [CellRange(item) for item in scope]
-    units: Units = Counter()
-    for sheet in book.worksheets:
-        prefix = sheet.title + "!"
-        units[prefix, sheet.sheet_state] += 1
-        editable = [r for r in ranges if r.title == sheet.title]
-        # Sparse sheets can have a formatted last row far below their data.
-        for cell in sheet._cells.values():
-            if any(cell.coordinate in region for region in editable):
-                continue
-            if cell.value is not None or cell.has_style:
-                key = prefix + cell.coordinate
-                units[key, repr((cell.data_type, cell.value))] += 1
-                style = (cell.font, cell.fill, cell.border, cell.alignment, cell.protection)
-                units[
-                    key + " style", repr((cell.number_format, [_xml(s.to_tree()) for s in style]))
-                ] += 1
-        for rule in sheet.data_validations.dataValidation:
-            units[prefix + "validation", _xml(rule.to_tree())] += 1
-        for group in sheet.conditional_formatting:
-            for rule in group.rules:
-                units[prefix + str(group.sqref), _xml(rule.to_tree())] += 1
-        for name in sheet.defined_names.values():
-            units[prefix + name.name, _xml(name.to_tree())] += 1
-    for name in book.defined_names.values():
-        units["name " + name.name, _xml(name.to_tree())] += 1
-    return units
-
-
-def _slides(archive: ZipFile, scope: list[str]) -> Units:
-    units: Units = Counter()
-    redesign = "appearance:*" in scope
-    for name in archive.namelist():
-        if not name.endswith(".xml"):
-            continue
-        if name.startswith(("ppt/slideLayouts/", "ppt/slideMasters/", "ppt/theme/")):
-            if not redesign and not ("theme:*" in scope and name.startswith("ppt/theme/")):
-                units[name, _xml(ET.fromstring(archive.read(name)))] += 1
-        if not name.startswith("ppt/slides/slide"):
-            continue
-        slide = ET.fromstring(archive.read(name))
-        tree = slide.find(".//{*}spTree")
-        if tree is None:
-            continue
-        if not redesign:
-            content = slide.find("{*}cSld")
-            assert content is not None
-            content.remove(tree)
-            units[name, _xml(slide)] += 1
-        # Groups can mix editable and protected shapes. Keep the group transform separately.
-        shapes = list(tree)
-        for shape in shapes:
-            if shape.tag.endswith("}grpSp"):
-                for child in list(shape):
-                    if child.find("./*/{*}cNvPr") is not None:
-                        shapes.append(child)
-                        shape.remove(child)
-            info = shape.find("./*/{*}cNvPr")
-            if info is None:
-                continue
-            words = [t.text or "" for t in shape.iterfind(".//{*}t")]
-            if redesign:
-                units.update(("slide text", word) for word in words)
-                continue
-            label = info.get("name", "")
-            if any(token in "".join(words) or token in label for token in scope):
-                continue
-            units[name + "#" + info.get("id", ""), _xml(shape)] += 1
-    return units
-
-
-def _units(path: Path, kind: str, scope: list[str]) -> Units:
-    with ZipFile(path) as archive:
-        units = (
-            _excel(path, scope)
-            if kind == "xlsx"
-            else (_word if kind == "docx" else _slides)(archive, scope)
-        )
-        for name in archive.namelist():
+def _extras(path: Path, fields: Fields) -> None:
+    # Some preservation probes cover parts beyond the interactive edit's model.
+    with ZipFile(path) as package:
+        for name in package.namelist():
             if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"):
-                # openpyxl drops extension features such as the Plan task's sparklines.
-                for ext in ET.fromstring(archive.read(name)).iterfind(".//{*}extLst"):
-                    units[name + " extensions", _xml(ext)] += 1
+                # openpyxl discards extensions such as the Plan fixture's sparklines.
+                sheet = ET.fromstring(package.read(name))
+                for i, ext in enumerate(sheet.iterfind(".//{*}extLst")):
+                    fields[f"{name} extensions {i}"] = ET.tostring(ext)
             if (
-                name.startswith(
-                    (
-                        "customXml/",
-                        "word/comments",
-                        "xl/comments",
-                        "ppt/comments",
-                        "xl/threadedComments/",
-                    )
-                )
+                name.startswith(("customXml/", "word/comments", "xl/threadedComments/"))
                 or "/media/" in name
-                or "/charts/" in name
+                or name.startswith("word/charts/")
             ):
-                units[name, hashlib.sha256(archive.read(name)).hexdigest()] += 1
-    return units
+                fields[name] = hashlib.sha256(package.read(name)).digest()
+
+
+def _paragraphs(fields: Fields, exclude: set[int]) -> dict[str, str]:
+    # The original suite includes section moves and insertions. Match each
+    # paragraph once, with its run and paragraph formatting, at any position.
+    content = {}
+    fields.pop("body structure")
+    for key in list(fields):
+        prefix, _, index = key.rpartition(" ")
+        if prefix != "paragraph":
+            continue
+        body = fields.pop(key)
+        props = fields.pop(f"paragraph properties {index}", None)
+        fields.pop(f"paragraph ID {index}")
+        if int(index) not in exclude:
+            content[key] = json.dumps((body, props), sort_keys=True)
+    return content
+
+
+def _word(
+    source: Path, result: Path, scope: list[str], *, allow_moves: bool
+) -> tuple[Fields, Fields]:
+    from docx.oxml.ns import qn
+
+    from coscribe.tools.office.docx._verified import compare
+
+    before, after = compare(source.read_bytes(), result.read_bytes())
+    for path, fields in ((source, before), (result, after)):
+        _extras(path, fields)
+    if "body:*" in scope:
+        for fields in (before, after):
+            for key in list(fields):
+                if key.startswith("paragraph ") or key == "body structure":
+                    del fields[key]
+        return before, after
+
+    targets = set()
+    with ZipFile(source) as package:
+        root = ET.fromstring(package.read("word/document.xml"))
+        for i, node in enumerate(root.iter(qn("w:p")), 1):
+            text = "".join(t.text or "" for t in node.iter(qn("w:t")))
+            if any(token in text for token in scope):
+                targets.add(i)
+    if allow_moves:
+        previous = _paragraphs(before, targets)
+        current = Counter(_paragraphs(after, set()).values())
+        for key, value in previous.items():
+            before[key] = value
+            if current[value]:
+                after[key] = value
+                current[value] -= 1
+    else:
+        for i in targets:
+            before.pop(f"paragraph {i}")
+            after.pop(f"paragraph {i}", None)
+        # The Word writer can assign missing IDs even outside the selected paragraph.
+        for key, value in before.items():
+            if key.startswith("paragraph ID ") and value is None and after.get(key):
+                after[key] = None
+    return before, after
+
+
+def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields]:
+    from openpyxl import load_workbook
+    from openpyxl.utils import column_index_from_string
+    from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
+
+    from coscribe.tools.office.xlsx.compare import Fields as ExcelFields
+    from coscribe.tools.office.xlsx.compare import describe, snapshot
+    from coscribe.tools.office.xlsx.scope import Scope
+
+    def workbook_fields(path: Path) -> ExcelFields:
+        book = load_workbook(path)
+        fields = snapshot(path, book)
+        # Local names can shadow workbook names with the same spelling.
+        for sheet in book.worksheets:
+            for name, definition in sheet.defined_names.items():
+                fields[sheet.title, "name", name] = ET.tostring(definition.to_tree())
+        return fields
+
+    original = workbook_fields(source)
+    candidate = workbook_fields(result)
+    edit = Scope(original)
+    ranges = [CellRange(item) for item in scope]
+    edit.added.update(r.title for r in ranges if (r.title, "sheet", "") not in original)
+    for key in original.keys() | candidate.keys():
+        sheet, kind, address = key
+        targets = [r for r in ranges if r.title == sheet]
+        if kind in {"cell", "style", "note", "link"}:
+            if any(address in r for r in targets):
+                edit.requested.add(key)
+        elif kind in {"rule", "validation", "merge"}:
+            regions = MultiCellRange(address.partition(" #")[0])
+            if all(any(region.coord in r for r in targets) for region in regions.ranges):
+                edit.requested.add(key)
+        elif kind == "width":
+            if any(r.min_col <= column_index_from_string(address) <= r.max_col for r in targets):
+                edit.allowed.add(key)
+
+    before: Fields = {}
+    after: Fields = {}
+    for key in original.keys() | candidate.keys():
+        sheet, kind, address = key
+        lost_cache = (
+            kind == "chart cache"
+            and key not in candidate
+            and (sheet, "series", address) in candidate
+        )
+        if not lost_cache and edit._class(key) != "collateral":
+            continue
+        if key in original:
+            before[describe(key)] = original[key]
+        if key in candidate:
+            after[describe(key)] = candidate[key]
+    _extras(source, before)
+    _extras(result, after)
+    return before, after
+
+
+def _slides(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields]:
+    from coscribe_pptx.verification import _MODIFIED, EditScope, _fields
+    from pptx import Presentation
+
+    edit = EditScope(Presentation(source))
+    redesign = "appearance:*" in scope
+    with ZipFile(source) as package:
+        for name, number in edit.slides.items():
+            slide = ET.fromstring(package.read(name))
+            for shape in slide.findall(".//{*}spTree//*"):
+                info = shape.find("./*/{*}cNvPr")
+                if info is None:
+                    continue
+                # A group contains its children's text but does not own that text.
+                text = (
+                    ""
+                    if shape.tag.endswith("}grpSp")
+                    else "".join(t.text or "" for t in shape.iterfind(".//{*}t"))
+                )
+                if any(token in text or token in info.get("name", "") for token in scope):
+                    edit.request(number, int(info.attrib["id"]), "delete")
+
+    def protected(path: Path) -> Fields:
+        fields: Fields = {}
+        words: Counter[str] = Counter()
+        with ZipFile(path) as package:
+            if len(package.namelist()) != len(package.NameToInfo):
+                raise ValueError("Duplicate PowerPoint package member")
+            for name in package.namelist():
+                if name.startswith("ppt/theme/") and "theme:*" in scope:
+                    continue
+                if redesign:
+                    if name.startswith(("ppt/slideLayouts/", "ppt/slideMasters/", "ppt/theme/")):
+                        continue
+                    if name in edit.slides:
+                        root = ET.fromstring(package.read(name))
+                        words.update(t.text or "" for t in root.iterfind(".//{*}t"))
+                        continue
+                fields.update(_fields(name, package.read(name), edit.slides.get(name), edit.whole))
+        for key in edit.requested | {_MODIFIED}:
+            fields.pop(key, None)
+        for text, count in words.items():
+            for i in range(count):
+                fields[f"slide text {text!r} #{i}"] = True
+        return fields
+
+    return protected(source), protected(result)
 
 
 def preservation(task: Task, result: Path | None) -> dict[str, Any]:
-    """Only original units form the denominator. Additions cannot offset missing duplicates."""
+    """A declared scope comes from the original, never from the candidate's edits."""
     original = task.expect.original
     if not original:
         return {}
+    if result is None:
+        return {"preservation": {"score": 0.0, "collateral_changes": None}}
     try:
         source = next(p for p in task.inputs if p.name == original)
         scope = task.expect.may_change or []
-        before = _units(source, task.kind, scope)
-        after = (
-            _units(result, task.kind, [s for s in scope if s.endswith(":*")])
-            if result
-            else Counter()
-        )
-        missing = before - after
-        total = before.total()
-        kept = total - missing.total()
-        changes = Counter[str]()
-        for (key, _), count in missing.items():
-            changes[key] += count
+        if task.kind == "docx":
+            before, after = _word(source, result, scope, allow_moves=not task.edit_checks)
+        elif task.kind == "xlsx":
+            before, after = _excel(source, result, scope)
+        else:
+            before, after = _slides(source, result, scope)
+        keys = before.keys() | after.keys()
+        absent = object()
+        changes = {k: 1 for k in sorted(keys) if before.get(k, absent) != after.get(k, absent)}
+        kept = len(keys) - len(changes)
         return {
             "preservation": {
-                "score": kept / total if total else None,
+                "score": kept / len(keys) if keys else None,
                 "kept": kept,
-                "checked": total,
-                "changed": dict(changes),
+                "checked": len(keys),
+                "changed": changes,
+                "collateral_changes": len(changes),
             }
         }
     except Exception as exc:  # noqa: BLE001 -- retain the other task findings
-        return {"preservation": {"score": 0.0, "error": str(exc)}}
+        return {"preservation": {"score": 0.0, "error": str(exc), "collateral_changes": None}}

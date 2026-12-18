@@ -10,7 +10,7 @@ from typing import Any
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._docx_chart import add_chart_paragraph
-from ._style import EAST_ASIAN_FONT, LATIN_FONT
+from ._style import CELL_MARGIN_TWIPS, EAST_ASIAN_FONT, LATIN_FONT
 
 # The Doc panel's chart colours (frontend lib/docChart.ts), so the Word file looks like the Doc.
 _CHART_COLOURS = ("4F6EF7", "12A88A", "F59F00", "E0508A", "8A63E8", "6B7280")
@@ -179,7 +179,8 @@ def _boxed(paragraph: Any) -> None:
     numbering.append(_make("w:ilvl", val="0"))
     numbering.append(_make("w:numId", val="0"))
     _put(ppr, numbering)
-    _put(ppr, _make("w:ind", left="360", hanging="360"))
+    if paragraph.paragraph_format.left_indent is None:
+        _put(ppr, _make("w:ind", left="360", hanging="360"))
 
 
 def apply_markers(document: Any) -> None:
@@ -214,3 +215,53 @@ def apply_markers(document: Any) -> None:
             and text.startswith(_BOXES)
         ):
             _boxed(paragraph)
+
+
+def _place_picture(run: Any, data: bytes, alt: str, available: int) -> None:
+    import io
+
+    from docx.image.exceptions import UnrecognizedImageError
+    from docx.shared import Inches
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+            if image.format == "WEBP":
+                png = io.BytesIO()
+                image.save(png, "PNG")
+                data = png.getvalue()
+        # The editor uses CSS pixels, independent of the image's print resolution.
+        cx = min(available, Inches(width / 96))
+        shape = run.add_picture(io.BytesIO(data), width=cx, height=round(cx * height / width))
+        shape._inline.docPr.set("descr", alt)
+    except (OSError, Image.DecompressionBombError, UnrecognizedImageError):
+        run.add_text(f"[Picture: {alt}]" if alt else "[Picture]")
+
+
+def apply_pictures(document: Any, pictures: dict[str, tuple[bytes, str]]) -> None:
+    """Only tokens issued for this export can insert bytes. No paths reach the writer."""
+    from docx.shared import Twips
+    from docx.text.run import Run
+
+    section = document.sections[0]
+    available = section.page_width - section.left_margin - section.right_margin
+    for element in document.element.body.xpath(".//w:r[w:t[contains(., '§picture:')]]"):
+        run = Run(element, document)
+        pieces = re.split(r"(§picture:[a-f0-9]{32}§)", run.text)
+        if not any(piece in pictures for piece in pieces[1::2]):
+            continue
+        width = available
+        if cells := element.xpath("ancestor::w:tc[1]"):
+            if cells[0].width:
+                width = max(1, min(width, cells[0].width - Twips(2 * CELL_MARGIN_TWIPS)))
+        paragraph = _paragraph(element.xpath("ancestor::w:p[1]")[0], document)
+        layout = paragraph.paragraph_format
+        width = max(1, width - (layout.left_indent or 0) - (layout.right_indent or 0))
+        run.text = pieces[0]
+        for piece in pieces[1:]:
+            if piece in pictures:
+                data, alt = pictures[piece]
+                _place_picture(run, data, alt, width)
+            else:
+                run.add_text(piece)

@@ -70,4 +70,5 @@ def test_a_failing_test_file_is_read_from_the_junit_report(
 
 def test_the_candidates_leave_vendored_code_alone(audit: ModuleType) -> None:
     found = audit.candidates()
-    assert found and not any("_native_" in path for path in found)
+    assert "packages/coscribe-pdf/src/coscribe_pdf/text.py" in found
+    assert not any("_native_" in path for path in found)

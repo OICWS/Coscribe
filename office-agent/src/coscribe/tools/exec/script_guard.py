@@ -41,6 +41,21 @@ config = json.load(open(sys.argv[1], encoding="utf-8"))
 scratch = os.environ.get("@@SCRATCH_VAR@@")
 if scratch:
     tempfile.tempdir = os.environ["TEMP"] = os.environ["TMP"] = scratch
+# On Windows 3.13+ tempfile asks for an owner-only ACL. That excludes the
+# AppContainer itself. In this run's TEMP only, inherit its scratch grant.
+if scratch and sys.platform == "win32" and sys.version_info >= (3, 13):
+    _scratch = os.path.normcase(os.path.realpath(scratch)) + os.sep
+    _mkdir = os.mkdir
+
+    def mkdir(path, mode=0o777, *, dir_fd=None):
+        if mode == 0o700 and dir_fd is None:
+            real = os.path.normcase(os.path.realpath(os.fsdecode(path)))
+            if real.startswith(_scratch):
+                mode = 0o777
+        return _mkdir(path, mode, dir_fd=dir_fd)
+
+    os.mkdir = mkdir
+
 script = sys.argv[2]
 roots = [os.path.normcase(os.path.realpath(p)) for p in config["write"]]
 blocked = []
