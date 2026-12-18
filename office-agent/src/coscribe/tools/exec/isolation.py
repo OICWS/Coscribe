@@ -312,7 +312,8 @@ class SelfTest:
 
 
 # Raised when the probe or what it checks changes, so every machine tests again.
-_PROBE_REVISION = "1"
+# Recheck results from before profile creation was serialized across processes.
+_PROBE_REVISION = "2"
 
 
 def _machine_key(python: Path) -> dict[str, str]:

@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -466,6 +467,125 @@ def test_a_stop_ends_the_container_and_its_children(folders: tuple[Path, ...]) -
     assert str(child) not in listed
 
 
+def test_pre_mutex_probe_result_is_rechecked_once_and_failure_still_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    python = isolation.venv_python(tmp_path / "script-env")
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(isolation, "available", lambda: True)
+    monkeypatch.setattr(isolation, "_tested", {})
+    old = {**isolation._machine_key(python), "probe": "1"}
+    cached = {"key": old, "result": vars(SelfTest(False, "start a script in isolation"))}
+    (tmp_path / "isolation-self-test.json").write_text(json.dumps(cached), encoding="utf-8")
+    calls = []
+
+    def probe(state: Path, executable: Path, runtime: list[Path]) -> SelfTest:
+        calls.append(executable)
+        return SelfTest(False, "read outside")
+
+    monkeypatch.setattr(isolation, "_run_self_test", probe)
+    for _ in range(2):
+        with pytest.raises(IsolationRefused):
+            isolation.for_scripts(tmp_path, writable=[tmp_path])
+    assert calls == [python]
+    assert isolation_status(tmp_path)["failed"] == "read outside"
+
+
+def test_profile_lock_fails_closed_and_releases_only_owned_handles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ctypes
+    import runpy
+    from unittest.mock import Mock
+
+    from coscribe.tools.exec import _appcontainer
+
+    # Exercise the Win32 failure paths without holding a real user's mutex
+    # or corrupting their profile. Load a private copy with fake DLLs.
+    kernel, user = Mock(), Mock()
+    dlls = {"kernel32": kernel, "userenv": user}
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", "win32")
+        patch.setitem(sys.modules, "msvcrt", Mock())
+        patch.setattr(ctypes, "WinDLL", lambda name, **kw: dlls.get(name, Mock()), raising=False)
+        module = runpy.run_path(_appcontainer.__file__)
+
+    sid = module["_container_sid"]
+    failed = module["ContainerUnavailable"]
+    kernel.CreateMutexW.return_value = 41
+    kernel.WaitForSingleObject.return_value = 258
+    with pytest.raises(failed, match="Timed out"):
+        sid()
+    user.CreateAppContainerProfile.assert_not_called()
+    kernel.ReleaseMutex.assert_not_called()
+    kernel.CloseHandle.assert_called_once_with(41)
+
+    # After an abandoned mutex we own the lock, but an invalid profile
+    # still prevents launch. Release it even when the API fails.
+    kernel.WaitForSingleObject.return_value = 0x80
+    user.CreateAppContainerProfile.return_value = -1
+    with pytest.raises(failed, match="HRESULT"):
+        sid()
+    kernel.ReleaseMutex.assert_called_once_with(41)
+    assert kernel.CloseHandle.call_count == 2
+
+    def derive(name: str, target: object) -> int:
+        ctypes.cast(target, ctypes.POINTER(ctypes.c_void_p))[0] = 123
+        return 0
+
+    kernel.WaitForSingleObject.return_value = 0
+    user.CreateAppContainerProfile.return_value = module["_ALREADY_EXISTS"]
+    user.DeriveAppContainerSidFromAppContainerName.side_effect = derive
+    assert sid() == sid() == 123
+    assert kernel.CreateMutexW.call_count == kernel.CloseHandle.call_count == 3
+    assert kernel.ReleaseMutex.call_count == 2
+
+
+def _probe_worker(state: Path, profile: str, barrier: Barrier) -> None:
+    from coscribe.tools.exec import _appcontainer
+
+    # Each child has its own memo and state folder. Meet after the ACL grants,
+    # just before all four workers try the same unused profile name.
+    _appcontainer.PROFILE = profile
+    original = _appcontainer._container_sid
+
+    def together() -> int:
+        barrier.wait(60)
+        return original()
+
+    _appcontainer._container_sid = together
+    result = self_test(state, Path(sys.executable), _runtime())
+    assert result.ok, result
+
+
+@windows
+def test_concurrent_first_probes_share_one_appcontainer_profile(tmp_path: Path) -> None:
+    import ctypes
+    import multiprocessing
+    import uuid
+
+    profile = "coscribe.test." + uuid.uuid4().hex
+    ctx = multiprocessing.get_context("spawn")
+    barrier = ctx.Barrier(4)
+    workers = [
+        ctx.Process(target=_probe_worker, args=(tmp_path / str(i), profile, barrier))
+        for i in range(4)
+    ]
+    try:
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(120)
+        assert [worker.exitcode for worker in workers] == [0] * len(workers)
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+        ctypes.WinDLL("userenv").DeleteAppContainerProfile(profile)
+
+
 @windows
 def test_the_self_test_passes_and_is_cached(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -690,6 +810,7 @@ def test_container_reads_only_its_own_run_inputs_and_cannot_change_either(
     probe = """
 import sys
 from pathlib import Path
+from threading import Barrier
 temp = Path(sys.argv[1]) / 'temp'
 temp.write_bytes(b'temporary')
 temp.unlink()
