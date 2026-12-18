@@ -1,3 +1,4 @@
+import "./native-text-reason";
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { freshDeckName, WORKSPACE } from "./slides-helpers";
