@@ -407,3 +407,23 @@ def test_writer_refuses_rebound_local_rate_even_when_the_global_name_is_unchange
     with pytest.raises(ValueError, match="name Sales!Rate"):
         edit.verify(candidate, load_workbook(candidate), {"status": "ok"})
     assert original.read_bytes() == source
+
+
+def test_delete_preceding_sheet_keeps_local_name_binding(tmp_path: Path) -> None:
+    from openpyxl.workbook.defined_name import DefinedName
+
+    path = tmp_path / "sales.xlsx"
+    book = Workbook()
+    book.active.title = "Unused"
+    sales = book.create_sheet("Sales")
+    sales["F2"] = 2
+    sales.defined_names.add(DefinedName("Rate", attr_text="Sales!$F$2"))
+    book.save(path)
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(tmp_path)}
+    result = tools["EditSpreadsheet"](
+        path=path.name, ops=[{"op": "delete_sheet", "sheet": "Unused"}]
+    )
+    assert result["receipt"]["collateral"] == []
+    saved = load_workbook(path)
+    assert saved.sheetnames == ["Sales"]
+    assert saved["Sales"].defined_names["Rate"].attr_text == "Sales!$F$2"

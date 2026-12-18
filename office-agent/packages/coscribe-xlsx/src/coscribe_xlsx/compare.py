@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import zipfile
+from copy import copy
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -311,7 +312,10 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
         _layout(source, sheet, fields)
         # A local name shadows a workbook name even when the formula text is unchanged.
         for name, definition in sheet.defined_names.items():
-            fields[sheet.title, "name", name] = _xml(definition)
+            # The key identifies the owner. Removing an earlier sheet only renumbers it.
+            local = copy(definition)
+            local.localSheetId = None
+            fields[sheet.title, "name", name] = _xml(local)
     for name, definition in workbook.defined_names.items():
         fields["", "name", name] = _xml(definition)
     _package_fields(source, workbook, fields, gaps)
