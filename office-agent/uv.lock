@@ -612,7 +612,7 @@ sidecar = [{ name = "pyinstaller", specifier = ">=6.0" }]
 
 [[package]]
 name = "coscribe-dashboard"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/coscribe-dashboard" }
 
 [[package]]
@@ -661,7 +661,7 @@ requires-dist = [
 
 [[package]]
 name = "coscribe-pdf"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/coscribe-pdf" }
 dependencies = [
     { name = "pypdfium2" },

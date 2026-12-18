@@ -30,7 +30,8 @@ Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installatio
 includes PDF reading, PowerPoint creation, checking and editing, and Dashboard
 validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
 
-Once 0.2.0 is available on PyPI, install it and check that the command runs.
+The first public release is planned for 0.2.0. The adapter pins all five engines
+to that version. Once it is available on PyPI, install it and check the command.
 
 ```sh
 uv tool install coscribe-mcp==0.2.0

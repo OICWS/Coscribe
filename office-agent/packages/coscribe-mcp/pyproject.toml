@@ -10,10 +10,9 @@ readme = "README.md"
 requires-python = ">=3.11.5"
 license = "MIT"
 dependencies = [
-    # The engine releases with this adapter; a pin keeps a published adapter on the engine
-    # it was tested with.
-    "coscribe-dashboard==0.1.0",
-    "coscribe-pdf==0.1.0",
+    # Pin each engine to the version tested with this adapter.
+    "coscribe-dashboard==0.2.0",
+    "coscribe-pdf==0.2.0",
     "coscribe-pptx==0.2.0",
     "coscribe-xlsx==0.2.0",
     "coscribe-docx==0.2.0",
