@@ -129,23 +129,29 @@ def test_slow_session_start_hook_does_not_hold_history_or_settings(
 ) -> None:
     hooks = tmp_path / "hooks.json"
     hooks.write_text('{"SessionStart":["slow-hook"]}', encoding="utf-8")
-    started, release = Event(), Event()
+    started, release, finished = Event(), Event(), Event()
 
     def run_hook(command: str, payload: dict[str, str]) -> None:
         assert command == "slow-hook"
         assert payload["thread_id"] == "slow_hook"
         started.set()
-        assert release.wait(5)
+        try:
+            assert release.wait(5)
+        finally:
+            finished.set()
 
     monkeypatch.setattr(session_start, "run_hook", run_hook)
     model = FakeToolCallingChatModel(responses=[AIMessage(content="ready")])
     with _client_lg(tmp_path, monkeypatch, model, hooks_config_path=hooks) as client:
         with client.websocket_connect("/ws/slow_hook") as ws:
             try:
-                assert started.wait(5)
+                # The socket is accepted before the session and tool schemas are built.
+                # The first state tells us the hook has been scheduled.
                 assert ws.receive_json()["type"] == "state"
+                assert started.wait(5)
                 assert ws.receive_json()["type"] == "history"
                 assert client.get("/api/providers").status_code == 200
+                assert not finished.is_set()
             finally:
                 release.set()
             ws.send_json({"type": "user_message", "text": "hello"})
