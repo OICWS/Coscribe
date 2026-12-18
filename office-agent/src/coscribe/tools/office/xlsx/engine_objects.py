@@ -511,9 +511,36 @@ def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
                         cell.number_format = number_format
 
 
+def _chart_source(source: str, default_sheet: str) -> tuple[str, str]:
+    from openpyxl.utils.cell import range_boundaries
+
+    message = (
+        "Chart `source` takes one rectangular range. For separate series, use "
+        'one range such as Data!A1:E3 with columns: ["B", "D"].'
+    )
+    # A comma or exclamation mark can belong to a quoted sheet name. Splitting
+    # at the last ! alone would treat all preceding areas as part of the name.
+    if not isinstance(source, str):
+        raise ValueError(message)
+    qualifier, bang, cells = source.rpartition("!")
+    if any(c in qualifier for c in "[]:*?\\/"):
+        raise ValueError(message)
+    if bang and not re.fullmatch(r"'(?:[^']|'')+'|[^'!,]+", qualifier):
+        raise ValueError(message)
+    try:
+        left, top, right, bottom = range_boundaries(cells)
+    except ValueError:
+        raise ValueError(message) from None
+    if not (
+        left and top and right and bottom and left <= right <= 16384 and top <= bottom <= 1048576
+    ):
+        raise ValueError(message)
+    return split_sheet_ref(source, default_sheet)
+
+
 def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
+    source_name, ref = _chart_source(op["source"], op["sheet"])
     sheet = _sheet(workbook, op["sheet"])
-    source_name, ref = split_sheet_ref(op["source"], op["sheet"])
     chart = _chart_object(
         op["kind"], bool(op.get("stacked")), bool(op.get("labels")), int(op.get("split", 3))
     )
