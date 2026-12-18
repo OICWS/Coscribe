@@ -7,12 +7,21 @@ and after the save show the rest. A write that would lose something goes to a co
 
 from __future__ import annotations
 
+import hashlib
 import re
 import warnings
 import zipfile
 from collections import Counter
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
+
+from ....runtime import current_agent
+from ..._document_commit import CommitFiles, SingleFileCommit
+from .calc import NO_PREDICTIONS
+from .compare import snapshot
+from .scope import Scope
 
 # A file's parts by what they hold; a kind that has fewer parts after the save was lost.
 _PART_KINDS = {
@@ -90,9 +99,9 @@ def load_watching(path: Path) -> tuple[Any, list[str]]:
     """The workbook, and the features openpyxl says it will drop when it saves."""
     from openpyxl import load_workbook
 
-    from .chart_labels import label_class
+    from .chart_labels import install_chart_readers
 
-    label_class()
+    install_chart_readers()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         workbook = load_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
@@ -134,3 +143,55 @@ def copy_path(path: Path) -> Path:
         candidate = path.with_name(f"{path.stem} (coscribe {number}){path.suffix}")
         number += 1
     return candidate
+
+
+class WorkbookEdit(SingleFileCommit):
+    """One interactive edit. Its host keeps evidence for this call, with no automatic retry."""
+
+    def __init__(self, path: Path, action: str) -> None:
+        self.files = CommitFiles({}, path)
+        self.scope = Scope({})
+        self.candidate: Path
+        self.checked: bytes
+        self.changes: dict[str, list[str]]
+        evidence = {"actor": current_agent.get(), "action": action, "operation_id": uuid4().hex}
+        # The tool call owns the receipt in memory. Only a durable host can replay it.
+        super().__init__({}, evidence, lambda _: None)
+        self.capture()
+
+    def resolve(self) -> CommitFiles:
+        return self.files
+
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        self.candidate.replace(stage)
+        return {"receipt": self.changes}
+
+    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
+        return hashlib.sha256(data.getbuffer()).digest() == self.checked
+
+    @staticmethod
+    def require_checked(recalc: dict[str, Any]) -> None:
+        # The chart pass can only see its own first missing value. Report the
+        # underlying unchecked cells before it reads stale or missing caches.
+        if missing := recalc.get("unchecked"):
+            raise ValueError(
+                "Formula value unverified at " + ", ".join(missing["cells"]) + ". " + missing["why"]
+            )
+
+    def verify(self, candidate: Path, workbook: Any, recalc: dict[str, Any]) -> None:
+        self.require_checked(recalc)
+        self.candidate = candidate
+        self.checked = hashlib.sha256(candidate.read_bytes()).digest()
+        after = snapshot(candidate, workbook)
+        unknown = [
+            f"{sheet}!{address}"
+            for (sheet, kind, address), value in after.items()
+            if kind == "cell"
+            and value[0] == "f"
+            and ((sheet, "recalculated", address) not in after or recalc["status"] == "skipped")
+        ]
+        if unknown:
+            raise ValueError(
+                "Formula value unverified at " + ", ".join(unknown[:12]) + f". {NO_PREDICTIONS}"
+            )
+        self.changes = self.scope.receipt(after)

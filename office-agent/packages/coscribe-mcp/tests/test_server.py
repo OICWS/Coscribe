@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,6 +26,84 @@ def _make_pdf(path: Path, *texts: str) -> None:
         canvas.drawString(80, 700, text)
         canvas.showPage()
     canvas.save()
+
+
+@pytest.mark.anyio
+async def test_stdio_edits_a_new_copy_like_the_cli(tmp_path: Path) -> None:
+    from PIL import Image
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    root = tmp_path / "shared"
+    root.mkdir()
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Before"
+    source = root / "input.pptx"
+    deck.save(source)
+    original = source.read_bytes()
+    (tmp_path / "input.pptx").write_bytes(original)
+    Image.new("RGB", (4, 4), "red").save(tmp_path / "outside.png")
+
+    def cli(*args: str) -> dict[str, Any]:
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; from coscribe_pptx.cli import main; sys.exit(main())",
+        ]
+        return json.loads(subprocess.check_output([*command, *args], cwd=root))
+
+    parameters = StdioServerParameters(
+        command=sys.executable, args=["-m", "coscribe_mcp.server", "--root", str(root)]
+    )
+    async with (
+        stdio_client(parameters) as (reader, writer),
+        ClientSession(reader, writer) as session,
+    ):
+        await session.initialize()
+        snapshot = await session.call_tool("inspect_deck", {"path": source.name})
+        assert not snapshot.isError and snapshot.structuredContent == cli("inspect", source.name)
+        page = snapshot.structuredContent["slides"][0]
+        change = {
+            "action": "text",
+            "slide_id": page["id"],
+            "shape_id": page["objects"][0]["id"],
+            "value": "After",
+        }
+        rev = snapshot.structuredContent["revision"]
+        batch = root / "changes.json"
+        batch.write_text(json.dumps([change]), encoding="utf-8")
+        expected = cli(
+            "edit", source.name, "cli.pptx", "--operations", batch.name, "--revision", rev
+        )
+        args = {"path": source.name, "output": "copy.pptx", "revision": rev, "operations": [change]}
+        edited = await session.call_tool("edit_deck", args)
+        assert not edited.isError and edited.structuredContent
+        result = edited.structuredContent
+        for key in ("ok", "affected", "changed_members", "diagnostics"):
+            assert result[key] == expected[key]
+        reopened = cli("inspect", result["path"])
+        assert result["revision"] == reopened["revision"]
+        assert reopened["slides"] == cli("inspect", "cli.pptx")["slides"]
+        assert reopened["slides"][0]["objects"][0]["text"] == "After"
+        assert (await session.call_tool("inspect_deck", {"path": "../input.pptx"})).isError
+        picture = {"action": "picture", "slide_id": page["id"], "image": "../outside.png"}
+        for invalid in (
+            {"output": source.name},
+            {"output": "cli.pptx"},
+            {"output": "../escaped.pptx"},
+            {"output": "wrong.txt"},
+            {"revision": "0" * 64},
+            {"path": "../input.pptx"},
+            {"operations": [picture]},
+            {"operations": [{**change, "image": "extra.png"}]},
+        ):
+            request = {**args, "output": "unused.pptx", **invalid}
+            assert (await session.call_tool("edit_deck", request)).isError
+        assert source.read_bytes() == original
+        assert cli("inspect", "cli.pptx")["revision"] == expected["revision"]
+        assert not (tmp_path / "escaped.pptx").exists()
+        assert not (root / "unused.pptx").exists()
 
 
 @pytest.mark.anyio
@@ -54,12 +134,15 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
             "list_files",
             "read_pdf",
             "build_deck",
+            "edit_deck",
             "check_deck",
+            "inspect_deck",
             "build_dashboard",
             "check_dashboard",
         }
         assert {name for name, tool in tools.items() if not tool.annotations.readOnlyHint} == {
             "build_deck",
+            "edit_deck",
             "build_dashboard",
         }
         result = await session.call_tool(
@@ -176,6 +259,8 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
         assert rpc(
             "tools/call", {"name": "build_deck", "arguments": {"pages": ".", "output": "out.pptx"}}
         ).json()["result"]["isError"]
+        names = {t["name"] for t in rpc("tools/list", {}).json()["result"]["tools"]}
+        assert not names.intersection({"edit_deck", "inspect_deck"})
         first = call("list_files", limit=2)
         assert first["entries"] == [
             {"name": "sub", "directory": True},

@@ -179,7 +179,7 @@ def _copy_claimed(path: Path, target: Path, folder: Path | None, copied: Path | 
     return target
 
 
-def trash_file(path: Path) -> None:
+def trash_file(path: Path, *, expected_folder: Path | None = None) -> None:
     """The file and what belongs to it, to the recycle bin."""
     # Loaded on first use: only a delete needs it.
     from send2trash import send2trash
@@ -187,6 +187,8 @@ def trash_file(path: Path) -> None:
     reserve = tools.document_files.reserve_files
     with reserve(path, path.parent):
         folders = _companions(path)
+        if expected_folder is not None and folders != [expected_folder]:
+            raise OSError("The artifact folder changed")
         with reserve(*_locks(folders)):
             _trash_group([path, *folders], send2trash)
 

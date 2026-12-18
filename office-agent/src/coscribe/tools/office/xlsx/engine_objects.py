@@ -62,9 +62,14 @@ def _cols(workbook: Workbook, op: dict[str, Any]) -> None:
     first, _, last = str(op["cols"]).partition(":")
     start, end = column_index_from_string(first), column_index_from_string(last or first)
     for index in range(start, end + 1):
-        dimension = sheet.column_dimensions[get_column_letter(index)]
+        letter = get_column_letter(index)
+        inherited = letter not in sheet.column_dimensions
+        dimension = sheet.column_dimensions[letter]
         if "width" in op:
             dimension.width = float(op["width"])
+        elif inherited:
+            # Omit openpyxl's synthetic width, as in restore_inherited_widths.
+            dimension.width = 0
         if "hidden" in op:
             dimension.hidden = bool(op["hidden"])
 
@@ -422,6 +427,29 @@ def _point_labels(workbook: Workbook, chart: Any, ref: str, sheet: str, font: An
     )
 
 
+def _combined_label(chart: Any, ref: str, op: dict[str, Any]) -> None:
+    """The projected wedge follows all source points, including those on the second pie."""
+    from openpyxl.chart.label import DataLabelList
+
+    from .chart_labels import label_class
+
+    left, top, right, bottom = _bounds(ref)
+    count = right - left if op.get("by_rows") else bottom - top
+    hidden = dict(showVal=False, showCatName=False, showSerName=False, showLegendKey=False)
+    label = label_class()(
+        idx=count,
+        tx=_rich(op["combined_label"], op.get("font")),
+        showPercent=bool(op.get("labels")),
+        **hidden,
+    )
+    labels = chart.series[0].labels
+    if labels is None:
+        labels = chart.dLbls
+        if labels is None:
+            labels = chart.dLbls = DataLabelList(showPercent=False, **hidden)
+    labels.dLbl.append(label)
+
+
 def _set(target: Any, **fields: Any) -> None:
     """Fields openpyxl reads only through its own descriptors when it writes the chart XML, set
     by name so a scan for names nothing reads does not count each one as dead code."""
@@ -522,6 +550,8 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
     _colour_series(chart, op["kind"], op.get("colors", []))
     if op.get("point_labels"):
         _point_labels(workbook, chart, op["point_labels"], source_name, font)
+    if "combined_label" in op:
+        _combined_label(chart, ref, op)
     width, height = op.get("size", [16, 8])
     chart.width, chart.height = float(width), float(height)
     # A chart already standing at that cell is the one being redone, not a second to stack on it.

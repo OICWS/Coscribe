@@ -67,6 +67,10 @@ class AgentDecision:
     message: str | None = None
 
 
+def _blocked(reason: Reason, message: str) -> AgentDecision:
+    return AgentDecision("reject", reason, f"Auto mode blocked this: {message}")
+
+
 @dataclass(frozen=True)
 class AgentOutput:
     text: str
@@ -126,13 +130,11 @@ class AgentRequest:
         if call.tool == SUB_AGENT_TOOL and sub_agents_left <= 0:
             return AgentDecision("reject", "workflow_step", _no_more_sub_agents(self))
         if not self.allows(call):
-            return AgentDecision(
-                "reject", "workflow_step", "This step isn't allowed to make that call."
-            )
+            return _blocked("workflow_step", "This step isn't allowed to make that call.")
         if hook is not None:
             reason = await hook(call.tool, call.args)
             if reason is not None:
-                return AgentDecision("reject", "hook_veto", reason)
+                return _blocked("hook_veto", reason)
         if answer is not None and answer.get("call_id") == call.call_id:
             if answer.get("approved") is True:
                 return AgentDecision("approve", "human")
@@ -141,14 +143,13 @@ class AgentRequest:
         if decision == "approve":
             return AgentDecision("approve", None if is_read_only(call.risk) else "workflow_step")
         if decision == "reject":
-            return AgentDecision("reject", "workflow_step", "Not allowed in this run.")
+            return _blocked("workflow_step", "Not allowed in this run.")
         verdict = await review(call, self.review_as) if self.review_as is not None else None
         if verdict is None:
             return None
         if verdict[0]:
             return AgentDecision("approve", "auto_review")
-        message = f"The reviewer blocked this: {verdict[1]} Find another way."
-        return AgentDecision("reject", "auto_review_block", message)
+        return _blocked("auto_review_block", f"{verdict[1]} Find another way.")
 
 
 def _no_more_sub_agents(request: AgentRequest) -> str:

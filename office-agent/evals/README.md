@@ -42,27 +42,129 @@ see `CLAUDE.md`). The default reasoning effort is `low` (`--effort none` leaves 
 ### Preservation on edits
 
 The own-format checkers read the untouched task input named by `original`, even if the
-workspace file was overwritten. For the 12 edit and letterhead tasks, `checks.json` reports
-`preservation` separately from edit correctness. Its score is kept / checked original units
-outside `unchanged.may_change`. Additions earn no credit. Missing duplicates count separately.
+workspace file was overwritten. The scorer reads the same fields as
+the [Office save checks](../../docs/decisions/0084-verified-office-edits.md) and binds the task's
+`unchanged.may_change` to the original. It never saves either file. The preservation score
+is the share of protected fields that agree. A changed, missing or newly introduced
+protected field counts once. See `checks.json` under `preservation.changed` for their names.
 No output scores zero. A comparison error is flagged alongside zero. Tasks without an
-original have no score. Re-check saved outputs with `--check-only`. The summary includes the
-score, model calls, token counts and cost, including a price lookup for older unpriced rows.
+original have no score. Re-check saved outputs with `--check-only`.
 
-- Word compares paragraphs including run formatting as a multiset to allow section moves.
-  Scope tokens match original paragraph text. `body:*` permits replacing the letterhead body.
-  Sections, headers, footers, styles and numbering remain protected.
-- Excel scope uses sheet-qualified cell ranges. Values or formulas and cell styles count
-  separately. Sheet identity and visibility, defined names, validations, conditional rules
-  and worksheet extensions are also checked.
-- PowerPoint compares shape XML by slide part and shape ID, including geometry, text and
-  formatting. Scope tokens match original text or shape names. Slide metadata, layouts,
-  masters and themes are checked separately. `theme:*` permits a theme change.
-  `appearance:*` permits redesign and compares slide text runs without their positions.
-- Media, charts, comments and custom XML always compare by package path and raw bytes.
-  Structural rewrites, renamed parts or splitting a text run can lower the score even when
-  the page looks identical. The score measures retention, not visual similarity or whether
-  extra material was requested. See `changed` for counts by unit or part.
+- Word scope tokens match original paragraph text. Fidelity tasks protect paragraph
+  properties, existing IDs and body structure. The original suite allows paragraph moves
+  and insertions, counting each original paragraph with its formatting once. `body:*`
+  permits replacing a letterhead body. Sections, header and footer references and content,
+  styles and numbering remain protected.
+- Excel scope uses sheet-qualified cell ranges. Fitting targeted columns, recalculated
+  results and refreshed chart caches are allowed. Losing a cache on a retained series
+  counts as damage. The scorer also checks worksheet extensions and names scoped to a sheet.
+- PowerPoint scope tokens identify whole shapes by original text or name and slide-local
+  ID. The scorer checks the remaining package fields, including slide masters and notes.
+  `theme:*` permits theme changes and `appearance:*` allows redesign with the original text runs.
+- Media and custom XML remain protected. Scores from the older unit counter have a
+  different denominator. Recheck both sides of a comparison with the same scorer.
+
+### Edit fidelity on real files
+
+Use `evals/fidelity/tasks.toml` for edits to public Word, Excel and PowerPoint files.
+The manifest starts empty. A split with no matching tasks stops before a model call.
+Follow [the eval cost rules](AGENTS.md) and the container precautions above. Work on
+`dev` only during development. Reserve `held` for an approved run on a frozen version.
+
+```bash
+python -m evals.run --suite fidelity --split dev --out evals/runs/fidelity-dev
+python -m evals.run --suite fidelity --split dev --out evals/runs/fidelity-dev --check-only
+python -m evals.run --suite fidelity --split held --out evals/runs/fidelity-held
+```
+
+Both splits include all formats. Use `--kind docx`, `--kind xlsx` or `--kind pptx`
+to narrow one, and `--tasks 01,03` to select specific tasks. The summary covers the
+selection. Each row has the usual fields for its format, including calls, tokens and
+cost, plus `kind` and `edit_correct`. A correct edit opens and passes every declared
+check (including absent text), with successful recalculation for Excel.
+`checks.json` lists any failed or missing checks under `edit_correct.failed`.
+Preservation is scored separately, as above. Two more columns appear in both summaries.
+
+- `collateral_changes` counts differing protected fields. A missing output or an unreadable
+  comparison has no count.
+- `wrong_file_reported_as_success` flags an `ok` run with a delivered file that fails an
+  edit check or has collateral damage. This uses the runner's recorded delivery as a proxy
+  for success. It does not infer claims from prose. If the edit passes but preservation
+  cannot be checked, the flag is unknown. Errors, timeouts and runs without a file do
+  not report a successful delivery.
+
+To add a task, check that the licence allows redistribution and the file contains
+no personal data. Record the licence and a stable direct download URL. Measure the
+original file's byte count and SHA-256 digest. Append a block like this example,
+replacing the sample values. Commit only the manifest.
+
+```toml
+[[task]]
+name = "01-title"
+kind = "docx"
+split = "dev"
+url = "https://example.org/report.docx"
+licence = "CC-BY-4.0"
+size = 32768
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+prompt = "In input.docx replace Draft with Final."
+may_change = ["Draft"]
+[task.checks]
+facts = ["Final"]
+absent = ["Draft"]
+```
+
+Use a unique numbered lowercase slug across both splits. Name the file
+`input.<kind>` in the prompt. Use the scope syntax above for `may_change`.
+Write the requested result as for `expect.json` below, using TOML arrays and
+inline tables. For example, set `cells = [{at = "Plan!B2", value = 42}]`
+for Excel with `may_change = ["Plan!B2"]`. PowerPoint needs both `facts`
+and `pages`. For the supported check keys see `_CHECKS` in `fidelity/__init__.py`
+plus `facts` and `absent` for every kind. The runner supplies `original` and `unchanged`.
+
+Before running or rechecking, the runner downloads missing originals to the ignored
+`evals/runs/.fidelity-cache/<sha256>/inputs/`. It verifies size and digest even on
+cache hits. Any mismatch stops the selection before the first task. If a cached
+file is damaged, remove that copy and retry. If the remote file changed, review
+the new version and its licence before revising the manifest.
+
+### OpenCode baselines
+
+For an approved comparison, keep the same task selection, `--model` and `--effort`
+across arms. Use a separate output directory for each arm. For example, once the
+manifest has dev tasks, set `OPENCODE_GO_API_KEY` as above and run from `office-agent`:
+
+```bash
+args=(--suite fidelity --split dev --model opencode:deepseek-v4.1-flash --effort low)
+python -m evals.run "${args[@]}" --arm coscribe --out evals/runs/dev-coscribe
+python -m evals.run "${args[@]}" --arm bare --out evals/runs/dev-bare
+python -m evals.run "${args[@]}" --arm officecli --officecli /opt/officecli --out evals/runs/dev-officecli
+python -m evals.run "${args[@]}" --arm anthropic --skills-dir /mnt/skills --out evals/runs/dev-anthropic
+```
+
+For the own tasks, replace `--suite fidelity --split dev` with e.g.
+`--kind docx --tasks 04,07`. The default arm is `coscribe`. The other three use
+[OpenCode](https://opencode.ai/docs/cli/commands/) 2.6.3 on `PATH`. Run each in a clean
+disposable container as above. OpenCode runs unattended with `--auto` and can execute
+commands as the container user. Keep machine-wide OpenCode settings empty and the
+temporary directory outside any project. Supply only the extra files for that arm.
+
+- `bare` uses OpenCode's built-in tools.
+- `officecli` adds an MCP server running `officecli mcp`. Pass the path to the installed
+  binary with `--officecli` or put it on `PATH` in this container only.
+- `anthropic` uses skills you supply. Check their licences first. Mount their parent
+  folder read-only outside the checkout and pass it to `--skills-dir`. It must contain
+  three subdirectories named `docx`, `xlsx` and `pptx`, each with a `SKILL.md` file.
+  The runner reads them in place. Never commit them.
+
+Each task starts a standalone OpenCode process with a fresh home, workspace and
+configuration. The original brief goes to stdin. OpenCode uses the same provider
+endpoint, model ID and effective effort as the Coscribe run. Each `step_finish`
+counts as one call. The runner includes cache reads and writes in total input,
+counts reads as cached, and includes reasoning in output before applying the same
+`prices.py` rates. The same checkers score the returned workspace. Both summaries
+and `result.json` identify the arm. Recheck with the same task selection, output
+directory and `--check-only` without a key, CLI or skills.
 
 ## A task
 

@@ -1,4 +1,4 @@
-"""Run evaluation tasks through coscribe's real agent and check what comes out.
+"""Run evaluation tasks through Coscribe or an OpenCode baseline and check what comes out.
 
     python -m evals.run --tasks all --out evals/runs/baseline
     python -m evals.run --tasks 01,03 --out evals/runs/try
@@ -7,9 +7,10 @@
     python -m evals.run --kind docx --out evals/runs/word         # the Word tasks
     python -m evals.run --language sections --out evals/runs/slides   # decks as HTML sections
 
-Each task gets a fresh workspace holding its input files; its brief is sent as one user
-message to a `ChatSessionLG` that acts without asking (the tier of a scheduled run), the
-way the app builds one. A task's folder under `--out` holds `result.json` (usage, time, tool
+Each task gets a fresh workspace holding its input files. Its brief is sent as one user
+message to a `ChatSessionLG` that acts without asking (the tier of a scheduled run) or, with
+`--arm bare|officecli|anthropic`, to OpenCode.
+A task's folder under `--out` holds `result.json` (usage, time, tool
 calls), `checks.json`, the workspace and the rendered pages.
 """
 
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from .docx_checks import check_document
+from .fidelity.opencode import OpenCode
 from .pptx_checks import check_deck
 from .preservation import preservation
 from .prices import cost
@@ -387,6 +389,7 @@ async def run_task(
     effort: str,
     timeout: float,
     language: str = "pages",
+    baseline: OpenCode | None = None,
 ) -> dict[str, Any]:
     # A relative path would reach the agent's tools as relative to their own working directory.
     task_out = out.resolve() / task.name
@@ -408,9 +411,12 @@ async def run_task(
     status, error = "ok", None
     started = time.monotonic()
     try:
-        session = _build_session(task_out, workspace, model, task.name, effort, language)
-        recorder.session = session
-        await asyncio.wait_for(session.handle_user_message(task.brief, recorder), timeout)
+        if baseline:
+            await asyncio.to_thread(baseline.run, workspace, task.brief, recorder, usage, timeout)
+        else:
+            session = _build_session(task_out, workspace, model, task.name, effort, language)
+            recorder.session = session
+            await asyncio.wait_for(session.handle_user_message(task.brief, recorder), timeout)
         if recorder.errors:
             status, error = "error", "; ".join(recorder.errors)
     except TimeoutError:
@@ -423,10 +429,13 @@ async def run_task(
     result = {
         "task": task.name,
         "kind": task.kind,
+        "arm": baseline.arm if baseline else "coscribe",
         "model": model,
         "effort": effort,
         "language": language,
-        "effort_runs_as": getattr(recorder.session, "_effort_runs_as", None),
+        "effort_runs_as": baseline.effort_runs_as
+        if baseline
+        else getattr(recorder.session, "_effort_runs_as", None),
         "status": status,
         "error": error,
         "wall_seconds": round(wall, 1),
@@ -466,6 +475,14 @@ def check_task(task: Task, task_out: Path) -> dict[str, Any]:
         }
     else:
         report = CHECKERS[task.kind](task, workspace / output, workspace, task_out / "render")
+    if task.edit_checks:
+        failed = [key for key in ("opens", *task.edit_checks) if not _ok(report, key)]
+        report["edit_correct"] = {"ok": not failed, "failed": failed}
+        collateral = report.get("preservation", {}).get("collateral_changes")
+        delivered = result["status"] == "ok" and output is not None
+        report["wrong_file_reported_as_success"] = delivered and (
+            bool(failed) or (collateral > 0 if collateral is not None else None)
+        )
     (task_out / "checks.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -533,6 +550,13 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
 
 # The summary table: the columns each kind shows, after `task`, `status` and `opens`.
 SUMMARY_COLUMNS = {
+    "fidelity": [
+        "kind",
+        "edit_correct",
+        "facts",
+        "collateral_changes",
+        "wrong_file_reported_as_success",
+    ],
     "pptx": ["facts", "pages", "editable", "inventions", "overflow", "overlaps"],
     "xlsx": [
         "recalc",
@@ -575,11 +599,22 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
     facts = report.get("facts") or {}
     return {
         "task": result["task"],
+        "arm": result.get("arm", "coscribe"),
         "status": result["status"],
         "opens": report.get("opens", {}).get("ok", False),
         "facts": f"{facts.get('found', 0)}/{facts.get('total', 0)}",
         "inventions": (report.get("inventions") or {}).get("count"),
         **_kind_columns(result.get("kind", "pptx"), report),
+        **(
+            {
+                "kind": result["kind"],
+                "edit_correct": _ok(report, "edit_correct"),
+                "collateral_changes": report.get("preservation", {}).get("collateral_changes"),
+                "wrong_file_reported_as_success": report.get("wrong_file_reported_as_success"),
+            }
+            if "edit_correct" in report
+            else {}
+        ),
         "preservation": report.get("preservation", {}).get("score"),
         "model_calls": result.get("model_calls"),
         "seconds": result["wall_seconds"],
@@ -622,6 +657,7 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
         "seconds",
         "tool_calls",
         "cost",
+        "arm",
     ]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for row in rows:
@@ -637,7 +673,9 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
     (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-async def run_all(args: argparse.Namespace, tasks: list[Task], out: Path) -> None:
+async def run_all(
+    args: argparse.Namespace, tasks: list[Task], out: Path, baseline: OpenCode | None = None
+) -> None:
     gate = asyncio.Semaphore(args.jobs)
 
     async def one(task: Task) -> None:
@@ -646,10 +684,10 @@ async def run_all(args: argparse.Namespace, tasks: list[Task], out: Path) -> Non
             # A dropped connection before the model answered once says nothing about the agent.
             for _ in range(3):
                 result = await run_task(
-                    task, out, args.model, args.effort, args.timeout, args.language
+                    task, out, args.model, args.effort, args.timeout, args.language, baseline
                 )
                 answered = result["model_calls"] or result["tool_call_count"] or result["messages"]
-                if result["status"] != "error" or answered:
+                if result["status"] != "error" or answered or baseline:
                     break
                 print(f"retry {task.name}: {result['error']}", flush=True)
             print(
@@ -666,7 +704,16 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
-        "--kind", choices=sorted(CHECKERS), default="pptx", help="which office tasks to run"
+        "--arm", choices=("coscribe", "bare", "officecli", "anthropic"), default="coscribe"
+    )
+    parser.add_argument("--officecli", help="OfficeCLI executable for --arm officecli")
+    parser.add_argument(
+        "--skills-dir", type=Path, help="local Office skill folders for --arm anthropic"
+    )
+    parser.add_argument("--suite", choices=("own", "fidelity"), default="own")
+    parser.add_argument("--split", choices=("dev", "held"), help="required for fidelity")
+    parser.add_argument(
+        "--kind", choices=sorted(CHECKERS), help="default: pptx for own, all formats for fidelity"
     )
     parser.add_argument(
         "--tasks", default="all", help="`all`, or names / number prefixes, comma-separated"
@@ -689,9 +736,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=2, help="tasks run at the same time")
     parser.add_argument("--check-only", action="store_true", help="re-check an earlier run")
     args = parser.parse_args(argv)
+    if args.arm != "coscribe" and (args.word_skill or args.language != "pages"):
+        parser.error("--word-skill and --language are Coscribe options")
+    if args.skills_dir and args.arm != "anthropic":
+        parser.error("--skills-dir requires --arm anthropic")
+    if args.officecli and args.arm != "officecli":
+        parser.error("--officecli requires --arm officecli")
     if args.word_skill:
         os.environ["COSCRIBE_EVAL_WORD_SKILL"] = str(args.word_skill.resolve())
-    tasks = discover(args.tasks, kind=args.kind)
+    if args.suite == "fidelity":
+        from . import fidelity
+
+        if not args.split:
+            parser.error("--suite fidelity requires --split dev or --split held")
+        tasks = fidelity.discover(args.split, args.tasks, args.kind)
+    else:
+        if args.split:
+            parser.error("--split requires --suite fidelity")
+        args.kind = args.kind or "pptx"
+        tasks = discover(args.tasks, kind=args.kind)
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
     if args.check_only:
@@ -702,9 +765,36 @@ def main(argv: list[str] | None = None) -> int:
         if not has_key(args.model):
             print(f"No API key is set for {args.model}", file=sys.stderr)
             return 1
-        with measured_models(), deck_language(args.language):
-            asyncio.run(run_all(args, tasks, out))
-    write_summary(out, discover("all", kind=args.kind), args.kind)
+        if args.arm == "coscribe":
+            with measured_models(), deck_language(args.language):
+                asyncio.run(run_all(args, tasks, out))
+        else:
+            from coscribe.runtime_lg import for_conversation, resolve_chat_model
+
+            providers = eval_providers()
+            provider, _, model = args.model.partition(":")
+            if provider not in providers or not model:
+                parser.error("OpenCode requires a deepseek: or opencode: model")
+            go = provider == "opencode"
+            chat = _opencode_model(args.model) if go else resolve_chat_model(args.model, providers)
+            _, effort, _ = for_conversation(chat, "eval", args.effort, args.model, providers)
+            try:
+                baseline = OpenCode.prepare(
+                    args.arm,
+                    model,
+                    providers[provider],
+                    OPENCODE_HEADERS if go else {},
+                    effort,
+                    args.skills_dir,
+                    args.officecli,
+                )
+            except ValueError as exc:
+                parser.error(str(exc))
+            asyncio.run(run_all(args, tasks, out, baseline))
+    if args.suite == "fidelity":
+        write_summary(out, tasks, "fidelity")
+    else:
+        write_summary(out, discover("all", kind=args.kind), args.kind)
     print((out / "summary.md").read_text(encoding="utf-8"))
     return 0
 

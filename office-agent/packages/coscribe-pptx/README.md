@@ -42,7 +42,9 @@ For `fill`, supply a hex colour in `value`. For `delete`, omit `value`. To inser
 use `{"action":"picture","slide_id":256,"image":"photo.png"}` with an image path relative
 to the JSON file. Review the paths in the batch before running it.
 
-The command returns the new path, revision, affected IDs, changed members and diagnostics.
+The command returns the new path, revision, affected IDs, changed members, diagnostics
+and a `receipt`. It lists requested changes and allowed consequences separately.
+Unexpected changes stop the save and the error identifies the affected fields or parts.
 Use a new name in an existing folder on a filesystem that supports hard links. A stale
 revision, invalid edit, existing output or unsupported filesystem fails with exit 2.
 Editing a copy leaves the input and any page manifest untouched.

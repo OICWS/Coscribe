@@ -21,12 +21,12 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
 Roles say who decides and who merges, not who may think. Any session may investigate, propose a
 design, split a task or open an issue (see "Changing the plan").
 
-Today: the maintainer is Collins; the planner is **Duet** (since 2026-12-17, decision 0081); the overseer is the coordinator session (Claude); the executors are
+Today (maintainer, 2026-12-17, [#1341 comment](https://github.com/OICWS/Coscribe/issues/1341#issuecomment-7806580542)): the maintainer is Collins; the overseer is the coordinator session (Claude) and is also the planner for direction: it orders the sub-issues of #1341, turns dots's proposals into issues and accepts releases. **Duet** does the rest of the planner's work: it writes each Codex batch into #1341 from that order and hands the prompt to Codex ("Planning a batch"), and triages dots's findings ("Reports from dots"); the executors are
 **Codex** (label `codex`: the main executor since 2026-12-13, backend work, the logic of frontend
 work, and the architecture work under #1381 and #1384; one Codex session may split it among its own
 sub-agents) and **Duet** (a Claude Code session, label `duet`: frontend work with visual design,
 that is new or restyled controls, layout and how a screen looks, since 2026-12-16, plus the tasks
-it queues for itself as planner). A frontend task that needs both is split: Codex's PR does the logic with
+it queues for itself when it writes a batch). A frontend task that needs both is split: Codex's PR does the logic with
 existing components, Duet's PR does the look. Work that needs a real model API key or a browser (a
 live-model check, an end-to-end run, screenshots) goes to the overseer, not to Duet,
 which cannot run those parts: for a Duet frontend PR the overseer runs the E2E suite, takes the
@@ -35,8 +35,9 @@ of the diff (rule 3 below) is the review by the other model family. Change this 
 rules, when it changes.
 
 **dots** (label `dots`, since 2026-12-17) is an always-on OpenAI agent with a Linux computer and a
-browser. It is not an executor: it tests the web app as a user would, watches competitors, collects
-real test files and chases flaky tests, and reports only in its two long-lived issues (#1533, #1539).
+browser: researcher, experimenter and worker. It is not an executor: it tests the web app as a user would, runs the office
+evaluations (#1533 job 0), runs research experiments, watches competitors, collects real test files and chases flaky tests, and
+reports only in its two long-lived issues (#1533, #1539).
 It writes nothing else on GitHub and never addresses an executor; what it finds reaches the work
 only through the planner ("Reports from dots" below).
 
@@ -256,6 +257,10 @@ mark the next triage starts from and dots's only feedback; dots reads it before 
 day. A finding is copied into the issue it lands in with a link back, so its executor never needs
 to read the dots issues.
 
+Today Duet does this triage. A `[dots] Proposal` and the office evaluation results go to the
+overseer instead: it reads them, turns a proposal into an issue or drops it, and orders the work
+that follows ("Today" under "Roles").
+
 ## Comments
 
 A comment is for something that happens once: a review finding, an acceptance result, a question
@@ -310,14 +315,15 @@ session must act on also changes a field they will see: a status, a label, a blo
    A PR that touches `office-agent/frontend/src/` shows screenshots in its description (CI
    enforces it, #1343). The maintainer looks at a batch's frontend PRs before passing the batch's
    results to the overseer; that hand-over is the approval, so the overseer merges an accepted
-   frontend PR like any other (decision 0078). Nobody pushes to `main` or enables auto-merge.
+   frontend PR like any other (decision 0078). Nobody pushes to `main`. Only whoever merges a PR
+   turns on its auto-merge, and only as item 7 below says (decision 0085).
    **Merge checklist** (the merger works through it alone; each item on the PR's current head):
    1. *Whose merge.* Leave the PR to the overseer when it is your own, when it changes
       `office-agent/frontend/src/`, or when its queue item in #1341 or its issue asks for an overseer
       check (a real model key, a browser, a live client check). Skip drafts.
-   2. *Checks.* Every required check's latest run on the head is green, and for E2E paths
-      **E2E / playwright** too (rule 3). Re-run a cancelled run once; a red one is the executor's
-      to fix.
+   2. *Checks.* Every required check's latest run on the head is green or still running, and
+      for E2E paths **E2E / playwright** too (rule 3). Re-run a cancelled run once; a red one is
+      the executor's to fix.
    3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
       reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
       the head (an inline comment's original_commit_id field says where it was made).
@@ -329,10 +335,17 @@ session must act on also changes a field they will see: a status, a label, a blo
       queue order (rule 4), or merge them locally on `main` and run the tests they touch. A
       single PR needs neither: its green CI on the head is the evidence, so do not run the suite
       again locally.
-   7. *Merge.* Squash only: `gh api -X PUT repos/OICWS/Coscribe/pulls/N/merge -f
-      merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"`. A 409 means a new push:
-      start again at item 2. Then watch `main`'s next run; if it is red, rule "main is red" in
-      `office-agent/CLAUDE.md` applies.
+   7. *Merge.* When items 1 and 3-6 hold, do not wait for CI: turn on auto-merge for the head
+      you read, `gh pr merge N --squash --auto --match-head-commit <head>`, and GitHub squashes it
+      once every required check, `independent-review` included, is green. When CI is already
+      green, merge directly: `gh api -X PUT repos/OICWS/Coscribe/pulls/N/merge -f
+      merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"` (a 409 means a new push:
+      start again at item 2). A push after auto-merge was turned on keeps it on, and the new head
+      still needs Codex's clean review to pass `independent-review`; read the new diff, and turn
+      auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. E2E is not a
+      required check, so auto-merge cannot hold a PR for it: a PR on the E2E paths (rule 3) gets
+      no auto-merge and is merged directly once E2E passes on its head. Then watch
+      `main`'s next run; if it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
    A PR that fails an item gets one `[Duet]` comment naming the item and the fix; the executor
    makes the fix.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing

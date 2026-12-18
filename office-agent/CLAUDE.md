@@ -63,18 +63,13 @@ synthetic test. Favor precision over recall per the rule set's own
 instruction -- only raise something you're actually confident about.
 
 This is the author's self-check, and it is the same model reviewing its own
-work. A pull request that touches an invariant path also needs an independent
-review by a session that did not write it, posted on the pull request so its page
-shows that the review happened and what it found. Ask Codex first, since it is
-another model family: comment `@codex review` after the last push, with anything it
-should focus on. Codex submits a GitHub review only when it has findings; when it
-finds none it reacts with a thumbs-up and comments, and that is enough. The
-`independent-review` check passes once Codex's summary comment shows the head
-commit reviewed with no unresolved findings, and `Codex review rerun` runs the
-check again when Codex finishes. Don't ask Codex to "submit a review": it can't.
-Answer its findings with a fix and a new `@codex review`. Where Codex can't do the
-review, another session's GitHub review (`/code-review <PR number> --comment`)
-linked in the PR body under `## Independent review` passes the check instead.
+work. Every pull request needs a clean Codex review of its current head unless all
+changed paths are documentation under `scripts/ci_scope.py`. Comment `@codex review`
+after the last push. Answer findings in their threads, resolve the ones you fixed and
+request review again. The `independent-review` check reads the bot's summary or clean
+receipt and runs again when Codex comments. A pending review, unresolved findings or
+a link to another review cannot satisfy the check.
+
 Invariant paths: `runtime/secrets*.py`, `runtime/secret_store.py`,
 `runtime_lg/tool_deferral.py`, `runtime_lg/mcp_oauth.py`,
 `code_runtime/permissions.py`, `coordinator.py` (the instructions and the core
@@ -176,8 +171,8 @@ Nothing is pushed to `main` directly.
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never enable auto-merge or push to `main`.** Only the merger named in `docs/workflow.md` merges an
-  accepted PR, never its own,, once its checks and `main`'s latest run are green.
+- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR,
+  never its own, or turns on its auto-merge after reading the diff (decision 0085).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 
@@ -219,8 +214,8 @@ the test that reads it rather than building its path from parts. To see what a b
 Three checks read what the tests prove (`scripts/pr_gates.py`): a pull request that changes
 code under `src/` changes a test, and one of its changed test files fails on the base's code
 (`PR tests`); the lines it changed are at least 80% covered once 5 or more are measurable (the
-`test` job); a change to an invariant path has Codex's clean review of its head commit or
-links a GitHub review posted on it (`PR text`). A line in the description says why a rule does not apply: `Fails before: <why>` (a pure move, a
+`test` job); every code PR has Codex's clean review of its head commit (`PR text`).
+A line in the description says why a rule does not apply: `Fails before: <why>` (a pure move, a
 Windows-only branch) or `Changed-line coverage: <why>` (the `test` job reads it when it starts,
 so run the job again after editing); the review has no such line. A fourth reports only:
 `Mutation of the changes` mutates the functions the pull request changed and lists the

@@ -367,6 +367,8 @@ def _wire(outcome: AgentDecision) -> dict[str, Any]:
     value: dict[str, Any] = {"type": outcome.action}
     if outcome.message is not None:
         value["message"] = outcome.message
+        if outcome.action == "reject" and outcome.reason != "human":
+            value["automatic"] = True
     return value
 
 

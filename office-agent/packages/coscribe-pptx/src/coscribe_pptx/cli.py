@@ -5,18 +5,9 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from ._output import publish_copy
 from .build import build_deck, check_file
-from .editing import MAX_ASSET_BYTES, EditOperation, edit_deck
-from .inspection import MAX_DECK_BYTES, inspect_deck
-
-
-def _read(path: Path, limit: int) -> bytes:
-    with path.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError(f"{path.name} exceeds {limit} bytes")
-    return data
+from .editing import EditOperation
+from .file_edit import edit_copy, inspect_file, read_picture
 
 
 def _operations(path: Path) -> list[EditOperation]:
@@ -40,19 +31,13 @@ def _operations(path: Path) -> list[EditOperation]:
         if set(item) != fields or not isinstance(item.get("value", ""), str):
             raise ValueError(f"Invalid fields for {action}")
         if action == "picture":
-            item["image"] = _read(path.parent / item["image"], MAX_ASSET_BYTES)
+            item["image"] = read_picture(path.parent / item["image"])
         operations.append(EditOperation(**item))
     return operations
 
 
 def _edit(args: argparse.Namespace) -> None:
-    if args.output.suffix.lower() != ".pptx":
-        raise ValueError("Choose a new .pptx file")
-    data = _read(args.deck, MAX_DECK_BYTES)
-    result = edit_deck(data, args.revision, _operations(args.operations))
-    if _read(args.deck, MAX_DECK_BYTES) != data:
-        raise ValueError("Source changed during editing")
-    publish_copy(args.output, result.data)
+    result = edit_copy(args.deck, args.output, args.revision, _operations(args.operations))
     print(
         json.dumps(
             {
@@ -62,6 +47,7 @@ def _edit(args: argparse.Namespace) -> None:
                 "affected": result.affected,
                 "changed_members": result.changed_members,
                 "diagnostics": result.diagnostics,
+                "receipt": result.receipt,
             }
         )
     )
@@ -86,7 +72,7 @@ def main() -> int:
 
     try:
         if args.command == "inspect":
-            snapshot = inspect_deck(_read(args.deck, MAX_DECK_BYTES))
+            snapshot = inspect_file(args.deck)
             print(json.dumps({"ok": True, **asdict(snapshot)}))
             return 0
         if args.command == "edit":

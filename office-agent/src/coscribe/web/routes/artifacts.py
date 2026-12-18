@@ -185,7 +185,7 @@ def _open_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
     async def lookup(thread_id: str, path: str) -> JSONResponse:
         """The artifact a panel is showing, when coscribe made the file it shows."""
         try:
-            location = state.get_session(thread_id).workspace_scope().resolve(path)
+            location = (await state.get_session(thread_id)).workspace_scope().resolve(path)
         except (PermissionError, OSError, ValueError):
             return _missing()
         entry = next(

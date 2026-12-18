@@ -180,27 +180,10 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
-- **A code PR's CI takes about 30 minutes** (`docs/log/2026-12-17-no-ci-wait.md`). The Windows
-  `pytest` job runs all ~5,850 tests in ~27 minutes whenever `scripts/ci_scope.py` falls back to
-  `full`, and it does for every change under `office-agent/packages/` (the plugin engines), which
-  the import graph does not place. Two Codex tasks follow: place the packages in the graph, and
-  split the Windows full run into parallel shards. Then `PR text / independent-review` requires
-  Codex's clean review on every code PR, so the merger can turn on GitHub auto-merge after
-  reading the diff (Collins chose all four, 2026-12-17).
-- **The conversation list waits on a conversation being built** (#1451, part B; `docs/log/2026-12-15-thread-list-retry.md`). `_get_session` in `web/app.py` builds `ChatSessionLG`
-  on the event loop, so `GET /api/threads` sent at page load waits for it and can pass the 5 s
-  timeout on Windows. The frontend now retries (part A); the server side is still open.
 - **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
   the reviewer.
-- **A Doc's Word export loses some layout its PDF keeps** (found on #1346). `docx_markdown` writes
-  a picture as a one-line note, the shared block parser (`office/markdown_blocks.py`) joins a code
-  block's lines and a paragraph's hard line breaks into one paragraph, and HTML and link
-  definitions (blocks of kind `other`) are dropped; a heading underlined with `===` or `---`, or
-  one of level 4 or more, comes out as a paragraph, and a nested list item or quote is written at
-  the first level. Until the export keeps them, CheckDocument gives no page count for a Doc that
-  has any of them (for nesting, past two levels).
 - **The frontend frame's room, after step 1 of #1340.** The workflow feature's own helpers and
   two task-page parts moved into `components/workflow/` (frame 32788 to 30629 of 33000 lines).
   Next candidates: the Scheduled page (`RunPanel`, `ScheduledTaskDetail`, `ScheduledTaskModal`,
@@ -222,8 +205,7 @@ manifest groups, and future MCP writes (#1261). Keep pending
   move a chat's own files to the Recycle Bin; the Artifacts page still deletes one at a time.
   Wanted: select several there, and filter by the chat that made them. Also open: a file another
   chat only read is kept, but a chat deleted earlier no longer counts, and a scheduled run's
-  files are never offered. Trashing a deck or a Doc this way leaves its pages or side folder,
-  whose files would each need the same checks.
+  files are never offered.
 
 - **Office tools: names and new capabilities** (#1197, naming agreed 2026-12-02). The title a
   person reads (PascalCase, in Claude Code's style) comes from one table,
@@ -320,13 +302,8 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-12-05-word-gallery-designs.md`).
   - WordEval (Word on Windows): crops and rotation pass in Word; grade the footnote rerun
     (`docs/log/2026-12-05-word-note-anchor.md`).
-  - Excel pie of pie: `EditSpreadsheet` draws one (086 had two separate pies)
-    (`docs/log/2026-11-29-xlsx-pie-of-pie.md`).
   - Excel check boxes: `EditSpreadsheet` adds real ones linked to cells (082 had none)
     (`docs/log/2026-11-29-xlsx-checkboxes.md`).
-  - PDF page labels: `EditPdf` renumbers them itself when pages go in, out or move, and names a
-    contents page still listing the old numbers (017 offline 16 to 24 of 65); the running header
-    on an inserted page still needs its own op (`docs/log/2026-12-06-pdf-auto-renumber.md`).
   - [Interrupted Slides panel saves](log/2026-12-15-slide-save-recovery.md) (#1359) recover on
     reopen. Template rebuild, undo and native editing remain separate checks.
   - PowerPoint changes outside Coscribe (#1359). Check the [package comparison](log/2026-12-14-pptx-package-check.md)
@@ -337,12 +314,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     (`docs/log/2026-11-29-pptx-edit-scope.md`). Matching boxes now points at the format tool,
     fill and border included (069 0.26 to 0.55 and 0.36); 069 still misses the red band
     (`docs/log/2026-11-30-pptx-format-note.md`).
-  - PPT editing loop token cost: `EditTableCell` echoes its write, `ReadPresentation` says the
-    scope note only on the first read, `EditTableCells` updates many cells in one call and one
-    save, and the skill says read once / batch / trust the echo
-    (`docs/log/2026-12-07-pptx-edit-token-savings.md`, PPTX_DESIGN §39). The note now survives
-    compaction and cleared results (`docs/log/2026-12-07-pptx-quality-round.md`). Open:
-    `EditSlideText`/`EditShape` have no echo or batch form yet.
   - PowerPoint pictures (#1359). The [shared insert operation](log/2026-12-15-slide-picture-operation.md)
     checks the target before upload. For external replacements, retain original bytes for undo without overwriting a user's replacement. Cover
     interruption, cleanup of old snapshots and uploads that have yet to reach a slide.
@@ -365,11 +336,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
     `MeasurePicture` now gives them, and a label written one `<text>` per line is one text box
     (056 rebuilt from saved pages: about 0.26 to 0.53); dashed frames are not measured yet
     (`docs/log/2026-11-29-pptx-measure-picture.md`).
-  - Pie labels: `labels` on a pie or pie of pie names each slice and gives its percent, not a bare
-    0.55 (`docs/log/2026-11-30-xlsx-pie-labels.md`). The Excel skill now says a chart's names
-    come from the cells, not from names the request uses that the cells don't hold: 086 0.90
-    and 0.71 (`docs/log/2026-12-01-docx-read-pictures.md`). Open: the combined slice of a pie of
-    pie reads "Other", and the `chart` op cannot name it after the slice it explains.
   - A contents page added to a PDF (017, about 0.15 to 0.35): the agent draws it with reportlab in
     WenQuanYi, since reportlab cannot use the document's own Noto Sans CJK (CFF), and the grader
     wants the same font family; matching the document's font needs a PDF library we do not ship.
@@ -416,8 +382,8 @@ manifest groups, and future MCP writes (#1261). Keep pending
   commits behind its code is updated shipped; the features' `index.ts` shipped in #1064. Still
   open: splitting `conversation/session.py` (held for now; the ratchet keeps it from growing) and
   a second model family's review on every PR (Codex reviews on an `@codex review` comment today,
-  and its clean review passes `independent-review` on an invariant path:
-  `docs/log/2026-12-08-codex-review-gate.md`).
+  and `independent-review` requires a clean review on every code PR, see
+  `docs/log/2026-12-17-review-code-heads.md`).
 
 - **User docs: a way in from the app** (`docs/log/2026-11-23-user-docs-site.md`): the website
   publishes English and Simplified Chinese. It has a shared overview and article layout
@@ -437,15 +403,6 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - **Website layout polish** (`docs/log/2026-11-23-site-polish.md`, `docs/log/2026-11-24-promo-page-refresh.md`): the name and the paper-plane
   logo are done; the English pages get more polish with the maintainer first, then the other
   eight languages follow.
-- **No CI job runs Windows on Python 3.13+** (`docs/log/2026-11-22-scratch-dir-acl.md`): every
-  workflow pins 3.11, so a change in how newer Pythons behave on Windows (3.13's owner-only ACL
-  from `tempfile.mkdtemp` broke every contained script) is found only on a person's machine. A
-  Windows job on the newest Python, at least for `tests/test_isolation.py`, would catch it.
-- **A run's code is in a folder every contained run can write** (decision 0056, review on #1009):
-  `script.py`, the Python wrapper and its guard config sit under `script-scratch`, which every
-  run holds with `RX,W,D`, so one conversation's script can read or swap another run's code just
-  before it starts and gain that run's folders and network. Write them to a folder only the
-  server writes, granted read-only, and keep only TEMP under `script-scratch`.
 - **Node's temp folder in the container** (`docs/log/2026-11-20-scratch-temp-delete.md`): Windows
   gives a contained Node run the container's own `AC\Temp` as TEMP, which Node's permission flags
   don't allow, so `os.tmpdir()` writes fail there. Python's `tempfile` is pinned to the scratch

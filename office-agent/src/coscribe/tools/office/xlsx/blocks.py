@@ -246,6 +246,7 @@ OPS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "x_step",
                 "y_step",
                 "split",
+                "combined_label",
             }
         ),
     ),
@@ -275,6 +276,10 @@ def _check_op_values(op: dict[str, Any], where: str) -> None:
     kind = op["op"]
     if kind == "chart" and op["kind"] not in CHART_KINDS:
         raise ValueError(f"{where}: chart kind is one of {sorted(CHART_KINDS)}")
+    if kind == "chart" and "combined_label" in op:
+        label = op["combined_label"]
+        if op["kind"] != "pie_of_pie" or not isinstance(label, str) or not label.strip():
+            raise ValueError(f"{where}: combined_label is a non-empty name for a pie_of_pie chart")
     if kind == "conditional" and op["rule"] not in CONDITIONAL_RULES:
         raise ValueError(f"{where}: rule is one of {sorted(CONDITIONAL_RULES)}")
     if kind == "validation" and ("list" in op) == ("source" in op):

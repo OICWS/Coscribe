@@ -15,6 +15,7 @@ from ..._presentation_record import copy_deck, deck_files, move_deck
 from .check import deck_findings
 from .engine.build import DeckChangedError
 from .engine.design_system import design_system
+from .engine.history import build_records
 from .engine.instructions import NEW_DECK_INSTRUCTIONS
 from .engine.tool import build_engine_tools
 from .engine.view import NotBuiltFromPages, read_deck, slide_svg
@@ -46,6 +47,7 @@ __all__ = [
     "SlideChanged",
     "add_comment",
     "add_slide_asset",
+    "build_records",
     "copy_deck",
     "deck_files",
     "move_deck",

@@ -28,7 +28,7 @@ For a new person and their own Claude Code or Codex session. The rules live in
    says (status `In progress`, then an early PR with `Closes #N`). The open issues and PRs are the
    board; a new task uses
    [`.github/ISSUE_TEMPLATE/session_task.md`](../.github/ISSUE_TEMPLATE/session_task.md).
-   Start with a docs or tests task; skip invariant paths (they need an independent review).
+   Start with a docs or tests task; leave invariant paths to an experienced contributor.
 6. **Branch `<area>/<slug>`** (areas: runtime, tools, server, workflows, code, secrets,
    frontend, desktop, docs, ci, evals), from a fresh `origin/main`. If `git fetch` looks stale behind a
    proxy, cross-check with `git ls-remote origin main`.
@@ -57,12 +57,12 @@ For a new person and their own Claude Code or Codex session. The rules live in
 ## What the maintainer does
 
 An accepted PR is squash-merged by the planner, as `docs/workflow.md` says, when the checks are
-green; a frontend PR once the maintainer has looked at it (decision 0078). Executors never merge, and
-nobody enables auto-merge or pushes to `main`. A change to an invariant path also needs an independent review:
-comment `@codex review` after the last push, and the `independent-review` job of `PR text`
-passes once Codex has reviewed the head commit with no unresolved findings. Where Codex can't,
-another session posts a GitHub review (`/code-review <PR> --comment`) and the description
-links it.
+green; a frontend PR once the maintainer has looked at it (decision 0078). Executors never merge or
+turn on auto-merge, and nobody pushes to `main`. Every code PR needs a clean
+Codex review. Comment `@codex review` after the last push. The `independent-review` job
+of `PR text` passes once Codex has reviewed that commit with no unresolved findings.
+Only changes entirely within the documentation paths in `office-agent/scripts/ci_scope.py`
+are exempt. Test changes and mixed changes still need review.
 
 ## A red ratchet
 

@@ -176,6 +176,28 @@ def test_chinese_italic_inline_code_and_links_are_formatting_not_markers() -> No
     assert document.part.rels[link.get(qn("r:id"))].target_ref == "https://www.stats.gov.cn"
 
 
+def test_word_export_keeps_reference_targets_and_html_text() -> None:
+    source = """---
+coscribe: doc
+---
+
+See [details][REPORT], [report][] and [report]. Keep `[report]` literal.
+
+<div><p>Income &amp; <b>expenses</b></p><p>**Draft**<br>June</p></div>
+
+[report]: https://example.org/annual?y=2026&amp;m=6 "Annual report"
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraph, html = document.paragraphs
+    links = paragraph._p.findall(qn("w:hyperlink"))
+    assert [link.text for link in links] == ["details", "report", "report"]
+    assert [document.part.rels[link.get(qn("r:id"))].target_ref for link in links] == [
+        "https://example.org/annual?y=2026&m=6"
+    ] * 3
+    assert "[report]" in paragraph.text
+    assert html.text == "Income & expenses\n**Draft**\nJune"
+
+
 def test_a_paragraph_ending_in_a_colon_keeps_with_the_chart_it_introduces() -> None:
     source = (
         "---\ncoscribe: doc\n---\n\nAbove.\n\n构成比例用饼图：\n\n"
@@ -199,3 +221,158 @@ def test_a_chart_takes_the_doc_panels_colours_and_one_series_has_no_legend() -> 
 
     assert 'val="4F6EF7"' in chart
     assert "<c:legend>" not in chart
+
+
+def test_word_keeps_fenced_code_and_hard_breaks_but_joins_soft_wraps() -> None:
+    source = (
+        "---\ncoscribe: doc\n---\n\n"
+        "```python\nif ready:\n    run()\n\n# **literal**\n```\n\n"
+        "To: **Dana**  \nFrom: Lee\\\nOne soft\nwrap.\n"
+    )
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    assert [p.text for p in document.paragraphs] == [
+        "if ready:\n    run()\n\n# **literal**",
+        "To: Dana\nFrom: Lee\nOne soft wrap.",
+    ]
+    assert any(run.bold and run.text == "Dana" for run in document.paragraphs[1].runs)
+
+
+def test_bold_across_a_hard_break_stays_bold_in_word() -> None:
+    source = "---\ncoscribe: doc\n---\n\n**First line  \nsecond line**\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "First line\nsecond line"
+    assert [r.text for r in paragraph.runs if r.bold] == ["First line\nsecond line"]
+    assert len(paragraph._p.findall(".//" + qn("w:br"))) == 1
+
+
+def test_a_link_crossing_a_hard_break_keeps_the_break_inside_the_link() -> None:
+    source = "---\ncoscribe: doc\n---\n\n[Link  \ntext](https://example.org)\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (link,) = document.paragraphs[0]._p.findall(qn("w:hyperlink"))
+    assert len(link.findall(".//" + qn("w:br"))) == 1
+
+
+def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
+    source = "---\ncoscribe: doc\n---\n\nSee `C:\\\nUsers`  \nNext line\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (paragraph,) = document.paragraphs
+    assert paragraph.text == "See C:\\ Users\nNext line"
+    assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"
+
+
+def test_doc_headings_and_mixed_nesting_survive_in_word() -> None:
+    source = """---
+coscribe: doc
+---
+
+Intro.
+
+Section
+===
+
+Details
+-------
+
+#### Four
+
+##### Five
+
+###### Six
+
+1. First
+   - Second
+     1. Third
+   - [x] Checked
+2. Next
+
+> A
+>> B
+>>> C
+
+- Item
+
+  > Quoted
+  >
+  > - Inside
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    paragraphs = {p.text: p for p in document.paragraphs}
+    for level, text in [(1, "Section"), (2, "Details"), (4, "Four"), (5, "Five"), (6, "Six")]:
+        assert paragraphs[text].style.name == f"Heading {level}"
+    for level, text in enumerate(("First", "Second", "Third")):
+        assert paragraphs[text]._p.pPr.numPr.ilvl.val == level
+    assert paragraphs["First"]._p.pPr.numPr.numId.val == paragraphs["Next"]._p.pPr.numPr.numId.val
+    assert [paragraphs[t].paragraph_format.left_indent.pt for t in ("A", "B", "C")] == [18, 36, 54]
+    assert paragraphs["Quoted"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["☑ Checked"].paragraph_format.left_indent.pt == 36
+    assert paragraphs["Inside"]._p.pPr.numPr.ilvl.val == 2
+
+
+def test_a_table_inside_a_quote_stays_a_word_table() -> None:
+    source = """---
+coscribe: doc
+---
+
+> Intro
+>
+> | City | Count |
+> | --- | --- |
+> | London | 4 |
+>
+> After
+"""
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    (table,) = document.tables
+    assert [[cell.text for cell in row.cells] for row in table.rows] == [
+        ["City", "Count"],
+        ["London", "4"],
+    ]
+    assert [p.text for p in document.paragraphs] == ["Intro", "After"]
+
+
+def test_headings_in_quotes_and_list_items_keep_both_levels() -> None:
+    source = "---\ncoscribe: doc\n---\n\n> ## Section\n\n- Parent\n  - #### Detail\n"
+    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    section, parent, detail = document.paragraphs
+    assert (section.text, section.style.name) == ("Section", "Heading 2")
+    assert section.paragraph_format.left_indent.pt == 18
+    assert parent.text == "Parent"
+    assert (detail.text, detail.style.name) == ("Detail", "Heading 4")
+    assert detail._p.pPr.numPr.ilvl.val == 1
+
+
+def test_a_wide_picture_in_a_table_fits_its_cell_and_keeps_its_proportions() -> None:
+    from docx.shared import Twips
+    from PIL import Image
+
+    picture = io.BytesIO()
+    Image.new("RGB", (1200, 300), "blue").save(picture, "PNG")
+    marker = "§picture:" + "0" * 32 + "§"
+    table = f"| Chart | Explanation |\n| --- | --- |\n| {marker} | Details |\n"
+    data = docx_from_markdown(table, pictures={marker: (picture.getvalue(), "Sales")})
+    doc = Document(io.BytesIO(data))
+    (image,) = doc.inline_shapes
+    cell = doc.tables[0].cell(1, 0)
+    assert image.width == cell.width - Twips(200)
+    assert image.height == round(image.width / 4)
+
+
+def test_a_quoted_picture_leaves_room_for_the_paragraph_indent() -> None:
+    from docx.shared import Twips
+    from PIL import Image
+
+    picture = io.BytesIO()
+    Image.new("RGB", (1200, 300), "blue").save(picture, "PNG")
+    marker = "§picture:" + "1" * 32 + "§"
+    source = "---\ncoscribe: doc\n---\n\n> > ![Sales](plan.doc/assets/plot.png)\n"
+    text = docx_markdown(source, picture=lambda src, alt: marker)
+    doc = Document(
+        io.BytesIO(docx_from_markdown(text, pictures={marker: (picture.getvalue(), "Sales")}))
+    )
+    section = doc.sections[0]
+    available = section.page_width - section.left_margin - section.right_margin
+    (image,) = doc.inline_shapes
+    assert doc.paragraphs[0].paragraph_format.left_indent == Twips(720)
+    assert image.width == available - Twips(720)

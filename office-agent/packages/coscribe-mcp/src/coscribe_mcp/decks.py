@@ -1,7 +1,8 @@
-"""Local PPTX Pages builds and read-only checks."""
+"""PowerPoint checks, local builds and edits to new copies."""
 
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import anyio
 import coscribe_pptx
@@ -9,6 +10,7 @@ from coscribe_pptx.manifest import MANIFEST
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field, StrictInt
 
 from .workspace import local_entry, scoped_file, scoped_output, scoped_path
 
@@ -51,7 +53,7 @@ def register(server: FastMCP, root: Path) -> None:
         return _report(root, result)
 
 
-def register_build(server: FastMCP, root: Path) -> None:
+def register_local(server: FastMCP, root: Path) -> None:
     # Serialize builds sharing a manifest or output in this local client.
     lock = anyio.Lock()
 
@@ -66,3 +68,92 @@ def register_build(server: FastMCP, root: Path) -> None:
         """
         async with lock:
             return await anyio.to_thread.run_sync(_build, root, pages, output)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+    async def inspect_deck(path: str) -> dict[str, Any]:
+        """List a presentation's revision, slide IDs, shape IDs and permitted edits.
+        Use a .pptx path relative to the shared folder. Check reason and per-object refusals.
+        """
+        file = scoped_file(root, path, EXTENSIONS)
+        try:
+            snapshot = await anyio.to_thread.run_sync(coscribe_pptx.inspect_file, file)
+        except Exception:
+            raise ToolError("Could not inspect this presentation.") from None
+        return {"ok": True, **asdict(snapshot)}
+
+    @server.tool(
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+    )
+    async def edit_deck(
+        path: str,
+        output: str,
+        revision: str,
+        operations: Annotated[list[Operation], Field(min_length=1)],
+    ) -> dict[str, Any]:
+        """Apply inspected edits to a new .pptx copy without replacing any file.
+        Use the revision and IDs from inspect_deck. Paths including pictures are relative
+        to the shared folder. Text is one line, fill is #RRGGBB and picture adds an image.
+        """
+        return await anyio.to_thread.run_sync(_edit, root, path, output, revision, operations)
+
+
+class _Slide(BaseModel, extra="forbid"):
+    slide_id: StrictInt
+
+
+class Change(_Slide):
+    action: Literal["text", "fill"]
+    shape_id: StrictInt
+    value: str
+
+
+class Delete(_Slide):
+    action: Literal["delete"]
+    shape_id: StrictInt
+
+
+class Picture(_Slide):
+    action: Literal["picture"]
+    image: str
+
+
+Operation = Annotated[Change | Delete | Picture, Field(discriminator="action")]
+_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"})
+
+
+def _operation(root: Path, op: Operation) -> coscribe_pptx.EditOperation:
+    if isinstance(op, Picture):
+        image = scoped_file(root, op.image, _IMAGES)
+        return coscribe_pptx.EditOperation(
+            op.slide_id, op.action, image=coscribe_pptx.read_picture(image)
+        )
+    return coscribe_pptx.EditOperation(**op.model_dump())
+
+
+def _edit(
+    root: Path, path: str, output: str, revision: str, operations: list[Operation]
+) -> dict[str, Any]:
+    source = scoped_file(root, path, EXTENSIONS)
+    target = scoped_output(root, output, ".pptx")
+    try:
+        batch = [_operation(root, item) for item in operations]
+        result = coscribe_pptx.edit_copy(source, target, revision, batch)
+    except ToolError:
+        raise
+    except FileExistsError:
+        raise ToolError("Choose a new output file.") from None
+    except coscribe_pptx.VerificationError as exc:
+        raise ToolError(str(exc)) from None
+    except coscribe_pptx.StaleRevision:
+        raise ToolError("Inspect the current presentation again before editing.") from None
+    except Exception:
+        raise ToolError("Could not apply the edits. Check permitted actions and output.") from None
+    return {
+        "ok": True,
+        "path": target.relative_to(root).as_posix(),
+        "revision": result.revision,
+        "affected": result.affected,
+        "changed_members": result.changed_members,
+        "diagnostics": result.diagnostics,
+        "receipt": result.receipt,
+    }

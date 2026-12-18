@@ -102,3 +102,21 @@ def test_d3_is_put_in_only_where_the_page_asks_for_it(tmp_path: Path) -> None:
 
     assert b"scaleLinear" in render_dashboard(page, asks)
     assert b"scaleLinear" not in render_dashboard(page, PAGE)
+
+
+@pytest.mark.parametrize("filename", ["datasets.json", "q3.json"])
+def test_private_read_errors_stay_out_of_dashboard_html(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    page = _dashboard(tmp_path, {"datasets": {"q3": {}}}, {"q3": []})
+    read = Path.read_text
+
+    def read_text(path: Path, *args, **kwargs) -> str:
+        if path.name == filename:
+            raise OSError("private diagnostic")
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    body = render_dashboard(page, PAGE).decode()
+    assert "private diagnostic" not in body
+    assert f"{filename} could not be read" in body

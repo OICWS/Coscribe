@@ -10,7 +10,7 @@ from typing import Any
 
 from coscribe_pdf import readable
 
-from .running_text import apply_running_text, page_label
+from .running_text import apply_running_text, page_label, running_header
 
 _PROPERTIES = {
     "title": "/Title",
@@ -194,6 +194,8 @@ def apply_edits(
         "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
     )
     label = page_label(writer) if moves and not renumbered else None
+    wants_header = any(op.get("op") == "copy_header" for op in ops)
+    header = running_header(writer) if wants_header else None
     # Running text is found on the pages as they end up, so it waits for the page changes.
     running: list[tuple[int, dict[str, Any]]] = []
     for index, op in enumerate(ops):
@@ -206,12 +208,17 @@ def apply_edits(
                 if unknown:
                     raise ValueError(f"unknown fields {sorted(unknown)}; use {sorted(_PROPERTIES)}")
                 writer.add_metadata({_PROPERTIES[k]: str(v) for k, v in op.items() if k != "op"})
+            elif kind == "copy_header":
+                if set(op) != {"op"}:
+                    raise ValueError("copy_header takes no arguments")
             elif kind == "running_text":
                 if not str(op["text"]).strip():
                     raise ValueError("text is empty")
                 running.append((index, op))
             else:
-                raise ValueError("op must be insert, delete, move, properties or running_text")
+                raise ValueError(
+                    "op must be insert, delete, move, properties or running_text, or copy_header"
+                )
         except KeyError as exc:
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
@@ -222,19 +229,7 @@ def apply_edits(
         writer.add_page(page)
     # Read before a label is copied onto a page that went in, which would read as an entry.
     note = _stale_contents(writer, order, set(before)) if page_ops else ""
-    texts = []
-    for index, op in running:
-        try:
-            pages = page_numbers(op.get("pages", ""), len(order))
-            texts.append(
-                apply_running_text(writer, pages, str(op["text"]), int(op.get("first", 1)))
-            )
-        except ValueError as exc:
-            raise ValueError(f"ops[{index}] (running_text): {exc}") from None
-    if label and [id(page) for page in order] != before[: len(order)]:
-        # A page of the file without the label (a cover) keeps going without it.
-        put_in = {i for i, page in enumerate(order) if id(page) not in set(before)}
-        texts.insert(0, apply_running_text(writer, list(range(len(order))), label, 1, put_in))
+    texts = _running_edits(writer, running, order, before, label, header)
     repaired = repair_text(writer)
     with target.open("wb") as handle:
         writer.write(handle)
@@ -250,3 +245,32 @@ def apply_edits(
         **({"running_text": texts} if texts else {}),
         **({"note": note} if note else {}),
     }
+
+
+def _running_edits(
+    writer: Any,
+    running: list[tuple[int, dict[str, Any]]],
+    order: list[Any],
+    before: list[int],
+    label: str | None,
+    header: str | None,
+) -> list[dict[str, Any]]:
+    texts = []
+    for index, op in running:
+        try:
+            pages = page_numbers(op.get("pages", ""), len(order))
+            texts.append(
+                apply_running_text(writer, pages, str(op["text"]), int(op.get("first", 1)))
+            )
+        except ValueError as exc:
+            raise ValueError(f"ops[{index}] (running_text): {exc}") from None
+    originals = set(before)
+    put_in = {i for i, page in enumerate(order) if id(page) not in originals}
+    if header and put_in:
+        texts.append(
+            apply_running_text(writer, sorted(put_in), header, 1, put_in, header_only=True)
+        )
+    if label and [id(page) for page in order] != before[: len(order)]:
+        # A page of the file without the label (a cover) keeps going without it.
+        texts.insert(0, apply_running_text(writer, list(range(len(order))), label, 1, put_in))
+    return texts
