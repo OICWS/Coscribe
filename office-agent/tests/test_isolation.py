@@ -492,6 +492,56 @@ def test_pre_mutex_probe_result_is_rechecked_once_and_failure_still_blocks(
     assert isolation_status(tmp_path)["failed"] == "read outside"
 
 
+def test_profile_lock_fails_closed_and_releases_only_owned_handles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ctypes
+    import runpy
+    from unittest.mock import Mock
+
+    from coscribe.tools.exec import _appcontainer
+
+    # Exercise the Win32 failure paths without holding a real user's mutex
+    # or corrupting their profile. Load a private copy with fake DLLs.
+    kernel, user = Mock(), Mock()
+    dlls = {"kernel32": kernel, "userenv": user}
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", "win32")
+        patch.setitem(sys.modules, "msvcrt", Mock())
+        patch.setattr(ctypes, "WinDLL", lambda name, **kw: dlls.get(name, Mock()), raising=False)
+        module = runpy.run_path(_appcontainer.__file__)
+
+    sid = module["_container_sid"]
+    failed = module["ContainerUnavailable"]
+    kernel.CreateMutexW.return_value = 41
+    kernel.WaitForSingleObject.return_value = 258
+    with pytest.raises(failed, match="Timed out"):
+        sid()
+    user.CreateAppContainerProfile.assert_not_called()
+    kernel.ReleaseMutex.assert_not_called()
+    kernel.CloseHandle.assert_called_once_with(41)
+
+    # After an abandoned mutex we own the lock, but an invalid profile
+    # still prevents launch. Release it even when the API fails.
+    kernel.WaitForSingleObject.return_value = 0x80
+    user.CreateAppContainerProfile.return_value = -1
+    with pytest.raises(failed, match="HRESULT"):
+        sid()
+    kernel.ReleaseMutex.assert_called_once_with(41)
+    assert kernel.CloseHandle.call_count == 2
+
+    def derive(name: str, target: object) -> int:
+        ctypes.cast(target, ctypes.POINTER(ctypes.c_void_p))[0] = 123
+        return 0
+
+    kernel.WaitForSingleObject.return_value = 0
+    user.CreateAppContainerProfile.return_value = module["_ALREADY_EXISTS"]
+    user.DeriveAppContainerSidFromAppContainerName.side_effect = derive
+    assert sid() == sid() == 123
+    assert kernel.CreateMutexW.call_count == kernel.CloseHandle.call_count == 3
+    assert kernel.ReleaseMutex.call_count == 2
+
+
 def _probe_worker(state: Path, profile: str, barrier: Barrier) -> None:
     from coscribe.tools.exec import _appcontainer
 
