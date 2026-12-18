@@ -112,15 +112,48 @@ def _keep_outline(parent: Any, names: dict[str, Any], removed: set[Any], seen: s
     return count
 
 
-def keep_navigation(writer: Any, order: list[Any]) -> None:
+def _prune_extract_links(
+    writer: Any, order: list[Any], names: dict[str, Any], removed: set[Any]
+) -> None:
+    # Resolve named links before removing their destinations. Both a link and the catalog
+    # entry itself can pull a discarded page and its widgets into the new document.
+    for page in order:
+        annotations = page.annotations
+        if not annotations:
+            continue
+        for index in reversed(range(len(annotations))):
+            item = annotations[index].get_object()
+            if item.get("/Subtype") == "/Link" and _local_target(item, names) in removed:
+                del annotations[index]
+
+    lost = {name for name, dest in names.items() if dest.raw_get("/Page") in removed}
+    if not lost:
+        return
+    root = writer.root_object
+    if "/Dests" in root:
+        for name in lost:
+            root["/Dests"].pop(name, None)
+    if "/Names" in root and "/Dests" in root["/Names"]:
+        pairs = writer.get_named_dest_root()
+        for index in reversed(range(0, len(pairs), 2)):
+            if pairs[index] in lost:
+                del pairs[index : index + 2]
+
+
+def keep_navigation(writer: Any, order: list[Any], *, extract: bool = False) -> None:
     """Use the cloned page objects before the writer detaches and reattaches them."""
     root = writer.root_object
     original = {id(page): index for index, page in enumerate(writer.pages)}
     positions = [original.get(id(page)) for page in order]
     if "/PageLabels" in root:
         _keep_labels(root, positions)
-    if "/Outlines" in root:
+    if extract or "/Outlines" in root:
         kept = set(positions)
         removed = {p.indirect_reference for i, p in enumerate(writer.pages) if i not in kept}
-        if removed:
-            _keep_outline(root["/Outlines"], writer.named_destinations, removed, set())
+        if not removed:
+            return
+        names = writer.named_destinations
+        if "/Outlines" in root:
+            _keep_outline(root["/Outlines"], names, removed, set())
+        if extract:
+            _prune_extract_links(writer, order, names, removed)

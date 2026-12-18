@@ -369,18 +369,21 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
-    if any(op["op"] in ("delete", "keep") for op in page_ops):
+    extract = any(op["op"] == "keep" for op in page_ops)
+    if extract or any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)
-        keep_navigation(writer, order)
+        keep_navigation(writer, order, extract=extract)
+    kept = {id(page) for page in order} if extract else set()
     for i in range(len(writer.pages) - 1, -1, -1):
-        writer.remove_page(i)
+        # Also break less common references to an omitted page, such as an opening action.
+        writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
     for page in order:
         writer.add_page(page)
     # Read before a label is copied onto a page that went in, which would read as an entry.
     note = _stale_contents(writer, order, set(before)) if page_ops else ""
     texts = _running_edits(writer, running, order, before, label, header)
     repaired = repair_text(writer)
-    if any(op["op"] == "keep" for op in page_ops):
+    if extract:
         # Removing a field from the tree still leaves its object in the writer. Clone only
         # objects reachable from the extracted document so orphan widgets don't travel with it.
         extracted = BytesIO()

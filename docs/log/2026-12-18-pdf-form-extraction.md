@@ -2,7 +2,9 @@
 
 The two #1539 sessions used a blank form. EditPdf now accepts a page selection for a
 separate copy. It reuses the deletion path for fields, widgets and navigation, keeps
-printed numbers by default, and drops orphan objects when writing the extract. XFA
+printed numbers by default, and drops orphan objects when writing the extract. A
+named destination or local link to an omitted page could keep its form data reachable.
+The extract prunes these targets and clears remaining references to discarded pages. XFA
 synchronization remains unsupported. A mixed form is refused before publication.
 
 ViewImage can open a successful foreground Python or Node run's scratch render for the

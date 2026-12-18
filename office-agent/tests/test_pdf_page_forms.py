@@ -61,6 +61,45 @@ def test_keep_first_page_retains_working_fields_and_annotations(tmp_path: Path) 
             assert field["/AS"] == "/Yes" and field["/AP"]["/N"]["/Yes"].get_data()
 
 
+@pytest.mark.parametrize("discarded", ["named", "direct"])
+def test_keep_drops_references_to_discarded_form_data(tmp_path: Path, discarded: str) -> None:
+    from pypdf.annotations import Link
+    from pypdf.generic import TextStringObject
+
+    source = tmp_path / "form.pdf"
+    _form(source)
+    writer = PdfWriter(clone_from=source)
+    writer.update_page_form_field_values(
+        writer.pages[1], {"Name2_0": "PrivateSecondPage"}, auto_regenerate=False
+    )
+    writer.add_named_destination("First", 0)
+    writer.add_annotation(0, Link(rect=(10, 10, 50, 30), target_page_index=0))
+    link = writer.add_annotation(0, Link(rect=(10, 40, 50, 60), target_page_index=1))
+    if discarded == "named":
+        writer.add_named_destination("Second", 1)
+        link[NameObject("/Dest")] = TextStringObject("Second")
+    writer.write(source)
+    original = source.read_bytes()
+    assert b"PrivateSecondPage" in original
+    tools = {tool.__name__: tool for tool in build_document_tools(tmp_path)}
+    tools["EditPdf"](source.name, [{"op": "keep", "pages": "1"}], "demo.pdf")
+    output = tmp_path / "demo.pdf"
+    assert b"PrivateSecondPage" not in output.read_bytes()
+    assert source.read_bytes() == original
+    saved = PdfReader(output)
+    page = saved.pages[0]
+    assert set(saved.named_destinations) == {"First"}
+    assert saved.named_destinations["First"].raw_get("/Page") == page.indirect_reference
+    links = [a.get_object() for a in page["/Annots"] if a.get_object()["/Subtype"] == "/Link"]
+    web, local = links
+    assert web["/A"]["/URI"] == "https://example.org/form"
+    assert local["/Dest"][0] == page.indirect_reference
+    copy = PdfWriter(clone_from=saved)
+    copy.update_page_form_field_values(copy.pages[0], {"Name1_0": "Lee"}, auto_regenerate=False)
+    copy.write(tmp_path / "filled.pdf")
+    assert PdfReader(tmp_path / "filled.pdf").get_form_text_fields()["Name1_0"] == "Lee"
+
+
 def test_keep_requires_a_copy_and_refuses_xfa_and_stale_selection(tmp_path: Path) -> None:
     source = tmp_path / "form.pdf"
     _form(source)
