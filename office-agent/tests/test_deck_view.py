@@ -299,3 +299,40 @@ def test_a_deck_coscribe_did_not_build_is_drawn_read_only_through_the_office_pro
     (tmp_path / "other.pptx").write_bytes(deck.read_bytes())
     with pytest.raises(NotBuiltFromPages):
         foreign_deck(tmp_path / "other.pptx", state)
+
+
+def test_imported_titles_keep_their_layout_bounds_and_stacking_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from coscribe.tools.office.pptx import foreign_deck
+    from coscribe.tools.office.pptx.engine import view_foreign
+
+    deck = tmp_path / "titles.pptx"
+    prs = Presentation()
+    page = prs.slides.add_slide(prs.slide_layouts[5])
+    title = page.shapes.title
+    title.text = "Annual report"
+    overlay = page.shapes.add_textbox(Inches(6), Inches(1), Inches(2), Inches(1))
+    overlay.text = "Draft"
+    prs.slides.add_slide(prs.slide_layouts[5]).shapes.title.text = "Same layout"
+    unknown = prs.slides.add_slide(prs.slide_layouts[5]).shapes.title
+    unknown._element.xpath(".//p:ph")[0].set("idx", "42")
+    prs.save(str(deck))
+    original = deck.read_bytes()
+    monkeypatch.setattr(view_foreign, "_pdf", lambda *_: None)
+    read = foreign_deck(deck, tmp_path)
+    first, second = read["slides"][0]["elements"]
+    assert first["id"] == str(title.shape_id) and second["id"] == str(overlay.shape_id)
+    assert first["label"] == 'Title "Annual report"'
+    assert read["slides"][1]["elements"][0]["box"] == first["box"]
+    assert read["slides"][2]["elements"] == []
+    assert first["box"] == [
+        title.left / prs.slide_width,
+        title.top / prs.slide_height,
+        title.width / prs.slide_width,
+        title.height / prs.slide_height,
+    ]
+    assert deck.read_bytes() == original

@@ -23,7 +23,7 @@ from ...._office_com import convert
 from ...._pdfium import PDFIUM_LOCK
 from ....libreoffice import convert_with_libreoffice
 from .native_edit import capabilities, edit_native
-from .view import NotBuiltFromPages, _notes, _transition, slide_elements
+from .view import NotBuiltFromPages, _label, _notes, _transition, slide_elements
 
 _OFFICE_TIMEOUT = 60.0
 _WIDTH = 1280
@@ -60,6 +60,39 @@ def _pdf(deck: Path, state_dir: Path) -> Path:
     return target
 
 
+def _imported_elements(
+    slide: Any, width: int, height: int, layouts: dict[tuple[str, int], list[float]]
+) -> list[dict[str, Any]]:
+    elements = slide_elements(slide, width, height)
+    # A title can inherit its entire box from the layout. Only the slide's own
+    # placeholder is a native target, even though its dimensions are shared.
+    tree = slide.shapes._spTree
+    missing = tree.xpath("./p:sp[p:nvSpPr/p:nvPr/p:ph and not(p:spPr/a:xfrm)]")
+    if not missing:
+        return elements
+    for shape in missing:
+        try:
+            layout = slide.slide_layout
+            key = (layout.part.partname, shape.ph_idx)
+            if key not in layouts:
+                template = layout.placeholders.get(idx=shape.ph_idx)
+                if template is None:
+                    continue
+                x, y, w, h = template.left, template.top, template.width, template.height
+                if None in (x, y, w, h):
+                    continue
+                layouts[key] = [x / width, y / height, w / width, h / height]
+        except (KeyError, ValueError):
+            continue  # A missing layout cannot supply a reliable position.
+        elements.append(
+            {"id": str(shape.shape_id), "label": _label(shape, "sp"), "box": layouts[key]}
+        )
+    # The last hit area wins, including when another shape covers a title.
+    order = {key: i for i, key in enumerate(tree.xpath(".//p:cNvPr/@id"))}
+    elements.sort(key=lambda item: order.get(item["id"], -1))
+    return elements
+
+
 def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]:
     """The source editor stays locked. A separate native capability lists safe operations."""
     with file_lock(deck):
@@ -67,6 +100,7 @@ def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]
         _pdf(deck, state_dir)
     prs = Presentation(io.BytesIO(data))
     width, height = prs.slide_width or 1, prs.slide_height or 1
+    layouts: dict[tuple[str, int], list[float]] = {}
     slides = [
         {
             "name": f"slide {number}",
@@ -74,7 +108,7 @@ def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]
             "notes": _notes(slide),
             "transition": _transition(slide),
             "background": None,
-            "elements": slide_elements(slide, width, height),
+            "elements": _imported_elements(slide, width, height, layouts),
         }
         for number, slide in enumerate(prs.slides, start=1)
     ]

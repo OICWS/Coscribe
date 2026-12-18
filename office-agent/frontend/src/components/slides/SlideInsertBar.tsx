@@ -19,7 +19,9 @@ const SHAPES: [string, Extract<Insert, { kind: "shape" }>["shape"]][] = [
 export function SlideInsertBar({
   disabled,
   onInsert,
+  pictureOnly,
 }: {
+  pictureOnly?: boolean;
   disabled: boolean;
   onInsert: (insert: Insert | File) => void;
 }) {
@@ -27,16 +29,16 @@ export function SlideInsertBar({
   const [shapes, setShapes] = useState<DOMRect | null>(null);
   return (
     <div className="absolute left-4 top-4 z-10 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[var(--panel-shadow)]">
-      <button type="button" title="Add a text box" aria-label="Add a text box" disabled={disabled} className={button} onClick={() => onInsert({ kind: "text" })}>
+      {!pictureOnly && <button type="button" title="Add a text box" aria-label="Add a text box" disabled={disabled} className={button} onClick={() => onInsert({ kind: "text" })}>
         <TextToolIcon className="h-[17px] w-[17px]" />
-      </button>
+      </button>}
       <button type="button" title="Insert a picture" aria-label="Insert a picture" disabled={disabled} className={button} onClick={() => fileRef.current?.click()}>
         <PictureIcon className="h-[17px] w-[17px]" />
       </button>
-      <button type="button" title="Insert a table" aria-label="Insert a table" disabled={disabled} className={button} onClick={() => onInsert({ kind: "table" })}>
+      {!pictureOnly && <button type="button" title="Insert a table" aria-label="Insert a table" disabled={disabled} className={button} onClick={() => onInsert({ kind: "table" })}>
         <TableIcon className="h-[17px] w-[17px]" />
-      </button>
-      <button
+      </button>}
+      {!pictureOnly && <button
         type="button"
         title="Insert a shape"
         aria-label="Insert a shape"
@@ -47,12 +49,12 @@ export function SlideInsertBar({
       >
         <ShapesIcon className="h-[17px] w-[17px]" />
         <ChevronDownIcon className="h-3 w-3 text-[var(--muted)]" />
-      </button>
+      </button>}
       <input
         ref={fileRef}
         type="file"
         hidden
-        accept="image/png,image/jpeg,image/gif,image/webp"
+        accept={pictureOnly ? "image/png,image/jpeg,image/gif" : "image/png,image/jpeg,image/gif,image/webp"}
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) onInsert(file);

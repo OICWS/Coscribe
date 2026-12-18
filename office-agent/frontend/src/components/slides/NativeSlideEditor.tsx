@@ -1,11 +1,21 @@
-import { slideWriter } from "./SlideRecovery";
 import { createPortal } from "react-dom";
-import { useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { editNative, type NativeAction, type NativeDeck } from "../../lib/nativeSlides";
-import type { SlideInfo } from "../../lib/slides";
+import { slideCanvas, type SlideInfo } from "../../lib/slides";
+import type { Box } from "../../lib/slideSource";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { CheckIcon, TextToolIcon, TrashIcon } from "../icons";
+import { Selection, useDeselectOnStageClick } from "./SlideEditor";
+import { FormatBarFrame, Toggle } from "./SlideFormatBar";
+import { SlideInsertBar } from "./SlideInsertBar";
+import { slideWriter } from "./SlideRecovery";
+import { pictureInput } from "./slidePictures";
+import { caretAt, useStopOnOutsidePress } from "./useTextEditing";
 
-const control = "rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--fg)] hover:bg-[var(--card-bg)] disabled:opacity-40";
-const bar = "flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1.5 text-xs text-[var(--fg)] shadow-[var(--panel-shadow)]";
+export interface NativeControls {
+  blocked: () => boolean;
+  step: (action: "undo" | "redo") => void;
+}
 
 interface Props {
   toolbar: HTMLDivElement | null;
@@ -15,38 +25,52 @@ interface Props {
   refreshing: boolean;
   slide: SlideInfo;
   index: number;
-  blockNavigation: React.Ref<() => boolean>;
+  zoom: number;
+  controls: React.Ref<NativeControls>;
   refresh: () => void;
 }
 
-/** Preserve the Office drawing. Hit areas follow object-contain, including on 4:3 slides. */
-export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, slide, index, blockNavigation, refresh }: Props) {
+type NativeObject = NativeDeck["slides"][number]["objects"][number];
+
+function refusal(object?: NativeObject) {
+  if (object?.textRefusal) return `${object.textRefusal} Edit the text in PowerPoint.`;
+  // A single OOXML run can itself contain a literal line break.
+  if (/[\r\n]/.test(object?.text ?? "")) return "Edit multiline text in PowerPoint.";
+  if (!object?.actions.length || (object.actions.includes("text") && object.text === undefined)) return "This object can only be edited in PowerPoint.";
+  return "";
+}
+
+function useNativeEditing({ threadId, path, deck, refreshing, slide, index, controls, refresh }: Props) {
   const page = deck.slides[index];
   const [selected, setSelected] = useState<number | null>(null);
+  const [typing, setTyping] = useState<{ point?: { x: number; y: number } } | null>(null);
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const writer = useMemo(() => slideWriter(threadId, path, setFailure), [threadId, path]);
   const busy = saving || refreshing;
   const card = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const hit = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const object = page?.objects.find((item) => item.id === selected);
-  const top = slide.elements.find((item) => Number(item.id) === selected)?.box[1] ?? 1;
-  const ratio = deck.ratio / (16 / 9);
+  const objectAt = (at: number) => page?.objects.find((item) => item.id === Number(slide.elements[at].id));
+  const object = selected === null ? undefined : objectAt(selected);
+
   const hasDraft = () => {
-    if (!field.current || field.current.readOnly || field.current.value === (object?.text ?? "")) return false;
-    setFailure("Apply text or close the editor to keep a private draft.");
+    if (!field.current || field.current.value === object?.text) return false;
     field.current.focus();
     return true;
   };
-  // Switching the slide or the view unmounts this form, including a draft left by a rejected save.
-  useImperativeHandle(blockNavigation, () => () => busy || hasDraft());
-  if (!page) return null;
-  const select = (id: number | null) => {
-    if (!busy && !hasDraft()) setSelected(id);
+  const blocked = () => busy || hasDraft();
+  const select = (at: number | null) => {
+    if (blocked()) return false;
+    setTyping(null);
+    setSelected(at);
+    setFailure("");
+    return true;
   };
+  useDeselectOnStageClick(card, () => select(null));
+
   const save = async (change: NativeAction) => {
-    if (busy || (change.action !== "text" && hasDraft())) return;
+    if (!page || busy || (change.action !== "text" && hasDraft())) return;
     setSaving(true);
     setFailure("");
     try {
@@ -57,168 +81,168 @@ export function NativeSlideEditor({ toolbar, threadId, path, deck, refreshing, s
       refresh();
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Could not save the presentation.");
+      field.current?.focus();
     } finally {
       setSaving(false);
     }
   };
+
+  useImperativeHandle(controls, () => ({ blocked, step: (action) => void save({ action }) }));
+
+  const start = (at: number, point?: { x: number; y: number }) => {
+    if (!select(at)) return;
+    const target = objectAt(at);
+    if (target?.actions.includes("text") && !refusal(target)) setTyping({ point });
+  };
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!typing || !input) return;
+    input.focus({ preventScroll: true });
+    const caret = typing.point && caretAt(input, typing.point);
+    if (caret) input.setSelectionRange(caret.offset, caret.offset);
+    else input.select();
+  }, [typing]);
+
+  const stop = (explicit = false) => {
+    if (busy || !field.current || !object) return;
+    const value = field.current.value;
+    if (value === object.text) {
+      setTyping(null);
+      setFailure("");
+      if (explicit) hit.current?.focus({ preventScroll: true });
+    } else if (/[\r\n]/.test(value)) {
+      setFailure("Remove the line breaks to save this text.");
+    } else if (explicit || !failure) {
+      void save({ action: "text", target: object.id, value });
+    }
+  };
+  useStopOnOutsidePress(!!typing, () => field.current, stop);
+
   const insert = (file: File) => {
-    if (validPicture(file)) void save({ action: "picture", file });
+    if (["image/png", "image/jpeg", "image/gif"].includes(file.type) && file.size <= 15 * 1024 * 1024) void save({ action: "picture", file });
     else setFailure("Choose a PNG, JPEG or GIF up to 15 MB.");
   };
+  const record = (text: string) => {
+    if (!object) return;
+    setFailure("");
+    const clear = writer(deck.version, { index, target: object.id, text });
+    if (text === object.text) clear();
+  };
+  const discard = () => { setTyping(null); setSelected(null); setFailure(""); refresh(); };
+  return { page, card, hit, field, object, selected, typing, failure, setFailure, busy, saving, select, start, stop, save, insert, record, discard };
+}
+
+export function NativeSlideEditor(props: Props) {
+  const { toolbar, slide, deck, zoom } = props;
+  const editing = useNativeEditing(props);
+  const { page, card, hit, field, object, selected, typing, failure, busy, saving } = editing;
+  if (!page) return null;
+  // The preview is an object-contain image. Native boxes are fractions of that
+  // image, excluding any letterboxing, while the shared controls use canvas px.
+  const canvas = slideCanvas(slide.pageSize);
+  const width = Math.min(canvas.width, canvas.height * deck.ratio);
+  const height = width / deck.ratio;
+  const boxes = slide.elements.map(({ box: [x, y, w, h] }): Box =>
+    [(canvas.width - width) / 2 + x * width, (canvas.height - height) / 2 + y * height, w * width, h * height]);
+  const box = selected === null ? null : boxes[selected];
+  const place = ([x, y, w, h]: Box) => ({ left: x * zoom, top: y * zoom, width: w * zoom, height: h * zoom });
+
+  const problem = failure && (
+    <div role="alert" className="flex flex-wrap items-center gap-2 whitespace-normal text-xs">
+      {failure}
+      <button type="button" onClick={() => editing.setFailure("")}>Dismiss</button>
+      <button type="button" disabled={busy} onClick={editing.discard}>Discard and refresh</button>
+    </div>
+  );
   return (
     <div
       ref={card}
       tabIndex={0}
       aria-label="PowerPoint objects"
-      className="absolute inset-0 outline-none"
+      className="absolute inset-0 cursor-default outline-none"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing && !busy && !hasDraft()) {
-          setSelected(null);
-          setFailure("");
-        }
-        handleHistory(e, deck, save);
+        if (e.key === "Escape" && !e.nativeEvent.isComposing) editing.select(null);
       }}
-      onPaste={(e) => takePicture(e, e.clipboardData.files, insert)}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); }
-      }}
-      onDrop={(e) => takePicture(e, e.dataTransfer.files, insert)}
+      {...pictureInput(editing.insert)}
     >
-      <div
-        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
-        style={{ width: `${100 * Math.min(1, ratio)}%`, height: `${100 * Math.min(1, 1 / ratio)}%` }}
-        onClick={() => { card.current?.focus(); select(null); }}
-      >
-        {slide.elements.map(({ id, box: [x, y, w, h], label }, at) => (
+      {toolbar && createPortal(<SlideInsertBar pictureOnly disabled={busy} onInsert={(file) => file instanceof File && editing.insert(file)} />, toolbar)}
+      <div className="absolute inset-0 overflow-hidden" onClick={() => { card.current?.focus(); editing.select(null); }}>
+        {slide.elements.map(({ label }, at) => (
           <button
             type="button"
             key={at}
+            ref={selected === at ? hit : undefined}
             disabled={busy}
             aria-label={`Select ${label}`}
-            aria-pressed={selected === Number(id)}
-            className="absolute hover:ring-1 hover:ring-[var(--accent)] aria-pressed:ring-2 aria-pressed:ring-[var(--accent)]"
-            style={{ left: `${100*x}%`, top: `${100*y}%`, width: `${100*w}%`, height: `${100*h}%` }}
-            onClick={(e) => { e.stopPropagation(); select(Number(id)); }}
-            onDoubleClick={() => { field.current?.focus(); field.current?.select(); }}
+            aria-pressed={selected === at}
+            className="absolute cursor-default"
+            style={place(boxes[at])}
+            onClick={(e) => { e.stopPropagation(); editing.select(at); }}
+            onDoubleClick={(e) => editing.start(at, { x: e.clientX, y: e.clientY })}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              editing.start(at);
+            }}
           />
         ))}
       </div>
-      {toolbar && createPortal(<NativeControls {...{ page, deck, picker, insert, select, save, selected, saving, refreshing }} />, toolbar)}
-      {selected !== null && (
-        <div className={`absolute left-2 ${top < 0.5 ? "bottom-2" : "top-2"} z-10 max-w-[calc(100%-1rem)] ${bar}`}>
-          <ObjectForm key={selected} record={(target, text) => writer(deck.version, { index, target, text })} {...{ object, busy, save, field }} />
-          <button className={control} disabled={busy} onClick={() => { setFailure(""); setSelected(null); }}>Close</button>
-        </div>
-      )}
-      {failure && (
-        <div role="alert" className={`absolute left-2 top-1/2 z-20 max-w-[calc(100%-1rem)] -translate-y-1/2 ${bar}`}>
-          {failure}
-          <button className={control} onClick={() => setFailure("")}>Dismiss</button>
-          <button className={control} disabled={busy} onClick={() => { setSelected(null); setFailure(""); refresh(); }}>Discard and refresh</button>
-        </div>
-      )}
+      {box && selected !== null ? (
+        <>
+          {typing && object && (
+            <textarea
+              key={object.id} aria-label="Object text" ref={field} maxLength={10000}
+              rows={1} wrap="off" readOnly={busy} defaultValue={object.text}
+              className="absolute resize-none overflow-hidden bg-[var(--bg)] text-[var(--fg)] outline-none"
+              style={{ ...place(box), fontSize: Math.min(box[3] * zoom * 0.7, Math.max(12, 48 * zoom)), lineHeight: `${box[3] * zoom}px` }}
+              onChange={(e) => editing.record(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if ((e.key === "Enter" || e.key === "Escape") && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  editing.stop(true);
+                }
+              }}
+            />
+          )}
+          <Selection box={box} zoom={zoom} handles={false} line={null} />
+          <FormatBarFrame x={box[0] * zoom} y={box[1] * zoom} bottom={(box[1] + box[3]) * zoom} width={canvas.width * zoom} wrap>
+            {problem || (busy ? <span role="status">{saving ? "Saving…" : "Refreshing…"}</span> :
+              <ObjectActions key={selected} object={object} typing={!!typing} edit={() => editing.start(selected)} save={editing.save} />)}
+          </FormatBarFrame>
+        </>
+      ) : problem && <div className="absolute rounded-xl bg-[var(--bg)] p-2">{problem}</div>}
     </div>
   );
 }
 
-type Page = NativeDeck["slides"][number];
-type Save = (change: NativeAction) => Promise<void>;
-
-function takePicture(e: React.SyntheticEvent, files: FileList, insert: (file: File) => void) {
-  const file = Array.from(files).find((item) => item.type.startsWith("image/")) ?? files[0];
-  if (!file) return;
-  e.preventDefault();
-  e.stopPropagation();
-  insert(file);
-}
-
-function validPicture(file: File) {
-  return ["image/png", "image/jpeg", "image/gif"].includes(file.type) && file.size <= 15 * 1024 * 1024;
-}
-
-function handleHistory(e: React.KeyboardEvent, deck: NativeDeck, save: Save) {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
-    e.stopPropagation();
-    return;
-  }
-  if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
-    e.preventDefault();
-    e.stopPropagation();
-    const action = e.shiftKey || e.key.toLowerCase() === "y" ? "redo" : "undo";
-    if (deck[action]) void save({ action });
-  }
-}
-
-function NativeControls({ page, deck, picker, insert, select, save, selected, saving, refreshing }: {
-  page: Page; deck: NativeDeck; picker: React.RefObject<HTMLInputElement | null>; insert: (file: File) => void;
-  select: (id: number | null) => void; save: Save; selected: number | null; saving: boolean; refreshing: boolean;
-}) {
-  return (
-    <fieldset disabled={saving || refreshing} className="flex min-w-0 flex-wrap items-center gap-1 border-b border-[var(--border)] px-3 py-1.5 text-xs">
-      <select className={`${control} max-w-44`} aria-label="Choose a PowerPoint object" value={selected ?? ""} onChange={(e) => select(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">Edit object</option>
-        {page.objects.map((item, i) => <option key={i} value={item.id}>{item.name || `Object ${item.id}`}</option>)}
-      </select>
-      <input hidden type="file" ref={picker} accept="image/png,image/jpeg,image/gif" onChange={(e) => {
-        const file = e.target.files?.[0];
-        if (file) insert(file);
-        e.target.value = "";
-      }} />
-      <button className={control} onClick={() => picker.current?.click()}>Insert picture</button>
-      <button className={control} disabled={!deck.undo} onClick={() => void save({ action: "undo" })}>Undo</button>
-      <button className={control} disabled={!deck.redo} onClick={() => void save({ action: "redo" })}>Redo</button>
-      {(saving || refreshing) && <span role="status">{saving ? "Saving…" : "Refreshing…"}</span>}
-    </fieldset>
-  );
-}
-
-function ObjectForm({ object, save, busy, field, record }: {
-  record: (target: number, text: string) => void;
-  object?: Page["objects"][number]; save: Save; busy: boolean; field: React.RefObject<HTMLTextAreaElement | null>;
+function ObjectActions({ object, save, typing, edit }: {
+  object?: NativeObject; save: (action: NativeAction) => Promise<void>; typing: boolean; edit: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
-  if (!object || (!object.actions.length && !object.textRefusal)) return <span>This object can only be edited in PowerPoint.</span>;
-  const target = object.id;
-  // The native API accepts one line. Even a single OOXML run can contain a literal line break.
-  const multiline = /[\r\n]/.test(object.text ?? "");
+  const reason = refusal(object);
   return (
-    <fieldset disabled={busy} className="flex min-w-0 flex-wrap items-center gap-1">
-      <span className="max-w-36 truncate px-2">{object.name}</span>
-      {object.textRefusal && <span role="status">{object.textRefusal} Edit the text in PowerPoint.</span>}
-      {object.actions.includes("text") && (
-        <form className="flex min-w-0 gap-1" onSubmit={(e) => {
-          e.preventDefault();
-          if (!multiline && field.current) void save({ action: "text", target, value: field.current.value });
-        }}>
-          <textarea
-            className={`${control} min-w-0`} aria-label="Object text" ref={field} maxLength={10000}
-            rows={multiline ? 3 : 1} wrap="off" readOnly={multiline} defaultValue={object.text}
-            onChange={(e) => {
-              record(target, e.currentTarget.value);
-              const invalid = /[\r\n]/.test(e.currentTarget.value);
-              e.currentTarget.setCustomValidity(invalid ? "Remove the line breaks before applying text." : "");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing && !multiline) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          {multiline ? <span>Edit multiline text in PowerPoint.</span> : <button className={control}>Apply text</button>}
-        </form>
+    <>
+      {reason && <span role="status" className="max-w-80 whitespace-normal px-2 text-xs">{reason}</span>}
+      {!reason && object?.actions.includes("text") && (
+        <Toggle label="Edit text" on={typing} onClick={edit}><TextToolIcon className="h-4 w-4" /></Toggle>
       )}
-      {object.actions.includes("fill") && <form className="flex items-center gap-1" onSubmit={(e) => {
+      {object?.actions.includes("fill") && <form className="flex items-center gap-1" onSubmit={(e) => {
         e.preventDefault();
-        void save({ action: "fill", target, value: String(new FormData(e.currentTarget).get("colour")) });
+        void save({ action: "fill", target: object.id, value: String(new FormData(e.currentTarget).get("colour")) });
       }}>
-        <input aria-label="Fill colour" className="h-7 w-8" type="color" name="colour" defaultValue="#2868d7" />
-        <button className={control}>Apply fill</button>
+        <input aria-label="Fill colour" disabled={typing} className="h-7 w-8" type="color" name="colour" defaultValue="#2868d7" />
+        <Toggle label="Apply fill" on={false} disabled={typing} onClick={(e) => e.currentTarget.form?.requestSubmit()}>
+          <CheckIcon className="h-4 w-4" />
+        </Toggle>
       </form>}
-      {object.actions.includes("delete") && <button className={`${control} text-[var(--danger)]`} onClick={() => {
-        if (confirm) void save({ action: "delete", target });
-        else setConfirm(true);
-      }}>{confirm ? "Confirm delete" : "Delete object"}</button>}
-    </fieldset>
+      {object?.actions.includes("delete") && (
+        <Toggle label="Delete object" on={false} disabled={typing} onClick={() => setConfirm(true)}>
+          <TrashIcon className="h-4 w-4" />
+        </Toggle>
+      )}
+      {confirm && object && <ConfirmDialog title="Delete object?" description={object.name} confirmLabel="Confirm delete"
+        onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); void save({ action: "delete", target: object.id }); }} />}
+    </>
   );
 }

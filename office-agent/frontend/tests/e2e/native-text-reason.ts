@@ -21,7 +21,8 @@ path = Path(sys.argv[1])
 path.parent.mkdir()
 deck = Presentation()
 deck.slide_width, deck.slide_height = Inches(40 / 3), Inches(7.5)
-slide = deck.slides.add_slide(deck.slide_layouts[6])
+slide = deck.slides.add_slide(deck.slide_layouts[5])
+slide.shapes.title.text = "Quarterly results"
 for top, parts in [(2.1, ["Single control: 67"]), (3.2, ["Two runs: ", "67"]), (5.75, ["Mixed emphasis: ", "67"])]:
     box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(8.25), Inches(top), Inches(4.5), Inches(.75))
     for part in parts:
@@ -54,7 +55,8 @@ with patch.object(view_foreign, "_pdf"):
     }));
   }
   const digest = () => createHash("sha256").update(readFileSync(file)).digest("hex");
-  const original = digest();
+  const original = readFileSync(file);
+  const before = digest();
   await page.goto(freshThreadPath("native-text"));
   await waitForConnected(page);
   await page.locator("textarea").fill(`open it [[stub-tool read_pptx {"path":"${name}/native-chart-text.pptx"}]]`);
@@ -63,11 +65,29 @@ with patch.object(view_foreign, "_pdf"):
   await page.getByRole("button", { name: /native-chart-text.pptx Read/ }).click();
   await page.getByRole("button", { name: "Expand Viewer" }).click();
   const field = page.getByLabel("Object text");
+  const title = page.getByRole("button", { name: /Select Title .*Quarterly results/ });
+  const bar = page.locator("[data-format-bar]");
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await title.click();
+  await expect(field).toHaveCount(0);
+  await expect(bar.getByLabel("Edit text")).toBeVisible();
+  await expect(bar.getByLabel("Delete object")).toHaveCount(0);
+  const frame = (await page.locator("[data-selection]").boundingBox())!;
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(frame.y + frame.height);
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  expect(await field.boundingBox()).toEqual(await title.boundingBox());
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
   const single = page.getByRole("button", { name: /Select .*Single control/ });
   await single.dblclick();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("Single control: 67");
-  expect(digest()).toBe(original);
+  expect(digest()).toBe(before);
   for (const label of ["Two runs", "Mixed emphasis"]) {
     const box = page.getByRole("button", { name: new RegExp("Select .*" + label) });
     if (label === "Two runs") await box.dblclick();
@@ -75,21 +95,35 @@ with patch.object(view_foreign, "_pdf"):
     await expect(box).toHaveAttribute("aria-pressed", "true");
     await expect(field).toHaveCount(0);
     await expect(page.getByText("Apply text")).toHaveCount(0);
-    await expect(page.getByText("Apply fill")).toBeEnabled();
-    await expect(page.getByText("Delete object")).toBeEnabled();
-    await expect.soft(page.getByText(/multiple text runs.*edit.*PowerPoint/i)).toBeVisible({ timeout: 2000 });
-    expect(digest()).toBe(original);
+    await expect(bar.getByLabel("Apply fill")).toBeEnabled();
+    await expect(bar.getByLabel("Delete object")).toBeEnabled();
+    await expect(bar.getByText(/multiple text runs.*edit.*PowerPoint/i)).toBeVisible();
+    expect(digest()).toBe(before);
+    await page.keyboard.press("Escape");
   }
-  await single.dblclick();
-  await expect(field).toBeEditable();
-  await field.fill("Single control: 68");
+  await title.dblclick();
+  await expect(field).toBeFocused();
+  await field.fill("Annual results");
   const saved = page.waitForResponse("**/slides/native");
-  await page.getByText("Apply text").click();
+  await field.press("Escape");
   expect((await saved).ok()).toBeTruthy();
+  const updated = page.getByRole("button", { name: /Select Title .*Annual results/ });
+  await expect(updated).toBeVisible();
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await page.getByRole("button", { name: /native-chart-text.pptx Read/ }).click();
+  await updated.dblclick();
+  await expect(field).toHaveValue("Annual results");
   execFileSync("python", ["-c", `
-from pptx import Presentation
+from zipfile import ZipFile
+from io import BytesIO
 import sys
-shapes = Presentation(sys.argv[1]).slides[0].shapes
-assert [box.text for box in shapes] == ["Single control: 68", "Two runs: 67", "Mixed emphasis: 67"]
-`, file]);
+with ZipFile(BytesIO(sys.stdin.buffer.read())) as old, ZipFile(sys.argv[1]) as new:
+    assert sorted(old.namelist()) == sorted(new.namelist())
+    for part in old.namelist():
+        expected = old.read(part)
+        if part == "ppt/slides/slide1.xml":
+            assert expected.count(b"Quarterly results") == 1
+            expected = expected.replace(b"Quarterly results", b"Annual results")
+        assert new.read(part) == expected, part
+`, file], { input: original });
 });

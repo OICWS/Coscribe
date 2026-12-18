@@ -75,6 +75,6 @@ export function presentEntries(present: (withNotes: boolean) => void): MenuEntry
 
 /** What only a deck's menu has, after the entries every artifact's menu has. */
 export function deckEntries(history: ReturnType<typeof useSlideHistory>, askDiscard: () => void): MenuEntry[] {
-  return [{ label: "Discard my edits", disabled: history.history.undo !== "you", onSelect: askDiscard }];
+  return [{ label: "Discard my edits", disabled: !history.canDiscard, onSelect: askDiscard }];
 }
 

@@ -439,11 +439,53 @@ test("replying from the active editor refreshes its revision before the next sav
   expect((await save).status()).toBe(200);
   await expect.poll(() => pageSource(name, PANELS)).toContain("font-size:44px");
 });
-for (const scenario of ["panel closes", "save reply is lost"]) {
+test("the source title and mixed text keep their in-place controls at 25% zoom", async ({ page }) => {
+  const name = freshDeckName();
+  const source = `<section>
+  <h1 id="title" style="left:120px;top:60px;width:1100px;height:120px;font-size:64px">Quarterly results</h1>
+  <p id="body" style="left:120px;top:530px;width:900px;height:200px;font-size:40px">Mixed emphasis: <b>67</b><br/>Next line</p>
+</section>`;
+  await openSectionDeck(page, name, source);
+  const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const original = file();
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  const editor = page.locator('[contenteditable="true"]');
+  await clickSlide(page, 400, 100);
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByLabel("Text style")).toBeVisible();
+  const frame = (await page.locator("[data-selection]").boundingBox())!;
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(frame.y + frame.height);
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveText("Quarterly results");
+  await page.keyboard.press("Escape");
+  await clickSlide(page, 400, 570, { dbl: true });
+  await expect(editor).toBeFocused();
+  await expect(editor.locator("b")).toHaveText("67");
+  await expect(bar.getByLabel("Bold")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(file()).toEqual(original);
+  expect(pageSource(name, "01.html")).toBe(source);
+  await clickSlide(page, 400, 100, { dbl: true });
+  await editor.fill("Annual results");
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(pageSource(name, "01.html")).toBe(source.replace("Quarterly results", "Annual results"));
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  await expect(page.getByLabel("Edit the slide")).toBeVisible();
+  await clickSlide(page, 400, 100, { dbl: true });
+  await expect(editor).toHaveText("Annual results");
+});
+
+for (const scenario of ["panel closes", "save fails", "save reply is lost"]) {
   test(`private slide draft survives when the ${scenario}`, async ({ page }) => {
     const name = freshDeckName();
     await openSectionDeck(page, name);
     const lost = scenario === "save reply is lost";
+    const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+    const original = file();
     await page.route("**/slides/0/source", async (route) => {
       if (lost) expect((await route.fetch()).ok()).toBeTruthy();
       await route.abort("failed");
@@ -457,7 +499,7 @@ for (const scenario of ["panel closes", "save reply is lost"]) {
       response.url().endsWith("/slides/drafts") && response.request().method() === "PUT");
     await text.fill("Sales forecast");
     expect((await recorded).ok()).toBeTruthy();
-    if (lost) {
+    if (scenario !== "panel closes") {
       await page.keyboard.press("Escape");
       await settled(page);
     }
@@ -470,6 +512,7 @@ for (const scenario of ["panel closes", "save reply is lost"]) {
       await expect(offer.getByText("Download copy")).toBeVisible();
       await offer.getByText("Discard draft").click();
     } else {
+      expect(file()).toEqual(original);
       expect(pageSource(name, PANELS)).toContain("Panel text");
       await offer.getByText("Apply draft").click();
     }

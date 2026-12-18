@@ -17,7 +17,7 @@ import { fileTitle } from "../../lib/fileMentions";
 import type { CommentLink } from "../../lib/slideComments";
 import type { FilePlace } from "../../lib/viewers";
 import { SlideComments, useSlideComments, type CommentStart } from "./SlideComments";
-import { NativeSlideEditor } from "./NativeSlideEditor";
+import { NativeSlideEditor, type NativeControls } from "./NativeSlideEditor";
 import { SlideRecovery, slideWriter } from "./SlideRecovery";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
@@ -76,14 +76,14 @@ export function SlidesPanel({
   const { deck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
   const comments = useSlideComments(threadId, path, editorKey, edits.saved);
   const design = useDesignSystem(threadId, path);
-  const { menu, openMenu, closeMenu } = useDeckMenu(deck?.version);
+  const { menu, openMenu, closeMenu } = useDeckMenu(deck?.native?.version ?? deck?.version);
   const { stage, panelWidth, rootRef, stageRef } = useSizes(deck !== null);
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
   const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
-  const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem);
+  const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem, ui.nativeControls, view === "slide");
   const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, backgroundAt: (i) => deck?.slides[i]?.effective_background, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
   const shownZoom = ui.zoom ?? fitFor(view, stage, slides[index]?.pageSize);
   const name = path.split(/[\\/]/).pop() ?? path;
@@ -112,7 +112,6 @@ export function SlidesPanel({
       ) : (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
-            {deck?.native && <div ref={setNativeBar} />}
             <SlideStage
               ref={stageRef}
               view={view} slides={slides} current={index}
@@ -140,6 +139,7 @@ export function SlidesPanel({
                 )
               }
             >
+              {deck?.native && <div ref={setNativeBar} />}
               <StageControls ui={ui} locked={locked} count={slides.length} zoom={shownZoom} beside={beside} busy={downloads.busy} onMenu={openMenu} />
             </SlideStage>
             <BelowStage ui={ui} locked={locked} slides={slides} srcOf={srcOf} edits={edits} arranging={arranging} />
@@ -206,7 +206,8 @@ function SlideLayers({
           refreshing={at.refreshing}
           slide={at.slide}
           index={at.ui.index}
-          blockNavigation={at.ui.blockNativeNavigation}
+          zoom={at.zoom}
+          controls={at.ui.nativeControls}
           refresh={edits.saved}
         />
       )}
@@ -479,7 +480,7 @@ function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: 
 /** Which slide, which view, and what is shown around it; the keys that change them. */
 function useSlidesUi(count: number, at: FilePlace | undefined, revision: string) {
   const [current, setPage] = useState(0);
-  const blockNativeNavigation = useRef<(() => boolean) | null>(null);
+  const nativeControls = useRef<NativeControls | null>(null);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
   const [notesShown, setNotesShown] = useState(false);
@@ -500,13 +501,13 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   const [selection, setSelection] = useState<EditorSelection | null>(null);
   const index = Math.min(current, Math.max(count - 1, 0));
   const setCurrent = (next: number) => {
-    if (next !== index && blockNativeNavigation.current?.()) return;
+    if (next !== index && nativeControls.current?.blocked()) return;
     if (next !== index) stopEditing();
     setPage(next);
   };
   const go = (delta: number) => setCurrent(Math.max(0, Math.min(count - 1, index + delta)));
   const showView = (next: SlidesView) => {
-    if (next !== view && blockNativeNavigation.current?.()) return;
+    if (next !== view && nativeControls.current?.blocked()) return;
     setView(next);
     setZoom(null);
     if (next !== "slide") stopEditing();
@@ -539,7 +540,7 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     showView("slide");
   };
   return {
-    blockNativeNavigation,
+    nativeControls,
     insert: insert?.revision === revision && insert.index === index ? insert : null,
     requestInsert: (what: Insert | File) => {
       if (editing?.index !== index) setEditing({ index, point: null });
