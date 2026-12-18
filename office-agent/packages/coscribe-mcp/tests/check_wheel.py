@@ -24,9 +24,16 @@ async def check() -> None:
     installed = metadata(package["identifier"])
     assert installed["Version"] == package["version"] == manifest["version"]
     assert f"mcp-name: {manifest['name']}" in str(installed.get_payload())
-    for engine in ("coscribe-dashboard", "coscribe-pdf", "coscribe-pptx"):
-        assert version(engine) == package["version"]
-        assert f"{engine}=={package['version']}" in installed.get_all("Requires-Dist")
+    for engine in (
+        "coscribe-dashboard",
+        "coscribe-pdf",
+        "coscribe-pptx",
+        "coscribe-xlsx",
+        "coscribe-docx",
+    ):
+        pin = "0.1.0" if engine in ("coscribe-dashboard", "coscribe-pdf") else package["version"]
+        assert version(engine) == pin
+        assert f"{engine}=={pin}" in installed.get_all("Requires-Dist")
     command = shutil.which("coscribe-mcp")
     assert command is not None, "The standalone package did not install its command"
 
@@ -44,6 +51,7 @@ async def check() -> None:
                 "read_pdf",
                 "build_deck",
                 "check_deck",
+                "check_edit",
                 "inspect_deck",
                 "edit_deck",
                 "build_dashboard",
