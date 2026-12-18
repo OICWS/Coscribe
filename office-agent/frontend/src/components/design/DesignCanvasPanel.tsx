@@ -1,3 +1,4 @@
+import { useViewerContent } from "../../lib/useOpenFile";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { placeOnCanvas, readCanvas, type Canvas, type SaveCanvas } from "../../lib/designCanvas";
 import { PanelFileMenu } from "../artifacts";
@@ -41,6 +42,7 @@ function useKeys(onEscape: () => void) {
 /** The canvas file, read again whenever a turn writes a file, and what went wrong with it. */
 function useCanvasFile(threadId: string, path: string, version: string) {
   const [canvas, showCanvas] = useState<Canvas | null>(null);
+  useViewerContent(threadId, path, canvas?.revision);
   const writer = useRef<SaveCanvas | null>(null);
   const revision = useRef<string | undefined>(undefined);
   const intent = useRef(0);
