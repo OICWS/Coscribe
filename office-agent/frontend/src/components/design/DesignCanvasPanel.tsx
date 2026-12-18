@@ -15,6 +15,7 @@ import { useBoardLinks } from "./useBoardLinks";
 import { useBoardPlay } from "./useBoardPlay";
 import { useCanvasEditing, type Tool } from "./useCanvasEditing";
 import { useCanvasLook, type Scheme } from "./useCanvasLook";
+import { useDesignVersions } from "./useDesignVersions";
 import { useCanvasView } from "./useCanvasView";
 
 /** Space held turns any tool into the hand, as long as no text is being typed; Escape stops playing. */
@@ -41,6 +42,7 @@ function useKeys(onEscape: () => void) {
 function useCanvasFile(threadId: string, path: string, version: string) {
   const [canvas, showCanvas] = useState<Canvas | null>(null);
   const writer = useRef<SaveCanvas | null>(null);
+  const revision = useRef<string | undefined>(undefined);
   const intent = useRef(0);
   const setCanvas = (next: Canvas) => {
     ++intent.current;
@@ -49,34 +51,43 @@ function useCanvasFile(threadId: string, path: string, version: string) {
   const save: SaveCanvas = (...args) => writer.current?.(...args);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
-    let live = true;
     showCanvas(null);
+    return () => { writer.current = null; };
+  }, [threadId, path]);
+  useEffect(() => {
+    let live = true;
     readCanvas(threadId, path)
       .then((found) => {
         if (!live) return;
+        // An unchanged manifest leaves the mounted boards and save queue alone.
+        if (writer.current && revision.current === found.revision) return;
+        revision.current = found.revision;
         showCanvas(found);
         // Keep one chain per loaded document. A stale base stops dependent edits.
         let tail = Promise.resolve(found);
-        writer.current = (boards, notes, variables, onSaved) => {
+        const write: SaveCanvas = (boards, notes, variables, onSaved) => {
           const submitted = ++intent.current;
           tail = tail.then((previous) => placeOnCanvas(threadId, path, boards, notes, variables, previous.revision));
           void tail.then(
             (saved) => {
-              if (!live) return;
+              if (writer.current !== write) return;
+              revision.current = saved.revision;
               if (submitted === intent.current) showCanvas(saved);
               onSaved?.();
             },
             (error: unknown) => {
-              if (live) setProblem(error instanceof Error ? error.message : String(error));
+              if (writer.current !== write) return;
+              writer.current = null;
+              setProblem(error instanceof Error ? error.message : String(error));
             },
           );
         };
+        writer.current = write;
         setProblem(null);
       })
       .catch((e: unknown) => live && setProblem(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
-      writer.current = null;
     };
   }, [threadId, path, version]);
   return { canvas, setCanvas, save, problem, setProblem };
@@ -158,7 +169,7 @@ function CanvasBars({
 function CanvasBoards({
   canvas,
   threadId,
-  version,
+  versions,
   zoom,
   scheme,
   selected,
@@ -169,7 +180,7 @@ function CanvasBoards({
 }: {
   canvas: Canvas;
   threadId: string;
-  version: string;
+  versions: Map<string, string>;
   zoom: number;
   scheme: Scheme;
   selected: string | null;
@@ -178,27 +189,31 @@ function CanvasBoards({
   onPress: (e: ReactPointerEvent, id: string) => void;
   onDownload: (board: Canvas["boards"][number]) => void;
 }) {
-  return canvas.boards.map((board) => (
-    <BoardFrame
-      key={board.id}
-      board={board}
-      threadId={threadId}
-      version={version}
-      zoom={zoom}
-      live={play.live.includes(board.id)}
-      selected={selected === board.id}
-      scheme={scheme}
-      onPress={(e) => onPress(e, board.id)}
-      onPlay={(mode) => play.play(board.id, mode)}
-      onEdit={() => play.edit(board.id)}
-      onDownload={() => onDownload(board)}
-      onPick={inspector.open ? inspector.pick : undefined}
-      onEditText={inspector.editTextAt}
-      highlight={inspector.open && selected === board.id && !inspector.editingText ? inspector.element?.box : null}
-    >
-      {selected === board.id && inspector.editingText && <BoardTextEditor key={inspector.editingText.path} element={inspector.editingText} onDone={inspector.finishText} />}
-    </BoardFrame>
-  ));
+  return canvas.boards.map((board) => {
+    const current = versions.get(board.path);
+    if (current === undefined) return null;
+    return (
+      <BoardFrame
+        key={board.id}
+        board={board}
+        threadId={threadId}
+        version={current}
+        zoom={zoom}
+        live={play.live.includes(board.id)}
+        selected={selected === board.id}
+        scheme={scheme}
+        onPress={(e) => onPress(e, board.id)}
+        onPlay={(mode) => play.play(board.id, mode)}
+        onEdit={() => play.edit(board.id)}
+        onDownload={() => onDownload(board)}
+        onPick={inspector.open ? inspector.pick : undefined}
+        onEditText={inspector.editTextAt}
+        highlight={inspector.open && selected === board.id && !inspector.editingText ? inspector.element?.box : null}
+      >
+        {selected === board.id && inspector.editingText && <BoardTextEditor key={inspector.editingText.path} element={inspector.editingText} onDone={inspector.finishText} />}
+      </BoardFrame>
+    );
+  });
 }
 
 /** The properties panel beside the canvas, for the selected artboard. */
@@ -244,9 +259,9 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
   const edit = useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, save });
   const look = useCanvasLook(save);
   useBoardLinks(area, canvas, play.go);
-  const version = `${refreshKey}.${look.served}`;
+  const versions = useDesignVersions(threadId, canvas?.boards.map(b => b.path) ?? [], `${refreshKey}.${look.served}`);
   const inspected = canvas?.boards.find((b) => b.id === selected) ?? null;
-  const inspector = useBoardInspector(area, inspected, `${version}.${look.scheme}`, { threadId, onSaved: look.reload });
+  const inspector = useBoardInspector(area, inspected, `${versions.get(inspected?.path ?? "")}.${look.scheme}`, { threadId, onSaved: look.reload });
 
   const panning = tool === "hand" || spaceHeld;
   const onStageDown = (e: ReactPointerEvent) => {
@@ -294,7 +309,7 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
                 <CanvasBoards
                   canvas={canvas}
                   threadId={threadId}
-                  version={version}
+                  versions={versions}
                   zoom={view.zoom}
                   scheme={look.scheme}
                   selected={selected}
@@ -323,7 +338,7 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
               ))}
             </div>
           </div>
-          {play.fullBoard && <FullScreenPlayer board={play.fullBoard} at={play.fullAt} onStep={play.step} threadId={threadId} version={version} scheme={look.scheme} onClose={play.stop} />}
+          {play.fullBoard && <FullScreenPlayer board={play.fullBoard} at={play.fullAt} onStep={play.step} threadId={threadId} version={versions.get(play.fullBoard.path) ?? ""} scheme={look.scheme} onClose={play.stop} />}
         </div>
         {inspector.open && <InspectorAside canvas={canvas} selected={selected} inspector={inspector} />}
       </div>

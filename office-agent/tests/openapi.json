@@ -8610,6 +8610,16 @@
           },
           {
             "in": "query",
+            "name": "revision_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Revision Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "scheme",
             "required": false,
             "schema": {
