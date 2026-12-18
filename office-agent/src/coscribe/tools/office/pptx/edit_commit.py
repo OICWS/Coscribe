@@ -104,6 +104,7 @@ class DeckEdit(SingleFileCommit):
         # The compiler numbers media by first use. A new image on page 1 can
         # renumber page 2's media, but it must never substitute a different image.
         before = {p.partname: p for p in self.prs.part.package.iter_parts()}
+        after_names = {p.partname for p in after}
         for owner in after:
             if owner.partname.startswith("/ppt/media/") and owner.content_type.startswith("image/"):
                 self.related[str(owner.partname).lstrip("/")] = owner.blob
@@ -117,6 +118,13 @@ class DeckEdit(SingleFileCommit):
                     f"PowerPoint save refused, collateral relationship in {old.partname}"
                 )
             self.relationships(owner)
+            # Mixed formats can leave the old name unused. Retire it only after
+            # the same owner and relationship ID still resolve to the same bytes.
+            for rel in old.rels.values():
+                if rel.reltype == RT.IMAGE and not rel.is_external:
+                    name = rel.target_part.partname
+                    if name.startswith("/ppt/media/") and name not in after_names:
+                        self.related[str(name).lstrip("/")] = None
 
     def verify_picture_page(self, candidate: Path) -> dict[str, list[str]]:
         """The panel owns the version check and grouped publication of deck and page sources."""
