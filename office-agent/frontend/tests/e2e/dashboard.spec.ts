@@ -81,7 +81,7 @@ for (const kind of ["design", "dashboard", "canvas"]) {
       await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     };
     const content = canvas ? '{"boards":[{"id":"home","title":"Home","file":"home.html"}]}' : source;
-    await turn("write_file", { path, content }, `I wrote ${path}.`);
+    await turn("write_file", { path, content }, "Created preview.");
     await page.getByTitle(`Open ${path}`).first().click();
     const iframe = page.locator(`iframe[title="${canvas ? "Home" : path}"]`);
     const frame = iframe.contentFrame();
