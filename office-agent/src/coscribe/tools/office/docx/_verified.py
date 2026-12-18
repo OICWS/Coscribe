@@ -1,75 +1,258 @@
-"""Check Word paragraph edits against the package that would be published (0084)."""
+"""Compare the Word edit plan with the package that would be published (0084)."""
 
 from __future__ import annotations
 
 import hashlib
+from functools import cached_property
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import uuid4
+from zipfile import ZipFile
 
-from coscribe_docx import body_fields, compare_fields, differences
+from coscribe_docx import Fields, body_fields, compare_fields, differences
+from lxml import etree
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W
+from ._review import _changes
 from ._xml import _locate_paragraph, _TrackedDocxHost
 
+_ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
+_RELATIONS = {
+    "EditDocumentStructure": {"hyperlink"},
+    "AddDocumentChart": {"chart"},
+    "AddDocumentImage": {"image"},
+    "EmbedDocumentFile": {"image", "oleObject"},
+    "EditDocumentReview": {"comments", "commentsExtended"},
+}
+_BODY = ("paragraph ", "body structure")
 
-class ParagraphEdit(SingleFileCommit):
+
+class _Revision(NamedTuple):
+    attributes: dict[str, str]
+    text: str
+    anchors: frozenset[tuple[str, str]]
+    markup: bytes
+
+
+def _revision_key(node: Any) -> str:
+    return f"revision {node.tag[len(W) :]} {node.get(W + 'id')}"
+
+
+def _revisions(root: Any) -> Fields:
+    changes: Fields = {}
+    for node in root.iter(W + "ins", W + "del"):
+        changes.setdefault(_revision_key(node), []).append(
+            _Revision(
+                dict(node.attrib),
+                "".join(t.text or "" for t in node.iter(W + "t", W + "delText")),
+                frozenset(
+                    (mark.tag, mark.get(W + "id", ""))
+                    for mark in node.iter(
+                        W + "commentRangeStart", W + "commentRangeEnd", W + "commentReference"
+                    )
+                ),
+                etree.tostring(node, method="c14n", exclusive=True),
+            )
+        )
+    return changes
+
+
+def _design_scope(
+    place: str, near: str, document: Any, before: Fields, after: Fields
+) -> tuple[set[str], set[str]]:
+    # Word builds the design in a private copy. The caller can select its placement,
+    # never the rest of the stories or arbitrary edits to shared definitions.
+    if place.startswith(("header", "footer")):
+        key = place.split("-")[0] + " section 1 default"
+        link = f"relationship {after[key][0]}" if key in after else ""
+        return {key}, {link} if link and link not in before else set()
+    at = 1
+    replaced = 1 if place == "paragraph" else 0
+    if place == "start":
+        # Word removes a previous cover gallery control before inserting the new one.
+        for control in document.element.xpath(
+            ".//w:sdt[w:sdtPr//w:docPartGallery[@w:val='Cover Pages']]"
+        ):
+            at += len(control.xpath("preceding::w:p", namespaces={"w": W[1:-1]}))
+            replaced = len(list(control.iter(W + "p")))
+            break
+    if place == "paragraph" and near:
+        for index, paragraph in enumerate(document.element.iter(W + "p"), 1):
+            if near in "".join(node.text or "" for node in paragraph.iter(W + "t")):
+                at = index
+                break
+        else:
+            raise ValueError("No paragraph contains the near_text given.")
+    # Insertions shift every subsequent index. Those paragraphs still have
+    # to compare equal at their new positions, including IDs and formatting.
+    old = sum(k.startswith("paragraph ID ") for k in before)
+    new = sum(k.startswith("paragraph ID ") for k in after)
+    shift = new - old
+    targets = {"body structure"}
+    for prefix in ("paragraph ", "paragraph properties ", "paragraph ID "):
+        for i in range(1, old + 1):
+            if at <= i < at + replaced:
+                continue
+            if before.get(f"{prefix}{i}") != after.get(f"{prefix}{i if i < at else i + shift}"):
+                raise ValueError(f"Word save refused, collateral changes to {prefix}{i}")
+        targets.update(f"{prefix}{i}" for i in range(at, max(old, new) + 1))
+    return targets, set()
+
+
+class WordEdit(SingleFileCommit):
     """One interactive call, with the same reservation as other document editors."""
 
-    def __init__(self, path: Path, action: str) -> None:
-        from docx import Document
-
-        self.files = CommitFiles({}, path)
+    def __init__(
+        self, path: Path, action: str, output: Path | None = None, *, asset: Path | None = None
+    ) -> None:
+        target = output or path
+        sources = {"source": path} if target != path else {}
+        self.files = CommitFiles(sources, target, (asset,) if asset else ())
         evidence = {"operation_id": uuid4().hex, "actor": current_agent.get(), "action": action}
         super().__init__({}, evidence, lambda _: None)
         self.capture()
-        self.original = path.read_bytes()
-        if hashlib.sha256(self.original).hexdigest() != self.evidence["base"]["target"]:
+        base = self.evidence["base"]
+        if sources and base["target"] is not None:
             raise ValueError(self.changed)
-        self.document = Document(BytesIO(self.original))
-        self.targets: set[Any] = set()
+        self.original = path.read_bytes()
+        if hashlib.sha256(self.original).hexdigest() != base.get("source", base["target"]):
+            raise ValueError(self.changed)
+        self.action = action
+        self.candidate: bytes | None = None
+        self.design: tuple[str, str] | None = None
+        self.revisions: Fields = {}
+        self.selected: set[str] = set()
+        self.planned: Fields = {}
+        self.parts: dict[str, bytes] = {}
+        self.definitions: set[str] = set()
         self.checked: bytes
 
-    def locate(
-        self, find: str, before: str, after: str, ignore_case: bool
-    ) -> tuple[_TrackedDocxHost, str]:
-        host = _TrackedDocxHost(self.document)
-        root = self.document.element
-        para_id = _locate_paragraph(root, find, before, after, ignore_case=ignore_case)
-        self.targets.add(host._find_para(root, para_id))
-        return host, para_id
+    @cached_property
+    def document(self) -> Any:
+        from docx import Document
+
+        return Document(BytesIO(self.original))
 
     def resolve(self) -> CommitFiles:
         return self.files
 
-    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+    def select_revisions(
+        self, *, author: str = "", operations: list[dict[str, Any]] | None = None
+    ) -> None:
+        self.revisions = _revisions(self.document.element)
+        if operations is not None:
+            # Review only settles listed text changes. Keep paragraph marks in
+            # the snapshot so any attempt to settle them is still caught.
+            all_ids = any(op.get("op") in ("accept_all", "reject_all") for op in operations)
+            ids = {
+                str(op.get("change")) for op in operations if op.get("op") in ("accept", "reject")
+            }
+            self.selected = {
+                _revision_key(node)
+                for node in _changes(self.document.element)
+                if all_ids or node.get(W + "id") in ids
+            }
+            return
+        for key, edits in self.revisions.items():
+            if not author or all(change.attributes.get(W + "author") == author for change in edits):
+                self.selected.add(key)
+
+    def plan_review(self, body: bytes, comments: dict[str, bytes], links: Any) -> None:
+        self.planned = body_fields(body)
+        # A comment can split a run inside a pending insertion. Only the exact
+        # planned markup is eligible, with its original text and revision intact.
+        if self.revisions:
+            planned = _revisions(
+                etree.fromstring(body, parser=etree.XMLParser(resolve_entities=False))
+            )
+            for key in (planned.keys() & self.revisions.keys()) - self.selected:
+                original, edited = self.revisions[key], planned[key]
+                if len(original) == len(edited) == 1 and key.startswith("revision ins "):
+                    old, new = original[0], edited[0]
+                    if (
+                        old.attributes == new.attributes
+                        and old.text == new.text
+                        and old.anchors < new.anchors
+                    ):
+                        self.planned[key] = edited
+        self.parts = comments
+        self._plan_links(links)
+
+    def _plan_links(self, links: Any) -> None:
+        # A new image of the expected type can still point to a different file.
+        for rel in links:
+            if rel.get("Type").split("/")[-1] in _RELATIONS[self.action]:
+                self.planned[f"relationship {rel.get('Id')}"] = dict(rel.attrib)
+
+    def _plan_document(self) -> None:
         from coscribe_pptx._ooxml_validate import assert_wml_valid
 
-        assert_wml_valid(self.document.element, "tracked_docx_edit")
-        selected = {
-            f"paragraph {i}"
-            for i, p in enumerate(self.document.element.iter(W + "p"), 1)
-            if p in self.targets
-        }
-        expected = body_fields(self.document.part.blob)
-        self.document.save(str(stage))
+        doc = self.document
+        assert_wml_valid(doc.element, self.action)
+        self.planned = body_fields(doc.part.blob)
+        if self.action in _RELATIONS:
+            self._plan_links(etree.fromstring(doc.part.rels.xml))
+        if self.action in ("AddDocumentChart", "AddDocumentImage", "EmbedDocumentFile"):
+            self.parts = {
+                str(part.partname)[1:]: part.blob
+                for part in doc.part.package.iter_parts()
+                if str(part.partname)[1:].startswith(_ASSETS)
+            }
+        if self.action == "EditDocumentStructure":
+            # Inserting a TOC can create TOC styles. Restarting an ordered list
+            # adds a list instance. Neither may redefine an existing one.
+            self.definitions = {
+                f"style {value}"
+                for value in doc.element.xpath(".//w:pStyle/@w:val")
+                if value.startswith("TOC")
+            }
+            self.definitions.update(
+                f"list {value}" for value in doc.element.xpath(".//w:numId/@w:val")
+            )
+
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        if self.candidate is None:
+            self._plan_document()
+            self.document.save(str(stage))
+        else:
+            stage.write_bytes(self.candidate)
         data = stage.read_bytes()
         self.checked = hashlib.sha256(data).digest()
-        before, after = compare_fields(
-            self.original, data, str(self.document.part.partname).lstrip("/")
-        )
-        generated = {
-            key
-            for key, value in expected.items()
-            if key.startswith("paragraph ID ") and before.get(key) is None and value
-        }
-        report = differences(before, after, selected, generated)
+        main = str(self.document.part.partname).lstrip("/")
+        before, after = compare_fields(self.original, data, main)
+        if self.revisions:
+            before.update(self.revisions)
+            with ZipFile(BytesIO(data)) as saved:
+                after.update(
+                    _revisions(
+                        etree.fromstring(
+                            saved.read(main), parser=etree.XMLParser(resolve_entities=False)
+                        )
+                    )
+                )
+        if self.parts:
+            with ZipFile(BytesIO(self.original)) as original, ZipFile(BytesIO(data)) as saved:
+                for part, value in self.parts.items():
+                    if part in original.namelist():
+                        before[part] = original.read(part)
+                    if part in saved.namelist():
+                        after[part] = saved.read(part)
+                    self.planned[part] = value
+        requested, generated = self.scope(before, after)
+        report = differences(before, after, requested, generated)
         collateral = set(report.collateral)
-        # A serializer may also change the requested paragraph or drop the edit.
-        collateral.update(k for k in selected | generated if expected.get(k) != after.get(k))
+        # Check intended values too. A serializer can alter a selected field or omit it.
+        if not self.design:
+            missing = object()
+            collateral.update(
+                k
+                for k in requested | generated
+                if k not in self.definitions
+                and self.planned.get(k, missing) != after.get(k, missing)
+            )
         if collateral:
             raise ValueError(
                 "Word save refused, collateral changes to " + ", ".join(sorted(collateral)[:12])
@@ -82,5 +265,54 @@ class ParagraphEdit(SingleFileCommit):
             }
         }
 
+    def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:
+        if self.design:
+            return _design_scope(*self.design, self.document, before, after)
+        # Bind against the in-memory plan, including the old positions of removed blocks.
+        body = {k for k in before.keys() | self.planned.keys() if k.startswith(_BODY)}
+        changed = set(differences(before, self.planned, body, set()).requested)
+        allowed = {k for k in self.planned.keys() - before.keys() if k.startswith("relationship ")}
+        allowed.update(self.definitions & (after.keys() - before.keys()))
+        if self.action in ("AcceptTrackedChanges", "RejectTrackedChanges", "EditDocumentReview"):
+            allowed.update(self.revisions.keys() & self.planned.keys())
+            comments = {k for k in self.parts if k not in before or before[k] != self.parts[k]}
+            if self.selected:
+                allowed.update(
+                    k
+                    for k in comments
+                    if k not in before and not len(etree.fromstring(self.parts[k]))
+                )
+            return self.selected | (comments - allowed), allowed | changed
+        allowed.update(k for k in self.parts if k not in before)
+        return changed, allowed
+
     def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
         return hashlib.sha256(data.getbuffer()).digest() == self.checked
+
+
+class ParagraphEdit(WordEdit):
+    def __init__(self, path: Path, action: str) -> None:
+        super().__init__(path, action)
+        self.targets: set[Any] = set()
+
+    def locate(
+        self, find: str, before: str, after: str, ignore_case: bool
+    ) -> tuple[_TrackedDocxHost, str]:
+        host = _TrackedDocxHost(self.document)
+        root = self.document.element
+        para_id = _locate_paragraph(root, find, before, after, ignore_case=ignore_case)
+        self.targets.add(host._find_para(root, para_id))
+        return host, para_id
+
+    def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:
+        selected = {
+            f"paragraph {i}"
+            for i, p in enumerate(self.document.element.iter(W + "p"), 1)
+            if p in self.targets
+        }
+        generated = {
+            key
+            for key, value in self.planned.items()
+            if key.startswith("paragraph ID ") and before.get(key) is None and value
+        }
+        return selected, generated

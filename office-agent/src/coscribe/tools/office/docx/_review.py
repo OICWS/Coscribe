@@ -6,16 +6,13 @@ directly, because python-docx knows neither comment threads
 from __future__ import annotations
 
 import io
-import os
 import posixpath
 import re
 import secrets
-import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from copy import deepcopy
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from coscribe_pptx._ooxml_validate import assert_wml_valid
@@ -255,9 +252,7 @@ def _unwrap(el: Any) -> None:
 
 def _settle(el: Any, accept: bool) -> None:
     keep = (el.tag == f"{W}ins") == accept
-    if el.getparent().tag == f"{W}rPr":
-        el.getparent().remove(el)
-    elif keep:
+    if keep:
         for deleted in el.iter(f"{W}delText", f"{W}delInstrText"):
             deleted.tag = f"{W}t" if deleted.tag == f"{W}delText" else f"{W}instrText"
         _unwrap(el)
@@ -267,7 +262,7 @@ def _settle(el: Any, accept: bool) -> None:
 
 
 def _settle_all(document: Any, accept: bool) -> int:
-    found = list(document.iter(f"{W}ins", f"{W}del"))
+    found = list(_changes(document))
     for el in found:
         _settle(el, accept)
     return len(found)
@@ -548,7 +543,10 @@ class _Review:
 
 
 def edit_review(
-    data: bytes, operations: list[dict[str, Any]], author: str
+    data: bytes,
+    operations: list[dict[str, Any]],
+    author: str,
+    plan: Callable[[bytes, dict[str, bytes], Any], None],
 ) -> tuple[bytes, list[str]]:
     """The file with every operation applied, in order; any failure raises
     before anything is returned, so nothing is half done."""
@@ -561,17 +559,13 @@ def edit_review(
             done.append(review.apply(op))
         except ValueError as exc:
             raise ValueError(f"operation {i + 1}: {exc}") from exc
+    plan(
+        etree.tostring(review.pkg.document),
+        {
+            key: etree.tostring(tree, xml_declaration=True, encoding="UTF-8", standalone=True)
+            for key, tree in review.pkg._parsed.items()
+            if tree is not None and tree.tag in {f"{W}comments", f"{W15}commentsEx"}
+        },
+        review.pkg.xml("word/_rels/document.xml.rels"),
+    )
     return review.finish(), done
-
-
-def write_atomically(path: Path, data: bytes, *, expected: bytes | None = None) -> None:
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".coscribe-", suffix=path.suffix)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        if expected is not None and (not path.is_file() or path.read_bytes() != expected):
-            raise ValueError("The Word file changed during review. Read it again.")
-        os.replace(temp, path)
-    except BaseException:
-        Path(temp).unlink(missing_ok=True)
-        raise
