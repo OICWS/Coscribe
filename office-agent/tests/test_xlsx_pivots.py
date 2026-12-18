@@ -202,6 +202,8 @@ def _candidate(path: Path, change: str) -> Path:
         )
     if change == "fullCalcOnLoad":
         parts[_BOOK] = parts[_BOOK].replace(b"<calcPr ", b'<calcPr fullCalcOnLoad="1" ')
+    if change == "omit_full_calc":
+        parts[_BOOK] = parts[_BOOK].replace(b' fullCalcOnLoad="0"', b"")
     stage = path.with_name("candidate.xlsx")
     with ZipFile(stage, "w") as archive:
         for name, data in parts.items():
@@ -221,11 +223,12 @@ def _candidate(path: Path, change: str) -> Path:
         "split",
         "refreshOnLoad",
         "fullCalcOnLoad",
+        "omit_full_calc",
     ],
 )
 def test_verify_pivot_state_on_an_unrelated_edit(tmp_path: Path, change: str) -> None:
     path = tmp_path / "sales.xlsx"
-    _sales(path)
+    _sales(path, on_load=False if change == "omit_full_calc" else None)
     original = path.read_bytes()
     edit = WorkbookEdit(path, "WriteCells")
     edit.scope.before = snapshot(path, load_workbook(path))
@@ -245,9 +248,12 @@ def test_verify_pivot_state_on_an_unrelated_edit(tmp_path: Path, change: str) ->
             "collateral": [],
         }
     else:
-        reason = {"remove": "pivot filter", "remap": "pivot filter", "split": "pivot cache"}.get(
-            change, change
-        )
+        reason = {
+            "remove": "pivot filter",
+            "remap": "pivot filter",
+            "split": "pivot cache",
+            "omit_full_calc": "fullCalcOnLoad",
+        }.get(change, change)
         with pytest.raises(ValueError, match=f"collateral.*{reason}"):
             edit.verify(stage, saved, result)
     assert path.read_bytes() == original

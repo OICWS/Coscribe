@@ -221,7 +221,7 @@ def _pivots(archive: zipfile.ZipFile, workbook: Any, parts: dict[str, str], fiel
             groups.setdefault(part, set()).add((sheet.title, name))
             fields[sheet.title, "pivot filter", name] = _hidden_members(report)
             fields[sheet.title, "refreshOnLoad", name] = bool(report.cache.refreshOnLoad)
-            fields[sheet.title, "fullCalcOnLoad", name] = bool(on_load)
+            fields[sheet.title, "fullCalcOnLoad", name] = on_load
 
     for reports_sharing_cache in groups.values():
         members = frozenset(reports_sharing_cache)
