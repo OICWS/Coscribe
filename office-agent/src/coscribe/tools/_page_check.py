@@ -42,6 +42,7 @@ class _Page:
     lowest: dict[tuple[int, str], float] = field(default_factory=dict)
     in_margin: set[tuple[int, str]] = field(default_factory=set)
     drawings: list[tuple[int, tuple[int, ...]]] = field(default_factory=list)
+    body_image: bool = False
     off: bool = False
     height: float = 0.0
 
@@ -53,6 +54,8 @@ def page_problems(pdf_path: Path) -> dict[str, Any]:
     problems = []
     if found["empty"]:
         problems.append(f"empty page: {_listed(found['empty'])}")
+    if found["unverified"]:
+        problems.append(f"could not verify image content on page {_listed(found['unverified'])}")
     if found["past_edge"]:
         problems.append(
             "text runs past the paper's edge (a table or line too wide): "
@@ -82,6 +85,12 @@ def counted_page_findings(pdf_path: Path) -> tuple[int, list[dict[str, Any]]]:
         )
         for n in found["past_edge"]
     ]
+    for n in found["unverified"]:
+        findings.append(
+            _finding(
+                int(n), "could not verify image content", "inspect the page before removing it"
+            )
+        )
     if found["spill"]:
         findings.append(
             _finding(pages, "the last page holds only a line or two", "fit it on the page before")
@@ -100,19 +109,42 @@ def _found(pdf_path: Path) -> tuple[int, dict[str, Any]]:
         document = pdfium.PdfDocument(str(pdf_path))
         try:
             pages = [_page_facts(document[index]) for index in range(len(document))]
+            repeated = _repeated(pages)
+            body = [
+                {key: n for key, n in page.lines.items() if key not in repeated} for page in pages
+            ]
+            letters = [sum(lines.values()) for lines in body]
+            empty, unverified = [], []
+            for index, page in enumerate(pages):
+                if letters[index] or any(key not in repeated for key in page.drawings):
+                    continue
+                if not page.body_image:
+                    empty.append(str(index + 1))
+                elif not _visible_body(document[index]):
+                    unverified.append(str(index + 1))
         finally:
             document.close()
-    repeated = _repeated(pages)
-    body = [{key: n for key, n in page.lines.items() if key not in repeated} for page in pages]
-    letters = [sum(lines.values()) for lines in body]
-    empty = [
-        str(n)
-        for n, (page, count) in enumerate(zip(pages, letters, strict=True), 1)
-        if not count and all(key in repeated for key in page.drawings)
-    ]
     past = [str(n) for n, page in enumerate(pages, 1) if page.off]
     spill = len(pages) > 1 and 0 < letters[-1] < _SHORT_LAST_PAGE and _full(pages[-2], body[-2])
-    return len(pages), {"empty": empty, "past_edge": past, "spill": spill}
+    return len(pages), {"empty": empty, "unverified": unverified, "past_edge": past, "spill": spill}
+
+
+def _visible_body(page: Any) -> bool:
+    """Only probe would-be blanks with repeated body images. Matching bounds, even
+    matching pixels, do not make a scan a logo. A thumbnail can prove visible ink
+    but cannot rule out fine print. Undo page rotation to use the same margin bands."""
+    try:
+        scale = 256 / max(page.get_size())
+        bitmap = page.render(scale=scale, rotation=(-page.get_rotation()) % 360, grayscale=True)
+        try:
+            image = bitmap.to_pil()
+            band = round(image.height * _MARGIN_BAND)
+            body = image.crop((0, band, image.width, image.height - band))
+            return body.getextrema()[0] < 255
+        finally:
+            bitmap.close()
+    except (OSError, RuntimeError, ValueError, ZeroDivisionError):
+        return False
 
 
 def _page_facts(page: Any) -> _Page:
@@ -145,11 +177,16 @@ def _page_facts(page: Any) -> _Page:
         facts.lines[key] += len(chars)
         facts.lowest[key] = lowest[baseline]
     facts.in_margin = _in_margin(facts)
-    facts.drawings = [
-        (obj.type, tuple(round(v) for v in obj.get_bounds()))
-        for obj in page.get_objects()
-        if obj.type != pdfium_c.FPDF_PAGEOBJ_TEXT
-    ]
+    band = facts.height * _MARGIN_BAND
+    for obj in page.get_objects():
+        if obj.type == pdfium_c.FPDF_PAGEOBJ_TEXT:
+            continue
+        bounds = obj.get_bounds()
+        facts.drawings.append((obj.type, tuple(round(v) for v in bounds)))
+        if obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+            _, bottom, _, top = bounds
+            if top > bottom_edge + band and bottom < top_edge - band:
+                facts.body_image = True
     return facts
 
 
