@@ -133,6 +133,19 @@ deck.save("equipment-check.pptx")
   await result.click();
   await expect(dialog.getByRole("alert")).toContainText("Page 3");
   await page.keyboard.press("Escape");
+  // CI has no Office converter for imported decks. Keep the real PPTX search
+  // and navigation, supplying just the preview that the converter would enable.
+  if (!process.env.COSCRIBE_E2E_NATIVE) {
+    await page.route(/\/slides\?path=/, route => route.fulfill({
+      json: {
+        title: "Equipment check", folder: "", changed: false, readOnly: true,
+        slides: [1, 2, 3].map(n => ({ name: `slide ${n}`, kind: "page", notes: "", transition: null, background: null, elements: [] })),
+      },
+    }));
+    await page.route(/\/slides\/\d+\/svg/, route => route.fulfill({
+      contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720"/>',
+    }));
+  }
   await slideHits.getByRole("button", { name: "Slide 3", exact: true }).click();
   await expect(page.locator('button[aria-label="Slide 3"][aria-current="true"]')).toBeVisible();
 });
