@@ -231,6 +231,114 @@ def test_a_caption_above_the_picture_is_not_below_it(tmp_path: Path) -> None:
 # --- tracked changes --------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("candidate", "correct"),
+    [("unchanged", False), ("accept-all", False), ("opposite", False), ("selected", True)],
+)
+def test_tracked_decision_counts_even_when_facts_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candidate: str, correct: bool
+) -> None:
+    from evals import fidelity
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(fidelity, "CACHE", tmp_path)
+    monkeypatch.setattr(docx_checks, "render_pages", lambda *_: {"ok": False})
+    task = fidelity.Source(
+        name="01-review",
+        kind="docx",
+        split="dev",
+        url="https://example.org/contract.docx",
+        licence="CC0-1.0",
+        sha256="0" * 64,
+        size=1,
+        prompt="Accept changes 1 and 2 in the active clause. Leave the archive pending.",
+        may_change=["Active"],
+        checks={"facts": ["Final"], "tracked": {"accept": [1, 2]}},
+    ).task()
+    [original] = task.inputs
+    original.parent.mkdir(parents=True)
+    document = Document()
+    for label, ident in (("Active", 1), ("Archive", 3)):
+        redline(document.add_paragraph(f"{label}: Draft"), "Draft", "Final", ident)
+    document.save(original)
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    output = workspace / "answer.docx"
+    if candidate == "unchanged":
+        output.write_bytes(original.read_bytes())
+    else:
+        active, archive = document.paragraphs
+        active.text = "Active: Draft" if candidate == "opposite" else "Active: Final"
+        if candidate == "accept-all":
+            archive.text = "Archive: Final"
+        document.save(output)
+    (tmp_path / "result.json").write_text(
+        json.dumps({"output": output.name, "status": "ok"}), encoding="utf-8"
+    )
+
+    report = run.check_task(task, tmp_path)
+    assert report["facts"]["ok"]
+    if candidate == "unchanged":
+        assert report["preservation"]["score"] == 1
+    assert report["tracked"]["ok"] is correct
+    assert report["edit_correct"] == {"ok": correct, "failed": [] if correct else ["tracked"]}
+
+
+def test_mixed_decisions_check_text_where_the_revision_was(tmp_path: Path) -> None:
+    document = Document()
+    redline(document.add_paragraph("Left: Draft"), "Draft", "Final", 1)
+    redline(document.add_paragraph("Right: Draft"), "Draft", "Final", 3)
+    original = docx_checks.read_document(_save(document, tmp_path, "input.docx"))
+    spec = {"accept": ["1", "2"], "reject": ["3", "4"]}
+    left, right = document.paragraphs
+    left.text, right.text = "Left: Draft", "Right: Final"
+    wrong = docx_checks.read_document(_save(document, tmp_path))
+    assert not docx_checks.check_tracked(wrong, spec, original)["ok"]
+    left.text, right.text = "Left: Final", "Right: Draft"
+    right_answer = docx_checks.read_document(_save(document, tmp_path))
+    assert docx_checks.check_tracked(right_answer, spec, original)["ok"]
+    assert not docx_checks.check_tracked(right_answer, {"reject": ["99"]}, original)["ok"]
+    assert not docx_checks.check_tracked(right_answer, spec, None)["ok"]
+
+
+def test_only_the_named_insertion_is_settled_in_a_replacement(tmp_path: Path) -> None:
+    document = Document()
+    paragraph = document.add_paragraph("Draft")
+    redline(paragraph, "Draft", "Final", 1)
+    original = docx_checks.read_document(_save(document, tmp_path, "input.docx"))
+    paragraph._p.remove(paragraph._p.xpath("w:ins")[0])
+    rejected = docx_checks.read_document(_save(document, tmp_path))
+    paragraph.add_run("Final")
+    accepted = docx_checks.read_document(_save(document, tmp_path))
+
+    for answer, direction in ((accepted, "accept"), (rejected, "reject")):
+        for requested in ("accept", "reject"):
+            report = docx_checks.check_tracked(answer, {requested: [2]}, original)
+            assert report["ok"] is (requested == direction)
+
+
+def test_unrelated_revision_ids_must_survive_outside_the_body(tmp_path: Path) -> None:
+    document = Document()
+    active = document.add_paragraph("Draft")
+    header = document.sections[0].header.paragraphs[0]
+    header.text = "Draft"
+    redline(active, "Draft", "Final", 1)
+    redline(header, "Draft", "Final", 3)
+    original = docx_checks.read_document(_save(document, tmp_path, "input.docx"))
+    active.text = "Final"
+    spec = {"accept": [1, 2]}
+    answer = docx_checks.read_document(_save(document, tmp_path))
+    assert docx_checks.check_tracked(answer, spec, original)["ok"]
+
+    header.text = "Draft"
+    redline(header, "Draft", "Final", 5)
+    changed = docx_checks.read_document(_save(document, tmp_path))
+    report = docx_checks.check_tracked(changed, spec, original)
+    assert not report["ok"]
+    assert report["decisions"]["pending_mismatch"] == ["3", "4", "5", "6"]
+
+
 def _original(tmp_path: Path) -> Any:
     document = Document()
     document.add_paragraph("The fee is 2,400 GBP a month.")
@@ -400,6 +508,10 @@ def _write_task(directory: Path, expect: dict[str, Any], inputs: tuple[str, ...]
         ({"captions": [{"style": "Caption"}]}, "starts_with"),
         ({"headings": [{"text": "A"}], "pages": [3, 1]}, "pages"),
         ({"headings": [{"text": "A"}], "tracked": 3}, "tracked"),
+        ({"tracked": {"accept": [1]}}, 'needs "original"'),
+        ({"tracked": {"accept": [1], "reject": ["1"]}}, "duplicate"),
+        ({"tracked": {"reject": []}}, "non-empty"),
+        ({"tracked": {"accepted": [1]}}, "unknown tracked"),
         ({"headings": [{"text": "A"}], "style_uses": {"Body": "two"}}, "style_uses"),
         ({"headings": [{"text": "A"}], "header_has": ["x"]}, 'need "original"'),
         ({"facts": "text"}, "facts"),

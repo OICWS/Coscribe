@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import zipfile
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from lxml import etree
 from .pptx_checks import check_page_count
 from .preservation import preservation
 from .render import render_pages
-from .tasks import DocxExpect, Task
+from .tasks import DocxExpect, Task, revision_decisions
 from .text_checks import check_facts, contains, find_inventions, normalise
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -102,14 +103,6 @@ def _style_names(styles_root: Any) -> dict[str, str]:
     return names
 
 
-def _parts(archive: zipfile.ZipFile, pattern: str) -> list[etree._Element]:
-    return [
-        etree.fromstring(archive.read(n))
-        for n in sorted(archive.namelist())
-        if re.fullmatch(pattern, n)
-    ]
-
-
 def _plain(root: Any) -> str:
     return "\n".join("".join(t.text or "" for t in p.iter(_q("t"))) for p in root.iter(_q("p")))
 
@@ -169,8 +162,13 @@ def read_document(path: Path) -> Document:
         names = (
             _style_names(etree.fromstring(archive.read("word/styles.xml"))) if has_styles else {}
         )
-        headers = [_plain(r) for r in _parts(archive, r"word/header\d*\.xml")]
-        footers = [_plain(r) for r in _parts(archive, r"word/footer\d*\.xml")]
+        stories = {
+            name: etree.fromstring(archive.read(name))
+            for name in sorted(archive.namelist())
+            if re.fullmatch(r"word/(header\d*|footer\d*|footnotes|endnotes|comments)\.xml", name)
+        }
+        headers = [_plain(r) for name, r in stories.items() if name.startswith("word/header")]
+        footers = [_plain(r) for name, r in stories.items() if name.startswith("word/footer")]
     paragraphs = []
     for node in body.iter(_q("p")):
         if _inside(node, "Fallback", _MC):
@@ -211,6 +209,7 @@ def read_document(path: Path) -> Document:
         or any("table of contents" in g.lower() for g in gallery),
         image_widths=[int(e.get("cx", 0)) for e in body.iterfind(".//w:drawing//wp:extent", NS)],
         text_width=_text_width(body),
+        xml={"word/document.xml": body, **stories},
     )
 
 
@@ -341,11 +340,86 @@ def check_captions(document: Document, wanted: list[dict[str, Any]]) -> dict[str
     return {"ok": not missing, "missing": missing}
 
 
+_Location = tuple[str, int | None]
+_Revision = tuple[_Location, etree._Element]
+
+
+def _revision_state(
+    document: Document,
+) -> tuple[dict[str, list[_Revision]], dict[_Location, etree._Element]]:
+    from coscribe.tools.office.docx import REVISION_KINDS
+
+    tags = tuple(_q(kind) for kind in REVISION_KINDS)
+    changes: dict[str, list[_Revision]] = {}
+    paragraphs: dict[_Location, etree._Element] = {}
+    for name, root in document.xml.items():
+        positions = {p: (name, i) for i, p in enumerate(root.iter(_q("p")), 1)}
+        paragraphs.update({location: p for p, location in positions.items()})
+        for node in root.iter(*tags):
+            paragraph = next(node.iterancestors(_q("p")), None)
+            location = positions.get(paragraph, (name, None))
+            ident = node.get(_q("id"), "")
+            changes.setdefault(ident, []).append((location, node))
+    return changes, paragraphs
+
+
+def _settled_text(paragraph: Any, decisions: dict[str, str]) -> tuple[str, str]:
+    # Comparing both views catches hidden delText in place of a restored deletion.
+    if not decisions:
+        return _text(paragraph, "accepted"), _text(paragraph, "rejected")
+    copy = deepcopy(paragraph)
+    for node in list(copy.iter(_q("ins"), _q("del"))):
+        direction = decisions.get(node.get(_q("id")))
+        if direction is None:
+            continue
+        if (node.tag == _q("ins")) == (direction == "accept"):
+            for deleted in node.iter(_q("delText")):
+                deleted.tag = _q("t")
+            for child in list(node):
+                node.addprevious(child)
+        node.getparent().remove(node)
+    return _text(copy, "accepted"), _text(copy, "rejected")
+
+
+def _check_decisions(
+    document: Document, original: Document, decisions: dict[str, str]
+) -> dict[str, Any]:
+    before, source = _revision_state(original)
+    after, candidate = _revision_state(document)
+    targets = set()
+    for ident in decisions:
+        if len(before.get(ident, [])) != 1:
+            return {"ok": False, "error": f"revision {ident} is missing or ambiguous in original"}
+        location, node = before.pop(ident)[0]
+        if (
+            location not in source
+            or node.tag not in (_q("ins"), _q("del"))
+            or not any(t.text for t in node.iter(_q("t"), _q("delText")))
+        ):
+            return {"ok": False, "error": f"revision {ident} is not a text insertion or deletion"}
+        targets.add(location)
+
+    def pending(changes: list[_Revision]) -> list[tuple[_Location, bytes]]:
+        return [(at, etree.tostring(n, method="c14n", exclusive=True)) for at, n in changes]
+
+    changed = sorted(
+        ident
+        for ident in before.keys() | after.keys()
+        if pending(before.get(ident, [])) != pending(after.get(ident, []))
+    )
+    wrong = [
+        f"{name} paragraph {i}"
+        for name, i in sorted(targets)
+        if (name, i) not in candidate
+        or _settled_text(source[name, i], decisions) != _settled_text(candidate[name, i], {})
+    ]
+    return {"ok": not changed and not wrong, "pending_mismatch": changed, "wrong_text": wrong}
+
+
 def check_tracked(
     document: Document, spec: dict[str, Any], original: Document | None
 ) -> dict[str, Any]:
-    """The edit is a redline: it has tracked insertions and deletions, and undoing all of them
-    leaves the input's text, so nothing was changed without a mark."""
+    """Check a new redline or decisions on the original's pending changes."""
     report: dict[str, Any] = {
         "inserted": document.inserted,
         "deleted": document.deleted,
@@ -359,6 +433,13 @@ def check_tracked(
         want = normalise(original.accepted_text())
         report["rejected_equals_original"] = got == want
         report["ok"] = report["ok"] and got == want
+    decisions = revision_decisions(spec)
+    if decisions:
+        if original is None:
+            return {**report, "ok": False, "error": "the original could not be read"}
+        review = _check_decisions(document, original, decisions)
+        report["decisions"] = review
+        report["ok"] = report["ok"] and review["ok"]
     return report
 
 

@@ -145,6 +145,12 @@ for Excel with `may_change = ["Plan!B2"]`. PowerPoint needs both `facts`
 and `pages`. For the supported check keys see `_CHECKS` in `fidelity/__init__.py`
 plus `facts` and `absent` for every kind. The runner supplies `original` and `unchanged`.
 
+For a Word task that asks to accept or reject existing text revisions, declare the
+original revision IDs in `[task.checks]`, for example
+`tracked = { accept = [1, 2], reject = [7] }`. Omit a direction with no targets.
+A `facts` check alone sees the result of accepting every pending change, so it cannot
+establish that anyone settled a revision.
+
 Before running or rechecking, the runner downloads missing originals to the ignored
 `evals/runs/.fidelity-cache/<sha256>/inputs/`. It verifies size and digest even on
 cache hits. Any mismatch stops the selection before the first task. If a cached
@@ -294,8 +300,15 @@ key left out of `expect.json` is not checked:
 | `images_min`, `image_fit` | enough pictures; none wider than the text area (page width minus margins) |
 | `captions` | `{"style", "starts_with", "below_image"?}`: a paragraph in that style, directly under a picture |
 | `tracked` | `{"min_ins", "min_del", "rejected_equals_original"}`: the edit is a redline, and rejecting all of it gives the input's text back, so nothing was changed without a mark |
+| `tracked` + `original` for a review | `{"accept": [1, 2], "reject": [7]}` requires those text insertions or deletions to be settled in the given directions. Each ID must occur once in the input. Every other revision must stay pending. |
 | `original` + `styles`, `header_has`, `footer_has`, `style_uses`, `keep_styles` | the user's file is still the base: its styles are defined, its header and footer text is there, the text is set in its styles (at least that many paragraphs) and every style the original used is still used |
 | `unchanged` | `{"may_change": [...]}`: every paragraph of the original holding none of these strings is still in the document (it may move), with the same words, style and run format; the missing and restyled ones are listed |
+
+For review tasks, the scorer applies only the named decisions to a copy of each
+affected paragraph and checks both text views against the result. It compares the
+remaining revision markup by ID and location in the body, headers, footers, notes
+and comments. `checks.json` lists mismatched pending IDs and paragraphs with the
+wrong text under `tracked.decisions`.
 
 `markdown` runs on every task: `#`, `**`, `-` bullets, table rules or backticks typed into the text
 instead of applied as formatting, the sign of markdown pasted into paragraphs. `inventions` lists the
