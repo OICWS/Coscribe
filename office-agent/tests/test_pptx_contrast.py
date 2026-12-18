@@ -133,3 +133,20 @@ def test_inherited_alignment_keeps_a_possible_collision(tmp_path: Path) -> None:
 
     findings = _check(tmp_path, path.name)["findings"]
     assert any("may overlap" in f["problem"] and f["severity"] == "warning" for f in findings)
+
+
+def test_display_capitals_can_extend_past_estimated_lowercase_width(tmp_path: Path) -> None:
+    path = tmp_path / "capitals.pptx"
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    for x in (1, 1 + 100 / 96):
+        box = slide.shapes.add_textbox(Inches(x), Inches(1), Inches(4), Inches(2))
+        para = box.text_frame.paragraphs[0]
+        para.alignment = PP_ALIGN.LEFT
+        run = para.add_run()
+        run.text, run.font.size, run.font.name = "little", Pt(28), "Arial"
+        run._r.get_or_add_rPr().set("cap", "all")
+    deck.save(str(path))
+
+    findings = _check(tmp_path, path.name)["findings"]
+    assert any("may overlap" in f["problem"] and f["severity"] == "warning" for f in findings)

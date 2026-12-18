@@ -107,14 +107,6 @@ class _Box:
     right: float
     bottom: float
 
-    def disjoint(self, other: _Box) -> bool:
-        return (
-            self.bottom <= other.top
-            or other.bottom <= self.top
-            or self.right <= other.left
-            or other.right <= self.left
-        )
-
     def contains(self, x: float, y: float) -> bool:
         return self.left <= x <= self.right and self.top <= y <= self.bottom
 
@@ -365,6 +357,9 @@ def _single_line(element: Any, box: _Box) -> _Box | None:
         props is None
         or props.get("wrap") != "none"
         or props.get("numCol", "1") != "1"
+        or props.get("anchor", "t") != "t"
+        or props.get("compatLnSpc", "0") != "0"
+        or props.get("spcFirstLastPara", "0") != "0"
         or props.find(f"{_A}prstTxWarp") is not None
         or body.find(f"{_A}lstStyle/*") is not None
         or para is None
@@ -447,7 +442,13 @@ def _overlaps(texts: list[_Text], measured_lines: bool) -> Iterator[str]:
             smaller = min(a.ink.bottom - a.ink.top, b.ink.bottom - b.ink.top)
             if wide > _TOLERANCE_PX and high > _OVERLAP_SHARE * smaller:
                 if not measured_lines:
-                    if a.line and b.line and a.line.disjoint(b.line):
+                    # Font substitution and capitalization can change the advance.
+                    # Only use vertical separation to dismiss a frame intersection.
+                    if (
+                        a.line
+                        and b.line
+                        and (a.line.bottom < b.line.top or b.line.bottom < a.line.top)
+                    ):
                         continue
                     yield (
                         f"text {_quote(a.text)} and text {_quote(b.text)} may overlap: "
