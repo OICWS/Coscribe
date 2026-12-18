@@ -266,11 +266,10 @@ function countUserItems(items: LogItem[]): number {
   return items.reduce((n, item) => n + (item.kind === "user" && item.turnIndex >= 0 ? 1 : 0), 0);
 }
 
-function failedTurn(items: LogItem[], stale?: boolean): LogItem[] {
-  const shown = closeStreamingBubble(items);
+function failedTurn(shown: LogItem[], unrecorded?: boolean): LogItem[] {
   const last = shown.at(-1);
-  // A stale send has no checkpoint. Keep it available to copy without shifting future edits.
-  if (!stale || last?.kind !== "user" || !last.openFile) return shown;
+  // A send refused or stopped before verification has no checkpoint. Keep it available to copy without shifting future edits.
+  if (!unrecorded || last?.kind !== "user" || !last.openFile) return shown;
   return [...shown.slice(0, -1), { ...last, turnIndex: -1 }];
 }
 
@@ -564,7 +563,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
 
     case "agent_message": {
-      const items = [...state.items];
+      const items = [...failedTurn(state.items, action.unrecorded)];
       const last = items[items.length - 1];
       if (last && last.kind === "agent" && last.streaming) {
         items[items.length - 1] = { ...last, text: action.text, streaming: false, doneAt: new Date().toISOString() };
@@ -667,7 +666,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         error: action.message,
         turnInFlight: false,
         compaction: null,
-        items: failedTurn(state.items, action.stale_open_file),
+        items: failedTurn(closeStreamingBubble(state.items), action.stale_open_file),
       };
 
     case "compacted":

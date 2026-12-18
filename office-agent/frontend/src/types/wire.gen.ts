@@ -525,13 +525,11 @@ export interface ErrorEvent {
   stale_open_file?: boolean;
 }
 
-/**
- * A chat bubble from the assistant: the final answer to a turn, and also the /create-skill
- * curator's questions and previews.
- */
+/** A final answer, or the /create-skill curator's question or preview. */
 export interface AgentMessageEvent {
   type: "agent_message";
   text: string;
+  unrecorded?: boolean;
 }
 
 export interface CompactedEvent {

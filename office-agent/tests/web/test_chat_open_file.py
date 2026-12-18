@@ -124,7 +124,8 @@ def test_stop_while_checking_the_file_never_submits_it(
                 ws.send_json({"type": "user_message", "text": "Update it", "open_file": opened})
                 assert checking.wait(10)
                 ws.send_json({"type": "stop"})
-                assert _receive_until(ws, "tasks_changed")[-2]["text"] == "[stopped]"
+                stopped = _receive_until(ws, "tasks_changed")[-2]
+                assert stopped["text"] == "[stopped]" and stopped["unrecorded"]
             finally:
                 release.set()
         assert not model.received

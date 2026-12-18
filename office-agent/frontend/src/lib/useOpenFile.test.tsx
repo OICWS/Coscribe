@@ -30,6 +30,8 @@ it("keeps the selected PDF on this message, ignores late reads and clears a clos
   const sent = chatReducer(initialChatState, { type: "local_user_message", text, instant: false, openFile: selection.file });
   const replay = historyToItems([{ kind: "user", text, open_file: pdf }]);
   for (const item of [sent.items[0], replay[0]]) expect(item).toMatchObject({ text, openFile: pdf });
+  const stopped = chatReducer(sent, { type: "agent_message", text: "[stopped]", unrecorded: true });
+  expect(stopped.items[0]).toMatchObject({ text, turnIndex: -1 });
   const stale = chatReducer(sent, { type: "error", message: "stale", stale_open_file: true });
   expect(stale.items[0]).toMatchObject({ text, turnIndex: -1 });
   const retry = chatReducer(stale, { type: "local_user_message", text, instant: false });

@@ -520,11 +520,11 @@ class ErrorEvent(TypedDict):
 
 
 class AgentMessageEvent(TypedDict):
-    """A chat bubble from the assistant: the final answer to a turn, and also the
-    /create-skill curator's questions and previews."""
+    """A final answer, or the /create-skill curator's question or preview."""
 
     type: Literal["agent_message"]
     text: str
+    unrecorded: NotRequired[bool]
 
 
 class CompactedEvent(TypedDict):

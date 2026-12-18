@@ -23,7 +23,7 @@ from ..tool_titles import current_tool_name
 from ..tools import DesignSystemStore, WorkspaceScope
 from .events import EventSink
 from .open_file import still_open
-from .wire import ErrorEvent
+from .wire import AgentMessageEvent, ErrorEvent
 
 
 class _Starting(Protocol):
@@ -46,7 +46,8 @@ async def reject_stale_file(
         )
     except asyncio.CancelledError:
         # A Stop during the digest has no new checkpoint or streamed text to keep.
-        await socket.send_json({"type": "agent_message", "text": "[stopped]"})
+        unrecorded = AgentMessageEvent(type="agent_message", text="[stopped]", unrecorded=True)
+        await socket.send_json(unrecorded)
         await socket.send_json({"type": "tasks_changed"})
         raise
     if stale_open_file:
