@@ -61,3 +61,8 @@ export function baseForm(verb: string): string {
   const base = BASE_FORM[first];
   return base ? base + verb.slice(first.length) : verb;
 }
+
+/** A denied write never ran. Preserve any object included in a fallback verb. */
+export function unsuccessfulWrite(verb: string, outcome: "denied" | "failed"): string {
+  return verb.replace(/^Wrote\b/, outcome === "denied" ? "Write denied for" : "Failed to write");
+}

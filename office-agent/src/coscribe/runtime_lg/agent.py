@@ -35,7 +35,13 @@ from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
 from .edit_guard import EditGuardMiddleware
 from .effects import RecordedEffects
-from .messages import pictures_as_user_message, starts_a_turn, steer_message
+from .messages import (
+    pictures_as_user_message,
+    starts_a_turn,
+    steer_message,
+    timed_reply,
+    without_reply_times,
+)
 from .token_limit import TokenLimitMiddleware
 from .tool_calls import answer_every_tool_call
 from .tool_deferral import (
@@ -327,6 +333,13 @@ class _PatchModelCall(AgentMiddleware):
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
         return self._response(await handler(self._request(request)))
+
+
+def _completed_response(response: Any) -> Any:
+    repaired = repair_model_response(response)
+    if isinstance(repaired, AIMessage):
+        return timed_reply(repaired)
+    return replace(repaired, result=[timed_reply(m) for m in repaired.result])
 
 
 def _old_tool_ids() -> _PatchModelCall:
@@ -700,7 +713,7 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
-    middleware.append(_PatchModelCall(response=repair_model_response))
+    middleware.append(_PatchModelCall(without_reply_times, _completed_response))
 
     return create_agent(
         model,

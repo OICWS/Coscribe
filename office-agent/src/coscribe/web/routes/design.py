@@ -71,7 +71,9 @@ def canvas_cover(file: Path) -> Path:
     return canvas_folder(file) / boards[0]["file"] if boards else file
 
 
-def design_response(file: Path, *, for_print: bool = False, scheme: str | None = None) -> Response:
+def design_response(
+    file: Path, *, for_print: bool = False, scheme: str | None = None, revision_only: bool = False
+) -> Response:
     """The design file with the policy that keeps it inside its frame."""
     if is_canvas(file):
         file = canvas_cover(file)
@@ -84,6 +86,9 @@ def design_response(file: Path, *, for_print: bool = False, scheme: str | None =
         body = served_page(file, file.read_bytes(), scheme)
     except OSError:
         return JSONResponse({"error": "This design could not be read"}, status_code=404)
+    if revision_only:
+        # Hash the bytes after embedding datasets, board parts, pictures and variables.
+        return JSONResponse({"revision": hashlib.sha256(body).hexdigest()}, headers=_HEADERS)
     if for_print:
         body += _PRINT_HOOK
     return Response(body, media_type=media, headers=_HEADERS)
@@ -269,13 +274,16 @@ def router(state: AppState) -> APIRouter:
         thread_id: str,
         path: str,
         print: bool = False,
+        revision_only: bool = False,
         scheme: Literal["light", "dark"] | None = None,
     ) -> Response:
         try:
             file = (await state.get_session(thread_id)).workspace_scope().resolve(path)
         except (PermissionError, OSError, ValueError):
             return JSONResponse({"error": "No design at that path"}, status_code=404)
-        return design_response(file, for_print=print, scheme=scheme)
+        return await asyncio.to_thread(
+            design_response, file, for_print=print, scheme=scheme, revision_only=revision_only
+        )
 
     async def get_dashboard(thread_id: str, path: str) -> JSONResponse:
         """What the panel shows above a dashboard: its datasets, where each came from and when;

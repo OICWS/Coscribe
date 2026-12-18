@@ -407,17 +407,24 @@ def test_grpc_metadata_overflow_recovers_by_rebuilding_the_agent_and_retrying(
 def test_a_replayed_message_says_when_it_was_sent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="hi there!")])
-    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        with client.websocket_connect("/ws/t_sent_at") as ws:
-            ws.receive_json()  # state
-            ws.receive_json()  # history
-            ws.send_json({"type": "user_message", "text": "hello"})
-            _receive_until(ws, "tasks_changed")
-        with client.websocket_connect("/ws/t_sent_at") as ws:
-            ws.receive_json()  # state
-            history = ws.receive_json()
+    from .helpers import _run_turn
 
-    user, agent = history["entries"]
-    assert datetime.fromisoformat(user["sent_at"]).tzinfo is not None
-    assert "sent_at" not in agent
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="one"), AIMessage(content="two")]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+
+        def reload_history():
+            with client.websocket_connect("/ws/t_sent_at") as ws:
+                ws.receive_json()
+                return ws.receive_json()["entries"]
+
+        _run_turn(client, "t_sent_at", "hello")
+        first = reload_history()
+        _run_turn(client, "t_sent_at", "again")
+        entries = reload_history()
+        assert entries[:2] == first
+        assert reload_history() == entries
+
+    assert [entry["text"] for entry in entries] == ["hello", "one", "again", "two"]
+    assert all(datetime.fromisoformat(entry["sent_at"]).tzinfo is not None for entry in entries)

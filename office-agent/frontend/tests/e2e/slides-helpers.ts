@@ -16,8 +16,8 @@ export const pageSource = (name: string, file: string) => readFileSync(join(WORK
 export const freshDeckName = () => `deck-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Builds `name` from section pages and opens it expanded in the Slides panel. */
-export async function openSectionDeck(page: Page, name: string) {
-  execFileSync("python", [join("frontend", "tests", "e2e", "fixtures", "build_section_deck.py"), WORKSPACE ?? "", name], {
+export async function openSectionDeck(page: Page, name: string, source?: string) {
+  execFileSync("python", [join("frontend", "tests", "e2e", "fixtures", "build_section_deck.py"), WORKSPACE ?? "", name, source ?? ""], {
     cwd: AGENT,
     env: { ...process.env, PYTHONPATH: AGENT },
   });

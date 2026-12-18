@@ -181,6 +181,11 @@ def test_imported_card_and_standalone_inspection_agree(tmp_path: Path, wide: boo
             )
             assert item["actions"] == list(shape.actions)
     assert "text" in snapshot.slides[0].objects[0].refusals
+    multi, table = card["slides"][0]["objects"]
+    assert "multiple text runs" in multi["textRefusal"]
+    assert "text" not in multi and "text" not in multi["actions"]
+    assert "textRefusal" not in table
+    assert "textRefusal" not in card["slides"][1]["objects"][0]
     assert not snapshot.slides[0].objects[1].actions
     assert snapshot.slides[1].objects[0].actions == ("text", "fill", "delete")
     assert deck.read_bytes() == original and deck.stat().st_mtime_ns == modified

@@ -1,7 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SpreadsheetDrawing } from "./SpreadsheetDrawing";
 import type { FilePlace } from "../lib/viewers";
-import { address, axis, cellKey, columnName, drawingBox, edge, indexAt, type Axis, type Cell, type CellFormat, type Merge, type Position, type Sheet, visible } from "./spreadsheetModel";
+import { address, axis, cellKey, columnName, drawingBox, edge, indexAt, previewRows, type Axis, type Cell, type CellFormat, type Merge, type Position, type Sheet, visible } from "./spreadsheetModel";
 
 const HEADER_HEIGHT = 26;
 const HEADER_WIDTH = 45;
@@ -146,7 +146,7 @@ export function SpreadsheetGrid({ sheet, focus, onFocused }: { sheet: Sheet; foc
   const scroller = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0, x: 0, y: 0 });
   const [selection, setSelection] = useState<Position | null>(null);
-  const rows = useMemo(() => axis(Math.max(sheet.rowCount + 12, sheet.freeze[0] + 12, 50, ...sheet.drawings.map((d) => d.end?.[0] ?? d.origin[0] + 24)), sheet.rowHeight, sheet.rows, sheet.freeze[0]), [sheet]);
+  const rows = useMemo(() => axis(Math.max(sheet.rowCount + 12, sheet.freeze[0] + 12, 50, ...sheet.drawings.map((d) => d.end?.[0] ?? d.origin[0] + 24)), sheet.rowHeight, previewRows(sheet), sheet.freeze[0]), [sheet]);
   const columns = useMemo(() => axis(Math.max(sheet.columnCount + 8, sheet.freeze[1] + 8, 26, ...sheet.drawings.map((d) => d.end?.[1] ?? d.origin[1] + 12)), sheet.columnWidth, sheet.columns, sheet.freeze[1]), [sheet]);
   const cells = useMemo(() => new Map(sheet.cells.map((cell) => [cellKey(cell[0], cell[1]), cell])), [sheet]);
   const { width, height, x, y } = viewport;

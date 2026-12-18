@@ -104,7 +104,7 @@ export function EnvironmentDialog(props: EnvironmentDialogProps) {
 
   if (loaded === null) {
     return createPortal(
-      <div className={DIALOG_BACKDROP_CLASS} onClick={onClose}>
+      <div className={EDITOR_BACKDROP_CLASS} onClick={onClose}>
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-6 py-8 text-sm text-[var(--muted)]">
           {error ?? "Loading..."}
         </div>

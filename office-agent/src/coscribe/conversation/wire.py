@@ -106,6 +106,8 @@ class SteerEntry(TypedDict):
 class AgentEntry(TypedDict):
     kind: Literal["agent"]
     text: str
+    # Model completion time in UTC. Older replies have no timestamp.
+    sent_at: NotRequired[str]
 
 
 class ToolEntry(TypedDict):

@@ -3,6 +3,7 @@ interface NativeObject {
   id: number;
   name: string;
   text?: string;
+  textRefusal?: string;
   actions: ("text" | "fill" | "delete")[];
 }
 

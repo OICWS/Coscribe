@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { activeBuilds } from "../lib/draftPages";
 import { groupToolRuns, groupTurns, currentWorkflowDrafts, draftsInTheWorks, workflowTests, type WorkflowDraftEntry } from "../lib/transcriptGrouping";
 import { type LogItem } from "../state/reducer";
 import { useFollowEnd } from "../lib/useFollowEnd";
@@ -83,6 +84,7 @@ export function ChatLog({
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const turns = groupTurns(items);
+  const building = turnInFlight ? [...activeBuilds(turns.at(-1)?.items ?? []).values()].map((build) => build.path) : [];
   const olderTurns = groupTurns(olderItems);
   const allItems = [...olderItems, ...items];
   const cards: DraftCards = {
@@ -159,6 +161,7 @@ export function ChatLog({
           // Read-only: the server's history starts after the compaction, so these can't be cut.
           <TurnView
             key={turn.id}
+            building={building}
             turn={turn}
             compactAfter={i === olderTurns.length - 1 && items[0]?.kind === "system" && items[0].text.startsWith("Context compacted")}
             onApprove={onApprove}
@@ -169,6 +172,7 @@ export function ChatLog({
           {turns.map((turn, i) => (
             <TurnView
               key={turn.id}
+              building={building}
               turn={turn}
               onApprove={onApprove}
               onAnswerPlan={onAnswerPlan} onOpenPlan={onOpenPlan}

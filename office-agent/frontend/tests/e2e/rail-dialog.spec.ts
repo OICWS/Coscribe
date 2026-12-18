@@ -189,3 +189,64 @@ test("updating the workspace and applying to this chat are separate, retryable a
     await request.delete("/api/threads/" + path.split("=")[1]);
   }
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`#1609 workspace settings keep the ${theme} backdrop during load, error and reopen`, async ({ page, request }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto(freshThreadPath("workspace-backdrop"));
+    await waitForConnected(page);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const name = await defaultWorkspaceName(request);
+    const dialog = page.getByRole("dialog", { name: "Edit workspace" });
+    // Sample the composited background, outside both the editor and global Settings.
+    const corners = async () => {
+      const png = await page.screenshot();
+      return page.evaluate(async data => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + data;
+        await image.decode();
+        const { width, height } = image;
+        const ctx = new OffscreenCanvas(width, height).getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        return [6, width - 7].flatMap(x => [6, height - 7].map(y =>
+          Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3)),
+        ));
+      }, png.toString("base64"));
+    };
+    const baseline = await corners();
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    let refuse = false;
+    await page.route("**/api/secrets", async route => {
+      if (refuse) return route.fulfill({ status: 503, json: {} });
+      await delayed;
+      await route.continue();
+    });
+    await editEnvironment(page, name);
+    await expect(page.getByText("Loading...", { exact: true })).toBeVisible();
+    const loading = await corners();
+    release();
+    await expect(dialog).toBeVisible();
+    const ready = await corners();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    refuse = true;
+    await editEnvironment(page, name);
+    const error = page.getByText("Couldn't load the workspace.");
+    await expect(error).toBeVisible();
+    const failed = await corners();
+    await page.mouse.click(6, 6);
+    await expect(error).toHaveCount(0);
+    refuse = false;
+    await editEnvironment(page, name);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByTitle("Settings", { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Close settings" })).toBeVisible();
+    const settings = await corners();
+    expect.soft(loading).toEqual(baseline);
+    expect.soft(ready).toEqual(baseline);
+    expect.soft(failed).toEqual(baseline);
+    settings.forEach(([red], i) => expect(red).toBeLessThan(baseline[i][0]));
+  });
+}

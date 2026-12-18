@@ -142,7 +142,12 @@ def _slide_parts(
         kind = part.kind if part else "stack"
         entry: dict[str, Any] = {"kind": kind, "box": box, "picture": picture}
         if part is not None and part.kind == "text":
-            entry["baseline"] = _first_baseline(part.drawn)
+            lines = [line for group in part.drawn for line in group.iter(f"{{{SVG_NS}}}text")]
+            entry["baseline"] = (
+                float(lines[0].get("y", "0")) if lines and lines[0].get("y") else None
+            )
+            if len(lines) > 1:
+                entry["previewLines"] = ["".join(line.itertext()) for line in lines]
         # A container with no card of its own draws nothing.
         if bind_objects:
             if kind == "refused":
@@ -365,14 +370,6 @@ def _page(
         _refuse_if_changed(deck, record, folder)
         raise SlideChanged(page.name)
     return page, base, identity, record
-
-
-def _first_baseline(drawn: list[ET.Element]) -> float | None:
-    for elem in drawn:
-        line = next(elem.iter(f"{{{SVG_NS}}}text"), None)
-        if line is not None and line.get("y"):
-            return float(line.get("y", "0"))
-    return None
 
 
 def _picture(box: list[float], font: str, defs: list[ET.Element], drawn: list[ET.Element]) -> str:

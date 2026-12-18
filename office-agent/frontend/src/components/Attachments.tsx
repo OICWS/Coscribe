@@ -184,30 +184,9 @@ function AttachmentTitle({ view, threadId }: { view: AttachmentView; threadId: s
   );
 }
 
-/** A file shown on its own: the picture or the pages when it has them, and a
- * plain line when it can't be shown here. */
-export function AttachmentDialog({
-  view,
-  threadId,
-  onClose,
-  onAnnotated,
-}: {
-  view: AttachmentView;
-  threadId: string;
-  onClose: () => void;
-  /** Given where a picture about to be sent can be drawn on: the marked copy is handed here. */
-  onAnnotated?: (dataUrl: string) => void;
-}) {
+function usePdfPages(view: AttachmentView, threadId: string, initialPage?: number) {
   const [pages, setPages] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
-
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
-
   useEffect(() => {
     if (view.kind !== "pdf") return;
     let cancelled = false;
@@ -217,14 +196,50 @@ export function AttachmentDialog({
       .then((res) => res.json() as Promise<{ pages?: number; error?: string }>)
       .then((data) => {
         if (cancelled) return;
-        if (data.pages) setPages(data.pages);
+        if (initialPage !== undefined && (!Number.isInteger(initialPage) || initialPage < 1 || initialPage > (data.pages ?? 0))) {
+          setError(data.error ?? "This page is unavailable.");
+        } else if (data.pages) setPages(data.pages);
         else setError(data.error ?? "This PDF can't be shown here.");
       })
       .catch(() => !cancelled && setError("This PDF can't be shown here."));
     return () => {
       cancelled = true;
     };
-  }, [view, threadId]);
+  }, [view, threadId, initialPage]);
+
+  // Keep the preview bounded even for a match beyond the first fifty pages.
+  const start = Math.max(1, Math.min((initialPage ?? 1) - 24, (pages ?? 0) - 49));
+  const failed = () => {
+    setPages(null);
+    setError("The page image could not be loaded.");
+  };
+  return { pages, start, error, failed };
+}
+
+/** A file shown on its own: the picture or the pages when it has them, and a
+ * plain line when it can't be shown here. */
+export function AttachmentDialog({
+  view,
+  threadId,
+  onClose,
+  onAnnotated,
+  initialPage,
+}: {
+  initialPage?: number;
+  view: AttachmentView;
+  threadId: string;
+  onClose: () => void;
+  /** Given where a picture about to be sent can be drawn on: the marked copy is handed here. */
+  onAnnotated?: (dataUrl: string) => void;
+}) {
+  const { pages, start, error, failed } = usePdfPages(view, threadId, initialPage);
+  const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
+
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
 
   const showable = view.kind !== "file";
   const imageProps = (src: string, alt: string) => ({
@@ -265,21 +280,24 @@ export function AttachmentDialog({
           )}
           {view.kind === "pdf" && (
             <>
-              {error && <p className="py-10 text-center text-sm text-[var(--muted)]">{error}</p>}
+              {error && <p role="alert" className="py-10 text-center text-sm text-[var(--muted)]">{initialPage !== undefined && `Cannot preview Page ${initialPage}. `}{error}</p>}
               {!error && pages === null && <p className="py-10 text-center text-sm text-[var(--muted)]">Loading...</p>}
               {pages !== null && (
                 <div className="flex flex-col items-center gap-4">
                   {Array.from({ length: Math.min(pages, 50) }, (_, i) => (
                     <img
                       key={i}
-                      {...imageProps(pdfPageUrl(view.path, threadId, i + 1, 900), `Page ${i + 1}`)}
-                      loading="lazy"
+                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900), `Page ${start + i}`)}
+                      loading={start + i === initialPage ? "eager" : "lazy"}
+                      onLoad={start + i === initialPage ? (event) => event.currentTarget.scrollIntoView({ block: "start" }) : undefined}
+                      onError={start + i === initialPage ? failed : undefined}
+                      style={initialPage ? { aspectRatio: "auto 3 / 4" } : undefined}
                       className="w-full max-w-[26rem] rounded-lg border border-[var(--border)] shadow-sm"
                     />
                   ))}
                   <p className="text-sm text-[var(--muted)]">
                     {pages} {pages === 1 ? "page" : "pages"}
-                    {pages > 50 ? " (the first 50 are shown)" : ""}
+                    {pages > 50 ? ` (showing pages ${start}–${start + 49})` : ""}
                   </p>
                 </div>
               )}

@@ -4,6 +4,7 @@ import { exportDesign, type DesignExport } from "../lib/designExport";
 import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu } from "./artifacts";
 import { PanelTitleButton } from "./artifacts";
+import { useDesignVersions } from "./design";
 import { useDockPanel } from "./dock";
 import { CodeIcon, DownloadIcon, ReloadIcon } from "./icons";
 import type { MenuEntry } from "./slides";
@@ -42,10 +43,14 @@ export function DesignPanel({
   busy?: boolean;
 }) {
   const dock = useDockPanel();
+  const revision = useDesignVersions(threadId, [path], refreshKey).get(path);
+  const [manual, setManual] = useState(0);
+  const version = `${revision}.${manual}`;
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [info, setInfo] = useState<DashboardInfo | null>(null);
   useEffect(() => {
+    if (revision === undefined) return;
     let live = true;
     dashboardInfo(threadId, path)
       .then((found) => live && setInfo(found))
@@ -53,7 +58,7 @@ export function DesignPanel({
     return () => {
       live = false;
     };
-  }, [threadId, path, refreshKey]);
+  }, [threadId, path, revision, manual]);
   const exports: MenuEntry[] = [
     {
       label: "Export",
@@ -88,7 +93,10 @@ export function DesignPanel({
             disabled={busy}
             className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs hover:bg-[var(--card-bg)] disabled:opacity-50"
             title="Ask coscribe to read the sources again and rewrite the data"
-            onClick={() => onSend(`Refresh the dashboard ${path}: read its sources again and rewrite its data files, leaving the page as it is.`)}
+            onClick={() => {
+              setManual(n => n + 1);
+              onSend(`Refresh the dashboard ${path}: read its sources again and rewrite its data files, leaving the page as it is.`);
+            }}
           >
             <ReloadIcon className="h-3.5 w-3.5" />
             Refresh
@@ -101,13 +109,13 @@ export function DesignPanel({
         )}
         {dock.controls}
       </div>
-      <iframe
-        key={`${path}.${refreshKey}`}
+      {revision !== undefined && <iframe
+        key={`${path}.${version}`}
         title={name}
-        src={designFileUrl(threadId, path, refreshKey)}
+        src={designFileUrl(threadId, path, version)}
         sandbox="allow-scripts"
         className="min-h-0 w-full flex-1 border-0 bg-white"
-      />
+      />}
     </div>
   );
 }
