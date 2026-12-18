@@ -334,7 +334,7 @@ class StaticLayer:
         decider, static = self._decider, self.check(name, args, auto_reason)
         if static is not None and static.verdict == "refuse":
             decider._audit(audit_log, name, args, "reject", "static_refuse", static.reason)
-            refusal = f"Auto mode refused this: {static.reason} The user can run it themselves."
+            refusal = f"{static.reason} The user can run it themselves."
             return decider._denied(name, refusal), static
         if static is not None and static.verdict == "allow":
             reason, detail = "static_allow", static.reason
