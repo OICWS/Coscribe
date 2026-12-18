@@ -85,7 +85,14 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any]) -> None:
             transform.getparent().remove(transform)
 
 
-def _fields(name: str, data: bytes | None, number: int | None, whole: set[str]) -> dict[str, Any]:
+def _fields(
+    name: str,
+    data: bytes | None,
+    number: int | None,
+    whole: set[str],
+    *,
+    shapes: set[str] | None = None,
+) -> dict[str, Any]:
     if data is None:
         return {}
     if not name.endswith((".xml", ".rels")):
@@ -120,6 +127,8 @@ def _fields(name: str, data: bytes | None, number: int | None, whole: set[str]) 
                     fields[at] = _take(shape)
                 else:
                     _shape_fields(shape, at, fields)
+        if shapes is not None:
+            shapes.update(seen)
     fields[name] = _xml(root)
     return fields
 
@@ -162,6 +171,8 @@ class EditScope:
         unchanged: set[str] = set()
         unverified: set[str] = set()
         protected: dict[str, str] = {}
+        saved_shapes: set[str] = set()
+        ambiguous_slides: set[int | None] = set()
         with ZipFile(BytesIO(original)) as before, ZipFile(BytesIO(candidate)) as after:
             for archive in (before, after):
                 if len(archive.namelist()) != len(set(archive.namelist())):
@@ -175,10 +186,11 @@ class EditScope:
                 number = self.slides.get(name)
                 try:
                     prior = _fields(name, old, number, self.whole)
-                    saved = _fields(name, new, number, self.whole)
+                    saved = _fields(name, new, number, self.whole, shapes=saved_shapes)
                 except _AmbiguousShape as exc:
                     if planned is not None:
                         raise
+                    ambiguous_slides.add(number)
                     unverified.add(str(exc))
                     continue
                 intent = None
@@ -202,6 +214,15 @@ class EditScope:
                         allowed.add(key)
                     elif changed:
                         collateral.add(key)
+        if planned is None:
+            # Implicit rotation, inherited fill and geometry can have no XML
+            # field in either file. Only a surviving shape can retain a default.
+            for key in self.requested - requested - unchanged:
+                at = key.partition(" ")[2]
+                if at in saved_shapes:
+                    unchanged.add(key)
+                elif not any(at.startswith(f"slide {i} ") for i in ambiguous_slides):
+                    unverified.add(f"Missing target: {key}")
         return Comparison(
             requested=sorted(requested),
             allowed=sorted(allowed),

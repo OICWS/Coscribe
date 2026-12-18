@@ -235,3 +235,22 @@ def test_comparison_does_not_grant_missing_objects_or_package_parts(deck: Path) 
     )
     assert report.requested == report.unchanged == []
     assert len(report.unverified) == 3
+
+
+def test_implicit_rotation_is_unchanged_on_the_same_shape(deck: Path) -> None:
+    from coscribe_pptx.verification import Target, compare
+
+    source = deck.read_bytes()
+    target = Target(inspect_deck(source).slides[0].id, 2, "rotation")
+    result = compare(source, source, [target])
+    assert result.unchanged == ["rotation slide 1 shape 2"]
+    assert result.requested == result.unverified == []
+
+    prs = Presentation(deck)
+    shape = prs.slides[0].shapes[0]._element
+    shape.getparent().remove(shape)
+    candidate = BytesIO()
+    prs.save(candidate)
+    missing = compare(source, candidate.getvalue(), [target])
+    assert missing.unchanged == []
+    assert missing.unverified and missing.collateral
