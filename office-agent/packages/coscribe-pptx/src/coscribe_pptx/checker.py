@@ -161,7 +161,11 @@ def _check(prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | N
     page.errors.extend(unreadable)
     page.warnings.extend(faint)
     page.warnings.extend(_old_style_figures(slide._element))
-    page.warnings.extend(_old_style_chart_figures(slide))
+    try:
+        page.warnings.extend(_old_style_chart_figures(slide))
+    except (AttributeError, KeyError, ValueError):
+        # A dangling chart link must not abort checks of the rest of the deck.
+        page.errors.append("Cannot read a chart linked from this slide.")
     if known is not None:
         page.warnings.extend(_unknown_numbers(texts + _data(slide), known))
 

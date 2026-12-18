@@ -9,14 +9,15 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from coscribe_pptx import check_file
+from coscribe_pptx import BuildReport, check_file
 
 from .toolkit_helpers import DELIVERY_MEDIA_ADVISORY_BYTES, analyze_pptx_delivery
 
 
-def deck_findings(path: Path) -> list[dict[str, Any]]:
+def deck_findings(path: Path | BuildReport) -> list[dict[str, Any]]:
     """Raises what python-pptx raises for a file it cannot read as a deck."""
-    report = check_file(path)
+    report = check_file(path) if isinstance(path, Path) else path
+    path = report.path
     findings = [
         _finding(severity, {"slide": n}, problem)
         for n, page in enumerate(report.pages, 1)
