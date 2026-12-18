@@ -104,10 +104,31 @@ def test_enlarged_group_keeps_a_possible_collision(tmp_path: Path) -> None:
     group = slide.shapes.add_group_shape()
     for y, label in ((1.0, "Alpha"), (1.3, "Bravo")):
         box = group.shapes.add_textbox(Inches(1), Inches(y), Inches(3), Inches(2))
+        box.text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT
         run = box.text_frame.paragraphs[0].add_run()
         run.text, run.font.size = label, Pt(28)
     group.width = Inches(6)
     group.height = Inches(4.6)
+    deck.save(str(path))
+
+    findings = _check(tmp_path, path.name)["findings"]
+    assert any("may overlap" in f["problem"] and f["severity"] == "warning" for f in findings)
+
+
+def test_inherited_alignment_keeps_a_possible_collision(tmp_path: Path) -> None:
+    from lxml.etree import SubElement
+
+    path = tmp_path / "inherited-alignment.pptx"
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    wide = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(2))
+    narrow = slide.shapes.add_textbox(Inches(3.6), Inches(1), Inches(3), Inches(2))
+    for box, label in ((wide, "Alpha"), (narrow, "Bravo")):
+        run = box.text_frame.paragraphs[0].add_run()
+        run.text, run.font.size = label, Pt(28)
+    narrow.text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT
+    style = wide._element.xpath("./p:txBody/a:lstStyle")[0]
+    SubElement(style, "{http://schemas.openxmlformats.org/drawingml/2006/main}lvl1pPr", algn="ctr")
     deck.save(str(path))
 
     findings = _check(tmp_path, path.name)["findings"]

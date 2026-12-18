@@ -348,7 +348,11 @@ def _footprints(element: Any, box: _Box) -> Iterator[tuple[_Box, str]]:
 def _single_line(element: Any, box: _Box) -> _Box | None:
     # Placement transforms grouped frames into slide coordinates, but their font
     # sizes and insets stay in the group's coordinates.
-    if element.getparent().tag != f"{_P}spTree":
+    if (
+        element.getparent().tag != f"{_P}spTree"
+        or element.find(f".//{_P}ph") is not None
+        or element.find(f"{_P}nvSpPr/{_P}cNvSpPr[@txBox='1']") is None
+    ):
         return None
     # Only the full, unwrapped line can rule out a collision. A first word sufficient
     # for a contrast check says nothing about where the rest of the text lies.
@@ -360,10 +364,15 @@ def _single_line(element: Any, box: _Box) -> _Box | None:
     if (
         props is None
         or props.get("wrap") != "none"
+        or props.get("numCol", "1") != "1"
+        or props.find(f"{_A}prstTxWarp") is not None
+        or body.find(f"{_A}lstStyle/*") is not None
+        or para is None
+        or not para.get("algn")
+        or len(para)
         or props.find(f"{_A}normAutofit") is not None
         or body.find(f".//{_A}fld") is not None
         or body.find(f".//{_A}rPr[@baseline]") is not None
-        or (para is not None and len(para))
     ):
         return None
     return next((area for area, _ in _footprints(element, box)), None)
