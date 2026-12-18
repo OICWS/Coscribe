@@ -12,10 +12,14 @@ from contextvars import ContextVar
 from copy import deepcopy
 from datetime import UTC, datetime
 from functools import wraps
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
+from uuid import uuid4
+from zipfile import BadZipFile, ZipFile
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
+from ._document_commit import CommitFiles, SingleFileCommit
 from ._file_locks import file_lock, write_atomically
 
 if TYPE_CHECKING:
@@ -199,13 +203,75 @@ def _checked(
     return checked
 
 
-def write_report_package(path: Path, serialize: Callable[[Path], None]) -> None:
-    """Finish the scheduled Word or PowerPoint ZIP before replacing the live report."""
-    binding = report_undo.get()
-    if binding and binding[0] == path:
-        write_atomically(path, serialize)
-    else:
-        serialize(path)
+class WholeFileWrite(SingleFileCommit):
+    """Bind the destination and optional Office template before rendering starts."""
+
+    def __init__(
+        self, scope: WorkspaceScope, path: str, action: str, overwrite: bool, template: str | Path
+    ) -> None:
+        self.scope = scope
+        self.path = path
+        self.template_path = template
+        self.replacing = scope.resolve(path, write=True).is_file()
+        self.files = self.resolve()
+        evidence = {"operation_id": uuid4().hex, "actor": current_agent.get(), "action": action}
+        super().__init__({}, evidence, lambda _: None)
+        self.capture()
+        base = self.evidence["base"]
+        if base["target"] is not None and (not overwrite or not self.replacing):
+            raise ValueError(self.changed)
+        self.template: BytesIO | None = None
+        if template:
+            source = "template" if "template" in self.files.inputs else "previous"
+            data = self.files.inputs[source].read_bytes()
+            if hashlib.sha256(data).hexdigest() != base[source]:
+                raise ValueError(self.changed)
+            self.template = BytesIO(data)
+        # ZIP writers can keep a file handle open on an exception. Render in
+        # memory so Windows can always remove a failed stage.
+        self.package = BytesIO()
+
+    def resolve(self) -> CommitFiles:
+        target = self.scope.resolve(self.path, write=True)
+        inputs = {"previous": target} if self.replacing else {}
+        if self.template_path:
+            # Registered templates have a catalog path. A caller-supplied path
+            # must still be readable in this workspace when the write commits.
+            template = self.template_path
+            if isinstance(template, str):
+                template = self.scope.resolve(template)
+            if template != target or not self.replacing:
+                inputs["template"] = template
+        return CommitFiles(inputs, target)
+
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        stage.write_bytes(self.package.getvalue())
+        if "previous" not in inputs:
+            return {}
+        previous = inputs["previous"]
+        try:
+            if self.evidence["action"] == "WriteDocument":
+                with ZipFile(previous) as doc:
+                    count = {"previous_parts": sum(not part.is_dir() for part in doc.infolist())}
+            else:
+                from pptx import Presentation
+
+                count = {"previous_slides": len(Presentation(previous).slides)}
+        except (BadZipFile, KeyError) as exc:
+            raise ValueError("Could not verify the previous Office file.") from exc
+        return {
+            "receipt": {
+                "requested": ["whole file replacement"],
+                **count,
+                "allowed_consequences": [],
+                "collateral": [],
+            }
+        }
+
+    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
+        # The full rendered package is the authorized replacement, including
+        # any media, comments and template parts.
+        return data.getvalue() == self.package.getvalue()
 
 
 def _save_report(path: Path, write: Callable[[], Any]) -> Any:

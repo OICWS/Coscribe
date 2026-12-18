@@ -21,6 +21,8 @@ reaches them through `coscribe.tools.office.document_tools`.
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
 ## Invariants
+- `WriteDocument` binds its destination and optional template before rendering. On
+  replacement, `WholeFileWrite` verifies the complete package and reports the prior part count.
 - For paragraph, structure, media, design and review edits, `_verified.py` uses
   `coscribe_docx` to compare the original and staged packages before `SingleFileCommit`
   publishes (0084). Bind revision decisions by author or requested change IDs. Report
@@ -36,6 +38,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `_review.py` and the review tools are being changed by #343.
 
 ## Tests
+`tests/test_verified_whole_file_writers.py`,
 `tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py`,
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
