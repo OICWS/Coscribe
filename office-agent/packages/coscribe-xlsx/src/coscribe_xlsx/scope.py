@@ -66,6 +66,11 @@ class Scope:
         Only the writer that just checked its staged calculations and chart caches
         can attest to their values. Read-only callers cannot infer this from a ZIP.
         """
+        # A cell-only chart target cannot select between distinct placements.
+        for sheet, at in self.charts:
+            first = (sheet, "chart", f"{at}@1")
+            if first in self.before or first in after:
+                raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
         report = Differences()
         groups = {
             "requested": report.requested,

@@ -129,7 +129,6 @@ def _read_data(chart: Any, result: dict[str, Any], page: PageReport) -> list[dic
         if sum(i.file_size for i in archive.infolist()) > 100 * 1024 * 1024:
             raise ValueError("workbook exceeds 100 MiB expanded")
     bindings = []
-    skipped = False
     series = {node: n for n, node in enumerate(root.iter(_C + "ser"), 1)}
     with ExitStack() as stack:
 
@@ -150,7 +149,7 @@ def _read_data(chart: Any, result: dict[str, Any], page: PageReport) -> list[dic
                 values, mismatch = _compare(ref, workbook, formula)
             except (KeyError, ArithmeticError, ValueError) as exc:
                 page.warnings.append(f"{result['chart']} {formula} unchecked: {exc}")
-                skipped = True
+                result["incomplete"] = True
                 continue
             owner = ref.getparent()
             role = owner.tag.removeprefix(_C)
@@ -164,7 +163,7 @@ def _read_data(chart: Any, result: dict[str, Any], page: PageReport) -> list[dic
     result["ranges"] = [
         {k: b[k] for k in ("series", "role", "formula")} for b in bindings if b["series"]
     ]
-    if not skipped and result["data"] != "mismatch":
+    if not result.get("incomplete") and result["data"] != "mismatch":
         result["data"] = "consistent"
     return bindings
 
@@ -216,6 +215,7 @@ def check_charts(slides: Any, pages: list[PageReport], expected: str) -> list[di
                         page.errors.append(f"{result['chart']} breaks dml-chart.xsd: {errors[0]}")
                     bindings = _read_data(chart, result, page)
                 except Exception as exc:
+                    result["incomplete"] = True
                     # Even a corrupt nested workbook must not hide another slide's findings.
                     page.warnings.append(f"Chart shape {shape} not checked fully: {exc}")
                 wanted = [t for t in targets if t["slide"] == n and t["shape"] == shape]
