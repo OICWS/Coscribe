@@ -16,6 +16,7 @@ from lxml import etree
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W
+from ._review import _changes
 from ._xml import _locate_paragraph, _TrackedDocxHost
 
 _ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
@@ -36,11 +37,14 @@ class _Revision(NamedTuple):
     markup: bytes
 
 
+def _revision_key(node: Any) -> str:
+    return f"revision {node.tag[len(W) :]} {node.get(W + 'id')}"
+
+
 def _revisions(root: Any) -> Fields:
     changes: Fields = {}
     for node in root.iter(W + "ins", W + "del"):
-        key = f"revision {node.tag[len(W) :]} {node.get(W + 'id')}"
-        changes.setdefault(key, []).append(
+        changes.setdefault(_revision_key(node), []).append(
             _Revision(
                 dict(node.attrib),
                 "".join(t.text or "" for t in node.iter(W + "t", W + "delText")),
@@ -139,13 +143,21 @@ class WordEdit(SingleFileCommit):
         self, *, author: str = "", operations: list[dict[str, Any]] | None = None
     ) -> None:
         self.revisions = _revisions(self.document.element)
-        ops = operations or []
-        all_ids = not ops or any(op.get("op") in ("accept_all", "reject_all") for op in ops)
-        ids = {str(op.get("change")) for op in ops if op.get("op") in ("accept", "reject")}
+        if operations is not None:
+            # Review only settles listed text changes. Keep paragraph marks in
+            # the snapshot so any attempt to settle them is still caught.
+            all_ids = any(op.get("op") in ("accept_all", "reject_all") for op in operations)
+            ids = {
+                str(op.get("change")) for op in operations if op.get("op") in ("accept", "reject")
+            }
+            self.selected = {
+                _revision_key(node)
+                for node in _changes(self.document.element)
+                if all_ids or node.get(W + "id") in ids
+            }
+            return
         for key, edits in self.revisions.items():
-            if (all_ids or key.split()[-1] in ids) and all(
-                not author or change.attributes.get(W + "author") == author for change in edits
-            ):
+            if not author or all(change.attributes.get(W + "author") == author for change in edits):
                 self.selected.add(key)
 
     def plan_review(self, body: bytes, comments: dict[str, bytes], links: Any) -> None:

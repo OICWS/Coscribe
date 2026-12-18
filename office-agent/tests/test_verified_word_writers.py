@@ -1,5 +1,6 @@
 """Single-file publication of existing Word files through the public tools."""
 
+import json
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -243,3 +244,85 @@ def test_structure_insertion_binds_the_planned_hyperlink(
     assert doc.paragraphs[-1].hyperlinks[0].url == "https://example.com"
     assert f"relationship {rid}" in receipt["allowed_consequences"]
     assert receipt["collateral"] == []
+
+
+@pytest.fixture
+def paragraph_marks(report: Path) -> Path:
+    from coscribe.tools.office.docx._xml import _ChangeIdCounter, _mark_paragraph_deleted
+
+    doc = Document(report)
+    _mark_paragraph_deleted(doc.paragraphs[-1]._p, "Ana", _ChangeIdCounter(12))
+    properties = OxmlElement("w:rPr")
+    insertion = OxmlElement("w:ins")
+    insertion.set(qn("w:id"), "14")
+    insertion.set(qn("w:author"), "Ben")
+    properties.append(insertion)
+    doc.paragraphs[0]._p.get_or_add_pPr().append(properties)
+    doc.save(report)
+    return report
+
+
+@pytest.mark.parametrize("op", ["accept_all", "reject_all"])
+def test_review_all_settles_only_listed_text_changes(paragraph_marks: Path, op: str) -> None:
+    report = paragraph_marks
+    tool = DocxToolkit(report.parent)
+    result = tool.edit_docx_review(report.name, [{"op": op}])
+    saved = Document(report)
+    assert saved.element.xpath(".//w:pPr/w:rPr/w:del/@w:id") == ["12"]
+    assert saved.element.xpath(".//w:pPr/w:rPr/w:ins/@w:id") == ["14"]
+    assert result["receipt"]["requested"] == [
+        "revision del 13",
+        "revision ins 10",
+        "revision ins 11",
+    ]
+    assert result["changes_left"] == 0
+    assert result["done"] == [("accepted" if op == "accept_all" else "rejected") + " 3 changes"]
+    assert tool.read_docx_review(report.name)["other_changes"] == 2
+    assert saved.paragraphs[0].text == ("DraftAnaBen" if op == "accept_all" else "Draft")
+    assert saved.paragraphs[-1].text == ("" if op == "accept_all" else "Keep this")
+
+
+def test_review_all_refuses_lost_paragraph_mark(
+    paragraph_marks: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = paragraph_marks.read_bytes()
+    edit = toolkit.edit_review
+
+    def damage(*args: Any) -> Any:
+        candidate, done = edit(*args)
+        doc = Document(BytesIO(candidate))
+        mark = doc.element.xpath(".//w:pPr/w:rPr/w:del")[0]
+        mark.getparent().remove(mark)
+        out = BytesIO()
+        doc.save(out)
+        return out.getvalue(), done
+
+    monkeypatch.setattr(toolkit, "edit_review", damage)
+    with pytest.raises(ValueError, match="collateral.*revision del 12"):
+        DocxToolkit(paragraph_marks.parent).edit_docx_review(
+            paragraph_marks.name, [{"op": "accept_all"}]
+        )
+    assert paragraph_marks.read_bytes() == original
+
+
+def test_insert_design_sends_staged_footer_and_reports_unfilled_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = tmp_path / "staged.docx"
+    Document().save(staged)
+    fields = {"Title": "Report", "Client": "Reader"}
+
+    def run_job(
+        program: str, script: str, env: dict[str, str], timeout: float, action: str
+    ) -> None:
+        assert program == "Word.Application"
+        assert env["COSCRIBE_GALLERY"] == "4"
+        assert env["COSCRIBE_PLACE"] == "footer-replace"
+        assert env["COSCRIBE_SOURCE"] == str(staged.resolve())
+        assert env["COSCRIBE_NAME"] == "Annual"
+        assert json.loads(env["COSCRIBE_FIELDS"]) == fields
+        Path(env["COSCRIBE_TARGET"]).write_text('["TITLE"]', encoding="utf-8")
+
+    monkeypatch.setattr(_designs._office_com, "run_job", run_job)
+    missing = _designs.insert_design(staged, "footer", "Annual", "", fields, tmp_path)
+    assert missing == ["Client"]

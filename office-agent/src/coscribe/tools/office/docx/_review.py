@@ -252,9 +252,7 @@ def _unwrap(el: Any) -> None:
 
 def _settle(el: Any, accept: bool) -> None:
     keep = (el.tag == f"{W}ins") == accept
-    if el.getparent().tag == f"{W}rPr":
-        el.getparent().remove(el)
-    elif keep:
+    if keep:
         for deleted in el.iter(f"{W}delText", f"{W}delInstrText"):
             deleted.tag = f"{W}t" if deleted.tag == f"{W}delText" else f"{W}instrText"
         _unwrap(el)
@@ -264,7 +262,7 @@ def _settle(el: Any, accept: bool) -> None:
 
 
 def _settle_all(document: Any, accept: bool) -> int:
-    found = list(document.iter(f"{W}ins", f"{W}del"))
+    found = list(_changes(document))
     for el in found:
         _settle(el, accept)
     return len(found)
