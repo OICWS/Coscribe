@@ -9,6 +9,7 @@ from typing import Any
 from .calc import _R, sheet_parts
 from .column_layout import explicit_width_starts, sheet_spans
 from .form_controls import _rels_path, _resolve
+from .precedents import table_binding
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
 Key = tuple[str, str, str]
@@ -85,6 +86,8 @@ def _layout(path: Path, sheet: Any, fields: Fields) -> None:
         tuple(sorted(area.coord for area in sheet._print_area.ranges)),
     )
     fields[name, "visibility", ""] = sheet.sheet_state
+    for table in sheet.tables.values():
+        fields[name, "table", table.displayName] = table_binding(table)
     for area in sheet.conditional_formatting:
         for i, rule in enumerate(sheet.conditional_formatting[area], 1):
             fields[name, "rule", f"{area.sqref} #{i}"] = (

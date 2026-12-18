@@ -10,12 +10,13 @@ from __future__ import annotations
 import re
 import tempfile
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from ..._file_locks import write_atomically
+from .precedents import Fields, Precedents
 
 _ERRORS_LISTED = 20
 _CELL = r"\$?[A-Z]{1,3}\$?\d+"
@@ -68,7 +69,7 @@ def _patch(cell: Any, value: Any) -> None:
     from lxml import etree
 
     formula = cell.find(f"{_NAMESPACE}f")
-    text, kind = _cached(value)
+    text, kind = value if isinstance(value, tuple) else _cached(value)
     if kind:
         cell.set("t", kind)
     elif "t" in cell.attrib:
@@ -243,7 +244,7 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
 
 
 def recalculate(
-    path: Path, *, before: Mapping[tuple[str, str, str], Any] | None = None
+    path: Path, *, before: Fields | None = None, cache_source: Callable[[], Fields] | None = None
 ) -> dict[str, Any]:
     """Compute every formula of `path` and write the values into it. The report has the shape
     the xlsx tools always returned: `status`, `total_formulas`, `total_errors`,
@@ -252,6 +253,30 @@ def recalculate(
     values, unchecked, problem = evaluate(path)
     if problem is not None and not unchecked:
         return {"status": "skipped", "skipped_reason": problem}
+    unchanged = []
+    if unchecked and problem is None and (before is not None or cache_source is not None):
+        from openpyxl import load_workbook
+
+        source = cache_source() if cache_source is not None else before
+        assert source is not None
+        computed = {
+            (sheet, "recalculated", address): (kind or "n", text)
+            for sheet, cells in values.items()
+            for address, value in cells.items()
+            for text, kind in [_cached(value)]
+        }
+        book = load_workbook(path)
+        inputs = Precedents(book, source, computed)
+        remaining = []
+        for where in unchecked:
+            sheet, _, address = where.rpartition("!")
+            if inputs.unchanged(book[sheet][address]):
+                kind, text = source[sheet, "recalculated", address]
+                values.setdefault(sheet, {})[address] = (text, kind)
+                unchanged.append(where)
+            else:
+                remaining.append(where)
+        unchecked = remaining
     if values:
         _write_values(path, values)
     errors: dict[str, list[str]] = {}
@@ -268,6 +293,8 @@ def recalculate(
         "total_errors": total_errors,
         "error_locations": {code: where[:_ERRORS_LISTED] for code, where in errors.items()},
     }
+    if unchanged:
+        report["unchanged"] = unchanged
     if unchecked:
         if not total_errors:
             report["status"] = "incomplete"

@@ -273,10 +273,10 @@ def test_formulas_the_engine_could_not_compute_are_not_checked(
 
     Workbook().save(str(tmp_path / "book.xlsx"))
     unchecked = {"status": "success", "unchecked": {"cells": ["S!A1"], "why": "no such function"}}
-    monkeypatch.setattr(check, "recalculate", lambda _: unchecked)
+    monkeypatch.setattr(check, "recalculate", lambda _, **kw: unchecked)
     partly = _check(tmp_path, "book.xlsx")["not_checked"]
     monkeypatch.setattr(
-        check, "recalculate", lambda _: {"status": "skipped", "skipped_reason": "x"}
+        check, "recalculate", lambda _, **kw: {"status": "skipped", "skipped_reason": "x"}
     )
     skipped = _check(tmp_path, "book.xlsx")["not_checked"]
 

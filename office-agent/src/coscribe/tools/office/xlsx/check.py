@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .calc import recalculate
+from .compare import snapshot
 from .findings import sheet_findings
 
 
@@ -22,7 +23,7 @@ def workbook_findings(path: Path) -> tuple[list[dict[str, Any]], dict[str, str]]
     try:
         copy = out_dir / path.name
         shutil.copyfile(path, copy)
-        recalc = recalculate(copy)
+        recalc = recalculate(copy, cache_source=lambda: snapshot(copy, load_workbook(copy)))
         workbook = load_workbook(str(copy))
         shown = load_workbook(str(copy), data_only=True)
         found = sheet_findings(workbook, shown, copy)
