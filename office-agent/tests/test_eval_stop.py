@@ -1,0 +1,171 @@
+"""Offline controls for the shared subscription, including dots's two-task preflight."""
+
+import argparse
+import asyncio
+import json
+import socket
+import sys
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from evals import run
+from evals.fidelity import opencode
+
+WARNINGS = ("HTTP 429", "Quota warning", "BILLING warning")
+
+
+@pytest.mark.parametrize("arm", ["coscribe", "bare", "officecli", "anthropic"])
+@pytest.mark.parametrize("warning", WARNINGS)
+def test_first_answer_stops_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arm: str, warning: str
+) -> None:
+    calls = []
+
+    async def fail(task: run.Task, out: Path, *args: Any) -> dict[str, Any]:
+        calls.append(task.name)
+        result = dict(
+            status="error",
+            error=warning,
+            model_calls=0,
+            tool_call_count=0,
+            messages=[],
+            wall_seconds=0,
+            cost=0,
+        )
+        (out / task.name).mkdir(exist_ok=True)
+        (out / task.name / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(run, "run_task", fail)
+    [task] = run.discover("04", kind="docx")
+    tasks = [replace(task, name=name) for name in "AB"]
+    args = argparse.Namespace(jobs=1, model="", effort="", timeout=1, language="")
+    baseline = None if arm == "coscribe" else run.OpenCode(arm, {}, None, "")
+    stopped = asyncio.run(run.run_all(args, tasks, tmp_path, baseline))
+    assert calls == ["A"]
+    assert stopped
+    assert json.loads((tmp_path / "A/result.json").read_text(encoding="utf-8"))["error"] == warning
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+@pytest.mark.parametrize("warning", WARNINGS)
+def test_live_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stream: str, warning: str
+) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
+    script = f"""
+import sys, time
+from pathlib import Path
+sys.stdin.read()
+stream = sys.{stream}
+stream.write('secret ' + {warning[:2]!r})
+stream.flush()
+time.sleep(.05)
+stream.write({warning[2:]!r})
+stream.flush()
+time.sleep(2)
+Path("retry").touch()
+"""
+    monkeypatch.setattr(opencode, "COMMAND", (sys.executable, "-c", script))
+    assert (
+        run.main(
+            [
+                "--kind",
+                "docx",
+                "--tasks",
+                "04,07",
+                "--out",
+                str(tmp_path),
+                "--arm",
+                "bare",
+                "--jobs",
+                "1",
+                "--timeout",
+                "10",
+            ]
+        )
+        == 1
+    )
+    [path] = tmp_path.glob("*/result.json")
+    result = json.loads(path.read_text(encoding="utf-8"))
+    assert result["status"] == "error"
+    assert warning.lower() in result["error"].lower()
+    assert stream in result["error"] and "secret" not in result["error"]
+    assert not (path.parent / "workspace/retry").exists()
+
+
+@pytest.mark.parametrize("warning", WARNINGS)
+@pytest.mark.parametrize("provider", ["opencode", "deepseek"])
+def test_client_warning_survives_session_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, warning: str, provider: str
+) -> None:
+    import httpx
+    from openai import APIStatusError, AsyncOpenAI, BadRequestError, RateLimitError
+
+    from coscribe.conversation import session
+
+    def offline(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("unexpected network access")
+
+    monkeypatch.setattr(socket.socket, "connect", offline)
+    monkeypatch.setattr(socket, "getaddrinfo", offline)
+    calls = []
+    model = f"{provider}:deepseek-v4.1-flash"
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "fake")
+
+    async def reject(client: Any, *args: Any, **kwargs: Any) -> None:
+        calls.append(client.max_retries)
+        limited = warning == "HTTP 429"
+        response = httpx.Response(
+            429 if limited else 400, request=httpx.Request("POST", "https://example.invalid")
+        )
+        exception = RateLimitError if limited else BadRequestError
+        raise exception("slow down" if limited else warning, response=response, body=None)
+
+    class Recover:
+        async def handle_user_message(self, *args: Any) -> None:
+            chat = session.resolve_chat_model(model, run.eval_providers())
+            assert isinstance(chat.root_async_client, AsyncOpenAI)
+            monkeypatch.setattr(type(chat.root_async_client), "request", reject)
+            with pytest.raises(APIStatusError):
+                await chat.ainvoke("test")
+            with pytest.raises(RuntimeError, match="evaluation stopped"):
+                await chat.ainvoke("test")
+
+    monkeypatch.setattr(run, "_build_session", lambda *_: Recover())
+    assert (
+        run.main(
+            [
+                "--kind",
+                "docx",
+                "--tasks",
+                "04,07",
+                "--out",
+                str(tmp_path),
+                "--model",
+                model,
+                "--jobs",
+                "1",
+            ]
+        )
+        == 1
+    )
+    assert calls == [0]
+    [path] = tmp_path.glob("*/result.json")
+    result = json.loads(path.read_text(encoding="utf-8"))
+    assert result["status"] == "error"
+    assert warning.lower() in result["error"].lower()
+
+
+def test_token_counts_are_not_status_codes() -> None:
+    from threading import Event
+
+    from evals.limits import Limit
+
+    limit = Limit(Event())
+    assert not limit.observe(b'{"input": 429, "output":429, "cost":0.429}', "stdout")
+    assert limit.observe(b'{"statusCode":429}', "stdout")
