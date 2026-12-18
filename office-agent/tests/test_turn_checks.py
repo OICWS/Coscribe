@@ -3,8 +3,11 @@ real agent graph with a scripted model."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
+import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -267,3 +270,102 @@ def test_a_silent_reply_without_any_work_is_left_alone() -> None:
 
     assert not [m for m in result["messages"] if is_plan_check(m)]
     assert model.i == 1
+
+
+_VISUAL = "A visual check is only needed if the edit changes layout."
+_SCOPED = (
+    "The comparison found only requested edits and allowed consequences "
+    f"in the fields it checked. {_VISUAL}"
+)
+
+
+def test_model_sees_scope_after_each_save_but_history_keeps_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docx import Document
+    from langgraph.types import Command
+    from openpyxl import Workbook
+    from pptx import Presentation
+
+    from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
+    from coscribe.tools.office.pptx import build_presentation_tools
+    from coscribe.tools.office.xlsx import build_spreadsheet_tools
+
+    monkeypatch.chdir(tmp_path)
+    Workbook().save("book.xlsx")
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[1]).shapes.title.text = "Before"
+    deck.save("deck.pptx")
+    doc = Document()
+    doc.add_paragraph("Before")
+    doc.save("doc.docx")
+    doc.save("whole.docx")
+    calls = {
+        "WriteCells": {"path": "book.xlsx", "blocks": [{"sheet": "Sheet", "rows": [[5]]}]},
+        "EditSlideText": {"path": "deck.pptx", "slide": 1, "find": "Before", "replace": "After"},
+        "ReplaceDocumentText": {"path": "doc.docx", "find": "Before", "replace": "After"},
+        "WriteDocument": {"path": "whole.docx", "content": "# New"},
+    }
+    tools = [
+        *build_spreadsheet_tools(tmp_path),
+        *build_presentation_tools(tmp_path),
+        *build_docx_tools(DocxToolkit(tmp_path)),
+    ]
+    step = AIMessage(
+        content="",
+        tool_calls=[{"id": name, "name": name, "args": args} for name, args in calls.items()],
+    )
+    model = _Model(responses=[step, AIMessage("done")])
+    agent = build_langgraph_agent(model, [t for t in tools if t.__name__ in calls], "save")
+    config = {"configurable": {"thread_id": "saves"}}
+    agent.invoke({"messages": [HumanMessage("go")]}, config=config)
+    approve = Command(resume={"decisions": [{"type": "approve"} for _ in calls]})
+    result = agent.invoke(approve, config=config)
+    saved = {m.name: m.content for m in result["messages"] if isinstance(m, ToolMessage)}
+    shown = {m.name: m.content for m in model.seen[-1] if isinstance(m, ToolMessage)}
+    for name in calls:
+        assert json.loads(saved[name])["receipt"]["requested"]
+        line = (
+            _SCOPED
+            if name != "WriteDocument"
+            else f"Verified that the saved bytes match the whole file replacement. {_VISUAL}"
+        )
+        assert shown[name] == saved[name] + "\n" + line
+
+
+@pytest.mark.parametrize("name", ["RunPython", "RunNode"])
+async def test_only_a_verified_script_receipt_gets_the_clean_line(
+    tmp_path: Path, name: str
+) -> None:
+    from coscribe.tools.exec import build_node_script_tools, build_script_tools
+
+    build = build_script_tools if name == "RunPython" else build_node_script_tools
+    model = _Model(responses=[AIMessage("done")])
+    agent = build_langgraph_agent(model, build(tmp_path, tmp_path), "save", defer_tools=True)
+    clean = {"requested": ["cell B2"], "allowed_consequences": [], "collateral": []}
+    receipts = [
+        {**clean, "outcome": "verified", "unverified": []},
+        {**clean, "outcome": "refused", "unverified": ["Summary!C1\ncache", "B3"]},
+        {**clean, "outcome": "refused"},
+        {**clean, "outcome": "pending"},
+        {**clean, "outcome": "verified", "collateral": ["A1"]},
+        {**clean, "outcome": "verified", "new_errors": ["B2 #DIV/0!"]},
+        {**clean, "outcome": "verified", "unverified": True},
+        {**clean, "outcome": "verified", "requested": None},
+        {**clean, "outcome": "verified", "allowed_consequences": None},
+        clean,
+        None,
+    ]
+    messages: list[BaseMessage] = [HumanMessage("go")]
+    for i, receipt in enumerate(receipts):
+        data = {"receipt": receipt} if receipt else {"stdout": json.dumps(receipts[0])}
+        messages.append(_call(str(i), name))
+        messages.append(ToolMessage(json.dumps(data), name=name, tool_call_id=str(i)))
+    result = await agent.ainvoke(
+        {"messages": messages}, config={"configurable": {"thread_id": "scripts"}}
+    )
+    raw = _results(result)
+    shown = [m.content for m in model.seen[-1] if isinstance(m, ToolMessage)]
+    assert shown[0] == raw[0] + "\n" + _SCOPED
+    assert shown[1] == raw[1] + '\nStill needs checking — "Summary!C1 cache", "B3".'
+    assert shown[2:] == raw[2:]
