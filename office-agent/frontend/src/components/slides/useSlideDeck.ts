@@ -1,3 +1,4 @@
+import { useViewerContent } from "../../lib/useOpenFile";
 import { useCallback, useEffect, useState } from "react";
 import { openThreadFile } from "../../lib/rest";
 import { DeckNotBuilt, getSlideDeck, slideImageUrl, type SlideDeck } from "../../lib/slides";
@@ -31,6 +32,7 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
   const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
   // Remount the editor for an outside edit only once its preview has arrived.
   const current = loaded?.file === file ? loaded : null;
+  useViewerContent(threadId, path, current?.deck.version ?? current?.deck);
   const imageKey = current?.request ?? request;
   const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, imageKey), [threadId, path, imageKey]);
   // A fresh read can return the same file version. Only the request identifies when it is safe to edit again.
