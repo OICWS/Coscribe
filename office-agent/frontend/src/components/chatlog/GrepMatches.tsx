@@ -1,4 +1,6 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
+import { AttachmentDialog } from "../Attachments";
+import { attachmentKind } from "../../lib/attachments";
 import { baseName } from "../../lib/fileMentions";
 import { ThreadIdContext } from "../threadContext";
 import { openMentioned, ViewFile } from "./contexts";
@@ -11,11 +13,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "es"}`
 export function GrepMatches({ report }: { report: GrepReport }) {
   const view = useContext(ViewFile);
   const threadId = useContext(ThreadIdContext);
-  const open = (path: string, match?: { where: Record<string, unknown>; text: string }) =>
-    view && openMentioned((file) => view(file, match && matchPlace(match.where, match.text)), threadId, path);
+  const [pdf, setPdf] = useState<{ kind: "pdf"; path: string; name: string; page: number } | null>(null);
+  const open = (path: string, match?: { where: Record<string, unknown>; text: string }) => {
+    const place = match && matchPlace(match.where, match.text);
+    if (place?.page !== undefined && attachmentKind(path) === "pdf") {
+      setPdf({ kind: "pdf", path, name: baseName(path), page: place.page });
+    } else if (view) openMentioned((file) => view(file, place), threadId, path);
+  };
   const link = "font-medium text-[var(--accent-ink)] hover:underline";
   return (
     <div className="flex max-h-80 flex-col gap-2 overflow-y-auto px-3 py-2 text-sm">
+      {pdf && <AttachmentDialog view={pdf} threadId={threadId} initialPage={pdf.page} onClose={() => setPdf(null)} />}
       {report.files.length === 0 && <p className="text-[var(--muted)]">No matches</p>}
       {report.files.map((file) => (
         <div key={file.path} className="min-w-0">

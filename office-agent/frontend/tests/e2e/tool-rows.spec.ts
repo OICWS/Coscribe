@@ -69,3 +69,70 @@ test("an opened tool call shows plain lines, and its JSON only behind Raw", asyn
   await page.getByText("Raw", { exact: true }).click();
   await expect(raw).toContainText('"pattern": "*.md"');
 });
+
+test("equipment search opens the requested PDF page again and preserves slide links", async ({ page }) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "equipment-"));
+  execFileSync("python", ["-c", `
+from reportlab.pdfgen.canvas import Canvas
+from pptx import Presentation
+from pptx.util import Inches
+pdf = Canvas("equipment-check.pdf", pagesize=(600, 900))
+deck = Presentation()
+for text in ("Equipment check — cover", "Sign-off draft — not final", "Final sign-off — checked by maintenance"):
+    pdf.drawString(40, 800, text)
+    pdf.showPage()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1)).text = text
+pdf.save()
+deck.save("equipment-check.pptx")
+`], { cwd: dir });
+  await page.goto(freshThreadPath("equipment"));
+  await waitForConnected(page);
+  for (const ext of ["pdf", "pptx"]) await page.locator("input[type=file]").first().setInputFiles(join(dir, "equipment-check." + ext));
+  const pdf = page.getByRole("button", { name: /^Open equipment-check.*\.pdf$/ });
+  await expect(pdf).toBeVisible();
+  const deck = page.getByRole("button", { name: /^Open equipment-check.*\.pptx$/ });
+  await expect(deck).toBeVisible();
+  const matches = async (card: typeof pdf) => {
+    const name = await card.getAttribute("title");
+    return page.getByRole("button", { name: name!, exact: true }).locator("../..");
+  };
+  const pdfHits = await matches(pdf);
+  const slideHits = await matches(deck);
+  await page.locator("textarea").fill('search [[stub-tool Grep {"query":"sign-off","ignore_case":true,"pattern":"equipment-check*"}]] [[stub-say Done.]]');
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Searched/ }).click();
+  const result = pdfHits.getByRole("button", { name: "Page 3", exact: true });
+  await expect(pdfHits.getByRole("button", { name: "Page 2", exact: true })).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  const first = dialog.getByRole("img", { name: "Page 1" });
+  const third = dialog.getByRole("img", { name: "Page 3" });
+  await pdf.click();
+  await expect(first).toBeInViewport();
+  await expect.poll(() => third.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await third.scrollIntoViewIfNeeded();
+  await expect(third).toBeInViewport();
+  await page.keyboard.press("Escape");
+  for (let i = 0; i < 2; i++) {
+    await result.click();
+    await expect(third).toBeInViewport({ ratio: 0.7, timeout: 5000 });
+    await expect.poll(() => third.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await first.scrollIntoViewIfNeeded();
+    await expect(first).toBeInViewport();
+    await page.keyboard.press("Escape");
+  }
+  await page.route("**/attachment/pdf/page?*", route => new URL(route.request().url()).searchParams.get("page") === "3" ? route.abort() : route.continue());
+  await result.click();
+  await expect(dialog.getByRole("alert")).toContainText("Page 3");
+  await page.keyboard.press("Escape");
+  await page.route("**/attachment/pdf?*", route => route.fulfill({ status: 422, json: { error: "Cannot read file" } }));
+  await result.click();
+  await expect(dialog.getByRole("alert")).toContainText("Page 3");
+  await page.keyboard.press("Escape");
+  await slideHits.getByRole("button", { name: "Slide 3", exact: true }).click();
+  await expect(page.locator('button[aria-label="Slide 3"][aria-current="true"]')).toBeVisible();
+});
