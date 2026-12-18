@@ -105,7 +105,7 @@ it("waits through copying, editing and checking before offering just the finishe
   const root = createRoot(host);
   const draw = async (live: boolean, files: string[]) => {
     const outputs = files.map((name) => ({ path: name, name: name.split("/").pop()!, exists: true, openable: true, modified_at: null }));
-    activity.mockResolvedValue({ outputs, references: [] } as Awaited<ReturnType<typeof rest.getThreadActivity>>);
+    activity.mockResolvedValue({ outputs, references: [], tasks: [], tools: [], connectors: [], skills: [] });
     await act(async () => root.render(<Reply live={live} />));
     await act(async () => vi.advanceTimersByTimeAsync(500));
     return host.querySelectorAll<HTMLButtonElement>('button[title^="Open "]');
