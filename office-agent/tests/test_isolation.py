@@ -889,3 +889,49 @@ book.save('live.xlsx')
     )
     assert result.get("files_written") == [live.name], result
     assert load_workbook(live).active["A1"].value == 2
+
+
+@windows
+def test_node_container_denies_the_live_file_and_publishes_the_private_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from base64 import b64encode
+    from io import BytesIO
+
+    from openpyxl import Workbook, load_workbook
+
+    from coscribe.tools.exec import build_node_script_tools, node_scripts
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(isolation, "venv_runtime", lambda _: _runtime())
+    monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
+    # Exercise the installed Node and real AppContainer without an npm install.
+    monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state / "node-env")
+    state, workspace = tmp_path / "state", tmp_path / "ws"
+    workspace.mkdir()
+    live = workspace / "live.xlsx"
+    book = Workbook()
+    book.active["A1"] = 1
+    book.save(live)
+    book.active["A1"] = 2
+    edited = BytesIO()
+    book.save(edited)
+    (run,) = build_node_script_tools(workspace, state, extra_writable=[tmp_path])
+    result = run(
+        script=f"""
+const fs = require('fs')
+try {{
+    fs.openSync({json.dumps(str(live))}, 'r+')
+    throw new Error('live document was writable')
+}} catch (error) {{
+    if (!['ERR_ACCESS_DENIED', 'EACCES', 'EPERM'].includes(error.code)) throw error
+}}
+fs.writeFileSync('live.xlsx', Buffer.from('{b64encode(edited.getvalue()).decode()}', 'base64'))
+""",
+        path=live.name,
+        scope=[dict(sheet="Sheet", cell="A1", field="value", expected=2)],
+        description="Update the private copy only",
+    )
+    assert result.get("files_written") == [live.name], result
+    assert result["receipt"]["outcome"] == "verified"
+    assert load_workbook(live).active["A1"].value == 2

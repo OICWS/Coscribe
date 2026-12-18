@@ -48,8 +48,9 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
   `isolation.start` refuses it. It runs in Codex's sandbox where Settings set it up
   (`sandboxed_command`); otherwise `require_capability` refuses it until the person also allowed
   commands without the sandbox, and approvals then ask the person for each one (decision 0022).
-- With a path and scope, RunPython uses the host in `_script_edit.py` and typed targets in
-  `_edit_scope.py`. Require isolation even with an exception, grant only per-run work
+- With a path and scope, RunPython and RunNode use the host in `_script_edit.py` and typed
+  targets in `_edit_scope.py`. Require Node's filesystem permissions for RunNode.
+  Require isolation even with an exception, grant only per-run work
   and TEMP for writes, and keep the run in the foreground. Close its job before verifying
   the private bytes. Only a confirmed `SingleFileCommit` advances the reader's revision.
 - A workspace scan is a hint. Only a successful foreground writer can confirm new bytes for a previously read workbook, deck or Word document. Keep the existing observation on failure, handoff or a mismatch.
