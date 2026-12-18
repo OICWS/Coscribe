@@ -9,8 +9,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from coscribe_xlsx import snapshot
+
 from .calc import recalculate
-from .compare import snapshot
 from .findings import sheet_findings
 
 

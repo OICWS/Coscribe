@@ -1,0 +1,86 @@
+"""Field-level classification of a bound edit, independent of the save policy."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .compare import Fields, Key, describe
+
+
+@dataclass
+class Differences:
+    requested: list[str] = field(default_factory=list)
+    allowed_consequences: list[str] = field(default_factory=list)
+    collateral: list[str] = field(default_factory=list)
+    unverified: dict[Key, str] = field(default_factory=dict)
+    new_errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Scope:
+    before: Fields
+    requested: set[Key] = field(default_factory=set)
+    allowed: set[Key] = field(default_factory=set)
+    charts: set[tuple[str, str]] = field(default_factory=set)
+    removed: set[str] = field(default_factory=set)
+    added: set[str] = field(default_factory=set)
+
+    def classify(self, key: Key, after: Fields) -> str:
+        """Classify a field for preservation scoring, including unchanged fields."""
+        sheet, kind, address = key
+        if kind == "chart cache" and key not in after and (sheet, "series", address) in after:
+            return "unverified"
+        if sheet in self.removed or (sheet in self.added and kind == "sheet"):
+            return "requested"
+        if key in self.requested:
+            return "requested"
+        if kind in ("chart", "series") and (sheet, address.split()[0]) in self.charts:
+            return "requested"
+        if kind in ("recalculated", "chart cache") or key in self.allowed:
+            return "allowed_consequences"
+        if sheet in self.added and kind in ("visibility", "layout", "freeze", "print", "tab_color"):
+            return "allowed_consequences"
+        return "collateral"
+
+    def differences(self, after: Fields, *, verified_caches: bool = False) -> Differences:
+        """Compare every field, retaining uncertainty alongside collateral changes.
+
+        Only the writer that just checked its staged calculations and chart caches
+        can attest to their values. Read-only callers cannot infer this from a ZIP.
+        """
+        report = Differences()
+        groups = {
+            "requested": report.requested,
+            "allowed_consequences": report.allowed_consequences,
+            "collateral": report.collateral,
+        }
+        # A stale cache can be byte-identical after an input changed. Only
+        # the app's dependency analysis can establish that it is still valid.
+        uncertain = not verified_caches and self.before != after
+        absent = object()
+        for key in self.before.keys() | after.keys():
+            sheet, kind, address = key
+            if kind == "cell" and key in after and after[key][0] == "f":
+                cache = (sheet, "recalculated", address)
+                if cache not in after:
+                    report.unverified[cache] = "missing_formula_cache"
+            if uncertain and kind in ("recalculated", "chart cache") and key in after:
+                report.unverified[key] = "unchecked_cache"
+                continue
+            if self.before.get(key, absent) == after.get(key, absent):
+                continue
+            group = self.classify(key, after)
+            if group == "unverified":
+                report.unverified[key] = "missing_chart_cache"
+                continue
+            if kind == "recalculated" and key in after and after[key][0] == "e":
+                code = after[key][1]
+                if code == "#ERROR!":
+                    report.unverified[key] = "unknown_formula_error"
+                    continue
+                report.new_errors.append(f"{sheet}!{address} {code}")
+                continue
+            groups[group].append(describe(key))
+        for names in (*groups.values(), report.new_errors):
+            names.sort()
+        return report

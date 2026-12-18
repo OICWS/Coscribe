@@ -235,7 +235,8 @@ def test_unresolved_table_reference_keeps_its_dependents_unverified(tmp_path: Pa
 def test_static_ranges_can_depend_on_table_results(
     tmp_path: Path, formula: str, keep: bool
 ) -> None:
-    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe_xlsx import snapshot
+
     from coscribe.tools.office.xlsx.precedents import Precedents
 
     path = tmp_path / "purchases.xlsx"
@@ -252,7 +253,8 @@ def test_static_ranges_can_depend_on_table_results(
 
 
 def test_table_resize_or_visibility_change_invalidates_cached_totals(tmp_path: Path) -> None:
-    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe_xlsx import snapshot
+
     from coscribe.tools.office.xlsx.precedents import Precedents
 
     path = tmp_path / "purchases.xlsx"
@@ -291,7 +293,8 @@ def test_only_a_new_formula_error_is_reported(tmp_path: Path) -> None:
 
 
 def test_staged_error_cache_does_not_pass_as_a_successful_recalculation(tmp_path: Path) -> None:
-    from coscribe.tools.office.xlsx.compare import snapshot
+    from coscribe_xlsx import snapshot
+
     from coscribe.tools.office.xlsx.guard import WorkbookEdit
 
     path, stage = tmp_path / "purchases.xlsx", tmp_path / "candidate.xlsx"

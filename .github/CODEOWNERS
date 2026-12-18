@@ -39,6 +39,7 @@
 /office-agent/packages/coscribe-dashboard/ @OICWS
 /office-agent/packages/coscribe-pdf/ @OICWS
 /office-agent/packages/coscribe-pptx/ @OICWS
+/office-agent/packages/coscribe-xlsx/ @OICWS
 /office-agent/packages/coscribe-mcp/ @OICWS
 # END generated
 

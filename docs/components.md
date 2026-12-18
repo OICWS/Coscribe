@@ -52,4 +52,5 @@ split the reading or explain the size, and keep all relevant tests and the CI se
 | `coscribe-dashboard` | `office-agent/packages/coscribe-dashboard` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-dashboard/README.md) |
 | `coscribe-pdf` | `office-agent/packages/coscribe-pdf` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-pdf/README.md) |
 | `coscribe-pptx` | `office-agent/packages/coscribe-pptx` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-pptx/README.md) |
+| `coscribe-xlsx` | `office-agent/packages/coscribe-xlsx` | engine | @OICWS | [README.md](../office-agent/packages/coscribe-xlsx/README.md) |
 | `coscribe-mcp` | `office-agent/packages/coscribe-mcp` | adapter | @OICWS | [README.md](../office-agent/packages/coscribe-mcp/README.md) |

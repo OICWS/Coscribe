@@ -6,10 +6,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from .calc import _R, sheet_parts
-from .column_layout import explicit_width_starts, sheet_spans
-from .form_controls import _rels_path, _resolve
-from .precedents import table_binding
+from .columns import explicit_width_starts, sheet_spans
+from .parts import REL_ID, rels_path, resolve_part, sheet_parts
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
 Key = tuple[str, str, str]
@@ -59,6 +57,18 @@ def _cells(sheet: Any, fields: Fields) -> None:
             fields[name, "link", address] = (cell.hyperlink.target, cell.hyperlink.location)
 
 
+def table_binding(table: Any) -> tuple[Any, ...]:
+    from openpyxl.xml.functions import tostring
+
+    return (
+        table.ref,
+        table.headerRowCount,
+        table.totalsRowCount,
+        tuple(table.column_names),
+        tostring(table.autoFilter.to_tree()) if table.autoFilter else None,
+    )
+
+
 def _layout(path: Path, sheet: Any, fields: Fields) -> None:
     from openpyxl.utils import get_column_letter
 
@@ -101,11 +111,11 @@ def _layout(path: Path, sheet: Any, fields: Fields) -> None:
 def _links(archive: zipfile.ZipFile, part: str, kind: str | None = None) -> dict[str, str]:
     from lxml import etree
 
-    rels = _rels_path(part)
+    rels = rels_path(part)
     if rels not in archive.namelist():
         return {}
     return {
-        rel.get("Id"): _resolve(part, rel.get("Target"))
+        rel.get("Id"): resolve_part(part, rel.get("Target"))
         for rel in etree.fromstring(archive.read(rels))
         if rel.get("TargetMode") != "External"
         and (kind is None or rel.get("Type", "").endswith("/" + kind))
@@ -130,7 +140,7 @@ def _charts(archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields) -> 
             at = f"{get_column_letter(col)}{row}"
             if (sheet, "chart", at) in fields:
                 raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
-            tree = etree.fromstring(archive.read(links[chart.get(_R)]))
+            tree = etree.fromstring(archive.read(links[chart.get(REL_ID)]))
             # txPr holds formatting, not label or title content. An empty placeholder
             # run round-trips as the string "None" in openpyxl.
             for node in tree.findall(".//{*}txPr//{*}t"):
@@ -201,7 +211,7 @@ def _pivots(archive: zipfile.ZipFile, workbook: Any, parts: dict[str, str], fiel
     root = etree.fromstring(archive.read("xl/workbook.xml"))
     links = _links(archive, "xl/workbook.xml", "pivotCacheDefinition")
     bindings = {
-        int(node.get("cacheId")): links[node.get(_R)]
+        int(node.get("cacheId")): links[node.get(REL_ID)]
         for node in root.findall("{*}pivotCaches/{*}pivotCache")
     }
     on_load = full_calc_on_load(root)
@@ -250,7 +260,12 @@ def _package_fields(path: Path, workbook: Any, fields: Fields) -> None:
                     fields[name, "recalculated", cell.get("r")] = (cell.get("t", "n"), value)
 
 
-def snapshot(path: Path, workbook: Any) -> Fields:
+def snapshot(path: Path, workbook: Any = None) -> Fields:
+    """Read workbook fields. A caller that already loaded this file can reuse its workbook."""
+    if workbook is None:
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(path)
     # Style zero applies even to cells with no explicit style reference.
     fields: Fields = {
         ("", "style", "default"): (

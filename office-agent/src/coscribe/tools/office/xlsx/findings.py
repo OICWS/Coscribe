@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .column_layout import column_width, explicit_width_starts, sheet_default_width, sheet_spans
+from coscribe_xlsx.columns import explicit_width_starts, sheet_spans
+
+from .column_layout import column_width, sheet_default_width
 from .column_widths import needed_width
 
 _LIMIT = 25

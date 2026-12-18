@@ -434,6 +434,25 @@ tests = ["tests/test_deck_engine*.py", "tests/test_deck_sections.py", "tests/tes
 requires = "Check the standalone wheel on Linux and Windows with .github/workflows/mcp-wheel.yml."
 
 [[component]]
+name = "coscribe-xlsx"
+path = "office-agent/packages/coscribe-xlsx"
+layer = "engine"
+owner = ["@OICWS"]
+guide = "office-agent/packages/coscribe-xlsx/README.md"
+interface = "office-agent/packages/coscribe-xlsx/src/coscribe_xlsx/__init__.py"
+consumers = [
+  "office-agent/src/coscribe/tools/office/xlsx/guard.py",
+  "office-agent/src/coscribe/tools/office/xlsx/scope.py",
+  "office-agent/evals/preservation.py",
+]
+
+[[component.checks]]
+cwd = "office-agent"
+run = "python -m pytest -q packages/coscribe-xlsx/tests tests/test_verified_xlsx.py tests/test_xlsx_calculation_verification.py tests/test_xlsx_pivots.py tests/test_evals_preservation.py"
+tests = ["packages/coscribe-xlsx/tests/test_*.py", "tests/test_verified_xlsx.py", "tests/test_xlsx_calculation_verification.py", "tests/test_xlsx_pivots.py", "tests/test_evals_preservation.py"]
+requires = "Install the local workspace engines with the app."
+
+[[component]]
 name = "coscribe-mcp"
 path = "office-agent/packages/coscribe-mcp"
 layer = "adapter"

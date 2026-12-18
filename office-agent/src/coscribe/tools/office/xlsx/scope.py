@@ -3,24 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
 from typing import Any
+
+from coscribe_xlsx import Fields
+from coscribe_xlsx import Scope as ComparisonScope
 
 from .blocks import Block
 from .calc import NO_PREDICTIONS
-from .compare import Fields, Key, describe
 from .engine_objects import _text_number
 from .helpers import split_sheet_ref
 
 
-@dataclass
-class Scope:
-    before: Fields
-    requested: set[Key] = field(default_factory=set)
-    allowed: set[Key] = field(default_factory=set)
-    charts: set[tuple[str, str]] = field(default_factory=set)
-    removed: set[str] = field(default_factory=set)
-    added: set[str] = field(default_factory=set)
+class Scope(ComparisonScope):
+    """Bind app operations and enforce the writer’s refusal policy."""
 
     def cells(self, blocks: list[Block]) -> None:
         from datetime import date
@@ -199,47 +194,21 @@ class Scope:
                 for i in range(row, row + len(boxes)):
                     self.requested.add((name, "cell", f"{letter}{i}"))
 
-    def _class(self, key: Key) -> str:
-        sheet, kind, address = key
-        if sheet in self.removed or (sheet in self.added and kind == "sheet"):
-            return "requested"
-        if key in self.requested:
-            return "requested"
-        if kind in ("chart", "series") and (sheet, address.split()[0]) in self.charts:
-            return "requested"
-        if kind in ("recalculated", "chart cache") or key in self.allowed:
-            return "allowed_consequences"
-        if sheet in self.added and kind in ("visibility", "layout", "freeze", "print", "tab_color"):
-            return "allowed_consequences"
-        return "collateral"
-
     def receipt(self, after: Fields) -> dict[str, list[str]]:
-        groups: dict[str, list[str]] = {
-            "requested": [],
-            "allowed_consequences": [],
-            "collateral": [],
-        }
-        absent = object()
-        for key in self.before.keys() | after.keys():
-            if self.before.get(key, absent) == after.get(key, absent):
-                continue
-            sheet, kind, address = key
-            if kind == "chart cache" and key not in after and (sheet, "series", address) in after:
-                # Losing the last cache is not a refresh.
+        report = self.differences(after, verified_caches=True)
+        for (sheet, _, address), reason in report.unverified.items():
+            if reason == "missing_chart_cache":
                 raise ValueError(f"Chart value unverified at {sheet}!{address}")
-            if kind == "recalculated" and key in after and after[key][0] == "e":
-                code = after[key][1]
-                if code == "#ERROR!":
-                    raise ValueError(
-                        f"Formula value unverified at {sheet}!{address}. {NO_PREDICTIONS}"
-                    )
-                groups.setdefault("new_errors", []).append(f"{sheet}!{address} {code}")
-                continue
-            groups[self._class(key)].append(describe(key))
-        for names in groups.values():
-            names.sort()
-        if groups["collateral"]:
+            raise ValueError(f"Formula value unverified at {sheet}!{address}. {NO_PREDICTIONS}")
+        if report.collateral:
             raise ValueError(
-                "Excel save refused, collateral changes to " + ", ".join(groups["collateral"][:12])
+                "Excel save refused, collateral changes to " + ", ".join(report.collateral[:12])
             )
+        groups = {
+            "requested": report.requested,
+            "allowed_consequences": report.allowed_consequences,
+            "collateral": report.collateral,
+        }
+        if report.new_errors:
+            groups["new_errors"] = report.new_errors
         return groups

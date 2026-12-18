@@ -20,10 +20,10 @@ the actual differences into three classes.
 - Collateral changes name everything else in the comparison and stop the save.
   An unverified formula result also stops replacement. Never invent a zero.
 
-In the import-linter layer order the Excel comparison is internal to
-`coscribe.tools.office.xlsx` in `coscribe.tools`, below the coordinator and web.
-It takes workbook data and parsed operations without importing a host or eval.
-A later shared engine extraction follows 0069. Adapters must reuse the comparison.
+The Excel field model and difference classification live in `coscribe-xlsx`
+under decision 0069. The app binds parsed operations to fields before writing.
+The scorer uses the same engine, keeping benchmark-only probes in evals.
+The engine imports no host or eval code. Adapters must reuse the comparison.
 
 The XLSX adapter finishes the workbook in private, including recalculation,
 and checks the staged fields. The existing `SingleFileCommit` reserves the path,

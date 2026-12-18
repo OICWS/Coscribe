@@ -6,6 +6,8 @@ import re
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from coscribe_xlsx import table_binding
+
 Fields = Mapping[tuple[str, str, str], Any]
 # Only these functions have inputs fully described by the static ranges below.
 _STATIC = {"SUM", "SUMIF", "SUMIFS", "SUBTOTAL", "COUNT", "COUNTA", "AVERAGE", "MIN", "MAX"}
@@ -37,18 +39,6 @@ _NUMERIC = _STATIC | {
     "SUMPRODUCT",
     "TRUNC",
 }
-
-
-def table_binding(table: Any) -> tuple[Any, ...]:
-    from openpyxl.xml.functions import tostring
-
-    return (
-        table.ref,
-        table.headerRowCount,
-        table.totalsRowCount,
-        tuple(table.column_names),
-        tostring(table.autoFilter.to_tree()) if table.autoFilter else None,
-    )
 
 
 def _bounds(ref: str) -> tuple[int, int, int, int]:

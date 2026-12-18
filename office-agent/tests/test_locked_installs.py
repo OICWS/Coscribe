@@ -81,6 +81,7 @@ def test_the_engines_the_app_depends_on_are_installed_and_the_mcp_adapter_is_not
         OFFICE_AGENT / "packages" / "coscribe-dashboard",
         OFFICE_AGENT / "packages" / "coscribe-pdf",
         OFFICE_AGENT / "packages" / "coscribe-pptx",
+        OFFICE_AGENT / "packages" / "coscribe-xlsx",
     ]
 
 

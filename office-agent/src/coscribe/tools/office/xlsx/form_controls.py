@@ -15,9 +15,9 @@ from copy import copy
 from dataclasses import dataclass, field
 from typing import Any
 
+from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 from lxml import etree
 
-from .calc import sheet_parts
 from .helpers import split_sheet_ref
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -164,23 +164,6 @@ def _q(ns: str, tag: str) -> str:
     return f"{{{ns}}}{tag}"
 
 
-def _rels_path(part: str) -> str:
-    folder, _, name = part.rpartition("/")
-    return f"{folder}/_rels/{name}.rels"
-
-
-def _resolve(part: str, target: str) -> str:
-    if target.startswith("/"):
-        return target[1:]
-    folder = part.rpartition("/")[0].split("/")
-    for piece in target.split("/"):
-        if piece == "..":
-            folder.pop()
-        elif piece != ".":
-            folder.append(piece)
-    return "/".join(folder)
-
-
 def _vml_shapes(vml: bytes) -> dict[str, tuple[float, float, str]]:
     """Each VML shape's place in pixels (from its `margin-left/top` in pt) and its caption, by
     its spid number."""
@@ -210,11 +193,11 @@ def _number(at: Any, tag: str) -> int:
 def _sheet_boxes(entries: dict[str, bytes], part: str) -> list[Box] | None:
     """The sheet's checkboxes, or None where a control on it is one this module would not write
     back as it was: another kind, a caption, a missing link."""
-    rels_part = _rels_path(part)
+    rels_part = rels_path(part)
     if rels_part not in entries:
         return None
     rels = {
-        rel.get("Id"): (rel.get("Type"), _resolve(part, rel.get("Target", "")))
+        rel.get("Id"): (rel.get("Type"), resolve_part(part, rel.get("Target", "")))
         for rel in etree.fromstring(entries[rels_part]).iter(_q(_PKG, "Relationship"))
     }
     root = etree.fromstring(entries[part])
@@ -365,7 +348,7 @@ def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
     root = etree.fromstring(entries[part])
     if root.find(_q(_MAIN, "legacyDrawing")) is not None:
         raise ValueError(f"sheet {sheet!r} has comments; checkboxes cannot be added beside them")
-    rels_part = _rels_path(part)
+    rels_part = rels_path(part)
     rels = (
         etree.fromstring(entries[rels_part])
         if rels_part in entries
