@@ -127,6 +127,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const [placement, setPlacement] = useState<CSSProperties | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const roots = useMemo(() => [rootRef, menuRef], []);
   useCloseOnOutsidePress(open, roots, useCallback(() => { setOpen(false); setPreview(false); }, []));
@@ -155,6 +156,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
     <div className="relative flex min-w-0 max-w-72" ref={rootRef}>
       <button
         type="button"
+        ref={trigger}
         disabled={disabled}
         title={
           forTask
@@ -204,6 +206,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
       {editing !== undefined && (
         <EnvironmentDialog
           environmentId={editing}
+          returnFocus={trigger}
           onSaved={(environment) => {
             reload();
             // A new one is made to be used here.

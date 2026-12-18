@@ -250,3 +250,74 @@ for (const theme of ["light", "dark"] as const) {
     settings.forEach(([red], i) => expect(red).toBeLessThan(baseline[i][0]));
   });
 }
+
+test("#1609 workspace keyboard focus stays in the dialog and returns to the picker", async ({ page, request }) => {
+  await page.goto(freshThreadPath("workspace-focus"));
+  await waitForConnected(page);
+  const name = await defaultWorkspaceName(request);
+  const picker = page.getByTitle("Choose this conversation's workspace");
+  const pin = page.getByTitle("Pin navigation open", { exact: true });
+  await expect(pin).toHaveCount(1);
+  // Keep the rail collapsed so its pin button is the last background tab stop.
+  await page.mouse.move(700, 400);
+  await expect(page.locator('[data-tour="create-mode"]')).toHaveCount(0);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/secrets", async route => {
+    await delayed;
+    await route.continue();
+  });
+  await editEnvironment(page, name);
+  const loading = page.getByText("Loading...", { exact: true });
+  try {
+    await expect(loading).toBeVisible();
+    const loadingFocused = () => loading.evaluate(el => el === document.activeElement);
+    expect.soft(await loadingFocused(), "loading entry").toBe(true);
+    for (const key of ["Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      expect.soft(await loadingFocused(), "loading " + key).toBe(true);
+    }
+  } finally {
+    release();
+  }
+  const dialog = page.getByRole("dialog", { name: "Edit workspace" });
+  const input = dialog.getByLabel("Workspace name");
+  const inside = () => dialog.evaluate(el => el.contains(document.activeElement));
+  await expect(input).toBeVisible();
+  expect.soft(await inside(), "editor entry").toBe(true);
+  await input.click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  expect.soft(await inside(), "second Shift+Tab").toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  expect.soft(await pin.count(), "Enter must not pin navigation").toBe(1);
+  await page.locator('[data-tour="sidebar"]').evaluate(el => el.focus());
+  expect.soft(await inside(), "background is inert").toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect.soft(await picker.evaluate(el => el === document.activeElement), "restore picker").toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Search workspaces")).toBeFocused({ timeout: 3000 });
+
+  await page.getByRole("button", { name: "Edit " + name }).click();
+  await input.fill(name + " unsaved");
+  await page.mouse.click(6, 6);
+  await expect(input).toHaveValue(name + " unsaved");
+  await expect(input).toBeFocused();
+  await dialog.getByRole("button", { name: "Update workspace" }).focus();
+  await page.keyboard.press("Tab");
+  expect(await inside()).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "Update workspace" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(picker).toBeFocused();
+  expect(await defaultWorkspaceName(request)).toBe(name);
+  await editEnvironment(page, name);
+  await expect(input).toHaveValue(name);
+  await dialog.getByRole("button", { name: /Environment variables/ }).click();
+  expect(await inside()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+});
