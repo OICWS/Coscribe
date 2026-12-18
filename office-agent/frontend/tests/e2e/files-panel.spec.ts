@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, utimesSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { threadFileDownloadUrl } from "../../src/lib/rest";
 import { freshThreadPath, waitForConnected } from "./helpers";
@@ -88,23 +89,31 @@ test("conversation files show sent attachments and use the same preview as the w
 });
 
 function originals(path: string) {
+  if (path.endsWith(".pptx")) {
+    // Keep real source pages so the viewer needs no external Office renderer.
+    const agent = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+    const build = (title: string) => {
+      const page = `<section><p id="title" style="left:160px;top:60px;width:900px;height:80px;font-size:40px">${title}</p></section>`;
+      execFileSync("python", [
+        "frontend/tests/e2e/fixtures/build_section_deck.py", workspace, basename(path, ".pptx"), page,
+      ], { cwd: agent });
+      return readFileSync(path);
+    };
+    const b = build("Updated regional review B");
+    unlinkSync(path);
+    return [build("Regional review A"), b];
+  }
   const bytes = (label: string) => execFileSync("python", ["-c", `
 import sys
 from io import BytesIO
-from pptx import Presentation
 from openpyxl import Workbook
 
 buf = BytesIO()
-if sys.argv[1].endswith(".pptx"):
-    doc = Presentation()
-    slide = doc.slides.add_slide(doc.slide_layouts[5])
-    slide.shapes.title.text = sys.argv[2]
-else:
-    doc = Workbook()
-    doc.active["A1"] = sys.argv[2]
+doc = Workbook()
+doc.active["A1"] = sys.argv[1]
 doc.save(buf)
 sys.stdout.buffer.write(buf.getvalue())
-`, path, label]);
+`, label]);
   return [bytes("Regional review A"), bytes("Updated regional review B")];
 }
 
@@ -115,9 +124,16 @@ async function openOriginal(page: Page, name: string) {
   await waitForConnected(page);
   if (name.endsWith(".pptx")) {
     await page.locator("textarea").fill(`send [[stub-tool SendUserFile {"paths":["${name}"]}]] [[stub-say Ready.]]`);
+    // Before its availability check resolves, the Result card opens the OS app.
+    const available = page.waitForResponse(response =>
+      response.request().method() === "HEAD" && response.ok() &&
+      new URL(response.url()).searchParams.get("path") === name);
     await page.keyboard.press("Enter");
+    await (await available).finished();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await page.getByRole("group", { name: "Result", exact: true }).getByRole("button").click();
     await page.getByRole("button", { name: "Expand Viewer" }).click();
+    await expect(page.getByRole("button", { name: "Slide 1" }).first()).toBeVisible();
     return async () => {
       await page.getByRole("button", { name: "Download", exact: true }).click();
       await page.getByText("PowerPoint, current fonts (.pptx)", { exact: true }).click();
