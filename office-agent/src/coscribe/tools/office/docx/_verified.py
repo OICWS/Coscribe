@@ -6,7 +6,7 @@ import hashlib
 from functools import cached_property
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -28,12 +28,29 @@ _RELATIONS = {
 _BODY = ("paragraph ", "body structure")
 
 
+class _Revision(NamedTuple):
+    attributes: dict[str, str]
+    text: str
+    anchors: frozenset[tuple[str, str]]
+    markup: bytes
+
+
 def _revisions(root: Any) -> Fields:
     changes: Fields = {}
     for node in root.iter(W + "ins", W + "del"):
         key = f"revision {node.tag[len(W) :]} {node.get(W + 'id')}"
         changes.setdefault(key, []).append(
-            (node.get(W + "author"), etree.tostring(node, method="c14n", exclusive=True))
+            _Revision(
+                dict(node.attrib),
+                "".join(t.text or "" for t in node.iter(W + "t", W + "delText")),
+                frozenset(
+                    (mark.tag, mark.get(W + "id", ""))
+                    for mark in node.iter(
+                        W + "commentRangeStart", W + "commentRangeEnd", W + "commentReference"
+                    )
+                ),
+                etree.tostring(node, method="c14n", exclusive=True),
+            )
         )
     return changes
 
@@ -126,12 +143,28 @@ class WordEdit(SingleFileCommit):
         ids = {str(op.get("change")) for op in ops if op.get("op") in ("accept", "reject")}
         for key, edits in self.revisions.items():
             if (all_ids or key.split()[-1] in ids) and all(
-                not author or user == author for user, _ in edits
+                not author or change.attributes.get(W + "author") == author for change in edits
             ):
                 self.selected.add(key)
 
     def plan_review(self, body: bytes, comments: dict[str, bytes], links: Any) -> None:
         self.planned = body_fields(body)
+        # A comment can split a run inside a pending insertion. Only the exact
+        # planned markup is eligible, with its original text and revision intact.
+        if self.revisions:
+            planned = _revisions(
+                etree.fromstring(body, parser=etree.XMLParser(resolve_entities=False))
+            )
+            for key in (planned.keys() & self.revisions.keys()) - self.selected:
+                original, edited = self.revisions[key], planned[key]
+                if len(original) == len(edited) == 1 and key.startswith("revision ins "):
+                    old, new = original[0], edited[0]
+                    if (
+                        old.attributes == new.attributes
+                        and old.text == new.text
+                        and old.anchors < new.anchors
+                    ):
+                        self.planned[key] = edited
         self.parts = comments
         self._plan_links(links)
 
@@ -227,6 +260,7 @@ class WordEdit(SingleFileCommit):
         allowed = {k for k in self.planned.keys() - before.keys() if k.startswith("relationship ")}
         allowed.update(self.definitions & (after.keys() - before.keys()))
         if self.action in ("AcceptTrackedChanges", "RejectTrackedChanges", "EditDocumentReview"):
+            allowed.update(self.revisions.keys() & self.planned.keys())
             comments = {k for k in self.parts if k not in before or before[k] != self.parts[k]}
             if self.selected:
                 allowed.update(

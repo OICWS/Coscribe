@@ -168,3 +168,40 @@ def test_gallery_insert_preserves_later_paragraphs_after_renumbering(
     result = DocxToolkit(report.parent).insert_word_design(report.name, "cover_page", "Report")
     assert "body structure" in result["receipt"]["requested"]
     assert Document(report).paragraphs[-1].text == "Keep this"
+
+
+def test_comment_can_split_a_pending_insertion_without_settling_it(report: Path) -> None:
+    tool = DocxToolkit(report.parent)
+    result = tool.edit_docx_review(report.name, [{"op": "comment", "on": "na", "text": "Check"}])
+    assert result["receipt"]["collateral"] == []
+    assert "revision ins 10" in result["receipt"]["allowed_consequences"]
+    review = tool.read_docx_review(report.name)
+    assert review["comments"][0]["anchor"] == "na"
+    assert [(c["id"], c["text"]) for c in review["changes"]] == [("10", "Ana"), ("11", "Ben")]
+
+
+@pytest.mark.parametrize("fault", ["text", "settle"])
+def test_comment_does_not_authorize_rewriting_its_insertion(
+    report: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    original = report.read_bytes()
+    edit = toolkit.edit_review
+
+    def damage(*args: Any) -> Any:
+        candidate, done = edit(*args)
+        doc = Document(BytesIO(candidate))
+        insertion = doc.element.xpath(".//w:ins[@w:id='10']")[0]
+        if fault == "text":
+            insertion.find(".//" + qn("w:t")).text = "changed"
+        else:
+            insertion.getparent().remove(insertion)
+        out = BytesIO()
+        doc.save(out)
+        return out.getvalue(), done
+
+    monkeypatch.setattr(toolkit, "edit_review", damage)
+    with pytest.raises(ValueError, match="collateral"):
+        DocxToolkit(report.parent).edit_docx_review(
+            report.name, [{"op": "comment", "on": "na", "text": "Check"}]
+        )
+    assert report.read_bytes() == original
