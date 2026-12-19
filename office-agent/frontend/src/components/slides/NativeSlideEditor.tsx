@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { editNative, type NativeAction, type NativeDeck } from "../../lib/nativeSlides";
 import { slideCanvas, type SlideInfo } from "../../lib/slides";
 import type { Box } from "../../lib/slideSource";
@@ -132,6 +132,24 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, cont
   return { page, card, hit, field, object, selected, typing, failure, setFailure, busy, saving, select, start, stop, save, insert, record, discard };
 }
 
+/** Scale from the Office page, excluding any bars around its preview. */
+function textStyle(style: NativeObject["textStyle"], height: number, pxPerPt: number): CSSProperties {
+  if (!style) return {};
+  const [top, right, bottom, left] = style.insetsPt.map((pt) => Math.max(0, pt * pxPerPt));
+  return {
+    fontFamily: style.fontFamily ? `${JSON.stringify(style.fontFamily)}, sans-serif` : undefined,
+    fontSize: style.fontSizePt * pxPerPt,
+    fontWeight: style.bold ? "bold" : "normal",
+    fontStyle: style.italic ? "italic" : "normal",
+    textAlign: style.align,
+    lineHeight: style.anchor === "middle" ? `${Math.max(0, height - top - bottom)}px` : "normal",
+    paddingTop: style.anchor === "bottom" ? `max(${top}px, ${height - bottom}px - 1lh)` : top,
+    paddingRight: right,
+    paddingBottom: bottom,
+    paddingLeft: left,
+  };
+}
+
 export function NativeSlideEditor(props: Props) {
   const { toolbar, slide, deck, zoom } = props;
   const editing = useNativeEditing(props);
@@ -194,7 +212,7 @@ export function NativeSlideEditor(props: Props) {
               key={object.id} aria-label="Object text" ref={field} maxLength={10000}
               rows={1} wrap="off" readOnly={busy} defaultValue={object.text}
               className="absolute resize-none overflow-hidden bg-[var(--bg)] text-[var(--fg)] outline-none"
-              style={{ ...place(box), fontSize: Math.min(box[3] * zoom * 0.7, Math.max(12, 48 * zoom)), lineHeight: `${box[3] * zoom}px` }}
+              style={{ ...place(box), ...textStyle(object.textStyle, box[3] * zoom, height * zoom / deck.heightPt) }}
               onChange={(e) => editing.record(e.currentTarget.value)}
               onKeyDown={(e) => {
                 e.stopPropagation();

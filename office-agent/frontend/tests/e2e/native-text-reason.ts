@@ -2,9 +2,33 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { freshDeckName, WORKSPACE } from "./slides-helpers";
 import { freshThreadPath, waitForConnected } from "./helpers";
+
+/** Compare the visible letters, since a textarea can cover the right box and type far from the title. */
+async function titleInk(target: Locator) {
+  const png = await target.screenshot({ caret: "hide" });
+  return target.evaluate(async (_, data) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+    let left = image.width, right = -1, top = image.height, bottom = -1;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) > 150) continue;
+      const x = (i / 4) % image.width;
+      const y = Math.floor(i / 4 / image.width);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    return { x: (left + right) / 2, y: (top + bottom) / 2, height: bottom - top + 1 };
+  }, png.toString("base64"));
+}
 
 test("imported text explains both multi-run refusals and saves a single run", async ({ page }) => {
   test.skip(!WORKSPACE);
@@ -16,18 +40,24 @@ import sys
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.util import Inches
+from pptx.enum.text import PP_ALIGN
+from pptx.util import Inches, Pt
 path = Path(sys.argv[1])
 path.parent.mkdir()
 deck = Presentation()
 deck.slide_width, deck.slide_height = Inches(40 / 3), Inches(7.5)
 slide = deck.slides.add_slide(deck.slide_layouts[5])
 slide.shapes.title.text = "Quarterly results"
+slide.shapes.title.text_frame.margin_left = Pt(27.2)
+slide.shapes.title.text_frame.margin_top = Pt(19.6)
 for top, parts in [(2.1, ["Single control: 67"]), (3.2, ["Two runs: ", "67"]), (5.75, ["Mixed emphasis: ", "67"])]:
     box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(8.25), Inches(top), Inches(4.5), Inches(.75))
     for part in parts:
         run = box.text_frame.paragraphs[0].add_run()
         run.text = part
+    if top == 2.1:
+        run.font.size = Pt(20)
+        box.text_frame.paragraphs[0].alignment = PP_ALIGN.RIGHT
     if top == 5.75:
         box.name = "TextBox 27"
         run.font.bold = True
@@ -51,7 +81,12 @@ with patch.object(view_foreign, "_pdf"):
     });
     await page.route(/\/slides\/0\/svg/, (route) => route.fulfill({
       contentType: "image/svg+xml",
-      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"/>',
+      // The 960 × 540 pt fixture inherits the 44 pt centred master title. Its
+      // asymmetric insets shift the centre from (360, 66.625) to (370, 74.625).
+      body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+        <text x="370" y="74.625" dominant-baseline="central" text-anchor="middle"
+          font-family="Calibri, sans-serif" font-size="44">Quarterly results</text>
+      </svg>`,
     }));
   }
   const digest = () => createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -87,6 +122,8 @@ with patch.object(view_foreign, "_pdf"):
   await single.dblclick();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("Single control: 67");
+  await expect(field).toHaveCSS("font-size", "10px");
+  await expect(field).toHaveCSS("text-align", "right");
   expect(digest()).toBe(before);
   for (const label of ["Two runs", "Mixed emphasis"]) {
     const box = page.getByRole("button", { name: new RegExp("Select .*" + label) });
@@ -101,8 +138,18 @@ with patch.object(view_foreign, "_pdf"):
     expect(digest()).toBe(before);
     await page.keyboard.press("Escape");
   }
+  await page.locator("[data-slide] img").first().evaluate((img) => (img as HTMLImageElement).decode());
+  const rendered = await titleInk(title);
   await title.dblclick();
   await expect(field).toBeFocused();
+  await expect(field).toHaveCSS("font-size", "22px");
+  await expect(field).toHaveCSS("text-align", "center");
+  await field.press("ArrowRight");
+  const editing = await titleInk(field);
+  expect(rendered.height).toBeGreaterThan(12);
+  expect(Math.abs(editing.height - rendered.height)).toBeLessThanOrEqual(3);
+  expect(Math.abs(editing.x - rendered.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(editing.y - rendered.y)).toBeLessThanOrEqual(3);
   await field.fill("Annual results");
   const saved = page.waitForResponse("**/slides/native");
   await field.press("Escape");

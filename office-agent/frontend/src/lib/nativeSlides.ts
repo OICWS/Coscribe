@@ -3,6 +3,15 @@ interface NativeObject {
   id: number;
   name: string;
   text?: string;
+  textStyle?: {
+    fontSizePt: number;
+    fontFamily: string;
+    bold: boolean;
+    italic: boolean;
+    align: "left" | "center" | "right";
+    anchor: "top" | "middle" | "bottom";
+    insetsPt: [number, number, number, number];
+  } | null;
   textRefusal?: string;
   actions: ("text" | "fill" | "delete")[];
 }
@@ -10,6 +19,7 @@ interface NativeObject {
 export interface NativeDeck {
   version: string;
   ratio: number;
+  heightPt: number;
   undo: boolean;
   redo: boolean;
   slides: { id: number; objects: NativeObject[] }[];

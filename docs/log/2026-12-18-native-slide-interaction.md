@@ -7,8 +7,9 @@ Imported presentations put text in a separate form, away from the selected shape
 - The native editor shares the Slides selection outline, floating format bar, picture button
   and zoom menu. Double-click or press Enter to type at the selected box. Escape or clicking
   away saves a change. Mixed runs and multiline text get an explanation in the bar.
-- The imported preview resolves missing title bounds from the slide layout. Edits still
-  target the slide's own shape ID and original package revision.
+- The imported preview resolves missing title bounds from the slide layout. The in-place
+  field uses the shape’s font size, alignment and insets, including values inherited from
+  the layout and master. Edits still target the slide’s own shape ID and package revision.
 - Playwright checks both editors at 25% zoom, compares untouched files byte for byte,
   reopens a title change and checks recovery after a rejected save.
 

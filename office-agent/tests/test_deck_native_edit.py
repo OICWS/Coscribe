@@ -9,7 +9,8 @@ import pytest
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pptx.util import Inches
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.util import Inches, Pt
 
 from coscribe.tools import ImportedSlides, SlideChanged, _file_locks
 from coscribe.tools.office.pptx.engine.native_edit import capabilities
@@ -44,6 +45,61 @@ def _edit(deck: Path, action: str, value: str = "", image: bytes = b"") -> dict:
     return ImportedSlides.edit(
         deck, "thread", read["version"], slide["id"], 2, action, value, image
     )
+
+
+def test_native_title_style_follows_the_master_layout_and_local_run(tmp_path: Path) -> None:
+    deck = tmp_path / "title.pptx"
+    prs = Presentation()
+    layout = prs.slide_layouts[5]
+    layout.placeholders[0].text_frame.margin_left = Pt(27)
+    title = prs.slides.add_slide(layout).shapes.title
+    title.text = "Quarterly results"
+    title.text_frame.margin_top = Pt(20)
+    override = prs.slides.add_slide(layout).shapes.title
+    override.text = "Annual results"
+    override.text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
+    paragraph = override.text_frame.paragraphs[0]
+    paragraph.alignment = PP_ALIGN.RIGHT
+    paragraph.font.size = Pt(35)
+    run = paragraph.runs[0]
+    run.font.size = Pt(32)
+    run.font.name = "Georgia"
+    run.font.bold = True
+    run.font.italic = True
+    prs.save(str(deck))
+    before = deck.read_bytes()
+    card = _read(deck)
+    assert card["heightPt"] == 540
+    first, second = (slide["objects"][0]["textStyle"] for slide in card["slides"])
+    assert (first["fontSizePt"], first["fontFamily"]) == (44, "Calibri")
+    assert (first["align"], first["anchor"]) == ("center", "middle")
+    assert first["insetsPt"] == [20, 7.2, 3.6, 27]
+    assert (second["fontSizePt"], second["fontFamily"]) == (32, "Georgia")
+    assert (second["align"], second["anchor"]) == ("right", "bottom")
+    assert second["insetsPt"] == [3.6, 7.2, 3.6, 27]
+    assert second["bold"] and second["italic"]
+    assert deck.read_bytes() == before
+
+
+def test_native_title_autofit_is_local_to_its_layout(tmp_path: Path) -> None:
+    deck = tmp_path / "titles.pptx"
+    prs = Presentation()
+    layout = prs.slide_layouts[0]
+    layout.placeholders[0].text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+    layout.placeholders[0].element.xpath(".//a:normAutofit")[0].set("fontScale", "75000")
+    for _ in range(2):
+        title = prs.slides.add_slide(layout).shapes.title
+        title.text = "Sales"
+    title.text_frame.auto_size = MSO_AUTO_SIZE.NONE
+    malformed = prs.slides.add_slide(prs.slide_layouts[5]).shapes.title
+    malformed.text = "Draft"
+    malformed.text_frame.paragraphs[0].runs[0].font.size = Pt(24)
+    malformed.element.xpath(".//a:rPr")[0].set("sz", "bad")
+    prs.save(str(deck))
+    first, second, third = (s["objects"][0] for s in _read(deck)["slides"])
+    assert first["textStyle"]["fontSizePt"] == 33
+    assert second["textStyle"]["fontSizePt"] == 44
+    assert third["text"] == "Draft" and third["textStyle"] is None
 
 
 @pytest.mark.parametrize("wide", [False, True])
@@ -184,6 +240,7 @@ def test_imported_card_and_standalone_inspection_agree(tmp_path: Path, wide: boo
     multi, table = card["slides"][0]["objects"]
     assert "multiple text runs" in multi["textRefusal"]
     assert "text" not in multi and "text" not in multi["actions"]
+    assert "textStyle" not in multi and "textStyle" not in table
     assert "textRefusal" not in table
     assert "textRefusal" not in card["slides"][1]["objects"][0]
     assert not snapshot.slides[0].objects[1].actions
