@@ -2,6 +2,7 @@ import { createPortal } from "react-dom";
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { editNative, type NativeAction, type NativeDeck } from "../../lib/nativeSlides";
 import { slideCanvas, type SlideInfo } from "../../lib/slides";
+import type { SlideSave } from "../../lib/slideEditing";
 import type { Box } from "../../lib/slideSource";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CheckIcon, TextToolIcon, TrashIcon } from "../icons";
@@ -27,7 +28,8 @@ interface Props {
   index: number;
   zoom: number;
   controls: React.Ref<NativeControls>;
-  refresh: () => void;
+  onSaving: () => void;
+  refresh: (result?: SlideSave, action?: "undo" | "redo") => void;
 }
 
 type NativeObject = NativeDeck["slides"][number]["objects"][number];
@@ -40,7 +42,7 @@ function refusal(object?: NativeObject) {
   return "";
 }
 
-function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom, controls, refresh }: Props) {
+function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom, controls, onSaving, refresh }: Props) {
   const page = deck.slides[index];
   const [selected, setSelected] = useState<number | null>(null);
   const [typing, setTyping] = useState<{ point?: { x: number; y: number } } | null>(null);
@@ -71,14 +73,15 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
 
   const save = async (change: NativeAction) => {
     if (!page || busy || (change.action !== "text" && hasDraft())) return;
+    onSaving();
     setSaving(true);
     setFailure("");
     try {
       const acknowledge = change.action === "text"
         ? writer(deck.version, { index, target: change.target, text: change.value }) : null;
-      await editNative(threadId, path, deck.version, page.id, change);
+      const result = await editNative(threadId, path, deck.version, page.id, change);
       acknowledge?.();
-      refresh();
+      refresh(result, change.action === "undo" || change.action === "redo" ? change.action : undefined);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Could not save the presentation.");
       field.current?.focus();
