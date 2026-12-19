@@ -55,14 +55,69 @@ test.describe("Word handoff", () => {
     await page.locator("textarea").fill(`write it [[stub-tool write_file ${JSON.stringify({ path: `pickup-${Date.now()}/${name}`, content })}]] [[stub-say done]]`);
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: "pickup-handoff Document · .md" }).click();
+  });
+
+  test("#1609 keyboard selection survives pending focus reconciliation", async ({ page }) => {
+    const line = page.locator(".doc-editor p", { hasText: "10:00" });
+    // Capture the real ProseMirror focus task. Release it between the browser's
+    // ArrowLeft and the selectionchange that would tell the editor about it.
+    const gate = await line.evaluateHandle((paragraph) => {
+      const root = paragraph.closest<HTMLElement>(".ProseMirror")!;
+      const editor = (root as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+      const schedule = window.setTimeout;
+      let reconcile: (() => void) | undefined;
+      root.addEventListener("focus", () => {
+        window.setTimeout = (fn, ms, ...args) => {
+          if (ms === 20 && typeof fn === "function") {
+            reconcile = () => fn(...args);
+            return 0;
+          }
+          return schedule(fn, ms, ...args);
+        };
+      }, { capture: true, once: true });
+      root.addEventListener("focusin", () => { window.setTimeout = schedule; }, { once: true });
+      const hold = (event: Event) => event.stopImmediatePropagation();
+      return {
+        offsets: () => [getSelection()!.focusOffset, editor.state.selection.$head.parentOffset],
+        hold: () => document.addEventListener("selectionchange", hold, true),
+        release() {
+          document.removeEventListener("selectionchange", hold, true);
+          if (!reconcile) throw new Error("Missing focus reconciliation");
+          reconcile();
+          document.dispatchEvent(new Event("selectionchange"));
+        },
+      };
+    });
+    await line.click();
+    await page.keyboard.press("End");
+    const offsets = () => gate.evaluate((g) => g.offsets());
+    await expect.poll(offsets).toEqual([28, 28]);
+    await gate.evaluate((g) => g.hold());
+    await page.keyboard.press("ArrowLeft");
+    expect(await offsets()).toEqual([27, 28]);
+    await gate.evaluate((g) => g.release());
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft");
+    expect(await page.evaluate(() => getSelection()!.toString())).toBe("10:00");
+    await page.keyboard.insertText("14:30");
+    const corrected = "Confirmed collection: 14:30.";
+    await expect(page.locator(".doc-editor")).toContainText(corrected);
+    await expect(page.locator("#doc-save-state")).toHaveText("Saved");
+    await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+    await expect(page.locator(".doc-editor")).toHaveCount(0);
+    await page.getByRole("button", { name: "pickup-handoff Document · .md" }).click();
+    await expect(page.locator(".doc-editor")).toContainText(corrected);
+  });
+
+  async function selectTime(page: Page) {
     await page.locator(".doc-editor p", { hasText: "10:00" }).click();
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
     for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft");
-  });
+  }
 
   for (const prior of [false, true]) {
     test(`pending and saved exports contain the correction (prior save: ${prior})`, async ({ page }) => {
+      await selectTime(page);
       let release!: () => void;
       const gate = new Promise<void>((resolve) => { release = resolve; });
       const versions: string[] = [];
@@ -94,6 +149,7 @@ test.describe("Word handoff", () => {
 
   for (const status of [500, 409]) {
     test(`save ${status} stops the download`, async ({ page }) => {
+      await selectTime(page);
       const downloads: string[] = [];
       page.on("download", (d) => downloads.push(d.suggestedFilename()));
       const conversions: string[] = [];
