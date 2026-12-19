@@ -49,7 +49,10 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   `src/components/featureIndexes.test.ts` loads each index first and fails on such a cycle.
   Import `chatlog` as `./chatlog/index`: on Windows `./chatlog` finds `ChatLog.tsx` first (the
   same test fails otherwise).
-- UI text is English only. Unused files and exports fail `knip` (`knip.json`).
+- Add matching English and Simplified Chinese entries for every new UI string in the area's
+  JSON files (decision 0086). Store keys in constants and translate at render time so switching
+  languages updates the UI. Never call a translation function at module scope.
+- Unused files and exports fail `knip` (`knip.json`).
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
 
 ## Controls

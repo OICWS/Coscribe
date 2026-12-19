@@ -31,8 +31,8 @@ the same pull request. Search `content/` for the label the UI shows.
 
 - Front matter: `title` and a one-line `description` (it is the lead under the title and the
   search snippet).
-- Name the UI exactly as it reads in the app, in bold (**Settings › Providers**): the app's UI is
-  English in every language, so a translation keeps the label in English and says what it does.
+- Name the UI exactly as it reads in the app, in bold (**Settings › Providers**).
+  In Chinese guides, keep each label in English until that part of the UI is translated.
 - Link another page by its file, relative to this one (`../get-started/providers.md#anchor`), so
   the link works on GitHub too. A `## Heading {#id}` sets an anchor by hand.
 - Callouts: a quote starting with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]` or `[!WARNING]`.
