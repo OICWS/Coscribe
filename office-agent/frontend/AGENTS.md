@@ -55,6 +55,16 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - Unused files and exports fail `knip` (`knip.json`).
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
 
+## Simplified Chinese copy
+- Use the [glossary](https://github.com/OICWS/Coscribe/issues/1701) and short, everyday
+  labels. Name the task. Give similar choices one line each explaining what will happen.
+- Put a necessary technical name in parentheses after the familiar term or in a tooltip.
+  Keep jargon such as “token”, “context length”, “API key”, “rate limit”, “timeout” and
+  “401” out of visible copy. Search aliases, identifiers and server diagnostics stay separate.
+- Explain what went wrong and what the user can do next. In an empty view, say what will
+  appear and how to get started. Check the actual behavior before describing permissions,
+  retries or what the assistant will do.
+
 ## Controls
 Use the shared control; a screen that draws its own looks like another product.
 - On/off: `ToggleSwitch` (`components/ToggleSwitch.tsx`), not a raw `<input type="checkbox">`.
