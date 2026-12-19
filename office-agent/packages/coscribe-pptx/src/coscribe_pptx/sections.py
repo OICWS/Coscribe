@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -55,6 +56,7 @@ from .section_format import (
     SectionError,
     Style,
     TextElement,
+    UnsafeRebuild,
     colour,
     label,
     local,
@@ -175,6 +177,102 @@ def check_sections(report: CompileReport, sources: Sequence[str] | None = None) 
         for page in report.pages
     ]
     check_deck(report, sources, emu_per_px=units)
+
+
+@dataclass(frozen=True)
+class PlannedMember:
+    source_id: str
+    kind: str
+    native_id: int
+    properties: bytes | None = None
+    text_body: bytes | None = None
+    table: bytes | None = None
+
+
+def table_content(shape: Any) -> bytes | None:
+    """Canonical native rows and cells, including paragraph and merge boundaries."""
+    table = shape.find("./{*}graphic/{*}graphicData/{*}tbl")
+    if table is None:
+        return None
+    return bytes(etree.tostring(table, method="c14n", exclusive=True))
+
+
+def planned_objects(
+    section: Section, resource_root: Path, folder: Path, *, dependencies: Any | None = None
+) -> list[PlannedMember]:
+    """Bind each source element to the native members it expects, before building.
+
+    Native IDs are local to this projection of the submitted order. A line's
+    display name can be generated, and a drawing may yield several members.
+    """
+    canvas = section_canvas(section.page_size) if section.page_size else CANVAS
+    drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
+    report = PageReport("section intent")
+    planned = [_plan(e, style, section, drawing, report) for e, style in section.elements]
+    ctx = _context(drawing, report, resource_root, folder, canvas)
+    members = []
+    frames = []
+    for (element, _), (kind, item) in zip(section.elements, planned, strict=True):
+        key = element.get("id") or "(anonymous)"
+        if kind == "text":
+            item.shape_id = ctx.next_id()
+            # Bind the full drawing and formatted runs. A title placeholder
+            # changes the nonvisual properties, not either of these children.
+            node = etree.fromstring(f"<p:wrap {NSDECL}>{text_box_xml(item)}</p:wrap>")[0]
+            members.append(
+                PlannedMember(
+                    key,
+                    "sp",
+                    item.shape_id,
+                    properties=etree.tostring(
+                        node.find("p:spPr", _P), method="c14n", exclusive=True
+                    ),
+                    text_body=etree.tostring(
+                        node.find("p:txBody", _P), method="c14n", exclusive=True
+                    ),
+                )
+            )
+            continue
+        result = _convert(item[0], item[1], ctx, report)
+        if result is None:
+            # The SVG converter carries shared gradients and filters in their
+            # own <svg>. _drawing already registered them for later elements.
+            if (
+                local(element) == "svg"
+                and len(element)
+                and all(local(c) == "defs" for c in element)
+            ):
+                continue
+            raise UnsafeRebuild(f"{label(element)} could not be drawn")
+        if dependencies is not None:
+            frames.append(result.xml)
+        root = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+        for shape in root:
+            expected = None
+            if local(element) == "x-shape":
+                native_lines(shape)
+                preset_dashes(shape)
+                props = shape.find("p:spPr", _P)
+                if props is None:
+                    raise SectionError(f"{label(element)} has no shape properties")
+                expected = etree.tostring(props, method="c14n", exclusive=True)
+            table = table_content(shape)
+            if local(element) == "table" and table is None:
+                raise UnsafeRebuild(f"{label(element)} has no native table")
+            members.append(
+                PlannedMember(
+                    key, etree.QName(shape).localname, _shape_id(shape), expected, table=table
+                )
+            )
+    if dependencies is not None:
+        # Resolve the submitted charts and workbooks on a detached slide. The
+        # presentation about to be saved must never supply its own expectations.
+        for xml in attach_relationships(dependencies, ctx, frames, report):
+            root = etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>")
+            dependencies.shapes._spTree.extend(root)
+        if section.notes:
+            dependencies.notes_slide.notes_text_frame.text = "\n".join(section.notes)
+    return members
 
 
 def _compile(
