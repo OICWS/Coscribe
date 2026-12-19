@@ -12,8 +12,10 @@ from typing import Any
 
 from coscribe_pptx import MAX_DECK_BYTES, EditOperation, StaleRevision, edit_deck, inspect_deck
 from pptx import Presentation
+from pptx.util import Emu
 
 from ...._file_locks import file_lock, write_atomically
+from .native_text import NativeTextStyles
 from .view import pages_folder
 from .view_edit import SlideChanged
 
@@ -74,9 +76,11 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
         return None
     version = snapshot.revision
     history = _history((owner, deck.resolve()), version)
+    styles = NativeTextStyles(prs)
     return {
         "version": version,
         "ratio": snapshot.width_emu / snapshot.height_emu,
+        "heightPt": Emu(snapshot.height_emu).pt,
         "undo": bool(history.undo),
         "redo": bool(history.redo),
         "slides": [
@@ -88,7 +92,10 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
                         "name": obj.name,
                         "actions": list(obj.actions),
                         **_text_notice(obj, shape),
-                        **({"text": obj.text} if obj.text is not None else {}),
+                        **(
+                            {"text": obj.text, "textStyle": styles.read(shape)}
+                            if obj.text is not None else {}
+                        ),
                     }
                     for obj, shape in zip(slide.objects, page.shapes, strict=True)
                 ],

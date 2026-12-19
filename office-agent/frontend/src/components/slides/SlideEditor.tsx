@@ -215,7 +215,7 @@ function useFirstGesture(
 
 /** A press on the stage's own grey, beside the slide, clears the selection as a press on an empty
  * part of the slide does. Its scrollbars are the stage too: a press there is not a click away. */
-function useDeselectOnStageClick(layerRef: { current: HTMLDivElement | null }, deselect: () => void) {
+export function useDeselectOnStageClick(layerRef: { current: HTMLDivElement | null }, deselect: () => void) {
   const latest = useRef(deselect);
   latest.current = deselect;
   useEffect(() => {
@@ -528,7 +528,7 @@ function DropMark({ drop, zoom }: { drop: Drop; zoom: number }) {
   );
 }
 
-function Selection({
+export function Selection({
   box,
   zoom,
   handles,
@@ -541,8 +541,8 @@ function Selection({
   handles: boolean;
   /** A line is selected by its two ends, not by a frame with eight handles. */
   line: { rises: boolean } | null;
-  onHandle: (e: PointerEvent, handle: [number, number]) => void;
-  onEnd: (e: PointerEvent, fixed: Point) => void;
+  onHandle?: (e: PointerEvent, handle: [number, number]) => void;
+  onEnd?: (e: PointerEvent, fixed: Point) => void;
 }) {
   const [x, y, w, h] = box.map((v) => v * zoom);
   const ends = line ? lineEnds(box, line.rises) : null;
@@ -563,7 +563,7 @@ function Selection({
             style={{ left: (ex - box[0]) * zoom + 1, top: (ey - box[1]) * zoom + 1 }}
             onPointerDown={(e) => {
               e.stopPropagation();
-              onEnd(e, ends[1 - k]);
+              onEnd?.(e, ends[1 - k]);
             }}
           />
         ))}
@@ -579,7 +579,7 @@ function Selection({
           }}
           onPointerDown={(e) => {
             e.stopPropagation();
-            onHandle(e, [hx, hy]);
+            onHandle?.(e, [hx, hy]);
           }}
         />
       ))}

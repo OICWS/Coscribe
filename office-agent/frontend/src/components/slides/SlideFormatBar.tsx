@@ -56,20 +56,8 @@ export function SlideFormatBar({
   actions: FormatActions;
 }) {
   const [open, setOpen] = useState<{ kind: "preset" | "colour"; anchor: DOMRect } | null>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  const [barWidth, setBarWidth] = useState(0);
-  useLayoutEffect(() => setBarWidth(bar.current?.offsetWidth ?? 0), [text, colours]);
-  const above = y - 8 - BAR_HEIGHT >= 0;
-  const top = above ? y - 8 : Math.max(0, bottom + 8);
   return (
-    <div
-      ref={bar}
-      data-format-bar
-      className={`absolute z-20 flex h-10 ${above ? "-translate-y-full" : ""} items-center gap-0.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]`}
-      style={{ left: Math.max(4, Math.min(x, width - barWidth - 4)), top }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.preventDefault()}
-    >
+    <FormatBarFrame x={x} y={y} bottom={bottom} width={width}>
       {text && (
         <>
           <button
@@ -113,13 +101,48 @@ export function SlideFormatBar({
           <Divider />
         </>
       )}
-      <Toggle label="Comment" on={false} onClick={actions.comment}>
+      <SelectionTools actions={actions} />
+      {open && text && <BarPopup open={open} text={text} colours={colours} actions={actions} onClose={() => setOpen(null)} />}
+    </FormatBarFrame>
+  );
+}
+
+/** The same trailing slots in both editors. Imports have no page source for these tools. */
+export function SelectionTools({ actions }: { actions?: Pick<FormatActions, "comment" | "more"> }) {
+  return (
+    <>
+      <Toggle label="Comment" on={false} onClick={actions?.comment}>
         <CommentPlusIcon className="h-4 w-4" />
       </Toggle>
-      <Toggle label="Properties" on={false} onClick={actions.more}>
+      <Toggle label="Properties" on={false} onClick={actions?.more}>
         <MoreIcon className="h-4 w-4" />
       </Toggle>
-      {open && text && <BarPopup open={open} text={text} colours={colours} actions={actions} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+export function FormatBarFrame({ x, y, bottom, width, wrap, children }: {
+  x: number; y: number; bottom: number; width: number; wrap?: boolean; children: ReactNode;
+}) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [barWidth, setBarWidth] = useState(0);
+  const [height, setHeight] = useState(BAR_HEIGHT);
+  useLayoutEffect(() => {
+    setBarWidth(bar.current?.offsetWidth ?? 0);
+    if (wrap) setHeight(bar.current?.offsetHeight ?? BAR_HEIGHT);
+  }, [children, wrap]);
+  const above = y - 8 - height >= 0;
+  const top = above ? y - 8 : Math.max(0, bottom + 8);
+  return (
+    <div
+      ref={bar}
+      data-format-bar
+      className={`absolute z-20 flex ${wrap ? "min-h-10 w-max flex-wrap py-0.5" : "h-10"} ${above ? "-translate-y-full" : ""} items-center gap-0.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]`}
+      style={{ maxWidth: wrap ? width - 8 : undefined, left: Math.max(4, Math.min(x, width - barWidth - 4)), top }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {children}
     </div>
   );
 }
@@ -169,7 +192,7 @@ function BarPopup({
 
 const Divider = () => <span className="mx-1 h-5 border-l border-[var(--border)]" />;
 
-function Toggle({
+export function Toggle({
   label,
   on,
   disabled,
@@ -179,17 +202,17 @@ function Toggle({
   label: string;
   on: boolean;
   disabled?: boolean;
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      title={label}
+      title={onClick ? label : label + " unavailable for imported slides"}
       aria-label={label}
       aria-pressed={on}
-      disabled={disabled}
-      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 ${on ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
+      disabled={disabled || !onClick}
+      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 disabled:hover:bg-transparent ${on ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
       onClick={onClick}
     >
       {children}
