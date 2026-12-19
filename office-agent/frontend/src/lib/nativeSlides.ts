@@ -8,6 +8,7 @@ interface NativeObject {
     fontFamily: string;
     bold: boolean;
     italic: boolean;
+    wrap: boolean;
     align: "left" | "center" | "right";
     anchor: "top" | "middle" | "bottom";
     insetsPt: [number, number, number, number];

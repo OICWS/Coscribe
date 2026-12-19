@@ -40,7 +40,7 @@ function refusal(object?: NativeObject) {
   return "";
 }
 
-function useNativeEditing({ threadId, path, deck, refreshing, slide, index, controls, refresh }: Props) {
+function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom, controls, refresh }: Props) {
   const page = deck.slides[index];
   const [selected, setSelected] = useState<number | null>(null);
   const [typing, setTyping] = useState<{ point?: { x: number; y: number } } | null>(null);
@@ -94,6 +94,7 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, cont
     const target = objectAt(at);
     if (target?.actions.includes("text") && !refusal(target)) setTyping({ point });
   };
+  useLayoutEffect(() => alignBaseline(field.current), [typing, zoom]);
   useLayoutEffect(() => {
     const input = field.current;
     if (!typing || !input) return;
@@ -132,20 +133,37 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, cont
   return { page, card, hit, field, object, selected, typing, failure, setFailure, busy, saving, select, start, stop, save, insert, record, discard };
 }
 
+/** Office places the baseline one em into a 1.2 em line. Chromium splits the
+ * remaining leading around the actual font, including local substitutes. */
+function alignBaseline(field: HTMLTextAreaElement | null) {
+  if (!field) return;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return;
+  const style = getComputedStyle(field);
+  context.font = style.font;
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText(field.value || "M");
+  const baseline = Math.floor((parseFloat(style.lineHeight) + fontBoundingBoxAscent - fontBoundingBoxDescent) / 2);
+  const shift = parseFloat(style.fontSize) - baseline;
+  if (Number.isFinite(shift)) field.style.setProperty("--native-baseline", `${shift}px`);
+}
+
 /** Scale from the Office page, excluding any bars around its preview. */
-function textStyle(style: NativeObject["textStyle"], height: number, pxPerPt: number): CSSProperties {
+function textStyle(style: NativeObject["textStyle"], pxPerPt: number): CSSProperties {
   if (!style) return {};
   const [top, right, bottom, left] = style.insetsPt.map((pt) => Math.max(0, pt * pxPerPt));
+  // Match the Office renderer's substitutes when Calibri is unavailable.
+  const fallback = style.fontFamily.toLowerCase() === "calibri" ? 'Carlito, "Noto Sans", sans-serif' : "sans-serif";
   return {
-    fontFamily: style.fontFamily ? `${JSON.stringify(style.fontFamily)}, sans-serif` : undefined,
+    fontFamily: style.fontFamily ? `${JSON.stringify(style.fontFamily)}, ${fallback}` : undefined,
     fontSize: style.fontSizePt * pxPerPt,
     fontWeight: style.bold ? "bold" : "normal",
     fontStyle: style.italic ? "italic" : "normal",
     textAlign: style.align,
-    lineHeight: style.anchor === "middle" ? `${Math.max(0, height - top - bottom)}px` : "normal",
-    paddingTop: style.anchor === "bottom" ? `max(${top}px, ${height - bottom}px - 1lh)` : top,
+    lineHeight: 1.2,
+    alignContent: { top: "start", middle: "safe center", bottom: "safe end" }[style.anchor],
+    paddingTop: `calc(${top}px + var(--native-baseline, 0px))`,
     paddingRight: right,
-    paddingBottom: bottom,
+    paddingBottom: `calc(${bottom}px - var(--native-baseline, 0px))`,
     paddingLeft: left,
   };
 }
@@ -210,9 +228,9 @@ export function NativeSlideEditor(props: Props) {
           {typing && object && (
             <textarea
               key={object.id} aria-label="Object text" ref={field} maxLength={10000}
-              rows={1} wrap="off" readOnly={busy} defaultValue={object.text}
-              className="absolute resize-none overflow-hidden bg-[var(--bg)] text-[var(--fg)] outline-none"
-              style={{ ...place(box), ...textStyle(object.textStyle, box[3] * zoom, height * zoom / deck.heightPt) }}
+              rows={1} wrap={object.textStyle?.wrap === false ? "off" : "soft"} readOnly={busy} defaultValue={object.text}
+              className="absolute resize-none overflow-auto bg-[var(--bg)] text-[var(--fg)] outline-none"
+              style={{ ...place(box), ...textStyle(object.textStyle, height * zoom / deck.heightPt) }}
               onChange={(e) => editing.record(e.currentTarget.value)}
               onKeyDown={(e) => {
                 e.stopPropagation();

@@ -52,12 +52,14 @@ def test_native_title_style_follows_the_master_layout_and_local_run(tmp_path: Pa
     prs = Presentation()
     layout = prs.slide_layouts[5]
     layout.placeholders[0].text_frame.margin_left = Pt(27)
+    layout.placeholders[0].text_frame.word_wrap = False
     title = prs.slides.add_slide(layout).shapes.title
     title.text = "Quarterly results"
     title.text_frame.margin_top = Pt(20)
     override = prs.slides.add_slide(layout).shapes.title
     override.text = "Annual results"
     override.text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
+    override.text_frame.word_wrap = True
     paragraph = override.text_frame.paragraphs[0]
     paragraph.alignment = PP_ALIGN.RIGHT
     paragraph.font.size = Pt(35)
@@ -78,6 +80,7 @@ def test_native_title_style_follows_the_master_layout_and_local_run(tmp_path: Pa
     assert (second["align"], second["anchor"]) == ("right", "bottom")
     assert second["insetsPt"] == [3.6, 7.2, 3.6, 27]
     assert second["bold"] and second["italic"]
+    assert not first["wrap"] and second["wrap"]
     assert deck.read_bytes() == before
 
 
@@ -98,6 +101,7 @@ def test_native_title_autofit_is_local_to_its_layout(tmp_path: Path) -> None:
     prs.save(str(deck))
     first, second, third = (s["objects"][0] for s in _read(deck)["slides"])
     assert first["textStyle"]["fontSizePt"] == 33
+    assert first["textStyle"]["wrap"]
     assert second["textStyle"]["fontSizePt"] == 44
     assert third["text"] == "Draft" and third["textStyle"] is None
 

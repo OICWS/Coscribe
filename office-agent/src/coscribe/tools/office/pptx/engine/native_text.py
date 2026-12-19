@@ -49,7 +49,7 @@ def _body(style: dict[str, str], shape: Any, level: int) -> None:
         return
     props = body.find("a:bodyPr", _NS)
     if props is not None:
-        for key in ("anchor", "tIns", "rIns", "bIns", "lIns"):
+        for key in ("anchor", "wrap", "tIns", "rIns", "bIns", "lIns"):
             if key in props.attrib:
                 style[key] = props.get(key)
         fit = props.find("a:normAutofit", _NS)
@@ -134,6 +134,7 @@ class NativeTextStyles:
             "fontFamily": fonts.get(face, "" if face.startswith("+") else face),
             "bold": style.get("b") in ("1", "true"),
             "italic": style.get("i") in ("1", "true"),
+            "wrap": style.get("wrap") != "none",
             "align": {"ctr": "center", "r": "right"}.get(style.get("algn", ""), "left"),
             "anchor": {"ctr": "middle", "b": "bottom"}.get(style.get("anchor", ""), "top"),
             "insetsPt": [

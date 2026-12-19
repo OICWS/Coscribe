@@ -2,13 +2,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { freshDeckName, WORKSPACE } from "./slides-helpers";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 /** Compare the visible letters, since a textarea can cover the right box and type far from the title. */
 async function titleInk(target: Locator) {
-  const png = await target.screenshot({ caret: "hide" });
+  const png = await target.screenshot({ caret: "hide", animations: "disabled" });
   return target.evaluate(async (_, data) => {
     const image = new Image();
     image.src = "data:image/png;base64," + data;
@@ -16,18 +16,60 @@ async function titleInk(target: Locator) {
     const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
     ctx.drawImage(image, 0, 0);
     const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
-    let left = image.width, right = -1, top = image.height, bottom = -1;
+    const dark = pixels[(3 * image.width + 3) * 4] < 110;
+    const rows = new Set<number>();
+    let left = image.width, right = -1, top = image.height, bottom = -1, baseline = -1;
     for (let i = 0; i < pixels.length; i += 4) {
-      if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) > 150) continue;
+      const low = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+      const high = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+      if (high - low > 45 || (dark ? low < 120 : high > 150)) continue;
       const x = (i / 4) % image.width;
       const y = Math.floor(i / 4 / image.width);
+      if (x < 2 || x >= image.width - 2 || y < 2 || y >= image.height - 2) continue;
+      // “results” has no descenders. The y in “Quarterly” extends below the baseline.
+      if (x > image.width * 0.6) baseline = Math.max(baseline, y);
+      rows.add(y);
       left = Math.min(left, x);
       right = Math.max(right, x);
       top = Math.min(top, y);
       bottom = Math.max(bottom, y);
     }
-    return { x: (left + right) / 2, y: (top + bottom) / 2, height: bottom - top + 1 };
+    const lines = [...rows].filter((y) => !rows.has(y - 1)).length;
+    return { x: (left + right) / 2, y: (top + bottom) / 2, height: bottom - top + 1, baseline, lines };
   }, png.toString("base64"));
+}
+
+async function openNative(page: Page, name: string, file: string, preview: string) {
+  // The stub CI runner has no Office converter. Use the real imported-deck
+  // reader and save endpoint, substituting only the painted background.
+  if (!process.env.COSCRIBE_E2E_NATIVE) {
+    await page.route(/\/slides\?path=/, (route) => {
+      const body = execFileSync("python", ["-c", `
+import json, sys
+from pathlib import Path
+from unittest.mock import patch
+from coscribe.tools.office.pptx.engine import view_foreign
+path = Path(sys.argv[1])
+with patch.object(view_foreign, "_pdf"):
+    print(json.dumps(view_foreign.foreign_deck(path, path.parent)))
+`, file]);
+      return route.fulfill({ contentType: "application/json", body });
+    });
+    await page.route(/\/slides\/0\/svg/, (route) => route.fulfill({
+      contentType: "image/svg+xml",
+      body: preview,
+    }));
+  }
+  await page.goto(freshThreadPath("native-text"));
+  await waitForConnected(page);
+  await page.locator("textarea").fill(`open it [[stub-tool read_pptx {"path":"${name}/native-chart-text.pptx"}]]`);
+  await page.keyboard.press("Enter");
+  await page.getByTitle("Show task details").click();
+  await page.getByRole("button", { name: /native-chart-text.pptx Read/ }).click();
+  await page.getByRole("button", { name: "Expand Viewer" }).click();
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await page.locator("[data-slide] img").first().evaluate((img) => (img as HTMLImageElement).decode());
 }
 
 test("imported text explains both multi-run refusals and saves a single run", async ({ page }) => {
@@ -56,6 +98,7 @@ for top, parts in [(2.1, ["Single control: 67"]), (3.2, ["Two runs: ", "67"]), (
         run = box.text_frame.paragraphs[0].add_run()
         run.text = part
     if top == 2.1:
+        box.text_frame.word_wrap = False
         run.font.size = Pt(20)
         box.text_frame.paragraphs[0].alignment = PP_ALIGN.RIGHT
     if top == 5.75:
@@ -64,46 +107,19 @@ for top, parts in [(2.1, ["Single control: 67"]), (3.2, ["Two runs: ", "67"]), (
         run.font.color.rgb = RGBColor.from_string("FF8000")
 deck.save(str(path))
 `, file]);
-  // The stub CI runner has no Office converter. Use the real imported-deck
-  // reader and save endpoint, substituting only the painted background.
-  if (!process.env.COSCRIBE_E2E_NATIVE) {
-    await page.route(/\/slides\?path=/, (route) => {
-      const body = execFileSync("python", ["-c", `
-import json, sys
-from pathlib import Path
-from unittest.mock import patch
-from coscribe.tools.office.pptx.engine import view_foreign
-path = Path(sys.argv[1])
-with patch.object(view_foreign, "_pdf"):
-    print(json.dumps(view_foreign.foreign_deck(path, path.parent)))
-`, file]);
-      return route.fulfill({ contentType: "application/json", body });
-    });
-    await page.route(/\/slides\/0\/svg/, (route) => route.fulfill({
-      contentType: "image/svg+xml",
-      // The 960 × 540 pt fixture inherits the 44 pt centred master title. Its
-      // asymmetric insets shift the centre from (360, 66.625) to (370, 74.625).
-      body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
-        <text x="370" y="74.625" dominant-baseline="central" text-anchor="middle"
-          font-family="Calibri, sans-serif" font-size="44">Quarterly results</text>
-      </svg>`,
-    }));
-  }
   const digest = () => createHash("sha256").update(readFileSync(file)).digest("hex");
   const original = readFileSync(file);
   const before = digest();
-  await page.goto(freshThreadPath("native-text"));
-  await waitForConnected(page);
-  await page.locator("textarea").fill(`open it [[stub-tool read_pptx {"path":"${name}/native-chart-text.pptx"}]]`);
-  await page.keyboard.press("Enter");
-  await page.getByTitle("Show task details").click();
-  await page.getByRole("button", { name: /native-chart-text.pptx Read/ }).click();
-  await page.getByRole("button", { name: "Expand Viewer" }).click();
+  await openNative(page, name, file,
+    // The 960 × 540 pt fixture inherits the 44 pt centred master title. Its
+    // asymmetric insets shift the centre from (360, 66.625) to (370, 74.625).
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+      <text x="370" y="74.625" dominant-baseline="central" text-anchor="middle"
+        font-family="Calibri, sans-serif" font-size="44">Quarterly results</text>
+    </svg>`);
   const field = page.getByLabel("Object text");
   const title = page.getByRole("button", { name: /Select Title .*Quarterly results/ });
   const bar = page.locator("[data-format-bar]");
-  await page.getByRole("button", { name: /^Zoom / }).click();
-  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
   await title.click();
   await expect(field).toHaveCount(0);
   await expect(bar.getByLabel("Edit text")).toBeVisible();
@@ -122,6 +138,7 @@ with patch.object(view_foreign, "_pdf"):
   await single.dblclick();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("Single control: 67");
+  await expect(field).toHaveAttribute("wrap", "off");
   await expect(field).toHaveCSS("font-size", "10px");
   await expect(field).toHaveCSS("text-align", "right");
   expect(digest()).toBe(before);
@@ -138,7 +155,6 @@ with patch.object(view_foreign, "_pdf"):
     expect(digest()).toBe(before);
     await page.keyboard.press("Escape");
   }
-  await page.locator("[data-slide] img").first().evaluate((img) => (img as HTMLImageElement).decode());
   const rendered = await titleInk(title);
   await title.dblclick();
   await expect(field).toBeFocused();
@@ -173,4 +189,71 @@ with ZipFile(BytesIO(sys.stdin.buffer.read())) as old, ZipFile(sys.argv[1]) as n
             expected = expected.replace(b"Quarterly results", b"Annual results")
         assert new.read(part) == expected, part
 `, file], { input: original });
+});
+
+test("native typing keeps the centred title baseline and wraps a single run at 25%", async ({ page }) => {
+  test.skip(!WORKSPACE);
+  const name = freshDeckName();
+  const file = join(WORKSPACE!, name, "native-chart-text.pptx");
+  execFileSync("python", ["-c", `
+from pathlib import Path
+import sys
+from pptx import Presentation
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Inches, Pt
+path = Path(sys.argv[1])
+path.parent.mkdir()
+deck = Presentation()
+slide = deck.slides.add_slide(deck.slide_layouts[5])
+slide.shapes.title.text = "Quarterly results"
+box = slide.shapes.add_textbox(Inches(2), Inches(3), Inches(6), Inches(2))
+box.text = "Quarterly results and annual forecasts"
+frame = box.text_frame
+frame.word_wrap = True
+frame.auto_size = None
+frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+frame.paragraphs[0].runs[0].font.size = Pt(32)
+deck.save(str(path))
+`, file]);
+  const original = readFileSync(file);
+  // The plain 4:3 title and two visual lines as measured in the exported Office page, in points.
+  await openNative(page, name, file, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 540">
+    <g font-family="Calibri, Carlito, Noto Sans, sans-serif" text-anchor="middle">
+      <text x="360" y="84.22" font-size="44">Quarterly results</text>
+      <text x="360" y="281.57" font-size="32">Quarterly results and</text>
+      <text x="360" y="319.98" font-size="32">annual forecasts</text>
+    </g>
+  </svg>`);
+  const title = page.getByRole("button", { name: /Select Title .*Quarterly/ });
+  const wrap = page.getByRole("button", { name: /Select Text .*Quarterly/ });
+  const field = page.getByLabel("Object text");
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+    const rendered = await titleInk(title);
+    await title.dblclick();
+    await field.press("ArrowRight");
+    const editing = await titleInk(field);
+    expect(rendered.baseline).toBeGreaterThan(0);
+    expect(editing.baseline, theme).toBe(rendered.baseline);
+    await field.press("Escape");
+    await page.getByLabel("PowerPoint objects").click({ position: { x: 4, y: 4 } });
+    const before = await titleInk(wrap);
+    await wrap.dblclick();
+    await field.press("ArrowRight");
+    const after = await titleInk(field);
+    expect(before.lines).toBe(2);
+    expect(after.lines, theme).toBe(before.lines);
+    await expect(field).toHaveValue("Quarterly results and annual forecasts");
+    expect(await field.evaluate((el: HTMLTextAreaElement) =>
+      el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    await field.fill("Forecasts");
+    expect((await titleInk(field)).lines).toBe(1);
+    await field.fill("Quarterly results and annual forecasts");
+    expect((await titleInk(field)).lines).toBe(2);
+    await field.press("Escape");
+    await page.getByLabel("PowerPoint objects").click({ position: { x: 4, y: 4 } });
+  }
+  expect(readFileSync(file)).toEqual(original);
 });
