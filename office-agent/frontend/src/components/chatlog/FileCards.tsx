@@ -1,4 +1,6 @@
 import { useContext } from "react";
+import { SaveNoticeLine } from "../SaveNoticeLine";
+import { documentNotice } from "../../lib/saveNotice";
 import { KINDS } from "../../lib/artifacts";
 import { baseName, KIND_WORDS, kindOfFile, madeFiles } from "../../lib/fileMentions";
 import { ChevronRightIcon } from "../icons";
@@ -38,7 +40,7 @@ export function FileCards({ items, pending = false, building = [] }: {
     <div className="mt-2 flex flex-col gap-2" aria-label={sent.length > 0 ? "Result" : undefined} role={sent.length > 0 ? "group" : undefined}>
       {sent.length > 0 && <p className="text-xs font-medium text-[var(--muted)]">Result</p>}
       {paths.map((path) => (
-        <FileCard key={path} path={path} view={view} calls={items.length} sent={sent.length > 0} building={pending} />
+        <FileCard key={path} path={path} view={view} calls={items} sent={sent.length > 0} building={pending} />
       ))}
     </div>
   );
@@ -51,12 +53,12 @@ export function FileCards({ items, pending = false, building = [] }: {
 function FileCard({ path, view, calls, sent, building }: {
   path: string;
   view: (path: string) => boolean;
-  calls: number;
+  calls: ToolOrApprovalItem[];
   sent: boolean;
   building: boolean;
 }) {
   const threadId = useContext(ThreadIdContext);
-  const shown = useShownFile(threadId, path, calls);
+  const shown = useShownFile(threadId, path, calls.length);
   if (!shown && !sent && !building) return null;
   const kind = kindOfFile(path);
   const xlsx = isXlsx(path);
@@ -80,6 +82,7 @@ function FileCard({ path, view, calls, sent, building }: {
         <span className="block truncate text-xs text-[var(--muted)]">
           {type} · {building ? "In progress" : name.slice(stem.length)}
         </span>
+        {!building && <SaveNoticeLine label="Last file save" notice={documentNotice(calls, path)} />}
       </span>
       <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
     </button>

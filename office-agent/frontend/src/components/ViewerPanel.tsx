@@ -5,6 +5,8 @@ import type { CommentLink } from "../lib/slideComments";
 import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
 import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
+import { SaveNoticeLine } from "./SaveNoticeLine";
+import { documentNotice } from "../lib/saveNotice";
 import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu, PanelTitleButton } from "./artifacts";
 import { DesignPanel } from "./DesignPanel";
@@ -49,12 +51,14 @@ export function ViewerPanel({
   const [menu, setMenu] = useState<DOMRect | null>(null);
   // Word and Excel files are shown, not edited: what can be done to the file (open it in its
   // program, show it in its folder) is in the menu under its name, as in the Slides panel.
+  const notice = documentNotice(items, path);
   const header = isDocx(path) || isXlsx(path) ? <>
     <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3" {...headerProps}>
       <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
       <div className="flex-1" />
       {controls}
     </div>
+    {notice && <div className="shrink-0 px-4 py-1"><SaveNoticeLine label="Last file save" notice={notice} /></div>}
     {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
   </> : null;
   if (isDocx(path)) {

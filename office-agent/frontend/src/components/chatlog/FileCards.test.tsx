@@ -36,6 +36,46 @@ const render = (items: ToolOrApprovalItem[]) =>
   );
 
 describe("the files at the end of a reply", () => {
+  it.each([
+    ["EditSpreadsheet", "table.xlsx", "Sales!A1 value"],
+    ["EditDocumentReview", "report.docx", "revision ins 10"],
+  ])("shows only the last save of the delivered %s file", (tool, path, field) => {
+    const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    const receipt = { requested: [field], allowed_consequences: [], collateral: [] };
+    const clean = call(tool, { path }, JSON.stringify({ path, receipt }));
+    const other = call(tool, { path: `copy/${path}` }, { receipt: { ...receipt, requested: ["wrong"] } });
+    const html = render([clean, other, call("CheckDocument", { path }, "ok"), handoff]);
+    expect(html).toContain(`Saved · ${field}`);
+    expect(html).not.toContain("wrong");
+    expect(html).not.toContain("Not verified");
+
+    const partial = call(tool, { path }, { path, receipt: { ...receipt, unverified: ["Layout"] } });
+    const warning = render([clean, partial, handoff]);
+    expect(warning).toContain(`Saved · ${field}`);
+    expect(warning).toContain("Not verified · Layout");
+
+    const script = call("RunNode", {}, { receipt: { outcome: "unverified", unverified: [path] } });
+    const unchecked = render([clean, script, handoff]);
+    expect(unchecked).toContain("Not verified");
+    expect(unchecked).not.toContain("Saved ·");
+
+    const refused = call("RunPython", { path }, { receipt: { ...receipt, outcome: "refused" } });
+    const failure = render([clean, refused, handoff]);
+    expect(failure).toContain("Save refused");
+    expect(failure).not.toContain("Saved ·");
+    expect(failure).not.toContain(field);
+  });
+
+  it("attaches a guarded copy's receipt only to the returned workbook", () => {
+    const path = "book.xlsx";
+    const copy = "out/book.xlsx";
+    const result = { path: copy, receipt: { requested: ["A1"], collateral: [], allowed_consequences: [] } };
+    const edit = call("WriteCells", { path }, result);
+    const deliver = (path: string) => call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    expect(render([edit, deliver(path)])).not.toContain("Saved ·");
+    expect(render([edit, deliver(copy)])).toContain("Saved · A1");
+  });
+
   it("shows the files handed over as the result, in their order, in place of the ones it touched", () => {
     const html = render([
       call("Write", { path: "draft.html" }, "ok"),
