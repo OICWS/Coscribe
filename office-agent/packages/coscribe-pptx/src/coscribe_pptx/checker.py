@@ -121,17 +121,20 @@ class _Text:
     behind: str | None
     unverified: bool = False
     checked_text: str = ""
+    line: _Box | None = None
 
 
 def check_deck(
     report: CompileReport,
     sources: Sequence[str] | None = None,
     *,
+    measured_lines: bool = True,
     emu_per_px: float | Sequence[float] = EMU_PER_PX,
 ) -> None:
     """Add each page's findings to its page report, in the page's px: `emu_per_px` is one unit
     for the deck or one per page.
 
+    Set `measured_lines` to False for saved decks without the compiler's line measurements.
     `sources` are the texts the deck was made from; without them the number check is skipped,
     since every number would look invented."""
     prs = Presentation(str(report.path))
@@ -140,12 +143,14 @@ def check_deck(
     for page, slide, unit in zip(report.pages, prs.slides, units, strict=True):
         token = _UNIT.set(unit)
         try:
-            _check(prs, page, slide, known)
+            _check(prs, page, slide, known, measured_lines)
         finally:
             _UNIT.reset(token)
 
 
-def _check(prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | None) -> None:
+def _check(
+    prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | None, measured_lines: bool
+) -> None:
     # The compiler always sets the slide size, so neither is None here.
     width, height = _px(prs.slide_width or 0), _px(prs.slide_height or 0)
     page.errors.extend(_schema(slide._element))
@@ -153,9 +158,9 @@ def _check(prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | N
     page.unsafe_to_publish = len(page.errors) > page.layout_errors
     # Check the original XML before resolving geometry on this private copy.
     place_shapes(slide)
-    texts = _texts(slide._element, _background(slide))
+    texts = _texts(slide._element, _background(slide), measured_lines)
     page.errors.extend(_outside(texts, width, height))
-    page.errors.extend(_overlaps(texts))
+    (page.errors if measured_lines else page.warnings).extend(_overlaps(texts, measured_lines))
     page.errors.extend(_grown_tables(slide._element, texts, height))
     unreadable, faint = _contrast(texts)
     page.errors.extend(unreadable)
@@ -215,7 +220,7 @@ def _schema(slide: Any) -> Iterator[str]:
         yield f"the slide breaks PowerPoint's file format: {_SCHEMA_PREFIX.sub('', error)}"
 
 
-def _texts(slide: Any, background: str | None) -> list[_Text]:
+def _texts(slide: Any, background: str | None, measured_lines: bool) -> list[_Text]:
     """The slide's text frames, with what is painted behind each. Drawing order is document
     order, and the compiler writes each group with its child frame equal to its own, so every
     offset is already a position on the slide."""
@@ -249,6 +254,7 @@ def _texts(slide: Any, background: str | None) -> list[_Text]:
                     behind,
                     partial or behind is None,
                     checked,
+                    None if measured_lines else _single_line(element, box),
                 )
             )
         painted.append((box, element))
@@ -335,6 +341,42 @@ def _footprints(element: Any, box: _Box) -> Iterator[tuple[_Box, str]]:
             return
 
 
+def _single_line(element: Any, box: _Box) -> _Box | None:
+    # Placement transforms grouped frames into slide coordinates, but their font
+    # sizes and insets stay in the group's coordinates.
+    if (
+        element.getparent().tag != f"{_P}spTree"
+        or element.find(f".//{_P}ph") is not None
+        or element.find(f"{_P}nvSpPr/{_P}cNvSpPr[@txBox='1']") is None
+    ):
+        return None
+    # Only the full, unwrapped line can rule out a collision. A first word sufficient
+    # for a contrast check says nothing about where the rest of the text lies.
+    body = element.find(f"{_P}txBody")
+    if body is None:
+        return None
+    props = body.find(f"{_A}bodyPr")
+    para = body.find(f"{_A}p/{_A}pPr")
+    if (
+        props is None
+        or props.get("wrap") != "none"
+        or props.get("numCol", "1") != "1"
+        or props.get("anchor", "t") != "t"
+        or props.get("compatLnSpc", "0") != "0"
+        or props.get("spcFirstLastPara", "0") != "0"
+        or props.find(f"{_A}prstTxWarp") is not None
+        or body.find(f"{_A}lstStyle/*") is not None
+        or para is None
+        or not para.get("algn")
+        or len(para)
+        or props.find(f"{_A}normAutofit") is not None
+        or body.find(f".//{_A}fld") is not None
+        or body.find(f".//{_A}rPr[@baseline]") is not None
+    ):
+        return None
+    return next((area for area, _ in _footprints(element, box)), None)
+
+
 def _box(element: Any) -> _Box | None:
     xfrm = element.find(f".//{_A}xfrm")
     off = xfrm.find(f"{_A}off") if xfrm is not None else None
@@ -393,7 +435,7 @@ def _outside(texts: list[_Text], width: float, height: float) -> Iterator[str]:
             )
 
 
-def _overlaps(texts: list[_Text]) -> Iterator[str]:
+def _overlaps(texts: list[_Text], measured_lines: bool) -> Iterator[str]:
     # Faint text over other text is decoration (a large page number set behind a card) or is
     # already reported as hard to read.
     legible = [t for t in texts if t.contrast is None or t.contrast >= _MIN_CONTRAST]
@@ -403,6 +445,20 @@ def _overlaps(texts: list[_Text]) -> Iterator[str]:
             high = min(a.ink.bottom, b.ink.bottom) - max(a.ink.top, b.ink.top)
             smaller = min(a.ink.bottom - a.ink.top, b.ink.bottom - b.ink.top)
             if wide > _TOLERANCE_PX and high > _OVERLAP_SHARE * smaller:
+                if not measured_lines:
+                    # Font substitution and capitalization can change the advance.
+                    # Only use vertical separation to dismiss a frame intersection.
+                    if (
+                        a.line
+                        and b.line
+                        and (a.line.bottom < b.line.top or b.line.bottom < a.line.top)
+                    ):
+                        continue
+                    yield (
+                        f"text {_quote(a.text)} and text {_quote(b.text)} may overlap: "
+                        "check the rendered slide before moving either text"
+                    )
+                    continue
                 yield (
                     f"text {_quote(a.text)} and text {_quote(b.text)} are drawn over each "
                     f"other (around x {max(a.ink.left, b.ink.left):.0f}, "
