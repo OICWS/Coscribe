@@ -166,3 +166,49 @@ def test_edit_keeps_the_original_binding_or_refuses_before_truncating(
             "open_file": opened,
         }
         assert entries[1]["text"] == ("first" if stale else "edited")
+
+
+def test_previews_pin_the_package_that_was_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ..test_deck_arrange import _deck
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    book = root / "Rollup.xlsx"
+    Workbook().save(book)
+    deck = _deck(root)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        workbook = client.post("/api/attachment/xlsx", params={"path": book.name}).json()
+        slides = client.get("/api/threads/bound/slides", params={"path": deck.name}).json()
+        for path, preview in [(book, workbook), (deck, slides)]:
+            shown = hashlib.sha256(path.read_bytes()).hexdigest()
+            assert preview["fileRevision"] == shown
+            # A replacement between the preview response and /open-file is a different source.
+            if path == book:
+                replacement = Workbook()
+                replacement.active["A1"] = "new"
+                replacement.save(book)
+            else:
+                Presentation().save(deck)
+            current = client.get(_OPEN, params={"path": path.name}).json()
+            assert current["revision"] != shown
+
+
+def test_replacement_during_preview_cannot_label_old_cells_with_new_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.web import spreadsheet_preview
+
+    def replace(path: Path, sheet: str | None) -> dict:
+        path.write_bytes(b"different file")
+        return {"sheets": ["old cells"]}
+
+    monkeypatch.setattr(spreadsheet_preview, "read_spreadsheet", replace)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        book = tmp_path / "workspace" / "Rollup.xlsx"
+        book.parent.mkdir(exist_ok=True)
+        Workbook().save(book)
+        response = client.post("/api/attachment/xlsx", params={"path": book.name})
+        assert response.status_code == 422
+        assert "fileRevision" not in response.json()

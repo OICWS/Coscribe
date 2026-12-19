@@ -47,6 +47,7 @@ from ...tools import (
     step_history,
 )
 from ..doc_drafts import read_drafts, store_draft
+from ..preview_revision import read_preview
 from ..schemas import (
     SlideArrange,
     SlideCommentNew,
@@ -98,10 +99,10 @@ def router(state: AppState) -> APIRouter:
         found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
-        deck = await _run(read_deck, found[0])
+        deck = await _run(read_preview, read_deck, found[0])
         if isinstance(deck, Response) and deck.status_code == 409:
             imported = await _run(
-                ImportedSlides.read, found[0], state.settings.state_dir, thread_id
+                read_preview, ImportedSlides.read, found[0], state.settings.state_dir, thread_id
             )
             if isinstance(imported, dict) and not await _deck_file(
                 state, thread_id, path, write=True

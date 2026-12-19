@@ -8,7 +8,7 @@ from coscribe_pptx._ooxml_validate import assert_wml_valid
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
-from ..._revisions import write_report_package
+from ..._revisions import WholeFileWrite
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
 from ._edit_text import edit_paragraph_text
@@ -161,12 +161,15 @@ class DocxToolkit(WorkspaceToolkit):
     ) -> dict[str, object]:
         from docx import Document
 
-        file_path = self._check_writable(path, overwrite)
+        self._check_writable(path, overwrite)
+        if template_path:
+            self._check_readable(template_path)
+        write = WholeFileWrite(self._scope, path, "WriteDocument", overwrite, template_path)
+        file_path = write.files.target
         doc_language = document_language(language, content)
         change_ids = _ChangeIdCounter()
-        if template_path:
-            template_file = self._check_readable(template_path)
-            document = Document(str(template_file))
+        if write.template is not None:
+            document = Document(write.template)
             if track_changes:
                 _mark_body_deleted(document, change_author, change_ids)
             else:
@@ -190,28 +193,17 @@ class DocxToolkit(WorkspaceToolkit):
 
         assert_wml_valid(document.element, "WriteDocument")
 
-        def serialize(target: Path) -> None:
-            if target == file_path:
-                document.save(str(target))
-            else:
-                # python-docx skips ZIP close on failure. Give it no disk handle
-                # to retain while Windows cleans up the scheduled report stage.
-                from io import BytesIO
+        document.save(write.package)
+        if pending_comments:
+            comments_xml = _build_comments_xml(
+                [
+                    (str(index), comment_author, text)
+                    for index, (_, text) in enumerate(pending_comments)
+                ]
+            )
+            _write_comments_part(write.package, comments_xml)
 
-                package = BytesIO()
-                document.save(package)
-                target.write_bytes(package.getbuffer())
-
-            if pending_comments:
-                comments_xml = _build_comments_xml(
-                    [
-                        (str(index), comment_author, text)
-                        for index, (_, text) in enumerate(pending_comments)
-                    ]
-                )
-                _write_comments_part(target, comments_xml)
-
-        write_report_package(file_path, serialize)
+        report = write.commit(write.files)
 
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)
@@ -224,6 +216,7 @@ class DocxToolkit(WorkspaceToolkit):
             "has_toc": has_toc,
             "comments_added": len(pending_comments),
             "tracked_changes": track_changes,
+            **report,
         }
 
     def _save_edit(self, edit: WordEdit) -> dict[str, object]:

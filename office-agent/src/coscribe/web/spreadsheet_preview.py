@@ -113,7 +113,10 @@ def _date_display(value: date | time, fmt: str) -> str:
         if isinstance(value, date)
         else datetime.combine(date(1900, 1, 1), value)
     )
-    tokens = _DATE_TOKEN.findall(fmt.split(";")[0])
+    # Quoted and escaped semicolons belong to larger literal tokens.
+    tokens = _DATE_TOKEN.findall(fmt)
+    if ";" in tokens:
+        tokens = tokens[: tokens.index(";")]
     codes = [t.lower() for t in tokens if t[0].lower() in "ymdhs"]
     if not codes:
         # General or a number format: a date cell still reads as a date.

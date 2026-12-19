@@ -176,9 +176,12 @@ over local stdio only.
 | What remains uncertain? | `unverified` lists gaps and reasons to investigate. | The receipt has no `unverified` or `unchanged` field. |
 
 For `check_edit`, choose targets from the original file. An empty `scope` asks
-whether all fields the engine compares were preserved. Suppose the title on
-slide 2 of `board.pptx` should change from March to April. If `inspect_deck`
-returns slide ID 257 and title shape ID 3, check the copy with these arguments.
+whether all fields the engine compares were preserved. Fields the engine does
+not model are not compared, so a clean receipt does not prove the files are identical.
+
+Suppose the title on slide 2 of `board.pptx` should change from March to April.
+If `inspect_deck` returns slide ID 257 and title shape ID 3, check the copy
+with these arguments.
 
 ```json
 {

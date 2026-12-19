@@ -27,6 +27,7 @@ from ...tools import (
     render_pdf_page,
 )
 from ...tools.web import SCREENSHOT_FOLDER
+from ..preview_revision import read_preview
 from ..state import AppState
 from ..word_preview import add_word_preview_routes
 from .shared import MAX_UPLOAD_BYTES
@@ -102,7 +103,7 @@ async def _spreadsheet_response(
         found = scope.resolve(path)
         if found.suffix.lower() != ".xlsx" or not found.is_file():
             return JSONResponse({"error": "This workbook could not be found."}, status_code=404)
-        preview = await asyncio.to_thread(read_spreadsheet, found, sheet)
+        preview = await asyncio.to_thread(read_preview, read_spreadsheet, found, sheet)
     except PermissionError:
         return JSONResponse({"error": "This workbook cannot be accessed."}, status_code=403)
     except WorkbookTooLarge:
