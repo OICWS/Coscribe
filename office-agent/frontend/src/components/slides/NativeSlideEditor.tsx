@@ -159,6 +159,9 @@ function textStyle(style: NativeObject["textStyle"], pxPerPt: number): CSSProper
     fontWeight: style.bold ? "bold" : "normal",
     fontStyle: style.italic ? "italic" : "normal",
     textAlign: style.align,
+    // A narrower substitute can leave a single word stranded on the last line.
+    // Prefer keeping it with its neighbour without balancing every line.
+    textWrapStyle: style.wrap && style.align === "center" ? "pretty" : undefined,
     lineHeight: 1.2,
     alignContent: { top: "start", middle: "safe center", bottom: "safe end" }[style.anchor],
     paddingTop: `calc(${top}px + var(--native-baseline, 0px))`,

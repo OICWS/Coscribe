@@ -17,7 +17,7 @@ async function titleInk(target: Locator) {
     ctx.drawImage(image, 0, 0);
     const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
     const dark = pixels[(3 * image.width + 3) * 4] < 110;
-    const rows = new Set<number>();
+    const rows = new Map<number, { left: number; right: number }>();
     let left = image.width, right = -1, top = image.height, bottom = -1, baseline = -1;
     for (let i = 0; i < pixels.length; i += 4) {
       const low = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
@@ -28,14 +28,30 @@ async function titleInk(target: Locator) {
       if (x < 2 || x >= image.width - 2 || y < 2 || y >= image.height - 2) continue;
       // “results” has no descenders. The y in “Quarterly” extends below the baseline.
       if (x > image.width * 0.6) baseline = Math.max(baseline, y);
-      rows.add(y);
+      const row = rows.get(y);
+      if (row) row.right = x;
+      else rows.set(y, { left: x, right: x });
       left = Math.min(left, x);
       right = Math.max(right, x);
       top = Math.min(top, y);
       bottom = Math.max(bottom, y);
     }
-    const lines = [...rows].filter((y) => !rows.has(y - 1)).length;
-    return { x: (left + right) / 2, y: (top + bottom) / 2, height: bottom - top + 1, baseline, lines };
+    // A detached stroke or a faint antialiased row can split one line of
+    // ink. Group by the gap between rows, then compare each line's span.
+    const bands: { left: number; right: number; bottom: number }[] = [];
+    for (const [y, row] of rows) {
+      const last = bands[bands.length - 1];
+      if (!last || y - last.bottom > 3) {
+        bands.push({ ...row, bottom: y });
+      } else {
+        last.left = Math.min(last.left, row.left);
+        last.right = Math.max(last.right, row.right);
+        last.bottom = y;
+      }
+    }
+    // A lone mark cannot be a row of letters in this 16px fixture.
+    const widths = bands.map((band) => band.right - band.left + 1).filter((width) => width >= 5);
+    return { x: (left + right) / 2, y: (top + bottom) / 2, height: bottom - top + 1, baseline, lines: widths.length, widths };
   }, png.toString("base64"));
 }
 
@@ -243,8 +259,17 @@ deck.save(str(path))
     await wrap.dblclick();
     await field.press("ArrowRight");
     const after = await titleInk(field);
-    expect(before.lines).toBe(2);
-    expect(after.lines, theme).toBe(before.lines);
+    expect(before.widths, theme).toHaveLength(2);
+    expect(after.widths, theme).toHaveLength(before.lines);
+    for (const [i, width] of before.widths.entries()) {
+      expect(Math.abs(after.widths[i] - width), theme).toBeLessThanOrEqual(8);
+    }
+    // Check the actual word boundary too. Two lines alone missed “annual”
+    // moving to the first line on machines with a narrower Calibri substitute.
+    await field.press("Control+Home");
+    await field.press("End");
+    expect(await field.evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(0, el.selectionStart).trimEnd())).toBe("Quarterly results and");
     await expect(field).toHaveValue("Quarterly results and annual forecasts");
     expect(await field.evaluate((el: HTMLTextAreaElement) =>
       el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
