@@ -9,6 +9,8 @@ const SHEET = `
 .slide { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .box { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; }
 .box > * { margin: 0; padding: 0; overflow-wrap: break-word; }
+/* The editor already draws a focus frame spanning the full text column. */
+.box > [contenteditable="true"]:focus { outline: none; }
 h1 { font-size: 64px; font-weight: 700; line-height: 1.15; }
 h2 { font-size: 48px; font-weight: 700; line-height: 1.15; }
 h3 { font-size: 36px; font-weight: 700; line-height: 1.2; }
