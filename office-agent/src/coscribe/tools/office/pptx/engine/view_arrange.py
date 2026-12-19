@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from coscribe_pptx.section_format import PAGE_SIZES, SectionError, parse_section
+from coscribe_pptx.section_format import PAGE_SIZES, Section, SectionError, parse_section
 from pptx import Presentation
 
 from ...._file_locks import file_lock
@@ -52,7 +52,13 @@ def insert_slide(
         return _put(pages, after + 1, ("slide", ".html", source))
 
     return _arrange(
-        deck, resource_root, version, insert, lambda _: f"insert slide {after + 2}", receipt
+        deck,
+        resource_root,
+        version,
+        insert,
+        lambda _: f"insert slide {after + 2}",
+        receipt,
+        inserted=section,
     )
 
 
@@ -72,7 +78,13 @@ def duplicate_slide(
         return _put(pages, index + 1, (f"{_stem(page)}-copy", page.suffix.lower(), text))
 
     return _arrange(
-        deck, resource_root, version, copy, lambda _: f"duplicate slide {index + 1}", receipt
+        deck,
+        resource_root,
+        version,
+        copy,
+        lambda _: f"duplicate slide {index + 1}",
+        receipt,
+        duplicate_of=index,
     )
 
 
@@ -154,6 +166,8 @@ def _arrange(
     receipt: Receipt | None,
     *,
     template_pages: bool = False,
+    inserted: Section | None = None,
+    duplicate_of: int | None = None,
 ) -> int:
     with file_lock(deck):
         folder = pages_folder(deck)
@@ -167,8 +181,11 @@ def _arrange(
             if len(pages) > _MAX_SLIDES:
                 raise ValueError(f"a deck holds {_MAX_SLIDES} slides at most")
             positions = {page: i for i, page in enumerate(before)}
-            retained = [positions[p] if isinstance(p, Path) else None for p in pages]
+            # A copy has the same baseline as its source, even after renumbering.
+            retained = [positions[p] if isinstance(p, Path) else duplicate_of for p in pages]
             check = PanelCheck(deck, retained, [describe(index)])
+            if inserted is not None:
+                check.bind_section(None, inserted, 0, resource_root, folder)
             renamed = _write(work, pages, before)
             arrange_ids(work, renamed)
             move_comments(candidate, renamed)

@@ -397,3 +397,68 @@ def test_title_edit_does_not_authorize_a_table_cell_change(
     assert receipt["requested"] == ["text slide 1 object title"]
     assert receipt["collateral"] == []
     assert Presentation(deck).slides[0].shapes[1].table.cell(1, 1).text == "5,410"
+
+
+@pytest.mark.parametrize("picture", ["existing", "template", "replacement"])
+def test_picture_bytes_are_bound_before_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, picture: str
+) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    if picture == "template":
+        _template(tmp_path / "t.pptx")
+        deck = _build(tmp_path, _page('data-template-slide="1"'))
+    else:
+        section = """<section>
+        <h1 id="title" style="left:60px;top:60px;width:800px;height:95px">第三季度汇报</h1>
+        <img id="photo" src="assets/photo.png" style="left:30px;top:300px;width:80px;height:60px"/>
+        </section>"""
+        deck = _deck(tmp_path, ("01.html", section))
+
+    def image(prs):
+        [rel] = [rel for rel in prs.slides[0].part.rels.values() if rel.reltype == RT.IMAGE]
+        return rel.target_part
+
+    expected = image(Presentation(deck)).blob
+    if picture == "replacement":
+        target = tmp_path / "pages" / "assets" / "other.png"
+        Image.new("RGB", (96, 44), "green").save(target)
+        expected = target.read_bytes()
+
+    def save():
+        if picture != "replacement":
+            return _save(deck)
+        parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+        return save_slide(
+            deck,
+            0,
+            source=parts["source"].replace("photo.png", "other.png"),
+            resource_root=tmp_path,
+            version=parts["version"],
+            removed_ids=[],
+        )
+
+    capture = PanelCheck.capture
+
+    def wrong_bytes(check, prs):
+        data = BytesIO()
+        Image.new("RGB", (96, 44), "red").save(data, "PNG")
+        part = image(prs)
+        assert part.blob == expected
+        part._blob = data.getvalue()
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", wrong_bytes)
+        with pytest.raises(SectionError, match="picture"):
+            save()
+    assert _snapshot(tmp_path) == before
+    receipt = save()["receipt"]
+    assert receipt["requested"] and not receipt["collateral"]
+    assert image(Presentation(deck)).blob == expected

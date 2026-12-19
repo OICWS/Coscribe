@@ -33,6 +33,47 @@ def _images(part: Any) -> dict[str, bytes]:
     }
 
 
+def _picture_sources(section: Section) -> list[str]:
+    return [
+        node.get("src") or node.get("href") or node.get("{http://www.w3.org/1999/xlink}href") or ""
+        for element, _ in section.elements
+        for node in element.iter()
+        if local(node) in ("img", "image")
+    ]
+
+
+def _picture_bindings(slide: Any, template_shapes: int) -> tuple[list[bytes], list[bytes]]:
+    """Resolve every image use, including a template logo and an SVG's fallback.
+
+    The compiler may share one image part across several objects or allocate
+    fresh relationship IDs. Compare bytes in drawing order, not part names.
+    """
+    images = _images(slide.part)
+    embed = qn("r:embed")
+    used = set()
+
+    def resolve(element: Any) -> list[bytes]:
+        values = []
+        for node in element.iter():
+            rid = node.get(embed)
+            if rid is None:
+                continue
+            if rid not in images:
+                raise VerificationError("Missing picture relationship")
+            used.add(rid)
+            values.append(images[rid])
+        return values
+
+    artwork = [data for bg in slide.element.xpath("./p:cSld/p:bg") for data in resolve(bg)]
+    page: list[bytes] = []
+    for index, shape in enumerate(slide.shapes):
+        target = artwork if index < template_shapes else page
+        target.extend(resolve(shape.element))
+    if used != images.keys():
+        raise VerificationError("Unbound picture relationship")
+    return artwork, page
+
+
 def _workbook(blob: bytes) -> dict[str, bytes]:
     """Ignore ZIP metadata and the chart writer's own two timestamps only."""
     result = {}
@@ -164,7 +205,9 @@ class PanelCheck:
         self.restored_pictures: set[str] = set()
         self.members: list[PlannedMember] | None = None
         self.submitted_dependencies: dict[tuple[str, str], Any] | None = None
+        self.submitted_pictures: list[bytes] | None = None
         self.template_shapes = 0
+        self.inserted = False
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
@@ -172,25 +215,44 @@ class PanelCheck:
 
     def bind_section(
         self,
-        original: Section,
+        original: Section | None,
         section: Section,
         template_shapes: int,
         resource_root: Path,
         folder: Path,
     ) -> None:
         self.template_shapes = template_shapes
-        # An edit to text, a line, or a table does not authorize a chart or
-        # notes change. For an explicit dependency edit bind the submitted data
-        # separately, including any other charts that must remain intact.
+        self.inserted = original is None
+        # Only project new inputs. Unchanged dependencies must still match
+        # the original slide, even when another part was explicitly replaced.
+        dependencies_changed = (
+            original is None
+            or original.notes != section.notes
+            or _chart_specs(original) != _chart_specs(section)
+        )
+        pictures_changed = original is None or _picture_sources(original) != _picture_sources(
+            section
+        )
         detached = None
-        if original.notes != section.notes or _chart_specs(original) != _chart_specs(section):
+        if dependencies_changed or pictures_changed:
             blank = Presentation()
             detached = blank.slides.add_slide(blank.slide_layouts[6])
         self.members = planned_objects(section, resource_root, folder, dependencies=detached)
         if detached is not None:
-            self.submitted_dependencies = _dependencies(detached.part, 1)
+            if dependencies_changed:
+                self.submitted_dependencies = _dependencies(detached.part, 1)
+            if pictures_changed:
+                _, self.submitted_pictures = _picture_bindings(detached, 0)
 
     def _check_objects(self, prior: Any, slide: Any, number: int) -> None:
+        artwork, pictures = _picture_bindings(slide, self.template_shapes)
+        old_art, old_pictures = (
+            ([], []) if prior is None else _picture_bindings(prior, self.template_shapes)
+        )
+        expected = self.submitted_pictures if self.submitted_pictures is not None else old_pictures
+        if old_art != artwork or expected != pictures:
+            self.collateral.append(f"picture slide {number}")
+
         shapes = list(slide.shapes)
         if self.template_shapes:
             old = list(prior.shapes)[: self.template_shapes]
@@ -278,20 +340,25 @@ class PanelCheck:
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
             if prior is None and self.members is None:
-                continue  # Page insertion or history restore, not a submitted section.
-            original = originals[number - 1 if prior is None else prior]
-            old = original.part
+                continue  # History snapshot or grouped SVG icon operation.
+            # Inserts have no original, even if they occupy a previous slide's
+            # position. Compare them solely with the independent projection.
+            if prior is not None:
+                original = originals[prior]
+            else:
+                original = None if self.inserted else originals[number - 1]
             if prior is None and self.submitted_dependencies is not None:
                 expected = self.submitted_dependencies
                 actual = _dependencies(slide.part, 1)
             else:
-                expected = _dependencies(old, min(1, scale))
+                expected = _dependencies(original.part, min(1, scale))
                 actual = _dependencies(slide.part, min(1, 1 / scale))
             if expected != actual:
                 self.collateral.append(f"chart or notes slide {number}")
             if prior is None:
                 self._check_objects(original, slide, number)
                 continue
+            old = original.part
             if not _same_slide(old.blob, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
             images, saved = _images(old), _images(slide.part)
