@@ -42,26 +42,42 @@
     if (el?.matches("details")) { el.open = true; el.scrollIntoView(); }
   }
   window.addEventListener("hashchange", revealAnchor);
+  // Revisiting a collapsed section at the same URL won't fire hashchange.
+  for (const link of all('a[href^="#"]')) {
+    const section = document.getElementById(link.hash.slice(1));
+    if (section?.matches("details")) link.addEventListener("click", () => { section.open = true; });
+  }
   revealAnchor();
 
-  // Only the highlighted parts of each screenshot are interactive. The guided
-  // sequence stays short while the other slide thumbnails are free to explore.
-  const sequence = ["library", "cover", "sales", "chart", "doc", "doc-selected"];
+  // Each action belongs to the object on screen. Nothing advances on a timer.
   const slides = ["cover", "sales", "share", "growth"];
   const labels = {
-    library: ["点开 PPT 或 Doc 卡片", "Open the PPT or Doc card"],
-    cover: ["点第二张缩略图看销售趋势", "Choose slide 2 to see sales"],
-    sales: ["点柱状图查看编辑面板", "Select the chart to see its settings"],
-    chart: ["图表属性已展开。下一步看 Doc", "Chart settings. Next up, the Doc"],
-    share: ["6 月销售额占全季的 42.7%", "June accounted for 42.7% of sales"],
-    growth: ["6 月销售额比 4 月高 75%", "Sales rose 75% from April to June"],
-    doc: ["点绿色段落查看文字工具栏", "Select the green callout to see text tools"],
-    "doc-selected": ["选中文字后，可以调整格式或批注", "Format or comment on selected text"],
-    poster: ["点海报返回作品库", "Select the poster to return to Artifacts"]
+    library: ["挑一张卡片，打开简报、复盘或海报。", "Pick a card to open the slides, report or poster."],
+    cover: ["点第二页，看看三个月的销售变化。", "Choose slide 2 to compare three months of sales."],
+    sales: ["点一下柱状图，看看能调整哪些细节。", "Select the chart to see its settings."],
+    chart: ["在这里可以换图表类型，也可以调整配色。", "The panel shows chart types and colour options."],
+    share: ["六月贡献了整个季度 42.7% 的销售额。", "June accounted for 42.7% of sales."],
+    growth: ["六月销售额比四月高出 75%。", "Sales rose 75% from April to June."],
+    doc: ["点绿色段落，选中本季度的关键结论。", "Select the highlighted finding in the report."],
+    "doc-selected": ["选中文字后，就能改格式、加批注。", "The toolbar offers formatting and comments."],
+    poster: ["同一家咖啡店，夏天还上了一款橙冰。", "The café’s summer special gets its own poster."]
   };
-  const booth = $("#booth"), projector = $("#projector");
-  const tour = $("#tour"), viewer = $("#viewer"), image = $("#capture");
-  let current = "library", timer;
+  const actions = {
+    library: ["cover", "打开销售简报", "Open sales deck"],
+    cover: ["sales", "看销售趋势", "Show sales trend"],
+    sales: ["chart", "查看图表设置", "Show settings"],
+    chart: ["sales", "收起设置", "Hide settings"],
+    share: ["growth", "看增长幅度", "Show growth"],
+    growth: ["sales", "看销售趋势", "Show sales trend"],
+    doc: ["doc-selected", "选中结论", "Select finding"],
+    "doc-selected": ["doc", "取消选中", "Clear selection"],
+    poster: ["library", "返回作品库", "Back to Artifacts"]
+  };
+  const projector = $("#projector"), tour = $("#tour"), shot = $(".shot");
+  const targets = $("#targets"), action = $("#action");
+  const intro = $(".guide .intro");
+  const invitation = Array.from(intro.children, el => el.textContent);
+  let current = null;
   function target(name, label, left, top, width, height, spot = false) {
     const button = document.createElement("button");
     button.setAttribute("aria-label", label);
@@ -71,24 +87,23 @@
     Object.assign(button.style, {
       left: left + "%", top: top + "%", width: width + "%", height: height + "%"
     });
-    button.onclick = () => { pause(); show(name); };
+    button.onclick = () => show(name);
     $("#targets").append(button);
   }
   function hotspots() {
-    const targets = $("#targets");
-    const hadFocus = targets.contains(document.activeElement);
+    const hadFocus = targets.contains(document.activeElement) || document.activeElement === projector;
     targets.replaceChildren();
     if (current === "library") {
-      target("cover", t("打开 PPT 销售简报", "Open the PPT sales deck"), 3,55,30,36,true);
-      target("doc", t("打开 Doc 经营复盘", "Open the Doc review"), 35,55,30,36,true);
-      target("poster", t("打开橙冰海报", "View the poster"), 67,55,30,36);
+      target("cover", t("打开销售简报", "Open the sales deck"), 3,55,30,36,true);
+      target("doc", t("打开经营复盘文档", "Open the Doc review"), 35,55,30,36,true);
+      target("poster", t("打开橙冰海报", "View the poster"), 67,55,30,36,true);
     } else {
       const back = t("返回作品库", "Back to Artifacts");
       target("library", back, 94,0,6,6);
       if (current === "poster") target("library", back, 0,6,100,94);
       if (current === "doc") target("doc-selected", t("选中复盘结论", "Select the conclusion"),17,57,66,8,true);
       if (current === "doc-selected") target("doc", t("取消文字选择", "Clear selection"),12,14,76,78);
-      if (current === "sales") target("chart", t("编辑柱状图", "Edit chart"),40,37,51,36,true);
+      if (current === "sales") target("chart", t("查看图表设置", "Show chart settings"),40,37,51,36,true);
       if (current === "chart") target("sales", t("收起图表属性", "Hide chart settings"),2,14,75,65);
       if (slides.includes(current) || current === "chart") {
         const scale = current === "chart" ? 1040/1320 : 1;
@@ -101,117 +116,79 @@
     if (hadFocus) (targets.querySelector(".spot") || targets.firstChild).focus({preventScroll:true});
   }
 
-  function show(name) {
-    const keepZoom = name.startsWith("doc") && current.startsWith("doc");
-    if (name !== current && viewer.open && !keepZoom) magnify(false);
-    current = name;
-    const i = sequence.indexOf(name);
-    const type = name.startsWith("doc") ? "doc" : name === "library" || name === "poster" ? "library" : "cover";
-    for (const item of all("[data-open]")) item.setAttribute("aria-pressed", !tour.hidden && type === item.dataset.open);
-    const [w,h] = name === "library" ? [1056,766] : [name === "chart" ? 1320 : 1040,856];
-    $(".shot").style.setProperty("--ratio", w/h);
-    image.width = w*2;
-    image.height = h*2;
-    image.alt = "Coscribe · " + t(...labels[name]);
-    image.src = "home/" + name + ".png";
-    $("#hint").textContent = t(...labels[name]);
-    $("#count").textContent = i >= 0 ? "0"+(i+1)+" / 06" : name === "poster" ? "Design" : "PPT";
+  function describe() {
+    intro.textContent = t(...(current ? labels[current] : invitation));
+    const tab = !current ? null : current.startsWith("doc") ? "doc"
+      : current === "library" || current === "poster" ? "library" : "cover";
+    for (const item of all("[data-open]")) item.setAttribute("aria-pressed", item.dataset.open === tab);
+    projector.setAttribute("aria-label", t("打开作品库", "Open Artifacts"));
+    if (!current) return;
+    const [,cn,en] = actions[current];
+    action.querySelector("span").textContent = t(cn,en);
+    $("#capture").alt = "Coscribe · " + t(...labels[current]);
     hotspots();
   }
-  function pause() {
-    clearTimeout(timer);
-    timer = undefined;
-    $("#play").textContent = "▷";
-    $("#play").setAttribute("aria-label", t("播放演示","Play tour"));
-  }
-  function advance(direction) {
-    pause();
-    const i = sequence.indexOf(current);
-    if (i < 0) return show(current === "poster" ? "library" : "sales");
-    show(sequence[(i + direction + sequence.length) % sequence.length]);
-  }
-  function play() {
-    magnify(false);
-    if (current === sequence.at(-1) || !sequence.includes(current)) show("library");
-    $("#play").textContent = "Ⅱ";
-    $("#play").setAttribute("aria-label", t("暂停演示","Pause tour"));
-    timer = setTimeout(() => {
-      advance(1);
-      if (current !== sequence.at(-1)) play();
-    }, 3500);
-  }
-  // At phone width the modal alone barely enlarges a document. Let the reader
-  // pan the full screenshot, with the beginning of the page in view.
-  function magnify(on) {
-    const stage = $(".stage");
-    viewer.classList.toggle("magnified", on);
-    $("#detail").setAttribute("aria-pressed", on);
-    $("#detail").textContent = on ? t("适应窗口", "Fit to window") : t("放大细节", "Zoom in");
-    $("#pan").hidden = !on;
-    if (on) {
-      pause();
-      const doc = current.startsWith("doc");
-      stage.scrollLeft = doc ? stage.scrollWidth * .15 : (stage.scrollWidth - stage.clientWidth) / 2;
-      stage.scrollTop = doc ? stage.scrollHeight * .14 : (stage.scrollHeight - stage.clientHeight) / 2;
-    }
-  }
-  $("#detail").onclick = () => magnify(!viewer.classList.contains("magnified"));
-  function setPreview(name) {
-    projector.hidden = Boolean(name);
-    tour.hidden = !name;
-    $(".guide .intro").hidden = !!name;
-    show(name || "library");
-  }
-  $("#show").onclick = () => setPreview("library");
-  for (const demo of all('#nav a[href="#examples"]')) {
-    demo.onclick = () => setPreview(null);
-  }
-  $("#shelve").onclick = () => {
-    setPreview(null);
-    projector.focus({preventScroll: true});
-  };
 
-  // Moving the zoom button out of the document loses the native dialog return target.
-  let opener;
-  function openViewer(autoplay, button) {
-    opener = button;
-    $(".tour").style.minHeight = $(".tour").offsetHeight + "px";
-    viewer.append(tour);
-    tour.hidden = false;
-    image.loading = "eager";
-    $("#play").hidden = false;
-    viewer.showModal();
-    pause();
-    magnify(!autoplay && innerWidth <= 570 && current.startsWith("doc"));
-    if (autoplay) { show("library"); play(); }
-  }
-  $("#prev").onclick = () => advance(-1);
-  $("#next").onclick = () => advance(1);
-  $("#zoom").onclick = () => openViewer(false, $("#zoom"));
-  for (const playTour of [$("#watch"), $("#screening"), projector]) {
-    playTour.onclick = () => openViewer(true, playTour);
-  }
-  $("#play").onclick = () => timer ? pause() : play();
-  $("#close").onclick = () => viewer.close();
-  viewer.onclose = () => {
-    pause();
-    magnify(false);
-    $("#play").hidden = true;
-    booth.append(tour);
-    tour.hidden = !projector.hidden;
-    show(current);
-    $(".tour").style.minHeight = "";
-    opener?.focus({preventScroll: true});
-  };
-  viewer.onclick = e => { if (e.target === viewer) viewer.close(); };
-  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
-  for (const item of all("[data-open]")) item.onclick = () => setPreview(item.dataset.open);
-  document.addEventListener("keydown", e => {
-    if (tour.hidden || (!viewer.open && !$(".tour").contains(e.target))) return;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      e.preventDefault();
-      advance(e.key === "ArrowRight" ? 1 : -1);
+  // Keep the previous view until the chosen capture is ready. A later click
+  // supersedes pending work, including a return to the projector.
+  let pending;
+  function show(name) {
+    pending = null;
+    if (name === current) { describe(); return; }
+    if (!name) {
+      current = null;
+      tour.hidden = true;
+      projector.inert = false;
+      describe();
+      return;
     }
+
+    const next = new Image();
+    pending = next;
+    next.dataset.page = name;
+    next.onload = () => {
+      if (pending !== next) return;
+      pending = null;
+      const from = current;
+      current = name;
+      const [w,h] = name === "library" ? [1056,766] : [name === "chart" ? 1320 : 1040,856];
+      shot.style.setProperty("--ratio", w/h);
+      next.width = w*2;
+      next.height = h*2;
+      next.id = "capture";
+      if (slides.includes(from) && slides.includes(name) && name !== "sales") next.className = "turn";
+      $("#capture").replaceWith(next);
+      shot.dataset.page = name;
+      shot.dataset.from = from || "projector";
+      tour.hidden = false;
+      describe();
+      projector.inert = true;
+    };
+    next.onerror = () => {
+      if (pending !== next) return;
+      pending = null;
+      intro.textContent = t("未能加载作品，请再试一次。", "Couldn’t load this work. Try again.");
+    };
+    next.src = "home/" + name + ".png";
+  }
+  projector.onclick = () => show("library");
+  $("#show").onclick = () => show("library");
+  for (const demo of all('#nav a[href="#examples"]')) demo.onclick = () => show(null);
+  for (const item of all("[data-open]")) item.onclick = () => show(item.dataset.open);
+  action.onclick = () => show(actions[current][0]);
+  function closeGallery() {
+    show(null);
+    projector.focus({preventScroll: true});
+  }
+  $("#shelve").onclick = closeGallery;
+  $("#examples").addEventListener("keydown", e => {
+    if (e.key === "Escape") return closeGallery();
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const page = pending?.dataset.page || current;
+    const i = slides.indexOf(page === "chart" ? "sales" : page);
+    if (i < 0) return;
+    e.preventDefault();
+    show(slides[(i + (e.key === "ArrowRight" ? 1 : -1) + slides.length) % slides.length]);
   });
 
   // The inputs are in tens of thousands of yuan. English labels use thousands.
@@ -269,9 +246,8 @@
       el.setAttribute("aria-label", t("早期演示 ","Previous demo ")+(i+1));
     });
     calculate();
-    show(current);
+    describe();
     document.dispatchEvent(new Event("languagechange"));
-    document.dispatchEvent(new CustomEvent("coscribe:lang"));
   }
   $("#lang").onclick = $("#lang2").onclick = e => {
     root.lang = zh() ? "en" : "zh-CN";

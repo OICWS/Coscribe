@@ -48,8 +48,8 @@
 <div class="wrap">
 <div class="copy">
 <h1><span class="zh">从一张表，<br>到一份汇报。</span><span class="en">From a sheet<br>to a report.</span></h1>
-<p><span class="zh">Coscribe 帮你分析 Excel 数据，<br>做成可编辑的 PPT 和 Doc。</span><span class="en">Turn your Excel data into an editable PowerPoint deck and a Doc with Coscribe.</span></p>
-<div class="actions"><a class="pill" id="show" href="#examples"><span class="zh">看成品</span><span class="en">See the results</span><svg viewBox="0 0 24 24"><path d="M12 2v19M4 13l8 8 8-8"/></svg></a><button class="pill outline" id="watch"><span class="zh">自动演示</span><span class="en">Play tour</span><svg class="play" viewBox="0 0 20 20"><path d="M4 2 18 10 4 18Z"/></svg></button></div>
+<p><span class="zh">Coscribe 帮你分析 Excel 数据，<br>做成可编辑的幻灯片和文档。</span><span class="en">Turn your Excel data into an editable PowerPoint deck and a Doc with Coscribe.</span></p>
+<div class="actions"><a class="pill" id="show" href="#examples"><span class="zh">看成品</span><span class="en">See the results</span><svg viewBox="0 0 24 24"><path d="M12 2v19M4 13l8 8 8-8"/></svg></a><a class="pill outline" href="#try-data"><span class="zh">动手试试</span><span class="en">Try it</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 7h5m6 0h11M1 17h11m6 0h5"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></a></div>
 </div>
 <div class="art" role="group" aria-label="互动图形 / Play with the shapes">
 <button id="arc" class="piece" aria-label="转动黄色弧线 / Turn the arch"><svg viewBox="0 0 300 185" preserveAspectRatio="none"><path d="M27 171C27 6 265 1 265 171" stroke="var(--yellow)" fill="none" stroke-width="73"/></svg></button>
@@ -64,51 +64,45 @@
 <button id="corner" class="piece" aria-label="折叠粉色直角 / Flip the pink corner"><svg viewBox="0 0 100 200"><path d="M19 2V141Q19 181 58 181H100" stroke="var(--pink)" fill="none" stroke-width="38"/></svg></button>
 <div id="stars" aria-hidden="true"></div>
 </div>
-<button id="motion" aria-pressed="false" aria-label="暂停动效 / Pause motion">
-<svg class="running" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M9.5 8v8M14.5 8v8" stroke="currentColor" stroke-width="2.4"/></svg>
-<svg class="stopped" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" fill="none"/><path fill="currentColor" d="M9 7l8 5-8 5Z"/></svg><span class="running"><span class="zh">暂停动效</span><span class="en">Pause motion</span></span><span class="stopped"><span class="zh">开启动效</span><span class="en">Enable motion</span></span>
-</button>
 </div></section>
-<section id="examples" class="band textured">
+<section id="examples" class="band textured" tabindex="-1" aria-labelledby="examples-title">
   <div class="inner tour">
     <div class="guide">
-      <div class="kicker"><span class="zh">产品演示</span><span class="en">Product tour</span></div>
-      <h2><span class="zh">开会用 PPT，<br>复盘用 Doc。</span><span class="en">Slides to present.<br>A Doc to share.</span></h2>
-      <p class="intro"><span class="zh">点开放映机看导览，或自己打开一张卡片。</span><span class="en">Start the projector for a guided tour, or open a card yourself.</span></p>
-      <button id="screening" class="pill"><svg class="play" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2 18 10 4 18Z"/></svg><span class="zh">播放导览</span><span class="en">Play tour</span></button>
+      <div class="kicker"><span class="zh">作品展示</span><span class="en">Inside Coscribe</span></div>
+      <h2 id="examples-title"><span class="zh">开会用幻灯片，<br>复盘看文档。</span><span class="en">Slides to present.<br>A Doc to share.</span></h2>
+      <p class="intro" aria-live="polite"><span class="zh">点亮放映机，看看咖啡店的季度汇报。</span><span class="en">Turn on the projector to explore the café’s quarterly report.</span></p>
       <div class="choices" role="group" aria-label="作品 / Artifacts">
         <button data-open="library"><span class="zh">作品库</span><span class="en">Artifacts</span></button>
-        <button data-open="cover">PPT</button>
-        <button data-open="doc">Doc</button>
+        <button data-open="cover"><span class="zh">幻灯片</span><span class="en">Slides</span></button>
+        <button data-open="doc"><span class="zh">文档</span><span class="en">Doc</span></button>
       </div>
-      <p class="source"><span class="zh">Coscribe Web 界面实拍 · 示例数据</span><span class="en">Screenshots from Coscribe Web · Fictional data</span></p>
     </div>
     <div id="booth">
-    <button id="projector" class="collage" aria-label="播放 PPT 和 Doc 导览 / Play the slides and Doc tour">
-    <span class="beam"></span>
-    <svg class="mini disc" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#82d4ee"/></svg>
-    <svg class="mini star" viewBox="0 0 144 144" aria-hidden="true"><path d="M72 0Q77 67 144 72Q77 77 72 144Q67 77 0 72Q67 67 72 0Z" fill="#f59ac1" transform="rotate(10 72 72)"/></svg>
-    <img src="home/projector.webp" width="1254" height="1254" loading="lazy" decoding="async" alt="" draggable="false">
-    <svg class="mini swoop" viewBox="0 0 250 100" aria-hidden="true"><path d="M9 94C54 119 222 95 243 8" stroke="#6685ff" fill="none" stroke-width="14"/></svg>
-   </button>
-    <div id="tour" hidden>
-      <div class="stage" tabindex="-1">
-        <div class="shot">
-          <img id="capture" src="home/library.png" alt="Coscribe Artifacts" width="2112" height="1532" loading="lazy">
-          <div id="targets"></div>
+      <button id="projector" class="collage" aria-label="打开作品库 / Open Artifacts">
+        <span class="beam"></span>
+        <svg class="mini disc" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#82d4ee"/></svg>
+        <svg class="mini star" viewBox="0 0 144 144" aria-hidden="true"><path d="M72 0Q77 67 144 72Q77 77 72 144Q67 77 0 72Q67 67 72 0Z" fill="#f59ac1" transform="rotate(10 72 72)"/></svg>
+        <img src="home/projector.webp" width="1254" height="1254" loading="lazy" decoding="async" alt="" draggable="false">
+        <svg class="mini swoop" viewBox="0 0 250 100" aria-hidden="true"><path d="M9 94C54 119 222 95 243 8" stroke="#6685ff" fill="none" stroke-width="14"/></svg>
+      </button>
+      <div id="tour" hidden>
+        <div class="stage">
+          <div class="shot">
+            <img id="capture" src="home/library.png" alt="Coscribe Artifacts" width="2112" height="1532" loading="lazy">
+            <div id="targets"></div>
+          </div>
+        </div>
+        <div class="toolshelf">
+          <button id="shelve">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4-7 7 7 7M4 11h10a7 7 0 0 1 7 7v2"/></svg>
+            <span class="zh">回到放映机</span><span class="en">Projector</span>
+          </button>
+          <button id="action">
+            <span></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
+          </button>
         </div>
       </div>
-      <div class="transport">
-        <button id="prev" class="round" aria-label="上一张 / Previous">←</button>
-        <div class="caption" aria-live="polite"><span id="count"></span><span id="hint"></span></div>
-        <button id="next" class="round" aria-label="下一张 / Next">→</button>
-        <button id="zoom" class="round" aria-label="放大查看 / Enlarge">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg>
-        </button>
-        <button id="play" class="round" hidden></button>
-        <button id="shelve" class="round" aria-label="回到放映机 / Back to projector">×</button>
-      </div>
-    </div>
     </div>
   </div>
 </section>
@@ -197,7 +191,7 @@
               <div class="column"><span></span><b><span class="zh">六月</span><span class="en">Jun</span></b></div>
             </div>
           </div>
-          <div class="foot"><span class="zh">网页交互示例 · 虚构数据，仅在浏览器中计算</span><span class="en">Interactive illustration · Sample data calculated in your browser</span></div>
+          <div class="foot"><span class="zh">在此页试算，不会改动原表格</span><span class="en">These changes stay on this page and leave your spreadsheet untouched.</span></div>
         </div>
       </div>
     </div>
@@ -241,25 +235,19 @@
       <path id="desk-plus" d="M12 2V22M2 12H22" stroke="currentColor" stroke-width="2.35" fill="none"/>
     </defs>
   </svg>
-  <div class="desk-switch" role="group" aria-label="Choose a view" data-zh="切换实拍内容">
+  <div class="desk-switch" role="group" aria-label="Choose a view" data-zh="切换场景">
     <button aria-pressed="true"><span class="zh">数据看板</span><span class="en">Dashboard</span></button>
     <button aria-pressed="false"><span class="zh">内置浏览器</span><span class="en">Built-in browser</span></button>
-    <button aria-pressed="false"><span class="zh">PPT 和 Doc</span><span class="en">PPT &amp; Doc</span></button>
+    <button aria-pressed="false"><span class="zh">幻灯片和文档</span><span class="en">Slides &amp; documents</span></button>
   </div>
   <div class="desk-story">
     <div class="desk-message">
       <div class="desk-tag" id="desk-tag"></div>
       <h2 id="desk-headline"></h2>
       <p id="desk-lead" aria-live="polite"></p>
-      <div class="desk-actions">
-        <button id="desk-act">
-          <span></span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-diag"/></svg>
-        </button>
-        <button id="desk-zoom">
-          <svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 10V3H10M14 3H21V10M21 14V21H14M10 21H3V14"/></svg>
-          <span class="zh">放大查看</span><span class="en">Enlarge</span>
-        </button>
-      </div>
+      <button id="desk-act">
+        <span></span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-diag"/></svg>
+      </button>
       <div class="desk-count">
         <button class="desk-arrow" id="desk-back" aria-label="Previous view" data-zh="上一个场景">
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-right" transform="rotate(180 12 12)"/></svg>
@@ -280,12 +268,10 @@
       <div class="desk-studio">
         <div class="desk-glass">
           <div class="desk-tiny"></div>
-          <div class="desk-screen">
-            <img id="desk-scene" src="home/dash.png" loading="lazy" alt="Quarterly sales dashboard">
-            <button id="desk-screenButton" aria-label="Enlarge screenshot" data-zh="放大当前画面"></button>
-            <div id="desk-area" aria-hidden="true"></div>
-            <button class="desk-pin" aria-label="Show details"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-plus"/></svg></button>
-          </div>
+          <button class="desk-screen" id="desk-screenButton" aria-label="View sales data source">
+            <img id="desk-scene" src="home/dash.png" loading="lazy" alt="">
+            <span class="desk-pin" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#desk-plus"/></svg></span>
+          </button>
         </div>
       </div>
       <svg viewBox="0 0 800 109" class="desk-base" aria-hidden="true">
@@ -318,40 +304,9 @@
           </g>
         </svg>
       </button>
-      <figcaption class="desk-label"><span class="zh">Web 实拍 · 示例数据</span><span class="en">Web screenshots · Sample data</span></figcaption>
     </figure>
   </div>
-
-  <dialog id="desk-dialog" aria-labelledby="desk-modalTitle">
-    <div class="desk-dialog-body">
-      <div class="desk-dialog-head">
-        <h2 id="desk-modalTitle"></h2>
-        <div class="desk-controls">
-          <button id="desk-size" aria-pressed="false"></button>
-          <button id="desk-close" aria-label="Close image" data-zh="关闭大图">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-plus" transform="rotate(45 12 12)"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="desk-viewer" tabindex="0" role="region" aria-labelledby="desk-modalTitle">
-        <img id="desk-enlarged" alt="">
-      </div>
-      <div class="desk-dialog-foot">
-        <p id="desk-memo" aria-live="polite"></p>
-        <div class="desk-controls">
-          <button class="desk-arrow" id="desk-prevPic" aria-label="Previous image" data-zh="上一张图">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-right" transform="rotate(180 12 12)"/></svg>
-          </button>
-          <span id="desk-step"></span>
-          <button class="desk-arrow" id="desk-nextPic" aria-label="Next image" data-zh="下一张图">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-right"/></svg>
-          </button>
-        </div>
-      </div>
-    </div>
-  </dialog>
 </section>
-
 
 <section id="start" class="band textured">
   <div class="inner download">
@@ -371,7 +326,7 @@
      </details>
      <details id="first-report">
       <summary><span class="zh">用一张表做月报</span><span class="en">Make a report from a spreadsheet</span></summary>
-      <p><span class="zh">把示例销售表拖进对话框，试着说「按月份汇总销售额，做一份开会用的 PPT，再用 Doc 写一页复盘。」做好后点开两张卡片，就能分别查看。<a href="docs/zh/get-started/first-conversation/">第一次对话 ↗</a></span><span class="en">Drag a sample sales sheet into the chat and ask “Total sales by month. Make a slide deck for the meeting and a one-page review in a Doc.” Open each card to inspect the result. <a href="docs/en/get-started/first-conversation/">Your first conversation ↗</a></span></p>
+      <p><span class="zh">把示例销售表拖进对话框，试着说「按月份汇总销售额，做一份开会用的幻灯片，再写一页复盘文档。」做好后点开两张卡片，就能分别查看。<a href="docs/zh/get-started/first-conversation/">第一次对话 ↗</a></span><span class="en">Drag a sample sales sheet into the chat and ask “Total sales by month. Make a slide deck for the meeting and a one-page review in a Doc.” Open each card to inspect the result. <a href="docs/en/get-started/first-conversation/">Your first conversation ↗</a></span></p>
      </details>
     </div>
    </div>
@@ -462,9 +417,5 @@ coscribe-web</pre>
   </div>
 </section>
 </main>
-<dialog id="viewer" aria-label="产品演示 / Product tour">
-  <div class="viewer-bar"><span id="pan" hidden><span class="zh">滑动查看细节</span><span class="en">Scroll to explore</span></span><button id="detail" aria-pressed="false"></button>
-  <button class="round" id="close" aria-label="关闭 / Close">×</button></div>
-</dialog>
 </body>
 </html>

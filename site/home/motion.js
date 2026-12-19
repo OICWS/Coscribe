@@ -3,7 +3,6 @@
   const html = document.documentElement;
   const hero = document.querySelector(".hero");
   const art = hero.querySelector(".art");
-  const motion = hero.querySelector("#motion");
   const stars = art.querySelector("#stars");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const rest = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, omega: 0 };
@@ -11,11 +10,12 @@
     el, svg: el.querySelector("svg"), phase: index * 0.92 + 1, suppressUntil: 0, ...rest,
   }));
 
-  let paused = reduced.matches;
   let inView = false;
+  let active = false;
   let frame = 0;
   let lastTime = 0;
-  let time = 0;
+  const introSeconds = 3;
+  let time = reduced.matches ? introSeconds : 0;
   let width = 0;
   let pointer = null;
   let drag = null;
@@ -30,7 +30,7 @@
   }
 
   function parallax() {
-    const depth = paused || innerWidth <= 900 ? 0 : Math.min(210, Math.max(scrollY, 0) * 0.31);
+    const depth = reduced.matches || innerWidth <= 900 ? 0 : Math.min(210, Math.max(scrollY, 0) * 0.31);
     art.style.translate = `0 ${depth}px`;
   }
 
@@ -48,12 +48,23 @@
       p.angle += p.omega * h;
     }
     p.el.style.transform = `translate3d(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px,0) rotate(${p.angle.toFixed(2)}deg)`;
+    return Math.max(Math.abs(x - p.x), Math.abs(y - p.y), Math.abs(angle - p.angle)) > 0.02 ||
+      Math.max(Math.abs(p.vx), Math.abs(p.vy), Math.abs(p.omega)) > 0.2;
+  }
+
+  function wake() {
+    if (!active || frame) return;
+    lastTime = 0;
+    frame = requestAnimationFrame(tick);
   }
 
   function tick(now) {
     const dt = lastTime ? Math.max(0.001, Math.min(0.033, (now - lastTime) / 1000)) : 0.016;
     lastTime = now;
-    time += dt;
+    // Fade out the opening drift, then leave the page still until the next interaction.
+    time = Math.min(introSeconds, time + dt);
+    const drift = Math.min(1, introSeconds - time);
+    let moving = drift > 0;
     const scale = Math.min(1.3, width / 870);
     const range = 112 * scale + 20;
     const rect = pointer && !drag?.active ? art.getBoundingClientRect() : null;
@@ -64,54 +75,44 @@
     const shiftY = rect && !drag ? shift(my / rect.height) : 0;
     for (const p of pieces) {
       if (drag?.active && drag.p === p) {
-        spring(p, drag.dx, drag.dy, drag.dx * 0.22, true, dt);
+        if (spring(p, drag.dx, drag.dy, drag.dx * 0.22, true, dt)) moving = true;
         continue;
       }
       const dx = mx - p.cx, dy = my - p.cy;
       const force = rect ? Math.exp(-(dx * dx + dy * dy) / (range * range)) * 0.48 : 0;
-      const x = dx * force + Math.sin(time * 0.55 + p.phase) * 3 * scale + shiftX;
-      const y = dy * force + Math.sin(time * 0.71 + p.phase) * 14 * scale + shiftY;
-      spring(p, x, y, dx * force * 0.18, false, dt);
+      const x = dx * force + Math.sin(time * 0.55 + p.phase) * 3 * scale * drift + shiftX;
+      const y = dy * force + Math.sin(time * 0.71 + p.phase) * 14 * scale * drift + shiftY;
+      if (spring(p, x, y, dx * force * 0.18, false, dt)) moving = true;
     }
-    frame = requestAnimationFrame(tick);
+    frame = moving ? requestAnimationFrame(tick) : 0;
   }
 
   function sync() {
     cancelAnimationFrame(frame);
     frame = 0;
-    const sleeping = paused || !inView || document.hidden || document.querySelector("dialog[open]");
+    active = inView && !reduced.matches && !document.hidden;
     for (const anim of art.getAnimations({ subtree:true })) {
-      if (sleeping && anim.playState === "running") anim.pause();
-      if (!sleeping && anim.playState === "paused") anim.play();
+      if (!active && anim.playState === "running") anim.pause();
+      if (active && anim.playState === "paused") anim.play();
     }
-    if (sleeping) {
+    if (!active) {
       endDrag();
       pointer = null;
       return;
     }
     measure();
     parallax();
-    lastTime = 0;
-    frame = requestAnimationFrame(tick);
-  }
-
-  function label() {
-    const en = html.lang === "en";
-    const text = paused ? (en ? "Enable motion" : "开启动效") : (en ? "Pause motion" : "暂停动效");
-    motion.setAttribute("aria-label", text);
-    motion.setAttribute("aria-pressed", String(paused));
+    wake();
   }
 
   function stopAnimations(p) {
     for (const animation of p.el.getAnimations({ subtree: true })) animation.cancel();
   }
 
-  function setPaused(value) {
-    paused = value;
-    html.classList.toggle("paused", paused);
-    label();
+  function applyPreference() {
     sync();
-    if (!paused) return;
+    if (!reduced.matches) return;
+    time = introSeconds;
     parallax();
     for (const p of pieces) {
       stopAnimations(p);
@@ -148,7 +149,7 @@
   }
 
   function trigger(p) {
-    if (paused) {
+    if (reduced.matches) {
       p.svg.style.filter = "saturate(.25) brightness(1.45)";
       setTimeout(() => { p.svg.style.filter = ""; }, 180);
       return;
@@ -166,6 +167,7 @@
       move(p.svg, ["scale(1)", "scale(1.4) rotate(-22deg)", "scale(.95) rotate(3deg)", "scale(1)"]);
     } else if (id === "dot") {
       p.vy = -width;
+      wake();
       move(p.svg, ["rotate(0)", "rotate(270deg)"], 650);
     } else if (id === "corner") {
       move(p.svg, ["rotate(0)", "rotate(-90deg)", "rotate(12deg)", "rotate(0)"], 1000);
@@ -187,10 +189,12 @@
     p.vx = vx * 0.38;
     p.vy = vy * 0.38;
     p.omega = vx * 0.09;
+    wake();
   }
 
   function track(e) {
-    if (!frame) return;
+    if (!active) return;
+    wake();
     if (e.pointerType === "mouse" || e.pointerType === "pen") pointer = { x: e.clientX, y: e.clientY };
     if (drag?.id !== e.pointerId) return;
     const x = e.clientX - drag.x, y = e.clientY - drag.y;
@@ -209,7 +213,7 @@
 
   for (const p of pieces) {
     p.el.addEventListener("pointerdown", e => {
-      if (e.button !== 0 || paused || drag || !e.isPrimary) return;
+      if (e.button !== 0 || !active || drag || !e.isPrimary) return;
       p.suppressUntil = 0;
       drag = { p, id: e.pointerId, x: e.clientX, y: e.clientY, dx: p.x, dy: p.y,
         ox: p.x, oy: p.y, vx: 0, vy: 0, time: performance.now(), active: false };
@@ -224,25 +228,26 @@
   window.addEventListener("pointermove", track, { passive: true });
   window.addEventListener("pointerup", endDrag);
   window.addEventListener("pointercancel", endDrag);
-  html.addEventListener("pointerleave", () => { pointer = null; });
-  window.addEventListener("blur", () => { pointer = null; endDrag(); });
-  window.addEventListener("scroll", () => { if (frame) parallax(); }, { passive: true });
+  html.addEventListener("pointerleave", () => { pointer = null; wake(); });
+  window.addEventListener("blur", () => { pointer = null; endDrag(); wake(); });
+  window.addEventListener("scroll", () => {
+    if (!active) return;
+    parallax();
+    if (pointer) wake();
+  }, { passive: true });
   window.addEventListener("resize", sync);
-  motion.addEventListener("click", () => setPaused(!paused));
-  reduced.addEventListener("change", e => setPaused(e.matches));
-  document.addEventListener("languagechange", () => { label(); sync(); });
+  reduced.addEventListener("change", applyPreference);
+  document.addEventListener("languagechange", sync);
   document.addEventListener("visibilitychange", sync);
-  new MutationObserver(sync).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["open"] });
   new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; sync(); }).observe(hero);
-  setPaused(paused);
+  applyPreference();
 })();
 
 // Only the illustrations move. The photographed controls stay under the pointer.
 (() => {
-  const root = document.documentElement;
-  const paused = () => root.classList.contains("paused");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   function animate(element, keyframes, duration, delay = 0) {
-    if (paused()) return;
+    if (reduced.matches) return;
     for (const animation of element.getAnimations()) {
       if (animation.id === "illustration") animation.cancel();
     }

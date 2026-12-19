@@ -13,7 +13,6 @@ a,button,input{font:inherit;color:inherit}button,a{touch-action:manipulation;-we
 .pill{gap:.5em;justify-content:center;white-space:nowrap;background:var(--ink);color:white;border:2px solid var(--ink);border-radius:99px;min-height:clamp(51px,4.3vw,76px);padding:0 1.34em;line-height:1;font-weight:500;font-size:clamp(19px,1.67vw,30px);transition:color .2s,background .2s,transform .2s}
 .pill.outline{background:transparent;color:var(--ink)}
 .pill svg{height:1.02em;width:1.02em;stroke:currentColor;stroke-width:2;fill:none}
-.pill .play{height:.83em;width:.83em;stroke:none;fill:currentColor}
 .nav .pill{min-height:clamp(43px,3.4vw,65px);font-size:inherit;padding:0 1.27em;gap:.45em}
 .pill:hover{transform:translateY(-2px);background:#244ecf;border-color:#244ecf;color:white}
 .pill:active{transform:scale(.97)}
@@ -34,7 +33,6 @@ html:lang(en) .copy p{font-size:clamp(19px,1.8vw,35px);line-height:1.33;max-widt
 .piece{display:block;position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);z-index:var(--z,2);cursor:grab;pointer-events:auto;touch-action:pan-y;user-select:none;-webkit-user-select:none;will-change:transform;line-height:0;outline-offset:5px;border-radius:18px}
 .piece svg{pointer-events:none;transform-origin:50% 50%;will-change:transform}
 .piece:active,.piece.grab{cursor:grabbing}
-.paused .piece{cursor:pointer}
 .piece:focus-visible{outline-color:#1c55db;outline-style:dashed}
 .piece:after{content:"";position:absolute;inset:-4px}
 #arc{--x:67%;--y:9%;--w:31%;--h:19%}
@@ -50,10 +48,6 @@ html:lang(en) .copy p{font-size:clamp(19px,1.8vw,35px);line-height:1.33;max-widt
 .thread path{stroke:var(--red);fill:none;stroke-width:10;stroke-linecap:round}
 #stars{position:absolute;inset:0;pointer-events:none;z-index:10;overflow:visible}
 #stars i{position:absolute;width:10px;height:10px;pointer-events:none}
-#motion{position:absolute;left:var(--pad);bottom:calc(4.1vw + 28px);z-index:10;display:inline-flex;align-items:center;gap:10px;color:#51524f;font-size:clamp(13px,1.04vw,16px);text-align:left}
-#motion svg{width:18px;height:18px}
-#motion:hover{color:black}
-.paused .running,html:not(.paused) .stopped{display:none}
 .inner{max-width:1430px;margin:auto}
 .kicker{font-size:14px;letter-spacing:.1em;text-transform:uppercase}
 .kicker:before{content:"";display:inline-block;background:#ffbe00;width:10px;height:10px;border-radius:50%;margin:0 12px 1px 0}h2{font-size:clamp(32px,4.05vw,74px);letter-spacing:-.05em;font-weight:500;line-height:1.21;margin:20px 0}
@@ -115,8 +109,6 @@ h1{font-size:clamp(42px,9vw,72px);line-height:1.15;letter-spacing:-.044em}html:l
 .art #arc{--x:65%}
 .art #dot{--x:12%}
 .art #rays{--x:19%}
-#motion{left:auto;right:var(--pad);bottom:auto;top:110px;justify-content:center;border:1px solid #0003;border-radius:50%;width:36px;height:36px}
-#motion span{display:none}
 .laboratory{grid-template-columns:1fr;gap:30px;margin:30px 0 55px}
 .slide{grid-row:1}
 .lab{gap:12px;font-size:16px}footer{flex-wrap:wrap}
@@ -137,7 +129,7 @@ h1{font-size:clamp(42px,9vw,72px);line-height:1.15;letter-spacing:-.044em}html:l
 .nav .pill{padding:0 12px}
 .nav{padding-left:13px}
 .tools{gap:10px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important;animation:none!important}}
 
 /* The paper and the UI follow the site theme. Captures retain the colours of the running app. */
 :root {--cream:#faf7ee;--rule:#c0bfb5;--yellow-paper:#ffca33}
@@ -151,7 +143,6 @@ h1{font-size:clamp(42px,9vw,72px);line-height:1.15;letter-spacing:-.044em}html:l
 [data-theme=dark] .brand path:first-child, [data-theme=dark] #dot path {fill:var(--ink)}
 [data-theme=dark] .brand path+path {fill:var(--black);stroke:var(--ink)}
 [data-theme=dark] #star path {stroke:var(--ink)}
-[data-theme=dark] #motion {color:#eee;border-color:#fff6}
 [data-theme=dark] .burger i {background:var(--ink)}
 [data-theme=dark] :is(.hero,.nav) .pill:not(.outline) {color:var(--black)}
 [data-theme=dark] :is(.hero,.nav) .pill:hover {background:var(--yellow);color:black;border-color:var(--yellow)}
@@ -162,43 +153,91 @@ details {scroll-margin-top:100px}
 .band a:not(.pill):hover {text-decoration-thickness:2px}
 #examples {background:radial-gradient(ellipse at 70% 49%,#30332d,#20211e 52%,#151614);color:#fffdf5}
 .tour {display:grid;grid-template-columns:37% 59%;gap:4%;align-items:center}
+.guide {position:relative;z-index:1}
 .guide h2 {font-size:clamp(37px,4.25vw,68px);margin:24px 0}
 html:lang(en) .guide h2 {font-size:clamp(36px,3.85vw,61px);line-height:1.08}
-.guide p {max-width:22em;color:#d7d7ce}
-.choices {display:flex;gap:10px;margin:clamp(25px,3vw,49px) 0 22px}
-.choices button,.round {display:grid;place-items:center;border-radius:50px;border:1px solid #fff8;min-height:44px}
-.choices button {font-size:clamp(16px,1.4vw,21px);padding:.56em 1.2em}
-.choices button[aria-pressed=true],.round:hover,.choices button:hover {color:#151613;background:var(--yellow-paper);border-color:var(--yellow-paper)}
-.guide .source {font-size:14px;color:#b6b7af}
-#tour {min-width:0;width:100%;max-width:100%;color:#fffef7}
-.stage {display:grid;place-items:center;aspect-ratio:1.29;container-type:size;width:100%}
-.shot {position:relative;width:min(100%, calc(var(--ratio, 1.379) * 100cqh))}
-#capture {display:block;width:100%;height:auto;border-radius:clamp(6px,1.2vw,17px)}
+.guide p {max-width:22em;color:#d7d7ce;text-wrap:pretty}
+.choices {display:flex;gap:10px;margin:clamp(24px,2.7vw,42px) 0 0}
+.choices button {
+  border-radius:50px;border:1px solid #fff8;min-height:44px;white-space:nowrap;
+  font-size:clamp(16px,1.4vw,21px);padding:.56em 1.1em;transition:background .2s,color .2s;
+}
+.choices button[aria-pressed=true],.choices button:hover,
+.guide:not(:has([aria-pressed=true])) .choices button:first-child {
+  color:#151613;background:var(--yellow-paper);border-color:var(--yellow-paper)
+}
+#booth {--frame:1.36;--gap:12px;min-width:0;display:grid;align-items:center}
+/* Reserve the space for the screen and its two actions before the first click. */
+#booth::before {content:"";width:100%;aspect-ratio:var(--frame);padding-bottom:calc(44px + var(--gap))}
+#booth::before,#projector,#tour {grid-area:1/1}
+#projector[inert] {opacity:0;visibility:hidden;transition:opacity .5s,visibility 0s .5s}
+#projector[inert] .beam {opacity:1;transform:translate(-89%,7%) scaleY(1.7)}
+#tour {position:relative;min-width:0;width:100%;color:#fffef7;animation:lightUp .58s cubic-bezier(.16,.61,.32,1)}
+@keyframes lightUp {
+  from {clip-path:circle(0 at 23% 61%);filter:brightness(1.8) sepia(.45)}
+  to {clip-path:circle(110% at 23% 61%);filter:none}
+}
+.stage {display:grid;place-items:center;aspect-ratio:var(--frame);container-type:size;width:100%}
+.shot {position:relative;width:min(100%, calc(var(--ratio, 1.379) * 100cqh));border-radius:clamp(6px,1.2vw,17px)}
+#capture {display:block;width:100%;height:auto;border-radius:inherit}
 #targets {position:absolute;inset:0}
 #targets button {position:absolute;border-radius:clamp(3px,1vw,16px);transition:box-shadow .18s}
 #targets button:not(.dismiss):hover,#targets button:focus-visible {outline:none;box-shadow:0 0 0 3px #5178fd,0 0 0 5px white}
-#targets .spot:after {content:"";position:absolute;top:12%;right:8%;width:clamp(11px,1.15vw,18px);aspect-ratio:1;border-radius:100%;background:#2759fa;border:2px solid white;box-shadow:0 0 0 5px #3664f953;transition:transform .2s}
+#targets .spot:after {
+  content:"";position:absolute;top:12%;right:8%;width:clamp(11px,1.15vw,18px);aspect-ratio:1;
+  border-radius:100%;background:#2759fa;border:2px solid white;box-shadow:0 0 0 5px #3664f953;
+  transition:transform .2s;animation:locate .35s .4s backwards;
+}
+@keyframes locate {from {transform:scale(0)} 70% {transform:scale(1.25)}}
 #targets .spot:hover:after {transform:scale(1.2)}
 #targets [data-target="doc-selected"]:after {top:50%;right:0;translate:50% -50%}
 #targets [data-target="sales"].spot:after {top:0;right:0;translate:40% -30%}
-.transport {margin-top:18px;display:flex;align-items:center;gap:12px}
-.round {width:44px;flex-shrink:0;line-height:1;font-size:19px}
-.round svg {width:19px}
-.caption {display:flex;align-items:center;gap:16px;min-width:0;flex:1;font-size:clamp(14px,1.2vw,18px)}
-#count {font:14px/1.6 monospace;white-space:nowrap;color:var(--yellow-paper)}
-body:has(dialog[open]) {overflow:hidden}
-#viewer {width:min(1250px,98vw);padding:0;background:transparent;color:white;border:none;max-height:98dvh;overflow:visible}
-#viewer::backdrop {background:#11120ff7}
-#viewer #tour {margin:auto;width:min(100%,118dvh)}
-#viewer .stage {aspect-ratio:auto;height:calc(100dvh - 158px)}
-#viewer .transport {margin:12px auto 0;max-width:900px}
-#pan {font-size:13px;color:#dededc;margin-right:auto}
-.viewer-bar {display:flex;align-items:center;justify-content:flex-end;margin-bottom:8px;gap:16px}
-#detail {height:40px;font-size:15px;color:var(--yellow-paper)}
-#viewer.magnified .stage {display:block;place-items:start;height:calc(100dvh - 158px);overflow:auto;overscroll-behavior:contain}
-#viewer.magnified .shot {width:max(140%,920px)}
-#close {font-size:26px}
-#viewer #zoom, #viewer #shelve {display:none}
+.toolshelf {display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:var(--gap);font-size:clamp(14px,1.2vw,18px)}
+.toolshelf button {display:flex;align-items:center;gap:.6em;min-height:44px}
+.toolshelf svg {width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:1.8;transition:transform .22s}
+#shelve {color:#d7d7ce}
+#action {color:var(--yellow-paper)}
+.toolshelf button:hover {color:white}
+#shelve:hover svg {transform:translateX(-4px)}
+#action:hover svg {transform:translateX(4px)}
+
+/* Open a work from the position of its card. Keep the final frame identical to the capture. */
+.shot[data-from=library] {animation:unfold .45s cubic-bezier(.18,.79,.3,1);transform-origin:50% 72%}
+.shot[data-from=library][data-page=cover] {transform-origin:17% 72%}
+.shot[data-from=library][data-page=poster] {transform-origin:82% 72%}
+@keyframes unfold {from {transform:scale(.4);opacity:.4}}
+#capture.turn {
+  animation:turnPage .3s ease-out;
+}
+@keyframes turnPage {from {opacity:.55;transform:perspective(1000px) rotateY(-7deg) translateX(3%)}}
+.shot[data-page=chart] #capture {animation:settings .38s ease-out}
+@keyframes settings {
+  from {clip-path:inset(0 21.2% 0 0);transform:translateX(10.6%)}
+  to {clip-path:inset(0);transform:none}
+}
+@media (prefers-reduced-motion:no-preference) {
+  /* The selection and toolbar occupy separate rows of the native Doc editor. */
+  .shot[data-page=doc-selected] {background:url(doc.png) center / cover}
+  .shot[data-page=doc-selected] #capture {animation:selectText .75s ease-in-out}
+  @keyframes selectText {
+    0% {clip-path:inset(60.8% 81% 36% 19%)}
+    55% {clip-path:inset(60.8% 56% 36% 19%)}
+    60% {clip-path:inset(60.8% 43% 36% 5%)}
+    95% {clip-path:inset(51% 43% 36% 5%)}
+    100% {clip-path:inset(0)}
+  }
+  /* Reveal the three bars against the grid of the 2080 × 1712 sales slide. */
+  .shot[data-page=sales]:not([data-from=chart]) #targets:before {
+    content:"";position:absolute;inset:40% 14.6% 31.55% 47.65%;pointer-events:none;
+    background:linear-gradient(#fff8e9 29.8%,#d9d9d9 30%,#fff8e9 30.3%,#fff8e9 65%,#d9d9d9 65.2%,#fff8e9 65.5%);
+    animation:rise .76s cubic-bezier(.25,.6,.35,1) forwards;
+  }
+  @keyframes rise {
+    from {clip-path:polygon(0 0,100% 0,100% 100%,64% 100%,64% 100%,24% 100%,24% 100%,0 100%)}
+    55% {clip-path:polygon(0 0,100% 0,100% 61%,64% 61%,64% 41%,24% 41%,24% 46%,0 46%)}
+    to {clip-path:polygon(0 0,100% 0,100% 0,64% 0,64% 0,24% 0,24% 0,0 0)}
+  }
+}
 .laboratory {margin-bottom:0}
 .slide {color:#073f34;background:#fff8e9;border:1px solid #0a402721;box-shadow:0 12px 55px #281e0712}
 #reset {color:inherit}
@@ -227,7 +266,6 @@ pre {overflow:auto;line-height:1.7}
 footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
 @media(max-width:1100px) {
   .choices {gap:7px}.choices button {padding:.6em 1em}
-  .caption {gap:10px}
 }
 @media(max-width:900px) {
   .tour,.setup {display:block}
@@ -236,15 +274,10 @@ footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
   .guide h2 br {display:none}
   html:lang(en) .guide h2 br {display:block}
   .guide p {max-width:35em}
-  .choices {margin:18px 0 6px}
-  .guide .source {margin-top:12px;font-size:12px}
-  #tour {max-width:680px;margin:auto}
-  #viewer #tour {max-width:95vw}
-  .stage {aspect-ratio:1.22}
+  .choices {margin:18px 0 10px;width:min(420px,100%)}
+  #booth {--frame:1.22}
   .setup>div+div {margin-top:40px}
   .lab {gap:8px}
-  .transport {gap:9px}
-  .caption {font-size:14px}
   details {scroll-margin-top:84px}
 }
 @media(max-width:570px) {
@@ -253,14 +286,8 @@ footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
   .guide {display:block}
   .guide h2,.guide h2:lang(en) {font-size:clamp(31px,7.8vw,42px)}
   .guide h2 br {display:block}
-  .guide .source {margin-top:14px;text-align:left}
   .choices button {flex:1}
-  .transport {margin-top:10px;gap:7px}
-  .round {width:39px;min-height:39px}
-  .caption {display:block;font-size:13px;line-height:1.4}
-  #count {display:block;font-size:12px}
-  #viewer .stage {height:min(100vw,calc(100dvh - 155px))}
-  #viewer .transport {margin-top:4px}
+  #booth {--gap:5px}
   .setup>div+div {margin-top:26px}
   .number {font-size:9cqw}
   .line,.foot {font-size:2.4cqw}
@@ -279,14 +306,10 @@ footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
   .guide .intro {font-size:14px;line-height:1.5}
   .guide h2 {margin:10px 0}
   .choices {margin-top:12px}
-  .guide .source {margin-top:9px}
-  .tour .caption {font-size:12px}
 }
 @media(max-width:570px) {
-  #viewer.magnified .shot {width:880px}
   #targets .spot:after {width:9px;border-width:1px;box-shadow:0 0 0 3px #3664f955}
 }
-@media(prefers-reduced-motion:reduce){#targets button,#targets .spot:after{transition:none}}
 
 /* The negative band margins tuck each straight lower edge behind the next rounded section. */
 .textured {isolation:isolate;overflow:clip}
@@ -298,14 +321,13 @@ footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
 .collage img,.collage .mini,.cutout,.drawing g {transition:transform .48s cubic-bezier(.24,.86,.36,1.28)}
 
 /* The same space holds either the projector or the reader's chosen artifact. */
-#booth {min-width:0}
 #projector {width:74%;margin:0 auto}
 #projector img {transform:rotate(-7deg)}
 #projector .beam {
   position:absolute;inset:0;transform:translate(-89%,7%);pointer-events:none;
   clip-path:polygon(101% 58%,101% 79%,0 112%,0 24%);
   background:linear-gradient(90deg,transparent 8%,#ffdc6015 50%,#ffdb5c63);
-  opacity:.62;transition:opacity .35s;
+  opacity:.62;transition:opacity .28s,transform .45s;
 }
 #projector:hover .beam {opacity:1}
 #projector:hover img {transform:rotate(-4deg) translateY(-1%)}
@@ -314,13 +336,6 @@ footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
 #projector .disc {width:40%;bottom:2%;right:-15%}
 #projector .swoop {width:45%;bottom:-2%;right:-7%;z-index:3}
 #projector:hover .swoop {transform:translate(9px,-7px)}
-#screening {background:var(--yellow-paper);color:#151613;border:none;min-height:48px;font-size:clamp(17px,1.35vw,23px);margin-top:1.6em}
-#screening:hover {background:white}
-#shelve {font-size:24px}
-.guide {position:relative;z-index:1}
-.guide .choices {margin:22px 0 18px}
-#examples:has(#projector[hidden]) #screening {display:none}
-#examples .source {line-height:1.45}
 
 /* Monthly report examples */
 #workflows {background:radial-gradient(ellipse at 81% 17%,#224599,#1c3888 38%,#132f71 94%);color:#fffaf1}
@@ -410,13 +425,10 @@ html:lang(en) #day h2 {font-size:clamp(42px,5.12vw,86px);line-height:1.06}
 @media (max-width:900px) {
   .tools {gap:13px}
   .tour {max-width:680px}
-  .guide .choices {width:min(420px,100%);margin:18px 0 10px}
   .guide h2 {margin:14px 0}
   .guide .intro {font-size:16px}
-  #projector {width:min(67%,420px);margin-top:48px}
+  #projector {width:min(74%,460px);margin-top:8px}
   #projector .beam {transform:translate(-88%,6%)}
-  .guide .source {margin-top:10px}
-  #screening {margin-top:18px}
   .download {max-width:690px;display:flex;flex-direction:column;align-items:stretch;gap:48px}
   #folder {width:min(82%,430px);margin:0}
   #day .story-link {min-height:46px;padding-inline:1.1em}
@@ -444,12 +456,6 @@ html:lang(en) #day h2 {font-size:clamp(42px,5.12vw,86px);line-height:1.06}
   #start h2 {font-size:clamp(37px,10vw,60px)}
 }
 @media(max-width:570px) {
-  .guide .choices {margin:16px 0 6px}
-  .guide .source {margin-top:9px}
-  #booth .transport {gap:6px}
-  #booth .round {width:36px;min-height:36px}
-  #booth .caption {font-size:12px}
-  #examples:has(#projector[hidden]) .guide {margin-bottom:4px}
   #try-data summary {font-size:16px}
   .tagline {font-size:12px}
 }
@@ -458,7 +464,3 @@ html:lang(en) #day h2 {font-size:clamp(42px,5.12vw,86px);line-height:1.06}
   .choice p br {display:none}
   .chapters summary {font-size:16px;gap:.65em}
 }
-:root.paused {scroll-behavior:auto}
-:root.paused :is(.cutout,.mini,.drawing g,.collage img,.column,.beam,.nav,.pill,.paper-link::after) {transition:none}
-:root.paused :is(.cutout:not(.halo),.mini,.drawing .flare,.drawing .plane,.drawing .print1,.drawing .print2,.drawing .crest) {transform:none}
-:root.paused #projector:hover img, :root.paused #folder:hover img {transform:rotate(-7deg)}
