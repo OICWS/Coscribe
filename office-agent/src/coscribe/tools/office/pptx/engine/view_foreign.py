@@ -36,7 +36,8 @@ def _pdf(deck: Path, state_dir: Path) -> Path:
     """The deck's PDF under `state_dir`, made once for this version of the file."""
     stat = deck.stat()
     key = hashlib.sha256(
-        f"{deck.resolve()}:{stat.st_mtime_ns}:{stat.st_ctime_ns}:{stat.st_size}".encode()
+        # Older previews may have omitted hidden slides.
+        f"physical-slides:{deck.resolve()}:{stat.st_mtime_ns}:{stat.st_ctime_ns}:{stat.st_size}".encode()
     ).hexdigest()
     target = state_dir / "foreign-decks" / f"{key[:32]}.pdf"
     with _PDF_LOCK:
