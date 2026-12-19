@@ -641,6 +641,40 @@ Each task runs in a process of its own, `--jobs` of them at a time (2 by default
 agent's memory grows by about 1 GB a task; a task whose process dies is an error row and the
 run goes on.
 
+**Provider stops and scripts.** For DeepSeek and OpenCode Go the external runner disables
+SDK retries. A model HTTP 402 or 429, or a structured provider code of
+`insufficient_quota`, `insufficient_balance` or `billing_hard_limit_reached`, stops the batch.
+The runner ignores numbers and warnings in replies, tool output and error strings. It exits 1
+after writing `summary.json` with the first `stop_reason`, the number of unstarted tasks
+(`not_run`) and the `script_mode`. Interrupted tasks are ungraded. Discard partial runs for
+score comparisons. With multiple jobs, the parent stops dispatching and waits for started
+children. Calls already in flight may still cost money. Children check the shared stop signal
+before each new model call. Use `--jobs 1` to keep only one task in flight.
+
+The default `--script-mode preapprove` preapproves RunPython and RunNode. Use
+`--script-mode deny` for historical unattended runs (#1517). The eval session routes both
+tools to the unattended refusal before Auto review and leaves native Office tools under their
+usual policy. Compare only runs with the same mode, model, effort, tasks and grader.
+
+**SpreadsheetBench diagnostic (offline configuration check).** From `office-agent`, set
+`SB_IDS` to the agreed comma-separated list of 12 distinct dev IDs in order. Use the
+verified dataset, checker checkout and checker interpreter for the comparison.
+
+```bash
+python -m evals.external --check-diagnostic --bench spreadsheetbench \
+  --tasks "$SB_IDS" --data "$SB_DATA" --grader "$SB_GRADER" --grader-python "$SB_PYTHON" \
+  --out evals/runs/sb-diagnostic --jobs 1 --script-mode deny \
+  --model deepseek:deepseek-flash --effort low
+```
+
+This checks the count and dev membership, input and golden files, checker file, fresh output
+path, script mode and job count. It prints the resolved configuration without creating a run,
+loading credentials, calling a model or executing the checker. Compare the printed IDs, model
+and effort with the approved baseline. Separately verify LibreOffice and the grader dependencies
+in the disposable container. Both script modes require isolation. Keep host files and secrets
+out of reach and restrict network access. Only the authorized operator should remove
+`--check-diagnostic` after isolation, model access and the run budget are confirmed.
+
 **Development and held-out tasks** (`external_splits.json`, frozen 2026-11-27): `--tasks dev` or
 `--tasks held`. A fix is developed and checked on dev tasks only, rerunning just the ones it can
 reach, with the same model, effort and verifier as the baseline. A task whose trace, reference
