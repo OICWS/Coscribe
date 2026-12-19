@@ -53,12 +53,13 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         else:
             report.collateral.append(name)
 
+    check("form settings", before.form_settings, after.form_settings)
     if len(before.pages) != len(after.pages):
         report.collateral.append("page count")
     elif before.pages != after.pages and Counter(before.pages) == Counter(after.pages):
         report.collateral.append("page order")
     for i, (a, b) in enumerate(zip(before.pages, after.pages, strict=False), 1):
-        check(f"page {i}", (a.streams, a.resources), (b.streams, b.resources))
+        check(f"page {i}", (a.streams, a.resources, a.group), (b.streams, b.resources, b.group))
         check(f"geometry on page {i}", a.geometry, b.geometry)
         check(f"label on page {i}", a.label, b.label)
         check(f"annotations on page {i}", a.annotations, b.annotations)

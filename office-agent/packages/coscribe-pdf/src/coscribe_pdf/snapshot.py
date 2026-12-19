@@ -19,6 +19,7 @@ class Widget:
 class PageState:
     streams: tuple[bytes, ...]
     resources: bytes
+    group: bytes
     geometry: bytes
     annotations: tuple[bytes, ...]
     links: tuple[bytes, ...]
@@ -29,6 +30,7 @@ class PageState:
 @dataclass(frozen=True)
 class Snapshot:
     pages: tuple[PageState, ...]
+    form_settings: bytes
     fields: dict[str, bytes]
     values: dict[str, bytes]
     destinations: dict[str, bytes]
@@ -135,6 +137,7 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     return PageState(
         tuple(objects.digest(s) for s in (streams if isinstance(streams, list) else [streams])),
         objects.digest(page.get("/Resources")),
+        objects.digest(page.get("/Group")),
         sha256(b"".join(objects.digest(page.get(k)) for k in boxes)).digest(),
         tuple(annotations),
         tuple(links),
@@ -173,6 +176,11 @@ def snapshot(data: bytes) -> Snapshot:
     objects = _Objects(reader)
     form: Any = root["/AcroForm"] if "/AcroForm" in root else {}
     gaps = ["XFA form"] if "/XFA" in form else []
+    # Calculation order references the same mutable fields. Track names in order,
+    # so a value edit cannot masquerade as a change to the form itself.
+    settings = objects.attributes(form, ("/Fields", "/CO"))
+    if "/CO" in form:
+        settings += objects.digest([_name(ref.get_object()) for ref in form["/CO"]])
     fields: dict[str, bytes] = {}
     values: dict[str, bytes] = {}
     pending = list(form["/Fields"]) if "/Fields" in form else []
@@ -210,5 +218,5 @@ def snapshot(data: bytes) -> Snapshot:
         str(name): objects.attributes(dest, ()) for name, dest in reader.named_destinations.items()
     }
     return Snapshot(
-        pages, fields, values, destinations, _outlines(root, objects), props, tuple(gaps)
+        pages, settings, fields, values, destinations, _outlines(root, objects), props, tuple(gaps)
     )
