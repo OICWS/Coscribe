@@ -61,7 +61,8 @@ function readHint(): Appearance {
 
 function saveHint(): void {
   try {
-    localStorage.setItem(HINT_KEY, JSON.stringify(current));
+    // Other windows read the hint as a change notification. Only publish committed choices.
+    localStorage.setItem(HINT_KEY, JSON.stringify({ ...current, uiLanguage: savedLanguage }));
   } catch {
     // Only a first-paint nicety.
   }
@@ -92,7 +93,7 @@ function apply(): void {
 
 /** Applies what's known now, follows the system while "system" is chosen,
  * then settles on the saved choice. Called once, before the first render. */
-export function startAppearance(): void {
+export function startAppearance(detached = false): void {
   apply();
   darkQuery.addEventListener("change", apply);
   reduceQuery.addEventListener("change", apply);
@@ -125,9 +126,9 @@ export function startAppearance(): void {
       if (revision !== languageRevision) current.uiLanguage = selected;
       else {
         savedLanguage = current.uiLanguage;
-        setUiLanguage(current.uiLanguage);
+        if (!detached) setUiLanguage(current.uiLanguage);
       }
-      saveHint();
+      if (!detached) saveHint();
       apply();
     })
     .catch(() => {});
@@ -150,6 +151,7 @@ export async function setAppearance<K extends keyof Appearance>(key: K, value: A
     const { rejected } = await updateConfig({ [CONFIG_KEYS.uiLanguage]: lang });
     if (rejected[CONFIG_KEYS.uiLanguage]) throw new Error(rejected[CONFIG_KEYS.uiLanguage]);
     savedLanguage = lang;
+    saveHint();
   });
   languageWrite = write.catch(() => {
     if (revision !== languageRevision) return;

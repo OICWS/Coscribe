@@ -22,6 +22,7 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   updateConfig.mockRejectedValueOnce(new Error("offline"));
   const saving = setAppearance("uiLanguage", "zh-CN");
   expect(root.lang).toBe("zh-CN");
+  expect(JSON.parse(localStorage.getItem("coscribe-appearance")!).uiLanguage).toBe("en");
   expect(t("justNow")).toBe("刚刚");
   expect(setUiLanguage).toHaveBeenLastCalledWith("zh-CN");
   await expect(saving).rejects.toThrow("offline");

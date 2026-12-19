@@ -201,7 +201,8 @@ export function dayGroups(items: PageItem[], pins: ReadonlySet<string>, now: Dat
 
 /** "Edited 9m ago", "Edited 17h ago", then the day. */
 export function editedLabel(iso: string, now: Date): string {
-  return t("editedAt", { when: editedWhen(iso, now) });
+  const when = editedWhen(iso, now);
+  return when ? t("editedAt", { when }) : "";
 }
 
 export function editedWhen(iso: string, now: Date): string {

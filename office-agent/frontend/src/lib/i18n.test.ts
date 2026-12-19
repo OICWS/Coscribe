@@ -26,6 +26,7 @@ describe("UI language", () => {
     expect(t("archiveAfter", { count: 1 })).toBe("1 天后");
     expect(t("archiveAfter", { count: 7 }, "en")).toBe("After 7 days");
     expect(formatNumber(1234)).toBe("1,234");
+    expect(formatDate(new Date(""), { month: "long" })).toBe("");
     expect(formatDate(new Date(2026, 1, 2), { month: "long" })).toBe("二月");
     expect(formatRelative(-2, "hour")).toBe("2小时前");
   });

@@ -11,7 +11,7 @@ import { PanelWindow } from './components/dock'
 import { FirstWorkspaceDialog } from './components/FirstWorkspaceDialog.tsx'
 import { Tour } from './components/onboarding'
 
-startAppearance()
+startAppearance(Boolean(PANEL_WINDOW))
 sendTokenWithWrites()
 if (!PANEL_WINDOW) void moveOldAllowedSites().catch(() => undefined)
 

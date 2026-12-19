@@ -32,6 +32,7 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions) 
 }
 
 export function formatDate(value: Date, options: Intl.DateTimeFormatOptions) {
+  if (Number.isNaN(value.getTime())) return "";
   return new Intl.DateTimeFormat(locale, options).format(value);
 }
 
