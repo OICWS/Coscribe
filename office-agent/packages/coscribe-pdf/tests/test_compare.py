@@ -268,3 +268,19 @@ def test_hiding_a_layer_is_not_a_footer_edit() -> None:
     report = compare(before, _save(writer), scope)
     assert report.requested == ["page 2"]
     assert report.collateral == ["optional content"]
+
+
+def test_widget_order_across_fields_is_not_a_page_edit() -> None:
+    out = BytesIO()
+    canvas = Canvas(out, invariant=1)
+    for name, y in (("first", 200), ("second", 100)):
+        canvas.acroForm.textfield(name=name, x=80, y=y)
+    canvas.showPage()
+    canvas.save()
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(out.getvalue())))
+    before = _save(writer)
+    _footer(writer, 1)
+    writer.pages[0]["/Annots"].reverse()
+    report = compare(before, _save(writer), Scope(pages=frozenset({1})))
+    assert report.requested == ["page 1"]
+    assert report.collateral == ["widget order on page 1"]

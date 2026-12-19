@@ -78,6 +78,11 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         check(f"label on page {i}", a.label, b.label)
         check(f"annotations on page {i}", a.annotations, b.annotations)
         check(f"links on page {i}", a.links, b.links, f"annotations on page {i}")
+        # Per-field checks below cover additions, removals and within-field order.
+        old_order = [w.name for w in a.widgets]
+        new_order = [w.name for w in b.widgets]
+        if old_order != new_order and Counter(old_order) == Counter(new_order):
+            report.collateral.append(f"widget order on page {i}")
         for name in sorted({w.name for w in a.widgets + b.widgets}):
             old_widgets = [w for w in a.widgets if w.name == name]
             new_widgets = [w for w in b.widgets if w.name == name]
