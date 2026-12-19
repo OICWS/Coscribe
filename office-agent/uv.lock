@@ -664,11 +664,15 @@ name = "coscribe-pdf"
 version = "0.2.0"
 source = { editable = "packages/coscribe-pdf" }
 dependencies = [
+    { name = "pypdf" },
     { name = "pypdfium2" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pypdfium2", specifier = ">=4.18.0" }]
+requires-dist = [
+    { name = "pypdf", specifier = ">=5.0.0" },
+    { name = "pypdfium2", specifier = ">=4.18.0" },
+]
 
 [[package]]
 name = "coscribe-pptx"
