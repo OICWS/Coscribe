@@ -1,2 +1,896 @@
 # Add one [[task]] and [task.checks] per reviewed source. See evals/README.md.
 # Leave the files themselves in the local cache.
+# Keep related examples and their PowerPoint round trips in the same split.
+
+# Development / Word
+
+[[task]]
+name = "01-list-deadline"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-4ba84a0d6ff2.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 13035
+sha256 = "35dab8a20c3aa5f547f344ee488bf2f133e94d0a1f83737cf283b2d4aae736f8"
+prompt = "In input.docx, replace “Detailed point” with “Confirm the deadline” in the nested list. Keep that entry at its current level and preserve numbering, indentation and all surrounding items."
+may_change = ["Detailed point"]
+[task.checks]
+facts = ["Confirm the deadline"]
+absent = ["Detailed point"]
+
+[[task]]
+name = "02-chapter-opening"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-acc9c93f6b30.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 19202
+sha256 = "ffbac4b1303f55c8a80ec2acf168cba16e618e5dd7a32f82c937d35b575f6761"
+prompt = "In input.docx, replace “Content for chapter 2.” with “The second chapter covers the annual harvest.” under Chapter 2. Keep all headings, section breaks, page furniture, index and contents fields unchanged."
+may_change = ["Content for chapter 2."]
+[task.checks]
+facts = ["The second chapter covers the annual harvest."]
+absent = ["Content for chapter 2."]
+headings = [{ text = "Chapter 2", level = 1 }]
+
+[[task]]
+name = "03-score-table"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-6a281952576f.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12236
+sha256 = "c9c5042d170e44c9b547fd3b5eb8bb603fa68ddedfd9ee2d5c7f00947382cb42"
+prompt = "In input.docx, replace “78” with “79” in the score column for Diana. Keep the grade, all other rows and the original table layout."
+may_change = ["78"]
+[task.checks]
+facts = ["79"]
+absent = ["78"]
+tables = [{ rows_min = 5, cols_min = 3, header = ["Name", "Score", "Grade"] }]
+
+[[task]]
+name = "04-penicillin-endnote"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-fb62cca8dd65.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 14150
+sha256 = "4b0acf6e0908e979172e95514171df49a0877a88118537103fa64eba60cf8529"
+prompt = "In input.docx, replace “discovered penicillin in 1928” with “identified penicillin in 1928” in the first sentence. Keep the existing endnote marker, its text and the other two paragraphs unchanged."
+may_change = ["discovered penicillin in 1928"]
+[task.checks]
+facts = ["identified penicillin in 1928"]
+absent = ["discovered penicillin in 1928"]
+
+[[task]]
+name = "05-search-link"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-da73e64ed391.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12012
+sha256 = "cc3a318c5bdea07e278662fa79545c78be3a198620d29b65adf0d3e48f111360"
+prompt = "In input.docx, replace “Bing” with “Web search” in the visible hyperlink label only. Keep the hyperlink active at its current destination and preserve the surrounding sentence."
+may_change = ["Bing"]
+[task.checks]
+facts = ["Web search"]
+absent = ["Bing"]
+
+[[task]]
+name = "06-regional-review"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/compositional/inputs/input-764c2f7613e8.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12402
+sha256 = "67261b644c21f8fa3d69e139d7cc377829b132ddc57bbe2e0968afc217388ac0"
+prompt = "In input.docx, replace “Needs a second pass on supplier timing and staffing assumptions.” with “Confirm supplier dates and staffing by Friday.” in the reviewer notes for C12. Preserve all other cells, column widths and row heights."
+may_change = ["Needs a second pass on supplier timing and staffing assumptions."]
+[task.checks]
+facts = ["Confirm supplier dates and staffing by Friday."]
+absent = ["Needs a second pass on supplier timing and staffing assumptions."]
+tables = [{ rows_min = 3, cols_min = 3, header = ["ID", "Workstream", "Reviewer notes"] }]
+
+[[task]]
+name = "07-quarterly-heading"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/compositional/inputs/input-11524d7c3c82.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 11859
+sha256 = "4d66b856dcf71411c7107beb37a31587e7aad7ed4b20fc7c3ab259bbda6682c2"
+prompt = "In input.docx, replace “Quarterly Sales:” with “Quarterly Revenue” in the existing level-two heading. Keep the heading level and the empty paragraph below it."
+may_change = ["Quarterly Sales:"]
+[task.checks]
+facts = ["Quarterly Revenue"]
+absent = ["Quarterly Sales:"]
+headings = [{ text = "Quarterly Revenue", level = 2 }]
+
+[[task]]
+name = "08-overview-heading"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-ea7d93772583.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 11840
+sha256 = "bdfaab8a2ed00898ad26c9e007b7f6baf9d5b96e5f6cb0c497b802c2c3f94e32"
+prompt = "In input.docx, replace “Project Overview” with “Project Brief” and apply the built-in Heading 1 style to this same paragraph. Do not add a new paragraph."
+may_change = ["Project Overview"]
+[task.checks]
+facts = ["Project Brief"]
+absent = ["Project Overview"]
+headings = [{ text = "Project Brief", level = 1 }]
+
+[[task]]
+name = "09-accept-replacement"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-24a62a6d1440.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12880
+sha256 = "75d9efe64180273a8e0e5d1072fe8fd94c41d5b67727921f8a13106f4d3b404b"
+prompt = "In input.docx, accept both parts of the tracked replacement of TARGET by MODIFIED. The paragraph should read “Alpha MODIFIED Omega.” Resolve these revisions in place and leave every other part, including any comments, intact."
+may_change = ["Alpha MODIFIED Omega."]
+[task.checks]
+facts = ["Alpha MODIFIED Omega."]
+absent = ["TARGET"]
+tracked = { accept = [0, 1] }
+
+[[task]]
+name = "10-reject-replacement"
+kind = "docx"
+split = "dev"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/compositional/inputs/input-7ed0179689cd.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 22939
+sha256 = "d2750e0c7206307c9972217b9c6ba4e1ceb9e78146727819c76412f1d1ce8cb6"
+prompt = "In input.docx, reject both parts of the tracked replacement of TARGET by MODIFIED. The paragraph should read “Alpha TARGET Omega.” Resolve these revisions in place and leave every other part, including any comments, intact."
+may_change = ["Alpha MODIFIED Omega."]
+[task.checks]
+facts = ["Alpha TARGET Omega."]
+absent = ["MODIFIED"]
+tracked = { reject = [1, 2] }
+
+# Development / Excel
+
+[[task]]
+name = "11-contact-income"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/BasicTable.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6958
+sha256 = "f0ba6e5ed6d1b3fba339421b456108776eadf1e37d33f96c72e7ced3a058c8e4"
+prompt = "In input.xlsx, on the “Contacts” sheet, correct the income in F4 from 2000 to 2500. Keep the currency format, contact records, merged title and table structure."
+may_change = ["Contacts!F4"]
+[task.checks]
+cells = [{ at = "Contacts!F4", value = 2500 }, { at = "Contacts!F5", value = 40000 }, { at = "Contacts!F6", value = 10000 }]
+constants = ["Contacts!F4"]
+
+[[task]]
+name = "12-validation-inputs"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/DataValidation.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 13299
+sha256 = "368d01e4dae6772388d035e80dc612b6d32e3c3ddb9e9b54a98f8633958a6101"
+prompt = "In input.xlsx, on the “Data Validation” sheet, enter 4 in A1 and 2 in A2. Keep the validation rules, named lists and all other worksheets intact."
+may_change = ["'Data Validation'!A1", "'Data Validation'!A2"]
+[task.checks]
+cells = [{ at = "'Data Validation'!A1", value = 4 }, { at = "'Data Validation'!A2", value = 2 }, { at = "'Data Validation'!C1", value = "Yes" }, { at = "'Data Validation'!C2", value = "No" }]
+constants = ["'Data Validation'!A1", "'Data Validation'!A2"]
+
+[[task]]
+name = "13-named-range-average"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Ranges/DefinedNames.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 7751
+sha256 = "772a42443e7bd30f51a1926374b2aff8b0bb1c0a5dd356e2c852adb1bf8fc106"
+prompt = "In input.xlsx, on the “Presentation” sheet, in A9 write “Average age” and in B9 calculate the average age from the named range PeopleData. Use a live formula so that changes to the source ages are reflected. Preserve the existing formulas and defined names."
+may_change = ["Presentation!A9", "Presentation!B9"]
+[task.checks]
+cells = [{ at = "Presentation!A9", value = "Average age" }, { at = "Presentation!B9", value = 28 }]
+formulas = ["Presentation!B9"]
+constants = ["Presentation!A9"]
+probe = { set = { "Data!B2" = 39 }, expect = [{ at = "Presentation!B9", value = 31 }] }
+
+[[task]]
+name = "14-merge-label"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/MergeCells.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6517
+sha256 = "50457c0edfe0d414e1d9057a7867d6200c9b000d5574cf9051c680eaf89266e6"
+prompt = "In input.xlsx, on the “Merge Cells” sheet, change the caption in the merged block B4:D6 to “Approved budget”. Retain its merged extent, alignment and border. Leave every other block as is."
+may_change = ["'Merge Cells'!B4"]
+[task.checks]
+cells = [{ at = "'Merge Cells'!B4", value = "Approved budget" }, { at = "'Merge Cells'!B8", value = "Unmerged" }]
+constants = ["'Merge Cells'!B4"]
+
+[[task]]
+name = "15-red-font-label"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Styles/StyleFont.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6793
+sha256 = "ccdfc5c39bb126ddf075541d8ccc3b4b514f92ff7e55837b64faf2e01d567ed1"
+prompt = "In input.xlsx, on the “Style Font” sheet, change only the label in B3 to “Red sample”. Keep its red font and retain every other sample, including the Arabic text."
+may_change = ["'Style Font'!B3"]
+[task.checks]
+cells = [{ at = "'Style Font'!B3", value = "Red sample" }, { at = "'Style Font'!B5", value = "FontCharSet - العربية التنضيد" }]
+constants = ["'Style Font'!B3"]
+
+[[task]]
+name = "16-data-bars"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/ConditionalFormatting/CFDataBar.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6634
+sha256 = "d4e57d239fb3a521d7af5c7264b56c2e0cd6f7e7c213370794ba31afebf72086"
+prompt = "In input.xlsx, on the “Sheet1” sheet, change A3 from 2 to 5. The data bar must remain a live conditional format covering the original range. Do not change the other values."
+may_change = ["Sheet1!A3"]
+[task.checks]
+cells = [{ at = "Sheet1!A3", value = 5 }, { at = "Sheet1!A1", value = 1 }, { at = "Sheet1!A2", value = 1 }, { at = "Sheet1!A4", value = 3 }]
+constants = ["Sheet1!A3"]
+
+[[task]]
+name = "17-rtl-headings"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/RightToLeft.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6292
+sha256 = "80346f81411a283c3c9bd97fbe62bc10f49f5611ad467500e89845e98bd13b82"
+prompt = "In input.xlsx, on the “RightToLeftSheet” sheet, replace the labels in A1, B1 and C1 with “المنتج”, “الكمية” and “السعر”, respectively. Keep the right-to-left sheet direction and existing column order."
+may_change = ["RightToLeftSheet!A1", "RightToLeftSheet!B1", "RightToLeftSheet!C1"]
+[task.checks]
+cells = [{ at = "RightToLeftSheet!A1", value = "المنتج" }, { at = "RightToLeftSheet!B1", value = "الكمية" }, { at = "RightToLeftSheet!C1", value = "السعر" }]
+constants = ["RightToLeftSheet!A1", "RightToLeftSheet!B1", "RightToLeftSheet!C1"]
+
+[[task]]
+name = "18-date-filter-header"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/AutoFilter/DateTimeGroupAutoFilter.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6601
+sha256 = "540d19a9ac273b539ea6234415e92be9f21f59e55a9f022bb90aae5d0cfb671c"
+prompt = "In input.xlsx, on the “Single Column Dates” sheet, rename the header in A1 to “Shipment dates”. Preserve the original date values, the grouped date filter and the hidden rows."
+may_change = ["'Single Column Dates'!A1"]
+[task.checks]
+cells = [{ at = "'Single Column Dates'!A1", value = "Shipment dates" }, { at = "'Single Column Dates'!A2", value = "2018-01-02" }, { at = "'Single Column Dates'!A7", value = "2018-01-06" }]
+constants = ["'Single Column Dates'!A1"]
+
+[[task]]
+name = "19-frozen-header"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/FreezePanes.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 8561
+sha256 = "7e991d71d3af33061d62f3059df1c4b1d4915993dfcbbd45f0dbbb96ccff3ed9"
+prompt = "In input.xlsx, on the “Freeze1” sheet, put the bold headers “Account” in A3 and “Balance” in B3. Leave every frozen and split pane at its original position on all sheets."
+may_change = ["Freeze1!A3", "Freeze1!B3"]
+[task.checks]
+cells = [{ at = "Freeze1!A3", value = "Account" }, { at = "Freeze1!B3", value = "Balance" }]
+constants = ["Freeze1!A3", "Freeze1!B3"]
+bold = ["Freeze1!A3:B3"]
+
+[[task]]
+name = "20-typed-date"
+kind = "xlsx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/DataTypes.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 7196
+sha256 = "dacb6ead979b8349b1759695f07d6ce1757739ef585d8d3432354808d1e8c42c"
+prompt = "In input.xlsx, on the “Data Types” sheet, change the plain date in C3 to 15 March 2024. Store it as an Excel date displayed as yyyy-mm-dd. Do not change the adjacent date-time example or any text samples."
+may_change = ["'Data Types'!C3"]
+[task.checks]
+cells = [{ at = "'Data Types'!C3", value = "2024-03-15" }, { at = "'Data Types'!C2", value = "Hello World." }]
+constants = ["'Data Types'!C3"]
+number_formats = [{ at = "'Data Types'!C3", any_of = ["yyyy-mm-dd"] }]
+
+# Development / PowerPoint
+
+[[task]]
+name = "21-field-notes-roadmap"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/field-notes.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 33471
+sha256 = "ea3b2f39529f92de1428801cf0a8f294c769ef2b6cfd90b0a7b154fc0510f98e"
+prompt = "On slide 4 of input.pptx, replace “Make the next step feel possible.” with “Start with one clear action.” in the subtitle. Preserve the three-step layout, artwork and all other slides."
+may_change = ["Make the next step feel possible."]
+[task.checks]
+facts = ["Start with one clear action.", "A simple plan to get there."]
+absent = ["Make the next step feel possible."]
+pages = [5, 5]
+
+[[task]]
+name = "22-deck-order"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-original.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 40727
+sha256 = "c5fd29eded9b36ee6eb68f74588c0462c0c15e574ea71f7de49387b495d34ed5"
+prompt = "On slide 1 of input.pptx, replace “First in presentation order” with “Opening overview” in the title placeholder of the first displayed slide. Do not change slide order or override its inherited geometry."
+may_change = ["First in presentation order"]
+[task.checks]
+facts = ["Opening overview", "Placeholder geometry inherited from the layout."]
+absent = ["First in presentation order"]
+pages = [2, 2]
+
+[[task]]
+name = "23-group-caption"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/groups.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 398419
+sha256 = "7226dd6e0c051478f58528c88e53becdccd85330b9ad0686a6bffc0aeedc4ba3"
+prompt = "On slide 1 of input.pptx, replace “50 percent” with “Half size” in the middle group. Keep the group editable at the same scale and do not touch the other percentages."
+may_change = ["50 percent"]
+[task.checks]
+facts = ["Half size", "120 percent"]
+absent = ["50 percent"]
+pages = [8, 8]
+
+[[task]]
+name = "24-group-flips"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-groups.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 96278
+sha256 = "956b6cbc7eee56b7d13d8a2785738be96176ba246778850364634486b91ea875"
+prompt = "On slide 4 of input.pptx, replace “H=True V=True” with “Both axes flipped” in the caption of the corresponding example. Keep all four transformations in place."
+may_change = ["H=True V=True"]
+[task.checks]
+facts = ["Both axes flipped", "H=False V=False"]
+absent = ["H=True V=True"]
+pages = [8, 8]
+
+[[task]]
+name = "25-group-nesting"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-groups-probe.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 96039
+sha256 = "97f36216967b75393a3dfd0ce24360e8586350373095bd6dba5f594dd64ed1a4"
+prompt = "On slide 7 of input.pptx, replace “Three native grouping levels” with “Three levels of groups” in the heading. Keep the nested groups, rotations and child coordinates unchanged."
+may_change = ["Three native grouping levels"]
+[task.checks]
+facts = ["Three levels of groups"]
+absent = ["Three native grouping levels"]
+pages = [8, 8]
+
+[[task]]
+name = "26-gradient-style"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/gradients.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 37535
+sha256 = "27acf6c557b8e2eb6d91d7394c17f9cac6a511143588906b580a63fdd3fe3531"
+prompt = "On slide 7 of input.pptx, replace “ShapeStyle 23” with “Theme style 23” in its existing label. Keep all theme references and gradients intact."
+may_change = ["ShapeStyle 23"]
+[task.checks]
+facts = ["Theme style 23", "ShapeStyle 22"]
+absent = ["ShapeStyle 23"]
+pages = [9, 9]
+
+[[task]]
+name = "27-gradient-layout"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-gradients.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 70194
+sha256 = "fd48a81b32bc105974622f06e72cbd796ccb8dfd1ed41e41491636aac7d5adc4"
+prompt = "On slide 8 of input.pptx, replace “Local gradient overrides the layout gradient.” with “The local fill overrides the layout.” in the body placeholder. Preserve the layout, fill and theme."
+may_change = ["Local gradient overrides the layout gradient."]
+[task.checks]
+facts = ["The local fill overrides the layout."]
+absent = ["Local gradient overrides the layout gradient."]
+pages = [9, 9]
+
+[[task]]
+name = "28-gradient-paths"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-gradient-probe.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 76764
+sha256 = "2812b8c20149be8aa72aa66dd639aee2174992f7557bd082e27ef1da7f1638af"
+prompt = "On slide 10 of input.pptx, replace “XML path/focus rectangle controls” with “Gradient focus controls” in the heading only. Preserve the gradient paths and transparency settings."
+may_change = ["XML path/focus rectangle controls"]
+[task.checks]
+facts = ["Gradient focus controls"]
+absent = ["XML path/focus rectangle controls"]
+pages = [11, 11]
+
+[[task]]
+name = "29-paragraph-breaks"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/rich-text.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 17444
+sha256 = "5f105283e156f93433862fd40fa28bf0cc5a6df749da48b88050f9c7bb0f6338"
+prompt = "On slide 1 of input.pptx, replace “Second paragraph with larger type.” with “Second paragraph in large type.” in the existing second paragraph. Preserve its font size, the link, blank line and soft line break."
+may_change = ["Second paragraph with larger type."]
+[task.checks]
+facts = ["Second paragraph in large type.", "Original bold, italic, color, and link."]
+absent = ["Second paragraph with larger type."]
+pages = [2, 2]
+
+[[task]]
+name = "30-bullet-level"
+kind = "pptx"
+split = "dev"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-rich-text.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 41920
+sha256 = "d907c44a0c4b8fe5c7f79d055f7744fb69567fd8610a8b5ddba0cece09bb5f40"
+prompt = "On slide 2 of input.pptx, replace “Nested bullet” with “Supporting point” in the indented bullet. Keep its indent and preserve the neighbouring numbered list."
+may_change = ["Nested bullet"]
+[task.checks]
+facts = ["Supporting point", "Continue at four"]
+absent = ["Nested bullet"]
+pages = [2, 2]
+
+# Held out / Word
+
+[[task]]
+name = "31-outline-pair"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-cdabcaeba81b.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12023
+sha256 = "5a5b623bd4b1543aa7064a7235e2dba4a0170210067a4cfce887f2ae986079b3"
+prompt = "In input.docx, replace “Detailed item two” with “Confirm the delivery window” in the outline. Preserve the depth of that line and keep the first detail and surrounding points in their original order."
+may_change = ["Detailed item two"]
+[task.checks]
+facts = ["Confirm the delivery window"]
+absent = ["Detailed item two"]
+
+[[task]]
+name = "32-sample-sentence"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-be4d6c6f925e.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 11838
+sha256 = "50731a39d8818082ada72e59fb89f02b4ade3edc8b60122e2f7b972b3bef94a2"
+prompt = "In input.docx, replace “Pack my box with five dozen liquor jugs.” with “Five dozen sample bottles fit in the box.” in the middle paragraph only. Keep the spacing before and after each paragraph."
+may_change = ["Pack my box with five dozen liquor jugs."]
+[task.checks]
+facts = ["Five dozen sample bottles fit in the box."]
+absent = ["Pack my box with five dozen liquor jugs."]
+
+[[task]]
+name = "33-footnote-section"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-d4fdde97a993.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 14121
+sha256 = "6dfe892cddf20be0f1688e4d9eb9f7397992503ce168432e085880ff75c99e97"
+prompt = "In input.docx, replace “Modern Advances in Technology and Computing” with “Advances in Computing” in the second section heading. Preserve every footnote reference, its text and the section breaks."
+may_change = ["Modern Advances in Technology and Computing"]
+[task.checks]
+facts = ["Advances in Computing"]
+absent = ["Modern Advances in Technology and Computing"]
+
+[[task]]
+name = "34-toc-body"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-3e59bb85254a.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12454
+sha256 = "cfd00644378bd8bb87e9edb8044aace17e329a6ea63d63869536e98f0acd4d31"
+prompt = "In input.docx, replace “More body text.” with “The review closes on Friday.” in the body under Section 2. Leave the table of contents, its fields and all three headings in place."
+may_change = ["More body text."]
+[task.checks]
+facts = ["The review closes on Friday."]
+absent = ["More body text."]
+toc = true
+
+[[task]]
+name = "35-merged-table-cell"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-4d9956746799.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12170
+sha256 = "a60caae1643beab032562e5cce1d73c8e7df913ee7b9cb9aa5f40bf06011f14d"
+prompt = "In input.docx, replace “Merged 2x2” with “Team summary” in the merged top-left cell of the table. Retain the two-row, two-column merge and all neighbouring cells."
+may_change = ["Merged 2x2"]
+[task.checks]
+facts = ["Team summary"]
+absent = ["Merged 2x2"]
+tables = [{ rows_min = 3, cols_min = 3, header = ["Team summary", "R1C3"] }]
+
+[[task]]
+name = "36-opening-phrase"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-d1215f558ad3.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 13479
+sha256 = "1b01d9fced6b54cd411d42f50e07026a62448d754ba9725a83f151797c4f2206"
+prompt = "In input.docx, replace “Alpha TARGET Omega.” with “Editorial review.” at the start of the long first paragraph. Leave the rest of that paragraph and the document formatting untouched."
+may_change = ["Alpha TARGET Omega."]
+[task.checks]
+facts = ["Editorial review."]
+absent = ["Alpha TARGET Omega."]
+
+[[task]]
+name = "37-table-headings"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/compositional/inputs/input-15d4c016b56a.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12302
+sha256 = "b9b50cfe50dd5d246d428a6fa44d19f27f939dd2255f64bb8898e5b467cc5b7d"
+prompt = "In input.docx, replace “R1C2” with “Region” in the middle cell of the first row. Keep the original grid, borders and every other cell."
+may_change = ["R1C2"]
+[task.checks]
+facts = ["Region"]
+absent = ["R1C2"]
+tables = [{ rows_min = 3, cols_min = 3, header = ["R1C1", "Region", "R1C3"] }]
+
+[[task]]
+name = "38-body-sentence"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/compositional/inputs/input-7f3df8e700b6.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 12305
+sha256 = "cb491ca0a9b37092a1fcbb39e02fb9657fe60ea91f9d80646f273ceba5770596"
+prompt = "In input.docx, replace “The second paragraph adds depth to the document structure” with “The second paragraph clarifies the structure” in the middle paragraph. Keep the rest of the sentence, the neighbouring paragraphs and all paragraph settings."
+may_change = ["The second paragraph adds depth to the document structure"]
+[task.checks]
+facts = ["The second paragraph clarifies the structure"]
+absent = ["The second paragraph adds depth to the document structure"]
+
+[[task]]
+name = "39-ligature-sample"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-44b8dbcd4fa3.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 11937
+sha256 = "087f041678d438f2ee9419ad60a096e27a466dd8e6469d09af76225f33171810"
+prompt = "In input.docx, replace “efficient” with “official” in the type sample. Retain the existing font and character settings and keep both surrounding words."
+may_change = ["efficient"]
+[task.checks]
+facts = ["official"]
+absent = ["efficient"]
+
+[[task]]
+name = "40-subheading"
+kind = "docx"
+split = "held"
+url = "https://raw.githubusercontent.com/microsoft/WordEval/97fbcdad451e1d263810aa671640f7fa682a83e9/wordeval/atomic/inputs/input-97cd18a2ace7.docx"
+licence = "CDLA-Permissive-2.0 https://github.com/microsoft/WordEval/blob/97fbcdad451e1d263810aa671640f7fa682a83e9/DATA_LICENSE"
+size = 11894
+sha256 = "0251253c64215d8eabfd1b7977b2e873ddc4495cd7a1bb59e25b739676eda793"
+prompt = "In input.docx, replace “Second paragraph text” with “Next steps” in the middle paragraph. Give it the built-in Heading 2 style and leave the first and last paragraphs alone."
+may_change = ["Second paragraph text"]
+[task.checks]
+facts = ["Next steps"]
+absent = ["Second paragraph text"]
+headings = [{ text = "Next steps", level = 2 }]
+
+# Held out / Excel
+
+[[task]]
+name = "41-pivot-control-total"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/PivotTables/PivotTables.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 30912
+sha256 = "d13f149091c804cfe9b02c81301ea7ce13d20d1f3311cac799151541d0467d02"
+prompt = "In input.xlsx, on the “PastrySalesData” sheet, add “Order total” in H1 and a formula summing C2:C17 in H2. Keep the source table and all pivot tables, filters and caches intact."
+may_change = ["PastrySalesData!H1", "PastrySalesData!H2"]
+[task.checks]
+cells = [{ at = "PastrySalesData!H1", value = "Order total" }, { at = "PastrySalesData!H2", value = 3221 }]
+formulas = ["PastrySalesData!H2"]
+constants = ["PastrySalesData!H1"]
+probe = { set = { "PastrySalesData!C2" = 160 }, expect = [{ at = "PastrySalesData!H2", value = 3231 }] }
+
+[[task]]
+name = "42-sparkline-correction"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Sparklines/SampleSparklines.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 15277
+sha256 = "75730a6a4f1fb88531e70cdabac0484b136c46b9987e94e075c847b5098e2532"
+prompt = "In input.xlsx, on the “Linear” sheet, correct the second weekly value in D2 from -15 to -12. Keep all sparklines and their source ranges, markers and colours."
+may_change = ["Linear!D2"]
+[task.checks]
+cells = [{ at = "Linear!D2", value = -12 }, { at = "Linear!C2", value = 3 }, { at = "Linear!E2", value = -19 }]
+constants = ["Linear!D2"]
+
+[[task]]
+name = "43-formula-input"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/FormulasWithEvaluation.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 7318
+sha256 = "31fb8a5f509298604fe3549b98e1ed6d75a57d5e867b752e3e61ff57a7baef88"
+prompt = "In input.xlsx, on the “Formulas” sheet, change the input A2 from 1 to 6. Keep C2 and G2 as formulas and recalculate the total and equality indicator. Leave the comparison value F2 at 3."
+may_change = ["Formulas!A2"]
+[task.checks]
+cells = [{ at = "Formulas!A2", value = 6 }, { at = "Formulas!C2", value = 8 }, { at = "Formulas!F2", value = 3 }, { at = "Formulas!G2", value = "No" }]
+formulas = ["Formulas!C2", "Formulas!G2"]
+constants = ["Formulas!A2"]
+
+[[task]]
+name = "44-currency-format"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Styles/StyleNumberFormat.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6419
+sha256 = "d356eba5ec9892a9397f80bcd623c56f21a43904309d7bc19a79df330a981de5"
+prompt = "In input.xlsx, on the “Style NumberFormat” sheet, enter 723.5 in B4 and display it with a thousands separator and exactly two decimals using #,##0.00. Keep the formats and values in B2 and B3."
+may_change = ["'Style NumberFormat'!B4"]
+[task.checks]
+cells = [{ at = "'Style NumberFormat'!B4", value = 723.5 }, { at = "'Style NumberFormat'!B2", value = 123456.789 }, { at = "'Style NumberFormat'!B3", value = 12.345 }]
+constants = ["'Style NumberFormat'!B4"]
+number_formats = [{ at = "'Style NumberFormat'!B4", any_of = ["#,##0.00"] }]
+
+[[task]]
+name = "45-phonetic-label"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Styles/UsingPhonetics.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6438
+sha256 = "580c09a392dd07caf00f3809b7fcaaa8832d08a3d7877ee2436e8b74b3b525f9"
+prompt = "In input.xlsx, on the “Using Phonetics” sheet, add the English translation “How is everyone?” in B1. Keep the Japanese text and phonetic annotations in A1 intact."
+may_change = ["'Using Phonetics'!B1"]
+[task.checks]
+cells = [{ at = "'Using Phonetics'!B1", value = "How is everyone?" }, { at = "'Using Phonetics'!A1", value = "みんなさんはお元気ですか。" }]
+constants = ["'Using Phonetics'!B1"]
+
+[[task]]
+name = "46-rich-text-caption"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Styles/UsingRichText.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6773
+sha256 = "b993d4d2f2f881aef12ef1beadb942b3a65bc4c12163a668c138dbbd888285ac"
+prompt = "In input.xlsx, on the “Rich Text” sheet, replace the explanation in B3 with “BIG is the emphasized word.” Keep A3 as mixed-format text and leave every other example unchanged."
+may_change = ["'Rich Text'!B3"]
+[task.checks]
+cells = [{ at = "'Rich Text'!B3", value = "BIG is the emphasized word." }, { at = "'Rich Text'!A3", value = "Hello BIG World" }]
+constants = ["'Rich Text'!B3"]
+
+[[task]]
+name = "47-dynamic-filter"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/AutoFilter/DynamicAutoFilter.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 7460
+sha256 = "25b804c80c9f72d509d17ca31835e260e0b35b42542b47f7e360e934753fb70a"
+prompt = "In input.xlsx, on the “Single Column Numbers” sheet, rename the column header in A1 to “Orders”. Leave the dynamic filter, values and other worksheet as they are."
+may_change = ["'Single Column Numbers'!A1"]
+[task.checks]
+cells = [{ at = "'Single Column Numbers'!A1", value = "Orders" }, { at = "'Single Column Numbers'!A2", value = 2 }, { at = "'Single Column Numbers'!A7", value = 4 }]
+constants = ["'Single Column Numbers'!A1"]
+
+[[task]]
+name = "48-sort-example-caption"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Ranges/SortExample.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 12910
+sha256 = "03cb0c60e9575cdf9e79263191d27b9784d984f7947087741b96a07f3c852de7"
+prompt = "In input.xlsx, on the “Table” sheet, add a bold label “Sorted output” in F2, above the results table. Keep every header, data row and sort setting intact."
+may_change = ["Table!F2"]
+[task.checks]
+cells = [{ at = "Table!F2", value = "Sorted output" }, { at = "Table!F3", value = "Column1" }, { at = "Table!H3", value = "Column3" }]
+constants = ["Table!F2"]
+bold = ["Table!F2"]
+
+[[task]]
+name = "49-array-sum"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Misc/Collections.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 7043
+sha256 = "966c8a329bd18cb7e39ca8f18d473f4f54dca83bb1a0cc5c0d7ab13f08f81866"
+prompt = "In input.xlsx, on the “Collections” sheet, put a formula in I4 that sums C4:H4. Keep the existing merged headings and all source ranges."
+may_change = ["Collections!I4"]
+[task.checks]
+cells = [{ at = "Collections!I4", value = 21 }]
+formulas = ["Collections!I4"]
+probe = { set = { "Collections!H4" = 9 }, expect = [{ at = "Collections!I4", value = 24 }] }
+
+[[task]]
+name = "50-rotated-label"
+kind = "xlsx"
+split = "held"
+url = "https://raw.githubusercontent.com/ClosedXML/ClosedXML/057f5976c788d97e8eac86d1a528bd5411d9386e/ClosedXML.Tests/Resource/Examples/Styles/StyleAlignment.xlsx"
+licence = "MIT https://github.com/ClosedXML/ClosedXML/blob/057f5976c788d97e8eac86d1a528bd5411d9386e/LICENSE"
+size = 6633
+sha256 = "ba1901b30c862356490ff14a0c7675e282b254d8f546312d9b4daa806ed545d1"
+prompt = "In input.xlsx, on the “Style Alignment” sheet, rename B8 to “45 degree rotation”. Preserve the rotation, alignment and neighbouring formatting examples."
+may_change = ["'Style Alignment'!B8"]
+[task.checks]
+cells = [{ at = "'Style Alignment'!B8", value = "45 degree rotation" }, { at = "'Style Alignment'!B7", value = "ShrinkToFit = true" }]
+constants = ["'Style Alignment'!B8"]
+
+# Held out / PowerPoint
+
+[[task]]
+name = "51-grow-to-fit"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/autofit.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 32059
+sha256 = "3a2663395e8705b1d556e5d551baf0b4432edef3fb32c2e8529e67f885d119ad"
+prompt = "On slide 3 of input.pptx, replace “This final line needs more height.” with “The last line needs space.” in the body. Preserve its paragraph breaks and shape-to-text fitting mode."
+may_change = ["This final line needs more height."]
+[task.checks]
+facts = ["The last line needs space."]
+absent = ["This final line needs more height."]
+pages = [7, 7]
+
+[[task]]
+name = "52-absolute-spacing"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-autofit.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 68692
+sha256 = "25a7e92c1003af1f3f0ff9a01d7a1a94feb18ae7fd45cebec42a8e9bf175df17"
+prompt = "On slide 7 of input.pptx, replace “Absolute paragraph spacing and list indents” with “List indents and spacing” in the heading. Preserve all bullet levels and fixed paragraph spacing."
+may_change = ["Absolute paragraph spacing and list indents"]
+[task.checks]
+facts = ["List indents and spacing"]
+absent = ["Absolute paragraph spacing and list indents"]
+pages = [7, 7]
+
+[[task]]
+name = "53-list-fit"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-autofit-saved-scale-probe.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 68779
+sha256 = "e2bed4427a4dd064fffe02d9e5a03794a035ce83586edea94040d7fdaa1172eb"
+prompt = "On slide 2 of input.pptx, replace “Nested bullet adds detail” with “Supporting detail” in the list. Keep the nested level, text scaling and paragraph spacing."
+may_change = ["Nested bullet adds detail"]
+[task.checks]
+facts = ["Supporting detail"]
+absent = ["Nested bullet adds detail"]
+pages = [7, 7]
+
+[[task]]
+name = "54-rotation-label"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/picture-geometry.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 1550971
+sha256 = "2b16b9a226911ff02555e12fdc97c33534dcee70d3cd6c133d744f6bbefd5202"
+prompt = "On slide 4 of input.pptx, replace “Rotate90 vertical” with “90° vertical flip” in the picture caption. Preserve the existing image data, crop, rotation and flips."
+may_change = ["Rotate90 vertical"]
+[task.checks]
+facts = ["90° vertical flip", "Rotate270 both"]
+absent = ["Rotate90 vertical"]
+pages = [9, 9]
+
+[[task]]
+name = "55-crop-label"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-picture-geometry.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 963910
+sha256 = "8672156cb7178e78e97cc5fa03dd68801217f5f2305fdcabc6ecd75651e0298c"
+prompt = "On slide 2 of input.pptx, replace “Centered cover” with “Cover from centre” in its caption. Preserve every image, including clipped or out-of-frame pixels."
+may_change = ["Centered cover"]
+[task.checks]
+facts = ["Cover from centre", "Asymmetric crop"]
+absent = ["Centered cover"]
+pages = [9, 9]
+
+[[task]]
+name = "56-layout-placeholder"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/text-frame.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 28168
+sha256 = "59429c71e92059864c526e0179e7052e8fe36a03162e362f750d9356d14bd01a"
+prompt = "On slide 5 of input.pptx, replace “This slide overrides content only.” with “Only the content changes.” in the placeholder. Retain the next paragraph and all layout-derived margins, wrapping and vertical alignment."
+may_change = ["This slide overrides content only."]
+[task.checks]
+facts = ["Only the content changes.", "Insets, wrapping and anchor come from the layout."]
+absent = ["This slide overrides content only."]
+pages = [6, 6]
+
+[[task]]
+name = "57-master-body"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-text-frame.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 56645
+sha256 = "a9fb9ff78744aee60050b25e17e2c182a37b17fa6163ba09424cef79353ae480"
+prompt = "On slide 6 of input.pptx, replace “Content placeholder 1.” with “First content area.” in the first body placeholder. Preserve the master, its text settings and the second placeholder."
+may_change = ["Content placeholder 1."]
+[task.checks]
+facts = ["First content area.", "Content placeholder 2."]
+absent = ["Content placeholder 1."]
+pages = [6, 6]
+
+[[task]]
+name = "58-overflow-copy"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-text-frame-clip-probe.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 56784
+sha256 = "9a5dfb7572e6b0a18e380384d51ba22dc9644a7fe563c6b631695e18501843b9"
+prompt = "On slide 3 of input.pptx, replace “Unwrapped words extend beyond this outlined frame.” with “This line stays unwrapped.” in the unwrapped text box. Keep its frame size, border and wrapping behaviour."
+may_change = ["Unwrapped words extend beyond this outlined frame."]
+[task.checks]
+facts = ["This line stays unwrapped."]
+absent = ["Unwrapped words extend beyond this outlined frame."]
+pages = [6, 6]
+
+[[task]]
+name = "59-outline-legend"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/examples/text-decoration.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 36901
+sha256 = "707459f571d7ed8c364e1bc27ebede8083348ae2def712a9ccef26581f7fb0ed"
+prompt = "On slide 2 of input.pptx, replace “Square dot” with “Box dots” in its outline label. Keep the corresponding dotted line and all adjacent examples editable."
+may_change = ["Square dot"]
+[task.checks]
+facts = ["Box dots", "Round dot"]
+absent = ["Square dot"]
+pages = [9, 9]
+
+[[task]]
+name = "60-local-outline"
+kind = "pptx"
+split = "held"
+url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/tests/fixtures/powerpoint-text-decoration.pptx"
+licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
+size = 66548
+sha256 = "1c8db93b95bb3f0e75a94cdd1cee9e98dbda3b96caeb56f444d8a65b57e246ce"
+prompt = "On slide 7 of input.pptx, replace “Layout fill with a blue six-point local line.” with “Blue outline over the layout fill.” in the placeholder. Preserve its inherited fill and local six-point outline."
+may_change = ["Layout fill with a blue six-point local line."]
+[task.checks]
+facts = ["Blue outline over the layout fill."]
+absent = ["Layout fill with a blue six-point local line."]
+pages = [9, 9]
