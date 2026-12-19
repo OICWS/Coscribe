@@ -248,21 +248,15 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     expect(sources(name)).toEqual(await slideNames());
   });
 
-  await test.step("Undo and Redo from the zoom menu", async () => {
+  await test.step("Undo and Redo from the visible history controls", async () => {
     const deleted = await slideNames();
-    // A refreshed deck closes menus opened on the previous version. The server can
-    // finish before the panel, so wait for the thumbnails before opening each menu.
+    // The disk can change before the panel installs the new revision.
     await expect(thumbnail(4)).toHaveCount(0);
-    const zoomMenu = page.getByRole("button", { name: /^Zoom \d+%/ });
-    await zoomMenu.click();
-    await menuItem("Undo").click();
-    // The disk changes before the panel installs its new revision and closes the old menu.
+    await page.getByRole("button", { name: /^Undo/ }).click();
     await expect(thumbnail(4)).toBeVisible();
     await expect.poll(async () => (await slideNames()).length).toBe(4);
     expect(sources(name)).toEqual(await slideNames());
-    await expect(thumbnail(4)).toBeVisible();
-    await zoomMenu.click();
-    await menuItem("Redo").click();
+    await page.getByRole("button", { name: /^Redo/ }).click();
     await expect.poll(slideNames).toEqual(deleted);
     await expect(thumbnail(4)).toHaveCount(0);
     expect(sources(name)).toEqual(deleted);

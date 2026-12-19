@@ -1,4 +1,6 @@
 import "./native-text-reason";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { freshDeckName, WORKSPACE } from "./slides-helpers";
@@ -77,51 +79,128 @@ test("a slide that cannot be drawn says so instead of showing a broken picture",
 
 async function openNativeDeck(page: Page) {
   const name = freshDeckName();
+  // Deliberately stale against the actual file. Let the native save endpoint reject it.
   const native = {
     version: "base-revision", ratio: 4/3, undo: false, redo: false,
     slides: [
       { id: 701, objects: [
-        { id: 91, name: "Heading", text: "First", actions: ["text"] },
+        { id: 91, name: "Heading", text: "First", actions: ["text", "fill"] },
         { id: 92, name: "Caption", text: "First\nLine", actions: ["text", "fill"] },
       ] },
       { id: 702, objects: [] },
     ],
   };
+  const elements = [
+    { id: "91", label: "Heading", box: [0.1, 0.1, 0.6, 0.12] },
+    { id: "92", label: "Caption", box: [0.1, 0.6, 0.6, 0.15] },
+  ];
   await page.route(/\/slides\?path=/, (route) => route.fulfill({
-    json: { title: "Imported", folder: "", changed: false, readOnly: true, native, slides: [{ ...SLIDE, name: "slide 1" }, { ...SLIDE, name: "slide 2" }] },
+    json: { title: "Imported", folder: "", changed: false, readOnly: true, native, slides: [{ ...SLIDE, elements, name: "slide 1" }, { ...SLIDE, name: "slide 2" }] },
   }));
   await page.route(/\/slides\/\d+\/svg/, (route) => route.fulfill({ body: SVG, contentType: "image/svg+xml" }));
-  await page.route("**/slides/native", (route) => route.fulfill({ status: 409, json: { error: "Presentation changed." } }));
   await openForeignDeck(page, name, true, true);
   return name;
 }
 
+test("imported slides share the stage controls and identify unavailable edits", async ({ page }) => {
+  await openNativeDeck(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const name of ["Add a text box", "Insert a table", "Insert a shape", "Properties panel", "New slide"]) {
+    await expect(button(name)).toBeVisible();
+    await expect(button(name)).toBeDisabled();
+    await expect(button(name)).toHaveAttribute("title", /unavailable.*imported/i);
+  }
+  await expect(button("Insert a picture")).toBeEnabled();
+  for (const name of ["Undo", "Redo"]) {
+    await expect(button(name)).toBeVisible();
+    await expect(button(name)).toBeDisabled();
+  }
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await expect(page.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^(Undo|Redo)/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Select Heading").click();
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByRole("button", { name: "Edit text" })).toBeEnabled();
+  await expect(bar.getByRole("button", { name: "Properties" })).toBeDisabled();
+  await button("Slide 2").click();
+  await expect(button("Slide 2")).toHaveAttribute("aria-current", "true");
+  await page.setViewportSize({ width: 390, height: 800 });
+  const top = (name: string) => button(name).evaluate((el) => el.getBoundingClientRect().top);
+  await expect.poll(async () => (await top("Properties panel")) - (await top("Insert a picture"))).toBeGreaterThan(32);
+  await page.getByRole("radio", { name: "Canvas" }).click();
+  await expect(button("Insert a picture")).toHaveCount(0);
+  await expect(button("Slide 1")).toBeVisible();
+});
+
+test("the imported fill swatch stays with Apply and only commits on confirmation", async ({ page }) => {
+  await openNativeDeck(page);
+  await page.getByLabel("Select Heading").click();
+  const bar = page.locator("[data-format-bar]");
+  const edit = bar.getByLabel("Edit text");
+  const colour = bar.getByLabel("Fill colour");
+  const apply = bar.getByLabel("Apply fill");
+  const [t, swatch, check] = await Promise.all([edit, colour, apply].map((control) =>
+    control.evaluate((el) => {
+      const { left, right, width, height } = el.getBoundingClientRect();
+      return { left, right, width, height };
+    })));
+  expect(swatch.height).toBe(t.height);
+  expect(swatch.width).toBe(check.width);
+  expect(swatch.left - t.right).toBeGreaterThan(check.left - swatch.right);
+  await edit.click();
+  await expect(colour).toBeDisabled();
+  await expect(apply).toBeDisabled();
+  await page.getByLabel("Object text").press("Escape");
+
+  const writes: string[] = [];
+  page.on("request", (r) => { if (r.url().endsWith("/slides/native")) writes.push(r.postDataBuffer()!.toString()); });
+  await edit.press("Tab");
+  await expect(colour).toBeFocused();
+  await colour.fill("#254769");
+  await colour.press("Tab");
+  await expect(apply).toBeFocused();
+  expect(writes).toEqual([]);
+  const sent = page.waitForRequest("**/slides/native");
+  await apply.press("Enter");
+  await sent;
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toContain("#254769");
+});
+
 test("a line break in a native text run stays intact and does not create a draft", async ({ page }) => {
   await openNativeDeck(page);
-  const choose = page.getByLabel("Choose a PowerPoint object");
-  await choose.selectOption("92");
   const text = page.getByLabel("Object text");
-  await expect(text).toHaveValue("First\nLine");
-  await expect(text).not.toBeEditable();
-  await expect(page.getByText("Apply text")).toHaveCount(0);
-  await expect(page.getByText("Apply fill")).toBeEnabled();
-  await choose.selectOption("91");
+  const writes: string[] = [];
+  page.on("request", (r) => { if (r.method() !== "GET" && r.url().includes("/slides/")) writes.push(r.url()); });
+  await page.getByLabel("Select Caption").dblclick();
+  await expect(text).toHaveCount(0);
+  await expect(page.locator("[data-format-bar]")).toContainText("Edit multiline text in PowerPoint.");
+  await expect(page.getByLabel("Apply fill")).toBeEnabled();
+  const title = page.getByLabel("Select Heading");
+  await title.dblclick();
   await expect(text).toHaveValue("First");
-  await expect(text).toBeEditable();
+  const slide = (await page.locator("[data-slide]").boundingBox())!;
+  const hit = (await text.boundingBox())!;
+  expect(hit.x - slide.x).toBeCloseTo(slide.width * (0.125 + 0.75 * 0.1), 0);
+  expect(hit.y - slide.y).toBeCloseTo(slide.height * 0.1, 0);
+  expect(writes).toEqual([]);
   await text.fill("Pasted\nlines");
-  await page.getByText("Apply text").click();
+  await text.press("Escape");
   await expect(text).toHaveValue("Pasted\nlines");
-  await expect(text).toHaveJSProperty("validationMessage", "Remove the line breaks before applying text.");
+  await expect(page.getByRole("alert")).toContainText("Remove the line breaks");
+  expect(writes.some((url) => url.endsWith("/slides/native"))).toBe(false);
 });
 
 test("a native text draft survives thumbnail, keyboard and Canvas navigation until discarded", async ({ page }) => {
   await openNativeDeck(page);
-  await page.getByLabel("Choose a PowerPoint object").selectOption("91");
+  await page.getByLabel("Select Heading").dblclick();
   const text = page.getByLabel("Object text");
   const second = page.getByRole("button", { name: "Slide 2", exact: true });
   await text.fill("Edited title");
   await second.click();
   await expect(second).toHaveAttribute("aria-current", "false");
+  await expect(page.getByRole("alert")).toContainText("Presentation changed.");
   await expect(text).toBeFocused();
   await second.press("PageDown");
   await expect(text).toHaveValue("Edited title");
@@ -129,7 +208,8 @@ test("a native text draft survives thumbnail, keyboard and Canvas navigation unt
   await canvas.click();
   await expect(canvas).not.toBeChecked();
   await expect(text).toHaveValue("Edited title");
-  await page.getByLabel("PowerPoint objects").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Discard and refresh" }).click();
+  await expect(page.getByLabel("Select Heading")).toBeEnabled();
   await second.click();
   await expect(second).toHaveAttribute("aria-current", "true");
   await canvas.click();
@@ -138,19 +218,19 @@ test("a native text draft survives thumbnail, keyboard and Canvas navigation unt
 
 test("native operations are bound to the original revision and stale edits surface an error", async ({ page }) => {
   const name = await openNativeDeck(page);
-  await page.getByLabel("Choose a PowerPoint object").selectOption("91");
-  await expect(page.getByText("Delete object")).toHaveCount(0);
+  await page.getByLabel("Select Heading").dblclick();
+  await expect(page.getByLabel("Delete object")).toHaveCount(0);
   await page.getByLabel("Object text").fill("New title");
   const request = page.waitForRequest("**/slides/native");
   await page.getByLabel("Object text").press("Enter");
   const sent = (await request).postDataBuffer()!.toString();
+  expect((await (await request).response())?.status()).toBe(409);
   for (const value of [name, "base-revision", "701", "91", "New title"]) expect(sent).toContain(value);
   await expect(page.getByRole("alert").filter({ hasText: "Presentation changed." })).toBeVisible();
   await page.getByRole("button", { name: "Slide 2", exact: true }).click();
   await expect(page.getByLabel("Object text")).toHaveValue("New title");
-  await page.getByLabel("Choose a PowerPoint object").selectOption("");
-  await expect(page.getByRole("alert").filter({ hasText: "keep a private draft" })).toBeVisible();
-  await expect(page.getByLabel("Choose a PowerPoint object")).toHaveValue("91");
+  await page.getByLabel("Select Caption").click();
+  await expect(page.getByLabel("Select Heading")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Object text")).toHaveValue("New title");
   await page.getByLabel("Object text").fill("First");
   const paste = page.waitForRequest("**/slides/native");
@@ -165,14 +245,17 @@ test("native operations are bound to the original revision and stale edits surfa
 });
 
 test("discard waits for the deck to reload before accepting another draft", async ({ page }) => {
-  await openNativeDeck(page);
-  const choose = page.getByLabel("Choose a PowerPoint object");
+  const name = await openNativeDeck(page);
+  const bytes = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const original = bytes();
+  const choose = page.getByLabel("Select Heading");
   const text = page.getByLabel("Object text");
-  await choose.selectOption("91");
+  await choose.dblclick();
   await text.fill("First draft");
   await text.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "Presentation changed." })).toBeVisible();
 
+  expect(bytes()).toEqual(original);
   let resume!: () => void;
   const hold = new Promise<void>((resolve) => { resume = resolve; });
   const deck = /\/slides\?path=/;
@@ -193,9 +276,18 @@ test("discard waits for the deck to reload before accepting another draft", asyn
   }
   // Even a refresh that returns the same file version must unlock the controls.
   await expect(choose).toBeEnabled();
-  await choose.selectOption("91");
+  await choose.dblclick();
   await text.fill("Second draft");
   await expect(text).toHaveValue("Second draft");
+  await text.press("Escape");
+  await expect(page.getByRole("alert")).toContainText("Presentation changed.");
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  const offer = page.getByRole("region", { name: "Slide recovery" });
+  const download = page.waitForEvent("download");
+  await offer.getByRole("button", { name: "Download copy" }).click();
+  expect(readFileSync(await (await download).path(), "utf8")).toBe("Second draft");
+  expect(bytes()).toEqual(original);
 });
 
 test("native text, fill, image, delete and undo survive a real Office render", async ({ page }) => {
@@ -203,8 +295,8 @@ test("native text, fill, image, delete and undo survive a real Office render", a
   test.setTimeout(100_000);
   const name = freshDeckName();
   await openForeignDeck(page, name, true, true);
-  const choose = page.getByLabel("Choose a PowerPoint object");
-  const select = () => choose.selectOption("3");
+  const choose = page.getByRole("button", { name: /Select Title/ });
+  const select = () => page.getByRole("button", { name: /Select .*Annual results/ }).press("Space");
   const state = () => JSON.parse(execFileSync("python", ["-c", `
 from pptx import Presentation
 import json
@@ -218,27 +310,27 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
     await expect(page.getByText("Saving…")).toHaveCount(0);
   };
   const text = page.getByLabel("Object text");
-  await choose.selectOption("2");
-  await expect(text).toHaveValue("First\nLine");
-  await expect(text).not.toBeEditable();
+  await choose.dblclick();
+  await expect(text).toHaveCount(0);
+  await expect(page.locator("[data-format-bar]")).toContainText("Edit multiline text in PowerPoint.");
   await page.getByRole("button", { name: /Select .*Quarterly results/ }).dblclick();
   await expect(text).toBeFocused();
   await expect(text).toHaveValue("Quarterly results");
   await text.fill("Annual results");
-  await page.getByText("Apply text").click();
+  await page.getByLabel("PowerPoint objects").click({ position: { x: 10, y: 10 } });
   await done();
   expect(state()).toEqual([2, "Annual results", "Second"]);
   await select();
-  await page.getByText("Apply fill").click();
+  await page.getByLabel("Apply fill").click();
   await done();
   const picker = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Insert picture" }).click();
+  await page.getByRole("button", { name: "Insert a picture" }).click();
   const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 50, height: 50 } });
   await (await picker).setFiles({ name: "picture.png", buffer, mimeType: "image/png" });
-  await expect(choose.locator("option")).toHaveCount(4);
+  await expect(page.getByLabel("Select Picture")).toBeVisible();
   expect(state()).toEqual([3, "Annual results", "Second"]);
   await select();
-  await page.getByText("Delete object").click();
+  await page.getByLabel("Delete object", { exact: true }).click();
   await page.getByText("Confirm delete").click();
   await done();
   expect(state()).toEqual([2, "", "Second"]);

@@ -41,18 +41,7 @@ export function useTextEditing(
     placeCaret(edited, point);
   };
 
-  useEffect(() => {
-    if (typing === null) return;
-    const onDown = (e: PointerEvent) => {
-      const path = e.composedPath();
-      const edited = textNode(nodes.current[typing]);
-      if (edited && path.includes(edited)) return;
-      if (path.some((n) => n instanceof HTMLElement && (n.dataset.formatBar !== undefined || n.closest("[role=dialog],[role=menu]")))) return;
-      stop();
-    };
-    window.addEventListener("pointerdown", onDown, true);
-    return () => window.removeEventListener("pointerdown", onDown, true);
-  });
+  useStopOnOutsidePress(typing !== null, () => textNode(nodes.current[typing!]), stop);
 
   /** Keys while typing stay in the text: the panel's own keys (arrows to change slide) must not
    * see them through the shadow root, where the text no longer looks like an editable target. */
@@ -79,6 +68,21 @@ export function useTextEditing(
   return { typing, start, stop, onKey, onPaste };
 }
 
+export function useStopOnOutsidePress(typing: boolean, field: () => HTMLElement | null, stop: () => void) {
+  useEffect(() => {
+    if (!typing) return;
+    const onDown = (e: PointerEvent) => {
+      const path = e.composedPath();
+      const edited = field();
+      if (edited && path.includes(edited)) return;
+      if (path.some((n) => n instanceof HTMLElement && (n.dataset.formatBar !== undefined || n.closest("[role=dialog],[role=menu]")))) return;
+      stop();
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  });
+}
+
 function placeCaret(edited: HTMLElement, point?: { x: number; y: number }) {
   const selection = (edited.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null }).getSelection?.() ?? window.getSelection();
   if (!selection) return;
@@ -94,7 +98,7 @@ function placeCaret(edited: HTMLElement, point?: { x: number; y: number }) {
 
 type CaretFinder = (x: number, y: number, options?: { shadowRoots?: ShadowRoot[] }) => CaretPosition | null;
 
-function caretAt(edited: HTMLElement, { x, y }: { x: number; y: number }) {
+export function caretAt(edited: HTMLElement, { x, y }: { x: number; y: number }) {
   const finder = (document as Document & { caretPositionFromPoint?: CaretFinder }).caretPositionFromPoint;
   if (!finder) return null;
   const root = edited.getRootNode();
