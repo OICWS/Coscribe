@@ -72,6 +72,7 @@
   "providers": "Providers",
   "capabilities": "Capabilities",
   "secrets": "Secrets",
+  "secretsKeywords": "API key token credentials",
   "browser": "Browser",
   "activity": "Activity",
   "customize": "Customize",

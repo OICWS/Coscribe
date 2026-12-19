@@ -55,7 +55,7 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
       { id: "workspace", label: "workspaces", icon: FolderIcon },
       { id: "providers", label: "providers", icon: KeyIcon },
       { id: "capabilities", label: "capabilities", icon: BriefcaseIcon },
-      { id: "secrets", label: "secrets", icon: LockIcon },
+      { id: "secrets", label: "secrets", keywords: "secretsKeywords", icon: LockIcon },
       { id: "browser", label: "browser", icon: GlobeIcon },
       { id: "activity", label: "activity", icon: ClockIcon },
     ],
