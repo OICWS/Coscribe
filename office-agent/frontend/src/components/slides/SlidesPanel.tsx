@@ -2,7 +2,6 @@ import { pictureInput } from "./slidePictures";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { threadFileUrl } from "../../lib/rest";
 import {
-  fitZoom,
   saveBlob,
   slideExport,
   stepZoom,
@@ -37,7 +36,7 @@ import { SlidePresenter } from "./SlidePresenter";
 import { SlideProperties } from "./SlideProperties";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useDesignSystem } from "./useDesignSystem";
-import { CANVAS_GAP, MARGIN, SlideStage, TOOLBAR_ROOM } from "./SlideStage";
+import { SlideStage, stageLayout, type SlideEditorKind } from "./SlideStage";
 import { SlideHistoryButtons, SlideToolbar } from "./SlideToolbar";
 import { SlideFooter, SlideMiniBar, SlideThumbnails, type SlidesView } from "./SlideStrip";
 
@@ -324,22 +323,6 @@ function StageControls({
       )}
     </>
   );
-}
-
-type SlideEditorKind = "source" | "native" | "viewer";
-
-function stageLayout(deck: SlideDeck | null, view: SlidesView, stage: { width: number; height: number }, size?: string) {
-  const editor: SlideEditorKind = deck?.native ? "native" : deck?.readOnly || deck?.changed ? "viewer" : "source";
-  // Both tool groups need their own row in a narrow dock. Reserve the same
-  // area for fitting and scrolling so neither toolbar covers the slide.
-  const secondRow = view === "slide" && editor !== "viewer" && stage.width < 440;
-  const toolbarRoom = TOOLBAR_ROOM + (secondRow ? 52 : 0);
-  const columns = stage.width < 560 ? 2 : 3;
-  const width = stage.width - 2 * MARGIN;
-  const fit = view === "slide"
-    ? fitZoom(width, stage.height - toolbarRoom - MARGIN, size)
-    : fitZoom((width - (columns - 1) * CANVAS_GAP) / columns, Infinity, size);
-  return { editor, secondRow, toolbarRoom, fit };
 }
 
 function DeckNotices({ changed, readOnly, error }: { changed: boolean; readOnly: boolean; error: string | null }) {

@@ -1,11 +1,27 @@
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
-import { slideCanvas, type SlideInfo } from "../../lib/slides";
+import { fitZoom, slideCanvas, type SlideDeck, type SlideInfo } from "../../lib/slides";
 import { SlideThumb, type SlidesView } from "./SlideStrip";
 
 /** Room the floating toolbar takes above the slide, and the margin around it. */
-export const TOOLBAR_ROOM = 76;
-export const MARGIN = 32;
-export const CANVAS_GAP = 24;
+const TOOLBAR_ROOM = 76;
+const MARGIN = 32;
+const CANVAS_GAP = 24;
+
+export type SlideEditorKind = "source" | "native" | "viewer";
+
+export function stageLayout(deck: SlideDeck | null, view: SlidesView, stage: { width: number; height: number }, size?: string) {
+  const editor: SlideEditorKind = deck?.native ? "native" : deck?.readOnly || deck?.changed ? "viewer" : "source";
+  // Both tool groups need their own row in a narrow dock. Reserve the same
+  // area for fitting and scrolling so neither toolbar covers the slide.
+  const secondRow = view === "slide" && editor !== "viewer" && stage.width < 440;
+  const toolbarRoom = TOOLBAR_ROOM + (secondRow ? 52 : 0);
+  const columns = stage.width < 560 ? 2 : 3;
+  const width = stage.width - 2 * MARGIN;
+  const fit = view === "slide"
+    ? fitZoom(width, stage.height - toolbarRoom - MARGIN, size)
+    : fitZoom((width - (columns - 1) * CANVAS_GAP) / columns, Infinity, size);
+  return { editor, secondRow, toolbarRoom, fit };
+}
 
 function scaledSize(slide: SlideInfo, zoom: number) {
   const { width, height } = slideCanvas(slide.pageSize);
