@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
-from .snapshot import Snapshot, snapshot
+from .snapshot import PageState, Snapshot, snapshot
 
 
 @dataclass(frozen=True)
@@ -56,8 +56,21 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
     check("form settings", before.form_settings, after.form_settings)
     if len(before.pages) != len(after.pages):
         report.collateral.append("page count")
-    elif before.pages != after.pages and Counter(before.pages) == Counter(after.pages):
-        report.collateral.append("page order")
+    elif before.pages != after.pages:
+        # Cancel matching positions first. Identical pages left in place are
+        # not evidence of movement, even if another copy was edited.
+        removed: Counter[PageState] = Counter()
+        added: Counter[PageState] = Counter()
+        for old_page, new_page in zip(before.pages, after.pages, strict=True):
+            if old_page != new_page:
+                removed[old_page] += 1
+                added[new_page] += 1
+        if removed == added:
+            report.collateral.append("page order")
+        elif removed.keys() & added.keys():
+            # A page reappeared at a different position. The rest changed,
+            # so we cannot distinguish a move plus an edit from a copy.
+            report.unverified.append("page order")
     for i, (a, b) in enumerate(zip(before.pages, after.pages, strict=False), 1):
         check(f"page {i}", (a.streams, a.resources, a.group), (b.streams, b.resources, b.group))
         check(f"geometry on page {i}", a.geometry, b.geometry)

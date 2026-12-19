@@ -203,3 +203,39 @@ def test_removing_cover_transparency_group_is_not_a_footer_edit() -> None:
     report = compare(before, _save(writer), Scope(pages=frozenset({2})))
     assert report.requested == ["page 2"]
     assert report.collateral == ["page 1"]
+
+
+def test_page_order_with_a_footer_edit_on_one_moved_page() -> None:
+    out = BytesIO()
+    canvas = Canvas(out, invariant=1)
+    for title in ("Warehouse A", "Warehouse B"):
+        canvas.drawString(40, 700, title)
+        canvas.showPage()
+    canvas.save()
+    reader = PdfReader(BytesIO(out.getvalue()))
+
+    def version(order: tuple[int, int], footers: tuple[int, ...] = ()) -> bytes:
+        writer = PdfWriter()
+        for index in order:
+            writer.add_page(reader.pages[index])
+        for n in footers:
+            _footer(writer, n)
+        return _save(writer)
+
+    before = version((0, 1))
+    scope = Scope(pages=frozenset({1, 2}))
+    clean = compare(before, version((0, 1), (1, 2)), scope)
+    assert clean.requested == ["page 1", "page 2"]
+    assert not clean.collateral and not clean.unverified
+    assert compare(before, version((1, 0)), scope).collateral == ["page order"]
+
+    duplicate = compare(version((0, 0)), version((0, 0), (2,)), scope)
+    assert duplicate.requested == ["page 2"]
+    assert not duplicate.collateral and not duplicate.unverified
+
+    for n in (1, 2):
+        moved = version((1, 0), (n,))
+        pages = PdfReader(BytesIO(moved)).pages
+        assert [p.extract_text().splitlines()[0] for p in pages] == ["Warehouse B", "Warehouse A"]
+        report = compare(before, moved, scope)
+        assert report.unverified == ["page order"]
