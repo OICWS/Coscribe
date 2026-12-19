@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,8 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._revisions import WholeFileWrite
 from ..._workspace import WorkspaceScope
 from . import edit
+from .navigation import keep_navigation
+from .running_text import page_label, running_header
 
 
 def _layout(
@@ -29,20 +32,29 @@ def _layout(
     writer = PdfWriter(clone_from=PdfReader(BytesIO(source)))
     order = list(writer.pages)
     original = list(map(id, order))
+    renumber = all(op.get("renumber", op["op"] != "keep") is not False for op in page_ops)
+    explicit = any("{n}" in str(op.get("text", "")) for op in ops if op["op"] == "running_text")
+    label = page_label(writer) if page_ops and renumber and not explicit else None
+    header = running_header(writer) if any(op["op"] == "copy_header" for op in ops) else None
     for op in page_ops:
         order = edit._reordered(order, op, resolve)
     requested = []
-    allowed = []
+    allowed: list[str] = []
     if list(map(id, order)) != original:
         requested.append("page order (" + ", ".join(op["op"] for op in page_ops) + ")")
         extract = any(op["op"] == "keep" for op in page_ops)
         if extract or any(op["op"] == "delete" for op in page_ops):
             edit._prune_deleted_widgets(writer, order)
-            edit.keep_navigation(writer, order, extract=extract)
+            keep_navigation(writer, order, extract=extract)
+        kept = set(map(id, order))
         for i in reversed(range(len(writer.pages))):
-            writer.remove_page(i)
+            writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
         for page in order:
             writer.add_page(page)
+        # Predict generated labels and headers from the inputs. A renderer's
+        # report of extra pages changed cannot enlarge an explicit scope.
+        for text in edit._running_edits(writer, [], order, original, label, header):
+            allowed.extend(f"running text on page {n}" for n in text["changed"] + text["copied_to"])
     if repair and edit.repair_text(writer):
         allowed.append("repaired font maps")
     planned = BytesIO()
@@ -57,53 +69,64 @@ def _layout(
     return expected, requested, allowed
 
 
-def checked_edit(
-    source: BytesIO, stage: Path, ops: list[dict[str, Any]], resolve: Callable[[str], BytesIO]
-) -> dict[str, Any]:
-    original = source.getvalue()
-    result = edit.apply_edits(source, stage, ops, resolve)
-    planned, requested, allowed = _layout(
-        original, ops, resolve, result["fonts_whose_text_was_repaired"]
-    )
-    pages = {
-        i + 1
-        for op in ops
-        if op["op"] == "running_text"
-        for i in edit.page_numbers(op.get("pages", ""), len(planned.pages))
-    }
-    properties = {
-        edit._PROPERTIES[key] for op in ops if op["op"] == "properties" for key in op if key != "op"
-    }
-    # Automatic renumbering and copied headers report exactly the pages they touched.
-    generated = {
-        n
-        for text in result.get("running_text", [])
-        for n in text["changed"] + text["copied_to"]
-        if n not in pages
-    }
-    scope = Scope(pages=frozenset(pages | generated), properties=frozenset(properties))
-    after = snapshot(stage.read_bytes())
-    report = differences(planned, after, scope)
-    if report.collateral:
-        raise ValueError(
-            "PDF save refused, collateral changes to " + ", ".join(report.collateral[:12])
+class CheckedPdfEdit(SingleFileCommit):
+    checked: bytes | None = None
+
+    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
+        from pypdf import PdfReader
+
+        # During recovery SingleFileCommit checks the durable expected digest.
+        if self.checked is not None and sha256(data.getbuffer()).digest() != self.checked:
+            return False
+        pages: int = report["pages"]
+        return len(PdfReader(data).pages) == pages
+
+    def checked_edit(
+        self,
+        source: BytesIO,
+        stage: Path,
+        ops: list[dict[str, Any]],
+        resolve: Callable[[str], BytesIO],
+    ) -> dict[str, Any]:
+        original = source.getvalue()
+        result = edit.apply_edits(source, stage, ops, resolve)
+        planned, requested, allowed = _layout(
+            original, ops, resolve, result["fonts_whose_text_was_repaired"]
         )
-    for name in report.requested:
-        if name in {f"page {n}" for n in generated}:
-            allowed.append(name)
-        else:
-            requested.append(name)
-    result["receipt"] = {
-        "requested": requested,
-        "allowed_consequences": allowed,
-        "collateral": [],
-        "unverified": report.unverified,
-        "unchanged": report.unchanged,
-    }
-    return result
+        pages = {
+            i + 1
+            for op in ops
+            if op["op"] == "running_text"
+            for i in edit.page_numbers(op.get("pages", ""), len(planned.pages))
+        }
+        properties = {
+            edit._PROPERTIES[key]
+            for op in ops
+            if op["op"] == "properties"
+            for key in op
+            if key != "op"
+        }
+        scope = Scope(pages=frozenset(pages), properties=frozenset(properties))
+        data = stage.read_bytes()
+        after = snapshot(data)
+        self.checked = sha256(data).digest()
+        report = differences(planned, after, scope)
+        if report.collateral:
+            raise ValueError(
+                "PDF save refused, collateral changes to " + ", ".join(report.collateral[:12])
+            )
+        requested.extend(report.requested)
+        result["receipt"] = {
+            "requested": requested,
+            "allowed_consequences": allowed,
+            "collateral": [],
+            "unverified": report.unverified,
+            "unchanged": report.unchanged,
+        }
+        return result
 
 
-class PdfEdit(SingleFileCommit):
+class PdfEdit(CheckedPdfEdit):
     changed = "PDF changed since it was read. Read it again to check pages."
 
     def __init__(
@@ -125,17 +148,12 @@ class PdfEdit(SingleFileCommit):
         return CommitFiles(inputs, target)
 
     def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
-        return checked_edit(
+        return self.checked_edit(
             inputs["source"],
             stage,
             self.args["ops"],
             lambda path: BytesIO(inputs["insert:" + path].getvalue()),
         )
-
-    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
-        from pypdf import PdfReader
-
-        return len(PdfReader(data).pages) == report["pages"]
 
 
 class PdfWrite(WholeFileWrite):

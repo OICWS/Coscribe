@@ -54,7 +54,11 @@ def test_pdf_edit_refuses_extra_cover_change(
     def collateral(source: BytesIO, stage: Path, *args: Any) -> dict[str, Any]:
         result = render(source, stage, *args)
         writer = PdfWriter(clone_from=PdfReader(BytesIO(stage.read_bytes())))
-        writer.pages[0].rotate(90)
+        if ops[0]["op"] == "running_text":
+            result["running_text"][0]["changed"].append(1)
+            del writer.pages[0]["/Contents"]
+        else:
+            writer.pages[0].rotate(90)
         writer.write(stage)
         return result
 
@@ -118,3 +122,26 @@ def test_whole_pdf_replacement_binds_previous_bytes(
     with pytest.raises(ValueError, match="changed"):
         tools.write_pdf(book.name, "Mine")
     assert book.read_bytes() == external.read_bytes()
+
+
+def test_replacement_refuses_unplanned_pdf_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = tmp_path / "book.pdf"
+    _pdf(book, ["Original"])
+    before = book.read_bytes()
+    write = Path.write_bytes
+
+    def damage(path: Path, data: bytes) -> int:
+        if path.match(".coscribe-*.tmp"):
+            writer = PdfWriter(clone_from=PdfReader(BytesIO(data)))
+            writer.add_blank_page()
+            extra = BytesIO()
+            writer.write(extra)
+            data = extra.getvalue()
+        return write(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", damage)
+    with pytest.raises(ValueError):
+        PdfToolkit(tmp_path).write_pdf(book.name, "Replacement")
+    assert book.read_bytes() == before
