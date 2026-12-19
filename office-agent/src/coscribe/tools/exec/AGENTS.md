@@ -48,6 +48,8 @@ twins), the interpreter overrides (`get_interpreter_override`, `set_interpreter_
   `isolation.start` refuses it. It runs in Codex's sandbox where Settings set it up
   (`sandboxed_command`); otherwise `require_capability` refuses it until the person also allowed
   commands without the sandbox, and approvals then ask the person for each one (decision 0022).
+- Without a target, `_script_documents.py` holds existing workspace Office files and PDFs
+  read-only until the isolated job exits. Outside isolation, report changed paths as unverified.
 - With a path and scope, RunPython and RunNode use the host in `_script_edit.py` and typed
   targets in `_edit_scope.py`. Require Node's filesystem permissions for RunNode.
   Require isolation even with an exception, grant only per-run work
@@ -78,4 +80,4 @@ the self-test on a standard-user Windows 11 laptop and in a OneDrive folder; set
 sandbox up from Settings on a laptop, where Windows asks an administrator.
 
 ## Reviewed
-2026-12-18 (scoped script edits and private grants).
+2026-12-19 (protection for scripts without a target).
