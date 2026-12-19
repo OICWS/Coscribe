@@ -4,7 +4,7 @@ import { ChevronDownIcon, TextToolIcon } from "../icons";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
 import { PictureIcon, ShapesIcon, TableIcon } from "./formatIcons";
 
-const button = "flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] disabled:opacity-40";
+const button = "flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] disabled:opacity-40 disabled:hover:bg-transparent";
 const SHAPES: [string, Extract<Insert, { kind: "shape" }>["shape"]][] = [
   ["Rectangle", "rect"],
   ["Rounded rectangle", "round-rect"],
@@ -27,29 +27,32 @@ export function SlideInsertBar({
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [shapes, setShapes] = useState<DOMRect | null>(null);
+  const insertion = (label: string) => ({
+    "aria-label": label,
+    title: pictureOnly ? label + " unavailable for imported slides" : label,
+    disabled: disabled || pictureOnly,
+  });
   return (
     <div className="absolute left-4 top-4 z-10 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[var(--panel-shadow)]">
-      {!pictureOnly && <button type="button" title="Add a text box" aria-label="Add a text box" disabled={disabled} className={button} onClick={() => onInsert({ kind: "text" })}>
+      <button type="button" {...insertion("Add a text box")} className={button} onClick={pictureOnly ? undefined : () => onInsert({ kind: "text" })}>
         <TextToolIcon className="h-[17px] w-[17px]" />
-      </button>}
+      </button>
       <button type="button" title="Insert a picture" aria-label="Insert a picture" disabled={disabled} className={button} onClick={() => fileRef.current?.click()}>
         <PictureIcon className="h-[17px] w-[17px]" />
       </button>
-      {!pictureOnly && <button type="button" title="Insert a table" aria-label="Insert a table" disabled={disabled} className={button} onClick={() => onInsert({ kind: "table" })}>
+      <button type="button" {...insertion("Insert a table")} className={button} onClick={pictureOnly ? undefined : () => onInsert({ kind: "table" })}>
         <TableIcon className="h-[17px] w-[17px]" />
-      </button>}
-      {!pictureOnly && <button
+      </button>
+      <button
         type="button"
-        title="Insert a shape"
-        aria-label="Insert a shape"
-        aria-haspopup="menu"
-        disabled={disabled}
-        className="flex h-8 items-center gap-0.5 rounded-lg px-1.5 text-[var(--fg)] hover:bg-[var(--card-bg)] disabled:opacity-40"
-        onClick={(e) => setShapes(e.currentTarget.getBoundingClientRect())}
+        {...insertion("Insert a shape")}
+        aria-haspopup={pictureOnly ? undefined : "menu"}
+        className="flex h-8 items-center gap-0.5 rounded-lg px-1.5 text-[var(--fg)] hover:bg-[var(--card-bg)] disabled:opacity-40 disabled:hover:bg-transparent"
+        onClick={pictureOnly ? undefined : (e) => setShapes(e.currentTarget.getBoundingClientRect())}
       >
         <ShapesIcon className="h-[17px] w-[17px]" />
         <ChevronDownIcon className="h-3 w-3 text-[var(--muted)]" />
-      </button>}
+      </button>
       <input
         ref={fileRef}
         type="file"
@@ -61,7 +64,7 @@ export function SlideInsertBar({
           e.target.value = "";
         }}
       />
-      {shapes && (
+      {shapes && !pictureOnly && (
         <SlideMenu
           anchor={shapes}
           label="Shapes"

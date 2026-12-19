@@ -101,14 +101,23 @@ export function SlideFormatBar({
           <Divider />
         </>
       )}
-      <Toggle label="Comment" on={false} onClick={actions.comment}>
-        <CommentPlusIcon className="h-4 w-4" />
-      </Toggle>
-      <Toggle label="Properties" on={false} onClick={actions.more}>
-        <MoreIcon className="h-4 w-4" />
-      </Toggle>
+      <SelectionTools actions={actions} />
       {open && text && <BarPopup open={open} text={text} colours={colours} actions={actions} onClose={() => setOpen(null)} />}
     </FormatBarFrame>
+  );
+}
+
+/** The same trailing slots in both editors. Imports have no page source for these tools. */
+export function SelectionTools({ actions }: { actions?: Pick<FormatActions, "comment" | "more"> }) {
+  return (
+    <>
+      <Toggle label="Comment" on={false} onClick={actions?.comment}>
+        <CommentPlusIcon className="h-4 w-4" />
+      </Toggle>
+      <Toggle label="Properties" on={false} onClick={actions?.more}>
+        <MoreIcon className="h-4 w-4" />
+      </Toggle>
+    </>
   );
 }
 
@@ -193,17 +202,17 @@ export function Toggle({
   label: string;
   on: boolean;
   disabled?: boolean;
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      title={label}
+      title={onClick ? label : label + " unavailable for imported slides"}
       aria-label={label}
       aria-pressed={on}
-      disabled={disabled}
-      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 ${on ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
+      disabled={disabled || !onClick}
+      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 disabled:hover:bg-transparent ${on ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
       onClick={onClick}
     >
       {children}

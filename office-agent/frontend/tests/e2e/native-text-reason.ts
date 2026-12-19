@@ -159,6 +159,7 @@ deck.save(str(path))
   await expect(title).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Expand Viewer" })).toHaveCount(0);
   const single = page.getByRole("button", { name: /Select .*Single control/ });
   await single.dblclick();
   await expect(field).toBeFocused();

@@ -10,7 +10,6 @@ export function zoomEntries(
   zoom: number,
   view: SlidesView,
   setZoom: (zoom: number | null) => void,
-  history: ReturnType<typeof useSlideHistory>,
 ): MenuEntry[] {
   const now = (step: number) => Math.abs(step - zoom) < 1e-6;
   return [
@@ -38,19 +37,6 @@ export function zoomEntries(
       disabled: now(step),
       onSelect: () => setZoom(step),
     })),
-    "divider",
-    {
-      label: history.history.undo === "coscribe" ? "Undo Coscribe's change" : "Undo",
-      hint: "Ctrl+Z",
-      disabled: !history.history.undo,
-      onSelect: () => history.step("undo"),
-    },
-    {
-      label: history.history.redo === "coscribe" ? "Redo Coscribe's change" : "Redo",
-      hint: "Ctrl+Shift+Z",
-      disabled: !history.history.redo,
-      onSelect: () => history.step("redo"),
-    },
   ];
 }
 

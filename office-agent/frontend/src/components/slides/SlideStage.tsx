@@ -20,6 +20,7 @@ export const SlideStage = forwardRef<
     view: SlidesView;
     slides: SlideInfo[];
     current: number;
+    toolbarRoom: number;
     zoom: number;
     srcOf: (index: number) => string;
     onSelect: (index: number) => void;
@@ -30,9 +31,9 @@ export const SlideStage = forwardRef<
     overlay?: ReactNode;
     children: ReactNode;
   }
->(function SlideStage({ view, slides, current, zoom, srcOf, onSelect, onOpen, onWheelZoom, overlay, children }, ref) {
+>(function SlideStage({ view, slides, current, toolbarRoom, zoom, srcOf, onSelect, onOpen, onWheelZoom, overlay, children }, ref) {
   const slide = slides[current];
-  const padding = `${TOOLBAR_ROOM}px ${MARGIN}px ${MARGIN}px`;
+  const padding = `${toolbarRoom}px ${MARGIN}px ${MARGIN}px`;
   const scroller = useRef<HTMLDivElement>(null);
   const zoomBy = useRef(onWheelZoom);
   zoomBy.current = onWheelZoom;

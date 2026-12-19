@@ -102,6 +102,37 @@ async function openNativeDeck(page: Page) {
   return name;
 }
 
+test("imported slides share the stage controls and identify unavailable edits", async ({ page }) => {
+  await openNativeDeck(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  for (const name of ["Add a text box", "Insert a table", "Insert a shape", "Properties panel", "New slide"]) {
+    await expect(button(name)).toBeVisible();
+    await expect(button(name)).toBeDisabled();
+    await expect(button(name)).toHaveAttribute("title", /unavailable.*imported/i);
+  }
+  await expect(button("Insert a picture")).toBeEnabled();
+  for (const name of ["Undo", "Redo"]) {
+    await expect(button(name)).toBeVisible();
+    await expect(button(name)).toBeDisabled();
+  }
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await expect(page.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^(Undo|Redo)/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Select Heading").click();
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByRole("button", { name: "Edit text" })).toBeEnabled();
+  await expect(bar.getByRole("button", { name: "Properties" })).toBeDisabled();
+  await button("Slide 2").click();
+  await expect(button("Slide 2")).toHaveAttribute("aria-current", "true");
+  await page.setViewportSize({ width: 390, height: 800 });
+  const top = (name: string) => button(name).evaluate((el) => el.getBoundingClientRect().top);
+  await expect.poll(async () => (await top("Properties panel")) - (await top("Insert a picture"))).toBeGreaterThan(32);
+  await page.getByRole("radio", { name: "Canvas" }).click();
+  await expect(button("Insert a picture")).toHaveCount(0);
+  await expect(button("Slide 1")).toBeVisible();
+});
+
 test("a line break in a native text run stays intact and does not create a draft", async ({ page }) => {
   await openNativeDeck(page);
   const text = page.getByLabel("Object text");
@@ -268,12 +299,10 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
   await page.getByText("Confirm delete").click();
   await done();
   expect(state()).toEqual([2, "", "Second"]);
-  await page.getByRole("button", { name: /^Zoom / }).click();
-  await page.getByRole("menuitem", { name: /^Undo/ }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await done();
   expect(state()).toEqual([3, "Annual results", "Second"]);
-  await page.getByRole("button", { name: /^Zoom / }).click();
-  await page.getByRole("menuitem", { name: /^Redo/ }).click();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
   await done();
   expect(state()).toEqual([2, "", "Second"]);
 });

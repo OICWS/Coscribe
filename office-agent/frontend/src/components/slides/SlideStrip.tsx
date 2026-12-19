@@ -41,15 +41,16 @@ export function SlideFooter({
   onView: (view: SlidesView) => void;
   onToggleNotes: () => void;
   onHideStrip: () => void;
-  /** Absent where slides cannot be added (a deck coscribe did not build). */
-  onNewSlide?: () => void;
+  /** null keeps the disabled slot for imports. Omit it for a plain viewer. */
+  onNewSlide?: (() => void) | null;
   children: ReactNode;
 }) {
   return (
     <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg)]">
       <div className="flex h-11 shrink-0 items-center gap-1 px-3">
-        {onNewSlide && (
-          <button type="button" title="New slide" aria-label="New slide" className={barButton} onClick={onNewSlide}>
+        {onNewSlide !== undefined && (
+          <button type="button" title={onNewSlide ? "New slide" : "New slide unavailable for imported slides"}
+            aria-label="New slide" className={barButton} disabled={!onNewSlide} onClick={onNewSlide ?? undefined}>
             <PlusIcon className="h-[18px] w-[18px]" />
           </button>
         )}

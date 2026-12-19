@@ -6,7 +6,7 @@ import type { Box } from "../../lib/slideSource";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CheckIcon, TextToolIcon, TrashIcon } from "../icons";
 import { Selection, useDeselectOnStageClick } from "./SlideEditor";
-import { FormatBarFrame, Toggle } from "./SlideFormatBar";
+import { FormatBarFrame, SelectionTools, Toggle } from "./SlideFormatBar";
 import { SlideInsertBar } from "./SlideInsertBar";
 import { slideWriter } from "./SlideRecovery";
 import { pictureInput } from "./slidePictures";
@@ -224,7 +224,11 @@ export function NativeSlideEditor(props: Props) {
       aria-label="PowerPoint objects"
       className="absolute inset-0 cursor-default outline-none"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing) editing.select(null);
+        if (e.key === "Escape" && selected !== null && !e.nativeEvent.isComposing) {
+          // Deselect without also collapsing the expanded viewer behind the editor.
+          e.stopPropagation();
+          editing.select(null);
+        }
       }}
       {...pictureInput(editing.insert)}
     >
@@ -307,6 +311,7 @@ function ObjectActions({ object, save, typing, edit }: {
           <TrashIcon className="h-4 w-4" />
         </Toggle>
       )}
+      <SelectionTools />
       {confirm && object && <ConfirmDialog title="Delete object?" description={object.name} confirmLabel="Confirm delete"
         onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); void save({ action: "delete", target: object.id }); }} />}
     </>
