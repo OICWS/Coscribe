@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../lib/i18n";
+import { permissionOption } from "../lib/permissionModes";
 import { getConfig } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
 import { CheckIcon } from "./icons";
 
-type Mode = "manual" | "accept-edits" | "plan" | "auto" | "bypass";
-
-const MODES: { mode: Mode; label: string; description: string }[] = [
-  { mode: "auto", label: "Auto", description: "Runs what it judges lower-risk, blocks the rest, rarely asks" },
-  { mode: "manual", label: "Manual", description: "Asks before edits and most commands" },
-  { mode: "accept-edits", label: "Accept edits", description: "Edits and deletes workspace files without asking" },
-  { mode: "plan", label: "Plan", description: "Explores and presents a plan before editing" },
-  { mode: "bypass", label: "Bypass permissions", description: "Runs even dangerous commands without asking" },
-];
+// Order also defines the 1–5 keyboard shortcuts.
+const MODES = ["auto", "manual", "accept-edits", "plan", "bypass"] as const;
+type Mode = (typeof MODES)[number];
 
 interface ModePillProps {
   planMode: boolean;
@@ -36,7 +32,7 @@ function currentMode({ planMode, acceptEdits, autoMode, bypassMode }: Pick<ModeP
 export function ModePill({ planMode, acceptEdits, autoMode, bypassMode, bypassAllowed, onOpenBypassSettings, sendRaw }: ModePillProps) {
   const [open, setOpen] = useState(false);
   const { canBypass, defaultMode } = usePermissionMenuConfig(open, bypassAllowed);
-  const offered = MODES.filter(({ mode }) => mode !== "bypass" || canBypass);
+  const offered = MODES.filter((mode) => mode !== "bypass" || canBypass);
   const rootRef = useRef<HTMLDivElement>(null);
   useClickOutside(rootRef, () => setOpen(false), open);
   const current = currentMode({ planMode, acceptEdits, autoMode, bypassMode });
@@ -58,7 +54,7 @@ export function ModePill({ planMode, acceptEdits, autoMode, bypassMode, bypassAl
     <div className="relative min-w-0" ref={rootRef}
       onKeyDown={(event) => {
         if (!open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        const mode = /^[1-5]$/.test(event.key) ? offered[Number(event.key) - 1]?.mode : undefined;
+        const mode = /^[1-5]$/.test(event.key) ? offered[Number(event.key) - 1] : undefined;
         if (event.key === "Escape" || mode) {
           event.preventDefault();
           if (mode) changeMode(mode);
@@ -73,7 +69,9 @@ export function ModePill({ planMode, acceptEdits, autoMode, bypassMode, bypassAl
         className="flex h-8 max-w-full items-center rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="truncate">{switchingFrom ? "Switching" : MODES.find((m) => m.mode === shownMode)?.label}</span>
+        <span className={shownMode === "bypass" ? "truncate text-[var(--danger)]" : "truncate"}>
+          {switchingFrom ? t("switchingMode") : permissionOption(shownMode).label}
+        </span>
       </button>
       {open && (
         <PermissionMenu modes={offered} current={shownMode} defaultMode={defaultMode} canBypass={canBypass}
@@ -104,7 +102,7 @@ function usePermissionMenuConfig(open: boolean, bypassAllowed: boolean) {
 }
 
 function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSettings }: {
-  modes: typeof MODES;
+  modes: readonly Mode[];
   current: Mode;
   defaultMode: string;
   canBypass: boolean;
@@ -114,11 +112,13 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
   return (
     <div
       role="menu"
-      aria-label="Permission mode"
-      className="absolute bottom-full left-0 z-20 mb-1 max-h-[min(30rem,calc(100dvh-5rem))] w-[min(24.5rem,calc(100vw-1.5rem))] overflow-y-auto whitespace-normal rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-1 pb-1 pt-2 shadow-[var(--shadow)]"
+      aria-label={t("permissionTitle")}
+      className="absolute bottom-full left-0 z-20 mb-1 max-h-[min(30rem,calc(100dvh-5rem))] w-[min(24.5rem,calc(100vw-1.5rem))] [&:lang(zh)]:w-[min(27rem,calc(100vw-1.5rem))] overflow-y-auto whitespace-normal rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] px-1 pb-1 pt-2 shadow-[var(--shadow)]"
     >
-      <div aria-hidden className="px-2 pb-1 text-[13px] leading-5 text-[var(--muted)]">Permission mode</div>
-      {modes.map(({ mode, label, description }, index) => {
+      <div aria-hidden className="px-2 pb-1 text-[13px] leading-5 text-[var(--muted)]">{t("permissionTitle")}</div>
+      {modes.map((mode, index) => {
+        const { label, description } = permissionOption(mode);
+        const danger = mode === "bypass";
         const selected = mode === current;
         return (
           <button
@@ -127,21 +127,21 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
             role="menuitemradio"
             aria-checked={selected}
             aria-keyshortcuts={String(index + 1)}
-            className="grid w-full grid-cols-[minmax(0,1fr)_1rem] items-start gap-3 rounded-lg px-2 py-1 text-left hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
+            className="grid w-full grid-cols-[minmax(0,1fr)_1rem] items-start gap-3 rounded-lg px-2 py-1 text-left [&:lang(zh)]:py-1.5 hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
             onClick={() => onSelect(mode)}
           >
-            <span className="min-w-0">
-              <span className="flex items-center gap-2 text-sm leading-5">
+            <span className={danger ? "min-w-0 text-[var(--danger)]" : "min-w-0"}>
+              <span className="flex items-center gap-2 text-sm leading-5 [&:lang(zh)]:text-[15px]">
                 {label}
-                {mode === "auto" && !selected && <Badge text="Recommended" />}
-                {mode === defaultMode && <Badge text="Default" />}
+                {mode === "auto" && !selected && <Badge text={t("modeRecommended")} />}
+                {mode === defaultMode && <Badge text={t("modeDefault")} />}
               </span>
-              <span className="block text-[13px] leading-[1.3] text-[var(--muted)]">
+              <span className={`block text-[13px] leading-[1.3] [&:lang(zh)]:mt-0.5 [&:lang(zh)]:text-sm [&:lang(zh)]:leading-5 ${danger ? "" : "text-[var(--muted)]"}`}>
                 {description}
               </span>
             </span>
             <span aria-hidden className="grid h-5 place-items-center text-[13px] text-[var(--muted)]">
-              {selected ? <CheckIcon className="h-4 w-4 text-[var(--accent)]" /> : index + 1}
+              {selected ? <CheckIcon className={`h-4 w-4 ${danger ? "text-[var(--danger)]" : "text-[var(--accent)]"}`} /> : index + 1}
             </span>
           </button>
         );
@@ -155,7 +155,7 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
             className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]"
             onClick={onSettings}
           >
-            Allow bypass permissions in Settings
+            {t("bypassSettings")}
           </button>
         </>
       )}

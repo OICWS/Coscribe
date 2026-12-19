@@ -1,6 +1,7 @@
 import type { SaveStatus } from "./SettingsModal";
 import { t, Trans, type MessageKey } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
+import { permissionOption } from "../../lib/permissionModes";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
 import { MonitorIcon, MoonIcon, SunIcon } from "../icons";
 import { ToggleSwitch } from "../ToggleSwitch";
@@ -19,7 +20,7 @@ interface GeneralTabProps {
   onStatus: (status: SaveStatus) => void;
 }
 
-type PermissionMode = (typeof PERMISSION_MODES)[number]["value"];
+type PermissionMode = (typeof PERMISSION_MODES)[number];
 
 function DefaultModelSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const models = useConfiguredModels();
@@ -39,7 +40,7 @@ function DefaultModelSelect({ value, onChange }: { value: string; onChange: (val
 }
 
 function currentPermissionMode(raw: string | undefined): PermissionMode {
-  return PERMISSION_MODES.find((mode) => mode.value === raw)?.value ?? "auto";
+  return PERMISSION_MODES.find((mode) => mode === raw) ?? "auto";
 }
 
 const THEMES = [
@@ -142,6 +143,12 @@ function ProfileSection({ values, onChange }: Omit<GeneralTabProps, "onStatus">)
 }
 
 export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
+  const { uiLanguage } = useAppearance();
+  const modeProps = {
+    value: currentPermissionMode(values[PERMISSION_MODE_KEY]),
+    options: PERMISSION_MODES.map(permissionOption),
+    onChange: (value: PermissionMode) => onChange(PERMISSION_MODE_KEY, value),
+  };
   return (
     <div className="flex flex-col gap-10">
       <ProfileSection values={values} onChange={onChange} />
@@ -158,7 +165,9 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
           <SettingRow
             label={t("defaultMode")}
             description={t("modeInfo")}
-            control={<SegmentedControl value={currentPermissionMode(values[PERMISSION_MODE_KEY])} options={choices(PERMISSION_MODES)} onChange={(v) => onChange(PERMISSION_MODE_KEY, v)} />}
+            control={uiLanguage === "zh-CN"
+              ? <SelectMenu ariaLabel={t("defaultMode")} {...modeProps} />
+              : <SegmentedControl {...modeProps} />}
           />
           <SettingRow
             label={t("bypass")}
