@@ -26,12 +26,12 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
 `coscribe.code_runtime`, `coscribe.config`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
-- `tool_deferral.py` and `mcp_oauth.py` are invariant paths (`office-agent/CLAUDE.md`): a change
-  needs an independent review.
+- Changes to `tool_deferral.py` and `mcp_oauth.py` need independent review (`office-agent/CLAUDE.md`).
 - The tool list bound to the model is the same for every conversation: the core tools plus
   `ToolSearch` and `UseTool`. Per-conversation data arrives in a tool result or a note on the
   user's message, never in a schema or the system prompt (`docs/decisions/0001-fixed-cached-tool-list.md`,
-  `tests/test_tool_deferral.py`). Approvals, hooks and the audit log see the real tool name.
+  `tests/test_tool_deferral.py`). `ToolSearch` reads a verified file type only from the current
+  turn's message metadata. Approvals, hooks and the audit log see the real tool name.
 - A workflow's agent step gets a sub-agent's tool list minus the code module and the tools that need a person, plus its own `Agent`;
   every call, its sub-agents' too, comes to an interrupt, where its allowlist, read-only rule and the task's approval mode are held
   (decision 0028); a sub-agent's call that needs a person is refused, never waited on (decision 0051).
@@ -46,7 +46,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
   provider answers 400 (`answer_every_tool_call`).
 
 ## Tests
-`tests/test_tool_deferral.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
+`tests/test_tool_deferral.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
 `tests/test_runtime_lg_*.py`, `tests/test_effort.py`, `tests/test_audit_log.py`,
 `tests/test_exec_policy.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
 `tests/test_scheduled_runs_lg.py`, `tests/web/test_scheduled_pdf.py`, `tests/test_selfwake_resume.py`; the sign-in through the
@@ -57,4 +57,4 @@ A hosted connector's sign-in with a real account (Notion, Linear, Google Workspa
 conversation on a real provider to see the prompt cache hold across tool calls.
 
 ## Reviewed
-2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery).
+2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery). 2026-12-19 (file context for tool search).

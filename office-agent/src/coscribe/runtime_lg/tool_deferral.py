@@ -47,10 +47,11 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Annotated, Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain.tools import InjectedState
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -59,7 +60,8 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import BaseTool
 
-from ..tool_titles import current_tool_call, current_tool_name, former_tool_names
+from ..tool_titles import TOOL_TITLES, current_tool_call, current_tool_name, former_tool_names
+from .messages import starts_a_turn
 from .search_words import query_words, tokenize
 
 # Always sent, alongside the caller's core tools: without them nothing
@@ -174,7 +176,61 @@ def _summary(description: str) -> str:
     return first
 
 
-def _ranked(entries: Sequence[_ToolEntry], query: str) -> list[tuple[_ToolEntry, bool]]:
+# When no built-in speaks the query's language, start with an existing-file editor.
+# Keep this small: the rest of the results still come from the ordinary search.
+_FILE_DEFAULTS = {
+    "pdf": ("EditPdf", "WritePdf"),
+    "docx": ("ReplaceDocumentText", "WriteDocument"),
+    "xlsx": ("EditSpreadsheet", "WriteCells"),
+    "pptx": ("EditSlideText", "WritePresentation"),
+    "text": ("MultiEdit",),
+    "image": ("ViewImage",),
+}
+_FILE_TOOLS_WITHOUT_ALIAS = {"ShowSpreadsheetChart": "xlsx", "InsertWordDesign": "docx"}
+
+
+def _turn_source(state: dict[str, Any] | None) -> str:
+    # Stop at the latest request even if it has no file. Text can imitate the viewer note.
+    for message in reversed((state or {}).get("messages", [])):
+        if starts_a_turn(message):
+            file = message.response_metadata.get("coscribe_open_file")
+            kind = file.get("type") if isinstance(file, dict) else None
+            if kind in ("png", "jpeg", "gif", "webp", "bmp", "ico", "avif"):
+                return "image"
+            if kind in ("markdown", "csv", "tsv", "html", "svg", "json"):
+                return "text"
+            return kind if isinstance(kind, str) else ""
+    return ""
+
+
+def _source_matches(scored: list[tuple[float, _ToolEntry]], source: str) -> list[_ToolEntry]:
+    # The registered aliases carry the original formats (add_pptx_chart, add_docx_chart).
+    # A connector's similar name or description can't confer that priority.
+    defaults = _FILE_DEFAULTS[source]
+    native = [
+        (score, entry)
+        for score, entry in scored
+        if entry.name in defaults
+        or source in entry.former_tokens
+        or _FILE_TOOLS_WITHOUT_ALIAS.get(entry.name) == source
+    ]
+    registered = max((s for s, e in scored if e.name in TOOL_TITLES), default=0.0)
+    if registered < _MIN_SCORE:
+        by_name = {entry.name: entry for _, entry in native}
+        return [by_name[name] for name in defaults if name in by_name]
+    # Keep the normal floor within built-ins. A clear request for another tool still wins,
+    # and hundreds of similarly named connector tools cannot raise the built-in floor.
+    floor = max(_MIN_SCORE, registered * _MIN_SHARE_OF_BEST)
+    native.sort(
+        key=lambda pair: (pair[0], pair[1].name == defaults[0], -len(pair[1].name_tokens)),
+        reverse=True,
+    )
+    return [entry for score, entry in native if score >= floor]
+
+
+def _ranked(
+    entries: Sequence[_ToolEntry], query: str, source: str = ""
+) -> list[tuple[_ToolEntry, bool]]:
     """The matches for `query`, best first, each with whether it is the tool the query names.
 
     A weaker match tells the model to search for its name, so that name must bring the tool
@@ -194,6 +250,12 @@ def _ranked(entries: Sequence[_ToolEntry], query: str) -> list[tuple[_ToolEntry,
     kept.sort(
         key=lambda pair: (pair[1].name in exact, pair[0], -len(pair[1].name_tokens)), reverse=True
     )
+    if not exact and query_lower and source in _FILE_DEFAULTS:
+        preferred = _source_matches(scored, source)
+        names = {entry.name for entry in preferred}
+        return [(entry, False) for entry in preferred] + [
+            (entry, False) for _, entry in kept if entry.name not in names
+        ]
     return [(entry, entry.name in exact) for _, entry in kept]
 
 
@@ -220,7 +282,9 @@ def build_search_tools_tool(
     tools_by_name = {_tool_name(tool): tool for tool in deferred_tools}
     index = _catalog_index(deferred_tools)
 
-    def search_tools(query: str) -> str:
+    def search_tools(
+        query: str, state: Annotated[dict[str, Any] | None, InjectedState] = None
+    ) -> str:
         """Find a tool that isn't in your tool list by keyword -- most
         tools start hidden to keep this conversation's context small. The
         best matches come back with their description and parameter schema;
@@ -235,7 +299,7 @@ def build_search_tools_tool(
                 "pptx") works well since most tool names are literal
                 about what they do.
         """
-        matches = _ranked(entries, query)[:_MAX_RESULTS]
+        matches = _ranked(entries, query, _turn_source(state))[:_MAX_RESULTS]
         # A search by name fetches that tool's schema; its neighbours are only a reminder.
         full = 1 if matches and matches[0][1] else _FULL_RESULTS
         return json.dumps(
