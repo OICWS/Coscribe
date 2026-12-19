@@ -104,7 +104,7 @@ export function SlidesPanel({
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
       <PanelTop title={deck?.title ?? fileTitle(path)} path={path} ui={ui} canComment={!locked} history={deck && editor !== "viewer" ? history : null} onMenu={openMenu} />
-      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck} refresh={savedAt} />}
+      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck} clearNotice={edits.clear} refresh={savedAt} />}
       <DeckNotices notice={deck && !building ? edits.notice : null} changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
@@ -210,7 +210,7 @@ function SlideLayers({
           index={at.ui.index}
           zoom={at.zoom}
           controls={at.ui.nativeControls}
-          onSaving={edits.clear} refresh={edits.saved}
+          clearNotice={edits.clear} refresh={edits.saved}
         />
       )}
       {/* A new editor must not mount against a preview about to be replaced. Keep active typing mounted. */}
