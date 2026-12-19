@@ -290,21 +290,30 @@ function ObjectActions({ object, save, typing, edit }: {
   object?: NativeObject; save: (action: NativeAction) => Promise<void>; typing: boolean; edit: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [colour, setColour] = useState("#2868d7");
   const reason = refusal(object);
+  const canEditText = !reason && object?.actions.includes("text");
+  const divider = <span aria-hidden className="mx-1 h-5 border-l border-[var(--border)]" />;
   return (
     <>
       {reason && <span role="status" className="max-w-80 whitespace-normal px-2 text-xs">{reason}</span>}
-      {!reason && object?.actions.includes("text") && (
+      {canEditText && (
         <Toggle label="Edit text" on={typing} onClick={edit}><TextToolIcon className="h-4 w-4" /></Toggle>
       )}
-      {object?.actions.includes("fill") && <form className="flex items-center gap-1" onSubmit={(e) => {
+      {object?.actions.includes("fill") && <form className="flex items-center gap-0.5" onSubmit={(e) => {
         e.preventDefault();
-        void save({ action: "fill", target: object.id, value: String(new FormData(e.currentTarget).get("colour")) });
+        void save({ action: "fill", target: object.id, value: colour });
       }}>
-        <input aria-label="Fill colour" disabled={typing} className="h-7 w-8" type="color" name="colour" defaultValue="#2868d7" />
+        {canEditText && divider}
+        <label className="relative flex h-8 w-8 items-center justify-center rounded-lg focus-within:ring-2 focus-within:ring-[var(--accent)] has-enabled:hover:bg-[var(--card-bg)]">
+          <input aria-label="Fill colour" disabled={typing} type="color" value={colour} onChange={(e) => setColour(e.currentTarget.value)}
+            className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default" />
+          <span aria-hidden className="pointer-events-none h-[18px] w-[18px] rounded border border-black/15 peer-disabled:opacity-60" style={{ background: colour }} />
+        </label>
         <Toggle label="Apply fill" on={false} disabled={typing} onClick={(e) => e.currentTarget.form?.requestSubmit()}>
           <CheckIcon className="h-4 w-4" />
         </Toggle>
+        {object.actions.includes("delete") && divider}
       </form>}
       {object?.actions.includes("delete") && (
         <Toggle label="Delete object" on={false} disabled={typing} onClick={() => setConfirm(true)}>

@@ -84,7 +84,7 @@ async function openNativeDeck(page: Page) {
     version: "base-revision", ratio: 4/3, undo: false, redo: false,
     slides: [
       { id: 701, objects: [
-        { id: 91, name: "Heading", text: "First", actions: ["text"] },
+        { id: 91, name: "Heading", text: "First", actions: ["text", "fill"] },
         { id: 92, name: "Caption", text: "First\nLine", actions: ["text", "fill"] },
       ] },
       { id: 702, objects: [] },
@@ -131,6 +131,41 @@ test("imported slides share the stage controls and identify unavailable edits", 
   await page.getByRole("radio", { name: "Canvas" }).click();
   await expect(button("Insert a picture")).toHaveCount(0);
   await expect(button("Slide 1")).toBeVisible();
+});
+
+test("the imported fill swatch stays with Apply and only commits on confirmation", async ({ page }) => {
+  await openNativeDeck(page);
+  await page.getByLabel("Select Heading").click();
+  const bar = page.locator("[data-format-bar]");
+  const edit = bar.getByLabel("Edit text");
+  const colour = bar.getByLabel("Fill colour");
+  const apply = bar.getByLabel("Apply fill");
+  const [t, swatch, check] = await Promise.all([edit, colour, apply].map((control) =>
+    control.evaluate((el) => {
+      const { left, right, width, height } = el.getBoundingClientRect();
+      return { left, right, width, height };
+    })));
+  expect(swatch.height).toBe(t.height);
+  expect(swatch.width).toBe(check.width);
+  expect(swatch.left - t.right).toBeGreaterThan(check.left - swatch.right);
+  await edit.click();
+  await expect(colour).toBeDisabled();
+  await expect(apply).toBeDisabled();
+  await page.getByLabel("Object text").press("Escape");
+
+  const writes: string[] = [];
+  page.on("request", (r) => { if (r.url().endsWith("/slides/native")) writes.push(r.postDataBuffer()!.toString()); });
+  await edit.press("Tab");
+  await expect(colour).toBeFocused();
+  await colour.fill("#254769");
+  await colour.press("Tab");
+  await expect(apply).toBeFocused();
+  expect(writes).toEqual([]);
+  const sent = page.waitForRequest("**/slides/native");
+  await apply.press("Enter");
+  await sent;
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toContain("#254769");
 });
 
 test("a line break in a native text run stays intact and does not create a draft", async ({ page }) => {
