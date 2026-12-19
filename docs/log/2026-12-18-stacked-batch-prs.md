@@ -10,6 +10,8 @@ PR to merge before its dependent item stalled the batch (#1341 "Decided", 2026-1
 - `docs/workflow.md` "Merge": while a batch runs, the merger checks open PRs on its own instead
   of waiting to be asked for each merge.
 - `office-agent/CLAUDE.md`: the "instead of stacking PRs" line points to that exception.
+- `docs/workflow.md` (2026-12-19): dots merges batch PRs and Duet merges the rest, bug-fix PRs
+  from #1609 included; Codex ends its session once only outside approval or merges remain.
 
 ## Not verified
 - Nothing to run; a documentation change.

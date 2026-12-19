@@ -30,7 +30,7 @@ it queues for itself when it writes a batch). A frontend task that needs both is
 existing components, Duet's PR does the look. Work that needs a real model API key or a browser (a
 live-model check, an end-to-end run, screenshots) goes to the overseer, not to Duet,
 which cannot run those parts: for a Duet frontend PR the overseer runs the E2E suite, takes the
-light and dark screenshots and adds them to the PR before accepting it. Duet is also the merger (since 2026-12-17); the overseer merges only the PRs the merge checklist leaves to it. Since Codex writes most of the code, the planner's reading
+light and dark screenshots and adds them to the PR before accepting it. Two sessions merge (maintainer, 2026-12-19, #1341 "Decided"): **dots** merges the batch PRs (Codex's PRs for items in #1341's "Codex queue"), and **Duet** merges everything else, the bug-fix PRs from #1609 included, so dots never accepts a fix it planned. Both follow the merge checklist, report a PR that fails it in one comment on that PR (`[dots]` or `[Duet]`), and dots notes its merges in one line per pass in #1539; the overseer merges only the PRs the checklist leaves to it. Since Codex writes most of the code, the planner's reading
 of the diff (rule 3 below) is the review by the other model family. Change this line, not the
 rules, when it changes.
 
@@ -131,7 +131,10 @@ problems is welcome; fixing all of them inside one task is not.
    item's branch with `main` before it merges; the base always merges first, and a review change on
    the base means syncing the branch on top once more. Do not build on anyone else's unmerged
    branch. Never merge your own PR. Stop only when every item left depends on something unmerged
-   that you cannot stack on; then say so in one `[Codex]` comment on #1341.
+   that you cannot stack on; then say so in one `[Codex]` comment on #1341. Once every item you
+   can do is done and only outside approval, screenshots or merges remain, leave that checkpoint
+   and end the session instead of watching, unless the prompt explicitly asks you to keep
+   monitoring (maintainer, 2026-12-19). Every batch prompt states this end condition.
 9. **Do not wait for CI.** Once the PR is pushed and `@codex review` is commented, take the next
    independent item; CI on a code PR takes about half an hour. Before starting each new item,
    look at your open PRs: a red required check or a review finding on one is fixed first, as a new
@@ -325,7 +328,8 @@ session must act on also changes a field they will see: a status, a label, a blo
    **Merge checklist** (the merger works through it alone; each item on the PR's current head):
    1. *Whose merge.* Leave the PR to the overseer when it is your own, when it changes
       `office-agent/frontend/src/`, or when its queue item in #1341 or its issue asks for an overseer
-      check (a real model key, a browser, a live client check). Skip drafts.
+      check (a real model key, a browser, a live client check). Skip drafts. dots takes only batch
+      PRs and never a Duet PR or a bug-fix PR (`Fixes bug N in #1609`); Duet takes the rest.
    2. *Checks.* Every required check's latest run on the head is green or still running, and
       for E2E paths **E2E / playwright** too (rule 3). Re-run a cancelled run once; a red one is
       the executor's to fix.
@@ -351,7 +355,7 @@ session must act on also changes a field they will see: a status, a label, a blo
       required check, so auto-merge cannot hold a PR for it: a PR on the E2E paths (rule 3) gets
       no auto-merge and is merged directly once E2E passes on its head. Then watch
       `main`'s next run; if it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
-   A PR that fails an item gets one `[Duet]` comment naming the item and the fix; the executor
+   A PR that fails an item gets one `[Duet]` or `[dots]` comment naming the item and the fix; the executor
    makes the fix.
 6. **Leftovers** go in the PR's "Follow-ups" and in `docs/plan.md`, or in a new issue as "Changing
    the plan" allows. Closing an issue as done says in one line where it shipped and where any
