@@ -21,13 +21,21 @@ from .running_text import page_label, running_header
 
 
 def _layout(
-    source: bytes, ops: list[dict[str, Any]], resolve: Callable[[str], BytesIO], repair: bool
+    source: bytes,
+    ops: list[dict[str, Any]],
+    resolve: Callable[[str], BytesIO],
+    repair: bool,
+    *,
+    include_running: bool = False,
 ) -> tuple[Snapshot, list[str], list[str]]:
     """Project original positions and navigation without reading the candidate's page tree."""
     from pypdf import PdfReader, PdfWriter
 
     page_ops = [op for op in ops if op["op"] in ("move", "delete", "keep", "insert")]
-    if not page_ops and not repair:
+    running = [
+        (i, op) for i, op in enumerate(ops) if include_running and op["op"] == "running_text"
+    ]
+    if not page_ops and not repair and not running:
         return snapshot(source), [], []
     writer = PdfWriter(clone_from=PdfReader(BytesIO(source)))
     order = list(writer.pages)
@@ -40,8 +48,10 @@ def _layout(
         order = edit._reordered(order, op, resolve)
     requested = []
     allowed: list[str] = []
-    if list(map(id, order)) != original:
+    reordered = list(map(id, order)) != original
+    if reordered:
         requested.append("page order (" + ", ".join(op["op"] for op in page_ops) + ")")
+    if reordered or running:
         extract = any(op["op"] == "keep" for op in page_ops)
         if extract or any(op["op"] == "delete" for op in page_ops):
             edit._prune_deleted_widgets(writer, order)
@@ -53,7 +63,7 @@ def _layout(
             writer.add_page(page)
         # Predict generated labels and headers from the inputs. A renderer's
         # report of extra pages changed cannot enlarge an explicit scope.
-        for text in edit._running_edits(writer, [], order, original, label, header):
+        for text in edit._running_edits(writer, running, order, original, label, header):
             allowed.extend(f"running text on page {n}" for n in text["changed"] + text["copied_to"])
     if repair and edit.repair_text(writer):
         allowed.append("repaired font maps")
@@ -115,8 +125,24 @@ class CheckedPdfEdit(SingleFileCommit):
             raise ValueError(
                 "PDF save refused, collateral changes to " + ", ".join(report.collateral[:12])
             )
+        # A running label authorizes only its planned paint. Replay it on a fresh
+        # copy of the declared inputs and compare the entire stream and resources.
+        # An uncertain order prevents pairing pages by index in the first place.
+        if pages and "page order" not in report.unverified:
+            expected, _, _ = _layout(
+                original,
+                ops,
+                resolve,
+                result["fonts_whose_text_was_repaired"],
+                include_running=True,
+            )
+            for n in sorted(pages):
+                if expected.pages[n - 1].paint != after.pages[n - 1].paint:
+                    raise ValueError(f"PDF save refused, collateral changes to paint on page {n}")
         if "page order" in report.unverified:
             warning = "Page order was not verified. Check the order before using this PDF."
+            if pages:
+                warning += " Other content on the running-text pages was not verified."
             result["note"] = f"{result.get('note', '')} {warning}".strip()
         requested.extend(report.requested)
         result["receipt"] = {

@@ -73,6 +73,54 @@ def test_pdf_edit_refuses_extra_cover_change(
         assert book.read_bytes() == original
 
 
+def test_footer_does_not_authorize_body_edits_on_the_same_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypdf.generic import TextStringObject
+
+    from .test_pdf_running_text import _tools
+
+    book, copy = tmp_path / "book.pdf", tmp_path / "checked.pdf"
+    _pdf(book, ["Warehouse A", "Warehouse B"])
+    original = book.read_bytes()
+    modify = _tools(tmp_path)["EditPdf"]
+    ops = [{"op": "running_text", "pages": "2", "text": "Article {n}", "first": 10}]
+    clean = modify(path=book.name, ops=ops, save_as=copy.name)
+    saved = copy.read_bytes()
+    assert clean["receipt"]["requested"] == ["page 2"]
+    assert not clean["receipt"]["unverified"] and not clean["receipt"]["collateral"]
+    assert PdfReader(copy).pages[1].extract_text().splitlines() == [
+        "Warehouse B",
+        "Document",
+        "Article 11",
+    ]
+    render = edit.apply_edits
+
+    def damaged(source: BytesIO, stage: Path, *args: Any) -> dict[str, Any]:
+        result = render(source, stage, *args)
+        writer = PdfWriter(clone_from=PdfReader(BytesIO(stage.read_bytes())))
+        page = writer.pages[1]
+        stream = page.get_contents()
+        assert stream is not None
+        for operands, operator in stream.operations:
+            if operator == b"Tj" and operands[0] == "Warehouse B":
+                operands[0] = TextStringObject("Different warehouse")
+        page.replace_contents(stream)
+        writer.write(stage)
+        assert PdfReader(stage).pages[1].extract_text().splitlines() == [
+            "Different warehouse",
+            "Document",
+            "Article 11",
+        ]
+        return result
+
+    monkeypatch.setattr(edit, "apply_edits", damaged)
+    for destination in (copy.name, ""):
+        with pytest.raises(ValueError, match="collateral.*page 2"):
+            modify(path=book.name, ops=ops, save_as=destination)
+        assert book.read_bytes() == original and copy.read_bytes() == saved
+
+
 def test_two_footers_distinguish_verified_order_from_a_hidden_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
