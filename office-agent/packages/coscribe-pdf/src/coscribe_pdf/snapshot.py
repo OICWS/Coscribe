@@ -19,6 +19,7 @@ class Widget:
 class PageState:
     streams: tuple[bytes, ...]
     body: bytes | None
+    actions: bytes
     tabs: bytes
     resources: bytes
     group: bytes
@@ -196,6 +197,7 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     return PageState(
         tuple(objects.digest(s) for s in (streams if isinstance(streams, list) else [streams])),
         _body(page),
+        objects.digest(page.get("/AA")),
         objects.digest(page.get("/Tabs")),
         objects.digest(page.get("/Resources")),
         objects.digest(page.get("/Group")),

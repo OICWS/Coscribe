@@ -84,6 +84,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
                 report.unverified.append("page order")
     for i, (a, b) in enumerate(zip(before.pages, after.pages, strict=False), 1):
         check(f"page {i}", a.paint, b.paint)
+        check(f"actions on page {i}", a.actions, b.actions)
         check(f"tab order on page {i}", a.tabs, b.tabs)
         check(f"geometry on page {i}", a.geometry, b.geometry)
         check(f"label on page {i}", a.label, b.label)

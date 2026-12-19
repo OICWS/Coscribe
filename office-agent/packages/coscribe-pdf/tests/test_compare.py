@@ -54,6 +54,28 @@ def test_only_selected_pages_can_receive_footers() -> None:
     assert not unchanged.requested
 
 
+def test_footer_edit_does_not_authorize_changing_or_removing_page_actions() -> None:
+    from pypdf.generic import DictionaryObject, TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    action = DictionaryObject(
+        {NameObject("/S"): NameObject("/JavaScript"), NameObject("/JS"): TextStringObject("f()")}
+    )
+    page = writer.pages[1]
+    page[NameObject("/AA")] = DictionaryObject({NameObject("/O"): writer._add_object(action)})
+    original = _save(writer)
+    scope = Scope(pages=frozenset({2}))
+    _footer(writer, 2)
+    clean = compare(original, _save(writer), scope)
+    assert clean.requested == ["page 2"]
+    assert not clean.collateral and not clean.unverified
+
+    action[NameObject("/JS")] = TextStringObject("g()")
+    assert compare(original, _save(writer), scope).collateral == ["actions on page 2"]
+    del page["/AA"]
+    assert compare(original, _save(writer), scope).collateral == ["actions on page 2"]
+
+
 def test_lost_bookmark_and_detached_widget_are_not_page_edits() -> None:
     original = _document()
     writer = PdfWriter(clone_from=PdfReader(BytesIO(original)))
