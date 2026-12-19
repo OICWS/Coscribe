@@ -154,7 +154,7 @@ take paths inside the shared folder (decision 0069).
 | `list_files` | List folders and the files Coscribe can read, one directory at a time. |
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
-| `check_edit` (local stdio only) | Compare two XLSX, PPTX or DOCX files against the declared edit without writing. |
+| `check_edit` (local stdio only) | Compare two XLSX, PPTX, DOCX or PDF files against the declared edit without writing. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
 | `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
 | `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |
@@ -167,7 +167,7 @@ Use `check_edit` to compare an original with a copy made by any editor. Use `edi
 to make a new PowerPoint copy from operations you specify. Both return a `receipt`
 over local stdio only.
 
-| What to check | `check_edit` (XLSX, PPTX, DOCX) | `edit_deck` (PPTX) |
+| What to check | `check_edit` (XLSX, PPTX, DOCX, PDF) | `edit_deck` (PPTX) |
 | --- | --- | --- |
 | Which files? | The version 1 receipt identifies the inputs by `before_sha256` and `after_sha256`. | The result's `path` and `revision` identify the new copy alongside the receipt. |
 | What changed? | `requested` lists changed targets. `unchanged` lists declared targets that stayed the same. | `requested` lists changes from the supplied operations. The writer checks the saved values against its plan before creating the copy. |
@@ -178,6 +178,11 @@ over local stdio only.
 For `check_edit`, choose targets from the original file. An empty `scope` asks
 whether all fields the engine compares were preserved. Fields the engine does
 not model are not compared, so a clean receipt does not prove the files are identical.
+
+For a PDF, use `{"page": 2, "field": "content"}` for marks such as a footer,
+`{"page": 2, "field": "annotations"}` for annotations and links, `{"field_name": "customer"}`
+for a form field, `{"outline": 1}` for the first bookmark or `{"property_name": "/Title"}`
+for a document property. Page and outline numbers start at one.
 
 Suppose the title on slide 2 of `board.pptx` should change from March to April.
 If `inspect_deck` returns slide ID 257 and title shape ID 3, check the copy

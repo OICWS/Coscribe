@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 import anyio
 import coscribe_docx
+import coscribe_pdf
 import coscribe_xlsx
 from coscribe_pptx import verification
 from mcp.server.fastmcp import FastMCP
@@ -52,7 +53,34 @@ class AnchoredParagraph(_Target):
     field: Literal["text"]
 
 
-Target = ExcelCell | SlideShape | TableCell | Paragraph | AnchoredParagraph
+class PdfPageTarget(_Target):
+    page: Annotated[StrictInt, Field(ge=1)]
+    field: Literal["content", "annotations"]
+
+
+class PdfField(_Target):
+    field_name: Annotated[str, Field(min_length=1)]
+
+
+class PdfOutline(_Target):
+    outline: Annotated[StrictInt, Field(ge=1)]
+
+
+class PdfProperty(_Target):
+    property_name: Annotated[str, Field(pattern=r"^/.+")]
+
+
+Target = (
+    PdfPageTarget
+    | PdfField
+    | PdfOutline
+    | PdfProperty
+    | ExcelCell
+    | SlideShape
+    | TableCell
+    | Paragraph
+    | AnchoredParagraph
+)
 
 
 class Receipt(BaseModel):
@@ -96,13 +124,30 @@ def _excel(before: bytes, after: bytes, targets: list[Target]) -> dict[str, list
     }
 
 
+def _pdf_scope(targets: list[Target]) -> coscribe_pdf.Scope:
+    if not all(
+        isinstance(item, PdfPageTarget | PdfField | PdfOutline | PdfProperty) for item in targets
+    ):
+        raise ToolError("Expected PDF page, annotation, field, outline or property targets.")
+    pages = [item for item in targets if isinstance(item, PdfPageTarget)]
+    return coscribe_pdf.Scope(
+        pages=frozenset(t.page for t in pages if t.field == "content"),
+        annotations=frozenset(t.page for t in pages if t.field == "annotations"),
+        fields=frozenset(t.field_name for t in targets if isinstance(t, PdfField)),
+        outlines=frozenset(t.outline for t in targets if isinstance(t, PdfOutline)),
+        properties=frozenset(t.property_name for t in targets if isinstance(t, PdfProperty)),
+    )
+
+
 def _compare(
     extension: str, before: bytes, after: bytes, scope: list[Target]
 ) -> dict[str, list[str]]:
-    result: verification.Comparison | coscribe_docx.Comparison
+    result: verification.Comparison | coscribe_docx.Comparison | coscribe_pdf.Comparison
     if extension == ".xlsx":
         return _excel(before, after, scope)
-    if extension == ".docx":
+    if extension == ".pdf":
+        result = coscribe_pdf.compare(before, after, _pdf_scope(scope))
+    elif extension == ".docx":
         if not all(isinstance(item, Paragraph | AnchoredParagraph) for item in scope):
             raise ToolError("Expected Word paragraph targets.")
         paragraphs = [coscribe_docx.Target(**item.model_dump()) for item in scope]
@@ -150,11 +195,13 @@ def _check(root: Path, before: str, after: str, scope: list[Target]) -> EditChec
 def register_local(server: FastMCP, root: Path) -> None:
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     async def check_edit(before: str, after: str, scope: list[Target]) -> EditCheck:
-        """Compare two XLSX, PPTX or DOCX files against the declared edit without writing.
+        """Compare two XLSX, PPTX, DOCX or PDF files against the declared edit without writing.
 
         Use relative paths and targets from the original. Excel uses sheet and A1 cell,
         PowerPoint uses slide and shape IDs (zero-based row and col for table cells),
-        Word uses a paragraph ID or unique exact text anchor. Use [] to protect all
+        Word uses a paragraph ID or unique exact text anchor. PDF uses a one-based
+        page (content or annotations), field_name, one-based outline number or
+        property_name such as /Title. Use [] to protect all
         modeled fields. Unverified findings are inconclusive. A requested change alone
         does not establish that the new content is correct.
 
