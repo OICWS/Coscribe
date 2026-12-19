@@ -9,16 +9,16 @@ Coscribe 运行在你的电脑上。它没有账号，没有自己的服务器�
 
 | 发往 | 内容 | 什么时候 |
 |---|---|---|
-| 在线模型服务商 | 消息、相关文件内容和工具结果 | 使用在线模型时。[本地推理](../get-started/providers.md#run-a-model-on-your-pc)的模型请求留在本机。 |
+| 你选择的模型服务商 | 你的消息、Coscribe 为了回答而读取的文件内容，以及它的工具结果 | 每次回答。用[本机上的模型](../get-started/providers.md#run-a-model-on-your-pc)，这些也留在你的电脑上。 |
 | 搜索引擎 | 搜索关键词 | Coscribe 搜索网络时。它使用 DuckDuckGo 等免费搜索引擎，不需要密钥。 |
 | 网站 | 普通的网页请求 | Coscribe 打开你要的网页，或任务需要的网页时。见[内置浏览器](../use/browser.md)。 |
 | 你连接的服务 | 连接器的工具发送的内容 | Coscribe 使用那个[连接器](../customize/connectors.md)时。 |
 
-即使用本地模型，搜索、网站、连接器和[能联网的脚本](../workspaces/workspaces.md#scripts-and-isolation)也可能发送数据。分享工作文档前，请查看各服务的数据保留政策。
+服务商会保留什么、保留多久，由它自己的条款决定。把工作文档发给它之前，请先读一读。
 
 ## 数据存在哪里 {#where-your-data-is-kept}
 
-Coscribe 在本机保存以下数据。
+其余的一切都留在你的电脑上：
 
 - 你的文件待在原处，Coscribe 直接在原位置处理它们。
 - 对话、定时任务、技能和设置都在 `%APPDATA%\Coscribe` 下。
@@ -27,7 +27,7 @@ Coscribe 在本机保存以下数据。
 
 ## 什么在约束它的操作 {#what-keeps-actions-in-check}
 
-- **文件夹**：Coscribe 的文件工具只写入工作区和你授予写入权限的其他文件夹。见[工作区](../workspaces/workspaces.md)。
+- **文件夹**：Coscribe 只写入它的工作区和你允许的其他文件夹。见[工作区](../workspaces/workspaces.md)。
 - **审批**：会改变东西的操作，要按[权限模式](../use/approvals.md)的规定等你同意。Coscribe 用自己的文件工具删除的文件会进回收站。
 - **脚本**：在 Windows 允许的地方，脚本在隔离容器里运行，范围限于工作区的文件夹；无法建立隔离时，脚本默认关闭，除非你另做选择。见[脚本和隔离](../workspaces/workspaces.md#scripts-and-isolation)。
 - **网站**：Coscribe 能在浏览器里打开哪些网站，由工作区的网站设置决定。见[允许一个网站](../use/browser.md#allow-a-site)。

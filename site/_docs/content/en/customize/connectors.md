@@ -5,8 +5,6 @@ description: Connect Coscribe to the services you use, such as your mail, calend
 
 A connector lets Coscribe use another service: read your mail, add an event to a calendar, look up a ticket. Connectors use the Model Context Protocol (MCP), so any MCP server works, not only the ones Coscribe lists.
 
-To use Coscribe’s tools from another app, try the [standalone Coscribe MCP server](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server). This preview requires a source build. The Windows beta includes the connector client only.
-
 ## Add a connector
 
 Open **Settings** › **Connectors** › **Discover**, pick the service and click **Connect**.

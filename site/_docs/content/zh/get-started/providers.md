@@ -1,9 +1,9 @@
 ---
 title: 添加模型服务商
-description: 用 API Key 接入在线服务，或使用电脑上的 Ollama 或 LM Studio。
+description: 填入一个模型服务的 API Key，选好要用的模型。
 ---
 
-Coscribe 需要接入模型服务。使用在线服务请按下面的步骤操作。使用 Ollama 或 LM Studio 请看[在本机运行模型](#run-a-model-on-your-pc)。
+Coscribe 本身不带模型。它调用你选择的模型服务来思考和写作，所以开始之前需要添加至少一个 **服务商**（provider），并填入你在那家服务开的 API Key。
 
 ## 添加一个服务商 {#add-a-provider}
 
@@ -29,12 +29,7 @@ Coscribe 需要接入模型服务。使用在线服务请按下面的步骤操�
 
 ## 在本机运行模型 {#run-a-model-on-your-pc}
 
-1. 启动 [Ollama](https://ollama.com)，用 `ollama pull <模型名>` 下载本地模型。使用 [LM Studio](https://lmstudio.ai) 时，先加载模型，再启动本地服务器。
-2. 打开 **Settings › Providers**，在 **On this computer** 下选择刚启动的服务。
-3. **API key** 不能为空。本地服务无需认证时，可填 `ollama` 或 `lmstudio` 作为占位符。已开启认证时，请填写服务器的令牌。
-4. 输入已下载或加载的模型的准确名称，启用它并选为 **Default model**，然后点 **Add provider**。
-
-本地模型在你的电脑上推理。搜索、浏览器操作、连接器和能联网的脚本仍可能[向其他服务发送数据](../help/privacy-and-safety.md#what-leaves-your-computer)。
+如果你不希望任何内容离开电脑，可以先安装 [Ollama](https://ollama.com) 或 [LM Studio](https://lmstudio.ai) 并下载一个模型，再在 Providers 里选 **On this computer** 下面对应的一项。这种方式不产生 API 费用，但对电脑配置要求较高，效果取决于你下载的模型。
 
 ## 换一个模型 {#switch-models}
 

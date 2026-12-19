@@ -25,8 +25,8 @@ description: 决定每个对话能碰到哪些文件夹、网站、密钥和脚�
 
 **Sites** 的几个选项是这样的：
 
-- **None**：不能搜索网络、打开网页、下载或使用浏览器，隔离运行的脚本也不能联网。
-- **Listed sites**：只能打开、下载、在浏览器里使用列出的网站及其子域名。搜索仍然可用；隔离运行的脚本不能联网。
+- **None**：不能搜索网络、打开网页、下载或使用浏览器，脚本也不能联网。
+- **Listed sites**：只能打开、下载、在浏览器里使用列出的网站及其子域名。搜索仍然可用；脚本不能联网。
 - **Any site**：任何网站。把某个网站列出来，可以单独设定浏览器怎样使用它。要让隔离运行的脚本也能联网，请开启 **Scripts may reach the internet too**。
 
 ## 已允许的文件夹 {#allowed-folders}
@@ -39,6 +39,4 @@ Coscribe 在工作区主文件夹之外能用的所有文件夹，都保存在�
 
 ## 脚本和隔离 {#scripts-and-isolation}
 
-Coscribe 会在 Windows 上检查脚本隔离是否可用。隔离运行的脚本只能使用当前对话的文件夹，不能删除或重命名其中的文件。要允许它联网，需选择 **Any site** 并开启 **Scripts may reach the internet too**。
-
-检查失败时，脚本默认关闭。如果在该工作区的 **Scripts and commands** 下开启 **Run scripts without isolation**，脚本将以你的 Windows 账户权限运行，能访问工作区以外的文件。请留意审批卡片上的 **Not isolated** 标记，先读脚本再批准。
+在 Windows 上，脚本在隔离中运行，只能用对话的文件夹，不能删除或重命名其中的文件。联网需要选择 **Any site**，并开启 **Scripts may reach the internet too**。Coscribe 会检查一次隔离在你的电脑上是否可用。如果检查没通过，脚本会被关闭；**Scripts and commands** 页面上的 **Run scripts without isolation** 可以为这个工作区重新打开它，但要承担随之而来的风险。

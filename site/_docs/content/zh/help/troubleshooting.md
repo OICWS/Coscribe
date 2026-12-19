@@ -25,7 +25,7 @@ description: 用 /doctor 检查 Coscribe 在电脑上需要的东西，解决常
 
 ### Coscribe 打不开某个文件或文件夹 {#coscribe-cant-open-a-file-or-folder}
 
-Coscribe 的文件工具可以访问工作区和你允许的文件夹。它请求访问另一个文件夹时，允许它，或者把这个文件夹加进工作区。见[允许访问另一个文件夹](../use/approvals.md#give-access-to-another-folder)。
+Coscribe 只在它的工作区和你允许的文件夹里工作。它请求访问另一个文件夹时，允许它，或者把这个文件夹加进工作区。见[允许访问另一个文件夹](../use/approvals.md#give-access-to-another-folder)。
 
 如果你也在编辑同一个 Word、Excel 或 PowerPoint 文件，提要求前先保存。Coscribe 会发现文件在它上次读取后变了，重新读取并在你的版本上修改，但它只能看到你保存过的内容。
 

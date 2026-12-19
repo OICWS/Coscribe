@@ -8,7 +8,7 @@ Coscribe needs no installation: download one zip file, unzip it anywhere and run
 ## Download
 
 1. Open the [Coscribe release page](https://github.com/OICWS/coscribe/releases/tag/beta) on GitHub.
-2. Under **Assets**, download `coscribe-desktop-windows-portable.zip`. **Source code (zip)** contains the source files and has no app to launch.
+2. Under **Assets**, download the `.zip` file.
 3. Unzip it somewhere easy to find, such as `D:\coscribe`.
 
 > [!NOTE]
@@ -18,7 +18,7 @@ Coscribe needs no installation: download one zip file, unzip it anywhere and run
 
 In the unzipped folder, double-click `Coscribe.exe`.
 
-The beta is unsigned. If Windows SmartScreen shows "Windows protected your PC", check that you downloaded the portable ZIP from the release page above before choosing **More info** and **Run anyway**.
+The app is not code-signed yet, so the first time you open it Windows may show a blue "Windows protected your PC" message. Click **More info**, then **Run anyway**. It won't ask again.
 
 ## Choose a workspace
 

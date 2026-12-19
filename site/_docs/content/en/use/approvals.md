@@ -3,7 +3,7 @@ title: Approvals and permission modes
 description: Choose how much Coscribe may do on its own, and answer the cards it shows when it needs you.
 ---
 
-The permission mode controls how often Coscribe asks you. Check the [workspace](../workspaces/workspaces.md) for folder permissions and the approval card for script isolation.
+Coscribe does nothing outside its reach without your say. How often it asks depends on the conversation's permission mode; what it can reach at all depends on the [workspace](../workspaces/workspaces.md).
 
 ## The four modes
 

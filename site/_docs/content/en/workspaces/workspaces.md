@@ -25,8 +25,8 @@ Open **Settings › Workspaces** and choose **Edit** from a workspace's **⋯** 
 
 What the **Sites** choice means:
 
-- **None**: no web search, web pages, downloads or browser steps, and isolated scripts stay offline.
-- **Listed sites**: it opens, downloads from and uses in the browser only the listed sites and their subdomains. Search still works. Isolated scripts stay offline.
+- **None**: no web search, web pages, downloads or browser steps, and scripts stay offline.
+- **Listed sites**: it opens, downloads from and uses in the browser only the listed sites and their subdomains. Search still works; scripts stay offline.
 - **Any site**: any site. List a site to choose how the browser uses it. To give isolated scripts internet access too, turn on **Scripts may reach the internet too**.
 
 ## Allowed folders
@@ -39,6 +39,4 @@ When a conversation needs a folder it can't reach, it asks on a card; see [Give 
 
 ## Scripts and isolation
 
-On Windows, Coscribe checks whether it can isolate scripts. An isolated script can use only the conversation's folders and cannot delete or rename files there. To let it reach the internet, select **Any site** and enable **Scripts may reach the internet too**.
-
-If the check fails, scripts stay off. Turning on **Run scripts without isolation** under **Scripts and commands** for this workspace lets scripts run with your Windows account’s permissions. They can reach files outside the workspace. Check for **Not isolated** on the approval card and read the script before approving it.
+On Windows, scripts run isolated: they can use only the conversation's folders and can't delete or rename files there. Internet access requires both **Any site** and **Scripts may reach the internet too**. Coscribe checks once whether isolation works on your computer. If the check failed, scripts are off; **Run scripts without isolation** on the **Scripts and commands** page turns them back on for that workspace, with the risk that comes with it.

@@ -18,11 +18,11 @@ It is open source (MIT license) and free to use. You pay only for the model serv
 
 ## How it differs from other AI tools
 
-**You choose where the model runs.** Hosted providers receive messages, relevant file contents and tool results. Local inference keeps model requests on your PC. [Network tools can still send data](../help/privacy-and-safety.md#what-leaves-your-computer).
+**Your files stay on your PC.** Coscribe has no cloud service of its own. Only what the model needs to read goes to the model provider you chose; with a model running on your own computer through Ollama, nothing leaves the machine.
 
 **You choose the model.** Claude, GPT and Gemini are built in. DeepSeek, Kimi, GLM, Qwen, Doubao and any other service with an OpenAI-compatible API work once you enter its address and API key. See [Add a model provider](providers.md).
 
-**You choose when to approve actions.** [Permission modes](first-conversation.md#permission-modes) control when Coscribe asks. [Script isolation](../workspaces/workspaces.md#scripts-and-isolation) limits which files a script can reach.
+**It asks before it changes things.** Four permission modes range from "ask me before every step" to "let a reviewer model approve routine work for me". In every mode it writes only to the folders you allowed. See [Your first conversation](first-conversation.md#permission-modes).
 
 **It hands you finished files, not drafts.** After writing a file, Coscribe renders it and looks at the result to check the layout and content, rather than handing you a block of text.
 
