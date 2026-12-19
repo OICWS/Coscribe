@@ -78,11 +78,11 @@ it("explains the five modes in Chinese without changing their shortcuts or comma
   try {
     const choices = menu.items("menuitemradio");
     expect(choices).toHaveLength(5);
-    expect(choices[0]).toMatch(/^帮我判断推荐.*拦截高风险操作/);
+    expect(choices[0]).toMatch(/^帮我判断推荐.*放行还是拦截/);
     expect(choices[1]).toMatch(/^每次询问.*命令/);
     expect(choices[2]).toMatch(/^自动接受编辑默认.*删除工作区文件/);
     expect(choices[3]).toMatch(/^先出方案.*确认方案/);
-    expect(choices[4]).toMatch(/^完全访问权限.*工作区和沙盒限制/);
+    expect(choices[4]).toMatch(/^完全访问权限.*工作区规则仍然有效/);
     await menu.press("5");
     expect(menu.sendRaw).toHaveBeenCalledWith("/bypass");
   } finally {

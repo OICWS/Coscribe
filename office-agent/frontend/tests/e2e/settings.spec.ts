@@ -326,7 +326,7 @@ test.describe("App language", () => {
     await expect(page.getByRole("heading", { name: "对话", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "默认权限模式" }).click();
     const modes = page.getByRole("menu", { name: "默认权限模式" }).getByRole("menuitemradio");
-    await expect(modes).toHaveText([/^每次询问.*命令/, /^自动接受编辑.*删除工作区文件/, /^先出方案.*确认方案/, /^帮我判断.*拦截高风险操作/]);
+    await expect(modes).toHaveText([/^每次询问.*命令/, /^自动接受编辑.*删除工作区文件/, /^先出方案.*确认方案/, /^帮我判断.*放行还是拦截/]);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("switch", { name: "允许使用完全访问权限" })).toBeVisible();
     await page.getByRole("button", { name: "应用语言" }).click();
