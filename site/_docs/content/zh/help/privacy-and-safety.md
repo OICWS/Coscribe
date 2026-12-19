@@ -1,41 +1,39 @@
 ---
-title: 隐私和安全
-description: 使用 Coscribe 时哪些内容会离开你的电脑，数据存在哪里，以及有什么在约束它的操作。
+title: 文件和消息会发给谁？
+description: 处理工作文件前，先确认谁能看到内容、哪些工具能联网、谁能修改文件。
 ---
 
-Coscribe 运行在你的电脑上。它没有账号，没有自己的服务器，也不会把关于你或你使用情况的任何信息发给它的开发者。
+要整理一份含客户姓名的表格？先看对话选用的模型，再看这次任务是否需要搜索网页、上传文件或调用外部服务。
 
-## 什么会离开你的电脑 {#what-leaves-your-computer}
+## 哪些内容会发出去？ {#what-leaves-your-computer}
 
-| 发往 | 内容 | 什么时候 |
-|---|---|---|
-| 你选择的模型服务商 | 你的消息、Coscribe 为了回答而读取的文件内容，以及它的工具结果 | 每次回答。用[本机上的模型](../get-started/providers.md#run-a-model-on-your-pc)，这些也留在你的电脑上。 |
-| 搜索引擎 | 搜索关键词 | Coscribe 搜索网络时。它使用 DuckDuckGo 等免费搜索引擎，不需要密钥。 |
-| 网站 | 普通的网页请求 | Coscribe 打开你要的网页，或任务需要的网页时。见[内置浏览器](../use/browser.md)。 |
-| 你连接的服务 | 连接器的工具发送的内容 | Coscribe 使用那个[连接器](../customize/connectors.md)时。 |
+使用[本机上的模型](../get-started/providers.md#run-a-model-on-your-pc)时，模型请求留在本机。**搜索、浏览器、连接器和[能联网的脚本](../workspaces/workspaces.md#scripts-and-isolation)仍可能向外发送数据。** 分享工作文档前，先查看接收方的数据保留政策。
 
-服务商会保留什么、保留多久，由它自己的条款决定。把工作文档发给它之前，请先读一读。
+| 你让 Coscribe 做的事 | 谁会收到什么 |
+|---|---|
+| 用在线模型分析文件 | 模型服务商会收到消息、相关文件内容和工具结果。 |
+| 搜索网页 | 搜索引擎会收到关键词。Coscribe 可以使用 DuckDuckGo 等不需要密钥的免费搜索引擎。 |
+| 用[内置浏览器](../use/browser.md)访问网站 | 网站会收到网页请求。如果你让 Coscribe 上传文件，网站也会收到文件。 |
+| 用[连接器](../customize/connectors.md)添加日程 | 日历服务会收到创建日程所需的信息。其他连接器发送的内容取决于具体操作。 |
 
-## 数据存在哪里 {#where-your-data-is-kept}
+## 谁能修改文件？ {#what-keeps-actions-in-check}
 
-其余的一切都留在你的电脑上：
-
-- 你的文件待在原处，Coscribe 直接在原位置处理它们。
-- 对话、定时任务、技能和设置都在 `%APPDATA%\Coscribe` 下。
-- API 密钥和[密钥](../reference/settings.md#secrets)保存在 Windows 凭据管理器里，从不写进普通文件。
-- 每一轮的运行记录（模型、工具调用、错误、用量和耗时，不含对话内容）保存在你的电脑上，用于排查问题。不会上传到任何地方。
-
-## 什么在约束它的操作 {#what-keeps-actions-in-check}
-
-- **文件夹**：Coscribe 只写入它的工作区和你允许的其他文件夹。见[工作区](../workspaces/workspaces.md)。
-- **审批**：会改变东西的操作，要按[权限模式](../use/approvals.md)的规定等你同意。Coscribe 用自己的文件工具删除的文件会进回收站。
-- **脚本**：在 Windows 允许的地方，脚本在隔离容器里运行，范围限于工作区的文件夹；无法建立隔离时，脚本默认关闭，除非你另做选择。见[脚本和隔离](../workspaces/workspaces.md#scripts-and-isolation)。
-- **网站**：Coscribe 能在浏览器里打开哪些网站，由工作区的网站设置决定。见[允许一个网站](../use/browser.md#allow-a-site)。
+- **文件工具**只能写入[工作区](../workspaces/workspaces.md)和你授予写入权限的文件夹。通过这些工具删除的文件会移到回收站。
+- **脚本**通过 Windows 隔离检查后，访问范围限于工作区允许的文件夹。检查失败时，脚本默认关闭。如果选择[不隔离运行](../workspaces/workspaces.md#scripts-and-isolation)，脚本会使用你的 Windows 账户权限，可能访问其他文件。
+- **浏览器**可以打开哪些网站，由工作区的[网站设置](../use/browser.md#allow-a-site)决定。
 
 > [!IMPORTANT]
-> 审批是由你把关，而不是沙箱。你批准的脚本或命令能做你的 Windows 账户能做的事，除非有隔离限制它。点 **Allow** 之前，请读一下审批卡片上写了什么。
+> [权限模式](../use/approvals.md)决定什么时候需要你批准。点 **Allow** 之前，先看清要执行的操作。未隔离的脚本或命令能做你的 Windows 账户能做的事，即使只批准一次也有风险。
 
-## 需要留意的地方 {#things-to-watch-for}
+## 本机保存了哪些数据？ {#where-your-data-is-kept}
 
-- 网页、邮件或文档里的文字，可能藏着写给 AI 的指令。Coscribe 把读到的内容当作材料，而不是你的命令，但没有模型是完美的：任务要读别人写的东西时，慎用 **Never ask** 和 **Auto**。
-- 技能、插件和连接器只从你信任的人那里添加。
+使用 Coscribe 本身无需注册账号。它在你的电脑上运行，没有自己的云端服务，也不会把使用记录发给开发者。
+
+- 文件保存在原来的位置，Coscribe 可以直接在那里编辑。
+- 对话、定时任务、技能和设置保存在 `%APPDATA%\Coscribe` 下。
+- 通过设置保存的 API 密钥和[其他密钥](../reference/settings.md#secrets)存放在 Windows 凭据管理器里。
+- 排查问题用的记录包括模型、工具调用、错误、用量和耗时，不含对话正文，也不会自动上传。
+
+## 处理别人发来的材料时 {#things-to-watch-for}
+
+邮件、网页和文档里可能藏着诱导模型执行其他操作的文字。Coscribe 会把这些内容当作材料处理，但模型也可能误判。处理陌生来源的内容时，慎用 **Never ask** 和 **Auto**。技能、插件和连接器也请只从可信来源添加。

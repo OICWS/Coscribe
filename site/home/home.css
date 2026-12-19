@@ -2,8 +2,8 @@
 *{box-sizing:border-box}html{scroll-behavior:smooth;overflow-x:clip}body,h1,h2,p{margin:0}body{overflow-x:clip}html:lang(zh) .en,html:lang(en) .zh{display:none!important}
 a,button,input{font:inherit;color:inherit}button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}a{text-decoration:none}button{padding:0;border:0;background:none;cursor:pointer}svg{display:block;width:100%;height:100%;overflow:visible}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #3866f5;outline-offset:5px}button:disabled{cursor:auto}
 .brand,.pill,.nav,.tools,.sheetline{display:flex;align-items:center}
-.brand{gap:.4em;letter-spacing:-.06em;font:bold clamp(24px,2.35vw,44px)/1 Arial,sans-serif}
-.brand svg{width:1.36em;height:1.3em}
+.brand{gap:.23em;letter-spacing:-.06em;font:bold clamp(24px,2.35vw,44px)/1 Arial,sans-serif}
+.brand img{width:1.48em;height:1.48em}
 .nav{position:fixed;z-index:50;top:clamp(16px,1.85vw,34px);left:2.45%;width:95.1%;padding:clamp(9px,.78vw,16px) clamp(12px,1.04vw,20px) clamp(9px,.78vw,16px) clamp(23px,2.7vw,52px);justify-content:space-between;background:rgba(255,254,249,.7);backdrop-filter:blur(17px);-webkit-backdrop-filter:blur(17px);border-radius:80px;transition:transform .38s cubic-bezier(.2,.7,.35,1)}
 .nav.hide:not(:focus-within){transform:translateY(-160%)}
 .tools{gap:clamp(15px,2vw,46px);font-size:clamp(14px,1.22vw,23px);font-weight:500}
@@ -86,7 +86,7 @@ footer{border-top:1px solid var(--rule);padding-top:24px;display:flex;align-item
 @media(max-width:900px){
 :root{--pad:6%;--r:26px}
 .nav{width:94%;left:3%;top:16px;padding:9px 16px 9px 20px;min-height:60px}
-.brand{font-size:23px;gap:8px}
+.brand{font-size:23px;gap:5px}
 .tools{gap:15px;font-size:14px}
 .tools .wide{display:none}
 .tools .pill{min-height:40px;padding:0 17px}
@@ -140,8 +140,7 @@ h1{font-size:clamp(42px,9vw,72px);line-height:1.15;letter-spacing:-.044em}html:l
 [data-theme=dark] {--paper:#232422;--cream:#292b27;--ink:#fffaf2;--rule:#545550}
 [data-theme=dark] .hero {background:radial-gradient(ellipse at 65% 66%,#42443c,#232422 70%)}
 [data-theme=dark] .nav, [data-theme=dark] #menu {background:#30312ff5}
-[data-theme=dark] .brand path:first-child, [data-theme=dark] #dot path {fill:var(--ink)}
-[data-theme=dark] .brand path+path {fill:var(--black);stroke:var(--ink)}
+[data-theme=dark] #dot path {fill:var(--ink)}
 [data-theme=dark] #star path {stroke:var(--ink)}
 [data-theme=dark] .burger i {background:var(--ink)}
 [data-theme=dark] :is(.hero,.nav) .pill:not(.outline) {color:var(--black)}
