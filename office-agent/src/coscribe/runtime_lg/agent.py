@@ -318,9 +318,10 @@ class _PatchModelCall(AgentMiddleware):
     def __init__(
         self,
         request: Callable[[Any], Any] | None = None,
-        response: Callable[[Any], Any] | None = None,
+        response: Callable[[Any, Any], Any] | None = None,
     ) -> None:
-        self._request, self._response = request or (lambda r: r), response or (lambda r: r)
+        self._request = request or (lambda r: r)
+        self._response = response or (lambda _, r: r)
         # LangChain refuses two middleware of one name.
         self._name = (request or response or _PatchModelCall).__name__
 
@@ -329,13 +330,13 @@ class _PatchModelCall(AgentMiddleware):
         return self._name
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        return self._response(handler(self._request(request)))
+        return self._response(request, handler(self._request(request)))
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
-        return self._response(await handler(self._request(request)))
+        return self._response(request, await handler(self._request(request)))
 
 
-def _completed_response(response: Any) -> Any:
+def _completed_response(_request: Any, response: Any) -> Any:
     repaired = repair_model_response(response)
     if isinstance(repaired, AIMessage):
         return timed_reply(repaired)

@@ -129,7 +129,7 @@ jobs:
           assert manifest["$schema"] == schema["$id"]
           jsonschema.validate(manifest, schema)
           PY
-      - name: Install by version in a fresh environment and check all nine tool summaries
+      - name: Install by version in a fresh environment and check all tool summaries
         run: |
           # Resolve third-party dependencies first. The local wheels are explicit
           # inputs so a similarly named public distribution cannot replace them.

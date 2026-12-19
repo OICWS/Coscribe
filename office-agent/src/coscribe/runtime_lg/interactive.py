@@ -29,6 +29,7 @@ from langgraph.types import Command
 
 from ..workflows import AgentCall
 from .agent_stream import RunRecord
+from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
 from .messages import extract_text, tool_result_value
 from .messages import viewer_note as viewer_note
@@ -225,6 +226,11 @@ class ChatResult:
     call_id: str
     value: Any
     error: bool
+    connector: dict[str, Any] | None = None
+
+    @property
+    def shown(self) -> Any:
+        return visible_result(self.value, self.connector)
 
 
 @dataclass(frozen=True)
@@ -280,6 +286,7 @@ class ChatPass:
         self.attempt = attempt
         self.segment: AIMessageChunk | None = None
         self.seen: set[str] = set()
+        self.resolved: dict[str, AgentCall] = {}
 
     def finish_segment(self) -> tuple[list[AgentCall], UsageMetadata | None]:
         segment, self.segment = self.segment, None
@@ -290,7 +297,10 @@ class ChatPass:
             key = call["id"]
             if key is not None and key not in self.seen:
                 name, args = unwrap_use_tool_call(call["name"], call["args"])
-                calls.append(AgentCall(key, name, args, self.risks.get(name, "unknown")))
+                calls.append(
+                    self.resolved.get(key)
+                    or AgentCall(key, name, args, self.risks.get(name, "unknown"))
+                )
                 self.seen.add(key)
         return calls, segment.usage_metadata
 
@@ -318,9 +328,12 @@ class ChatPass:
         try:
             async for mode, chunk in _shown(observed(source, record)):
                 if mode == "updates":
-                    yield _update(
+                    update = _update(
                         chunk, DraftCalls(pending.tool_call_chunks) if pending else None, self.risks
                     )
+                    # Streamed chunks still have the model's reference. Use what approval saw.
+                    self.resolved.update((call.call_id, call) for call in update.calls)
+                    yield update
                     continue
                 part = chunk[0]
                 ends = bool(part.response_metadata.get("ends_turn"))
@@ -334,6 +347,7 @@ class ChatPass:
                             part.tool_call_id,
                             tool_result_value(part.content),
                             part.status == "error",
+                            identity(part),
                         ),
                     )
                     continue
