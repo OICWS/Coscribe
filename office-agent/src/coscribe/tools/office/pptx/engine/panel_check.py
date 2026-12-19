@@ -188,6 +188,45 @@ def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
     return found
 
 
+def _presentation_settings(
+    prs: Any, *, resize: bool, notes_changed: bool
+) -> tuple[bytes, dict[str, tuple[str, bool, str]]]:
+    """Remove only the structural fields already checked against the operation."""
+    root = deepcopy(prs.element)
+    order = root.sldIdLst
+    if order is None:
+        raise VerificationError("Missing presentation slide list")
+    # The generated deck numbers slides in build order. Each of those slide
+    # parts has already been checked against its intended content in capture.
+    slide_ids = {ref.rId for ref in order}
+    linked = {rel.rId for rel in prs.part.rels.values() if rel.reltype == RT.SLIDE}
+    if linked != slide_ids or len(slide_ids) != len(prs.slides):
+        raise VerificationError("Invalid presentation slide relationships")
+    for index, ref in enumerate(list(order), 1):
+        rel = prs.part.rels[ref.rId]
+        if rel.is_external or rel.target_ref != f"slides/slide{index}.xml":
+            raise VerificationError("Invalid presentation slide target")
+        order.remove(ref)
+    if resize:
+        for size in root.xpath("./p:sldSz"):
+            for field in ("cx", "cy"):
+                size.attrib.pop(field, None)
+    links = {}
+    for rel in prs.part.rels.values():
+        if rel.reltype == RT.SLIDE:
+            continue
+        if rel.reltype == RT.NOTES_MASTER and not rel.is_external:
+            # The first note allocates this rId among the slide relationships.
+            # A later insertion may move the same master to another rId.
+            if notes_changed and rel.target_ref == "notesMasters/notesMaster1.xml":
+                continue
+            key = rel.target_ref
+        else:
+            key = rel.rId
+        links[key] = (rel.reltype, rel.is_external, rel.target_ref)
+    return etree.tostring(root, method="c14n"), links
+
+
 def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
     if old == new and scale == 1:
         return True
@@ -404,22 +443,32 @@ class PanelCheck:
             drawing = self.icon_slide if prior is None else old.blob
             if drawing is None or not _same_slide(drawing, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
-            images, saved = _images(old), _images(slide.part)
-            if images != saved:
-                if images.keys() == saved.keys() and all(
-                    images[key] == data or sha256(data).hexdigest() in self.restored_pictures
-                    for key, data in saved.items()
-                ):
-                    self.requested.append(f"restore picture slide {number}")
-                else:
-                    self.collateral.append(f"picture slide {number}")
+            self._check_retained_pictures(old, slide.part, number)
 
         notes_changed = any(s.has_notes_slide for s in originals) != any(
             s.has_notes_slide for s in slides
         )
-        self._bind_parts(prs, len(slides) != len(originals) or scale != 1, notes_changed)
+        structure_changed = len(slides) != len(originals) or scale != 1 or notes_changed
+        if structure_changed and _presentation_settings(
+            self.prs, resize=scale != 1, notes_changed=notes_changed
+        ) != _presentation_settings(prs, resize=scale != 1, notes_changed=notes_changed):
+            self.collateral.append("presentation settings or relationships")
+            return
+        self._bind_parts(prs, structure_changed, notes_changed)
 
-    def _bind_parts(self, prs: Any, reordered: bool, notes_changed: bool) -> None:
+    def _check_retained_pictures(self, old: Any, new: Any, number: int) -> None:
+        """Only an undo or redo may restore a recorded image on a retained slide."""
+        images, saved = _images(old), _images(new)
+        if images != saved:
+            if images.keys() == saved.keys() and all(
+                images[key] == data or sha256(data).hexdigest() in self.restored_pictures
+                for key, data in saved.items()
+            ):
+                self.requested.append(f"restore picture slide {number}")
+            else:
+                self.collateral.append(f"picture slide {number}")
+
+    def _bind_parts(self, prs: Any, structure_changed: bool, notes_changed: bool) -> None:
         # The compiler can renumber resources, notes, and relationships when
         # slides move. Themes, masters, layouts and other parts remain protected.
         parts = list(prs.part.package.iter_parts())
@@ -453,7 +502,7 @@ class PanelCheck:
             if (
                 name.startswith(prefixes)
                 or name in note_parts
-                or (part is prs.part and (reordered or notes_changed))
+                or (part is prs.part and structure_changed)
             ):
                 plan[name] = part.blob
                 if part.rels:

@@ -13,6 +13,7 @@ A rebuild could compile successfully after changing another slide. A user needs 
 - A title edit preserves picture bytes and template logos, including pictures inherited from a layout or master. Picture replacements use the submitted assets. Copies are checked against the source slide and inserts against the submitted section.
 - Section edits compare the full drawing tree, including text runs, nested SVG labels and picture and chart transforms. The projection uses the verified template’s own notes master. An icon edit checks the independently projected SVG and keeps the original slide’s picture and chart bindings.
 - A copied hyperlink must keep its destination even if its relationship ID stays the same. Saving does not visit the link.
+- A structural change keeps unrelated presentation settings and relationships intact, including the default text style.
 
 ## Not verified
 - PowerPoint rendering after SVG conversion. The receipt marks this explicitly.
