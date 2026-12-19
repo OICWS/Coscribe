@@ -176,7 +176,9 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     return before, after
 
 
-def _slides(source: Path, result: Path, scope: list[str]) -> tuple[set[str], set[str]]:
+def _slides(
+    source: Path, result: Path, scope: list[str], replacements: set[str]
+) -> tuple[set[str], set[str]]:
     from coscribe_pptx.verification import EditScope
     from pptx import Presentation
 
@@ -195,7 +197,11 @@ def _slides(source: Path, result: Path, scope: list[str]) -> tuple[set[str], set
                     if shape.tag.endswith("}grpSp")
                     else "".join(t.text or "" for t in shape.iterfind(".//{*}t"))
                 )
-                if any(token in text or token in info.get("name", "") for token in scope):
+                # A literal the edit must replace grants text rights only. In
+                # particular the placeholder must keep its inherited position.
+                if shape.tag.endswith("}sp") and any(token in text for token in replacements):
+                    edit.text(number, int(info.attrib["id"]), None)
+                elif any(token in text or token in info.get("name", "") for token in scope):
                     edit.request(number, int(info.attrib["id"]), "delete")
 
     comparison = edit.compare(source.read_bytes(), result.read_bytes())
@@ -240,7 +246,10 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
         source = next(p for p in task.inputs if p.name == original)
         scope = task.expect.may_change or []
         if task.kind == "pptx":
-            keys, changed = _slides(source, result, scope)
+            replacements = (
+                set(scope).intersection(task.expect.absent) if task.edit_checks else set()
+            )
+            keys, changed = _slides(source, result, scope, replacements)
         else:
             if task.kind == "docx":
                 assert isinstance(task.expect, DocxExpect)
