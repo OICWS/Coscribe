@@ -253,6 +253,7 @@ def test_only_scripts_splits_mutants_by_sorted_full_id(mutation: ModuleType) -> 
         "duplicate",
         "overlap",
         "job timeout",
+        "cancelled matrix",
         "mutant timeout",
         "missing result",
         "missing ids",
@@ -319,5 +320,57 @@ def test_complete_requires_one_result_per_mutant_and_the_same_test_suite(
         folder.mkdir()
         (folder / "report.json").write_text(json.dumps(report), encoding="utf-8")
 
-    summary = mutation.summary(tmp_path, expected=jobs)
+    matrix_result = "cancelled" if problem == "cancelled matrix" else "success"
+    summary = mutation.summary(tmp_path, expected=jobs, matrix_result=matrix_result)
     assert ("**Incomplete**" if problem else "**Complete**") in summary
+    if not problem:
+        assert "| **Total** | 2 / 2 | 2 | 0 | 0 | 0 |" in summary
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_worker_preserves_wildcard_clean_run_and_reports_only_assigned_ids(
+    mutation: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timeout: bool
+) -> None:
+    import subprocess
+
+    module = mutation.SCRIPT_MODULE
+    job = mutation.jobs_for(module)[0]
+    prefix = "coscribe.tools.exec.scripts.x_check__mutmut_"
+    ids = [prefix + str(i) for i in range(1, 6)]
+    tests = ["tests/test_scripts_tool.py"]
+    calls = []
+
+    def run(work: Path, command: str, *args: str, **kwargs: int) -> subprocess.CompletedProcess:
+        calls.append((command, args))
+        if command == "run":
+            assert kwargs["timeout"] == mutation.CHANGED_BUDGET_S
+            stats = work / "mutants" / "mutmut-stats.json"
+            stats.parent.mkdir()
+            stats.write_text(
+                "{" if timeout else json.dumps({"duration_by_test": {"demo::test_add": 1.0}}),
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess([], None if timeout else 0, "", "")
+        assert command == "results"
+        listing = "\n".join(
+            f"{name}: {'killed' if name in ids[::4] else 'not checked'}" for name in ids
+        )
+        return subprocess.CompletedProcess([], 1 if timeout else 0, listing, "")
+
+    monkeypatch.setattr(
+        mutation, "_changed_modules", lambda base: [(module, ["x_check__mutmut_"], tests)]
+    )
+    monkeypatch.setattr(mutation, "_prepare_module", lambda *args: None)
+    monkeypatch.setattr(mutation, "_script_ids", lambda work, stems: ids)
+    monkeypatch.setattr(mutation, "_mutmut", run)
+    assert mutation.changed("base", tmp_path, job) == 0
+    assert calls[0] == ("run", ("*.x_check__mutmut_1", "*.x_check__mutmut_5"))
+    assert "**Incomplete**" in mutation.summary(tmp_path, [job])
+    if timeout:
+        assert "stopped after" in mutation.summary(tmp_path, job=job)
+    else:
+        assert "**Job complete**" in mutation.summary(tmp_path, job=job)
+        data = json.loads(next(tmp_path.glob("*.json")).read_text(encoding="utf-8"))
+        assert data["results"] == [[name, "killed"] for name in ids[::4]]
+        assert data["tests"] == tests
+        assert data["collected"] == ["demo::test_add"]

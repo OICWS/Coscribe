@@ -4,7 +4,8 @@
     python scripts/mutation.py list                       the module keys, one per line
     python scripts/mutation.py run KEY --out DIR          mutate one module, write DIR/KEY.json
                                                           and DIR/KEY-survivors.txt
-    python scripts/mutation.py summary DIR                a markdown table of every DIR/*.json
+    python scripts/mutation.py summary DIR [--expected JOBS_JSON | --job JOB]
+                                                          a markdown table of the results
     python scripts/mutation.py changed-list --base SHA    the matrix jobs, as JSON
     python scripts/mutation.py changed --base SHA --out DIR [--module PATH]
                                                           mutate only the functions a pull request
@@ -468,7 +469,7 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
     status = 0
     for module, prefixes, tests in selected:
         job = only_module or module
-        key = job.replace("/", ".").replace(".py", "").replace(":", ".")
+        key = module.removesuffix(".py").replace("/", ".") + job[len(module) :].replace(":", ".")
         dotted = "coscribe." + module.removesuffix(".py").replace("/", ".")
         stems = tuple(f"{dotted}.{prefix}" for prefix in prefixes)
         with tempfile.TemporaryDirectory(prefix="mutation-changed-") as tmp:
@@ -502,12 +503,20 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
                     sys.stderr.write(result.stderr[-2000:])
                     continue
                 stats = work / "mutants" / "mutmut-stats.json"
+                # Killing a worker can interrupt a metadata write. Keep the timeout
+                # diagnostic even when there is no readable partial result.
                 if stats.is_file():
-                    collected = sorted(
-                        json.loads(stats.read_text(encoding="utf-8"))["duration_by_test"]
-                    )
+                    try:
+                        collected = sorted(
+                            json.loads(stats.read_text(encoding="utf-8"))["duration_by_test"]
+                        )
+                    except (KeyError, ValueError):
+                        if not timed_out:
+                            raise
                 listing = _mutmut(work, "results", "--all", "true")
                 if listing.returncode:
+                    if timed_out:
+                        continue
                     status = 1
                     notes.append(f"`{job}`: could not read mutmut results")
                     continue
@@ -520,6 +529,8 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
                 if not split:
                     ids = generated
                 if not ids or ids != generated:
+                    if timed_out:
+                        continue
                     status = 1
                     notes.append(f"`{job}`: generated IDs disagree with the selection")
                     continue
@@ -555,15 +566,25 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
     return status
 
 
-def _changed_summary(rows: list[Path], expected: list[str], notes: list[str]) -> str:
+def _changed_summary(
+    rows: list[Path], expected: list[str], notes: list[str], *, individual: bool, matrix_result: str
+) -> str:
     """Use the original matrix, since a cancelled runner may upload nothing at all."""
     problems: list[str] = []
+    if matrix_result != "success":
+        problems.append(f"Mutation jobs did not finish successfully ({matrix_result})")
     if not expected or len(expected) != len(set(expected)):
         problems.append("Missing or duplicate jobs in the plan")
+    if not individual:
+        planned = {job for item in expected for job in jobs_for(item.partition(":")[0])}
+        if set(expected) != planned:
+            problems.append("The plan does not contain every shard")
     manifests: dict[str, tuple[list[str], list[str]]] = {}
     collected: dict[str, list[str]] = {}
     reported: set[str] = set()
     seen: set[str] = set()
+    outcomes: list[str] = []
+    planned_count = 0
     table = [
         "| Job | Results / planned | Killed | Survived | Timed out | No tests |",
         "|---|---:|---:|---:|---:|---:|",
@@ -578,11 +599,18 @@ def _changed_summary(rows: list[Path], expected: list[str], notes: list[str]) ->
             seen.add(job)
             module = job.partition(":")[0]
             ids = data["ids"]
+            prefix = "coscribe." + module.removesuffix(".py").replace("/", ".") + "."
+            if data["module"] != f"{PACKAGE}/{module}" or any(
+                not isinstance(name, str) or not name.startswith(prefix) for name in ids
+            ):
+                problems.append(f"`{job}` has results for another module")
             assigned = shard_ids(ids, job)
             results = data["results"]
             names = [name for name, _ in results]
             states = [state for _, state in results]
-            if data["timed_out"] or "timeout" in states:
+            outcomes.extend(states)
+            planned_count += len(assigned)
+            if data["timed_out"] or data.get("timeout") or "timeout" in states:
                 problems.append(f"`{job}` timed out")
             if not ids or len(ids) != len(set(ids)) or sorted(names) != assigned:
                 problems.append(f"`{job}` has missing, duplicate or unexpected IDs")
@@ -605,19 +633,38 @@ def _changed_summary(rows: list[Path], expected: list[str], notes: list[str]) ->
         except (KeyError, TypeError, ValueError):
             problems.append(f"Unreadable result: `{path.name}`")
     problems.extend(f"Missing job: `{job}`" for job in expected if job not in seen)
-    status = "Incomplete" if problems else "Complete"
+    status = "Job complete" if individual else "Complete"
+    if problems:
+        status = "Incomplete"
+    elif not individual:
+        table.append(
+            f"| **Total** | {len(outcomes)} / {planned_count} | {outcomes.count('killed')} "
+            f"| {outcomes.count('survived')} | {outcomes.count('timeout')} "
+            f"| {outcomes.count('no tests')} |"
+        )
     return "\n".join([f"## Mutation testing — **{status}**", "", *table, "", *problems, *notes, ""])
 
 
-def summary(directory: Path, expected: list[str] | None = None) -> str:
+def summary(
+    directory: Path,
+    expected: list[str] | None = None,
+    *,
+    job: str | None = None,
+    matrix_result: str = "success",
+) -> str:
     rows = sorted(directory.glob("**/*.json"))
-    if expected is not None:
-        notes = [
-            line
-            for p in directory.glob("**/notes.txt")
-            for line in p.read_text(encoding="utf-8").splitlines()
-        ]
-        return _changed_summary(rows, expected, list(dict.fromkeys(notes)))
+    note_files = sorted(directory.glob("**/notes.txt"))
+    if expected is not None or job or note_files:
+        notes = dict.fromkeys(
+            line for p in note_files for line in p.read_text(encoding="utf-8").splitlines()
+        )
+        return _changed_summary(
+            rows,
+            [job] if job else expected or [],
+            list(notes),
+            individual=bool(job),
+            matrix_result=matrix_result,
+        )
     lines = [
         "## Mutation testing",
         "",
@@ -637,13 +684,6 @@ def summary(directory: Path, expected: list[str] | None = None) -> str:
         f"| **Total** | {totals['mutants']} | {totals['killed']} | {totals['survived']} "
         f"| {totals['timeout']} | {totals['no_tests']} |"
     )
-    note_files = sorted(directory.glob("**/notes.txt"))
-    if note_files:  # a pull request's `changed` run, which has no fixed module list
-        notes = dict.fromkeys(
-            note for path in note_files for note in path.read_text(encoding="utf-8").splitlines()
-        )
-        lines += ["", *notes]
-        return "\n".join(lines) + "\n"
     missing = sorted(set(MODULES) - {p.stem for p in rows})
     if missing:
         lines += ["", "No result for: " + ", ".join(f"`{key}`" for key in missing)]
@@ -667,6 +707,7 @@ def main() -> int:
     summary_parser.add_argument("directory", type=Path)
     summary_parser.add_argument("--expected", type=json.loads)
     summary_parser.add_argument("--job")
+    summary_parser.add_argument("--matrix-result", default="success")
     changed_list_parser = sub.add_parser("changed-list")
     changed_list_parser.add_argument("--base", required=True)
     changed_parser = sub.add_parser("changed")
@@ -685,7 +726,9 @@ def main() -> int:
         return 0
     if args.command == "changed":
         return changed(args.base, args.out, args.module)
-    sys.stdout.write(summary(args.directory, [args.job] if args.job else args.expected))
+    sys.stdout.write(
+        summary(args.directory, args.expected, job=args.job, matrix_result=args.matrix_result)
+    )
     return 0
 
 

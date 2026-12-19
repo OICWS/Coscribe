@@ -110,4 +110,7 @@ jobs:
         if: always()
         env:
           EXPECTED: ${{ needs.changed-modules.outputs.modules }}
-        run: python3 scripts/mutation.py summary mutation-results --expected "$EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+          MATRIX_RESULT: ${{ needs.mutate.result }}
+        run: |
+          python3 scripts/mutation.py summary mutation-results --expected "$EXPECTED" \
+            --matrix-result "$MATRIX_RESULT" >> "$GITHUB_STEP_SUMMARY"
