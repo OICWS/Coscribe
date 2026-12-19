@@ -241,7 +241,7 @@ for (const locale of ["en-US", "zh-CN"]) {
   test.describe(locale, () => {
     test.use({ locale });
 
-    test("#1609 elapsed hours in an unsent workbook attachment", async ({ page }, testInfo) => {
+    test("#1609 date locales and elapsed hours in an unsent workbook attachment", async ({ page }, testInfo) => {
       const name = "regional-format-controls.xlsx";
       const path = testInfo.outputPath(name);
       execFileSync("python", ["-c", `
@@ -251,12 +251,14 @@ from openpyxl import Workbook
 book = Workbook()
 sheet = book.active
 sheet.title = "Sales review"
-sheet.column_dimensions["B"].width = 24
+sheet.column_dimensions["B"].width = 45
 duration = 1.128472222222222
 for row, (value, fmt) in enumerate([
+    (46210, "[$-040C]dddd d mmmm yyyy"), (46210, '[$-0804]dddd yyyy"年"m"月"d"日"'),
+    (46210, "yyyy-mm-dd"), (46210, "General"), (46210, 'yyyy";literal dddd;"mm-dd'),
+    (0.125, "0.0%"), (1234.5, '"¥"#,##0.00'), (duration, "[h]:mm"),
     (duration, "h:mm"), (duration, "General"), (46024, "yyyy-mm-dd"),
-    (0.125, "0.0%"), (duration, "[h]:mm"),
-], 7):
+], 4):
     sheet.cell(row, 2, value).number_format = fmt
 book.save(sys.argv[1])
 `, path]);
@@ -273,12 +275,18 @@ book.save(sys.argv[1])
       const cell = (name: string) => grid.getByRole("gridcell", { name, exact: true });
       await cell("B11").click();
       await expect(dialog.getByLabel("Selected cell")).toHaveText("B11");
-      await expect(cell("B7")).toHaveText("3:05");
-      await expect(cell("B8")).toHaveText("1.128472222");
-      await expect(cell("B9")).toHaveText("2026-01-02");
-      await expect(cell("B10")).toHaveText("12.5%");
+      await expect(cell("B6")).toHaveText("2026-07-07");
+      await expect(cell("B7")).toHaveText("46210");
+      await expect(cell("B8")).toHaveText("2026;literal dddd;07-07");
+      await expect(cell("B9")).toHaveText("12.5%");
+      await expect(cell("B10")).toHaveText("¥1,234.50");
+      await expect(cell("B12")).toHaveText("3:05");
+      await expect(cell("B13")).toHaveText("1.128472222");
+      await expect(cell("B14")).toHaveText("2026-01-02");
       expect([await cell("B11").innerText(), await dialog.getByLabel("Cell formula or value").inputValue()])
         .toEqual(["27:05", "27:05"]);
+      expect([await cell("B4").innerText(), await cell("B5").innerText()])
+        .toEqual(["mardi 7 juillet 2026", "星期二 2026年7月7日"]);
       expect(readFileSync(path).equals(original)).toBe(true);
     });
   });
