@@ -43,6 +43,7 @@ export type SettingsCategory = "general" | "workspace" | "providers" | "skills" 
 interface CategoryDef {
   id: SettingsCategory;
   label: MessageKey;
+  keywords?: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -54,7 +55,7 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
       { id: "workspace", label: "workspaces", icon: FolderIcon },
       { id: "providers", label: "providers", icon: KeyIcon },
       { id: "capabilities", label: "capabilities", icon: BriefcaseIcon },
-      { id: "secrets", label: "secrets", icon: LockIcon },
+      { id: "secrets", label: "secrets", keywords: "secretsKeywords", icon: LockIcon },
       { id: "browser", label: "browser", icon: GlobeIcon },
       { id: "activity", label: "activity", icon: ClockIcon },
     ],
@@ -62,8 +63,8 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
   {
     label: "customize",
     categories: [
-      { id: "skills", label: "plugins", icon: BookOpenIcon },
-      { id: "connectors", label: "connectors", icon: LinkIcon },
+      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", icon: BookOpenIcon },
+      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
       { id: "design-systems", label: "designSystems", icon: SparkIcon },
     ],
   },

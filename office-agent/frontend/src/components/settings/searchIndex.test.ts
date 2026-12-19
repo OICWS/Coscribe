@@ -55,6 +55,12 @@ describe("settings search index", () => {
       }
       expect(finds("dark", "主题")).toBe(true);
       expect(finds("深色", "主题")).toBe(true);
+      expect(finds("减弱动态效果", "动态效果")).toBe(true);
+      expect(finds("自动接受编辑", "默认权限模式")).toBe(true);
+      expect(finds("计划模式", "默认权限模式")).toBe(true);
+      expect(finds("Artifact", "作品")).toBe(true);
+      expect(finds("Proxy", "网络代理")).toBe(true);
+      expect(finds("提问", "输入建议")).toBe(true);
     } finally {
       setLocale("en");
     }
