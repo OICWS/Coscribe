@@ -25,6 +25,9 @@ it("keeps the selected PDF on this message, ignores late reads and clears a clos
   expect(fetch).not.toHaveBeenCalled();
   await act(async () => selection.adopt("a", "Rollup.xlsx", "1"));
   await act(async () => selection.preview("a", "dock-checklist.pdf"));
+  expect(selection.file).toBeUndefined();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await act(async () => selection.renewPreview("a", "dock-checklist.pdf", pdf.revision));
   await act(async () => finish(Response.json({ path: "/Rollup.xlsx", type: "xlsx", revision: "1" })));
   expect(selection.file).toEqual(pdf);
   expect(fetch.mock.calls[1][0]).toBe("/api/threads/a/open-file?path=dock-checklist.pdf");
@@ -40,7 +43,7 @@ it("keeps the selected PDF on this message, ignores late reads and clears a clos
   expect(retry.items[1]).toMatchObject({ text, turnIndex: 0 });
   const revised = { ...pdf, revision: "after agent save" };
   fetch.mockResolvedValueOnce(Response.json(revised));
-  await act(async () => selection.onPanelAction({ type: "adopted", threadId: "a", path: "dock-checklist.pdf", inline: true }));
+  await act(async () => selection.onPanelAction({ type: "adopted", threadId: "a", path: "dock-checklist.pdf", fileRevision: revised.revision, inline: true }));
   expect(selection.file).toEqual(revised);
   await act(async () => selection.preview("a", null));
   expect(selection.file?.type).toBe("xlsx");

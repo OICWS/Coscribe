@@ -103,6 +103,26 @@ _MONTHS = (
     "December",
 )
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_FRENCH_DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_FRENCH_MONTHS = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
+_CHINESE_DAYS = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
+_LONG_DATE_NAMES = {
+    "[$-040c]": (_FRENCH_DAYS, _FRENCH_MONTHS),
+    "[$-0804]": (_CHINESE_DAYS, _MONTHS),
+}
 
 
 def _date_display(value: date | time, fmt: str) -> str:
@@ -127,6 +147,8 @@ def _date_display(value: date | time, fmt: str) -> str:
     twelve = any(t.lower() in ("am/pm", "a/p") for t in tokens)
     hour = moment.hour % 12 or 12 if twelve else moment.hour
     out: list[str] = []
+    # Only explicit locale tokens select long names. Quoted text stays literal.
+    long_days, long_months = _DAYS, _MONTHS
     seen: list[str] = []
     for i, token in enumerate(tokens):
         low = token.lower()
@@ -148,16 +170,19 @@ def _date_display(value: date | time, fmt: str) -> str:
                         "m": str(moment.month),
                         "mm": f"{moment.month:02d}",
                         "mmm": name[:3],
-                        "mmmm": name,
+                        "mmmm": long_months[moment.month - 1],
                         "mmmmm": name[0],
                     }[low]
                 )
             elif low[0] == "d":
                 day = _DAYS[moment.weekday()]
                 out.append(
-                    {"d": str(moment.day), "dd": f"{moment.day:02d}", "ddd": day[:3], "dddd": day}[
-                        low
-                    ]
+                    {
+                        "d": str(moment.day),
+                        "dd": f"{moment.day:02d}",
+                        "ddd": day[:3],
+                        "dddd": long_days[moment.weekday()],
+                    }[low]
                 )
             elif low[0] == "h":
                 out.append(f"{hour:02d}" if low == "hh" else str(hour))
@@ -170,7 +195,9 @@ def _date_display(value: date | time, fmt: str) -> str:
             out.append(token[1:-1])
         elif token.startswith("\\"):
             out.append(token[1:])
-        elif not token.startswith("["):
+        elif token.startswith("["):
+            long_days, long_months = _LONG_DATE_NAMES.get(low, (long_days, long_months))
+        else:
             out.append(token)
     return "".join(out)
 
@@ -179,6 +206,11 @@ def _display(value: Any, fmt: str) -> str:
     if isinstance(value, date | time):
         return _date_display(value, fmt[:200])
     if isinstance(value, timedelta):
+        if fmt.lower() in ("[h]:mm", r"[h]\:mm") and value >= timedelta(0):
+            # Bracketed hours count whole days too. Round once at minute precision.
+            minutes = (value + timedelta(seconds=30)) // timedelta(minutes=1)
+            hours, remainder = divmod(minutes, 60)
+            return f"{hours}:{remainder:02d}"
         return str(value)
     if isinstance(value, int | float) and not isinstance(value, bool):
         # An invalid or enormous custom format shouldn't hide the worksheet.
@@ -206,7 +238,8 @@ def _cells(sheet: Any, cached: dict[tuple[int, int], Any]) -> tuple[list[Any], d
             formula = None
         value = cached.get((cell.row, cell.column)) if cell.data_type == "f" else raw
         shown = _display(value, cell.number_format)[:32_767]
-        raw_text = str(value)[:32_767] if value is not None else ""
+        # Keep formatted durations in the value bar unless a formula takes precedence.
+        raw_text = shown if value is None or isinstance(value, timedelta) else str(value)[:32_767]
         text_left -= len(shown) + len(formula or raw_text)
         if text_left < 0:
             raise WorkbookTooLarge

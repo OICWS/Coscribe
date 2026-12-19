@@ -9,13 +9,15 @@ const stemOf = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.
 
 /** The Doc as the person asked for it: its Markdown without the front matter, a Word file the server
  * makes, or a PDF the desktop app prints itself, or in a browser the system's print dialog from the page as it is on screen. */
-export async function exportDoc(threadId: string, path: string, kind: DocExportKind): Promise<void> {
+export async function exportDoc(threadId: string, path: string, kind: DocExportKind, wordVersion: (() => Promise<string>) | null): Promise<void> {
   const stem = stemOf(path);
   if (kind === "markdown") {
     const { blocks } = await getDoc(threadId, path);
     saveBlob(new Blob([`${blocks.map((b) => b.text).join("\n\n")}\n`], { type: "text/markdown;charset=utf-8" }), `${stem}.md`);
   } else if (kind === "word") {
-    const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/doc/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+    if (!wordVersion) throw new Error("Word export stopped. Wait for the document to load.");
+    const version = await wordVersion();
+    const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/doc/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, version }) });
     if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${response.status}`);
     saveBlob(new Blob([await response.arrayBuffer()], { type: DOCX_TYPE }), `${stem}.docx`);
   } else if (canPrintToPdf()) await savePdf(stem);

@@ -54,6 +54,28 @@ def test_only_selected_pages_can_receive_footers() -> None:
     assert not unchanged.requested
 
 
+def test_footer_edit_does_not_authorize_changing_or_removing_page_actions() -> None:
+    from pypdf.generic import DictionaryObject, TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    action = DictionaryObject(
+        {NameObject("/S"): NameObject("/JavaScript"), NameObject("/JS"): TextStringObject("f()")}
+    )
+    page = writer.pages[1]
+    page[NameObject("/AA")] = DictionaryObject({NameObject("/O"): writer._add_object(action)})
+    original = _save(writer)
+    scope = Scope(pages=frozenset({2}))
+    _footer(writer, 2)
+    clean = compare(original, _save(writer), scope)
+    assert clean.requested == ["page 2"]
+    assert not clean.collateral and not clean.unverified
+
+    action[NameObject("/JS")] = TextStringObject("g()")
+    assert compare(original, _save(writer), scope).collateral == ["actions on page 2"]
+    del page["/AA"]
+    assert compare(original, _save(writer), scope).collateral == ["actions on page 2"]
+
+
 def test_lost_bookmark_and_detached_widget_are_not_page_edits() -> None:
     original = _document()
     writer = PdfWriter(clone_from=PdfReader(BytesIO(original)))
@@ -203,3 +225,212 @@ def test_removing_cover_transparency_group_is_not_a_footer_edit() -> None:
     report = compare(before, _save(writer), Scope(pages=frozenset({2})))
     assert report.requested == ["page 2"]
     assert report.collateral == ["page 1"]
+
+
+def test_page_order_with_a_footer_edit_on_one_moved_page() -> None:
+    out = BytesIO()
+    canvas = Canvas(out, invariant=1)
+    for title in ("Warehouse A", "Warehouse B"):
+        canvas.drawString(40, 700, title)
+        canvas.showPage()
+    canvas.save()
+    reader = PdfReader(BytesIO(out.getvalue()))
+
+    def version(order: tuple[int, int], footers: tuple[int, ...] = ()) -> bytes:
+        writer = PdfWriter()
+        for index in order:
+            writer.add_page(reader.pages[index])
+        for n in footers:
+            _footer(writer, n)
+        return _save(writer)
+
+    before = version((0, 1))
+    scope = Scope(pages=frozenset({1, 2}))
+    clean = compare(before, version((0, 1), (1, 2)), scope)
+    assert clean.requested == ["page 1", "page 2"]
+    assert not clean.collateral and not clean.unverified
+    assert compare(before, version((1, 0)), scope).collateral == ["page order"]
+
+    duplicate = compare(version((0, 0)), version((0, 0), (2,)), scope)
+    assert duplicate.requested == ["page 2"]
+    assert not duplicate.collateral and not duplicate.unverified
+
+    for n in (1, 2):
+        moved = version((1, 0), (n,))
+        pages = PdfReader(BytesIO(moved)).pages
+        assert [p.extract_text().splitlines()[0] for p in pages] == ["Warehouse B", "Warehouse A"]
+        report = compare(before, moved, scope)
+        assert report.unverified == ["page order"]
+
+
+def test_hiding_a_layer_is_not_a_footer_edit() -> None:
+    from pypdf.generic import ArrayObject, DictionaryObject, TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    layer = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/OCG"),
+                NameObject("/Name"): TextStringObject("Cover"),
+            }
+        )
+    )
+    hidden = ArrayObject()
+    writer.root_object[NameObject("/OCProperties")] = DictionaryObject(
+        {
+            NameObject("/OCGs"): ArrayObject([layer]),
+            NameObject("/D"): DictionaryObject({NameObject("/OFF"): hidden}),
+        }
+    )
+    before = _save(writer)
+    _footer(writer, 2)
+    scope = Scope(pages=frozenset({2}))
+    assert not compare(before, _save(writer), scope).collateral
+    hidden.append(layer)
+    report = compare(before, _save(writer), scope)
+    assert report.requested == ["page 2"]
+    assert report.collateral == ["optional content"]
+
+
+def test_widget_order_across_fields_is_not_a_page_edit() -> None:
+    out = BytesIO()
+    canvas = Canvas(out, invariant=1)
+    for name, y in (("first", 200), ("second", 100)):
+        canvas.acroForm.textfield(name=name, x=80, y=y)
+    canvas.showPage()
+    canvas.save()
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(out.getvalue())))
+    before = _save(writer)
+    _footer(writer, 1)
+    writer.pages[0]["/Annots"].reverse()
+    report = compare(before, _save(writer), Scope(pages=frozenset({1})))
+    assert report.requested == ["page 1"]
+    assert report.collateral == ["widget order on page 1"]
+
+
+def test_both_footers_rewritten_with_and_without_a_page_swap() -> None:
+    def version(titles: tuple[str, str], footer: str) -> bytes:
+        out = BytesIO()
+        canvas = Canvas(out, pagesize=(600, 800), invariant=1)
+        for n, title in enumerate(titles, 1):
+            canvas.drawString(40, 440, title)
+            canvas.drawString(40, 20, f"{footer} {n}")
+            canvas.showPage()
+        canvas.save()
+        data = out.getvalue()
+        pages = PdfReader(BytesIO(data)).pages
+        assert [tuple(page.mediabox) for page in pages] == [(0, 0, 600, 800)] * 2
+        assert [page.extract_text().splitlines() for page in pages] == [
+            [line for line in (title, f"{footer} {n}") if line] for n, title in enumerate(titles, 1)
+        ]
+        return data
+
+    original = ("Warehouse A", "Warehouse B")
+    before = version(original, "Old")
+    scope = Scope(pages=frozenset({1, 2}))
+    clean = compare(before, version(original, "New"), scope)
+    assert clean.requested == ["page 1", "page 2"]
+    assert not clean.collateral and not clean.unverified
+    moved = compare(before, version(("Warehouse B", "Warehouse A"), "New"), scope)
+    assert "page order" in moved.collateral + moved.unverified
+
+    for ambiguous in (("", ""), ("Warehouse", "Warehouse")):
+        report = compare(version(ambiguous, "Old"), version(ambiguous, "New"), scope)
+        assert report.unverified == ["page order"]
+
+
+def test_footer_does_not_authorize_changing_the_tab_order_policy() -> None:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    writer.pages[0][NameObject("/Tabs")] = NameObject("/R")
+    before = _save(writer)
+    _footer(writer, 1)
+    writer.pages[0][NameObject("/Tabs")] = NameObject("/C")
+    report = compare(before, _save(writer), Scope(pages=frozenset({1})))
+    assert report.requested == ["page 1"]
+    assert report.collateral == ["tab order on page 1"]
+
+
+def test_catalog_metadata_is_distinct_from_document_info() -> None:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    stream = DecodedStreamObject()
+    stream[NameObject("/Type")] = NameObject("/Metadata")
+    stream[NameObject("/Subtype")] = NameObject("/XML")
+    stream.set_data(b'<x:xmpmeta xmlns:x="adobe:ns:meta/"/>')
+    writer.root_object[NameObject("/Metadata")] = writer._add_object(stream)
+    before = _save(writer)
+    del writer.root_object["/Metadata"]
+    assert compare(before, _save(writer), Scope()).collateral == ["catalog metadata"]
+
+
+def _image_page(writer: PdfWriter, color: str, transform: int = 1) -> None:
+    from PIL import Image
+    from pypdf.generic import DictionaryObject, NumberObject
+
+    page = writer.add_blank_page(width=600, height=800)
+    buf = BytesIO()
+    Image.new("RGB", (8, 8), color).save(buf, format="JPEG")
+    image = DecodedStreamObject()
+    image.set_data(buf.getvalue())
+    image.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(8),
+            NameObject("/Height"): NumberObject(8),
+            NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+            NameObject("/Filter"): NameObject("/DCTDecode"),
+            NameObject("/DecodeParms"): DictionaryObject(
+                {NameObject("/ColorTransform"): NumberObject(transform)}
+            ),
+        }
+    )
+    images = DictionaryObject({NameObject("/Im0"): writer._add_object(image)})
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): images})
+    stream = DecodedStreamObject()
+    stream.set_data(b"q 500 0 0 500 40 100 cm /Im0 Do Q")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+
+
+def test_jpeg_color_transform_is_not_an_authorized_footer_edit() -> None:
+    before = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    _image_page(before, "red")
+    after = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    _image_page(after, "red", transform=0)
+    _footer(after, 2)
+    report = compare(_save(before), _save(after), Scope(pages=frozenset({2})))
+    assert report.requested == ["page 2"]
+    assert report.collateral == ["page 4"]
+
+
+def test_swapped_images_with_modified_resources_have_no_order_anchors() -> None:
+    from coscribe_pdf import snapshot
+
+    before = PdfWriter()
+    _image_page(before, "red")
+    _image_page(before, "blue")
+    after = PdfWriter()
+    _image_page(after, "lightblue")
+    _image_page(after, "darkred")
+    original, edited = _save(before), _save(after)
+    assert len({p.streams for p in snapshot(original).pages + snapshot(edited).pages}) == 1
+    report = compare(original, edited, Scope(pages=frozenset({1, 2})))
+    assert report.requested == ["page 1", "page 2"]
+    assert report.unverified == ["page order"]
+
+
+def test_link_widget_tab_sequence_is_not_a_footer_edit() -> None:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    writer.pdf_header = "%PDF-2.0"
+    page = writer.pages[0]
+    page[NameObject("/Tabs")] = NameObject("/A")
+    before = _save(writer)
+    _footer(writer, 1)
+    scope = Scope(pages=frozenset({1}))
+    assert not compare(before, _save(writer), scope).collateral
+    annots: Any = page["/Annots"]
+    assert [a.get_object()["/Subtype"] for a in annots] == ["/Widget", "/Link"]
+    annots.reverse()
+    report = compare(before, _save(writer), scope)
+    assert report.requested == ["page 1"]
+    assert report.collateral == ["annotation order on page 1"]

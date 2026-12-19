@@ -221,5 +221,5 @@ def check_file(path: Path, expected_charts: str = "") -> BuildReport:
     """Check a saved presentation without its source folder or a rebuild."""
     slides = Presentation(str(path)).slides
     pages = [PageReport(f"Slide {n}", shapes=len(s.shapes)) for n, s in enumerate(slides, 1)]
-    check_deck(CompileReport(path, pages))
+    check_deck(CompileReport(path, pages), measured_lines=False)
     return BuildReport(path, pages, charts=check_charts(slides, pages, expected_charts))

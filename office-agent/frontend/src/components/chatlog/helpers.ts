@@ -1,4 +1,5 @@
 import { type SummaryParts } from "../../lib/transcriptGrouping";
+import type { ToolOrApprovalItem } from "./types";
 
 /** WriteDocument/write_xlsx/write_pptx's tool result carries a `preview_path`
  * (a bare filename under GET /api/previews/) when a thumbnail was
@@ -25,8 +26,10 @@ export function pptxOverlayTargetOf(arguments_: Record<string, unknown>): { path
 
 /** Clauses after the first read as one sentence ("Ran 3 commands, read a
  * file"); an acronym-led verb ("PDF ...") keeps its capitals. */
-export function inSentence(parts: SummaryParts, index: number): SummaryParts {
+export function inSentence(parts: SummaryParts, index: number, items: readonly ToolOrApprovalItem[] = []): SummaryParts {
   if (index === 0 || !/^[A-Z][a-z]/.test(parts.verb)) return parts;
+  // A bare tool name is an identifier. With an object, even "Read" is a verb in "Read a file".
+  if (parts.object === null && items.some((item) => item.toolName === parts.verb)) return parts;
   return { ...parts, verb: parts.verb[0].toLowerCase() + parts.verb.slice(1) };
 }
 
