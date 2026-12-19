@@ -66,6 +66,20 @@ describe("the files at the end of a reply", () => {
     expect(failure).not.toContain(field);
   });
 
+  it.each(["Edit", "MultiEdit"])("uses the last %s Word write, including a refusal without a result path", (tool) => {
+    const path = "out/report.docx";
+    const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    const prior = call("WriteDocument", { path }, { path, receipt: { requested: ["old"] } });
+    const edit = { old_text: "a", new_text: "b" };
+    const args = { path: "out\\report.docx", ...(tool === "Edit" ? edit : { edits: [edit] }) };
+    const saved = call(tool, args, { path, receipt: { requested: ["body paragraph 2"] } });
+    expect(render([prior, saved, handoff])).toContain("Saved · body paragraph 2");
+    const refused = { ...call(tool, args, "Version changed"), isError: true };
+    const html = render([saved, refused, handoff]);
+    expect(html).toContain("Save refused");
+    expect(html).not.toContain("Saved ·");
+  });
+
   it("attaches a guarded copy's receipt only to the returned workbook", () => {
     const path = "book.xlsx";
     const copy = "out/book.xlsx";

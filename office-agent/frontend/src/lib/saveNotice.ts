@@ -43,7 +43,9 @@ export function documentNotice(items: (Write | { kind: string })[], path: string
     if (!("toolName" in item) || item.result === undefined || looksOnly(item.toolName)) continue;
     const tool = originalToolId(item.toolName);
     const script = tool === "run_python_script" || tool === "run_node_script";
-    const native = /(?:^|_)(docx|xlsx)(?:_|$)/.test(tool) || tool === "InsertWordDesign";
+    // Edit and MultiEdit delegate Word paths to the same verified paragraph writer.
+    const wordEdit = isDocx(path) && (tool === "edit_file" || tool === "edit_file_batch");
+    const native = wordEdit || /(?:^|_)(docx|xlsx)(?:_|$)/.test(tool) || tool === "InsertWordDesign";
     const destination = item.arguments.output_path || item.arguments.path;
     if (!script && !native) {
       if (tool === "write_file" && normalized(destination) === key) return null;
