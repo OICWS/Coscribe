@@ -174,27 +174,50 @@ def checklist(tmp_path: Path) -> Path:
     return path
 
 
-def _replace_time(path: Path, find: str = "07:00", **context: Any) -> None:
+def _replace_time(
+    path: Path, find: str = "07:00", *, track_changes: bool = False, **context: Any
+) -> None:
     tools = {tool.__name__: tool for tool in build_document_tools(path.parent)}
     tools["ReplaceDocumentText"](
-        path=path.name, find=find, replace="08:30", track_changes=False, **context
+        path=path.name, find=find, replace="08:30", track_changes=track_changes, **context
     )
 
 
-def test_replace_time_across_paragraphs_and_table(checklist: Path) -> None:
+@pytest.mark.parametrize(
+    ("prefix", "ignore_case", "tracked"),
+    [
+        ("", False, False),
+        ("Straße. ", False, False),
+        ("Straße. ", True, False),
+        ("Straße. ", True, True),
+    ],
+)
+def test_replace_time_across_paragraphs_and_table(
+    checklist: Path, prefix: str, ignore_case: bool, tracked: bool
+) -> None:
+    if prefix:
+        doc = Document(checklist)
+        doc.paragraphs[1].text = prefix + "Notify receiving at 07:00."
+        doc.save(checklist)
     original = checklist.read_bytes()
     copy = checklist.with_name("review-copy.docx")
     copy.write_bytes(original)
-    _replace_time(copy, context_before="receiving at ")
+    _replace_time(
+        copy, context_before="receiving at ", ignore_case=ignore_case, track_changes=tracked
+    )
 
     saved = Document(copy)
-    assert [p.text for p in saved.paragraphs] == [
+    # python-docx Paragraph.text omits tracked insertions. Read the accepted view
+    # from the reopened XML and check the actual change spans independently.
+    assert ["".join(p._p.xpath(".//w:t/text()")) for p in saved.paragraphs] == [
         "Receiving shift",
-        "Notify receiving at 08:30.",
+        prefix + "Notify receiving at 08:30.",
         "",
         "Dispatch shift",
         "Notify dispatch at 07:00.",
     ]
+    assert saved.element.xpath(".//w:del/w:r/w:delText/text()") == (["07:00"] if tracked else [])
+    assert saved.element.xpath(".//w:ins/w:r/w:t/text()") == (["08:30"] if tracked else [])
     assert len(saved.tables) == 1
     assert [[c.text for c in row.cells] for row in saved.tables[0].rows] == [
         ["", ""],
@@ -257,3 +280,27 @@ def test_replace_refuses_conflicting_sides(checklist: Path) -> None:
     with pytest.raises(ValueError, match="different paragraphs|ambiguous"):
         _replace_time(checklist, context_before="receiving at ", context_after=". Send")
     assert checklist.read_bytes() == original
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_casefold_keeps_ambiguous_times_unchanged(checklist: Path, tracked: bool) -> None:
+    doc = Document(checklist)
+    doc.paragraphs[1].text = "Straße. Notify receiving at 07:00."
+    doc.save(checklist)
+    original = checklist.read_bytes()
+    with pytest.raises(ValueError, match="ambiguous"):
+        _replace_time(checklist, context_before="AT ", ignore_case=True, track_changes=tracked)
+    assert checklist.read_bytes() == original
+
+
+def test_casefold_matches_only_whole_source_characters(checklist: Path) -> None:
+    doc = Document(checklist)
+    doc.paragraphs[1].text = "Straße. Notify receiving at 07:00."
+    doc.save(checklist)
+    original = checklist.read_bytes()
+    for fragment in ("STRAS", "SE."):
+        with pytest.raises(ValueError, match="splits a case-folded character"):
+            _replace_time(checklist, find=fragment, ignore_case=True)
+        assert checklist.read_bytes() == original
+    _replace_time(checklist, find="STRASSE", ignore_case=True)
+    assert Document(checklist).paragraphs[1].text == "08:30. Notify receiving at 07:00."
