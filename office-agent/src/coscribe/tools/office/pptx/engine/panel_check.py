@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -45,6 +46,26 @@ def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
     return bool(etree.tostring(before, method="c14n") == etree.tostring(after, method="c14n"))
 
 
+def _artwork(shapes: list[Any]) -> list[str]:
+    # template.renumber allocates IDs above the last page object. Compare by
+    # position within the copied artwork, keeping each connector's actual target.
+    copies = [deepcopy(shape.element) for shape in shapes]
+    ids: dict[str, str] = {}
+    for element in copies:
+        for node in element.xpath(".//p:cNvPr"):
+            old = node.get("id")
+            if not old or old in ids:
+                raise VerificationError("Ambiguous template artwork ID")
+            ids[old] = f"art-{len(ids)}"
+            node.set("id", ids[old])
+    for element in copies:
+        for link in element.xpath(".//a:stCxn | .//a:endCxn"):
+            target = link.get("id")
+            if target in ids:
+                link.set("id", ids[target])
+    return [element.xml for element in copies]
+
+
 class PanelCheck:
     """Retained positions refer to the old slide, even if its part number changes."""
 
@@ -80,7 +101,7 @@ class PanelCheck:
         if self.template_shapes:
             old = list(prior.shapes)[: self.template_shapes]
             copied = shapes[: self.template_shapes]
-            if [s.element.xml for s in old] != [s.element.xml for s in copied]:
+            if _artwork(old) != _artwork(copied):
                 self.collateral.append(f"template artwork slide {number}")
         if self.text:
             # Reading shape.text can create a text body in a drawing. Inspect

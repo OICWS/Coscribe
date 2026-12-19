@@ -100,3 +100,58 @@ def test_another_object_on_the_edited_page_is_not_in_scope(
     with pytest.raises(SectionError, match="collateral"):
         _save(deck)
     assert _snapshot(tmp_path) == before
+
+
+def test_inserting_text_keeps_renumbered_template_artwork(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from copy import deepcopy
+
+    from coscribe_pptx import sections
+    from lxml import etree
+    from pptx.enum.shapes import MSO_CONNECTOR
+
+    path = tmp_path / "t.pptx"
+    _template(path)
+    prs = Presentation(path)
+    shapes = prs.slides[0].shapes
+    connector = shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 0, 0, 1, 1)
+    connector.begin_connect(shapes[-3], 0)
+    prs.save(path)
+    deck = _build(tmp_path, _page('data-template-slide="1"'))
+
+    def insert(key: str) -> dict:
+        slide = slide_parts(deck, 0, tmp_path, bind_objects=True)
+        root = etree.fromstring(slide["source"].encode())
+        extra = deepcopy(root[0])
+        extra.set("id", key)
+        root.append(extra)
+        return save_slide(
+            deck,
+            0,
+            source=etree.tostring(root, encoding="unicode"),
+            version=slide["version"],
+            resource_root=tmp_path,
+            removed_ids=[],
+        )
+
+    before_id = Presentation(deck).slides[0].shapes[0].shape_id
+    key = "new-" + "a" * 32
+    assert f"insert slide 1 object {key}" in insert(key)["receipt"]["requested"]
+    saved = Presentation(deck).slides[0].shapes
+    assert saved[0].shape_id != before_id
+    [start] = saved[2].element.xpath(".//a:stCxn")
+    assert start.get("id") == str(saved[0].shape_id)
+
+    original = sections.renumber
+
+    def miswire(slide, copied):
+        original(slide, copied)
+        [start] = slide.shapes[2].element.xpath(".//a:stCxn")
+        start.set("id", str(slide.shapes[1].shape_id))
+
+    monkeypatch.setattr(sections, "renumber", miswire)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError, match="template artwork"):
+        insert("new-" + "b" * 32)
+    assert _snapshot(tmp_path) == before
