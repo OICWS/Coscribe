@@ -40,6 +40,17 @@ class Snapshot:
 class _Objects:
     def __init__(self, reader: Any):
         self.numbers = {page.indirect_reference: i for i, page in enumerate(reader.pages, 1)}
+        # Each radio button has an export position in /Kids independently of
+        # its position on the page. Track each one without following /Parent or /V.
+        self.widgets: dict[int, bytes] = {}
+        for n, page in enumerate(reader.pages, 1):
+            counts: dict[str, int] = {}
+            for ref in page["/Annots"] if "/Annots" in page else []:
+                item = ref.get_object()
+                if item.get("/Subtype") == "/Widget" and "/T" not in item:
+                    name = _name(item)
+                    counts[name] = counts.get(name, 0) + 1
+                    self.widgets[id(item)] = sha256(f"{n}:{counts[name]}".encode()).digest()
         self.memo: dict[int, bytes] = {}
         self.active: set[int] = set()
 
@@ -179,9 +190,16 @@ def snapshot(data: bytes) -> Snapshot:
             fields[name] = objects.attributes(item, ("/Parent", "/P", "/Kids", "/AP", "/AS"))
             # Retain membership and order even though the child's content is separate.
             if "/Kids" in item:
-                fields[name] += b"".join(
-                    objects.digest(child.get_object().get("/T")) for child in item["/Kids"]
-                )
+                identities = []
+                for ref in item["/Kids"]:
+                    child = ref.get_object()
+                    if "/T" in child:
+                        identities.append(objects.digest(child["/T"]))
+                    elif id(child) in objects.widgets:
+                        identities.append(objects.widgets[id(child)])
+                    else:
+                        gaps.append(f"unlocated child of field {name}")
+                fields[name] += b"".join(identities)
             values[name] = objects.digest(item.get("/V"))
         if "/Kids" in item:
             pending.extend(item["/Kids"])

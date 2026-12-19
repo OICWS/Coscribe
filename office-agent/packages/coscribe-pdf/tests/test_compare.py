@@ -153,3 +153,21 @@ def test_retargeting_a_named_destination_does_not_require_a_link_edit() -> None:
     dest["/D"][0] = writer.pages[2].indirect_reference
     report = compare(before, _save(writer), Scope())
     assert report.collateral == ["destination chapter"]
+
+
+def test_unnamed_radio_buttons_preserve_export_order_independently_of_values() -> None:
+    from pypdf.generic import ArrayObject, TextStringObject
+
+    out = BytesIO()
+    canvas = Canvas(out, invariant=1)
+    for x, choice in ((80, "Red"), (120, "Blue")):
+        canvas.acroForm.radio(name="color", value=choice, x=x, y=100)
+    canvas.showPage()
+    canvas.save()
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(out.getvalue())))
+    form: Any = writer.root_object["/AcroForm"]
+    field = form["/Fields"][0].get_object()
+    field[NameObject("/Opt")] = ArrayObject([TextStringObject("A"), TextStringObject("B")])
+    before = _save(writer)
+    field["/Kids"].reverse()
+    assert compare(before, _save(writer), Scope()).collateral == ["field color"]
