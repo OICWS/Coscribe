@@ -20,6 +20,32 @@ PACKAGE = Path(__file__).resolve().parents[1]
 FIXTURE = PACKAGE.parents[1] / "frontend/tests/e2e/fixtures/sample.pdf"
 
 
+async def _pdf_check(session: ClientSession, root: Path) -> None:
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    source = root / "review notes.pdf"
+    target = root / "revised.pdf"
+    before = source.read_bytes()
+    writer = PdfWriter(clone_from=PdfReader(source))
+    args = {"before": source.name, "after": target.name, "scope": [{"page": 2, "field": "content"}]}
+    for index in (1, 0):
+        stream = DecodedStreamObject()
+        stream.set_data(b"10 10 50 2 re f")
+        writer.pages[index][NameObject("/Contents")] = writer._add_object(stream)
+        writer.write(target)
+        candidate = target.read_bytes()
+        result = await session.call_tool("check_edit", args)
+        assert not result.isError and result.structuredContent, result
+        receipt = result.structuredContent["receipt"]
+        assert receipt["requested"] == ["page 2"]
+        assert receipt["unverified"] == (["page order"] if index == 0 else [])
+        assert receipt["collateral"] == (["page 1"] if index == 0 else [])
+        refused = await session.call_tool("check_edit", {**args, "before": str(FIXTURE)})
+        assert refused.isError
+        assert source.read_bytes() == before and target.read_bytes() == candidate
+
+
 async def check() -> None:
     assert importlib.util.find_spec("coscribe") is None
     manifest = json.loads((PACKAGE / "server.json").read_text(encoding="utf-8"))
@@ -94,6 +120,7 @@ async def check() -> None:
                     {"page": 2, "text": "Page two", "truncated": False, "cjk_radicals": False}
                 ],
             }, page
+            await _pdf_check(session, Path(directory))
             pages = Path(directory) / "slides"
             pages.mkdir()
             (pages / "01.svg").write_text(
