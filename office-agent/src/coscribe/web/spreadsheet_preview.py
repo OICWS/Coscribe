@@ -179,6 +179,11 @@ def _display(value: Any, fmt: str) -> str:
     if isinstance(value, date | time):
         return _date_display(value, fmt[:200])
     if isinstance(value, timedelta):
+        if fmt.lower() in ("[h]:mm", r"[h]\:mm") and value >= timedelta(0):
+            # Bracketed hours count whole days too. Round once at minute precision.
+            minutes = (value + timedelta(seconds=30)) // timedelta(minutes=1)
+            hours, remainder = divmod(minutes, 60)
+            return f"{hours}:{remainder:02d}"
         return str(value)
     if isinstance(value, int | float) and not isinstance(value, bool):
         # An invalid or enormous custom format shouldn't hide the worksheet.
@@ -206,7 +211,8 @@ def _cells(sheet: Any, cached: dict[tuple[int, int], Any]) -> tuple[list[Any], d
             formula = None
         value = cached.get((cell.row, cell.column)) if cell.data_type == "f" else raw
         shown = _display(value, cell.number_format)[:32_767]
-        raw_text = str(value)[:32_767] if value is not None else ""
+        # Keep formatted durations in the value bar unless a formula takes precedence.
+        raw_text = shown if value is None or isinstance(value, timedelta) else str(value)[:32_767]
         text_left -= len(shown) + len(formula or raw_text)
         if text_left < 0:
             raise WorkbookTooLarge
