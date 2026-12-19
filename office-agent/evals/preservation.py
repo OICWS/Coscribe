@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -176,13 +177,54 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     return before, after
 
 
+def _title_format(shape: Any) -> Fields:
+    """Compare local size and fill changes, independent of words or run boundaries."""
+    from lxml import etree
+    from pptx.oxml.ns import qn
+
+    fills = {
+        qn("a:" + tag)
+        for tag in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")
+    }
+    body = shape.element.find(qn("p:txBody"))
+    sizes, colours = [], []
+    for paragraph in body.findall(qn("a:p")):
+        props = paragraph.find(qn("a:pPr"))
+        level = int(props.get("lvl", "0")) if props is not None else 0
+        defaults = [
+            paragraph.find("./{*}pPr/{*}defRPr"),
+            body.find(f"./{{*}}lstStyle/{{*}}lvl{level + 1}pPr/{{*}}defRPr"),
+            body.find("./{*}lstStyle/{*}defPPr/{*}defRPr"),
+        ]
+        for run in paragraph:
+            if not run.findtext(qn("a:t")):
+                continue
+            # No local value means inheritance from the layout/master. Those
+            # parts are already protected by the package comparison.
+            layers = [p for p in (run.find(qn("a:rPr")), *defaults) if p is not None]
+            size = next((int(p.attrib["sz"]) for p in layers if "sz" in p.attrib), None)
+            fill = next((child for p in layers for child in p if child.tag in fills), None)
+            sizes.append(size if size is not None else ("inherited", level))
+            colours.append(
+                etree.tostring(fill, method="c14n", exclusive=True)
+                if fill is not None
+                else ("inherited", level)
+            )
+    return {
+        "font size": [value for value, _ in groupby(sizes)],
+        "colour": [value for value, _ in groupby(colours)],
+    }
+
+
 def _slides(
     source: Path, result: Path, scope: list[str], replacements: set[str]
 ) -> tuple[set[str], set[str]]:
     from coscribe_pptx.verification import EditScope
     from pptx import Presentation
 
-    edit = EditScope(Presentation(source))
+    original = Presentation(source)
+    edit = EditScope(original)
+    titles: list[tuple[int, int]] = []
     redesign = "appearance:*" in scope
     with ZipFile(source) as package:
         for name, number in edit.slides.items():
@@ -200,7 +242,15 @@ def _slides(
                 # A literal the edit must replace grants text rights only. In
                 # particular the placeholder must keep its inherited position.
                 if shape.tag.endswith("}sp") and any(token in text for token in replacements):
-                    edit.text(number, int(info.attrib["id"]), None)
+                    shape_id = int(info.attrib["id"])
+                    edit.text(number, shape_id, None)
+                    placeholder = shape.find("./{*}nvSpPr/{*}nvPr/{*}ph")
+                    if (
+                        not redesign
+                        and placeholder is not None
+                        and placeholder.get("type") in {"title", "ctrTitle"}
+                    ):
+                        titles.append((number, shape_id))
                 elif any(token in text or token in info.get("name", "") for token in scope):
                     edit.request(number, int(info.attrib["id"]), "delete")
 
@@ -218,6 +268,21 @@ def _slides(
             continue
         keys.add(key)
     changed = keys.intersection(comparison.collateral)
+
+    # EditScope grants the text body as a whole. A title replacement has a
+    # narrower scope. Match the original placeholder by slide and shape ID.
+    if titles:
+        saved = Presentation(result)
+        for number, shape_id in titles:
+            prior = original.slides[number - 1]
+            current = saved.slides.get(prior.slide_id)
+            before = _title_format(next(s for s in prior.shapes if s.shape_id == shape_id))
+            after = _title_format(next(s for s in current.shapes if s.shape_id == shape_id))
+            for field, value in before.items():
+                key = f"title {field} slide {number} shape {shape_id}"
+                keys.add(key)
+                if after[field] != value:
+                    changed.add(key)
 
     if redesign:
 
