@@ -111,23 +111,46 @@ def test_reorder_wins_and_the_other_panels_text_can_be_copied_after_restart(
         assert _disk(root) == committed
 
 
+@pytest.mark.parametrize("fault", ["other_page", "fill", "position"])
 def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     from uuid import uuid4
 
-    from ..test_deck_arrange import _deck
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from ..test_deck_edit import _deck
+    from ..test_deck_view_template import _page
     from ..tools.office.pptx.test_verified_edits import _change_member
     from .test_thread_slides import _PATH, _URL, _disk
 
     root = tmp_path / "workspace"
     root.mkdir()
-    _deck(root)
+    accent = '<rect id="accent" x="42" y="200" width="180" height="30" fill="#2244CC"/>'
+    deck = _deck(
+        root,
+        ("01.svg", _page(body=accent)),
+        ("02.svg", _page().replace("第三季度汇报", "区域表现")),
+    )
+    original = PanelCheck.capture
+
+    def corrupted(check, prs):
+        shape = prs.slides[0].shapes[-1]
+        assert shape.name == "accent" and str(shape.fill.fore_color.rgb) == "2244CC"
+        if fault == "fill":
+            shape.fill.fore_color.rgb = RGBColor.from_string("CC2244")
+        else:
+            shape.left += 10000
+        original(check, prs)
+
     drafts = f"{_URL}/drafts"
     model = FakeToolCallingChatModel(responses=[])
     with _client_lg(tmp_path, monkeypatch, model) as client:
         cover = client.get(f"{_URL}/0/parts", params=_PATH).json()
-        pending = cover["source"].replace("第三季度经营回顾", "Pending title")
+        pending = cover["source"].replace("第三季度汇报", "Pending title")
         assert "Pending title" in pending
         draft = {
             "id": str(uuid4()),
@@ -138,7 +161,10 @@ def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
         assert client.put(drafts, json={**_PATH, **draft}).json() == {"accepted": True}
         before = _disk(root)
         with monkeypatch.context() as patch:
-            _change_member(patch, "ppt/slides/slide2.xml", "区域表现".encode(), b"Lost")
+            if fault == "other_page":
+                _change_member(patch, "ppt/slides/slide2.xml", "区域表现".encode(), b"Lost")
+            else:
+                patch.setattr(PanelCheck, "capture", corrupted)
             refused = client.put(
                 f"{_URL}/0/source", json={**_PATH, "version": cover["version"], "source": pending}
             )
@@ -155,6 +181,10 @@ def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
             f"{_URL}/{edit['index']}/source",
             json={**_PATH, "version": recovered["version"], "source": edit["text"]},
         )
-        assert saved.status_code == 200 and saved.json()["receipt"]["requested"]
+        assert saved.status_code == 200
+        assert saved.json()["receipt"]["requested"] == ["text slide 1 object title"]
+        shape = Presentation(deck).slides[0].shapes[-1]
+        assert str(shape.fill.fore_color.rgb) == "2244CC"
+        assert shape.left == 42 * 9525
         assert "Pending title" in reopened.get(f"{_URL}/0/parts", params=_PATH).json()["source"]
         assert "区域表现" in reopened.get(f"{_URL}/1/parts", params=_PATH).json()["source"]

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
+from coscribe_pptx._page_scale import scale_charts
 from coscribe_pptx.section_format import TEXT_TAGS, Section, local, text_element
+from coscribe_pptx.sections import planned_shape_properties
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
@@ -28,6 +31,63 @@ def _images(part: Any) -> dict[str, bytes]:
         for rel in part.rels.values()
         if rel.reltype == RT.IMAGE and not rel.is_external
     }
+
+
+def _workbook(blob: bytes) -> dict[str, bytes]:
+    """Ignore ZIP metadata and the chart writer's own two timestamps only."""
+    result = {}
+    try:
+        with ZipFile(BytesIO(blob)) as book:
+            for member in book.infolist():
+                name = member.filename
+                if name in result:
+                    raise VerificationError("Ambiguous embedded workbook")
+                data = book.read(member)
+                if name == "docProps/core.xml":
+                    root = etree.fromstring(data, etree.XMLParser(resolve_entities=False))
+                    for key in ("created", "modified"):
+                        stamp = root.find(f"{{http://purl.org/dc/terms/}}{key}")
+                        if stamp is not None:
+                            stamp.text = None
+                    data = etree.tostring(root)
+                result[name] = sha256(data).digest()
+    except (BadZipFile, etree.XMLSyntaxError) as exc:
+        raise VerificationError("Invalid embedded workbook") from exc
+    return result
+
+
+def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
+    # A move reassigns part filenames. Follow each relationship on this slide
+    # instead, including the workbook behind each chart, before accepting a plan.
+    found = {}
+    for rel in part.rels.values():
+        if rel.reltype != RT.NOTES_SLIDE and not rel.reltype.endswith(("/chart", "/chartEx")):
+            continue
+        if rel.is_external:
+            raise VerificationError("External chart or notes relationship")
+        target = rel.target_part
+        data = target.blob
+        if scale != 1 and rel.reltype != RT.NOTES_SLIDE:
+            name = str(target.partname).lstrip("/")
+            charts = {name: data}
+            scale_charts(charts, scale)
+            data = charts[name]
+        root = etree.fromstring(
+            data, etree.XMLParser(resolve_entities=False, remove_blank_text=True)
+        )
+        children = {}
+        for child in target.rels.values():
+            if child.reltype == RT.SLIDE and child.target_part is part:
+                continue  # Notes point back to this slide, including after a move.
+            if child.is_external:
+                value = child.target_ref
+            else:
+                value = child.target_part.blob
+                if child.reltype == RT.PACKAGE:
+                    value = _workbook(value)
+            children[child.rId, child.reltype] = value
+        found[rel.rId, rel.reltype] = (etree.tostring(root, method="c14n"), children)
+    return found
 
 
 def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
@@ -81,6 +141,7 @@ class PanelCheck:
         self.restored_pictures: set[str] = set()
         self.text: dict[str, str] = {}
         self.template_shapes = 0
+        self.shapes: list[tuple[str | None, bytes]] = []
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
@@ -90,6 +151,7 @@ class PanelCheck:
         # The page may be reflowed or converted from SVG, so geometry can change
         # together. Named text still has to match its own submitted object.
         self.template_shapes = template_shapes
+        self.shapes = planned_shape_properties(section)
         for element, style in section.elements:
             key = element.get("id")
             if key and local(element) in TEXT_TAGS:
@@ -103,6 +165,20 @@ class PanelCheck:
             copied = shapes[: self.template_shapes]
             if _artwork(old) != _artwork(copied):
                 self.collateral.append(f"template artwork slide {number}")
+        if self.shapes:
+            # Only a shape's own submitted properties authorize its rendering.
+            # Older sections may still have anonymous shapes. Match each once.
+            names = {key for key, _ in self.shapes if key}
+            actual_shapes = Counter(
+                (
+                    shape.name if shape.name in names else None,
+                    etree.tostring(props, method="c14n", exclusive=True),
+                )
+                for shape in shapes[self.template_shapes :]
+                for props in shape.element.xpath("./p:spPr")
+            )
+            for key, _ in Counter(self.shapes) - actual_shapes:
+                self.collateral.append(f"shape slide {number} object {key or '(anonymous)'}")
         if self.text:
             # Reading shape.text can create a text body in a drawing. Inspect
             # existing text nodes without changing the presentation being checked.
@@ -168,12 +244,14 @@ class PanelCheck:
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
             if prior is None:
-                if self.text or self.template_shapes:
+                if self.text or self.shapes or self.template_shapes:
                     self._check_objects(originals[number - 1], slide, number)
                 continue
             old = originals[prior].part
             if not _same_slide(old.blob, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
+            if _dependencies(old, scale) != _dependencies(slide.part, 1):
+                self.collateral.append(f"chart or notes slide {number}")
             images, saved = _images(old), _images(slide.part)
             if images != saved:
                 if images.keys() == saved.keys() and all(

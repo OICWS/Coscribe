@@ -177,6 +177,38 @@ def check_sections(report: CompileReport, sources: Sequence[str] | None = None) 
     check_deck(report, sources, emu_per_px=units)
 
 
+def planned_shape_properties(section: Section) -> list[tuple[str | None, bytes]]:
+    """Project the submitted shape styles and layout before a slide exists.
+
+    Only section shapes need projecting here. They use no files or relationships.
+    Compare spPr (including geometry, fill, stroke and effects), not assigned IDs.
+    """
+    items = [(e, style) for e, style in section.elements if local(e) == "x-shape"]
+    if not items:
+        return []
+    canvas = section_canvas(section.page_size) if section.page_size else CANVAS
+    drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
+    report = PageReport("shape intent")
+    planned = [_plan(e, style, section, drawing, report)[1] for e, style in items]
+    ctx = _context(drawing, report, None, None, canvas)
+    properties = []
+    for (element, _), (svg, scale) in zip(items, planned, strict=True):
+        result = _convert(svg, scale, ctx, report)
+        if result is None:
+            raise SectionError(f"{label(element)} could not be drawn")
+        root = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+        for shape in root:
+            native_lines(shape)
+            preset_dashes(shape)
+            props = shape.find("p:spPr", _P)
+            if props is None:
+                raise SectionError(f"{label(element)} has no shape properties")
+            properties.append(
+                (element.get("id"), etree.tostring(props, method="c14n", exclusive=True))
+            )
+    return properties
+
+
 def _compile(
     slide: Any,
     section: Section,

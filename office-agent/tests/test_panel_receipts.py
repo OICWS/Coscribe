@@ -155,3 +155,49 @@ def test_inserting_text_keeps_renumbered_template_artwork(
     with pytest.raises(SectionError, match="template artwork"):
         insert("new-" + "b" * 32)
     assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("fault", ["chart", "workbook", "notes"])
+def test_untouched_slide_dependencies_are_checked_before_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_engine_native import _CHART
+
+    other = _page(body=_CHART + '<desc id="notes">Sales note</desc>')
+    deck = _deck(tmp_path, ("01.svg", _page()), ("02.svg", other))
+    original = PanelCheck.capture
+
+    def damaged(check, prs):
+        slide = prs.slides[1]
+        chart = slide.shapes[-1].chart_part
+        if fault == "notes":
+            slide.notes_slide.notes_text_frame.text = "Lost"
+        elif fault == "chart":
+            assert b">5410<" in chart.blob
+            chart.blob = chart.blob.replace(b">5410<", b">9000<")
+        else:
+            [link] = chart.rels.values()
+            book = link.target_part
+            out = BytesIO()
+            with ZipFile(BytesIO(book.blob)) as source, ZipFile(out, "w") as dest:
+                for name in source.namelist():
+                    content = source.read(name)
+                    if name == "xl/worksheets/sheet1.xml":
+                        assert b"5410" in content
+                        content = content.replace(b"5410", b"9000")
+                    dest.writestr(name, content)
+            book.blob = out.getvalue()
+        original(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", damaged)
+        with pytest.raises(SectionError, match="collateral"):
+            _save(deck)
+    assert _snapshot(tmp_path) == before
+    assert _save(deck)["receipt"]["collateral"] == []
