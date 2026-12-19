@@ -32,6 +32,8 @@ reaches them through `coscribe.tools.office.document_tools`.
   a position, compare the reader's observed revision under the source lock before editing.
 - A page extraction also checks that revision and requires a separate copy. It reuses page
   deletion's form pruning, XFA refusal and navigation rules.
+- For a tagged subset, `tags.py` checks page MCIDs against the parent tree, prunes dropped
+  branches and verifies the reading order on the staged file. Unsupported mappings stop the edit.
 - For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
   checks the page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
 - `copy_header` looks for a repeated top line on original pages and copies it only to
@@ -42,7 +44,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Tests
 `tests/test_documents_tool.py` (the PDF cases), `tests/test_pdf_edit.py`,
-`tests/test_pdf_page_forms.py`, `tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
+`tests/test_pdf_tags.py`, `tests/test_pdf_page_forms.py`, `tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
 A written PDF with CJK text opened in a real PDF reader on Windows.
