@@ -308,3 +308,92 @@ def test_explicit_slide_dependency_edit_uses_the_submitted_values(
         "New note" if edit == "notes" else "Sales note"
     )
     assert slide.shapes[1].chart.series[0].values[0] == (5411 if edit == "chart" else 5410)
+
+
+def test_picture_deletion_keeps_chart_bindings_and_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx.oxml.ns import qn
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    photo = (
+        '<img id="photo" src="assets/photo.png" style="left:30px;top:30px;width:80px;height:60px"/>'
+    )
+    first = """<x-chart id="first" style="left:120px;top:150px;width:750px;height:500px">
+        {"type":"column","categories":["A","B"],"series":[{"name":"Sales","values":[11,21]}]}
+        </x-chart>"""
+    second = (
+        first.replace('"first"', '"second"').replace("120px", "940px").replace("11,21", "33,43")
+    )
+    section = f"<section>{photo}{first}{second}<aside>Keep this note</aside></section>"
+    deck = _deck(tmp_path, ("01.html", section))
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    assert photo in parts["source"]
+
+    def save():
+        return save_slide(
+            deck,
+            0,
+            source=parts["source"].replace(photo, ""),
+            version=parts["version"],
+            resource_root=tmp_path,
+            removed_ids=["photo"],
+        )
+
+    def ids(slide):
+        return [ref.get(qn("r:id")) for ref in slide.element.xpath(".//c:chart")]
+
+    old_ids = ids(Presentation(deck).slides[0])
+    capture = PanelCheck.capture
+
+    def swapped(check, prs):
+        slide = prs.slides[0]
+        assert ids(slide) != old_ids
+        a, b = slide.element.xpath(".//c:chart")
+        rid = qn("r:id")
+        a.attrib[rid], b.attrib[rid] = b.attrib[rid], a.attrib[rid]
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", swapped)
+        with pytest.raises(SectionError, match="chart or notes"):
+            save()
+    assert _snapshot(tmp_path) == before
+
+    receipt = save()["receipt"]
+    assert receipt["requested"] == ["delete slide 1 object photo"]
+    assert receipt["collateral"] == []
+    slide = Presentation(deck).slides[0]
+    assert ids(slide) != old_ids
+    assert [s.chart.series[0].values[0] for s in slide.shapes] == [11, 33]
+    assert slide.notes_slide.notes_text_frame.text == "Keep this note"
+
+
+def test_title_edit_does_not_authorize_a_table_cell_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_sections_objects import TABLE
+
+    deck = _deck(tmp_path, ("01.html", TABLE.replace("Results", "第三季度汇报")))
+    capture = PanelCheck.capture
+
+    def corrupted(check, prs):
+        cell = prs.slides[0].shapes[1].table.cell(1, 1)
+        assert cell.text == "5,410"
+        cell.text = "9,999"
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", corrupted)
+        with pytest.raises(SectionError, match="collateral"):
+            _save(deck)
+    assert _snapshot(tmp_path) == before
+    receipt = _save(deck)["receipt"]
+    assert receipt["requested"] == ["text slide 1 object title"]
+    assert receipt["collateral"] == []
+    assert Presentation(deck).slides[0].shapes[1].table.cell(1, 1).text == "5,410"

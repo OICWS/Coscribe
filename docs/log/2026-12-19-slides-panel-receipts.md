@@ -8,6 +8,8 @@ A rebuild could compile successfully after changing another slide. A user needs 
 - Imported edits and their undo and redo carry the verified fields with the exact stored bytes.
 - Before accepting the build, the panel checks the number, type and native ID of each submitted object's members. A line keeps both endpoints checked even when PowerPoint gives it a generated display name.
 - A title edit keeps the same slide's chart data, embedded workbooks and speaker notes protected. Explicit chart and notes edits are checked against the submitted data on a separate in-memory slide.
+- Chart bindings follow the slide’s references in drawing order, so deleting a picture can renumber relationships without permitting two charts to trade values. Native table cells are checked against the submitted rows before staging is accepted.
+- Shared SVG definitions supply gradients and filters without adding a visible object. A missing picture still refuses the save without disclosing its path.
 
 ## Not verified
 - PowerPoint rendering after SVG conversion. The receipt marks this explicitly.

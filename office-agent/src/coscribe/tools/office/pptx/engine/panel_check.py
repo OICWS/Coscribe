@@ -11,12 +11,13 @@ from zipfile import BadZipFile, ZipFile
 
 from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.section_format import Section, local
-from coscribe_pptx.sections import PlannedMember, planned_objects
+from coscribe_pptx.sections import PlannedMember, planned_objects, table_content
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.serialized import _ContentTypesItem
+from pptx.oxml.ns import qn
 
 from .history import slide_id
 
@@ -59,13 +60,34 @@ def _chart_specs(section: Section) -> list[str | None]:
     return [element.text for element, _ in section.elements if local(element) == "x-chart"]
 
 
-def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
-    # A move reassigns part filenames. Follow each relationship on this slide
-    # instead, including the workbook behind each chart, before accepting a plan.
-    found = {}
+def _bindings(part: Any) -> dict[str, Any]:
+    """A picture insertion can renumber every later rId. Follow chart references
+    in drawing order so swapping two targets still changes both bindings."""
+    charts = {
+        rel.rId: rel for rel in part.rels.values() if rel.reltype.endswith(("/chart", "/chartEx"))
+    }
+    bound = {}
+    used = set()
+    extended = "{http://schemas.microsoft.com/office/drawing/2014/chartex}chart"
+    for index, chart in enumerate(part.slide.element.iter(qn("c:chart"), extended)):
+        rid = chart.get(qn("r:id"))
+        if rid not in charts:
+            raise VerificationError("Missing chart relationship")
+        bound[f"chart {index}"] = charts[rid]
+        used.add(rid)
+    if used != charts.keys():
+        raise VerificationError("Unbound chart relationship")
     for rel in part.rels.values():
-        if rel.reltype != RT.NOTES_SLIDE and not rel.reltype.endswith(("/chart", "/chartEx")):
-            continue
+        if rel.reltype == RT.NOTES_SLIDE:
+            if "notes" in bound:
+                raise VerificationError("Ambiguous notes relationship")
+            bound["notes"] = rel
+    return bound
+
+
+def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
+    found = {}
+    for slot, rel in _bindings(part).items():
         if rel.is_external:
             raise VerificationError("External chart or notes relationship")
         target = rel.target_part
@@ -89,7 +111,7 @@ def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
                 if child.reltype == RT.PACKAGE:
                     value = _workbook(value)
             children[child.rId, child.reltype] = value
-        found[rel.rId, rel.reltype] = (etree.tostring(root, method="c14n"), children)
+        found[slot, rel.reltype] = (etree.tostring(root, method="c14n"), children)
     return found
 
 
@@ -195,6 +217,8 @@ class PanelCheck:
                     or etree.tostring(props[0], method="c14n", exclusive=True) != member.properties
                 ):
                     self.collateral.append(f"shape slide {number} object {key}")
+            if member.table is not None and table_content(shape.element) != member.table:
+                self.collateral.append(f"table slide {number} object {key}")
             if member.text is not None:
                 # Reading shape.text can create a text body in a drawing.
                 actual = "\n".join(
