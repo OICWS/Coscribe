@@ -7,11 +7,14 @@ from typing import Any
 import pytest
 from docx import Document
 from docx.document import Document as WordDocument
+from docx.enum.section import WD_SECTION
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Inches
 from PIL import Image
 
+from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
 
 
@@ -154,3 +157,103 @@ def test_word_refuses_one_extra_change_before_publication(
     assert list(report.parent.iterdir()) == [report]
     assert _edit(report)["receipt"]["requested"] == ["paragraph 2"]
     assert Document(report).paragraphs[1].text == "Status: approved"
+
+
+@pytest.fixture
+def checklist(tmp_path: Path) -> Path:
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Warehouse operations — controlled copy"
+    doc.add_heading("Receiving shift", level=1)
+    doc.add_paragraph("Notify receiving at 07:00.")
+    doc.add_table(rows=2, cols=2).cell(1, 1).text = "07:00"
+    doc.add_section(WD_SECTION.NEW_PAGE).left_margin = Inches(1.32)
+    doc.add_heading("Dispatch shift", level=1)
+    doc.add_paragraph("Notify dispatch at 07:00.")
+    path = tmp_path / "shift-checklist.docx"
+    doc.save(path)
+    return path
+
+
+def _replace_time(path: Path, find: str = "07:00", **context: Any) -> None:
+    tools = {tool.__name__: tool for tool in build_document_tools(path.parent)}
+    tools["ReplaceDocumentText"](
+        path=path.name, find=find, replace="08:30", track_changes=False, **context
+    )
+
+
+def test_replace_time_across_paragraphs_and_table(checklist: Path) -> None:
+    original = checklist.read_bytes()
+    copy = checklist.with_name("review-copy.docx")
+    copy.write_bytes(original)
+    _replace_time(copy, context_before="receiving at ")
+
+    saved = Document(copy)
+    assert [p.text for p in saved.paragraphs] == [
+        "Receiving shift",
+        "Notify receiving at 08:30.",
+        "",
+        "Dispatch shift",
+        "Notify dispatch at 07:00.",
+    ]
+    assert len(saved.tables) == 1
+    assert [[c.text for c in row.cells] for row in saved.tables[0].rows] == [
+        ["", ""],
+        ["", "07:00"],
+    ]
+    assert [s.header.paragraphs[0].text for s in saved.sections] == [
+        "Warehouse operations — controlled copy"
+    ] * 2
+    assert [s._sectPr.xml for s in saved.sections] == [
+        s._sectPr.xml for s in Document(checklist).sections
+    ]
+    assert checklist.read_bytes() == original
+
+
+@pytest.mark.parametrize("before", ["", "at ", "unloading at "])
+def test_replace_refuses_unresolved_times(checklist: Path, before: str) -> None:
+    original = checklist.read_bytes()
+    with pytest.raises(ValueError, match="different paragraphs|ambiguous"):
+        _replace_time(checklist, context_before=before)
+    assert checklist.read_bytes() == original
+
+
+def test_replace_keeps_unique_fallback_and_missing_text_error(checklist: Path) -> None:
+    original = checklist.read_bytes()
+    with pytest.raises(ValueError, match="not found"):
+        _replace_time(checklist, find="19:00", context_before="receiving at ")
+    assert checklist.read_bytes() == original
+    _replace_time(checklist, find="Notify receiving at 07:00.", context_before="stale")
+    assert Document(checklist).paragraphs[1].text == "08:30"
+
+
+@pytest.mark.parametrize("before", ["", "receiving at "])
+def test_replace_counts_each_hit_even_in_one_paragraph(checklist: Path, before: str) -> None:
+    doc = Document(checklist)
+    doc.paragraphs[1].text = "Notify receiving at 07:00 and receiving at 07:00."
+    doc.tables[0].cell(1, 1).text = ""
+    doc.save(checklist)
+    original = checklist.read_bytes()
+    with pytest.raises(ValueError, match="ambiguous"):
+        _replace_time(checklist, context_before=before)
+    assert checklist.read_bytes() == original
+
+
+@pytest.mark.parametrize("before", ["", "AT "])
+def test_replace_uses_context_after_across_runs(checklist: Path, before: str) -> None:
+    doc = Document(checklist)
+    doc.paragraphs[1].add_run(" Check goods.")
+    doc.save(checklist)
+    _replace_time(checklist, context_before=before, context_after=". check", ignore_case=True)
+    saved = Document(checklist)
+    assert saved.paragraphs[1].text == "Notify receiving at 08:30. Check goods."
+    assert saved.paragraphs[-1].text == "Notify dispatch at 07:00."
+
+
+def test_replace_refuses_conflicting_sides(checklist: Path) -> None:
+    doc = Document(checklist)
+    doc.paragraphs[-1].add_run(" Send goods.")
+    doc.save(checklist)
+    original = checklist.read_bytes()
+    with pytest.raises(ValueError, match="different paragraphs|ambiguous"):
+        _replace_time(checklist, context_before="receiving at ", context_after=". Send")
+    assert checklist.read_bytes() == original
