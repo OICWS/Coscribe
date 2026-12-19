@@ -38,7 +38,7 @@ When your approval is needed, a card in the conversation says what Coscribe want
 > [!TIP]
 > When you start out, choose **Manual** or **Plan**. Switch to **Accept Edits** or **Auto** once you know how Coscribe works.
 
-In every mode, Coscribe writes only to the workspace and the other folders you allowed.
+Coscribe’s file tools can write to the workspace and other folders you grant write access to. A script running [without isolation](../workspaces/workspaces.md#scripts-and-isolation) can also reach files outside those folders with your Windows permissions.
 
 ## Commands and shortcuts
 

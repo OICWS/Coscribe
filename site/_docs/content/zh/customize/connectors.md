@@ -5,6 +5,8 @@ description: 把 Coscribe 接到你常用的服务上，比如邮箱、日历或
 
 连接器让 Coscribe 能使用另一个服务：读你的邮件、在日历里加一个日程、查一个工单。连接器使用模型上下文协议（MCP），所以任何 MCP 服务器都能用，不限于 Coscribe 列出的那些。
 
+要让其他应用调用 Coscribe 的工具，可以试用[独立的 Coscribe MCP 服务器](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server)。这个预览版需要从源码构建。Windows 测试版只包含连接器客户端。
+
 ## 添加连接器 {#add-a-connector}
 
 打开 **Settings** › **Connectors** › **Discover**，选择服务，点 **Connect**。

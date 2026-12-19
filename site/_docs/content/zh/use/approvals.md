@@ -3,7 +3,7 @@ title: 审批和权限模式
 description: 决定 Coscribe 能自己做多少，以及在它需要你时怎么回答它的卡片。
 ---
 
-没有你的同意，Coscribe 不会做超出范围的事。它多久问你一次取决于对话的权限模式；它到底能碰到什么，取决于[工作区](../workspaces/workspaces.md)。
+权限模式决定 Coscribe 何时询问你。文件夹权限可在[工作区](../workspaces/workspaces.md)中查看，脚本是否隔离运行则看审批卡片。
 
 ## 四种模式 {#the-four-modes}
 

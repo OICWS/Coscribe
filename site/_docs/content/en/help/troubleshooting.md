@@ -25,7 +25,7 @@ Run `/doctor` and look at **Model**. A key that expired, a wrong model name, or 
 
 ### Coscribe can't open a file or folder
 
-Coscribe only works in its workspace and the folders you allowed. When it asks for another folder, allow it, or add the folder to the workspace. See [Give access to another folder](../use/approvals.md#give-access-to-another-folder).
+Coscribe’s file tools use the workspace and the folders you allow. When it asks for another folder, allow it, or add the folder to the workspace. See [Give access to another folder](../use/approvals.md#give-access-to-another-folder).
 
 If you're editing the same Word, Excel or PowerPoint file, save your changes before you ask. Coscribe notices when a file changed since it last read it, reads it again and makes its change on your version, but it can only see what you saved.
 

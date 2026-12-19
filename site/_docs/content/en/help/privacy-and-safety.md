@@ -9,16 +9,16 @@ Coscribe runs on your PC. It has no account and no server of its own, and it sen
 
 | Goes to | What | When |
 |---|---|---|
-| The model provider you picked | Your messages, the parts of files Coscribe reads to answer, and the results of its tools | Every reply. A [model on your PC](../get-started/providers.md#run-a-model-on-your-pc) keeps this on your computer too. |
+| Your hosted model provider | Messages, relevant file contents and tool results | When you use a hosted model. [Local inference](../get-started/providers.md#run-a-model-on-your-pc) keeps model requests on your PC. |
 | Search engines | The search words | When Coscribe searches the web. It uses free engines such as DuckDuckGo, with no key. |
 | Websites | Ordinary page requests | When Coscribe opens a page you asked for, or that a task needs. See [The built-in browser](../use/browser.md). |
 | Services you connected | What a connector's tool sends | When Coscribe uses that [connector](../customize/connectors.md). |
 
-The provider's own terms decide what it keeps and for how long. Read them before you send it work documents.
+Searches, websites, connectors and [scripts with network access](../workspaces/workspaces.md#scripts-and-isolation) can send data even when you use a local model. Check each service’s retention policy before sharing work documents.
 
 ## Where your data is kept
 
-Everything else stays on your PC:
+Coscribe stores the following on your PC.
 
 - Your files stay where they are; Coscribe works on them in place.
 - Conversations, scheduled tasks, skills and settings are under `%APPDATA%\Coscribe`.
@@ -27,7 +27,7 @@ Everything else stays on your PC:
 
 ## What keeps actions in check
 
-- **Folders**: Coscribe writes only to its workspace and the other folders you allowed. See [Workspaces](../workspaces/workspaces.md).
+- **Folders**: Coscribe’s file tools write only to the workspace and folders with write access. See [Workspaces](../workspaces/workspaces.md).
 - **Approvals**: actions that change things wait for you, as the [permission mode](../use/approvals.md) says. A file Coscribe deletes with its own file tools goes to the Recycle Bin.
 - **Scripts** run in an isolated container where Windows allows it, kept to the workspace's folders; where isolation can't be set up, scripts are off unless you choose otherwise. See [Scripts and isolation](../workspaces/workspaces.md#scripts-and-isolation).
 - **Sites**: what Coscribe may open in the browser follows the workspace's sites setting. See [Allow a site](../use/browser.md#allow-a-site).

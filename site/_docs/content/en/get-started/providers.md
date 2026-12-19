@@ -1,9 +1,9 @@
 ---
 title: Add a model provider
-description: Enter an API key for a model service and choose the models to use.
+description: Connect a hosted service with an API key or use Ollama or LM Studio on your PC.
 ---
 
-Coscribe has no model of its own. It calls the model service you choose to think and write, so before you start, add at least one **provider** and enter the API key you got from that service.
+Coscribe needs a model provider. For a hosted service, follow the steps below. For Ollama or LM Studio, [set up a local model](#run-a-model-on-your-pc).
 
 ## Add a provider
 
@@ -29,7 +29,12 @@ Any other service with an OpenAI-compatible API can be added as a **Custom provi
 
 ## Run a model on your PC
 
-If you want nothing to leave your computer, install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) and download a model, then pick it under **On this computer** in Providers. This costs nothing per use, but it needs a capable PC, and the results depend on the model you download.
+1. Start [Ollama](https://ollama.com) and pull a local model with `ollama pull <model>`, or load a model in [LM Studio](https://lmstudio.ai) and start its local server.
+2. In **Settings › Providers**, find **On this computer** and choose the service you started.
+3. **API key** cannot be blank. If the local server requires no authentication, enter a placeholder such as `ollama` or `lmstudio`. If you enabled authentication, use the server's token.
+4. Enter the exact name of the model you pulled or loaded, enable it, choose it as the **Default model** and click **Add provider**.
+
+With a local model, inference runs on your PC. Searches, browser actions, connectors and scripts with network access can still [send data to other services](../help/privacy-and-safety.md#what-leaves-your-computer).
 
 ## Switch models
 
