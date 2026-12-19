@@ -9,6 +9,7 @@ again, under the same lock and refusals as a save of one slide.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -19,6 +20,7 @@ from pptx import Presentation
 from ...._file_locks import file_lock
 from .build import build_deck, page_files
 from .history import arrange_ids, record_state
+from .panel_check import PanelCheck, Receipt
 from .panel_revision import revision
 from .view import NotBuiltFromPages, page_size, pages_folder
 from .view_comments import move_comments
@@ -31,7 +33,13 @@ New = tuple[str, str, str]
 
 
 def insert_slide(
-    deck: Path, after: int, source: str, *, resource_root: Path, version: str | None = None
+    deck: Path,
+    after: int,
+    source: str,
+    *,
+    resource_root: Path,
+    version: str | None = None,
+    receipt: Receipt | None = None,
 ) -> int:
     """Adds the section `source` as a slide after slide `after` (-1: first). Returns its index."""
     section = parse_section(source)
@@ -43,11 +51,18 @@ def insert_slide(
                 raise SectionError("an insert cannot change the deck size")
         return _put(pages, after + 1, ("slide", ".html", source))
 
-    return _arrange(deck, resource_root, version, insert)
+    return _arrange(
+        deck, resource_root, version, insert, lambda _: f"insert slide {after + 2}", receipt
+    )
 
 
 def duplicate_slide(
-    deck: Path, index: int, *, resource_root: Path, version: str | None = None
+    deck: Path,
+    index: int,
+    *,
+    resource_root: Path,
+    version: str | None = None,
+    receipt: Receipt | None = None,
 ) -> int:
     """A copy of slide `index` right after it; returns the copy's index."""
 
@@ -56,11 +71,19 @@ def duplicate_slide(
         text = page.read_text(encoding="utf-8")
         return _put(pages, index + 1, (f"{_stem(page)}-copy", page.suffix.lower(), text))
 
-    return _arrange(deck, resource_root, version, copy)
+    return _arrange(
+        deck, resource_root, version, copy, lambda _: f"duplicate slide {index + 1}", receipt
+    )
 
 
 def move_slide(
-    deck: Path, index: int, to: int, *, resource_root: Path, version: str | None = None
+    deck: Path,
+    index: int,
+    to: int,
+    *,
+    resource_root: Path,
+    version: str | None = None,
+    receipt: Receipt | None = None,
 ) -> int:
     def move(pages: list[Path | New]) -> int:
         page = _existing(pages, index)
@@ -69,10 +92,24 @@ def move_slide(
         pages.insert(to_, page)
         return to_
 
-    return _arrange(deck, resource_root, version, move)
+    return _arrange(
+        deck,
+        resource_root,
+        version,
+        move,
+        lambda at: f"move slide {index + 1} to {at + 1}",
+        receipt,
+    )
 
 
-def delete_slide(deck: Path, index: int, *, resource_root: Path, version: str | None = None) -> int:
+def delete_slide(
+    deck: Path,
+    index: int,
+    *,
+    resource_root: Path,
+    version: str | None = None,
+    receipt: Receipt | None = None,
+) -> int:
     """Removes slide `index` and its comments; the last slide of a deck stays. Returns the index
     of the slide shown after it."""
 
@@ -83,7 +120,15 @@ def delete_slide(deck: Path, index: int, *, resource_root: Path, version: str | 
         _keep_canvas(deck, [page for page in pages if isinstance(page, Path)])
         return min(index, len(pages) - 1)
 
-    return _arrange(deck, resource_root, version, delete, template_pages=True)
+    return _arrange(
+        deck,
+        resource_root,
+        version,
+        delete,
+        lambda _: f"delete slide {index + 1}",
+        receipt,
+        template_pages=True,
+    )
 
 
 def _keep_canvas(deck: Path, remaining: list[Path]) -> None:
@@ -105,6 +150,8 @@ def _arrange(
     resource_root: Path,
     version: str | None,
     change: Any,
+    describe: Callable[[int], str],
+    receipt: Receipt | None,
     *,
     template_pages: bool = False,
 ) -> int:
@@ -119,12 +166,23 @@ def _arrange(
             index = change(pages)
             if len(pages) > _MAX_SLIDES:
                 raise ValueError(f"a deck holds {_MAX_SLIDES} slides at most")
+            positions = {page: i for i, page in enumerate(before)}
+            retained = [positions[p] if isinstance(p, Path) else None for p in pages]
+            check = PanelCheck(deck, retained, [describe(index)])
             renamed = _write(work, pages, before)
             arrange_ids(work, renamed)
             move_comments(candidate, renamed)
             build_deck(
-                work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
+                work,
+                candidate,
+                panel_assets=folder,
+                resource_root=resource_root,
+                recorded_as="you",
+                before_save=check.capture,
             )
+            report = check.verify(candidate)
+    if receipt is not None:
+        receipt.update(report)
     return int(index)
 
 
