@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { arrangeSlides, type Arrange } from "../../lib/slideEditing";
+import { arrangeSlides, getSlideParts, type Arrange } from "../../lib/slideEditing";
 import { defaultInk, slideLayouts, type SlideLayout } from "../../lib/slideLayouts";
 import { accentOf, parseSection, styleOf } from "../../lib/slideSource";
+import type { SlideDeck } from "../../lib/slides";
 import type { MenuEntry } from "./SlideMenu";
 
 /** New, copied, moved and deleted slides: the New slide dialog (its layouts in the look of the
@@ -11,16 +12,14 @@ export function useSlideArranging({
   threadId,
   path,
   version,
-  backgroundAt,
-  loadSource,
+  layoutDeck,
   onDone,
   onProblem,
 }: {
   threadId: string;
   path: string;
   version: string | null;
-  backgroundAt: (index: number) => string | null | undefined;
-  loadSource: (index: number) => Promise<string>;
+  layoutDeck: () => Promise<SlideDeck | null>;
   onDone: (index: number) => void;
   onProblem: (message: string | null) => void;
 }) {
@@ -37,7 +36,16 @@ export function useSlideArranging({
   };
   const openNew = (after: number) => {
     if (!version) return;
-    void loadSource(Math.max(after, 0)).then((source) => setDialog({ after, layouts: slideLayouts(lookOf(source, backgroundAt(Math.max(after, 0)))), version }), fail);
+    const index = Math.max(after, 0);
+    void Promise.all([layoutDeck(), getSlideParts(threadId, path, index)]).then(([deck, page]) => {
+      const slide = deck?.slides[index];
+      if (!deck?.version || !slide || slide.version !== page.version) {
+        onProblem("This slide changed. Review the presentation before adding a slide.");
+        return;
+      }
+      const layouts = slideLayouts(lookOf(page.source, slide.effective_background));
+      setDialog({ after, layouts, version: deck.version });
+    }, fail);
   };
 
   const menuEntries = (index: number, count: number): MenuEntry[] => [

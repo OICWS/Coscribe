@@ -72,7 +72,7 @@ export function SlidesPanel({
 }) {
   const [nativeBar, setNativeBar] = useState<HTMLDivElement | null>(null);
   const edits = useEdits(threadId, path);
-  const { deck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
+  const { deck, layoutDeck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
   const comments = useSlideComments(threadId, path, editorKey, edits.saved);
   const design = useDesignSystem(threadId, path);
   const { menu, openMenu, closeMenu } = useDeckMenu(deck?.native?.version ?? deck?.version);
@@ -83,7 +83,7 @@ export function SlidesPanel({
   const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
   const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem, ui.nativeControls, view === "slide");
-  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, backgroundAt: (i) => deck?.slides[i]?.effective_background, loadSource: edits.loadSource, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
+  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, layoutDeck, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
   const { editor, toolbarRoom, secondRow, fit } = stageLayout(deck, view, stage, slides[index]?.pageSize);
   const locked = editor !== "source";
   const shownZoom = ui.zoom ?? fit;
