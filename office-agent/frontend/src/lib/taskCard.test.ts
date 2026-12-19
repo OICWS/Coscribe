@@ -45,6 +45,27 @@ describe("taskListOf", () => {
     expect(taskListOf([create("1", "Old"), tool("TaskList", {}, listed)])).toEqual(listed);
   });
 
+  it("drops rejected placeholders without replacing a completed plan or duplicating it on refresh", () => {
+    const done = [{ id: "1", content: "Review", status: "completed" }];
+    const original = tool("TaskList", {}, done);
+    const args = { content: "Dispatch" };
+    const rejected = tool("TaskCreate", args, "Read-only", true);
+    expect(taskListOf([rejected])).toEqual([]);
+    expect(taskListOf([original, rejected])).toEqual(done);
+    const refreshed = fold([original, rejected, tool("TaskList", {}, done)]);
+    expect(cardsOf(refreshed)).toMatchObject([{ tasks: done, done: true }]);
+    expect(refreshed).toContainEqual(expect.objectContaining({ kind: "tool_run", items: [rejected] }));
+  });
+
+  it("clears tasks only on an authoritative empty list and retains the completed summary", () => {
+    const saved = create("57", "Dispatch");
+    const done = update("57", "Dispatch", "completed");
+    const clear = tool("TaskList", {}, []);
+    expect(taskListOf([saved, tool("TaskList", {}, [], true)])).toEqual(taskListOf([saved]));
+    expect(taskListOf([saved, clear])).toEqual([]);
+    expect(cardsOf(fold([saved, done, clear]))).toMatchObject([{ done: true, tasks: [{ id: "57" }] }]);
+  });
+
   it("reads a result that arrives as a JSON string", () => {
     const text = JSON.stringify({ id: "3", content: "Text", status: "pending" });
     expect(taskListOf([tool("TaskCreate", { content: "Text" }, text)])).toEqual([{ id: "3", content: "Text", status: "pending" }]);

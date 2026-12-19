@@ -114,9 +114,7 @@ def _run_python_script(
     handed_over = False
     try:
         outputs = ScriptOutputs(revisions)
-        preload = (
-            _office_outputs.preload(script_path, scratch_dir, env) if outputs.watched else []
-        )
+        preload = _office_outputs.preload(script_path, scratch_dir, env) if outputs.watched else []
         ran = run_to_end(
             [str(python), str(wrapper), str(guard_config), str(script_path), *preload],
             str(workspace_root),
@@ -136,17 +134,19 @@ def _run_python_script(
             ran.stderr = quiet_stderr(ran.stderr)
         if ran.timed_out:
             result = timed_out_result(ran, timeout, keep)
-            return with_files_written(result, before, workspace_root)
+            return ran.report(with_files_written(result, before, workspace_root))
         blocked, stderr = blocked_write(ran.stderr)
+        hint = ran.document_hint(stderr)
         finished: dict[str, object] = {
             "exit_code": ran.returncode,
             "stdout": truncate_script_output(ran.stdout, keep),
             "stderr": truncate_script_output(
                 stderr
                 + (refusal_note(blocked) if blocked else "")
-                + locked_file_note(stderr)
-                + (denied_note(stderr) if isolation is not None else "")
-            ),
+                + ("" if hint else locked_file_note(stderr))
+                + (denied_note(stderr) if isolation is not None and not hint else "")
+            )
+            + hint,
             "timed_out": False,
         }
         if blocked:
@@ -154,7 +154,7 @@ def _run_python_script(
             folder = suggested_folder(blocked)
             if folder:
                 finished["blocked_folder"] = folder
-        result = with_files_written(finished, before, workspace_root)
+        result = ran.report(with_files_written(finished, before, workspace_root))
         if not blocked and ran.returncode == 0:
             outputs.confirm(scratch_dir, workspace_root, extra_writable)
             handed_over = WorkspaceScope.keep_scratch_for_images(
@@ -195,13 +195,12 @@ def build_script_tools(
         both path and scope. The script must save the private copy at the same relative
         path. A verified receipt covers modeled fields and the expected values only.
 
-        Without path and scope, the working directory is the workspace. On Windows,
-        after the isolation check passes, scripts can read the workspace and folders
-        added to this conversation and write in the workspace and read-write folders.
-        Use DeleteFile or MoveFile for deletes, moves or renames. Network access
-        requires the user's full network grant. If isolation failed, an ordinary
-        run needs the user's exception. Outside isolation the folder guard catches
-        mistaken writes. A blocked_write names the refused path.
+        Without a target you can create files in the workspace (cwd) and writable folders.
+        Windows isolation makes existing workspace XLSX, DOCX, PPTX and PDF files read-only.
+        Specify path and scope for Office edits or use EditPdf. Use DeleteFile or MoveFile
+        for deletes and moves. Network needs full access. After a failed isolation test
+        the user must allow an exception. Outside isolation, changes are unverified and
+        the folder guard only catches mistakes.
 
         Use Python to execute code for data analysis beyond the built-in tools, such
         as processing thousands of rows. Its dedicated environment includes

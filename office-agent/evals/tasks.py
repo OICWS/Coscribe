@@ -93,7 +93,8 @@ class DocxExpect:
     `images_min`; `image_fit`: no picture wider than the text area.
     `captions`: `{"style", "starts_with", "below_image"?}`.
     `tracked`: `{"min_ins", "min_del", "rejected_equals_original"}`: the edit is a redline, and
-    rejecting all of it gives the input back.
+    rejecting all of it gives the input back. For a review, `accept` and `reject` list revision
+    IDs to settle, with all other revisions left pending.
     `charts_min`: native charts in the file; `chart_values`: numbers every one of which some chart
     draws.
     `original` with `styles` / `header_has` / `footer_has` / `style_uses`: the user's template or
@@ -306,6 +307,31 @@ def _parse_xlsx_expect(raw: dict[str, object], where: Path) -> XlsxExpect:
     )
 
 
+def revision_decisions(tracked: dict[str, Any]) -> dict[str, str]:
+    """Each named revision gets exactly one decision, even across JSON and TOML ID types."""
+    unknown = tracked.keys() - {
+        "min_ins",
+        "min_del",
+        "rejected_equals_original",
+        "accept",
+        "reject",
+    }
+    if unknown:
+        raise ValueError(f"unknown tracked checks: {sorted(unknown)}")
+    decisions = {}
+    for direction in ("accept", "reject"):
+        if direction not in tracked:
+            continue
+        ids = tracked[direction]
+        if not isinstance(ids, list) or not ids or not all(str(i).isdecimal() for i in ids):
+            raise ValueError(f"tracked.{direction} needs a non-empty list of revision IDs")
+        for ident in map(str, ids):
+            if ident in decisions:
+                raise ValueError(f"duplicate tracked decision for revision {ident}")
+            decisions[ident] = direction
+    return decisions
+
+
 def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
     facts = _facts(raw, where, required=False)
     headings = _list_of(raw, "headings", dict, where)
@@ -337,6 +363,8 @@ def _parse_docx_expect(raw: dict[str, object], where: Path) -> DocxExpect:
         raise ValueError(f'{where}: {", ".join(template_keys)} need "original"')
     if isinstance(tracked, dict) and tracked.get("rejected_equals_original") and not original:
         raise ValueError(f'{where}: "rejected_equals_original" needs "original"')
+    if tracked is not None and revision_decisions(tracked) and not original:
+        raise ValueError(f'{where}: a tracked decision needs "original"')
     asks = (
         facts,
         headings,

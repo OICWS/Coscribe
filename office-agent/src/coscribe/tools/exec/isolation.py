@@ -68,6 +68,7 @@ class Isolation:
     network: bool = True
     inputs: Path | None = None
     edit_job: int | None = None
+    script_job: int | None = None
 
     def with_run_inputs(self, scratch: Path) -> Isolation:
         """Bind the launch to the input folder paired by the server, never by child env."""
@@ -279,11 +280,10 @@ def start(
     if env.get("TEMP"):
         env = {**env, SCRATCH_TEMP_VAR: env["TEMP"]}
     capabilities, _failed = capabilities_for(isolation)
-    if isolation.edit_job is None:
+    job = isolation.edit_job or isolation.script_job
+    if job is None:
         return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities)
-    return _appcontainer.start(
-        argv, str(Path(cwd).resolve()), env, capabilities, job=isolation.edit_job
-    )
+    return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities, job=job)
 
 
 # The machine test cannot rule out an ambient ACL grant on this particular document.

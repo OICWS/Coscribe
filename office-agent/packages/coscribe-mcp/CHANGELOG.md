@@ -6,14 +6,15 @@ This first public release includes the work prepared for 0.1.0, which was never
 published. `coscribe-mcp` pins `coscribe-dashboard`, `coscribe-pdf`, `coscribe-pptx`,
 `coscribe-xlsx` and `coscribe-docx` to 0.2.0.
 
-Local stdio offers all nine tools. Authenticated loopback HTTP offers file
-listing, PDF reads and checks of presentations and Dashboard sources.
+Local stdio offers all ten tools. Authenticated loopback HTTP offers file
+listing, Excel and PDF reads and checks of presentations and Dashboard sources.
 The [installation guide](README.md#install-and-configure) covers the server and
 the optional PPTX Pages, PPTX Editing and Dashboard plugins.
 
 | Tool | Purpose |
 | --- | --- |
 | `list_files` | List folders and the files Coscribe can read, one directory at a time. |
+| `read_sheet` | List worksheets or read values, formulas and stored results from an XLSX range. |
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
 | `check_edit` (local stdio only) | Compare two XLSX, PPTX or DOCX files against the declared edit without writing. |

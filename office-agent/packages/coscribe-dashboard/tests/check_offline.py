@@ -9,7 +9,21 @@ from html import escape
 from pathlib import Path
 
 from coscribe_dashboard import build_dashboard, render_dashboard
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Locator, Page, expect, sync_playwright
+
+
+def button_overlap(target: Locator) -> tuple[float, float]:
+    dx, dy = target.evaluate("""el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const t = range.getBoundingClientRect();
+        const b = document.querySelector('.cs-why').getBoundingClientRect();
+        if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight)
+            throw Error("Source button outside viewport");
+        return [Math.min(t.right,b.right) - Math.max(t.left,b.left),
+                Math.min(t.bottom,b.bottom) - Math.max(t.top,b.top)];
+    }""")
+    return dx, dy
 
 
 def check_placement(tab: Page, folder: Path) -> None:
@@ -27,10 +41,27 @@ def check_placement(tab: Page, folder: Path) -> None:
     for mode, path in (("embedded", preview), ("exported", output)):
         for width in (800, 360):
             tab.set_viewport_size({"width": width, "height": 440})
+            tab.mouse.move(8, 280)
             tab.goto(path.as_uri())
             frame = tab.frames[1] if mode == "embedded" else tab.main_frame
             why = frame.locator(".cs-why")
             dialog = frame.get_by_role("dialog")
+            expect(why).to_be_hidden()
+            keyboard_details = {}
+            for selector, binding in (("#amount", "[data-figure]"), ("#count", "[data-source]")):
+                tab.keyboard.press("Tab")
+                expect(frame.locator(binding)).to_be_focused()
+                expect(why).to_be_visible()
+                expect(dialog).to_be_hidden()
+                dx, dy = button_overlap(frame.locator(selector))
+                if dx > 0 and dy > 0:
+                    overlaps.append((mode, width, "keyboard", selector, dx, dy))
+                tab.keyboard.press("Enter")
+                expect(dialog).to_be_visible()
+                keyboard_details[selector] = dialog.inner_text()
+            tab.keyboard.press("Escape")
+            expect(dialog).to_be_hidden()
+
             for selector in ("#amount", "#count"):
                 tab.mouse.click(8, 280)
                 target = frame.locator(selector)
@@ -43,18 +74,9 @@ def check_placement(tab: Page, folder: Path) -> None:
                 }""")
                 tab.mouse.move(x, y)
                 expect(why).to_be_visible()
-                dx, dy = target.evaluate("""el => {
-                    const range = document.createRange();
-                    range.selectNodeContents(el);
-                    const t = range.getBoundingClientRect();
-                    const b = document.querySelector('.cs-why').getBoundingClientRect();
-                    if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight)
-                        throw Error("Source button outside viewport");
-                    return [Math.min(t.right,b.right) - Math.max(t.left,b.left),
-                            Math.min(t.bottom,b.bottom) - Math.max(t.top,b.top)];
-                }""")
+                dx, dy = button_overlap(target)
                 if dx > 0 and dy > 0:
-                    overlaps.append((mode, width, selector, dx, dy))
+                    overlaps.append((mode, width, "hover", selector, dx, dy))
                 if selector == "#amount":
                     why.click()
                     expect(dialog).to_contain_text("Formula sum")
@@ -67,6 +89,7 @@ def check_placement(tab: Page, folder: Path) -> None:
                 expect(dialog).to_contain_text("Q3 sales")
                 expect(dialog).to_contain_text("Source example.csv")
                 expect(dialog).to_contain_text("Rows 1")
+                assert dialog.inner_text() == keyboard_details[selector]
     assert not overlaps, overlaps
 
 

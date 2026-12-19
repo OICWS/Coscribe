@@ -51,6 +51,7 @@ async def _start_turn(
             images=data.get("images"),
             artifact=data.get("artifact"),
             design_system=data.get("design_system"),
+            open_file=data.get("open_file"),
         )
     )
 

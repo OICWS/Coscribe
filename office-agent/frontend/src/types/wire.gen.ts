@@ -63,9 +63,17 @@ export interface StateEvent {
   turn_started_at?: number;
 }
 
+/** The workspace file verified at viewer open and checked again when the turn runs. */
+export interface OpenFile {
+  path: string;
+  type: string;
+  revision: string;
+}
+
 export interface UserEntry {
   kind: "user";
   text: string;
+  open_file?: OpenFile;
   images?: string[];
   /** Workspace paths of the files sent with the message: shown as cards, not as text. */
   files?: string[];
@@ -514,15 +522,14 @@ export interface SaveOfferEvent {
 export interface ErrorEvent {
   type: "error";
   message: string;
+  stale_open_file?: boolean;
 }
 
-/**
- * A chat bubble from the assistant: the final answer to a turn, and also the /create-skill
- * curator's questions and previews.
- */
+/** A final answer, or the /create-skill curator's question or preview. */
 export interface AgentMessageEvent {
   type: "agent_message";
   text: string;
+  unrecorded?: boolean;
 }
 
 export interface CompactedEvent {
@@ -612,6 +619,7 @@ export type ServerEvent =
 export interface UserMessageOut {
   type: "user_message";
   text: string;
+  open_file?: OpenFile;
   images?: string[];
   /**
    * The first message of a conversation started from the Artifacts page: what it is

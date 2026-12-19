@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { HistoryEntry, WsServerEvent } from "../../src/types/wire";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 test("long tool summaries wrap without making the conversation scroll sideways", async ({ page }) => {
@@ -149,3 +150,67 @@ deck.save("equipment-check.pptx")
   await slideHits.getByRole("button", { name: "Slide 3", exact: true }).click();
   await expect(page.locator('button[aria-label="Slide 3"][aria-current="true"]')).toBeVisible();
 });
+
+const ok = { path: "sent/proof.png", failed: false };
+const denied = { path: "draft/proof.png", failed: true };
+const reason = "Permission denied (synthetic example)";
+for (const { name, attempts, headline } of [
+  { name: "success", attempts: [ok], headline: "Viewed proof.png" },
+  { name: "failure", attempts: [denied], headline: "Couldn’t view proof.png" },
+  { name: "different names", attempts: [{ ...ok, path: "proof-ok.png" }, denied], headline: "Viewed proof-ok.png, couldn’t view proof.png" },
+  { name: "same basename", attempts: [ok, denied], headline: "Viewed proof.png, couldn’t view proof.png" },
+  { name: "retry", attempts: [denied, { ...denied, failed: false }], headline: "Couldn’t view proof.png, viewed proof.png" },
+]) {
+  test(`ViewImage shows each outcome live and on reload: ${name}`, async ({ page }) => {
+    const text = "Check the image proof.";
+    const history: HistoryEntry[] = [];
+    let send!: (event: WsServerEvent) => void;
+    await page.routeWebSocket("**/ws/**", socket => {
+      const server = socket.connectToServer();
+      send = event => socket.send(JSON.stringify(event));
+      server.onMessage(message => {
+        const event = JSON.parse(String(message));
+        if (event.type === "history") event.entries = history;
+        socket.send(JSON.stringify(event));
+      });
+    });
+    await page.goto(freshThreadPath("image-results"));
+    await waitForConnected(page);
+    const chat = page.getByTestId("chat-log");
+    const header = chat.locator("button[aria-expanded]").filter({ hasText: /proof(-ok)?\.png/ }).first();
+    send({ type: "turn_started", text });
+    history.push({ kind: "user", text });
+    for (const [index, { path, failed }] of attempts.entries()) {
+      const call = { tool_name: "ViewImage", arguments: { path } };
+      send({ type: "tool_started", ...call });
+      if (index === 0) await expect(header).toHaveText(`Viewing ${path.split("/").pop()}`);
+      const result = { ...call, result: failed ? reason : "Image loaded", is_error: failed };
+      send({ type: "tool_result", ...result });
+      history.push({ kind: "tool", ...result });
+    }
+    send({ type: "agent_message", text: "Finished." });
+    history.push({ kind: "agent", text: "Finished." });
+    await expect(chat.getByText("Finished.", { exact: true })).toBeVisible();
+    for (const replay of [false, true]) {
+      if (replay) {
+        await page.reload();
+        await waitForConnected(page);
+      }
+      await expect(header).toHaveText(headline);
+      await header.focus();
+      await page.keyboard.press("Enter");
+      const failedIndex = attempts.findIndex(a => a.failed);
+      if (attempts.length > 1) {
+        const rows = header.locator("..").locator("button[aria-expanded]");
+        const labels = attempts.map(a => `${a.failed ? "Couldn’t view" : "Viewed"} ${a.path.split("/").pop()}`);
+        await expect(rows).toHaveText([headline, ...labels]);
+        for (let i = 0; i <= failedIndex; i++) await page.keyboard.press("Tab");
+        await expect(rows.nth(failedIndex + 1)).toBeFocused();
+        await page.keyboard.press("Space");
+      }
+      const attempt = attempts[Math.max(0, failedIndex)];
+      await expect(chat.getByText(attempt.path, { exact: true })).toBeVisible();
+      await expect(chat.getByText(attempt.failed ? reason : "Image loaded", { exact: true })).toBeVisible();
+    }
+  });
+}

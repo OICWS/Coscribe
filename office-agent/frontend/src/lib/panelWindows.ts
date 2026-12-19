@@ -52,6 +52,8 @@ export type PanelWindowAction =
   | { type: "openTask"; task: ScheduledTask }
   | { type: "saveAsWorkflow" }
   | { type: "view"; path: string }
+  | { type: "adopted"; threadId: string; path: string; fileRevision?: string; inline?: boolean }
+  | { type: "preview"; threadId: string; path: string | null }
   | { type: "sendToChat"; capture: BrowserCapture }
   | { type: "sendComment"; text: string; link?: CommentLink }
   | PlanPanelAction

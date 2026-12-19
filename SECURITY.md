@@ -32,10 +32,16 @@ coscribe runs on your own computer.
   moving a file the conversation didn't create asks you, not the reviewer, and no file tool
   deletes, moves or replaces the `~$` lock file Word, Excel or PowerPoint keeps for an open document
   (decision 0073).
-- **Scoped Office edits by RunPython** always require Windows isolation, including in
+- **Scoped Office edits by RunPython and RunNode** always require Windows isolation, even in
   conversations allowed to run ordinary scripts without it. The script works offline on a
   private copy. The host checks the requested values and the changes the format engine can
-  model before saving the one approved document. An ordinary script has no such check.
+  model before saving the one approved document.
+- **Without an edit target**, RunPython and RunNode can create files. In Windows isolation the
+  host opens existing workspace XLSX, PPTX, DOCX and PDF files for shared reading only. This
+  also blocks other writers while the script runs, including after a background handoff.
+  If another writer prevents protection, the run is refused. This covers the workspace at launch,
+  not extra folders or files created later. Outside isolation the host reports changed documents
+  as unverified. A digest comparison cannot tell who wrote them or undo a change.
 - **Bypass mode** runs every action without asking. It is off the mode menu until you turn on
   "Allow bypass permissions mode" in Settings › General; hooks, exec policy's forbidden rules, the
   workspace's deny and ask rules and the sandbox still hold, and the audit log keeps every call.

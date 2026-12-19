@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +36,22 @@ _spec.loader.exec_module(ci_scope)
 )
 def test_documentation_only_needs_the_docs_tests(paths: list[str]) -> None:
     assert ci_scope.scope(paths) == "docs"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "office-agent/src/coscribe/tools/office/docx/AGENTS.md",
+        "office-agent/src/coscribe/tools/office/docx/CLAUDE.md",
+        "docs/components.md",
+    ],
+)
+def test_docs_only_changes_run_the_slice_checks(path: str) -> None:
+    assert ci_scope.scope([path]) == "docs"
+    output = subprocess.check_output(
+        [sys.executable, str(SCRIPTS / "ci_scope.py"), "--tests"], input=path + "\n", text=True
+    )
+    assert "tests/test_slice.py" in output.split()
 
 
 @pytest.mark.parametrize(
@@ -99,6 +117,7 @@ TREE = {
     "tests/test_gone.py": "from coscribe.removed import thing\n",
     "tests/test_wired.py": "from coscribe.wired import other\n",
     "tests/test_doc_references.py": "",
+    "tests/test_slice.py": "",
 }
 
 
@@ -185,6 +204,13 @@ def test_a_file_outside_python_is_found_by_its_name_or_runs_everything(graph: An
 def test_the_tests_that_read_the_whole_tree_always_run(graph: Any) -> None:
     tests = graph.select(["office-agent/src/coscribe/wired/other.py"])
     assert "tests/test_doc_references.py" in tests
+
+
+@pytest.mark.parametrize("path", ["tests/test_sheet.py", "scripts/slice.py"])
+def test_selected_changes_run_the_slice_checks(graph: Any, path: str) -> None:
+    scope, tests = ci_scope.plan(["office-agent/" + path], graph)
+    assert scope == "selected"
+    assert "tests/test_slice.py" in tests
 
 
 def test_the_real_tree_places_a_change_to_one_office_format_away_from_the_others() -> None:

@@ -889,3 +889,92 @@ book.save('live.xlsx')
     )
     assert result.get("files_written") == [live.name], result
     assert load_workbook(live).active["A1"].value == 2
+
+
+@windows
+def test_node_container_denies_the_live_file_and_publishes_the_private_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from base64 import b64encode
+    from io import BytesIO
+
+    from openpyxl import Workbook, load_workbook
+
+    from coscribe.tools.exec import build_node_script_tools, node_scripts
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(isolation, "venv_runtime", lambda _: _runtime())
+    monkeypatch.setattr(isolation, "venv_python", lambda _: Path(sys.executable))
+    # Exercise the installed Node and real AppContainer without an npm install.
+    monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state / "node-env")
+    state, workspace = tmp_path / "state", tmp_path / "ws"
+    workspace.mkdir()
+    live = workspace / "live.xlsx"
+    book = Workbook()
+    book.active["A1"] = 1
+    book.save(live)
+    book.active["A1"] = 2
+    edited = BytesIO()
+    book.save(edited)
+    (run,) = build_node_script_tools(workspace, state, extra_writable=[tmp_path])
+    result = run(
+        script=f"""
+const fs = require('fs')
+try {{
+    fs.openSync({json.dumps(str(live))}, 'r+')
+    throw new Error('live document was writable')
+}} catch (error) {{
+    if (!['ERR_ACCESS_DENIED', 'EACCES', 'EPERM'].includes(error.code)) throw error
+}}
+fs.writeFileSync('live.xlsx', Buffer.from('{b64encode(edited.getvalue()).decode()}', 'base64'))
+""",
+        path=live.name,
+        scope=[dict(sheet="Sheet", cell="A1", field="value", expected=2)],
+        description="Update the private copy only",
+    )
+    assert result.get("files_written") == [live.name], result
+    assert result["receipt"]["outcome"] == "verified"
+    assert load_workbook(live).active["A1"].value == 2
+
+
+@windows
+@pytest.mark.parametrize("language", ["python", "node"])
+def test_ordinary_script_can_read_and_create_but_not_overwrite_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    from coscribe.tools.exec import (
+        build_node_script_tools,
+        build_script_tools,
+        node_scripts,
+        scripts,
+    )
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(isolation, "venv_runtime", lambda _: _runtime())
+    for module in (isolation, scripts):
+        monkeypatch.setattr(module, "venv_python", lambda _: Path(sys.executable))
+    monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state / "node-env")
+    monkeypatch.setattr(scripts, "ensure_script_env", lambda state: state / "script-env")
+    state, workspace = tmp_path / "state", tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "docs").mkdir()
+    live = workspace / "docs/report.PDF"
+    live.write_bytes(b"keep")
+    other = workspace / "other.xlsx"
+    other.write_bytes(b"original")
+    if language == "python":
+        (run,) = build_script_tools(workspace, state)
+        create = "open('new.pdf', 'wb').write(open('docs/report.PDF', 'rb').read())"
+        overwrite = "open('other.xlsx', 'wb').write(b'wrong')"
+    else:
+        (run,) = build_node_script_tools(workspace, state)
+        create = "require('fs').copyFileSync('docs/report.PDF', 'new.pdf')"
+        overwrite = "require('fs').writeFileSync('other.xlsx', 'wrong')"
+    result = run(script=create, description="Copy the report")
+    assert result["exit_code"] == 0 and result["files_created"] == ["new.pdf"], result
+    assert (workspace / "new.pdf").read_bytes() == b"keep"
+    refused = run(script=overwrite, description="Overwrite without a scope")
+    assert refused["exit_code"] != 0, refused
+    assert "path and scope" in refused["stderr"]
+    assert live.read_bytes() == b"keep" and other.read_bytes() == b"original"
+    other.write_bytes(b"released")
