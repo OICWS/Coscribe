@@ -23,7 +23,7 @@ export const PERMISSION_MODE_KEY = "COSCRIBE_DEFAULT_PERMISSION_MODE";
 /** Absent means off: Bypass mode stays off the mode pill until the person turns this on. */
 export const ALLOW_BYPASS_KEY = "COSCRIBE_ALLOW_BYPASS_MODE";
 export const PERMISSION_MODES = [
-  { value: "manual", label: "manual" },
+  { value: "manual", label: "manualApproval" },
   { value: "accept-edits", label: "acceptEdits" },
   { value: "plan", label: "plan" },
   { value: "auto", label: "auto" },

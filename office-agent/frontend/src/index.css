@@ -503,6 +503,14 @@ body {
   font-size: 14px;
   line-height: 1.6;
 }
+/* Let wide choices sit below their explanation before it becomes a narrow column. */
+:root[lang="zh-CN"] .setting-row:has(button[aria-pressed]) {
+  flex-wrap: wrap;
+  row-gap: 0.75rem;
+  > :first-child {
+    flex-basis: 19rem;
+  }
+}
 :root[data-interface-font="system"] {
   --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
 }

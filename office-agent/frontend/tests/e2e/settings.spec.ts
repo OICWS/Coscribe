@@ -300,7 +300,7 @@ test.describe("App language", () => {
     await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
     await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("默认");
     await expect(page.getByRole("heading", { name: "外观" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "常规", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("button", { name: "通用", exact: true })).toHaveAttribute("aria-current", "page");
     expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
 
     const search = page.getByRole("combobox", { name: "搜索设置" });
@@ -313,6 +313,8 @@ test.describe("App language", () => {
       await search.fill(term);
       await expect(page.getByRole("option", { name: "插件", exact: true })).toBeVisible();
     }
+    await search.fill("令牌");
+    await expect(page.getByRole("option", { name: "密钥", exact: true })).toBeVisible();
     await search.fill("Providers");
     await expect(page.getByRole("option", { name: "模型提供商", exact: true })).toBeVisible();
 
@@ -322,6 +324,9 @@ test.describe("App language", () => {
     await open.click();
     await expect(page.getByRole("button", { name: "应用语言" })).toHaveText("简体中文（预览）");
     await expect(page.getByRole("heading", { name: "对话", exact: true })).toBeVisible();
+    const mode = page.locator('[data-setting-label="默认权限模式"]');
+    await expect(mode.getByRole("button")).toHaveText(["每次询问", "自动接受编辑", "先出方案", "帮我判断"]);
+    await expect(mode).toContainText("删除工作区文件");
     await page.getByRole("button", { name: "应用语言" }).click();
     await page.getByRole("menuitemradio", { name: "English" }).click();
     await expect(root).toHaveAttribute("lang", "en");
