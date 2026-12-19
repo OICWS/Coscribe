@@ -7,11 +7,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.util import Emu, Inches
 
-from coscribe.tools.office.pptx import slide_svg
+from coscribe.tools.office.pptx import SectionError, save_slide, slide_parts, slide_svg
 from coscribe.tools.office.pptx.engine import build_deck
 
 from .test_deck_engine_template import _page, _template
@@ -119,3 +120,53 @@ def test_custom_paths_gradients_and_rotation_are_drawn(tmp_path: Path) -> None:
     assert '<path d="M640.00,0.00 L1280.00,0.00 L1280.00,314.96 Z"' in svg
     assert 'stop-color="#0B4F4C"' in svg and 'fill="url(#tl-grad-1)"' in svg
     assert re.search(r'transform="rotate\(20\.00 [\d.]+ [\d.]+\)"><ellipse', svg)
+
+
+def test_note_edit_preserves_the_templates_custom_notes_master(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_edit_safety import _snapshot
+
+    template = tmp_path / "t.pptx"
+    _template(template)
+    prs = Presentation(template)
+    [style] = prs.notes_master.element.xpath("./p:notesStyle/a:lvl1pPr/a:defRPr")
+    style.set("sz", "1550")
+    prs.save(template)
+
+    page = _page('data-template-slide="1"', '<desc id="notes">Old note</desc>')
+    deck = _build(tmp_path, page)
+    master = Presentation(deck).notes_master.part.blob
+    assert master == prs.notes_master.part.blob
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+
+    def save():
+        return save_slide(
+            deck,
+            0,
+            source=parts["source"].replace("Old note", "New note"),
+            version=parts["version"],
+            resource_root=tmp_path,
+            removed_ids=[],
+        )
+
+    capture = PanelCheck.capture
+
+    def wrong_note(check, candidate):
+        frame = candidate.slides[0].notes_slide.notes_text_frame
+        assert frame.text == "New note"
+        frame.text = "Not requested"
+        capture(check, candidate)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", wrong_note)
+        with pytest.raises(SectionError, match="collateral"):
+            save()
+    assert _snapshot(tmp_path) == before
+    assert save()["receipt"]["collateral"] == []
+    saved = Presentation(deck)
+    assert saved.notes_master.part.blob == master
+    assert saved.slides[0].notes_slide.notes_text_frame.text == "New note"

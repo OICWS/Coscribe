@@ -34,7 +34,7 @@ from pptx import Presentation
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
 from . import object_ids
-from .build import _refuse_if_changed, _source_hash, build_deck, page_files
+from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
 from .panel_revision import deck_version
@@ -238,6 +238,11 @@ def save_slide(
                 manifest["pages"][index].get("template_shapes", 0),
                 resource_root,
                 folder,
+                template=(
+                    _panel_template(manifest["template"], folder, resource_root, candidate)
+                    if manifest.get("template")
+                    else None
+                ),
             )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):

@@ -12,7 +12,7 @@ from zipfile import BadZipFile, ZipFile
 from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.compiler import EMU_PER_PX, add_page
 from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
-from coscribe_pptx.sections import PAGE_CANVAS, PlannedMember, planned_objects, table_content
+from coscribe_pptx.sections import PAGE_CANVAS, project_section
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
@@ -188,7 +188,7 @@ def _artwork(shapes: list[Any]) -> list[str]:
             target = link.get("id")
             if target in ids:
                 link.set("id", ids[target])
-    return [element.xml for element in copies]
+    return [str(element.xml) for element in copies]
 
 
 class PanelCheck:
@@ -204,7 +204,8 @@ class PanelCheck:
         self.unverified: list[str] = []
         self.collateral: list[str] = []
         self.restored_pictures: set[str] = set()
-        self.members: list[PlannedMember] | None = None
+        self.projection: Any | None = None
+        self.source_keys: dict[int, str] = {}
         self.submitted_dependencies: dict[tuple[str, str], Any] | None = None
         self.submitted_pictures: list[bytes] | None = None
         self.template_shapes = 0
@@ -248,29 +249,22 @@ class PanelCheck:
         template_shapes: int,
         resource_root: Path,
         folder: Path,
+        template: Path | None = None,
     ) -> None:
         self.template_shapes = template_shapes
         self.inserted = original is None
-        # Only project new inputs. Unchanged dependencies must still match
-        # the original slide, even when another part was explicitly replaced.
-        dependencies_changed = (
+        projected, self.source_keys = project_section(section, resource_root, folder, template)
+        self.projection = projected
+        # The drawing may be rebuilt, but only changed inputs can authorize
+        # replacing the actual chart, notes or picture data.
+        if (
             original is None
             or original.notes != section.notes
             or _chart_specs(original) != _chart_specs(section)
-        )
-        pictures_changed = original is None or _picture_sources(original) != _picture_sources(
-            section
-        )
-        detached = None
-        if dependencies_changed or pictures_changed:
-            blank = Presentation()
-            detached = blank.slides.add_slide(blank.slide_layouts[6])
-        self.members = planned_objects(section, resource_root, folder, dependencies=detached)
-        if detached is not None:
-            if dependencies_changed:
-                self.submitted_dependencies = _dependencies(detached.part, 1)
-            if pictures_changed:
-                _, self.submitted_pictures = _picture_bindings(detached, 0)
+        ):
+            self.submitted_dependencies = _dependencies(projected.part, 1)
+        if original is None or _picture_sources(original) != _picture_sources(section):
+            _, self.submitted_pictures = _picture_bindings(projected, template_shapes)
 
     def _check_objects(self, prior: Any, slide: Any, number: int) -> None:
         artwork, pictures = _picture_bindings(slide, self.template_shapes)
@@ -287,35 +281,23 @@ class PanelCheck:
             copied = shapes[: self.template_shapes]
             if _artwork(old) != _artwork(copied):
                 self.collateral.append(f"template artwork slide {number}")
+        # Check the full tree, including nested SVG labels, transforms, run
+        # formatting, table cells and timing. Relationship payloads are checked
+        # separately. Native IDs are local to the submitted drawing order.
+        assert self.projection is not None
+        if _same_slide(self.projection.part.blob, slide.part.blob, 1):
+            return
+        planned = list(self.projection.shapes)[self.template_shapes :]
         objects = shapes[self.template_shapes :]
-        assert self.members is not None
-        if len(objects) != len(self.members):
+        if len(objects) != len(planned):
             self.collateral.append(f"object count slide {number}")
             return
-        for shape, member in zip(objects, self.members, strict=True):
-            key = member.source_id
-            if (
-                shape.shape_id != member.native_id
-                or etree.QName(shape.element).localname != member.kind
-            ):
-                self.collateral.append(f"object identity slide {number} object {key}")
-                continue
-            if member.properties is not None:
-                props = shape.element.xpath("./p:spPr")
-                if (
-                    len(props) != 1
-                    or etree.tostring(props[0], method="c14n", exclusive=True) != member.properties
-                ):
-                    self.collateral.append(f"shape slide {number} object {key}")
-            if member.table is not None and table_content(shape.element) != member.table:
-                self.collateral.append(f"table slide {number} object {key}")
-            if member.text_body is not None:
-                bodies = shape.element.xpath("./p:txBody")
-                if (
-                    len(bodies) != 1
-                    or etree.tostring(bodies[0], method="c14n", exclusive=True) != member.text_body
-                ):
-                    self.collateral.append(f"text slide {number} object {key}")
+        for shape, member in zip(objects, planned, strict=True):
+            if etree.tostring(shape.element) != etree.tostring(member.element):
+                key = self.source_keys.get(member.shape_id, "(anonymous)")
+                self.collateral.append(f"drawing slide {number} object {key}")
+                return
+        self.collateral.append(f"drawing slide {number}")
 
     @classmethod
     def history(
@@ -363,7 +345,7 @@ class PanelCheck:
         for number, (prior, slide) in enumerate(zip(self.retained, slides, strict=True), 1):
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
-            if prior is None and self.members is None and self.icon_slide is None:
+            if prior is None and self.projection is None and self.icon_slide is None:
                 continue  # History snapshot.
             # Inserts have no original, even if they occupy a previous slide's
             # position. Compare them solely with the independent projection.
@@ -379,7 +361,7 @@ class PanelCheck:
                 actual = _dependencies(slide.part, min(1, 1 / scale))
             if expected != actual:
                 self.collateral.append(f"chart or notes slide {number}")
-            if prior is None and self.members is not None:
+            if prior is None and self.projection is not None:
                 self._check_objects(original, slide, number)
                 continue
             old = original.part

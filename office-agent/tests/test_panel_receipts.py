@@ -516,3 +516,45 @@ def test_submitted_text_box_includes_geometry_and_run_format(
     saved = Presentation(deck).slides[0].shapes[1]
     assert (saved.left != prior.left) == (fault == "ignored")
     assert bool(saved.text_frame.paragraphs[0].runs[-1].font.bold) == (fault != "ignored")
+
+
+@pytest.mark.parametrize("fault", ["nested", "photo", "chart"])
+def test_title_edit_preserves_non_text_drawings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    section = """<section>
+      <h1 id="title" style="left:60px;top:60px;width:800px;height:95px">第三季度汇报</h1>
+      <svg id="nested" style="left:80px;top:300px;width:600px;height:120px" viewBox="0 0 600 120">
+        <rect width="600" height="120" fill="#FFFFFF"/>
+        <text x="40" y="80" font-size="48">Keep this label</text>
+      </svg>
+      <img id="photo" src="assets/photo.png" style="left:80px;top:480px;width:192px;height:88px"/>
+      <x-chart id="chart" style="left:800px;top:300px;width:750px;height:500px">
+        {"type":"column","categories":["A","B"],"series":[{"name":"Sales","values":[11,21]}]}
+      </x-chart>
+    </section>"""
+    deck = _deck(tmp_path, ("01.html", section))
+    capture = PanelCheck.capture
+
+    def damage(check, prs):
+        slide = prs.slides[0]
+        if fault == "nested":
+            [label] = slide.element.xpath('.//a:t[text()="Keep this label"]')
+            label.text = "Changed"
+        else:
+            slide.shapes[-2 if fault == "photo" else -1].left += 1
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", damage)
+        with pytest.raises(SectionError, match=f"collateral.*{fault}"):
+            _save(deck)
+    assert _snapshot(tmp_path) == before
+    assert _save(deck)["receipt"]["requested"] == ["text slide 1 object title"]
+    saved = Presentation(deck).slides[0]
+    assert saved.element.xpath('.//a:t[text()="Keep this label"]')
+    assert saved.shapes[-2].left == 80 * 6350
+    assert saved.shapes[-1].left == 800 * 6350
